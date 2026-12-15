@@ -279,6 +279,8 @@ const versionsBot = object({
   ),
   /** Why this bot cannot be updated from the app, as its own sentence. */
   blocked: maybe(text(2000)),
+  /** The kind of that block, as the bot names it: the card in Bots says a copy that runs a relay (`by-hand`) in a shorter sentence. */
+  blockedKind: maybe(word("outside", "not-a-service", "by-hand", "by-hand-unlisted")),
   /**
    * What the app's own check of the newer version against the versions it knows says, when it says something: `too-old` (another part must
    * be updated first, so the button is off) or `unknown` (a version is not known, so a warning and the button stays).
@@ -522,7 +524,15 @@ export const REQUESTS = {
   "window:print": toMain("printWindow", null),
 
   // What the system does for a page: panels, pasteboard, menus, the browser
-  "menu:pop": toMain("popMenu", object({ items: list(menuItem, 16) })),
+  // With an `at` (a point of the page, which is not zoomed, from its top left) the menu opens there: a menu popped from the keyboard
+  // opens beside the row with the focus. Without one it opens at the pointer.
+  "menu:pop": toMain(
+    "popMenu",
+    object({
+      items: list(menuItem, 16),
+      at: maybe(object({ x: int(0, 100_000), y: int(0, 100_000) })),
+    }),
+  ),
   "clipboard:write": toMain("writeClipboard", object({ text: text(MAX_TEXT) })),
   // With a `place`, for the main and composer windows alone, the files go to that place's draft (P7 plan 5.5)
   "dialog:open": toMain(
@@ -552,6 +562,7 @@ export const REQUESTS = {
       notifyUpdates: maybe(flag),
       folded: maybe(list(section, 1024)),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
+      lastChannel: maybe(id),
       read: maybe(read), // replaced whole
     }),
   ),
@@ -694,6 +705,8 @@ export interface Prefs {
   updateNotified?: string;
   folded: string[];
   columns: { sidebar?: number; panel?: number };
+  /** The channel the main window last had on screen, which the next launch opens on while the pairing holds it: absent until one is chosen. */
+  lastChannel?: string;
   /** Absent until the main window first writes it: thread keys and times, no text. */
   read?: Of<typeof read>;
 }
@@ -1149,7 +1162,8 @@ export const WINDOWS = {
       "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
       `dialog:open picture:convert window:fit setup:step window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
     ),
-    hears: names<keyof Events>(LIVE),
+    // `versions:changed` is for the Edit bot form, which shows the bot's version.
+    hears: names<keyof Events>(`versions:changed ${LIVE}`),
   },
   issue: {
     ...kind("app://issue", "issue", { width: 520, height: 300 }, true),

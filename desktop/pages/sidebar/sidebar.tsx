@@ -7,6 +7,7 @@
 import {
   type ReactNode,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -24,7 +25,7 @@ import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import { sidebarCommands } from "./commands.ts";
 import { useRowDrag } from "./drag.ts";
 import { Gear, Person, Plus } from "./icons.tsx";
-import { useListKeys } from "./keys.ts";
+import { menuPoint, useListKeys } from "./keys.ts";
 import { actQueue } from "./model/acts.ts";
 import { type Light, lightColour, lightWord } from "./model/light.ts";
 import { afterDone, keptEdit, liveEdit, type SectionEdit } from "./model/menus.ts";
@@ -131,6 +132,7 @@ export function Sidebar(props: SidebarProps) {
     setEditState(next);
   });
   const [removing, setRemoving] = useState<string>();
+  const refocus = useRef<string>(undefined);
   const [actions] = useState(() =>
     sidebarCommands({
       props: () => latest.current,
@@ -138,6 +140,9 @@ export function Sidebar(props: SidebarProps) {
       queue,
       edit: setEdit,
       askRemoval: setRemoving,
+      keepFocus: (key) => {
+        refocus.current = key;
+      },
     }),
   );
   const keys = useListKeys(actions);
@@ -159,14 +164,31 @@ export function Sidebar(props: SidebarProps) {
     if (removing !== undefined && removed === undefined) setRemoving(undefined);
   });
 
-  // A field ended by Return or Esc gives the focus back to its section, or to the list.
-  const refocus = useRef<string>(undefined);
+  // What the focus is given back to once the item `key` stands again: after a field ended by Return or Esc, its section or the list; after a
+  // move chosen from the keyboard, the moved row, which is drawn again where it went. It waits while the focus is still on that item or on
+  // its `…` (the move has not reached the page), and is dropped when the focus is elsewhere or a press says the person went on.
   useLayoutEffect(() => {
     const key = refocus.current;
     if (key === undefined || editRef.current !== undefined) return;
-    refocus.current = undefined;
-    if (document.activeElement === document.body) keys.focus(key);
+    const on = document.activeElement;
+    if (on === document.body) {
+      refocus.current = undefined;
+      keys.focus(key);
+    } else if (
+      !(
+        on instanceof HTMLElement &&
+        on.closest("[data-row]")?.querySelector<HTMLElement>("[data-nav]")?.dataset.nav === key
+      )
+    )
+      refocus.current = undefined;
   });
+  useEffect(() => {
+    const dropped = () => {
+      refocus.current = undefined;
+    };
+    document.addEventListener("pointerdown", dropped, true);
+    return () => document.removeEventListener("pointerdown", dropped, true);
+  }, []);
 
   const nameField = (field: SectionEdit, start: string) => {
     const live = () => liveEdit(field, editRef.current, view.current.visible);
@@ -256,7 +278,11 @@ export function Sidebar(props: SidebarProps) {
                 aria-label="New channel or section"
                 aria-haspopup="menu"
                 disabled={!ready && !arrangement.current}
-                onClick={() => void actions.addMenu()}
+                onClick={(event) =>
+                  void actions.addMenu(
+                    event.detail === 0 ? menuPoint(event.currentTarget) : undefined,
+                  )
+                }
               >
                 <Plus />
               </Button>

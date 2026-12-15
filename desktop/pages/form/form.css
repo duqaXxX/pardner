@@ -9,6 +9,7 @@
 }
 
 .pd-form h1,
+.pd-form h2,
 .pd-form p {
   margin: 0;
 }
@@ -43,6 +44,19 @@
 
 .pd-field-input[aria-invalid] {
   border-color: var(--color-del-text);
+}
+
+/* The Edit bot form's details: the heading over the muted facts of the Bots pane. */
+.pd-form-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-form-details h2 {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
 }
 
 .pd-field-hint,

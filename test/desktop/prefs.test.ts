@@ -127,6 +127,8 @@ test("a file that is empty, cut, not JSON, not an object or of the wrong shape g
     JSON.stringify({ ...DEFAULT_PREFS, appearance: "Sepia" }),
     JSON.stringify({ ...DEFAULT_PREFS, folded: "x" }),
     JSON.stringify({ ...DEFAULT_PREFS, columns: { sidebar: -1 } }),
+    JSON.stringify({ ...DEFAULT_PREFS, lastChannel: "ab".repeat(16) }),
+    JSON.stringify({ ...DEFAULT_PREFS, lastChannel: 7 }),
     '{"__proto__": {"appearance": "Dark"}}',
   ]) {
     writeFileSync(join(folder, "prefs.json"), text);
@@ -243,4 +245,27 @@ test("a file whose read marks are past the cap or of another shape gives the def
     writeFileSync(join(folder, "prefs.json"), JSON.stringify({ appearance: "Dark", read }));
     assert.deepEqual(await createPrefs(join(folder, "prefs.json")).get(), DEFAULT_PREFS);
   }
+});
+
+test("the channel last on screen is written, read back by a new start, and an older file without it is valid", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  const channel = "ab".repeat(32);
+  const prefs = createPrefs(file);
+  await prefs.set({ appearance: "Dark", lastChannel: channel });
+  const back = await createPrefs(file).get();
+  assert.deepEqual(back, { ...DEFAULT_PREFS, appearance: "Dark", lastChannel: channel });
+  assert.deepEqual(stored(folder), back);
+  assert.equal((await prefs.set({ folded: [] })).lastChannel, channel, "another change keeps it");
+  const other = "cd".repeat(32);
+  assert.equal(
+    (await prefs.set({ lastChannel: other })).lastChannel,
+    other,
+    "a later one replaces it",
+  );
+  // The file an app before this field wrote.
+  writeFileSync(file, JSON.stringify(DEFAULT_PREFS));
+  const old = await createPrefs(file).get();
+  assert.deepEqual(old, DEFAULT_PREFS);
+  assert.equal("lastChannel" in old, false);
 });

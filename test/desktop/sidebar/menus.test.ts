@@ -238,6 +238,7 @@ const loss = (text: string, change: Partial<Field> = {}) =>
   fieldLoss({
     text,
     start: "",
+    typed: true,
     sent: false,
     cancelled: false,
     current: true,
@@ -256,6 +257,15 @@ test("a lost focus sends a name once and closes an empty one", () => {
   assert.equal(loss("", { sent: true }), "none");
   assert.equal(loss("Work", { current: false }), "none");
   assert.equal(loss("", { current: false }), "close");
+});
+
+test("a lost focus on a field nothing was typed in closes with no act, whatever the text", () => {
+  // The text can differ from `start` when the section was renamed elsewhere meanwhile: the old name is never sent back.
+  assert.equal(loss("Old", { start: "New", typed: false }), "close");
+  assert.equal(loss("Old", { start: "New", typed: false, current: false }), "close");
+  assert.equal(loss("Old", { start: "New", typed: false, sent: true }), "none");
+  assert.equal(loss("Old", { start: "New", typed: false, live: false }), "none");
+  assert.equal(loss("Mine", { start: "New", typed: true }), "send", "what was typed wins");
 });
 
 test("a lost focus with the name unchanged closes with no act", () => {

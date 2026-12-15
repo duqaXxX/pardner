@@ -231,6 +231,37 @@ test("the window opens on the channel it was opened with, and follows each time 
   assert.equal(await chosen(page), TWO);
 });
 
+test("the channel chosen is written to this Mac's settings, and the next launch opens on it", async () => {
+  await three();
+  assert.deepEqual(
+    await calls(page, "setPrefs"),
+    [],
+    "the lowest id shown by default is no choice",
+  );
+  await choose(page, TWO);
+  await waitFor("the write", async () => (await calls(page, "setPrefs")).length === 1);
+  assert.deepEqual(await calls(page, "setPrefs"), [{ lastChannel: TWO }]);
+  // The window closed and opened again: the same page, with the settings the write left.
+  await three({ prefs: { ...PREFS, lastChannel: TWO } });
+  assert.equal(await chosen(page), TWO);
+  assert.deepEqual(await calls(page, "setPrefs"), [], "what the file held is not written again");
+});
+
+test("a stored channel the pairing does not hold, and a window opened with a target, leave the lowest id and the target", async () => {
+  await three({ prefs: { ...PREFS, lastChannel: channelId(9) } });
+  assert.equal(await chosen(page), ONE);
+  await three({
+    prefs: { ...PREFS, lastChannel: TWO },
+    windowContent: { kind: "main", channel: THREE },
+  });
+  assert.equal(await chosen(page), THREE);
+  await waitFor(
+    "the target is the last channel",
+    async () => (await calls(page, "setPrefs")).length === 1,
+  );
+  assert.deepEqual(await calls(page, "setPrefs"), [{ lastChannel: THREE }]);
+});
+
 test("a deletion of the channel shown moves the choice to the one above it", async () => {
   const event = await three();
   await choose(page, THREE);

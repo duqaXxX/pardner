@@ -173,7 +173,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
         ...(answer?.newer && { newer: answer.newer }),
         ...(answer?.checkFailure && { checkFailure: answer.checkFailure }),
         phase: answer ? phaseOf(answer.phase) : { kind: "idle" },
-        ...(answer?.blocked && { blocked: answer.blocked.text }),
+        ...(answer?.blocked && { blocked: answer.blocked.text, blockedKind: answer.blocked.kind }),
         ...(compat && { compat }),
         relays: answer ? answer.relays.map((relay) => ({ ...relay })) : [],
         old: answer !== undefined && lightOf(bot) !== "online",

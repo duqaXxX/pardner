@@ -5,11 +5,24 @@
  */
 import { type FocusEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 
+/** Where a menu popped from the keyboard opens: a point of the page, whole numbers from its top left. */
+export interface MenuPoint {
+  x: number;
+  y: number;
+}
+
+/** The bottom left corner of the row `from` is in, or of `from` itself: a menu popped from the keyboard opens there, beside the row that has the focus. */
+export function menuPoint(from: Element): MenuPoint {
+  const box = (from.closest("[data-row]") ?? from).getBoundingClientRect();
+  return { x: Math.max(0, Math.round(box.left)), y: Math.max(0, Math.round(box.bottom)) };
+}
+
 export interface ListActions {
   /** Folds or unfolds a section; nothing when it is so already. */
   setFolded(section: string, folded: boolean): void;
-  channelMenu(channel: string): void;
-  sectionMenu(section: string): void;
+  /** Pops the menu, at `at` when the keyboard asked for it. */
+  channelMenu(channel: string, at?: MenuPoint): void;
+  sectionMenu(section: string, at?: MenuPoint): void;
 }
 
 const itemOf = (element: Element): HTMLElement | null =>
@@ -59,8 +72,8 @@ export function useListKeys(actions: ListActions) {
         const [kind, id = ""] = (item.dataset.nav ?? "").split(":");
         const { key } = event;
         if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
-          if (kind === "channel") actions.channelMenu(id);
-          if (kind === "section") actions.sectionMenu(id);
+          if (kind === "channel") actions.channelMenu(id, menuPoint(item));
+          if (kind === "section") actions.sectionMenu(id, menuPoint(item));
         } else if (event.shiftKey) return;
         else if (kind === "section" && (key === "ArrowRight" || key === "ArrowLeft"))
           actions.setFolded(id, key === "ArrowLeft");

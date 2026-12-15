@@ -1,7 +1,7 @@
 /**
- * The Bots pane (P9 design 4.5): each active bot with its light, its
- * account and usage, `Edit…` and `Remove`; until the device list is read, the bots whose profile the
- * channels carry, with nothing to press.
+ * The Bots pane (P9 design 4.5): each active bot as a card of four lines (its name with its light, its account, its plan with usage and its
+ * description) and one line more for each thing that needs attention, with `Edit…` and `Remove`; its details are in the Edit window.
+ * Until the device list is read, the bots whose profile the channels carry, with nothing to press.
  */
 import { useEffect, useReducer, useSyncExternalStore } from "react";
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";
@@ -11,19 +11,19 @@ import { botLight, type Presence } from "../shared/presence.ts";
 import { apiBots, windows } from "../shared/reading/derived.ts";
 import { isLabel } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
-import { usageLine } from "../shared/reading/session-text.ts";
+import { loginNote, usageLine } from "../shared/reading/session-text.ts";
 import type { UsageBot } from "../shared/reading/usage-box.ts";
 import { usageBots } from "../shared/usage/bots.ts";
-import { botLine, versionWord } from "../updates/view.ts";
+import { botLine, RELAY_NOTE } from "../updates/view.ts";
 import { BotMark } from "./bot-mark.tsx";
 import { PagedPane } from "./device-pages.tsx";
-import { DeviceFacts, Name, Status } from "./device-parts.tsx";
+import { Name, Status } from "./device-parts.tsx";
 import { canRemove, type DevicesPaneState, ready } from "./devices-model.ts";
 import { model, presence } from "./devices-source.ts";
 import { titleOf } from "./devices-words.ts";
 import { host } from "./host.ts";
 import { useLink, useVersions } from "./source.ts";
-import { BotNotes, UpdateButton } from "./updates.tsx";
+import { BotNotes, UpdateButton, WithCommand } from "./updates.tsx";
 
 const LIGHTS = { online: "Online", offline: "Offline", unknown: "Unknown" };
 
@@ -57,16 +57,22 @@ function Bot(props: {
   // The handle, under the display name that hides it.
   const handle = known.profiles.get(id)?.name;
   const description = devices.notes[id]?.description;
+  const now = Date.now();
   const usage = usageLine({
     profileRead: profile !== undefined,
     plan: profile?.plan,
-    signedOut: profile?.login === "signed-out",
-    loginEndsAt: profile?.loginEndsAt,
     windows: windows(known.usages).get(id),
     apiSeen: apiBots(known.usages).has(id),
     place: "bots",
-    now: Date.now(),
+    now,
   });
+  // A login line is the account's, so it needs the profile; a bot older than the field says none.
+  const login = loginNote({
+    signedOut: profile?.login === "signed-out",
+    loginEndsAt: profile?.loginEndsAt,
+    now,
+  });
+  const update = version && botLine(version);
   return (
     <div className="pd-devices-bot">
       <span className="pd-devices-mark">
@@ -97,14 +103,16 @@ function Bot(props: {
           )
         )}
         {usage !== undefined && <p className="pd-devices-muted">{shownInProse(usage)}</p>}
-        {version && (
+        {description !== undefined && <p className="pd-devices-description">{description}</p>}
+        {/* One line for each thing that needs attention, below the four: the update, the login, the relay, then what an update says of itself. */}
+        {update !== undefined && <p className="pd-devices-muted">{update}</p>}
+        {login !== undefined && <p className="pd-devices-warning">{login}</p>}
+        {version?.blockedKind === "by-hand" && (
           <p className="pd-devices-muted">
-            {botLine(version) ?? `Version ${versionWord(version)}`}
+            <WithCommand sentence={RELAY_NOTE} />
           </p>
         )}
-        {version && <BotNotes bot={version} />}
-        {description !== undefined && <p className="pd-devices-description">{description}</p>}
-        {row && <DeviceFacts devices={devices} row={row} reading={known} />}
+        {version && <BotNotes bot={version} card />}
       </div>
       {row && (
         <div className="pd-devices-acts">

@@ -34,7 +34,7 @@ export function NameField({
   onDone,
 }: {
   edit: SectionEdit;
-  /** The name the field opens with, empty for a new section. */
+  /** The name the section has now, empty for a new section: a field nothing was typed in shows it as it changes. */
   start: string;
   /** The sections are read: nothing is sent otherwise. */
   current: boolean;
@@ -47,7 +47,7 @@ export function NameField({
   const [refusal, setRefusal] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   // Read and written within one event, where a render is too late: a press commits, then the focus it takes asks again.
-  const state = useRef({ sent: false, cancelled: false, byKey: false });
+  const state = useRef({ sent: false, cancelled: false, byKey: false, typed: false });
   const press = useRef(Promise.resolve());
 
   const close = () => void press.current.then(() => onDone(state.current.byKey));
@@ -65,6 +65,8 @@ export function NameField({
 
   const send = () => {
     if (!current || state.current.sent) return;
+    // A rename nothing was typed in changes nothing, and the name it opened with may be one another device has changed since.
+    if (edit.is === "rename" && !state.current.typed) return close();
     state.current.sent = true;
     void press.current.then(() => setRefusal(undefined));
     const name = input.current?.value ?? "";
@@ -81,6 +83,7 @@ export function NameField({
     const what = fieldLoss({
       text: input.current?.value ?? "",
       start,
+      typed: state.current.typed,
       sent: state.current.sent,
       cancelled: state.current.cancelled,
       current,
@@ -111,6 +114,14 @@ export function NameField({
     return () => document.removeEventListener("pointerdown", pressed, true);
   }, [queue]);
 
+  // A field nothing was typed in shows the section's name as it is now, selected as it opened.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field || state.current.typed || field.value === start) return;
+    field.value = start;
+    if (document.activeElement === field) field.select();
+  }, [start]);
+
   // A field that was off takes the focus back, unless the person gave it to something else meanwhile.
   useEffect(() => {
     if (current && document.activeElement === document.body) input.current?.focus();
@@ -124,6 +135,9 @@ export function NameField({
         aria-label="Section name"
         placeholder="Section name"
         defaultValue={start}
+        onChange={() => {
+          state.current.typed = true;
+        }}
         readOnly={!current}
         aria-disabled={!current || undefined}
         onBlur={() => document.hasFocus() && lost()}

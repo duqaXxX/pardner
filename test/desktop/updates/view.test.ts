@@ -8,9 +8,11 @@ import {
   appVersionWord,
   botLine,
   botNotes,
+  cardNotes,
   DRAFTS_SENTENCE,
   phaseLine,
   RELAY_BY_HAND,
+  RELAY_NOTE,
   relayBehind,
   TERMINAL_SENTENCE,
   updateBlock,
@@ -229,6 +231,28 @@ test("the dot also shows while the app's own update can be started, and not whil
 test("a refusal that the bot also gives as `blocked` is one note", () => {
   const same = "This copy also runs a relay, and a relay is updated by hand.";
   assert.deepEqual(botNotes(bot({ refusal: same, blocked: same })), [same]);
+});
+
+test("the card of a bot says a copy that runs a relay in one short sentence, and keeps the other notes", () => {
+  const long =
+    "This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.";
+  const held = bot({ blocked: long, blockedKind: "by-hand" });
+  // About keeps the bot's own sentence; the card says it once, shorter.
+  assert.deepEqual(botNotes(held), [long]);
+  assert.deepEqual(cardNotes(held), []);
+  assert.equal(RELAY_NOTE, "Runs a relay: update it by hand with `pardner update`.");
+  // The other kinds of block, and a block of the same words with no kind (a bot older than the field), are not the relay's.
+  for (const blockedKind of ["outside", "not-a-service", "by-hand-unlisted"] as const)
+    assert.deepEqual(cardNotes(bot({ blocked: "Words.", blockedKind })), ["Words."], blockedKind);
+  assert.deepEqual(cardNotes(bot({ blocked: "Words." })), ["Words."]);
+  // A relay's long sentence the bot also gives as its refusal is not said on the card: `RELAY_NOTE` says it.
+  assert.deepEqual(cardNotes(bot({ blocked: long, blockedKind: "by-hand", refusal: long })), []);
+  assert.deepEqual(cardNotes(bot({ blocked: long, blockedKind: "by-hand", refusal: "Refused." })), [
+    "Refused.",
+  ]);
+  assert.deepEqual(cardNotes(bot({ phase: { kind: "installing", version: "0.18.0" } })), [
+    "Installing 0.18.0…",
+  ]);
 });
 
 // ---- the notice of a relay that is behind the bots (relay version design 6)

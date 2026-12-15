@@ -14,6 +14,7 @@ export type Act = ArgOf<"sections:arrange">["act"];
 export type End = { is: "made" } | { is: "not-made"; sentence?: string };
 
 const NAME_RULE = "Use up to 64 characters, with no hidden characters.";
+const SPACE_RULE = "A name cannot start or end with a space.";
 const FAILED = "Pardner could not do this: an unexpected error. Try again.";
 
 const notMade = (sentence?: string): End => ({
@@ -40,10 +41,11 @@ export function endOf(sent: Sent, act: Act): End {
             "There are too many sections, or too many channels in sections. Remove some and try again.",
           );
         case "bad-input":
+          if (act.is !== "new" && act.is !== "rename")
+            return notMade("This section or channel changed on another device. Try again.");
+          // The protocol's rule refuses a space (U+0020) at either end, and the page cannot tell which rule a `bad-input` broke.
           return notMade(
-            act.is === "new" || act.is === "rename"
-              ? NAME_RULE
-              : "This section or channel changed on another device. Try again.",
+            act.name.startsWith(" ") || act.name.endsWith(" ") ? SPACE_RULE : NAME_RULE,
           );
         default:
           return notMade("Pardner could not make this change. Try again in a moment.");

@@ -516,6 +516,8 @@ test("Update asks nothing when there is no newer version, the copy cannot be upd
   await new Promise((resolve) => setImmediate(resolve));
   for (const m of [none, blocked, going, dev]) assert.equal(m.r.sent.length, 1);
   assert.equal(blocked.bot().blocked, "This copy updates outside the chat.");
+  assert.equal(blocked.bot().blockedKind, "outside");
+  assert.equal(none.bot().blockedKind, undefined);
 });
 
 test("a bot whose copy runs a relay is told with its own sentence and asks nothing when Update is pressed", async (t) => {
@@ -524,6 +526,7 @@ test("a bot whose copy runs a relay is told with its own sentence and asks nothi
   for (const kind of ["by-hand", "by-hand-unlisted"]) {
     const m = await readied(t, { blocked: { kind, text } });
     assert.equal(m.bot().blocked, text, kind);
+    assert.equal(m.bot().blockedKind, kind);
     m.model.update(BOT);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(m.r.sent.length, 1, "nothing but the read");

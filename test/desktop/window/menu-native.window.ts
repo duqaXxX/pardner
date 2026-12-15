@@ -17,6 +17,7 @@ let live: {
   answers: number[][];
   parent: number[][];
   depth: (unknown[] | null)[];
+  clamped: { x: number; y: number }[];
 };
 
 before(async () => {
@@ -73,4 +74,12 @@ test("an entry that is off is shown off, at either level", () => {
       ["New Section…", true],
     ],
   );
+});
+
+test("a point past the window's content is brought to its edge, one inside stays", () => {
+  assert.deepEqual(live.clamped, [
+    { x: 12, y: 340 },
+    { x: 248, y: 600 },
+    { x: 248, y: 10 },
+  ]);
 });

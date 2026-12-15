@@ -288,6 +288,10 @@ test("a section is named by its own id of 16 bytes, everywhere a section is name
   assert.equal(field({ is: "move-channel", channel: ID, before: SECTION }), false);
   assert.equal(prefs.is({ folded: Array(1024).fill(SECTION) }), true);
   assert.equal(prefs.is({ folded: Array(1025).fill(SECTION) }), false);
+  // The channel last on screen is a channel's id: 32 bytes of lowercase hex, never a section's.
+  assert.equal(prefs.is({ lastChannel: ID }), true);
+  for (const bad of [SECTION, `${ID}00`, ID.toUpperCase(), "", 7])
+    assert.equal(prefs.is({ lastChannel: bad }), false, `lastChannel ${String(bad).length}`);
 });
 
 test("a channel's name is 1 to 80 units where it is a channel's, and 64 code points where it is a person's or a device's", () => {
@@ -356,6 +360,29 @@ test("a menu entry may be shown off, an item and a submenu alike", () => {
   // An item's id is at most 32 units, so a section's id (32) or an index is the bare id of an item.
   assert.equal(menu.is({ items: [{ ...item, id: SECTION }] }), true);
   assert.equal(menu.is({ items: [{ ...item, id: ID }] }), false);
+});
+
+test("a menu may name the point where it opens: two whole numbers of the page, both or none", () => {
+  const menu = REQUESTS["menu:pop"].arg;
+  const items = [{ is: "item", id: "rename", label: "Rename…" }];
+  for (const at of [undefined, { x: 0, y: 0 }, { x: 12, y: 340 }, { x: 100_000, y: 100_000 }])
+    assert.equal(menu.is({ items, at }), true, inspect(at));
+  for (const at of [
+    {},
+    { x: 1 },
+    { y: 1 },
+    { x: -1, y: 0 },
+    { x: 0, y: -1 },
+    { x: 100_001, y: 0 },
+    { x: 1.5, y: 2 },
+    { x: Number.NaN, y: 0 },
+    { x: Number.POSITIVE_INFINITY, y: 0 },
+    { x: "1", y: 2 },
+    { x: 1, y: 2, z: 3 },
+    [1, 2],
+    null,
+  ])
+    assert.equal(menu.is({ items, at }), false, inspect(at));
 });
 
 test("a menu may hold one level of submenu: each level has its own limit, a submenu is never empty, and a label is checked inside it", () => {
@@ -1156,7 +1183,7 @@ test("settings may ask to pair again, print is the main window's alone, and a pi
   );
 });
 
-test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the main window hears them for the app's own update, the composer asks the notice", () => {
+test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the main window hears them for the app's own update, the form window hears them for the Edit bot form's version, the composer asks the notice", () => {
   const kinds = Object.keys(WINDOWS) as (keyof typeof WINDOWS)[];
   const may = (channel: string) =>
     kinds.filter((kind) => (WINDOWS[kind].may as readonly string[]).includes(channel));
@@ -1166,7 +1193,7 @@ test("the versions have their own windows: the main window tells them, Settings 
   assert.deepEqual(may("versions:act"), ["settings"]);
   assert.deepEqual(may("versions:banner"), ["composer"]);
   // The main window hears them to know the app's own update, which only the main process holds, for the sidebar's dot.
-  assert.deepEqual(hears("versions:changed"), ["main", "settings"]);
+  assert.deepEqual(hears("versions:changed"), ["main", "settings", "form"]);
   assert.deepEqual(hears("versions:ask"), ["main"]);
 });
 
@@ -1185,6 +1212,8 @@ test("the versions' state has limits: a version is 1 to 64 units, a list of bots
     Array.from({ length: count }, () => ({ name: "r", version: "0.1.0" }));
   for (const kind of ["too-old", "unknown"])
     assert.equal(tell.is(told(bot({ compat: { kind, text: "a".repeat(2000) } }))), true, kind);
+  for (const blockedKind of ["outside", "not-a-service", "by-hand", "by-hand-unlisted"])
+    assert.equal(tell.is(told(bot({ blockedKind }))), true, blockedKind);
   assert.equal(tell.is(told(bot({ relays: relays(64) }))), true);
   assert.equal(tell.is(told(bot({ relays: relays(65) }))), false);
   for (const over of [
@@ -1193,6 +1222,8 @@ test("the versions' state has limits: a version is 1 to 64 units, a list of bots
     { newer: "1".repeat(65) },
     { checkFailure: "a".repeat(501) },
     { blocked: "a".repeat(2001) },
+    { blockedKind: "elsewhere" },
+    { blockedKind: "" },
     { compat: { kind: "too-old", text: "a".repeat(2001) } },
     { compat: { kind: "fine", text: "a" } },
     { compat: { kind: "unknown" } },

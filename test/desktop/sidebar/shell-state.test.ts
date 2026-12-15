@@ -12,6 +12,7 @@ import {
 } from "../../../desktop/host-interface.ts";
 import { startLayout, startShell } from "../../../desktop/pages/shell/state.ts";
 import { PREFS } from "../window/shell.ts";
+import { channel } from "./given.ts";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -155,4 +156,107 @@ test("every listener is there when the shell has started, and only then does it 
   assert.ok(at >= 0, "link:sync is sent at the start");
   for (const event of listened)
     assert.ok(log.slice(0, at).includes(EVENT_METHODS[event]), `${event} is listened to first`);
+});
+
+const [ONE, TWO] = [channel(1), channel(2)] as [string, string];
+
+test("the channel last on screen comes in with the settings, and is none for a file without it", async () => {
+  const stored = settings({ ...PREFS, lastChannel: TWO });
+  await turn();
+  assert.equal(stored.layout.get().lastChannel, TWO);
+  const none = settings();
+  await turn();
+  assert.equal("lastChannel" in none.layout.get(), false);
+});
+
+test("remember writes the channel through the queue, in order with the folds, and keeps what was written in the page", async () => {
+  const { layout, writes } = settings({ ...PREFS, lastChannel: ONE });
+  await turn();
+  layout.fold(["a"]);
+  layout.remember(TWO);
+  assert.equal(layout.get().lastChannel, TWO, "in the page at once");
+  await turn();
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ folded: ["a"] }],
+    "the second waits for the first",
+  );
+  writes[0]?.end();
+  await turn();
+  assert.deepEqual(writes[1]?.change, { lastChannel: TWO });
+  writes[1]?.end();
+  await turn();
+  // A pick back to the value the file held is written again: the page's own is what is compared.
+  layout.remember(ONE);
+  await turn();
+  assert.deepEqual(writes[2]?.change, { lastChannel: ONE });
+});
+
+test("remember of what the page already holds writes nothing", async () => {
+  const { layout, writes } = settings({ ...PREFS, lastChannel: ONE });
+  await turn();
+  layout.remember(ONE);
+  await turn();
+  assert.equal(writes.length, 0);
+});
+
+test("nothing is written before the first read of the settings, and what is chosen before it is written then", async () => {
+  let answer: (prefs: Prefs) => void = () => {};
+  const writes: ArgOf<"prefs:set">[] = [];
+  const layout = startLayout(
+    {
+      prefs: () => new Promise((resolve) => (answer = resolve)),
+      setPrefs: async (change) => void writes.push(change),
+      onPrefs: () => () => {},
+    },
+    () => {},
+  );
+  layout.remember(TWO);
+  await turn();
+  assert.deepEqual(writes, [], "no write while the settings are not read");
+  assert.equal(layout.get().lastChannel, TWO, "the page holds it");
+  answer({ ...PREFS, folded: ["a"], columns: { sidebar: 300 }, lastChannel: ONE });
+  await turn();
+  assert.deepEqual(
+    writes,
+    [{ lastChannel: TWO }],
+    "the choice wins over the file's, and is written once",
+  );
+  assert.deepEqual(
+    layout.get(),
+    { folded: ["a"], columns: { sidebar: 300 }, githubPanel: true, lastChannel: TWO },
+    "the file's folds and widths are kept, not dropped by a write in flight",
+  );
+});
+
+test("a choice made before the first read that is the file's own is not written", async () => {
+  let answer: (prefs: Prefs) => void = () => {};
+  const writes: ArgOf<"prefs:set">[] = [];
+  const layout = startLayout(
+    {
+      prefs: () => new Promise((resolve) => (answer = resolve)),
+      setPrefs: async (change) => void writes.push(change),
+      onPrefs: () => () => {},
+    },
+    () => {},
+  );
+  layout.remember(ONE);
+  answer({ ...PREFS, lastChannel: ONE });
+  await turn();
+  assert.deepEqual(writes, []);
+});
+
+test("a settings read that fails leaves nothing written", async () => {
+  const writes: ArgOf<"prefs:set">[] = [];
+  const layout = startLayout(
+    {
+      prefs: () => Promise.reject(new Error("no file")),
+      setPrefs: async (change) => void writes.push(change),
+      onPrefs: () => () => {},
+    },
+    () => {},
+  );
+  layout.remember(TWO);
+  await turn();
+  assert.deepEqual(writes, []);
 });
