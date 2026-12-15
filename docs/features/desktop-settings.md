@@ -190,7 +190,7 @@ and when its window takes the focus again, so no line shows before a first notif
   account, or `Not seen yet`; its plan and usage, counted down each minute; and your description when you set one.
 - A line more appears for each thing that needs attention, below the four, in this order: `Update <installed> to
   <newer>`, the login (`Not signed in`, `Login ends in about N days` or `Login may have ended`, in amber; a signed-out
-  bot keeps its last usage in the plan line), a copy that runs a relay (``Runs a relay: update it by hand with
+  bot shows its plan alone, without usage), a copy that runs a relay (``Runs a relay: update it by hand with
   `pardner update`.``), and what an update says of itself (it runs, it was refused or failed, or the bot cannot be
   updated from here).
 - The version, the short form, who added the bot with its position, and when this Mac read it are under `Details` in the

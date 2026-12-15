@@ -58,17 +58,19 @@ function Bot(props: {
   const handle = known.profiles.get(id)?.name;
   const description = devices.notes[id]?.description;
   const now = Date.now();
+  const signedOut = profile?.login === "signed-out";
   const usage = usageLine({
     profileRead: profile !== undefined,
     plan: profile?.plan,
-    windows: windows(known.usages).get(id),
+    // The last windows of a signed-out bot may be old: the card shows its plan alone.
+    windows: signedOut ? undefined : windows(known.usages).get(id),
     apiSeen: apiBots(known.usages).has(id),
     place: "bots",
     now,
   });
   // A login line is the account's, so it needs the profile; a bot older than the field says none.
   const login = loginNote({
-    signedOut: profile?.login === "signed-out",
+    signedOut,
     loginEndsAt: profile?.loginEndsAt,
     now,
   });
