@@ -23,6 +23,7 @@ import type {
 import { buildFlows } from "../../../src/core/flows/flows.ts";
 import type { FlowDeps } from "../../../src/core/flows/talk.ts";
 import { Holds } from "../../../src/core/hold.ts";
+import { LoginState } from "../../../src/core/login-state.ts";
 import { Approvals } from "../../../src/core/requests.ts";
 import { SessionManager } from "../../../src/core/sessions/manager.ts";
 import type { ThreadSession } from "../../../src/core/sessions/session.ts";
@@ -184,6 +185,7 @@ export class HoldWorld {
       state: this.state,
       approvals,
       holds: this.holds,
+      login: new LoginState(this.provider, () => null),
       usage: null,
       clock: this.clock,
     });

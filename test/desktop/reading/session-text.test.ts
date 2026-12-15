@@ -62,6 +62,29 @@ test("every usage line of the shared fixture is written as the core writes it", 
   }
 });
 
+test("a signed-out bot's line is its plan and Not signed in, in place of the windows", () => {
+  const line = (signedOut: boolean | undefined) =>
+    usageLine({
+      profileRead: true,
+      plan: "Claude Max",
+      windows: { at: 1, session: { percent: 40 }, week: { percent: 24 } },
+      apiSeen: false,
+      place: "bots",
+      now: 2,
+      ...(signedOut !== undefined && { signedOut }),
+    });
+  assert.equal(line(true), "Claude Max · Not signed in");
+  assert.equal(line(false), "Claude Max · 5h 40% · 7d 24%");
+  assert.equal(line(undefined), "Claude Max · 5h 40% · 7d 24%");
+});
+
+test("a signed-out bot whose account has no plan still reads Not signed in", () => {
+  const line = (signedOut: boolean) =>
+    usageLine({ profileRead: true, apiSeen: false, place: "bots", now: 2, signedOut });
+  assert.equal(line(true), "Not signed in");
+  assert.equal(line(false), undefined);
+});
+
 test("a cost is written in cents as Swift's %.2f writes it: exact ties to the even cent, the rest by the binary value", () => {
   // Measured with `String(format: "$%.2f", v)` on 2026-12-07; 0.005 and 1.845 are not exact ties in binary.
   const line = (cost: number) =>

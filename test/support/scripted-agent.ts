@@ -44,6 +44,7 @@ import type {
   RequestHandler,
   SessionEvent,
   StartOptions,
+  UsageLimits,
 } from "../../src/agent/seam.ts";
 import { PROCESS_EXITED } from "../../src/core/sessions/constants.ts";
 import { named } from "../../src/core/texts.ts";
@@ -439,6 +440,8 @@ export class FakeAgentBackend implements AgentBackend {
   trusted: (folder: string) => Promise<boolean> = async () => true;
   /** The models and account read with no thread; none unless a test sets it, as for an agent that has no such read. */
   models?: () => Promise<AgentModels>;
+  /** The account's limits read for the usage cache; none unless a test sets it, as for an agent that reports none. */
+  usageLimits?: () => Promise<UsageLimits>;
   /** The file of the agent's record of trust; none unless a test sets it. */
   trustRecord?: () => string;
   /** What the agent's trusted set is, as a word; a test changes it with the set. */

@@ -13,6 +13,8 @@ export interface UsageBox {
   readonly plan: string;
   /** The newest usage of the account that carries a window; absent for an API box and for a plan whose windows are not read yet. */
   readonly usage?: SessionUsage;
+  /** The names of the bots of the account that hold no valid login; absent when none does. */
+  readonly signedOut?: readonly string[];
 }
 
 /** One window's line: its words, its share (for the bar) and when it resets, when that is ahead. */
@@ -26,12 +28,17 @@ export interface UsageRow {
 export interface UsageBot {
   readonly id: Hex;
   readonly name: string;
-  readonly profile?: { readonly account?: string | undefined; readonly plan?: string | undefined };
+  readonly profile?: {
+    readonly account?: string | undefined;
+    readonly plan?: string | undefined;
+    readonly login?: "signed-out" | undefined;
+  };
 }
 
 /**
  * The boxes of `bots` in their order: those with a plan grouped by account (a bot with no account on its own, titled by its name), a bot with no
- * plan that wrote a cost (`apiBots`) as an `API` box, a bot whose profile is not read, or has neither, in none.
+ * plan that wrote a cost (`apiBots`) as an `API` box, a bot whose profile is not read, or has neither, in none. A box names the bots of
+ * its account that are signed out; its windows stay while one bot of the account is signed in, and are left out when none is (they are the last read).
  */
 export function usageBoxes(
   bots: readonly UsageBot[],
@@ -39,6 +46,7 @@ export function usageBoxes(
   apiBots: ReadonlySet<Hex>,
 ): UsageBox[] {
   const found = new Map<string, UsageBox>();
+  const members = new Map<string, { total: number; out: string[] }>();
   for (const bot of bots) {
     const { profile } = bot;
     if (!profile) continue;
@@ -50,6 +58,10 @@ export function usageBoxes(
       // The plan is that of the bot whose usage the box draws, the newest by `at`; with no usage yet, the first bot listed.
       const mine = windows.get(bot.id);
       const kept = found.get(key);
+      const group = members.get(key) ?? { total: 0, out: [] };
+      group.total += 1;
+      if (profile.login === "signed-out") group.out.push(bot.name);
+      members.set(key, group);
       box =
         kept && !(mine && mine.at > (kept.usage?.at ?? Number.NEGATIVE_INFINITY))
           ? kept
@@ -66,7 +78,12 @@ export function usageBoxes(
     }
     found.set(key, box);
   }
-  return [...found.values()];
+  return [...found].map(([key, box]) => {
+    const group = members.get(key);
+    if (!group || group.out.length === 0) return box;
+    const { usage: _last, ...bare } = box;
+    return { ...(group.out.length === group.total ? bare : box), signedOut: group.out };
+  });
 }
 
 /** A row for each window the usage knows, the 5-hour one first; the reset is left out when it has passed or is unknown. `now` is epoch milliseconds. */

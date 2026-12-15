@@ -85,6 +85,38 @@ test("one box for an account, with its plan and a bar for each window", async ()
   assert.deepEqual(await problems(page), []);
 });
 
+const OUT = { ...ACCOUNT, login: "signed-out" };
+const LINE = (bot: string) =>
+  `Claude Code is not signed in on ${bot}. Run claude and /login on the bot's machine.`;
+
+test("a signed-out bot of an account is named in its box, whose windows stay while another bot is signed in", async () => {
+  await show(page, new Talk(), { list: twoBots() });
+  await tell(page, profile("mini", OUT));
+  await tell(page, profile("studio", ACCOUNT, 4));
+  await tell(page, usage(windows(1, 40, 24), 4));
+  await page.until("document.querySelectorAll('.pd-usage-bar').length === 2");
+  assert.equal(await count(page, BOX), 1);
+  assert.deepEqual(await texts(page, ".pd-usage-warning"), [LINE("mini")]);
+  assert.deepEqual(await texts(page, ".pd-usage-warning code"), ["claude", "/login"]);
+  assert.equal(
+    await page.style(".pd-usage-warning", "color"),
+    await computed(page, "color", "var(--color-side-light-wait)"),
+  );
+  assert.deepEqual(await problems(page), []);
+});
+
+test("an account whose bots are all signed out keeps its box with a line for each and no window", async () => {
+  await show(page, new Talk(), { list: twoBots() });
+  await tell(page, profile("mini", OUT));
+  await tell(page, profile("studio", OUT, 4));
+  await tell(page, usage(windows(1, 40, 24)));
+  await page.until(has(".pd-usage-warning"));
+  assert.equal(await count(page, BOX), 1, "the box stays");
+  assert.deepEqual(await texts(page, ".pd-usage-warning"), [LINE("mini"), LINE("studio")]);
+  assert.equal(await count(page, ".pd-usage-bar"), 0, "the last windows read are left out");
+  assert.deepEqual(await problems(page), []);
+});
+
 test("a reset counts down by the minute, and the clock stops with the last box", async () => {
   await show(page, new Talk());
   await tell(page, profile("mini", ACCOUNT));

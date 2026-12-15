@@ -119,6 +119,17 @@ test("a row gives the bot's names, account, usage, description and facts", async
   assert.deepEqual(await problems(page), []);
 });
 
+test("a bot with no valid login reads Not signed in after its plan, in place of the windows", async () => {
+  await shown(page, "Bots", devices());
+  await profile(2, "mini", {
+    account: { name: "a@example.com", plan: "Claude Max", login: "signed-out" },
+  });
+  await bot();
+  await usage(2, { session: { percent: 40, resetsAt: null } } as unknown as Record<string, number>);
+  await body(page, "Claude Max · Not signed in");
+  assert.ok(!(await rows()).some((line) => line.includes("5h")));
+});
+
 test("a long name, account and description stay inside the pane", async () => {
   const long = "a".repeat(300);
   await shown(page, "Bots", devices({ notes: { [id(2)]: { name: long, description: long } } }));

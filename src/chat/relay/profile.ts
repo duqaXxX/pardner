@@ -122,6 +122,7 @@ export class ProfileWriter {
   #senders = new Map<string, Bytes>(); // the bots whose profile was read
   #own = new Map<string, Own[]>(); // by channel
   #account: Profile["account"] | null | undefined; // undefined: not known yet in this run (4.3)
+  #signedOut = false; // the agent holds no valid login: the carried account is written with `login: "signed-out"`
   #models: ProfileModel[] | undefined; // undefined: no session connected yet in this run (design 3.5)
   #folders: string[] | undefined; // undefined: no scan has read the root yet in this run (design 3.8)
   #root: string | undefined; // the root of the scan that gave `#folders`; the pair is replaced whole (bot setup design 3.6)
@@ -144,7 +145,18 @@ export class ProfileWriter {
 
   /** The account the agent reported, `null` when it does not say: known from now on in this run. */
   account(account: { name: string; plan: string | null } | null): void {
+    this.#signedOut = false; // any read of the account first clears the mark; only `login` sets it
     this.#account = account && { name: account.name, plan: account.plan };
+    this.#decideSoon();
+  }
+
+  /**
+   * The agent holds no valid login (its read said so, or a request failed to authenticate): the
+   * account is written with `login: "signed-out"` until a read names one. Which account is
+   * decided when the profile is, not here (`#signedOutAccount`).
+   */
+  login(_state: "signedOut"): void {
+    this.#signedOut = true;
     this.#decideSoon();
   }
 
@@ -256,10 +268,31 @@ export class ProfileWriter {
     });
   }
 
+  /**
+   * The account a signed-out bot writes: this run's own, when it named one, else the newest that
+   * any run of this bot named in the space (`#own`, never this run's account-less profile: a run
+   * that started on the dead login wrote one, and the next run must still find the account
+   * before it). None when the bot never named one.
+   */
+  #signedOutAccount(key: string): Profile["account"] {
+    const named = this.#account ?? undefined;
+    const carried =
+      named ??
+      (this.#own.get(key) ?? [])
+        .filter((o) => o.profile.account !== undefined)
+        .reduce<Own | undefined>((a, o) => (!a || o.position > a.position ? o : a), undefined)
+        ?.profile.account;
+    return carried && { name: carried.name, plan: carried.plan, login: "signed-out" };
+  }
+
   /** What the bot would write into the space, with the account, the models and the folders (3.5, 3.8, 4.3). */
-  #wanted(): Profile {
+  #wanted(key: string): Profile {
     const newest = this.#profiles.of(this.#o.self);
-    const account = this.#account === undefined ? newest?.account : this.#account;
+    const account = this.#signedOut
+      ? this.#signedOutAccount(key)
+      : this.#account === undefined
+        ? newest?.account
+        : this.#account;
     const models = this.#models === undefined ? newest?.models : this.#models;
     const scanned = this.#folders !== undefined;
     const folders = scanned ? this.#folders : newest?.folders;
@@ -300,7 +333,7 @@ export class ProfileWriter {
     if (outbox.profileDropped || this.#unqueued) return;
     const queued = this.#o.store.saved.outboxes.get(key) ?? [];
     if (queued.some((i) => i.kind === KIND_PROFILE)) return;
-    const want = this.#wanted();
+    const want = this.#wanted(key);
     const mine = (this.#own.get(key) ?? []).filter((o) => o.epoch === idKey(epoch.id));
     const newest = mine.reduce<Own | undefined>(
       (a, o) => (!a || o.position > a.position ? o : a),

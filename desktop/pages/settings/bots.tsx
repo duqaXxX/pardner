@@ -60,6 +60,7 @@ function Bot(props: {
   const usage = usageLine({
     profileRead: profile !== undefined,
     plan: profile?.plan,
+    signedOut: profile?.login === "signed-out",
     windows: windows(known.usages).get(id),
     apiSeen: apiBots(known.usages).has(id),
     place: "bots",

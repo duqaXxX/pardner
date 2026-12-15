@@ -43,8 +43,14 @@ The sections of this page:
 | `SDKControlInitializeResponse` | `commands` | field | info.ts: agentInfo | reference | none |
 | `SDKControlInitializeResponse` | `current_permission_mode` | field | info.ts: agentInfo | measured | none |
 | `SDKControlInitializeResponse` | `models` | field | info.ts: agentInfo | reference | P17 |
-| `SDKControlInitializeResponse.account` | `email` | field | info.ts: accountOf | package | none |
+| `SDKControlInitializeResponse.account` | `apiKeySource` | field | info.ts: signedOut | package | none |
+| `SDKControlInitializeResponse.account` | `apiProvider` | field | info.ts: signedOut | package | none |
+| `SDKControlInitializeResponse.account` | `email` | field | info.ts: accountOf, signedOut | package | none |
 | `SDKControlInitializeResponse.account` | `subscriptionType` | field | info.ts: accountOf | package | none |
+| `SDKControlInitializeResponse.account` | `tokenSource` | field | info.ts: signedOut | package | none |
+| `SDKControlInitializeResponse.account.apiKeySource` | `"none"` | value | info.ts: signedOut | measured | none |
+| `SDKControlInitializeResponse.account.apiProvider` | `"firstParty"` | value | info.ts: signedOut | package | none |
+| `SDKControlInitializeResponse.account.tokenSource` | `"none"` | value | info.ts: signedOut | measured | none |
 | `SDKControlSetPermissionModeResponse` | `mode` | field | session.ts: modeAnswered | package | none |
 | `SDKMessage` | `subtype` | field | translate.ts: kindOf | package | none |
 | `SDKMessage` | `type` | field | translate.ts: kindOf | package | none |

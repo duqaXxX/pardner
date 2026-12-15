@@ -488,6 +488,27 @@ test("a box for each account on the sidebar's ground, and no strip with none", a
   assert.equal(await page.eval("document.querySelector('.pd-panel-usage').dataset.ground"), "side");
 });
 
+test("the panel's box names a bot with no valid login", async () => {
+  await paired(busy());
+  const bot = filled(BOT, 32);
+  await tell(page, {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot,
+      profile: {
+        name: "mini",
+        account: { name: "alice@example.com", plan: "Max", login: "signed-out" },
+      },
+    } as unknown as Json,
+  });
+  await page.until(has(".pd-panel-usage .pd-usage-warning"));
+  assert.equal(
+    await page.text(".pd-usage-warning"),
+    "Claude Code is not signed in on mini. Run claude and /login on the bot's machine.",
+  );
+});
+
 // MARK: what the menu bar item is told
 
 test("the menu bar item is told the face, the count and whether a channel can be made, once for each change", async () => {

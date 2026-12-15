@@ -178,6 +178,48 @@ test("an account with no email, as behind a cloud provider, gives none", () => {
   assert.equal(agentInfo({ account: "alice@example.com" }).account, null);
 });
 
+// `signedOut`: the account's shapes measured on 2026-12-15 (SDK 0.3.346, Claude Code 2.1.346,
+// `actions/scripts/2026-12-15-probe-account-shape.mjs`, key names only; the values are synthetic).
+test("the account of a config directory with no login sets signedOut", () => {
+  const info = agentInfo({ account: { apiProvider: "firstParty", tokenSource: "none" } });
+  assert.equal(info.account, null);
+  assert.equal(info.signedOut, true);
+  // `apiKeySource: "none"` is no key.
+  assert.equal(
+    agentInfo({
+      account: { apiProvider: "firstParty", tokenSource: "none", apiKeySource: "none" },
+    }).signedOut,
+    true,
+  );
+});
+
+test("a login, an API key, a token and a cloud provider do not set signedOut", () => {
+  const shapes: Record<string, unknown> = {
+    "a login (apiProvider, email, organization, subscriptionType)": ACCOUNT,
+    "a login whose tokenSource is none": { ...ACCOUNT, tokenSource: "none" },
+    "an API key": {
+      apiProvider: "firstParty",
+      tokenSource: "none",
+      apiKeySource: "ANTHROPIC_API_KEY",
+    },
+    ANTHROPIC_AUTH_TOKEN: { apiProvider: "firstParty", tokenSource: "ANTHROPIC_AUTH_TOKEN" },
+    CLAUDE_CODE_OAUTH_TOKEN: {
+      apiProvider: "firstParty",
+      tokenSource: "CLAUDE_CODE_OAUTH_TOKEN",
+    },
+    "a cloud provider": { apiProvider: "bedrock" },
+    "a gateway": { apiProvider: "gateway", tokenSource: "none" },
+    "no token source": { apiProvider: "firstParty" },
+    "an empty account": {},
+    "no account": undefined,
+    "an account that is no record": "alice@example.com",
+  };
+  for (const [name, account] of Object.entries(shapes)) {
+    const info = agentInfo({ account });
+    assert.equal("signedOut" in info, false, name);
+  }
+});
+
 test("what is no server info gives no model, no command and no mode", () => {
   for (const info of [null, undefined, {}, "info", [], { models: "opus", commands: {} }]) {
     assert.deepEqual(agentInfo(info), {

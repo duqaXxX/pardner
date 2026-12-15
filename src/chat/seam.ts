@@ -1682,6 +1682,14 @@ export interface ChatProvider {
    */
   agentAccount?(account: AgentAccount | null): void;
   /**
+   * The agent holds no valid login (`signedOut`: it reports none, or a request failed to authenticate).
+   * Called right after `agentAccount` in the same tick when it comes from a read of the agent, never
+   * with an `await` between them; a request that fails to authenticate calls it alone. A chat
+   * that shows its bot's account to the bot's members marks it signed out; one that does not leaves
+   * it out. A later `agentAccount` with an account clears the mark.
+   */
+  agentLogin?(state: "signedOut"): void;
+  /**
    * The models the agent listed when a session connected. A chat that tells its app which models
    * the bot's agent offers takes them; one that does not leaves it out.
    */

@@ -57,6 +57,21 @@ function accountOf(value: unknown): AgentAccount | null {
   return name === null ? null : { name, plan: words(value.subscriptionType) };
 }
 
+// No login, as measured on 2026-12-15 (SDK 0.3.346, Claude Code 2.1.346): a config directory with
+// none answers `apiProvider: "firstParty"`, `tokenSource: "none"` and no email. An API key sets
+// `apiKeySource`, a token names its variable in `tokenSource`, a cloud provider reports no other
+// field: none of the three is a missing login. A login that expired reads as one by `claude auth status`.
+function signedOut(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const key = value.apiKeySource;
+  return (
+    value.apiProvider === "firstParty" &&
+    value.tokenSource === "none" &&
+    (key === undefined || key === "none") &&
+    words(value.email) === null
+  );
+}
+
 function known<T>(entries: readonly (T | null)[]): T[] {
   return entries.filter((entry): entry is T => entry !== null);
 }
@@ -69,6 +84,7 @@ export function agentInfo(info: unknown): AgentInfo {
     commands: known(records(answer.commands).map(commandOf)),
     permissionMode: words(answer.current_permission_mode),
     account: accountOf(answer.account),
+    ...(signedOut(answer.account) && { signedOut: true as const }),
   };
 }
 

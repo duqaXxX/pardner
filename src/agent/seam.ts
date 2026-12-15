@@ -617,10 +617,12 @@ export interface AgentInfo {
   readonly permissionMode: PermissionMode | null;
   /** The account the agent is logged in to, or null when the agent does not say. */
   readonly account: AgentAccount | null;
+  /** Set when the agent says it holds no login at all: no account, no API key, no token (an expired login is expected to read the same). */
+  readonly signedOut?: true;
 }
 
 /** What the agent lists of itself with no thread's session: its models and its account. */
-export type AgentModels = Pick<AgentInfo, "models" | "account">;
+export type AgentModels = Pick<AgentInfo, "models" | "account" | "signedOut">;
 
 /** An account of the agent's, as the owner tells his accounts apart. */
 export interface AgentAccount {

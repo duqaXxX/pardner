@@ -31,7 +31,7 @@ export interface ProfileModel {
 /** What a bot says of itself: its name, the agent's account where its members may read it, its icon, its model list, its folders. */
 export interface Profile {
   name: string;
-  account?: { name: string; plan: string | null } | undefined;
+  account?: { name: string; plan: string | null; login?: "signed-out" | undefined } | undefined;
   /** A PNG or a JPEG, square, 16 to 256 pixels a side, 65,536 bytes at most. */
   icon?: Bytes | undefined;
   /** The agent's models, at most 64, absent while the bot has not connected a session (`[]` reads, and the bot writes none). */
@@ -287,7 +287,13 @@ export function readProfile(content: string): Result<Profile> {
     const a = json.account;
     if (!record(a) || !short(a.name) || !(a.plan === null || short(a.plan)))
       return fail("bad-input");
-    profile.account = { name: a.name, plan: a.plan };
+    // `login` is exactly "signed-out": any other value refuses the profile, as for a known field that does not read.
+    if (a.login !== undefined && a.login !== "signed-out") return fail("bad-input");
+    profile.account = {
+      name: a.name,
+      plan: a.plan,
+      ...(a.login === "signed-out" && { login: a.login }),
+    };
   }
   if ("icon" in json) {
     const icon = readIcon(json.icon);
@@ -333,7 +339,13 @@ export function readProfile(content: string): Result<Profile> {
 export function encodeProfile(p: Profile): string {
   const content = JSON.stringify({
     name: p.name,
-    ...(p.account && { account: { name: p.account.name, plan: p.account.plan } }),
+    ...(p.account && {
+      account: {
+        name: p.account.name,
+        plan: p.account.plan,
+        ...(p.account.login && { login: p.account.login }),
+      },
+    }),
     ...(p.icon && { icon: toBase64(p.icon) }),
     ...(p.models && {
       models: p.models.map((m) => ({

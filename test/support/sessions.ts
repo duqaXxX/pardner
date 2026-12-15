@@ -15,6 +15,7 @@ import type { TestContext } from "node:test";
 import type { AgentAccount } from "../../src/agent/seam.ts";
 import type { ChatCapabilities, ChatProvider, ThreadRef } from "../../src/chat/seam.ts";
 import { Holds } from "../../src/core/hold.ts";
+import { LoginState } from "../../src/core/login-state.ts";
 import { Approvals } from "../../src/core/requests.ts";
 import type { SessionDeps } from "../../src/core/sessions/deps.ts";
 import { SessionManager } from "../../src/core/sessions/manager.ts";
@@ -174,6 +175,7 @@ export class Harness {
       agent: this.backend,
       state: this.state,
       approvals: this.approvals,
+      login: new LoginState(this.chat, () => this.deps.usage),
       usage:
         options.usage === null
           ? null
