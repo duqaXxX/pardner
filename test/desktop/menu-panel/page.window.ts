@@ -503,9 +503,10 @@ test("the panel's box names a bot with no valid login", async () => {
     } as unknown as Json,
   });
   await page.until(has(".pd-panel-usage .pd-usage-warning"));
+  assert.equal(await page.text(".pd-usage-warning"), "Not signed in");
   assert.equal(
-    await page.text(".pd-usage-warning"),
-    "Claude Code is not signed in on mini. Run claude and /login on the bot's machine.",
+    await page.eval<string>("document.querySelector('.pd-usage-warning').title"),
+    "Claude Code is not signed in on \u2068mini\u2069. Run claude and /login on the bot's machine.",
   );
 });
 

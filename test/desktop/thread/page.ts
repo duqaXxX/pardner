@@ -46,7 +46,7 @@ export async function more(page: Page, talk: Talk, from: number, until: string):
 /** The bot's profile, with the account it runs under when given. */
 export const profile = (
   name: string,
-  account?: { name?: string; plan?: string; login?: string },
+  account?: { name?: string; plan?: string; login?: string; loginEndsAt?: number },
   bot = BOT,
 ): Reading => ({
   is: "profile",
