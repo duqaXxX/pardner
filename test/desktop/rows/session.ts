@@ -42,6 +42,8 @@ export interface PutOptions {
   thread?: Ref;
   /** The message's name byte, where it is not its position: a whole answer takes the name its parts name. */
   name?: number;
+  /** The link's tag of a field message. */
+  field?: MessageView["field"];
 }
 
 /** The fields of a line as the daemon writes them; a test names what it changes. */
@@ -84,6 +86,7 @@ export class Session {
       ...(options.inThread && { thread: this.prompt }),
       ...(options.thread && { thread: options.thread }),
       ...(options.files && { files: options.files }),
+      ...(options.field && { field: options.field }),
     });
     this.views.push(view);
     this.state = takeViews(this.state, [view]);

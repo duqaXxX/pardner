@@ -1,5 +1,5 @@
 /**
- * The app's rows of the model's writers table (P1 design 2.6: kinds 1, 2 and 10) against a real
+ * The app's rows of the model's writers table (P1 design 2.6: kinds 1, 2 and 10, and the thread's note, a kind 11) against a real
  * relay: each message is sent through the link's `channels:send` over a paired connection, and read
  * back by the scripted device, which checks the header's `thread` and the content it opens.
  */
@@ -12,6 +12,8 @@ import { createChannels } from "../../../desktop/link/channels.ts";
 import { Hub } from "../../../desktop/link/hub.ts";
 import type { LinkHooks, PairingCore } from "../../../desktop/link/pairing.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { fieldName } from "../../../src/protocol/fields.ts";
+import { deviceId } from "../../../src/protocol/ids.ts";
 import { SIGN } from "../../../src/protocol/index.ts";
 import { rig } from "../../chat/relay/relay-rig.ts";
 import { makeProof } from "../../protocol/proof.ts";
@@ -77,7 +79,8 @@ async function paired(t: TestContext) {
     }
     return assert.fail("the relay never held the message");
   };
-  return { r, channel: toHex(r.talk.channel), root, sent };
+  const self = deviceId(app.platform, app.signing, app.receiving);
+  return { r, channel: toHex(r.talk.channel), root, sent, app, self };
 }
 
 const hexRef = (ref: { device: Uint8Array; name: Uint8Array } | undefined) =>
@@ -145,4 +148,22 @@ test("writers row 10: a reply of the link's names the request, goes to its sende
   assert.deepEqual(hexRef(reply.header.re), request);
   assert.deepEqual(hexRef(reply.header.thread), root);
   assert.deepEqual(reply.content.answer, { type: "permission", allow: true });
+});
+
+test("writers row 11: a note of the link's is the field message of its thread's root, sent by this device", {
+  timeout: 300_000,
+}, async (t) => {
+  const { app, channel, root, sent, self } = await paired(t);
+  const rootRef = { device: Buffer.from(root.device, "hex"), name: Buffer.from(root.name, "hex") };
+  const name = toHex(fieldName(app.platform, rootRef, "note"));
+  for (const text of ["Why it exists\nand where I left off", ""]) {
+    const note = await sent({ is: "note", channel, thread: root, text });
+    assert.equal(note.header.kind, 11);
+    assert.equal(note.header.to, undefined);
+    assert.deepEqual(hexRef(note.header.thread), root);
+    assert.deepEqual(hexRef(note.header.re), { device: toHex(self), name });
+    assert.deepEqual(note.header.sender, self);
+    const { thread: _header, ...content } = note.content; // `body` adds the header's thread
+    assert.deepEqual(content, { note: text });
+  }
 });

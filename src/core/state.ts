@@ -139,6 +139,11 @@ export interface ThreadState {
   // restart and an idle close. Ids, never content; replaced at each answer, cleared when the
   // thread's session id changes; empty in a file without it.
   readonly terminalsAllowed: readonly string[];
+  // Whether the session's title was given to the chat to hold apart from the thread's messages
+  // (`ChatProvider.publishTitle`, or a `titleThread` of a chat that has it), so that a start gives
+  // the title of a thread titled before that only once. A flag, never the title; written only
+  // when true (`title_published`), false in a file without it, kept when the session changes.
+  readonly titlePublished: boolean;
 }
 
 /** A rewind's cut waiting for its prompt: the prompt it is at, and the agent's token for it. */
@@ -179,6 +184,7 @@ export function threadState(
     forkNamed: true,
     pendingCut: null,
     terminalsAllowed: [],
+    titlePublished: false,
     ...fields,
   };
 }
@@ -349,6 +355,7 @@ export function parseThread(raw: Raw): ThreadState {
     forkNamed: forkOf === null || forkFlag(raw.fork_of, "named"),
     pendingCut: parsePendingCut(raw.pending_cut),
     terminalsAllowed: stringList(raw.terminals_allowed),
+    titlePublished: raw.title_published === true,
   };
 }
 
@@ -692,6 +699,14 @@ export class StateStore {
     const current = this.thread(channelId, threadId);
     if (current !== null && !current.forkNamed) {
       this.setThread(channelId, threadId, { ...current, forkNamed: true });
+    }
+  }
+
+  /** The thread's title was given to the chat to hold apart (`titlePublished`); a no-op when it was, or for an unknown thread. */
+  markTitlePublished(channelId: string, threadId: string): void {
+    const current = this.thread(channelId, threadId);
+    if (current !== null && !current.titlePublished) {
+      this.setThread(channelId, threadId, { ...current, titlePublished: true });
     }
   }
 
@@ -1072,6 +1087,7 @@ export class StateStore {
                   ...(t.terminalsAllowed.length > 0 && {
                     terminals_allowed: [...t.terminalsAllowed],
                   }),
+                  ...(t.titlePublished && { title_published: true }),
                 },
               ]),
             ),

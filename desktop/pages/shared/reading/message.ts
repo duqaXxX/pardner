@@ -2,7 +2,9 @@
  * A message as the screens read it (app data design, 4.1 and 6): the link's view, with its body read once by kind (relay chat module design,
  * 3.7 and 3.8). What the body does not say is `unreadable`, never a throw: the text comes from another device and is checked here as data.
  */
+import type { FieldSlot, FieldValue } from "../../../../src/protocol/fields.ts";
 import { fits, hidden, hiddenInName } from "./code-points.ts";
+import { FIELD_SLOTS, readFieldContent } from "./field-content.ts";
 import {
   BYTE_ORDER_MARK,
   type Hex,
@@ -306,6 +308,17 @@ function readChannelState(o: Record<string, unknown>): ChannelState | undefined 
   return { bind: { folder: o.folder, state: state as Bind["state"] }, defaults, unbound, github };
 }
 
+/** What the link tags a field message with (thread fields design 7), and what its content says. */
+export interface MessageField {
+  readonly slot: FieldSlot;
+  /** The kind of the sender's device the link read from the device logs; absent when it could not tell. */
+  readonly senderKind?: "app" | "bot";
+  /** Whether this device opened the content: false with no key for its epoch. */
+  readonly opened: boolean;
+  /** The slot's value, when the content opened and reads as the slot's. */
+  readonly value?: FieldValue;
+}
+
 export interface Message {
   readonly item: "message";
   readonly position: number;
@@ -349,6 +362,8 @@ export interface Message {
   readonly panel?: string;
   /** A kind 5 that names the time the file it carries was last changed, on the bot's clock. */
   readonly modified?: number;
+  /** A field message of its thread, opened or not: it holds a value of the thread and is read as no other message is. */
+  readonly field?: MessageField;
 }
 
 /** The reference of a message: its sender and its name. */
@@ -507,6 +522,20 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
   }
 }
 
+/** The link's tag of a field message, with the value of `content`; `undefined` for a tag that names no slot of the four. */
+function readFieldTag(tag: unknown, content: string | undefined): MessageField | undefined {
+  if (!isRecord(tag) || !FIELD_SLOTS.includes(tag.slot as FieldSlot)) return undefined;
+  const slot = tag.slot as FieldSlot;
+  const kind = tag.senderKind === "app" || tag.senderKind === "bot" ? tag.senderKind : undefined;
+  const value = content === undefined ? undefined : readFieldContent(slot, content);
+  return {
+    slot,
+    ...(kind && { senderKind: kind }),
+    opened: content !== undefined,
+    ...(value && { value }),
+  };
+}
+
 /** A view the link delivered (`{do: "message", ...}`), or `undefined` when it is not one. */
 export function readMessage(view: unknown): Message | undefined {
   if (!isRecord(view) || view.do !== "message") return undefined;
@@ -542,6 +571,7 @@ export function readMessage(view: unknown): Message | undefined {
   const channelState =
     k === 8 && fields && !bytes?.startsWith(BYTE_ORDER_MARK) ? readChannelState(fields) : undefined;
   const modified = k === 5 ? jsonNumber(fields?.modified) : undefined;
+  const field = readFieldTag(view.field, bytes);
   return {
     item: "message",
     position: position as number,
@@ -569,5 +599,6 @@ export function readMessage(view: unknown): Message | undefined {
     open: k === 2 && fields?.open === true,
     ...(k === 2 && typeof fields?.panel === "string" && { panel: fields.panel }),
     ...(modified !== undefined && { modified }),
+    ...(field && { field }),
   };
 }

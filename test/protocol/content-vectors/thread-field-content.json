@@ -1,0 +1,500 @@
+{
+  "structure": "thread-field-content",
+  "version": 1,
+  "source": "thread fields design (#451), section 4, 2026-12-16; synthetic values. `content` is the JSON of a field message (kind 11, `re` its sender's own and the field name of its `thread` and `slot`), or `raw` its text when it is no JSON; `read` is what a reader takes from it, null when the whole item does not read. Each slot is written whole: `title` the thread's title; `settings` the object a turn-end carries (model, effort, mode, bypass, an optional advisor and an optional planStays, taken only when true); `work` the session's line and the session's cost with its time, each optional; `note` 0 to 500 characters (code points), empty for no note. A key a reader does not know is skipped; a known key that does not read leaves the whole item unread",
+  "cases": [
+    {
+      "name": "a title",
+      "slot": "title",
+      "content": {
+        "title": "Fix the login"
+      },
+      "read": {
+        "title": "Fix the login"
+      }
+    },
+    {
+      "name": "an empty title, which the reader takes as it is",
+      "slot": "title",
+      "content": {
+        "title": ""
+      },
+      "read": {
+        "title": ""
+      }
+    },
+    {
+      "name": "a title beside a key a later version adds, which is skipped",
+      "slot": "title",
+      "content": {
+        "title": "Fix the login",
+        "lang": "en"
+      },
+      "read": {
+        "title": "Fix the login"
+      }
+    },
+    {
+      "name": "a title that is no text",
+      "slot": "title",
+      "content": {
+        "title": 3
+      },
+      "read": null
+    },
+    {
+      "name": "no title",
+      "slot": "title",
+      "content": {},
+      "read": null
+    },
+    {
+      "name": "a content that is no object",
+      "slot": "title",
+      "content": [
+        "Fix the login"
+      ],
+      "read": null
+    },
+    {
+      "name": "a content that is no JSON",
+      "slot": "title",
+      "raw": "{title",
+      "read": null
+    },
+    {
+      "name": "the settings a turn-end carries",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        }
+      },
+      "read": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        }
+      }
+    },
+    {
+      "name": "settings with the advisor",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false,
+          "advisor": "opus"
+        }
+      },
+      "read": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false,
+          "advisor": "opus"
+        }
+      }
+    },
+    {
+      "name": "plan that stays in the next process",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "plan",
+          "bypass": false,
+          "planStays": true
+        }
+      },
+      "read": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "plan",
+          "bypass": false,
+          "planStays": true
+        }
+      }
+    },
+    {
+      "name": "a planStays that is not true is skipped, as the bot skips it",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "plan",
+          "bypass": false,
+          "planStays": false
+        }
+      },
+      "read": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "plan",
+          "bypass": false
+        }
+      }
+    },
+    {
+      "name": "a key of the settings a later version adds is skipped",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false,
+          "speed": "fast"
+        }
+      },
+      "read": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        }
+      }
+    },
+    {
+      "name": "settings without bypass",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal"
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings with an empty model",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings with an empty effort",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "",
+          "mode": "normal",
+          "bypass": false
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings with a mode of no one's",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "auto",
+          "bypass": false
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings with an empty advisor",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false,
+          "advisor": ""
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings with an advisor that is no text",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false,
+          "advisor": 5
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings with a bypass that is no boolean",
+      "slot": "settings",
+      "content": {
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": 1
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "settings that are no object",
+      "slot": "settings",
+      "content": {
+        "settings": "opus"
+      },
+      "read": null
+    },
+    {
+      "name": "no settings",
+      "slot": "settings",
+      "content": {},
+      "read": null
+    },
+    {
+      "name": "the session's line and the cost",
+      "slot": "work",
+      "content": {
+        "session": "opus · effort high · main · ctx 12% · web",
+        "usage": {
+          "at": 1765000000000,
+          "cost": 1.25
+        }
+      },
+      "read": {
+        "session": "opus · effort high · main · ctx 12% · web",
+        "usage": {
+          "at": 1765000000000,
+          "cost": 1.25
+        }
+      }
+    },
+    {
+      "name": "the session's line alone",
+      "slot": "work",
+      "content": {
+        "session": "opus · ctx 3%"
+      },
+      "read": {
+        "session": "opus · ctx 3%"
+      }
+    },
+    {
+      "name": "the cost alone",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "at": 1765000000000,
+          "cost": 0
+        }
+      },
+      "read": {
+        "usage": {
+          "at": 1765000000000,
+          "cost": 0
+        }
+      }
+    },
+    {
+      "name": "neither, which a bot never writes",
+      "slot": "work",
+      "content": {},
+      "read": {}
+    },
+    {
+      "name": "a key of the usage a later version adds is skipped",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "at": 1765000000000,
+          "cost": 2,
+          "week": {
+            "percent": 3
+          }
+        }
+      },
+      "read": {
+        "usage": {
+          "at": 1765000000000,
+          "cost": 2
+        }
+      }
+    },
+    {
+      "name": "a session line that is no text",
+      "slot": "work",
+      "content": {
+        "session": 7
+      },
+      "read": null
+    },
+    {
+      "name": "a usage without its cost",
+      "slot": "work",
+      "content": {
+        "session": "opus",
+        "usage": {
+          "at": 1765000000000
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a usage without its time",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "cost": 1
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a negative cost",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "at": 1765000000000,
+          "cost": -1
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a cost over a billion dollars",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "at": 1765000000000,
+          "cost": 1000000001
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a time that is no whole number",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "at": 1.5,
+          "cost": 1
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a negative time",
+      "slot": "work",
+      "content": {
+        "usage": {
+          "at": -1,
+          "cost": 1
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a usage that is no object",
+      "slot": "work",
+      "content": {
+        "usage": 1
+      },
+      "read": null
+    },
+    {
+      "name": "a note of two lines",
+      "slot": "note",
+      "content": {
+        "note": "Why: the login fails on Safari\nLeft off: the cookie test"
+      },
+      "read": {
+        "note": "Why: the login fails on Safari\nLeft off: the cookie test"
+      }
+    },
+    {
+      "name": "an empty note, which means no note",
+      "slot": "note",
+      "content": {
+        "note": ""
+      },
+      "read": {
+        "note": ""
+      }
+    },
+    {
+      "name": "a note of 500 characters",
+      "slot": "note",
+      "content": {
+        "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "read": {
+        "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "a note of 501 characters",
+      "slot": "note",
+      "content": {
+        "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "read": null
+    },
+    {
+      "name": "a note of 500 characters outside the basic plane, 1,000 UTF-16 units",
+      "slot": "note",
+      "content": {
+        "note": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "read": {
+        "note": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      }
+    },
+    {
+      "name": "a note of 501 characters outside the basic plane",
+      "slot": "note",
+      "content": {
+        "note": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "read": null
+    },
+    {
+      "name": "a note that is no text",
+      "slot": "note",
+      "content": {
+        "note": null
+      },
+      "read": null
+    },
+    {
+      "name": "no note",
+      "slot": "note",
+      "content": {
+        "title": "Fix the login"
+      },
+      "read": null
+    }
+  ]
+}

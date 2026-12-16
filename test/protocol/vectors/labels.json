@@ -148,6 +148,12 @@
       "output": "19626c696e642d72656c61792f3120616e737765722d6e616d65"
     },
     {
+      "name": "field-name",
+      "op": "label",
+      "text": "blind-relay/1 field-name",
+      "output": "18626c696e642d72656c61792f31206669656c642d6e616d65"
+    },
+    {
       "name": "deletion",
       "op": "label",
       "text": "blind-relay/1 deletion",

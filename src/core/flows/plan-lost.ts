@@ -1,5 +1,5 @@
 /**
- * A thread the daemon last told to be in plan mode, by an earlier run whose process is gone
+ * A thread an earlier run of the daemon left shown in plan mode, whose process is gone
  * (`ChatInbound.planLost`): plan ended with that process, however it ended, so the thread is told
  * the mode its next prompt runs in. A stored bypass switch decides it, since a `/bypass` word can
  * store one and write no settings; while none was chosen, the logged `settings.bypass` does: it is

@@ -48,6 +48,8 @@ interface SendOptions {
   re?: Ref;
   thread?: Ref;
   name?: number;
+  /** The link's tag of a field message. */
+  field?: MessageView["field"];
 }
 
 export class Deck {
@@ -83,6 +85,7 @@ export class Deck {
       ...(options.to !== undefined && { to: options.to }),
       ...(options.re && { re: options.re }),
       ...(options.thread && { thread: options.thread }),
+      ...(options.field && { field: options.field }),
     });
     const placed = { ...view, channel: filled(channel, 32) };
     this.views.push(placed);

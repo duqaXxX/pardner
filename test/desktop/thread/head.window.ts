@@ -76,13 +76,14 @@ test("the title is the session's newest, on one line as it is marked, and none i
   assert.deepEqual(await problems(page), []);
 });
 
-test("the menu offers Delete Thread… where a device of the person wrote the opening message", async () => {
+test("the menu offers Add note, then Delete Thread… where a device of the person wrote the opening message", async () => {
   const talk = new Talk();
   await show(page, talk);
   assert.equal(await count(page, ACTIONS), 1);
   await page.click(ACTIONS);
   await page.until("globalThis.__menus.length === 1");
   assert.deepEqual(await page.eval("globalThis.__menus[0].items"), [
+    { is: "item", id: "note", label: "Add note" },
     { is: "item", id: "delete", label: "Delete Thread…" },
   ]);
   // The question says what the thread does when the choice is made: it runs when the menu opens, and no longer when it answers.
@@ -112,13 +113,18 @@ test("the menu offers Delete Thread… where a device of the person wrote the op
   assert.deepEqual(await problems(page), []);
 });
 
-test("an opening message of none of the person's devices has no menu", async () => {
+test("an opening message of none of the person's devices offers the note alone", async () => {
   const list = devices();
   await show(page, new Talk(), {
     list: { ...list, rows: list.rows.filter((r) => r.kind === "bot") },
   });
   assert.equal(await count(page, ".pd-thread-head"), 1);
-  assert.equal(await count(page, ACTIONS), 0);
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 1");
+  assert.deepEqual(await page.eval("globalThis.__menus[0].items"), [
+    { is: "item", id: "note", label: "Add note" },
+  ]);
+  await page.eval("globalThis.__menus[0].answer(null)");
 });
 
 test("the close button says what it does and closes", async () => {
@@ -378,4 +384,69 @@ test("a change in another thread renders nothing in the head or the activity row
   await more(page, talk, from, "true");
   await frames(page);
   assert.deepEqual(await page.eval("globalThis.__renders"), []);
+});
+
+// MARK: the thread's fields (thread fields design 7)
+
+/** A field message of the bot's in the thread, tagged with its slot as the link tags it. */
+const field = (talk: Talk, slot: "title" | "settings" | "work", content: object) =>
+  talk.put(11, BOT, content, {
+    inThread: true,
+    re: [BOT, 0xf0],
+    field: { slot, senderKind: "bot" },
+  });
+
+test("the head draws the thread's slots over the bot's messages, and the mode mark of the newer of its work and settings slots", async () => {
+  const talk = new Talk();
+  talk.say("title", "From the text");
+  turnEnd(talk, "⏸ plan · Haiku 5.5 · effort low", 0.5, {
+    model: "haiku",
+    effort: "low",
+    mode: "plan",
+    bypass: false,
+  });
+  field(talk, "title", { title: "From the field" });
+  field(talk, "work", {
+    session: "Opus 5.5 · effort high · ctx 34%",
+    usage: { at: 2, cost: 1.84 },
+  });
+  field(talk, "settings", {
+    settings: { model: "opus", effort: "high", mode: "bypass", bypass: true, advisor: "haiku" },
+  });
+  // The bot's own messages after the slots, as an app that does not know them reads them: the slots stand.
+  talk.say("title", "A newer text");
+  turnEnd(talk, "Sonnet · effort max", 9, {
+    model: "sonnet",
+    effort: "max",
+    mode: "normal",
+    bypass: false,
+  });
+  await show(page, talk, { panel: 700 });
+  await tell(page, profile("mini"));
+  await page.until("document.querySelector('.pd-session').title.includes('API')");
+  const facts = () => all<string>(page, ".pd-session > *", "el.textContent");
+  assert.deepEqual(await texts(page, ".pd-thread-title"), ["From the field"]);
+  assert.deepEqual(await facts(), [
+    "⚡ bypass",
+    "Opus 5.5",
+    "advisor haiku",
+    "effort high",
+    "Context 34%",
+    "API",
+    "$1.84 this session",
+  ]);
+  // A newer work slot: its line is newer than the settings, so its own mark stands, and the slot is whole: no cost.
+  const first = "document.querySelector('.pd-session > :first-child')?.textContent";
+  let from = talk.views.length;
+  field(talk, "work", { session: "⏸ plan · Opus 5.5 · effort high" });
+  await more(page, talk, from, `${first} === '⏸ plan'`);
+  assert.deepEqual(await facts(), ["⏸ plan", "Opus 5.5", "advisor haiku", "effort high"]);
+  // A newer settings slot: its mode is the mark again.
+  from = talk.views.length;
+  field(talk, "settings", {
+    settings: { model: "opus", effort: "high", mode: "normal", bypass: false },
+  });
+  await more(page, talk, from, `${first} === 'Opus 5.5'`);
+  assert.deepEqual(await facts(), ["Opus 5.5", "effort high"]);
+  assert.deepEqual(await problems(page), []);
 });

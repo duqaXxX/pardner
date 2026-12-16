@@ -192,18 +192,68 @@ test("the thread's deletion closes the panel", async () => {
 
 // MARK: the head
 
-test("the head's actions follow the device list", async () => {
+test("the head's Delete Thread… follows the device list, beside the note", async () => {
   const talk = new Talk();
   talk.answer();
   await app(talk);
   await openThread(talk.prompt);
   const actions = `${PANEL} [aria-label="Thread actions"]`;
   assert.equal(await count(page, actions), 1);
+  /** Clicks `…` and gives the labels of the menu the page popped (the fixture answers it with no choice). */
+  const labels = async () => {
+    const popped = (await calls(page, "popMenu")).length;
+    await page.click(actions);
+    await waitFor("the menu", async () => (await calls(page, "popMenu")).length > popped);
+    const menu = (await calls(page, "popMenu")).at(-1) as { items: { label: string }[] };
+    return menu.items.map((item) => item.label);
+  };
+  assert.deepEqual(await labels(), ["Add note", "Delete Thread…"]);
   const all = devices();
   await page.emit("link:devices", { ...all, rows: all.rows.filter((r) => r.kind === "bot") });
-  await page.until(gone(actions));
+  await frames(page);
+  assert.deepEqual(await labels(), ["Add note"]);
   await page.emit("link:devices", all);
-  await page.until(has(actions));
+  await frames(page);
+  assert.deepEqual(await labels(), ["Add note", "Delete Thread…"]);
+});
+
+test("the app's head writes the thread's note through channels:send and shows it from the link's outbox", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk);
+  await openThread(talk.prompt);
+  const name = "51".repeat(16);
+  await page.set({ popMenu: "note", send: { is: "queued", name } });
+  await page.click(`${PANEL} [aria-label="Thread actions"]`);
+  await page.until(`document.activeElement?.matches("${PANEL} .pd-note-field") === true`);
+  await page.type("Why it exists");
+  await page.click(`${PANEL} .pd-note-actions button[type="submit"]`);
+  const thread = { device: keyOf(talk.prompt).slice(0, 64), name: keyOf(talk.prompt).slice(64) };
+  await waitFor("the send", async () => (await calls(page, "send")).length === 1);
+  assert.deepEqual(await calls(page, "send"), [
+    { message: { is: "note", channel: CHANNEL_ID, thread, text: "Why it exists" } },
+  ]);
+  const item = {
+    name,
+    kind: 11,
+    thread,
+    re: { device: thread.device, name: "f0".repeat(16) },
+    content: '{"note":"Why it exists"}',
+    state: "waiting" as const,
+    files: [],
+  };
+  await page.emit("link:channels", {
+    outboxes: { [CHANNEL_ID]: [item] },
+    faulted: [],
+    undelivered: {},
+  });
+  await page.press("Escape");
+  await page.until(has(`${PANEL} [aria-label="Note"]`));
+  assert.equal(await count(page, PANEL), 1, "Escape closed the note, not the panel");
+  await page.click(`${PANEL} [aria-label="Note"]`);
+  await page.until(
+    `document.querySelector("${PANEL} .pd-note > .pd-note-text")?.textContent === "Why it exists"`,
+  );
 });
 
 // MARK: the task list

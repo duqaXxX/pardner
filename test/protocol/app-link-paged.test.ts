@@ -10,6 +10,7 @@ import { toHex } from "../../src/protocol/bytes.ts";
 import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
+import { type FieldSlot, fieldDraft, fieldName, fieldSlot } from "../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import type { AppEffect, MessageView } from "../../src/protocol/index.ts";
@@ -20,6 +21,7 @@ import {
   KIND_PROFILE,
   KIND_STATE,
   type MessageHeader,
+  messageChecker,
   type Reference,
   sealMessage,
 } from "../../src/protocol/messages.ts";
@@ -1626,4 +1628,458 @@ test("a drop keeps what a message still in flight names: the root a held page br
     "the root of the members in flight stays",
   );
   assert.equal(gone.includes(toHex(newer.ref.name)), true, "what nothing in flight names goes");
+});
+
+/** A field message of `by`'s of `slot` in the thread rooted at `root` (thread fields design 4), in `e` (the channel's first epoch unless told). */
+const field = (w: World, by: Keyed, root: Reference, slot: FieldSlot, e = w.epoch) =>
+  w.put(by, w.s.channel, e, {
+    kind: 11,
+    thread: root,
+    re: { device: by.id, name: fieldName(platform, root, slot) },
+  });
+
+/**
+ * A closed thread's root with fields of each sender: two titles of the bot's, its settings, a note of the app's own and one of another app of alice's; beside
+ * them an ordinary edit of the bot's in the thread (the request it withdraws) and a kind 11 whose `re` is a field name of the root but whose `thread` is another
+ * root. Then 150 texts and, newest, a reply in the thread, so that a page of the channel reaches the root through the reply alone.
+ */
+function fielded() {
+  const other = keyed(); // a second app of alice's
+  const w = world(other);
+  const root = w.say();
+  const f = {
+    title1: field(w, w.s.bot, root.ref, "title"),
+    title2: field(w, w.s.bot, root.ref, "title"),
+    settings: field(w, w.s.bot, root.ref, "settings"),
+    note: field(w, w.s.alice.first, root.ref, "note"),
+    noteOther: field(w, other, root.ref, "note"),
+  };
+  const request = w.bot(9, { re: root.ref, thread: root.ref });
+  const withdrawn = w.bot(11, { re: request.ref, thread: root.ref });
+  const elsewhere = w.say();
+  const stray = w.bot(11, {
+    thread: elsewhere.ref,
+    re: { device: w.s.bot.id, name: fieldName(platform, root.ref, "title") },
+  });
+  const texts = Array.from({ length: 150 }, () => w.say());
+  const reply = w.say({ thread: root.ref });
+  return { w, other, root, f, request, withdrawn, elsewhere, stray, texts, reply };
+}
+const newestFields = (f: ReturnType<typeof fielded>["f"]) =>
+  [f.title2, f.settings, f.note, f.noteOther].map((x) => x.position);
+
+/** Every page of `channel` asked and answered, so that the screens hold the whole channel. */
+function pageAll(a: ReturnType<typeof app>, channel: Bytes, now = 1) {
+  for (;;) {
+    const r = a.link.page(channel, now);
+    assert.ok(typeof r === "object");
+    if (pages(a.serve(a.settle(r.effects, now), now))[0]?.done) return;
+  }
+}
+
+test("thread fields 6.1: a channel's page that asks a thread's root asks, in the same batch, the newest field message of each slot and sender of it, and nothing older or of another root [model L12, thread fields]", () => {
+  const { w, root, f, request, withdrawn, stray, reply } = fielded();
+  const a = app(w);
+  a.launch();
+  const r = a.link.page(w.s.channel, 1);
+  assert.ok(typeof r === "object");
+  const fx = a.settle(r.effects, 1);
+  const list = asked(fx);
+  assert.equal(list.includes(root.position), true, "the reply names the root by its thread");
+  for (const p of newestFields(f))
+    assert.equal(list.includes(p), true, `the field at ${p} is asked`);
+  for (const [what, p] of [
+    ["the older title", f.title1.position],
+    ["the ordinary edit", withdrawn.position],
+    ["the request", request.position],
+    ["a field name of another root", stray.position],
+  ] as const)
+    assert.equal(list.includes(p), false, `${what} is not asked`);
+  assert.equal(
+    gets(fx).length,
+    1,
+    "one get: the screens hear of the root and of its fields together",
+  );
+  const done = a.serve(fx, 1);
+  const told = views(done).map((v) => v.position);
+  for (const p of [root.position, ...newestFields(f), reply.position])
+    assert.equal(told.includes(p), true);
+  assert.ok(at(done, "page") > done.findLastIndex((e) => e.do === "deliver"), "with the page");
+});
+
+test("thread fields 6.1: a page the relay refused after the root's got holds the root alone; the next page keeps the held root under it and asks its newest fields [model L12, thread fields; row 7]", () => {
+  const { w, root, f, reply } = fielded();
+  const a = app(w);
+  a.launch();
+  const r = a.link.page(w.s.channel, 1);
+  assert.ok(typeof r === "object");
+  const [get] = gets(a.settle(r.effects, 1));
+  assert.ok(get);
+  const refused = a.give(
+    [w.s.wire.got(get.request, root.position), { type: "result", request: get.request, code: 1 }],
+    2,
+  );
+  assert.deepEqual(pages(refused), [{ page: r.page, done: false, root: undefined }]);
+  assert.deepEqual(
+    views(refused).map((v) => v.position),
+    [root.position],
+    "the root is held, none of its fields",
+  );
+  const next = a.link.page(w.s.channel, 3);
+  assert.ok(typeof next === "object");
+  const list = asked(a.settle(next.effects, 3));
+  assert.equal(list.includes(root.position), false, "the root is held");
+  assert.equal(list.includes(reply.position), true, "the page is asked again");
+  for (const p of newestFields(f))
+    assert.equal(list.includes(p), true, `the field at ${p} is asked`);
+  assert.equal(list.includes(f.title1.position), false);
+});
+
+test("thread fields 6.1: a thread's page asks its root with the newest field of each slot and sender, and no older field below its newest 100 members [model L14, thread fields]", () => {
+  const w = world();
+  const root = w.say();
+  const old = field(w, w.s.bot, root.ref, "title");
+  const title = field(w, w.s.bot, root.ref, "title");
+  const note = field(w, w.s.alice.first, root.ref, "note");
+  const members = Array.from({ length: 120 }, () => w.say({ thread: root.ref }));
+  const a = app(w);
+  a.launch();
+  const r = a.link.page(w.s.channel, 1, root.ref);
+  assert.ok(typeof r === "object");
+  assert.deepEqual(asked(a.settle(r.effects, 1)), [
+    root.position,
+    title.position,
+    note.position,
+    ...nth(members, 20, 120),
+  ]);
+  assert.equal(old.position < title.position, true);
+});
+
+test("thread fields 6.2: a thread taken whole holds every field message of its root: open at the start, and fetched by a live message [model L5, thread fields]", () => {
+  const w = world();
+  const open = w.prompt(); // never answered
+  const fields = [
+    field(w, w.s.bot, open.ref, "title"),
+    field(w, w.s.bot, open.ref, "title"),
+    field(w, w.s.alice.first, open.ref, "note"),
+  ];
+  const closed = w.say();
+  const closedFields = [
+    field(w, w.s.bot, closed.ref, "title"),
+    field(w, w.s.bot, closed.ref, "work"),
+  ];
+  for (let i = 0; i < 150; i++) w.say();
+  const a = app(w);
+  const first = a.start();
+  assert.deepEqual(asked(first), [open.position, ...fields.map((x) => x.position)]);
+  a.serve(first);
+  const from = w.s.wire.items.length;
+  w.say({ thread: closed.ref });
+  assert.deepEqual(asked(a.give(w.s.wire.push(from), 5)), [
+    closed.position,
+    ...closedFields.map((x) => x.position),
+  ]);
+});
+
+test("thread fields 6.3: a drop that keeps a root keeps the newest held field of each slot and sender of it; the older title, the ordinary edit and a field name of another root go, and a drop that lets the root go lets its fields go [model L6, thread fields]", () => {
+  const { w, root, f, withdrawn, stray, reply } = fielded();
+  const a = app(w);
+  a.launch();
+  pageAll(a, w.s.channel);
+  const channel = w.s.channel;
+  const name = (x: { ref: Reference }) => toHex(x.ref.name);
+  const gone = hexes(a.link.drop(channel, reply.position));
+  for (const x of [root, f.title2, f.settings, f.note, f.noteOther])
+    assert.equal(gone.includes(name(x)), false, "kept with the reply's root");
+  for (const x of [withdrawn, stray]) assert.equal(gone.includes(name(x)), true, "dropped");
+  assert.equal(
+    gone.includes(name(f.title1)),
+    false,
+    "the older title was never asked: a field is no message of a page (6.6)",
+  );
+  const all = hexes(a.link.drop(channel, w.s.wire.items.length));
+  for (const x of [reply, root, f.title2, f.settings, f.note, f.noteOther])
+    assert.equal(all.includes(name(x)), true, "dropped with the root");
+});
+
+test("thread fields 6.3: a drop while a page that asks the root is in flight keeps the field held before it: once the page is told, the root and its title are held [thread fields, a drop mid-page]", () => {
+  const w = world();
+  const root = w.say();
+  for (let i = 0; i < 150; i++) w.say();
+  w.say({ thread: root.ref });
+  const a = app(w);
+  a.launch();
+  const from = w.s.wire.items.length;
+  const title = field(w, w.s.bot, root.ref, "title");
+  a.give(w.s.wire.push(from), 5); // held alone (6.4)
+  const r = a.link.page(w.s.channel, 6);
+  assert.ok(typeof r === "object");
+  const fx = a.settle(r.effects, 6);
+  assert.equal(asked(fx).includes(root.position), true);
+  assert.equal(
+    asked(fx).includes(title.position),
+    false,
+    "held: the newest of its slot and sender",
+  );
+  const gone = hexes(a.link.drop(w.s.channel, title.position + 1));
+  assert.equal(gone.includes(toHex(title.ref.name)), false, "the root in flight keeps its field");
+  const done = a.serve(fx, 7);
+  assert.equal(
+    views(done).some((v) => v.position === root.position),
+    true,
+  );
+  const again = a.link.page(w.s.channel, 8);
+  assert.ok(typeof again === "object");
+  assert.equal(asked(a.settle(again.effects, 8)).includes(title.position), false, "still held");
+});
+
+test("thread fields 6.4: a live field message fetches no thread: without its root it is held alone and the page that brings the root asks no older field of its slot and sender; with the root held it is held alone; a kind 11 that is no field still fetches its thread [model L5, thread fields]", () => {
+  const w = world();
+  const root = w.say();
+  const old = field(w, w.s.bot, root.ref, "title");
+  const settings = field(w, w.s.bot, root.ref, "settings");
+  const elsewhere = w.say();
+  const answered = w.say({ thread: elsewhere.ref });
+  for (let i = 0; i < 150; i++) w.say();
+  w.say({ thread: root.ref });
+  const a = app(w);
+  a.launch();
+  let from = w.s.wire.items.length;
+  const title = field(w, w.s.bot, root.ref, "title");
+  const live = a.give(w.s.wire.push(from), 5);
+  assert.deepEqual(
+    views(live).map((v) => v.position),
+    [title.position],
+    "told at once",
+  );
+  assert.deepEqual(asked(live), [], "the thread is not fetched");
+  const r = a.link.page(w.s.channel, 6);
+  assert.ok(typeof r === "object");
+  const fx = a.settle(r.effects, 6);
+  const list = asked(fx);
+  assert.equal(list.includes(root.position), true);
+  assert.equal(list.includes(settings.position), true);
+  assert.equal(
+    list.includes(old.position),
+    false,
+    "the title held is the newest of its slot and sender",
+  );
+  a.serve(fx, 6);
+  from = w.s.wire.items.length;
+  const work = field(w, w.s.bot, root.ref, "work");
+  const held = a.give(w.s.wire.push(from), 7);
+  assert.deepEqual(
+    views(held).map((v) => v.position),
+    [work.position],
+  );
+  assert.deepEqual(asked(held), [], "with the root held the field is held alone");
+  from = w.s.wire.items.length;
+  w.bot(11, {
+    thread: elsewhere.ref,
+    re: { device: w.s.bot.id, name: fieldName(platform, root.ref, "title") },
+  });
+  assert.deepEqual(
+    asked(a.give(w.s.wire.push(from), 8)),
+    [elsewhere.position, answered.position],
+    "no field: its thread is fetched whole, as before",
+  );
+});
+
+test("thread fields 6.5: after a relay restart the start set asks again what the screens held and the newest unheld field of each slot and sender of each root it asks, one written while the relay was down included [model L5, L6, thread fields]", () => {
+  const { w, other, root, f, reply } = fielded();
+  const a = app(w);
+  a.launch();
+  const r = a.link.page(w.s.channel, 1);
+  assert.ok(typeof r === "object");
+  a.serve(a.settle(r.effects, 1), 1); // the root and its newest fields are held
+  a.drop(2);
+  w.s.wire.incarnation = fill(8, 16);
+  const title = field(w, w.s.bot, root.ref, "title");
+  const note = field(w, other, root.ref, "note");
+  const fx = a.connect(60_000, 0, a.stubs);
+  const list = asked(fx);
+  for (const p of [root.position, reply.position, f.title2.position, f.settings.position])
+    assert.equal(list.includes(p), true, `the held ${p} is asked again`);
+  assert.equal(list.includes(title.position), true, "the title written while the relay was down");
+  assert.equal(list.includes(note.position), true, "and the other app's new note");
+  assert.equal(list.includes(f.title1.position), false);
+  const done = a.serve(fx, 60_000);
+  assert.deepEqual(
+    views(done)
+      .map((v) => v.position)
+      .sort((x, y) => x - y),
+    [title.position, note.position],
+    "the new fields alone are told: what the screens held is asked again silently",
+  );
+  assert.equal(has(done, "loaded"), true);
+});
+
+test("thread fields 6.6: a title written on each old thread and a note are no seed of the channel's newest page and take none of its 100 places: no old root is asked; paging back brings each root with its newest fields, never a superseded one, and ends [model thread fields 6 point 6]", () => {
+  const w = world();
+  const roots = Array.from({ length: 30 }, () => w.say());
+  const first = roots[0] as (typeof roots)[number];
+  const older = Array.from({ length: 75 }, () => w.say());
+  const superseded = field(w, w.s.bot, first.ref, "title"); // between ordinary messages
+  const newer = Array.from({ length: 75 }, () => w.say());
+  const titles = roots.map((r) => field(w, w.s.bot, r.ref, "title")); // one title per old thread, as the backfill writes them
+  const note = field(w, w.s.alice.first, first.ref, "note");
+  const texts = [...older, ...newer].map((x) => x.position);
+  const a = app(w);
+  a.launch();
+  const r = a.link.page(w.s.channel, 1);
+  assert.ok(typeof r === "object");
+  const fx = a.settle(r.effects, 1);
+  assert.deepEqual(
+    asked(fx),
+    texts.slice(-100),
+    "the newest 100 ordinary messages: no field and no old root",
+  );
+  assert.deepEqual(
+    pages(a.serve(fx, 1)).map((p) => p.done),
+    [false],
+  );
+  assert.equal(a.link.floor(w.s.channel), texts.at(-100));
+  const next = a.link.page(w.s.channel, 2);
+  assert.ok(typeof next === "object");
+  const fx2 = a.settle(next.effects, 2);
+  assert.deepEqual(asked(fx2), [
+    ...roots.map((x) => x.position),
+    ...texts.slice(0, 50),
+    ...titles.map((x) => x.position),
+    note.position,
+  ]);
+  assert.equal(asked(fx2).includes(superseded.position), false);
+  assert.deepEqual(
+    pages(a.serve(fx2, 2)).map((p) => p.done),
+    [true],
+    "the superseded title left as a stub does not leave a page to ask",
+  );
+  const last = a.link.page(w.s.channel, 3);
+  assert.ok(typeof last === "object");
+  const fx3 = a.settle(last.effects, 3);
+  assert.deepEqual(asked(fx3), []);
+  assert.deepEqual(
+    pages(a.serve(fx3, 3)).map((p) => p.done),
+    [true],
+  );
+});
+
+test("thread fields 6.6: a drop does not follow a field's thread: a note written now and held keeps no old root below the bound, which goes with its field there; paging back asks the root and its title, not the held note [model thread fields 6 point 6]", () => {
+  const w = world();
+  const root = w.say();
+  const title = field(w, w.s.bot, root.ref, "title");
+  const texts = Array.from({ length: 150 }, () => w.say());
+  const a = app(w);
+  a.launch();
+  pageAll(a, w.s.channel);
+  const from = w.s.wire.items.length;
+  const note = field(w, w.s.alice.first, root.ref, "note");
+  assert.deepEqual(
+    views(a.give(w.s.wire.push(from), 5)).map((v) => v.position),
+    [note.position],
+  );
+  const gone = hexes(a.link.drop(w.s.channel, (texts[0] as (typeof texts)[number]).position));
+  for (const x of [root, title])
+    assert.equal(gone.includes(toHex(x.ref.name)), true, "only the held note names the root");
+  assert.equal(gone.includes(toHex(note.ref.name)), false, "above the bound");
+  const r = a.link.page(w.s.channel, 6);
+  assert.ok(typeof r === "object");
+  assert.deepEqual(asked(a.settle(r.effects, 6)), [root.position, title.position]);
+});
+
+test("thread fields 6.6: a thread's page takes no field as a seed, and 100 ordinary messages over a superseded field are the channel's last page: told done, and the next asks nothing [model thread fields 6 point 6]", () => {
+  const w = world();
+  const root = w.say();
+  const old = field(w, w.s.bot, root.ref, "title");
+  const title = field(w, w.s.bot, root.ref, "title");
+  const texts = Array.from({ length: 100 }, () => w.say());
+  const a = app(w);
+  a.launch();
+  const thread = a.link.page(w.s.channel, 1, root.ref);
+  assert.ok(typeof thread === "object");
+  const fx = a.settle(thread.effects, 1);
+  assert.deepEqual(asked(fx), [root.position, title.position], "not the older title");
+  a.serve(fx, 1);
+  const r = a.link.page(w.s.channel, 2);
+  assert.ok(typeof r === "object");
+  const fx2 = a.settle(r.effects, 2);
+  assert.deepEqual(
+    asked(fx2),
+    texts.map((x) => x.position),
+  );
+  assert.deepEqual(
+    pages(a.serve(fx2, 2)).map((p) => p.done),
+    [true],
+    "the older title alone is left: nothing older to ask",
+  );
+  const again = a.link.page(w.s.channel, 3);
+  assert.ok(typeof again === "object");
+  assert.deepEqual(asked(a.settle(again.effects, 3)), []);
+  assert.equal(old.position < title.position, true);
+});
+
+test("thread fields 6.6: after a relay restart a field stub that is not asked does not stop the floor's run: a superseded field among the held messages and a field written while the relay was down on a root not held [model thread fields 6 point 6; row 8]", () => {
+  const w = world();
+  const root = w.say();
+  const older = Array.from({ length: 150 }, () => w.say());
+  field(w, w.s.bot, root.ref, "title"); // among the messages the first page holds, its root not held
+  for (let i = 0; i < 50; i++) w.say();
+  const a = app(w);
+  a.launch();
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  a.serve(page.effects, 1);
+  const floor = a.link.floor(w.s.channel);
+  assert.equal(floor, (older[100] as (typeof older)[number]).position);
+  a.drop(2);
+  const title = field(w, w.s.bot, root.ref, "title"); // the newest stub, not asked: its root is not held
+  w.s.wire.incarnation = fill(8, 16);
+  const fx = a.connect(60_000, 0, a.stubs);
+  assert.equal(asked(fx).includes(title.position), false);
+  a.serve(fx, 60_000);
+  assert.equal(a.link.loaded, true);
+  assert.equal(a.link.floor(w.s.channel), floor, "the floor is where the held messages begin");
+});
+
+test("thread fields 7: the view of a field message carries its slot and its sender's kind of device, opened or not; any other message carries none [thread fields]", () => {
+  const w = world();
+  const root = w.say();
+  const late = lateEpoch(w);
+  const title = field(w, w.s.bot, root.ref, "title");
+  const note = field(w, w.s.alice.first, root.ref, "note");
+  const sealed = field(w, w.s.bot, root.ref, "work", late.epoch);
+  const edit = w.bot(11, { re: { device: w.s.bot.id, name: fill(8, 16) }, thread: root.ref });
+  const a = app(w);
+  a.launch();
+  const r = a.link.page(w.s.channel, 1);
+  assert.ok(typeof r === "object");
+  const told = new Map(views(a.serve(a.settle(r.effects, 1), 1)).map((v) => [v.position, v]));
+  assert.deepEqual(told.get(title.position)?.field, { slot: "title", senderKind: "bot" });
+  assert.deepEqual(told.get(note.position)?.field, { slot: "note", senderKind: "app" });
+  const unopened = told.get(sealed.position);
+  assert.equal(unopened?.text, undefined, "no key for its epoch");
+  assert.deepEqual(unopened?.field, { slot: "work", senderKind: "bot" });
+  for (const p of [root.position, edit.position])
+    assert.equal(told.get(p)?.field, undefined, `${p} is no field`);
+});
+
+test("thread fields 5: the app's outbox sends a field draft as any message, and the relay's check takes it from an app [thread fields, design probe]", () => {
+  const w = world();
+  const root = w.say();
+  const a = app(w);
+  a.launch();
+  const draft = fieldDraft(platform, w.s.alice.first.id, root.ref, { slot: "note", note: "why" });
+  assert.ok(draft.ok);
+  const sent = a.link.send(w.s.channel, draft.value, 2);
+  assert.ok(typeof sent === "object", `sent, not ${sent}`);
+  const submit = sentFrames(a.settle(sent.effects, 2)).find(
+    (x): x is Sent<"submit"> => x.type === "submit",
+  );
+  assert.ok(submit);
+  const verdict = messageChecker(platform, w.s.epochs, [w.s.log], false)(submit.signed, submit.sig);
+  assert.ok(verdict.ok, JSON.stringify(verdict));
+  const h = verdict.value.message.header;
+  assert.equal(h.kind, 11);
+  assert.deepEqual(h.thread, root.ref);
+  assert.equal(fieldSlot(platform, h), "note");
 });

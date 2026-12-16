@@ -3,7 +3,9 @@
  * title it shows for the session (generated, or set by the owner), and the chat gives it to the thread as
  * its name. A chat that replaces the root's words has them kept in `state.json` first (`rootPrompt`),
  * for `/status`; one that leaves the root alone never calls `keep`. Both
- * sides are optional capabilities; without either nothing happens.
+ * sides are optional capabilities; without either nothing happens. A chat that holds a thread's
+ * title apart from its messages (`publishTitle`) is given, once, the title of each thread titled
+ * before it held them (`publishTitles`).
  */
 import { ChatError } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
@@ -94,6 +96,8 @@ export class ThreadTitle {
           : undefined;
       await chat.titleThread(ref, title, keep);
       this.#shown = title;
+      // Such a chat holds the title apart in `titleThread` too: no start has to give it again.
+      if (chat.publishTitle !== undefined) state.markTitlePublished(this.#channel, this.#thread);
     } catch (error) {
       // A refusal that cannot change is not asked again until the title does. If the words were
       // kept for this edit and the edit is refused for good, the root still holds them.
@@ -104,6 +108,42 @@ export class ThreadTitle {
       // The name only: a title is the owner's content.
       logger.warning(
         `could not show the session's title of ${this.#channel}/${this.#thread}: ${errorName(error)}`,
+      );
+    }
+  }
+}
+
+/**
+ * Gives a chat that holds a thread's title apart (`ChatProvider.publishTitle`) the title of each
+ * thread with a session whose title it was never given (`ThreadState.titlePublished`), read from
+ * the agent, one thread at a time until `signal` aborts. A thread the agent has no title for, or
+ * whose read or write fails, is left for the next start, as one a turn is titling is until that
+ * turn's title is held. Never rejects.
+ */
+export async function publishTitles(
+  deps: Pick<SessionDeps, "agent" | "chat" | "state">,
+  signal: AbortSignal,
+): Promise<void> {
+  const { agent, chat, state } = deps;
+  if (chat.publishTitle === undefined) return;
+  if (!agent.capabilities.sessionTitles || agent.sessionTitle === undefined) return;
+  for (const [channel, thread, entry] of state.threads()) {
+    if (signal.aborted) return;
+    const session = entry.sessionId;
+    if (session === null || entry.titlePublished) continue;
+    try {
+      const title = await agent.sessionTitle(entry.directory, session);
+      if (!title || signal.aborted) continue;
+      // Read again: the thread may be gone, on another session, or titled by a turn meanwhile.
+      const now = state.thread(channel, thread);
+      if (now === null || now.sessionId !== session || now.titlePublished) continue;
+      // Not written: a turn is titling the thread, and marks it itself once its title is held.
+      if (await chat.publishTitle({ channel, thread }, title))
+        state.markTitlePublished(channel, thread);
+    } catch (error) {
+      // The name only: a title is the owner's content.
+      logger.warning(
+        `could not publish the session's title of ${channel}/${thread}: ${errorName(error)}`,
       );
     }
   }

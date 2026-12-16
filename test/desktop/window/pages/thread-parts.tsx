@@ -1,5 +1,5 @@
 // The test entry of the thread's head and foot (`thread/head.tsx`, `thread/activity.tsx`) and of the usage boxes (`shared/usage/`): the
-// real frame, with its own Escape listener, holding them on a real reading store over the fake host. `showParts` mounts them; each menu
+// real frame, with its own Escape listener, holding them on a real reading store over the fake host, the note's outbox from `link:channels`. `showParts` mounts them; each menu
 // popped waits in `__menus` until the test answers it; `__parts` keeps what they asked of their owner; `__intervals` gives the delays of
 // the intervals that run, `__tick` runs those of one delay and `__later` moves the clock on. The boxes have no refresh button until
 // `__refresh` says what one shows and which usages were answered; `__parts.asked` keeps the bots of each box clicked. Built with React's profiling build, so that
@@ -10,7 +10,12 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/profiling";
 import "../../../../desktop/pages/shared/tokens.css";
 import "../../../../desktop/pages/shared/base.css";
-import type { DevicesState, HostApi, MenuItem } from "../../../../desktop/host-interface.ts";
+import type {
+  ChannelsState,
+  DevicesState,
+  HostApi,
+  MenuItem,
+} from "../../../../desktop/host-interface.ts";
 import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
 import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
 import { Frame } from "../../../../desktop/pages/frame.tsx";
@@ -106,6 +111,24 @@ const menus = {
   onDelete: (ask: Ask) => void globalThis.__parts.deletions.push(ask),
 };
 
+// The note's outbox: what `link:channels` last said.
+let channels: ChannelsState | undefined;
+const linkHeard = new Set<() => void>();
+window.host.onChannels((told) => {
+  channels = told;
+  for (const listener of [...linkHeard]) listener();
+});
+const notes = {
+  host: window.host,
+  link: {
+    get: () => ({ channels }),
+    subscribe: (listener: () => void) => {
+      linkHeard.add(listener);
+      return () => void linkHeard.delete(listener);
+    },
+  },
+};
+
 const root = createRoot(document.getElementById("root") as HTMLElement);
 let current: Shown | undefined;
 const measure = (id: string) => void globalThis.__renders.push(id);
@@ -178,6 +201,7 @@ function render(): void {
                 channel={shown.channel}
                 thread={shown.thread}
                 menus={menus}
+                notes={notes}
                 onClose={() => {
                   globalThis.__parts.closed++;
                 }}

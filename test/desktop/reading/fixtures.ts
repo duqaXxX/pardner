@@ -34,6 +34,8 @@ export interface ViewOptions {
   sender?: number;
   name?: number;
   again?: boolean;
+  /** The link's tag of a field message: its slot and its sender's kind of device. */
+  field?: MessageView["field"];
 }
 
 const reference = ([device, name]: [number, number]) => ({
@@ -59,6 +61,7 @@ export function messageView(options: ViewOptions): MessageView {
     ...(options.re && { re: reference(options.re) }),
     ...(options.thread && { thread: reference(options.thread) }),
     ...(options.files && { files: options.files }),
+    ...(options.field && { field: options.field }),
     ...(text !== undefined && { text: typeof text === "string" ? text : JSON.stringify(text) }),
   };
   return view;

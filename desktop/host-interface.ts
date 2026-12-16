@@ -33,6 +33,8 @@ import {
 } from "./shape.ts";
 
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
+/** A thread's note at most, in code points, as the protocol reads one (`src/protocol/fields.ts`). */
+export const MAX_NOTE = 500;
 export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
 export const MAX_PICTURE = 65_536; // a person's picture (`MAX_ICON`)
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
@@ -153,6 +155,8 @@ const outgoing = union(
   object({ ...textMessage, files: list(file, MAX_FILES) }),
   // Kind 2, a prompt to a bot
   object({ ...promptMessage, ...panelFields, files: list(file, MAX_FILES) }),
+  // Kind 11, the thread's note (thread fields design 5): the link makes the field message of the root `thread` names; empty removes it
+  object({ is: word("note"), channel: id, thread: ref, text: codePoints(MAX_NOTE) }),
   // Kind 10, the owner's answer to a bot's request, in a card's own words
   object({
     is: word("reply"),
@@ -1358,6 +1362,10 @@ const asksPanel = (argument: unknown): boolean => {
   return PANEL_FIELDS.some((field) => m[field] !== undefined);
 };
 
+/** Whether a message to send is a thread's note. */
+const isNote = (argument: unknown): boolean =>
+  (argument as { message?: { is?: unknown } } | undefined)?.message?.is === "note";
+
 /** Whether a `window:open` asks for a file's window, whose bytes only the main page holds. */
 const opensFile = (argument: unknown): boolean => {
   const asked = argument as { content?: { kind?: unknown }; held?: unknown } | undefined;
@@ -1386,6 +1394,8 @@ export function senderMayCall(
   if (request === "window:open" && kind !== "main" && opensFile(argument)) return false;
   if (request === "channels:send" && kind !== "main" && kind !== "issue" && asksPanel(argument))
     return false;
+  // A thread's note is written from the thread's head, which the main window alone draws.
+  if (request === "channels:send" && kind !== "main" && isNote(argument)) return false;
   const setup = setupOf(kind, binding);
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));

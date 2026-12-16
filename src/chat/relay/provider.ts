@@ -6,11 +6,13 @@
  * here. A reply is written as parts (kind 4), each naming the answer its prompt gets when the core is
  * done with the prompt (`Inbound`, 3.8), and the turn's tool calls as lines (a text, then an edit when the
  * line changes); a work's end is a text of its own (`turn-end`), a session's title another (`title`), and the
- * running list draws nothing.
+ * running list draws nothing. Beside the title, the settings and a work's end go the thread's field messages
+ * (thread fields design 5), which the app holds whatever window of the thread it holds.
  */
 
 import { getLogger } from "../../log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
+import { type FieldValue, fieldDraft } from "../../protocol/fields.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import { MAX_FOLDERS, readableFolder } from "../../protocol/profile.ts";
 import { errorName } from "../../values.ts";
@@ -136,6 +138,7 @@ export class RelayProvider implements ChatProvider {
   #outbox: Outbox;
   #inbound: Inbound;
   #self: Bytes;
+  #platform: Platform;
   #random: Platform["random"];
   #link: Link | undefined;
   #steady: { time(): number } | undefined;
@@ -148,12 +151,14 @@ export class RelayProvider implements ChatProvider {
   #order: Order;
   /** The last title queued per thread, so a session object that gives the same words again writes nothing (D2 3.2). */
   #titles = new Map<string, string>();
+  /** The content of the last settings field queued per thread: one is written when they change, and the first after a start. */
+  #settings = new Map<string, string>();
 
   constructor(
     self: Bytes,
     outbox: Outbox,
     inbound: Inbound,
-    platform: Pick<Platform, "random" | "now">,
+    platform: Platform,
     order: Order,
     link?: Link,
     steady?: { time(): number },
@@ -165,6 +170,7 @@ export class RelayProvider implements ChatProvider {
     this.#clock = clock;
     this.#link = link;
     this.#steady = steady;
+    this.#platform = platform;
     this.#now = () => platform.now();
     this.#self = self;
     this.#random = (length) => platform.random(length);
@@ -216,7 +222,35 @@ export class RelayProvider implements ChatProvider {
       const queued = await (ref ? this.#order.row(ref, name, undefined, send) : send());
       if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
     }
+    // Before the text's call resolves: a stop waits only on what is queued by then.
+    if (ref && settings) await this.#field(ref, { slot: "settings", settings });
     return toHex(first);
+  }
+
+  /**
+   * Queues the field message of `value` in the thread `ref` (thread fields design 4, 5), as any message and never a
+   * row of the thread; settings equal to the last queued for the thread write nothing. False when it was not
+   * queued, which is logged by the slot alone. Never rejects.
+   */
+  async #field(ref: ThreadRef, value: FieldValue): Promise<boolean> {
+    const root = referenceOf(ref.thread);
+    const draft = root ? fieldDraft(this.#platform, this.#self, root, value) : undefined;
+    const key = `${ref.channel}/${ref.thread}`;
+    const before = this.#settings.get(key);
+    const content = draft?.ok ? draft.value.content : undefined;
+    if (value.slot === "settings") {
+      if (content !== undefined && content === before) return true;
+      // Taken before the await, so two calls with the same settings write one.
+      if (content !== undefined) this.#settings.set(key, content);
+    }
+    const queued =
+      draft?.ok === true &&
+      (await this.#outbox.queue(fromHex(ref.channel), draft.value).catch(() => false));
+    if (queued) return true;
+    if (value.slot === "settings" && content !== undefined && this.#settings.get(key) === content)
+      before === undefined ? this.#settings.delete(key) : this.#settings.set(key, before);
+    logger.warning(`could not queue the ${value.slot} field in ${ref.thread}`);
+    return false;
   }
 
   /** A member of the seam that never rejects: any failure of `post` is logged (the code only) and `otherwise` resolves. */
@@ -548,8 +582,17 @@ export class RelayProvider implements ChatProvider {
             () => undefined,
           );
           if (queued === undefined) return false;
-          if (!queued) turnEndShown = false;
-          return queued;
+          if (!queued) {
+            turnEndShown = false;
+            return false;
+          }
+          // Its settings, and its session's line and cost when it has either. None for a forced end (no work): it still
+          // has the folder's line but no cost, and would replace the last work's.
+          if (turnEnd.settings)
+            await this.#field(ref, { slot: "settings", settings: turnEnd.settings });
+          if (turnEnd.work !== null && (fields.session !== undefined || fields.usage !== undefined))
+            await this.#field(ref, { slot: "work", session: fields.session, usage: fields.usage });
+          return true;
         }),
       // At once, as the seam splits it: false when a part is still unread, and the core then waits in `waitLanded`.
       closeOut: async () => {
@@ -666,7 +709,10 @@ export class RelayProvider implements ChatProvider {
     };
   }
 
-  /** The title as a text the app reads as the thread's name; the root keeps the owner's words, so `keep` is never called. */
+  /**
+   * The title as a text the app reads as the thread's name, and as the thread's title field; the root keeps the
+   * owner's words, so `keep` is never called. Either not queued fails the call, and the next writes both again.
+   */
   async titleThread(ref: ThreadRef, title: string): Promise<void> {
     const key = `${ref.channel}/${ref.thread}`;
     const before = this.#titles.get(key);
@@ -675,10 +721,26 @@ export class RelayProvider implements ChatProvider {
     this.#titles.set(key, title);
     const content = JSON.stringify({ say: "title", markdown: title });
     const thread = referenceOf(ref.thread);
-    if (await this.#outbox.queue(fromHex(ref.channel), { kind: 1, thread, content })) return;
+    if (
+      (await this.#outbox.queue(fromHex(ref.channel), { kind: 1, thread, content })) &&
+      (await this.#field(ref, { slot: "title", title }))
+    )
+      return;
     if (this.#titles.get(key) === title)
       before === undefined ? this.#titles.delete(key) : this.#titles.set(key, before);
     throw new ChatError("relay_not_queued", { failure: "failed" });
+  }
+
+  /**
+   * The title as the thread's field alone (thread fields design 10): a text would make every app fetch the thread
+   * whole. False, with nothing written, for a thread this process gives or gave a title to: `title` was read before
+   * and may be older, and its field would be the newest.
+   */
+  async publishTitle(ref: ThreadRef, title: string): Promise<boolean> {
+    if (this.#titles.has(`${ref.channel}/${ref.thread}`)) return false;
+    if (!(await this.#field(ref, { slot: "title", title })))
+      throw new ChatError("relay_not_queued", { failure: "failed" });
+    return true;
   }
 
   channel(channel: string): ChannelChat {

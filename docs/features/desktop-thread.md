@@ -15,6 +15,7 @@ The functions of this page:
 
 - [The Electron app opens a thread beside the conversation and closes it](#the-electron-app-opens-a-thread-beside-the-conversation-and-closes-it)
 - [The Electron app's thread column shows the session's title and data at its head](#the-electron-apps-thread-column-shows-the-sessions-title-and-data-at-its-head)
+- [The Electron app's thread column keeps a note on a thread](#the-electron-apps-thread-column-keeps-a-note-on-a-thread)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
 - [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
 - [The Electron app's thread column stays at its end and loads older replies at the top](#the-electron-apps-thread-column-stays-at-its-end-and-loads-older-replies-at-the-top)
@@ -52,17 +53,50 @@ The functions of this page:
 ### Details
 
 - The head holds the session's title on one line, once the bot has sent one.
-- Its `…` button (`Thread actions`) offers `Delete Thread…` when a device of the person wrote the opening message.
-  Before it stands the magnifier `Search in this thread`, which opens
+- Its `…` button (`Thread actions`) offers `Add note` or `Edit note` ([the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread))
+  once the app holds the opening message, and `Delete Thread…` when a device of the person wrote it.
+  Before it, and before the `ⓘ` of a note, stands the magnifier `Search in this thread`, which opens
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The whole line is its tooltip.
-- The mode mark of the data (`⏸ plan`, `⚡ bypass`) comes from the thread's `settings` when they are not older than
-  the last turn's end, so it moves when the bot says plan mode was lost; otherwise it is the one the turn's end wrote.
+- The mode mark of the data (`⏸ plan`, `⚡ bypass`) comes from the thread's `settings` while they are newer than
+  the session line, so it moves when the bot says plan mode was lost; after a turn's end has written a newer line,
+  it is the one that line holds.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
-- `advisor <model>` follows the model while the thread runs with an advisor. It is read from the newest `settings` the bot
-  sent for the thread, whichever message carries them, and shown once, by the name in the bot's model list. A thread set to
+- `advisor <model>` follows the model while the thread runs with an advisor. It is read from the thread's `settings` and
+  shown once, by the name in the bot's model list. A thread set to
   `Off` shows none. An advisor that ranks below the session's model is shown although Claude Code does not attach it.
+- The title, the `settings`, the session line and the cost each come from the newest
+  [field message](../architecture/turns.md#a-threads-field-messages) of the thread's bot, which the app holds whenever
+  it holds the opening message, so they do not depend on how much of the thread is loaded. A value with no readable
+  field message, as in a thread of an older bot, is read from the bot's messages the app holds.
+
+## The Electron app's thread column keeps a note on a thread
+
+- Test suite: `test/desktop/thread/note.window.ts`, `test/desktop/thread/note.test.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/desktop/reading/thread-fields-link.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet: write a note on a thread from one Mac with the bot off, then open the thread on a second Mac: the `ⓘ` is there and shows the same text
+
+### Details
+
+- A thread has one note of up to 500 characters, or none. `Add note` in the thread's `…` opens a field under the head,
+  with `Save` and `Cancel`.
+- While the thread has a note, an `ⓘ` (`Note`) stands before the `…`. It opens the text and `Edit`, and the menu offers
+  `Edit note`. A thread with no note shows nothing of it outside the menu.
+- `Save` on an empty field removes the note. `Save` is off while the text is the note as it stands, and over 500
+  characters, where `A note holds at most 500 characters.` stands under the field.
+- Anyone in the channel can edit the note, from any of their Macs, and the one the relay placed last is the note. A
+  bot cannot write one, and the note is never sent to the agent. It is encrypted as the channel's messages are.
+- While the text is unchanged, a click outside closes the field. A text that was changed stays through a click
+  outside; `Cancel` and Esc discard it, and so does closing the thread.
+- If another note arrives while the field is open, `Another note was saved while you were editing:` shows it above the
+  field, or `The note was removed while you were editing.`, and `Save` then replaces it.
+- After `Save` the button reads `Saving…` until the relay has the note, and the field closes then. This Mac shows the
+  saved text meanwhile, offline too. A note the relay refuses leaves the text in the field under `Not saved.`.
+- While the newest note cannot be read on this Mac, the thread has no `ⓘ`, no `Add note` and no `Edit note` there; a
+  field already open says `A newer note cannot be read on this device.` and `Save` is off.
+- The note is no message of the thread: it draws no row and counts as no reply.
 
 ## The Electron app's thread column lists the opening message and the replies by day
 

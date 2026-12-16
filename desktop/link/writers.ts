@@ -1,12 +1,13 @@
 /**
  * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, kinds 1, 2
- * and 10.
+ * and 10, and a thread's note, a kind 11 the protocol writes (`fieldDraft`, thread fields design 4).
  * The page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
  * body, the one place a serializer is allowed (crypto.md 3).
  */
 import { toHex } from "../../src/protocol/bytes.ts";
+import { fieldDraft } from "../../src/protocol/fields.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
-import type { Platform } from "../../src/protocol/platform.ts";
+import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
 import type { ArgOf } from "../host-interface.ts";
 import { bytesOf, referenceOf } from "./host-values.ts";
@@ -68,6 +69,8 @@ function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft |
       answer.type === "question" ? { ...answer, answers: answer.answers ?? null } : answer;
     return { kind: 10, to: re.device, re, thread, content: json({ answer: given }) };
   }
+  // A note names its sender in its header: `writeNote` writes it.
+  if (message.is === "note") return undefined;
   const { files } = message;
   if (message.is === "text") {
     return { kind: 1, thread, content: json({ markdown: message.text }), files };
@@ -82,4 +85,16 @@ export function writeDraft(platform: Pick<Platform, "sha256">, message: Outgoing
   if (!draft) return { is: "refused", why: "bad-input" };
   if (Buffer.byteLength(draft.content) > MAX_CONTENT) return { is: "refused", why: "too-long" };
   return { is: "draft", channel: bytesOf(message.channel), draft };
+}
+
+/** A thread's note as the field message `sender`, this device, writes on the thread's root; `bad-input` for a text the protocol would not read back. */
+export function writeNote(
+  platform: Platform,
+  sender: Bytes,
+  message: Extract<Outgoing, { is: "note" }>,
+): Written {
+  const value = { slot: "note" as const, note: message.text };
+  const made = fieldDraft(platform, sender, referenceOf(message.thread), value);
+  if (!made.ok) return { is: "refused", why: "bad-input" };
+  return { is: "draft", channel: bytesOf(message.channel), draft: made.value };
 }

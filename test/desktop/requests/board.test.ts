@@ -974,6 +974,20 @@ test("Recent is not complete while a thread with no root has a message within si
   assert.equal(regrouped(board, at(13 * HOUR + 61)).recentComplete, true);
 });
 
+test("a field message of a thread with no root does not hold Recent back (thread fields design 7)", () => {
+  const deck = new Deck();
+  const floor = deck.floor(ONE, 3 * HOUR);
+  for (const body of [{ title: "Fix it" }, undefined])
+    deck.send(11, ONE, BOT, body, 7 * HOUR, {
+      thread: UNHELD,
+      re: [BOT, 0xf0],
+      field: { slot: "title", senderKind: "bot" },
+    });
+  const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
+  const board = built(deck, { channels: [ONE_ID], done: [], floors, now: at(10 * HOUR) });
+  assert.equal(board.recentComplete, true);
+});
+
 test("Recent is complete when the root of the continued thread is held", () => {
   const deck = new Deck();
   const floor = deck.floor(ONE, 3 * HOUR);

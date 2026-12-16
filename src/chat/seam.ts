@@ -1534,8 +1534,8 @@ export interface ChatInbound {
    */
   deleted?(gone: Gone): Promise<void>;
   /**
-   * The provider read, in what an earlier run of the daemon wrote, that the newest `settings` told
-   * of the thread `ref` are plan mode without `planStays`: the process that ran in plan is gone.
+   * The provider read, in what an earlier run of the daemon wrote, that the thread `ref` was last
+   * shown to the owner in plan mode without `planStays`: the process that ran in plan is gone.
    * Called before any message of this run is handed over. The core tells the thread plan is off,
    * unless it keeps no session of the thread or one runs in plan now.
    */
@@ -1795,6 +1795,15 @@ export interface ChatProvider {
     title: string,
     keep?: (text: string) => void | Promise<void>,
   ): Promise<void>;
+  /**
+   * Keeps `title` as the thread's name where the chat holds it apart from the thread's messages,
+   * with nothing shown in the thread: for a thread titled before the chat held it there, which the
+   * core gives once. A chat that has it holds every title `titleThread` gives there too. Resolves
+   * false, with nothing written, when a `titleThread` of the thread is under way or done: the
+   * title given may be older, and that call answers for the thread. Rejects with a `ChatError`
+   * when the chat refused. Absent for a chat that holds no title apart.
+   */
+  publishTitle?(ref: ThreadRef, title: string): Promise<boolean>;
   /**
    * `/delete-thread` typed in an idle session's thread, or in a thread with no session (the core
    * checks the channel is bound and no delete runs; the provider decides whether such a thread is

@@ -10,6 +10,7 @@ import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
+import { type FieldSlot, fieldSlot, readField } from "../../protocol/fields.ts";
 import { SEAL_OVERHEAD } from "../../protocol/files.ts";
 import {
   answerName,
@@ -85,6 +86,8 @@ export interface InboundOptions {
 }
 
 type MessageOut = Extract<Out, { do: "message" }>;
+/** Settings read back from a message of the bot's own, with the message's position in the relay's sequence. */
+type ReadBack = { settings: ThreadSettings; position: number };
 
 /** The message the bot waits to read, and the blobs of it it holds, by hex id: `"gone"` is one the relay did not give (design 3.3). */
 interface Wait {
@@ -282,10 +285,11 @@ export class Inbound {
     { channel: Bytes; name: Bytes; thread: Reference | undefined; body: Record<string, unknown> }
   >();
   /**
-   * The newest `settings` of the bot's own texts read back, by thread, until the run's first rest tells the core
-   * of those left in plan mode. Null from then on, a new incarnation included: what is read later is this run's.
+   * The newest `settings` of the bot's own texts read back, and of its settings fields (thread fields design 5), by
+   * thread, until the run's first rest tells the core of those left in plan mode. Null from then on, a new
+   * incarnation included: what is read later is this run's.
    */
-  #plans: Map<string, { ref: ThreadRef; settings: ThreadSettings }> | null = new Map();
+  #plans: Map<string, { ref: ThreadRef; text?: ReadBack; field?: ReadBack }> | null = new Map();
 
   constructor(options: InboundOptions) {
     this.#o = options;
@@ -384,12 +388,20 @@ export class Inbound {
       this.#channels.clear();
       this.#closeLines();
     } else if (out.do === "message") {
-      const { message, place } = out;
+      const { message, place, position } = out;
       const h = message.header;
-      if (bytesEqual(h.sender, this.#o.self) && (h.kind === 9 || h.kind === 11))
-        this.#ownRequest(message, place.key);
-      if (bytesEqual(h.sender, this.#o.self) && (h.kind === 1 || h.kind === 11))
-        this.#ownLine(message, place.key);
+      // A field message of the bot's own is no request's end and no line: only its settings are read.
+      const slot =
+        bytesEqual(h.sender, this.#o.self) && h.kind === 11
+          ? fieldSlot(this.#o.platform, h)
+          : undefined;
+      if (slot !== undefined) this.#ownField(message, slot, place.key, position);
+      else {
+        if (bytesEqual(h.sender, this.#o.self) && (h.kind === 9 || h.kind === 11))
+          this.#ownRequest(message, place.key);
+        if (bytesEqual(h.sender, this.#o.self) && (h.kind === 1 || h.kind === 11))
+          this.#ownLine(message, place.key, position);
+      }
       this.#read(out, new Map());
     }
   }
@@ -495,13 +507,13 @@ export class Inbound {
    * The bot's own line read back (a text with `say` task, or an edit with a `task`): the newest body is kept by the
    * text's name unless this process wrote it, and a line read closed leaves. Nothing is stored (turn work C2, 3.4).
    */
-  #ownLine(message: Message, key: Bytes | undefined): void {
+  #ownLine(message: Message, key: Bytes | undefined, position: number): void {
     const h = message.header;
     const name = h.kind === 11 ? h.re?.name : h.name;
     if (!name || this.mine.has(toHex(name))) return;
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
     const body = opened?.ok ? parse(opened.value.content) : undefined;
-    if (h.kind === 1) this.#ownSettings(h, body);
+    if (h.kind === 1) this.#ownSettings(h, body, position);
     const line = record(body?.task);
     if (!body || !line || (h.kind === 1 ? body.say !== "task" : false)) return;
     if (line.status === "pending" || line.status === "in_progress")
@@ -510,23 +522,53 @@ export class Inbound {
   }
 
   /** A text of the bot's own read back: the settings it carries are its thread's newest so far (#514). */
-  #ownSettings(h: Message["header"], body: Record<string, unknown> | undefined): void {
-    if (!this.#plans || !h.thread) return;
+  #ownSettings(
+    h: Message["header"],
+    body: Record<string, unknown> | undefined,
+    position: number,
+  ): void {
     const settings = settingsOf(body?.settings);
-    if (!settings) return;
+    if (settings) this.#plan(h, { text: { settings, position } });
+  }
+
+  /** A field message of the bot's own read back: a settings field's value is its thread's newest settings field so far. */
+  #ownField(message: Message, slot: FieldSlot, key: Bytes | undefined, position: number): void {
+    if (!this.#plans || slot !== "settings") return;
+    const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
+    const read = opened?.ok ? readField(slot, opened.value.content) : undefined;
+    if (read?.ok && read.value.slot === "settings")
+      this.#plan(message.header, {
+        field: { settings: read.value.settings as ThreadSettings, position },
+      });
+  }
+
+  #plan(h: Message["header"], read: { text: ReadBack } | { field: ReadBack }): void {
+    if (!this.#plans || !h.thread) return;
     const ref = { channel: toHex(h.channel), thread: idOf(h.thread) };
-    this.#plans.set(`${ref.channel}/${ref.thread}`, { ref, settings });
+    const at = `${ref.channel}/${ref.thread}`;
+    this.#plans.set(at, { ...this.#plans.get(at), ref, ...read });
   }
 
   /**
-   * At the run's first rest: the core is told each thread whose newest settings say a plan mode that ended with
-   * an earlier run's process. On the chain of the hand-ons, which come after it, so that the line is ahead of them.
+   * At the run's first rest: the core is told each thread whose newest settings field, newest settings text after
+   * that field, or newest settings with no field, say a plan mode that ended with an earlier run's process. On the
+   * chain of the hand-ons, which come after it, so that the line is ahead of them.
    */
   #tellPlans(): void {
     const plans = this.#plans;
     this.#plans = null;
-    for (const { ref, settings } of plans?.values() ?? []) {
-      if (settings.mode !== "plan" || settings.planStays) continue;
+    for (const { ref, text, field } of plans?.values() ?? []) {
+      // A settings field wins over the texts' (thread fields design 5): a line of a lost plan mode whose field never
+      // landed is told again. A newer text that says plan wins over it: the owner was shown plan, and its field was
+      // never queued (a failed queue, or a stop between the two).
+      const unfielded =
+        field &&
+        field.settings.mode !== "plan" &&
+        text &&
+        text.position > field.position &&
+        text.settings.mode === "plan";
+      const settings = (unfielded ? text : (field ?? text))?.settings;
+      if (settings?.mode !== "plan" || settings.planStays) continue;
       this.#chain = this.#chain
         .then(() => this.#target?.planLost?.(ref, settings))
         .catch(() => this.#o.log("relay: the core did not take a lost plan mode"));

@@ -20,6 +20,7 @@ import { buildAdd, buildRemove, type SignedEntry } from "./device-builders.ts";
 import { type DeviceKeys, foldLog, idKey, type LoggedEntry, namedDevices } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import { buildEpoch, type EpochClock, tickEpoch } from "./epochs.ts";
+import { type FieldSlot, fieldSlot } from "./fields.ts";
 import { openBlob, SEAL_OVERHEAD } from "./files.ts";
 import { encodeFrame, GET_MAX } from "./frames.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
@@ -46,6 +47,7 @@ import {
   messageChecker,
   openMessage,
   type Reference,
+  senderKind,
 } from "./messages.ts";
 import {
   build,
@@ -62,7 +64,16 @@ import {
   rebuild,
   toPut,
 } from "./outbox.ts";
-import { closureOf, fallbacks, membersOf, openThreads, pageOf, startSet } from "./paging.ts";
+import {
+  closureOf,
+  fallbacks,
+  membersOf,
+  newestFields,
+  openThreads,
+  pageOf,
+  pageRoots,
+  startSet,
+} from "./paging.ts";
 import { checkPairingProof, shortForm } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import {
@@ -104,7 +115,7 @@ export {
 // The person's name typed at setup, checked as kind 15 is read.
 export { checkPersonName } from "./profile.ts";
 export { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
-export type { AppOutbox, ArrangeAct, OutboxView };
+export type { AppOutbox, ArrangeAct, FieldSlot, OutboxView };
 export { EXPORTER_LABEL };
 
 /** The platform's names for the device's two keys: the app's key store holds them under these. */
@@ -179,6 +190,8 @@ export interface MessageView {
   files?: FileView[] | undefined;
   text?: string | undefined;
   again: boolean;
+  /** A field message's slot, read from its header (thread fields design 7), and the kind of its sender's device at the epoch's heads; absent for any other message. */
+  field?: { slot: FieldSlot; senderKind?: "app" | "bot" | undefined } | undefined;
 }
 
 /**
@@ -521,13 +534,14 @@ export class AppLink {
   #onScreen = new Map<number, Held>(); // the conversation messages the screens hold, by position: held once their view is told, at the end of the batch that asked them
   #again = new Map<number, boolean | undefined>(); // the positions asked again at the first rest after a relay restart (5.5): `opened` for one the screens held, which is asked silently; `undefined` for one heard into a batch the restart cut, which they were never told
   #silent = new Map<number, boolean>(); // those asked silently, by whether the screens' view was opened: a view that differs from it is told again
-  #floors = new Map<string, number>(); // `channel` and `channel thread` -> the floor: every message of it at or above is held (5.2, 5.3)
+  #floors = new Map<string, number>(); // `channel` and `channel thread` -> the floor: every message of it at or above is held, field messages apart (5.2, 5.3)
   #start = 0; // the head at the first rest: the floor of a channel no page moved
   #wholes = new Set<string>(); // `channel thread` of the threads held whole (4.3 point 4)
   #paging = new Set<string>(); // `channel` and `channel thread` with a page in flight
   #pages = 0; // the pages asked: their numbers
   #states = new Map<string, Latest<ChannelState>>(); // channel -> the newest state each bot wrote in it that reads (4.8)
   #answers = new WeakMap<Stub, string>(); // the name a prompt's answer has, made once; a rewind's new stubs let the old go
+  #slots = new WeakMap<Stub, FieldSlot | null>(); // the slot of a field message, read from its header once (thread fields design 6)
   #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop, a rewind and any reading state but reading and rest clear it
   // An own tree or profile took no part, or an entry was dropped (sections design 3.2, person profile design 3.2): one flag per kind, until the next act on it
   #notApplied = { [KIND_ARRANGEMENT]: false, [KIND_PERSON_NAME]: false };
@@ -1137,7 +1151,7 @@ export class AppLink {
    * A message the reading gave: its views go where its position was asked, held with the batch's until the batch is answered (5.2), and the screens hold
    * it from then on; with no batch it is told at once. A position a relay restart asks again silently (5.5) is told only when its view differs from
    * the one the screens hold (opened against unopened), as a message told again. A whole message the follow brings of a thread not held whole fetches the
-   * thread whole (4.3 point 4).
+   * thread whole (4.3 point 4), a field message apart.
    */
   #heard(out: Extract<Out, { do: "message" }>): AppEffect[] {
     // A `get` cut by a dropped connection is asked again whole: a message of it already heard is not heard twice.
@@ -1182,8 +1196,8 @@ export class AppLink {
   }
 
   /**
-   * The floor of `channel`, or of its thread `root`: every message of it at or above is held (design 5.2, 5.3); the head at the start while no
-   * page moved it. The app reads it to choose where a drop goes up to.
+   * The floor of `channel`, or of its thread `root`: every message of it at or above is held (design 5.2, 5.3), a field message apart, which comes with
+   * its root (thread fields design 6 point 6); the head at the start while no page moved it. The app reads it to choose where a drop goes up to.
    */
   floor(channel: Bytes, root?: Reference): number {
     const k = idKey(channel);
@@ -1192,7 +1206,9 @@ export class AppLink {
 
   /**
    * Asks the next page of `channel`, or of the thread rooted at `root` (design 5.2, 5.3): the newest 100 of its messages below the floor that
-   * are not held, with what they name, in ascending `get`s; a thread's page keeps to the thread's members and always asks its root. Its messages are told
+   * are not held, field messages apart (thread fields design 6 point 6), with what they name and the newest field messages of the roots it asks or keeps
+   * under it (point 1), in ascending `get`s;
+   * a thread's page keeps to the thread's members and always asks its root. Its messages are told
    * together when its last `get` is answered, then the `page` effect, whose `done` says nothing older is left. The floor moves down to the page's
    * lowest message then. A drop asked while it is in flight is the caller's to avoid.
    */
@@ -1206,10 +1222,22 @@ export class AppLink {
     if (this.#paging.has(key)) return "busy";
     const floor = this.floor(channel, root);
     const asked = (p: number) => this.#onScreen.has(p) || this.#batchOf.has(p);
-    const page = pageOf(heads, floor, asked, (p) => this.#answerOf(p), root);
+    const page = pageOf(
+      heads,
+      floor,
+      asked,
+      (p) => this.#answerOf(p),
+      (s) => this.#isField(s),
+      root,
+    );
+    // Thread fields design 6 point 1: with each root the page asks or keeps under it, the newest field of each slot and sender it does not hold, in the same batch.
+    const roots = pageRoots(heads, page.positions, asked);
+    const fields = newestFields(heads, roots, (s) => this.#slotOf(s)).filter(
+      (s) => !asked(s.position),
+    );
     const id = ++this.#pages;
     this.#paging.add(key);
-    this.#ask(page.positions, false, (answered) => {
+    this.#ask([...page.positions, ...fields.map((s) => s.position)], false, (answered) => {
       this.#paging.delete(key);
       // A page the relay refused moves nothing and says nothing is left to ask of it.
       if (answered && page.lowest !== undefined)
@@ -1229,7 +1257,8 @@ export class AppLink {
    * Lets go of what `channel` holds below `upTo` (design 5.4; the space is refused as `page` refuses it) and makes `upTo` its floor, or leaves the floor where it is when that is higher: the messages leave this link's `#waiting` and file keys and the
    * list of them is given back for the screens to drop. A message whose `get` is in flight is not held yet and stays, with its file keys. A thread open by the stubs or named working stays, and so does one in `keep`, the roots the
    * screens show running or waiting: a thread is dropped only once it is idle. What the messages it keeps name stays too, the closure of 5.2 walked down
-   * from them (the root a member's `thread` names, the prompt a `re` or an answer name names), so a row held never loses its root. Asking the pages again delivers them again.
+   * from them (the root a member's `thread` names, a field's excepted by thread fields design 6 point 6, the prompt a `re` or an answer name names), so a row held never loses its root. A root that stays, held or asked,
+   * keeps the newest held field message of each slot and sender of it (thread fields design 6 point 3). Asking the pages again delivers them again.
    */
   drop(channel: Bytes, upTo: number, keep: readonly Reference[] = []): Reference[] {
     if (!this.#loaded) return []; // a relay restart's asking again has not given back what the screens hold
@@ -1255,7 +1284,20 @@ export class AppLink {
       seeds,
       () => true,
       (p) => this.#answerOf(p),
+      (s) => this.#isField(s),
     );
+    // Thread fields design 6 point 3: a root that stays, held or being asked, keeps the newest held field of each slot and sender of it.
+    const kept = new Set(
+      heads
+        .filter(
+          (s) =>
+            stays.has(s.position) &&
+            (this.#onScreen.has(s.position) || this.#batchOf.has(s.position)),
+        )
+        .map((s) => refKey({ device: s.h.sender, name: s.h.name })),
+    );
+    const shown = heads.filter((s) => this.#onScreen.has(s.position));
+    for (const s of newestFields(shown, kept, (x) => this.#slotOf(x))) stays.add(s.position);
     const gone: Reference[] = [];
     const dropped = new Set<number>();
     for (const [position, { h }] of this.#onScreen) {
@@ -1363,6 +1405,19 @@ export class AppLink {
     return name;
   }
 
+  #isField(s: Stub): boolean {
+    return this.#slotOf(s) !== undefined;
+  }
+
+  #slotOf(s: Stub): FieldSlot | undefined {
+    let slot = this.#slots.get(s);
+    if (slot === undefined) {
+      slot = fieldSlot(this.#platform, s.h) ?? null;
+      this.#slots.set(s, slot);
+    }
+    return slot ?? undefined;
+  }
+
   /**
    * Asks `positions`, ascending, in `get`s of at most 256 that complete together (design 5.2); a position already asked is not asked again. `done` runs
    * after the batch's messages are told, and a start batch (4.3 points 4 and 5) takes the start set to its next step.
@@ -1444,7 +1499,8 @@ export class AppLink {
 
   /**
    * What the first rest under an incarnation asks (design 4.3 points 3 and 4, 5.5), chosen from the stubs: the space, each channel's newest name and each bot's
-   * newest state, the open threads whole, the own stubs the outbox holds (read back), and what the screens hold already, asked again silently.
+   * newest state, the open threads whole, the own stubs the outbox holds (read back), and what the screens hold already, asked again silently; with each root
+   * among them, the newest field message of each slot and sender the screens do not hold (thread fields design 6 point 5).
    */
   #startSet(): void {
     const r = this.#link.reading;
@@ -1474,13 +1530,25 @@ export class AppLink {
         if (bytesEqual(s.h.sender, this.#self) && owed.has(idKey(s.h.name)))
           positions.add(s.position);
     }
+    // Thread fields design 6 point 5: each root asked or asked again comes with the newest field of each slot and sender the screens do not hold, one written while the relay was away included.
+    for (const channel of r.channels()) {
+      const heads = r.headers(channel);
+      const roots = new Set(
+        heads
+          .filter((s) => positions.has(s.position))
+          .map((s) => refKey({ device: s.h.sender, name: s.h.name })),
+      );
+      for (const s of newestFields(heads, roots, (x) => this.#slotOf(x)))
+        if (!this.#onScreen.has(s.position)) positions.add(s.position);
+    }
     // The screens hold what they held once the relay answered it: a channel's floor is where the run of held messages below its head begins (5.2), the head when the newest is not held.
+    // A field stub not asked is no message of a page and does not end the run (thread fields design 6 point 6).
     const floors = new Map<string, number>();
     for (const channel of r.channels()) {
       let floor = this.#start;
       for (const s of r.headers(channel).toReversed()) {
-        if (!positions.has(s.position)) break;
-        floor = s.position;
+        if (positions.has(s.position)) floor = s.position;
+        else if (!this.#isField(s)) break;
       }
       if (floor !== this.#start) floors.set(idKey(channel), floor);
     }
@@ -1569,11 +1637,14 @@ export class AppLink {
     return found;
   }
 
-  /** A whole message of a thread not held whole: the thread is asked whole, and held so from now on (4.3 point 4); the first rest has chosen the start set already. */
+  /**
+   * A whole message of a thread not held whole: the thread is asked whole, and held so from now on (4.3 point 4); the first rest has chosen the start set already.
+   * A field message fetches no thread (thread fields design 6 point 4): it is held alone, and without its root it waits for the page that brings the root.
+   */
   #follow(h: MessageHeader): void {
     const root = h.thread ?? h.re;
     const k = `${idKey(h.channel)} ${root && refKey(root)}`;
-    if (!root || this.#phase === 0 || this.#wholes.has(k)) return;
+    if (!root || this.#phase === 0 || this.#wholes.has(k) || fieldSlot(this.#platform, h)) return;
     this.#wholes.add(k);
     this.#ask(
       membersOf(this.#link.reading.headers(h.channel), root)
@@ -2921,6 +2992,11 @@ export class AppLink {
     again: boolean,
   ): MessageView {
     const h = message.header;
+    // Thread fields design 7: the pages have no field name of their own, so a field message's view carries its slot and its sender's kind of device.
+    const slot = fieldSlot(this.#platform, h);
+    const r = this.#link.reading;
+    const epoch = slot && r.channel(h.channel)?.epochs.find((e) => bytesEqual(e.id, h.epoch));
+    const kind = epoch ? senderKind(this.#platform, epoch, [r.devices], h.sender) : undefined;
     return {
       do: "message",
       position,
@@ -2937,6 +3013,7 @@ export class AppLink {
       files: body?.files.map(({ blob, size, type, name }) => ({ blob, size, type, name })),
       text: body?.content,
       again,
+      ...(slot && { field: { slot, ...(kind && { senderKind: kind }) } }),
     };
   }
 }

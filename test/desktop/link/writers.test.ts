@@ -7,10 +7,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { type ArgOf, REQUESTS } from "../../../desktop/host-interface.ts";
-import { MAX_CONTENT, writeDraft } from "../../../desktop/link/writers.ts";
+import { MAX_CONTENT, writeDraft, writeNote } from "../../../desktop/link/writers.ts";
 import { imagePositions } from "../../../src/chat/relay/attachments.ts";
+import { fieldName } from "../../../src/protocol/fields.ts";
 import { fits } from "../../../src/protocol/messages.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import { platform as nodePlatform } from "../../relay/support.ts";
 
 type Outgoing = ArgOf<"channels:send">["message"];
 
@@ -232,4 +234,32 @@ test("the frame limit is on the final content in bytes", () => {
   // Fewer UTF-16 units than the limit, more bytes: é is 2, a quote is written as 2.
   assert.deepEqual(writeDraft(platform, text("é".repeat(MAX_CONTENT / 2))), over);
   assert.deepEqual(writeDraft(platform, text('"'.repeat(MAX_CONTENT / 2))), over);
+});
+
+test("a note is the field message of its thread's root: kind 11, its re the sender and the root's note name, its content {note}", () => {
+  const self = bytes("a1".repeat(32));
+  const rootRef = { device: bytes(root.device), name: bytes(root.name) };
+  for (const text of ["Why it exists\nand where I left off", "", "😀".repeat(500)]) {
+    const made = writeNote(nodePlatform, self, { is: "note", channel, thread: root, text });
+    assert.ok(made.is === "draft", text);
+    assert.deepEqual(made.channel, bytes(channel));
+    assert.equal(made.draft.kind, 11);
+    assert.deepEqual(made.draft.thread, rootRef);
+    assert.deepEqual(made.draft.re, {
+      device: self,
+      name: fieldName(nodePlatform, rootRef, "note"),
+    });
+    assert.equal(made.draft.content, JSON.stringify({ note: text }));
+    assert.equal(made.draft.to, undefined);
+    assert.ok(fits(made.draft), "the protocol's table of kinds refuses the header");
+  }
+  const long = { is: "note", channel, thread: root, text: "x".repeat(501) } as const;
+  assert.deepEqual(writeNote(nodePlatform, self, long), { is: "refused", why: "bad-input" });
+});
+
+test("writeDraft refuses a note: only writeNote, which knows the sender, writes one", () => {
+  assert.deepEqual(writeDraft(platform, { is: "note", channel, thread: root, text: "x" }), {
+    is: "refused",
+    why: "bad-input",
+  });
 });

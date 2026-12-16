@@ -418,6 +418,9 @@ export const FILE_OPEN = [
   },
 ];
 
+/** A thread's note, which the main window alone sends: so it is no entry of `GOOD`, whose arguments every sender takes. */
+export const NOTE = { message: { is: "note", channel: ID, thread: REF, text: "why" } };
+
 /** A panel request's own fields, which no composer sends and the contract takes of the main and issue windows alone. */
 export const PANEL_FIELDS = {
   sha: "ab".repeat(20),
