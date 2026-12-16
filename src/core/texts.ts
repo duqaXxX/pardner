@@ -168,6 +168,13 @@ export const GITHUB_NO_GH = "gh is not installed on the bot's machine.";
 export const GITHUB_SIGNED_OUT =
   "gh on the bot's machine is not signed in to GitHub (exit {code}): {line}";
 export const GITHUB_NO_REMOTE = "This folder has no GitHub remote.";
+// A folder in no repository holds its repositories in subfolders, and a request for a commit, an item or an issue names which.
+export const GITHUB_NO_REPOSITORY_NAMED =
+  "This folder's repositories are in its subfolders, and the request names none of them. Update the app, or refresh the GitHub panel.";
+export const GITHUB_FOLDER_UNREAD =
+  "Reading this folder's subfolders took too long, so pardner ran no git or gh. Try again.";
+export const GITHUB_REPOSITORY_GONE =
+  "That repository is not one of this folder's any more. Refresh the GitHub panel.";
 // No trust verdict to act on: the agent has no record of trusted repositories, or none pardner can look up.
 export const GITHUB_NO_TRUST_RECORD = naming(
   "pardner cannot tell which repositories {agent} trusts, so it runs no git or gh for it.",
@@ -207,6 +214,14 @@ export const GITHUB_LIST_LOST =
 export const UPDATES_ANSWER_REFUSED = "The state of the update could not be shared: {error}.";
 export const UPDATES_ANSWER_LOST =
   "The state of the update could not be sent: the bot lost its copy when it stopped.";
+// The usage the owner asked the app to refresh (`panelUsage`). A read that failed is repeated for
+// some seconds, so its sentence says to wait them.
+export const USAGE_UNREADABLE = "The usage could not be read. Try again in a few seconds.";
+export const USAGE_UPDATING = "pardner is updating. Try again in a moment.";
+export const USAGE_STOPPING = "The bot is stopping.";
+export const USAGE_ANSWER_REFUSED = "The usage could not be shared: {error}.";
+export const USAGE_ANSWER_LOST =
+  "The usage could not be sent: the bot lost its copy when it stopped.";
 // The answer to the owner's ask to install: the update may have started whatever became of the answer.
 export const UPDATE_ANSWER_REFUSED =
   "The answer to the update could not be shared: {error}. The update may have started.";

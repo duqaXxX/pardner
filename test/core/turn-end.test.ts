@@ -436,3 +436,205 @@ test("an invalidate during a read leaves the cache stale, so the next refresh re
   await cache.refreshIfStale();
   assert.equal(calls, 2, "the change during the first read is not lost");
 });
+
+/** A cache over two clocks the test moves, whose reads answer `answer`, or fail while `fails`. */
+function afterTurn(current: Usage | null) {
+  const state = {
+    reads: 0,
+    wall: 1_000_000_000,
+    clock: 0,
+    fails: false,
+    answer: current as Usage,
+  };
+  const cache = new UsageCache(
+    async () => {
+      state.reads += 1;
+      if (state.fails) throw new Error("no answer");
+      return state.answer;
+    },
+    { ttl: TTL, clock: () => state.clock, now: () => state.wall, warn: () => {} },
+  );
+  cache.current = current;
+  return { cache, state };
+}
+
+const windowed = (resetsAt: number | null): Usage => ({
+  session: { percent: 1, resetsAt },
+  week: null,
+  account: null,
+});
+const unwindowed: Usage = { session: null, week: { percent: 9, resetsAt: null }, account: null };
+const HALF_HOUR = 30 * 60_000;
+const TTL = 5 * 60_000;
+
+test("after a turn a window with no reset is read again, once, within the ttl", async () => {
+  const { cache, state } = afterTurn(null);
+  state.answer = windowed(null);
+  await cache.refreshIfStale();
+  assert.equal(state.reads, 1);
+  state.answer = windowed(state.wall + 1);
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 2);
+  assert.equal(cache.current?.session?.resetsAt, state.wall + 1);
+});
+
+test("after a turn a window whose reset is to come is not read again", async () => {
+  const { cache, state } = afterTurn(windowed(1_000_000_001));
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 0);
+});
+
+test("after a turn a window whose reset has passed, or is now, is read again", async () => {
+  for (const resetsAt of [999_999_999, 1_000_000_000]) {
+    const { cache, state } = afterTurn(windowed(resetsAt));
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 1, String(resetsAt));
+  }
+});
+
+test("after a turn nothing is read while nothing was read yet", async () => {
+  const { cache, state } = afterTurn(null);
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 0);
+});
+
+test("after a turn no window is read once, then not for 30 minutes, then once again", async () => {
+  const { cache, state } = afterTurn(unwindowed);
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 1);
+  state.wall += HALF_HOUR - 1;
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 1, "none within 30 minutes");
+  state.wall += 1;
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 2, "one again at 30 minutes");
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 2, "which notes its own time");
+});
+
+test("the 30 minutes hold only while the cache shows no window", async () => {
+  const { cache, state } = afterTurn(unwindowed);
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 1);
+  state.answer = windowed(null);
+  cache.invalidate();
+  await cache.refreshIfStale(); // a turn's start finds the window opening
+  assert.equal(state.reads, 2);
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 3);
+});
+
+test("no window answered by a read that is not an after-turn one starts no 30 minutes", async () => {
+  const { cache, state } = afterTurn(null);
+  state.answer = unwindowed;
+  await cache.refreshIfStale();
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 2);
+});
+
+test("a failed after-turn read keeps the turns' ends from reading for the ttl, and no longer", async () => {
+  // No window in the cache: a failure that noted the 30 minutes would hold past the ttl.
+  for (const current of [unwindowed, windowed(null)]) {
+    const { cache, state } = afterTurn(current);
+    state.fails = true;
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 1);
+    assert.equal(cache.current, current);
+    state.fails = false;
+    state.clock += TTL - 1;
+    state.wall += TTL - 1;
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 1, "none within the ttl");
+    state.clock += 1;
+    state.wall += 1;
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 2, "one again at the ttl");
+  }
+});
+
+test("an after-turn read that answered a window with still no reset to come keeps the turns' ends from reading for the ttl", async () => {
+  for (const resetsAt of [null, 999_999_999]) {
+    const { cache, state } = afterTurn(windowed(null));
+    state.answer = windowed(resetsAt);
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 1);
+    state.clock += TTL - 1;
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 1, `none within the ttl: ${resetsAt}`);
+    state.clock += 1;
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 2, `one again at the ttl: ${resetsAt}`);
+  }
+});
+
+test("an after-turn read that answered a reset to come holds nothing back once that reset has passed", async () => {
+  const { cache, state } = afterTurn(windowed(null));
+  state.answer = windowed(state.wall + 1);
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 1);
+  state.wall += 1;
+  await cache.readAfterTurn();
+  assert.equal(state.reads, 2);
+});
+
+test("an after-turn read that failed, or answered no reset, holds back no turn-start read", async () => {
+  for (const fails of [true, false]) {
+    const { cache, state } = afterTurn(windowed(null));
+    state.fails = fails;
+    await cache.readAfterTurn();
+    assert.equal(state.reads, 1);
+    cache.invalidate();
+    await cache.refreshIfStale();
+    assert.equal(state.reads, 2, `fails: ${fails}`);
+  }
+});
+
+test("after a turn nothing is read while another read runs", async () => {
+  let reads = 0;
+  let release: () => void = () => {};
+  const cache = new UsageCache(
+    () =>
+      new Promise<Usage>((resolve) => {
+        reads += 1;
+        release = () => resolve(windowed(null));
+      }),
+  );
+  cache.current = windowed(null);
+  const first = cache.refreshIfStale();
+  const flight = cache.inFlight;
+  await cache.readAfterTurn();
+  assert.equal(reads, 1);
+  assert.equal(cache.inFlight, flight);
+  release();
+  await first;
+  assert.equal(cache.inFlight, null);
+  assert.equal(reads, 1);
+});
+
+test("two after-turn calls at once are one read, also when the answer still has no reset", async () => {
+  let reads = 0;
+  let clock = 0;
+  let release: () => void = () => {};
+  const cache = new UsageCache(
+    () =>
+      new Promise<Usage>((resolve) => {
+        reads += 1;
+        release = () => resolve(windowed(null));
+      }),
+    { ttl: TTL, clock: () => clock },
+  );
+  cache.current = windowed(null);
+  const first = cache.readAfterTurn();
+  assert.equal(reads, 1, "the read has started when the call returns");
+  assert.notEqual(cache.inFlight, null);
+  const second = cache.readAfterTurn();
+  assert.equal(second, first, "the second caller waits for the first one's read");
+  release();
+  await Promise.all([first, second]);
+  assert.equal(reads, 1);
+  clock += TTL;
+  const third = cache.readAfterTurn();
+  assert.equal(reads, 2, "a call after it has settled, and its ttl has passed, reads again");
+  release();
+  await third;
+});

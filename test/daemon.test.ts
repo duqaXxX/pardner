@@ -733,6 +733,25 @@ test("a chat that tells its app the bot's state is given the core's source befor
   await d.stop();
 });
 
+test("a usage read asked through the chat goes to the daemon's own cache, which tells the chat", async (t) => {
+  const d = new Daemon(t, { botState: true });
+  const session = { percent: 10, resetsAt: null };
+  d.backend.usageLimits = async () => ({ session, week: null, account: null });
+  d.start();
+  await d.booted();
+  const answer = await (d.inbound as ChatInbound).panelUsage?.();
+  const [call] = d.chat.botStates.filter((call) => call.of === "source");
+  assert.ok(call?.of === "source");
+  const usage = call.source.usage();
+  assert.deepEqual(usage?.session, session, "the read is the one kind 18 is written from");
+  assert.deepEqual(answer, usage);
+  assert.ok(
+    d.chat.botStates.some((call) => call.of === "usage"),
+    "the writer was told of the read",
+  );
+  await d.stop();
+});
+
 test("a chat that takes the profile's models is told the agent's models and account before it connects, and the root with the folders", async (t) => {
   const d = new Daemon(t, { folders: true });
   d.backend.models = async () => ({

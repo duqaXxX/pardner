@@ -126,6 +126,44 @@ test("an about that is no channel, or names a thread that is no message, is refu
   }
 });
 
+test("a subfolder's name in about reaches each of the GitHub panel's five requests", async () => {
+  for (const [repository, content] of [
+    ["demo", { text: "/github", panel: "github" }],
+    ["caffè e tè.old", { text: "/commit", panel: "commit", sha: SHA }],
+    ["..", { text: "/github-item", panel: "github-item", item: "issue", number: 7 }],
+    ["x", { text: "/issue-templates", panel: "issue-templates" }],
+    ["x".repeat(255), { text: "/issue", panel: "issue", title: "T", body: "B" }],
+  ] as const) {
+    const about = { channel: ABOUT.channel, repository };
+    const r = await asked({ ...content, about });
+    assert.deepEqual(
+      r.panels.asked.map(([panel, given]) => [panel, given]),
+      [[content.panel, about]],
+      content.panel,
+    );
+  }
+});
+
+test("a repository in about that is no name of 1 to 255 characters is refused before the core, as a malformed thread is", async () => {
+  for (const repository of [7, null, "", "x".repeat(256), ["demo"], { name: "demo" }, true]) {
+    for (const panel of ["github", "commit", "github-item", "issue-templates", "issue"]) {
+      const r = await asked({
+        text: `/${panel}`,
+        panel,
+        sha: SHA,
+        item: "issue",
+        number: 7,
+        title: "T",
+        body: "B",
+        about: { channel: ABOUT.channel, repository },
+      });
+      const what = `${panel} ${JSON.stringify(repository)}`;
+      assert.deepEqual(r.panels.asked, [], what);
+      assert.equal(said(r).markdown, texts.PANEL_NO_FOLDER, what);
+    }
+  }
+});
+
 test("a panel the bot does not serve, a bad word and a core that throws are refusals", async () => {
   for (const content of [
     { text: "/zip", panel: "zip", about: ABOUT },

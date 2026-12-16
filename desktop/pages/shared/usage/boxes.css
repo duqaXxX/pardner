@@ -1,5 +1,5 @@
 /* The usage boxes: the colours are the sidebar's, whose ground their holder has. 8 between the blocks of a
-   box and 4 inside one (#203). */
+   box and 4 inside one (#203); the lines of the warnings block have none. */
 .pd-usage {
   display: flex;
   flex-direction: column;
@@ -24,6 +24,123 @@
 
 .pd-usage-title {
   font-weight: 600;
+}
+
+.pd-usage-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pd-usage-head .pd-usage-title {
+  flex: 1;
+  min-width: 0;
+}
+
+/* As tall as the title's line, so that the row is as tall with its buttons as without. */
+.pd-usage-toggle,
+.pd-usage-refresh {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-code);
+  background: transparent;
+  color: var(--color-side-muted);
+}
+
+/* The whole title row is the button's. */
+.pd-usage-toggle::after {
+  position: absolute;
+  inset: -4px 0;
+  content: "";
+}
+
+/* Over the chevron's stretch of the row, and as tall as it: a click just above or under the icon is still its own. */
+.pd-usage-refresh {
+  position: relative;
+  z-index: 1;
+}
+
+.pd-usage-refresh::after {
+  position: absolute;
+  inset: -4px -2px;
+  content: "";
+}
+
+.pd-usage-refresh[aria-disabled="true"]:not([aria-busy]) {
+  opacity: 0.4;
+}
+
+.pd-usage-refresh[aria-busy] svg {
+  animation: pd-usage-spin 0.8s linear infinite;
+}
+
+@keyframes pd-usage-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-usage-refresh[aria-busy] svg {
+    animation: none;
+  }
+}
+
+.pd-usage-toggle:focus-visible,
+.pd-usage-refresh:focus-visible {
+  outline: 2px solid var(--color-side-brand);
+  outline-offset: -2px;
+}
+
+.pd-usage-toggle svg,
+.pd-usage-refresh svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A closed box's windows side by side; words too wide for half the box take a line of their own. */
+.pd-usage-donuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.pd-usage-donut {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: max-content;
+  white-space: nowrap;
+}
+
+.pd-usage-donut svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke-width: 3.5;
+}
+
+.pd-usage-track {
+  stroke: var(--color-side-raised);
+}
+
+.pd-usage-arc {
+  stroke: var(--color-side-brand);
 }
 
 .pd-usage-plan {
@@ -54,6 +171,12 @@
   height: 100%;
   border-radius: 3px;
   background: var(--color-side-brand);
+}
+
+/* The warnings are one block: their lines follow each other as the lines of one text. */
+.pd-usage-warnings {
+  display: flex;
+  flex-direction: column;
 }
 
 .pd-usage-warning {

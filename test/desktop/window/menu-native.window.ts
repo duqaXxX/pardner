@@ -18,6 +18,7 @@ let live: {
   parent: number[][];
   depth: (unknown[] | null)[];
   clamped: { x: number; y: number }[];
+  checks: { type: string; checked: boolean }[];
 };
 
 before(async () => {
@@ -81,5 +82,13 @@ test("a point past the window's content is brought to its edge, one inside stays
     { x: 12, y: 340 },
     { x: 248, y: 600 },
     { x: 248, y: 10 },
+  ]);
+});
+
+test("an entry that says whether it is chosen is shown with the system's check or without it", () => {
+  assert.deepEqual(live.checks, [
+    { type: "checkbox", checked: false },
+    { type: "checkbox", checked: true },
+    { type: "normal", checked: false },
   ]);
 });

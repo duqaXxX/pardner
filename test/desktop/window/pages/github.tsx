@@ -19,7 +19,7 @@ declare global {
 }
 globalThis.__githubAsked = [];
 
-const { host, reading, link } = startShell(window.host, showAppearance);
+const { host, reading, link, layout } = startShell(window.host, showAppearance);
 const exchange = mainExchange({ host, reading, link, githubPanel: () => true });
 const model = createGithubModel(exchange);
 const stores = { reading, link };
@@ -70,6 +70,8 @@ globalThis.__show = (channel) =>
       reading={reading}
       composers={composers}
       stores={stores}
+      host={host}
+      picks={layout.picks}
       newIssue={(place, repository) => globalThis.__githubAsked.push(["new", place, repository])}
     />,
   );

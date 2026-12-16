@@ -36,7 +36,19 @@ export default function () {
       return [...clicked];
     });
   const leaves = menu.items.flatMap((item) => (item.submenu ? item.submenu.items : [item]));
+  // A menu of choices: the chosen one carries the system's check, and an entry that says nothing of it none.
+  const choices = Menu.buildFromTemplate(
+    menuTemplate(
+      [
+        { label: "api", enabled: true, checked: false },
+        { label: "web", enabled: true, checked: true },
+        { label: "Plain", enabled: true },
+      ],
+      () => {},
+    ),
+  );
   return {
+    checks: choices.items.map(({ type, checked }) => ({ type, checked })),
     // A point inside the window stays, one past its content is brought to the edge.
     clamped: [
       withinWindow({ x: 12, y: 340 }, [248, 600]),

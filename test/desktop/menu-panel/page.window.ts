@@ -485,6 +485,11 @@ test("a box for each account on the sidebar's ground, and no strip with none", a
   await page.until(has(".pd-panel-usage .pd-usage"));
   assert.match(await page.text(".pd-usage-account"), /alice.*Max/);
   assert.match(await page.text(".pd-usage-line"), /5 hours · 41%/);
+  assert.equal(
+    await page.eval("document.querySelectorAll('.pd-usage button, .pd-usage-donut').length"),
+    0,
+    "the panel's box is open and has no chevron",
+  );
   assert.equal(await page.eval("document.querySelector('.pd-panel-usage').dataset.ground"), "side");
 });
 

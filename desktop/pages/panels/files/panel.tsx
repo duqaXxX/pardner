@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { Composers } from "../../composer/view/composers.ts";
 import type { Stores } from "../../composer/view/hooks.ts";
+import { ChevronDown } from "../../composer/view/icons.tsx";
 import { PanelComposer, useTicks } from "../../composer/view/panel-composer.tsx";
 import { Button } from "../../shared/components/button.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
@@ -71,12 +72,15 @@ function Age({ readAt }: { readAt: number }) {
  */
 export function PanelFacts({
   name,
+  onName,
   fact,
   branch,
   link,
   readAt,
 }: {
   name: string | undefined;
+  /** With it the name is a button that opens the menu of what it can be, under the point given. */
+  onName?: ((at: { x: number; y: number }) => void) | undefined;
   fact: string;
   branch: string | undefined;
   link?: ReactNode;
@@ -85,7 +89,24 @@ export function PanelFacts({
   return (
     <div className="pd-files-meta">
       <div>
-        {name !== undefined && <Cut text={shown(name)} className="pd-files-name-of" />}
+        {name !== undefined &&
+          (onName ? (
+            <button
+              type="button"
+              className="pd-files-name-pick"
+              aria-haspopup="menu"
+              title="Choose a repository"
+              onClick={(event) => {
+                const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                onName({ x: Math.round(left), y: Math.round(bottom) });
+              }}
+            >
+              <Cut text={shown(name)} className="pd-files-name-of" />
+              <ChevronDown />
+            </button>
+          ) : (
+            <Cut text={shown(name)} className="pd-files-name-of" />
+          ))}
         <span className="pd-files-machine">
           {fact}
           {branch !== undefined && (

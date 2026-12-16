@@ -55,6 +55,7 @@ void host.windowContent().then((content) => {
       channel: about.channel,
       ...(about.thread !== undefined && { thread: about.thread }),
       bot,
+      ...(about.repository !== undefined && { repository: about.repository }),
     },
     person: () => personName(reading.snapshot().reading.names),
     githubPanel: () => githubPanel,

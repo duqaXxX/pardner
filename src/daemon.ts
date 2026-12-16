@@ -516,6 +516,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
       stopped: stopping.signal,
       now: () => wall.time(),
       updates,
+      ...(usage !== null && { usage }),
     });
     const isStopping = (): boolean => sessions.draining || (stop?.received.length ?? 0) > 0;
     // Every pass goes through `Cleanups`: the start's, the schedule's and the owner's Refresh never

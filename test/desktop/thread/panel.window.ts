@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json } from "../../../desktop/host-interface.ts";
+import type { Json, Prefs } from "../../../desktop/host-interface.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { filled } from "../reading/fixtures.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
@@ -14,7 +14,7 @@ import { count, rect } from "../rows/page.ts";
 import { keyOf, type Ref, task } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { calls, choose, devices, frames, open, paired, tell } from "../window/shell.ts";
+import { calls, choose, devices, frames, open, PREFS, paired, tell } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 import { given, has, list, show } from "./list-page.ts";
 import { profile, usage } from "./page.ts";
@@ -30,6 +30,8 @@ const LIST = `${PANEL} .pd-list`;
 const BAND = ".pd-block[data-selected]";
 const CLOSE = `${PANEL} [aria-label="Close the panel"]`;
 const FIRST = channelId(0);
+/** The id of the device list's one bot. */
+const BOT_ID = "03".repeat(32);
 const running = { task: true, status: "in_progress" };
 const gone = (selector: string) => `document.querySelector(${literal(selector)}) === null`;
 const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
@@ -286,6 +288,68 @@ test("the usage boxes stand in the sidebar's foot, over the person's row", async
   ];
   assert.ok(box.bottom <= person.top);
   assert.ok(box.left >= side.left && box.right <= side.right);
+});
+
+const TOGGLE = ".pd-usage-toggle";
+const openUsage = async () =>
+  (await calls(page, "setPrefs")).flatMap((change) => {
+    const { openUsage: written } = change as { openUsage?: string[] };
+    return written ? [written] : [];
+  });
+/** The window with one bot's box, on the settings given. */
+async function usageBox(prefs: Partial<Prefs> = {}) {
+  await open(page, { prefs: { ...PREFS, ...prefs } });
+  await paired(page);
+  const session = { percent: 40, resetsAt: null };
+  await tell(page, profile("mini", { name: "a@example.com", plan: "Claude Max" }));
+  await tell(page, usage({ at: 1, session, week: null }));
+  await page.until(has(TOGGLE));
+}
+
+test("a usage box opened is written to the settings as its bot's id, and taken out when closed", async () => {
+  await usageBox();
+  assert.equal(await count(page, ".pd-usage-donut"), 1, "closed with no settings for it");
+  await page.eval(`document.querySelector("${TOGGLE}").click()`);
+  await page.until(has(".pd-usage-bar"));
+  await waitFor("the write", async () => (await openUsage()).length === 1, 10_000);
+  assert.deepEqual(await openUsage(), [[BOT_ID]]);
+  await page.eval(`document.querySelector("${TOGGLE}").click()`);
+  await page.until(has(".pd-usage-donut"));
+  await waitFor("the second write", async () => (await openUsage()).length === 2, 10_000);
+  assert.deepEqual(await openUsage(), [[BOT_ID], []]);
+});
+
+test("the sidebar's usage boxes have a refresh button, told of the bot's profile and of who is online", async () => {
+  await open(page);
+  await paired(page);
+  const account = { name: "a@example.com", plan: "Claude Max" };
+  const refresh = ".pd-side-foot .pd-usage-refresh";
+  const says = (title: string) =>
+    page.until(`document.querySelector(${literal(refresh)})?.title === ${literal(title)}`);
+  await tell(page, profile("mini", account));
+  await says("Update the bot to refresh usage");
+  await tell(page, profile("mini", account, 3, ["usage"]));
+  await says("The bot is offline");
+  await page.emit("link:light", "connected");
+  await page.emit("link:present", [BOT_ID]);
+  await says("Refresh usage");
+});
+
+test("a usage box left open is open at the next start", async () => {
+  await usageBox({ openUsage: [BOT_ID] });
+  await page.until(has(".pd-usage-bar"));
+  assert.equal(await count(page, ".pd-usage-donut"), 0);
+  assert.deepEqual(await openUsage(), []);
+});
+
+test("an unpairing closes every usage box in the settings, and a link that starts again none", async () => {
+  await usageBox({ openUsage: [BOT_ID] });
+  await page.emit("link:phase", { is: "starting" });
+  await frames(page);
+  assert.deepEqual(await openUsage(), []);
+  await page.emit("link:phase", { is: "unpaired" });
+  await waitFor("the write", async () => (await openUsage()).length === 1, 10_000);
+  assert.deepEqual(await openUsage(), [[]]);
 });
 
 // MARK: the places of what is not built

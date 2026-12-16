@@ -79,41 +79,8 @@ message is appended; a refusal rejects with a `ChatError` whose name is the sent
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"` or `"update"`, with `about: {channel, thread?}` as hex ids) is
-routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
-click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
-`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
-the core serves it from its own record of them, never from the channel the request came in. The relay
-answers a panel request only when the channel it came in has the owner alone as a member, as the module read
-the channel's member log (`ownerAlone`, the check of the usage in a work's end, a read of memory with no
-round trip): the app writes panel requests in a channel of its own that no other person can join, and this
-is the bot's second line of defence for a request in any other channel. Another person in the channel, or a
-channel not read yet, gets `PANEL_NOT_ALONE` (`Panels are served only in a channel where you are the one
-member.`), with `"session": false`, no `panel` and no blob, for every `panel` word, and the core is not asked.
-The `updates` read is the exception to `about`: it is the bot's own state, so its branch sits after the owner check and
-before the `about` test, whatever `about` holds, and goes to `ChatInbound.panelUpdates`, which the core serves from the memory of
-`Updates` and never from npm. Its answer is `updates.json` (its fields, the `relays` of the copy and the optional `declaration` of the newer version included, are in [Updating](setup/updating.md#the-updates-panel)). The profile always names `updates`, whatever the
-daemon can serve; a daemon built with no updater has no flow for it, and the request gets `The bot did not run this prompt.`, as for any panel the core has no flow for. The word `update` installs, is served the same way
-(to `ChatInbound.panelUpdate`) and carries `expect`, the newer version the app showed: a request whose `expect` is not text is asked as none,
-and the core installs the newer version it knows only when it is `expect`, otherwise nothing, so no request names a version to install and a prompt
-that waited while the bot was down installs nothing it was not shown. Its answer is `update.json`, the state with an `outcome` (`started`, `stale` or
-`refused` with a `why` and the sentence the owner reads, among them `by-hand` and `by-hand-unlisted` when a relay runs from the bot's copy or the services could not be listed: a relay is updated by hand); the install goes on after the answer.
-A malformed
-`about` (a channel that is not lowercase hex in whole bytes, a thread that is no message id) gets
-`PANEL_NO_FOLDER` without asking the core, and a panel the bot does not serve, a `panel` that is no known
-word, an `open` whose text is not `/open <path>` and a core that throws get `The bot did not run this
-prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served); the GitHub panel, `commit`, `github-item` and `issue` are the channel's alone, so for them a thread of that channel gets it too (for `issue`, once its title has passed the title check, which answers `ISSUE_BAD_TITLE` first). A `commit` request also carries `sha` (a string, the full hash of a commit the GitHub panel's list names; one that is missing or is no string gets the same sentence, and the core is not asked), and like `github` it is the channel's alone. A `github-item` request, like `github` and `commit`, is the channel's alone: the bot reads the channel's folder whatever thread `about` names. It also carries `item` (`"issue"` or `"pull"`) and `number` (a safe integer above 0; any other kind or number gets the same sentence and the core is not asked); the word `issue` stays the one that creates an issue. An `issue` request also carries `title` and `body` (strings) and, optionally, `by` (a string: the owner's person name, which the bot puts in the issue's last line); one that is missing or is no string gets the same sentence, and the core is not asked. It may also carry `template` (`{file, oid}`, both strings) and `answers` (an object whose values are each a string, a list of strings or a list of booleans); a `template` or `answers` of any other shape gets the same sentence and the core is not asked, so that a malformed one never becomes a blank issue. An `issue-templates` request has no field of its own. The answer is the prompt's kind 5, `{markdown: "", panel}` (and `modified` for `open`; its thread is in the header: the request's thread, or for a top-level request the request's own id, the thread it starts), with
-the result as its one blob: the JSON of the Files panel (`files.json`), of the GitHub panel (`github.json`), of the New issue window's templates (`issue-templates.json`), a commit's message, files and diffs (`commit.json`), an issue or a pull request with its fields and comments (`github-item.json`), the new issue's `{number, url}` (`issue.json`) or the file. The answer holds no session
-whatever it is, so it carries `"session": false`, as a refusal does: a refusal is the sentence in `markdown`, with
-no blob and no row, as the click's. A relay that refuses the blob gives a sentence in the same shape, with
-`"session": false` and no `panel`: `SHARE_REFUSED` for a file, `The list of files could not be shared: <reason>.`
-for the list (`PANEL_LIST_REFUSED`; `GITHUB_LIST_REFUSED` for the GitHub lists, and for a new issue `ISSUE_ANSWER_REFUSED`, which says the issue was created and to check the repository before creating it again). The same holds for a panel answer whose blob is lost at a restart or refused
-at a re-put: it goes without its blob, with no `panel` and `"session": false`, and for the list it speaks of the
-list, never of `files.json`: `PANEL_LIST_REFUSED` at a refused re-put and `The list of files could not be sent: the
-bot lost its copy when it stopped.` (`PANEL_LIST_LOST`, `GITHUB_LIST_LOST`, `ISSUE_ANSWER_LOST`) at a lost blob; the open panel's file keeps its name
-(`SHARE_REFUSED`, `FILE_LOST`). The files list is one blob the chat
-takes up to its `fileLimit`, counted with the longer `partial: false` as its head: past it the list stops and the
-panel says it is partial.
+A prompt whose content has `panel` is answered by the bot with no session and no turn. The words,
+who is answered and what each answer holds are in [Panel requests](relay-provider-panels.md).
 
 ## The files of a prompt
 
@@ -195,8 +162,8 @@ agent's default entry, at most 64 entries in the agent's order; an entry the cod
 or a name over 128 code points, a hidden character, more than 16 levels) is left out, so one bad entry
 never makes the profile unreadable. Nothing is stored.
 
-The panels the bot serves are the profile's `panels` field, written last: `["files", "github", "issue-templates", "commit", "github-item", "updates"]` (`PROFILE_PANELS` in
-`profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own; `issue-templates` is the New issue window's read of the repository's templates; `commit` is a commit opened from the panel's list, a value of `panel` that a bot without it never gets asked; `github-item` is an issue or a pull request opened from the panel's lists or from a reference; `updates` is the bot's update state and, with the word `update`, installing the latest, neither taking `about`), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
+The panels the bot serves are the profile's `panels` field, written last: `["files", "github", "issue-templates", "commit", "github-item", "updates", "usage"]` (`PROFILE_PANELS` in
+`profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own; `issue-templates` is the New issue window's read of the repository's templates; `commit` is a commit opened from the panel's list, a value of `panel` that a bot without it never gets asked; `github-item` is an issue or a pull request opened from the panel's lists or from a reference; `updates` is the bot's update state and, with the word `update`, installing the latest, neither taking `about`; `usage` is a read of the account's usage made now, with no `about` either), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
 reader skips a field it does not know, so an older app reads the profile as before, and a bot that learns a
 panel writes a new profile, since the newest one differs from what it would write.
 

@@ -157,8 +157,17 @@ function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
   return { get: state.get, subscribe: state.subscribe };
 }
 
+/** The repository the owner picked in the GitHub panel of a channel and a bot, as this Mac keeps it: a subfolder's name. */
+export interface RepositoryPicks {
+  of(channel: string, bot: string): string | undefined;
+  subscribe(listener: () => void): () => void;
+  /** Only a choice in the panel's menu writes a pick: no answer of a bot replaces or removes one. */
+  pick(channel: string, bot: string, name: string): void;
+}
+
 /**
- * This Mac's folds and column widths, its appearance, whether the GitHub panel is offered, and the channel last on screen. `remember`
+ * This Mac's folds and column widths, its appearance, whether the GitHub panel is offered, the channel last on screen, the
+ * repositories picked in the GitHub panel and the usage boxes left open. `remember`
  * writes nothing before the first read of the settings (as `startReadMarks` does): a write in flight when it lands would make `heard`
  * skip the file's folds and widths. A fold or a width settled before that read still can.
  */
@@ -167,7 +176,12 @@ export function startLayout(
   appearance: (prefs: Prefs) => void,
 ) {
   // The GitHub switch is off until the settings are read, so that no button the owner turned off is drawn for a moment.
-  const state = held<Pick<Prefs, "folded" | "columns" | "githubPanel" | "lastChannel">>({
+  const state = held<
+    Pick<
+      Prefs,
+      "folded" | "columns" | "githubPanel" | "lastChannel" | "githubRepositories" | "openUsage"
+    >
+  >({
     folded: [],
     columns: {},
     githubPanel: false,
@@ -194,6 +208,11 @@ export function startLayout(
     if (!resizing && writing === 0) state.put({ folded: prefs.folded, columns: prefs.columns });
     const first = !read;
     read = true;
+    // As the folds: while the page writes, what is heard is older than its own.
+    if (prefs.githubRepositories !== undefined && (first || writing === 0))
+      state.put({ githubRepositories: prefs.githubRepositories });
+    if (prefs.openUsage !== undefined && (first || writing === 0))
+      state.put({ openUsage: prefs.openUsage });
     const { lastChannel: mine } = state.get();
     // The first read: a channel chosen before it is newer than the file's, and written now; later ones follow the file as the folds do.
     if (first && mine !== undefined) {
@@ -207,9 +226,39 @@ export function startLayout(
     .prefs()
     .then(heard)
     .catch(() => {});
+  const putPicks = (githubRepositories: NonNullable<Prefs["githubRepositories"]>) => {
+    state.put({ githubRepositories });
+    write({ githubRepositories });
+  };
+  const putOpenUsage = (openUsage: string[]) => {
+    state.put({ openUsage });
+    write({ openUsage });
+  };
+  const picks: RepositoryPicks = {
+    of: (channel, bot) => state.get().githubRepositories?.[`${channel}/${bot}`],
+    subscribe: state.subscribe,
+    pick: (channel, bot, name) =>
+      putPicks({ ...state.get().githubRepositories, [`${channel}/${bot}`]: name }),
+  };
   return {
     get: state.get,
     subscribe: state.subscribe,
+    picks,
+    /** The picks of the channels `keep` says no to are removed; with none to remove, nothing is written. */
+    keepPicks(keep: (channel: string) => boolean) {
+      const held = Object.entries(state.get().githubRepositories ?? {});
+      const kept = held.filter(([key]) => keep(key.slice(0, key.indexOf("/"))));
+      if (kept.length < held.length) putPicks(Object.fromEntries(kept));
+    },
+    /** A usage box, named by its `bots`, is now open or closed. */
+    foldUsage(bots: readonly string[], open: boolean) {
+      const rest = (state.get().openUsage ?? []).filter((bot) => !bots.includes(bot));
+      putOpenUsage(open ? [...rest, ...bots] : rest);
+    },
+    /** No usage box stays open; with none open, nothing is written. */
+    forgetUsage() {
+      if (state.get().openUsage?.length) putOpenUsage([]);
+    },
     fold(folded: string[]) {
       state.put({ folded });
       write({ folded });

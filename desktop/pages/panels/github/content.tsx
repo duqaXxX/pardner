@@ -188,7 +188,12 @@ export function Listed({
               <Row
                 // biome-ignore lint/suspicious/noArrayIndexKey: as the pull requests
                 key={at}
-                item={{ is: "commit", sha: one.sha, subject: one.subject }}
+                item={{
+                  is: "commit",
+                  sha: one.sha,
+                  subject: one.subject,
+                  ...(list.selected !== undefined && { in: list.selected }),
+                }}
                 title={one.subject}
                 spoken={`${shown(one.sha.slice(0, 7))} ${shownInProse(one.subject)}`}
                 ticks={ticks}

@@ -58,6 +58,7 @@ export interface ProfileOptions {
  * `commit` is a commit opened from the GitHub panel's list: a bot without it is never asked.
  * `github-item` is an issue or a pull request opened from the panel (`item` and `number`): a bot without it is never asked.
  * `updates` stands for the bot's update state (the read `updates`) and for installing one (the word `update`): neither takes `about`.
+ * `usage` is a read of the account's usage made now, at the owner's ask; it takes no `about` either.
  */
 export const PROFILE_PANELS = [
   "files",
@@ -66,6 +67,7 @@ export const PROFILE_PANELS = [
   "commit",
   "github-item",
   "updates",
+  "usage",
 ];
 
 /** The most often a run writes a profile into one epoch (session settings design 3.9). */

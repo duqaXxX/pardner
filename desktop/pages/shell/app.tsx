@@ -75,6 +75,7 @@ import { Sidebar } from "../sidebar/sidebar.tsx";
 import { ThreadPanel } from "../thread/panel.tsx";
 import { createUpdates } from "../updates/model.ts";
 import { anyUpdate, appVersionWord, updateBlock } from "../updates/view.ts";
+import { createUsageRefresh } from "../usage/model.ts";
 import { Bar } from "./bar/bar.tsx";
 import { useSearch } from "./bar/search.ts";
 import { ThreadSearchRow } from "./bar/thread-row.tsx";
@@ -118,10 +119,21 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const listed = useSyncExternalStore(results.subscribe, results.snapshot);
   const threadSearch = useSyncExternalStore(search.thread.subscribe, search.thread.snapshot);
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
-  const { folded, columns, githubPanel, lastChannel } = useSyncExternalStore(
-    layout.subscribe,
-    layout.get,
+  const { folded, columns, githubPanel, lastChannel, githubRepositories, openUsage } =
+    useSyncExternalStore(layout.subscribe, layout.get);
+  // A picked repository goes with its channel once that is deleted, and every one with the pairing.
+  const erased = useSyncExternalStore(reading.subscribe, () => reading.snapshot().reading.erased);
+  const unpaired = link.phase.is === "unpaired" || link.phase.is === "removed";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the settings may be read after the pairing is known to be over
+  useEffect(
+    () => layout.keepPicks((channel) => !unpaired && !erased.has(channel)),
+    [layout, githubRepositories, erased, unpaired],
   );
+  // And a usage box left open goes with the pairing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the settings may be read after the pairing is known to be over
+  useEffect(() => {
+    if (unpaired) layout.forgetUsage();
+  }, [layout, openUsage, unpaired]);
   const side = useSyncExternalStore(source.subscribe, source.get);
   const [choice, choose] = useChoice(side, link.target, {
     stored: lastChannel,
@@ -147,6 +159,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     return {
       exchange,
       updates,
+      // What the usage boxes ask their bots, and what the bots answered: it goes with the pairing.
+      usageRefresh: createUsageRefresh({ exchange, reading, link: shell.link }),
       viewer: createViewer(exchange),
       files: createFilesModel(exchange),
       github,
@@ -217,6 +231,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     () => () => {
       viewer.stop();
       panels.updates.stop();
+      panels.usageRefresh.stop();
       panels.exchange.stop();
       panels.issue.stop();
     },
@@ -393,6 +408,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
         reading={reading}
         composers={composers}
         stores={stores}
+        host={host}
+        picks={layout.picks}
         newIssue={panels.issue.open}
       />
     ),
@@ -533,7 +550,14 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                   link.relay?.version,
                 ),
               }}
-              foot={<UsageBoxes store={reading} devices={link.devices} />}
+              foot={
+                <UsageBoxes
+                  store={reading}
+                  devices={link.devices}
+                  folds={{ open: openUsage ?? [], onToggle: layout.foldUsage }}
+                  refresh={panels.usageRefresh}
+                />
+              }
             />
           }
           panel={

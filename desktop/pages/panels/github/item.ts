@@ -586,7 +586,11 @@ export function createItemCard(
     },
     open,
     openReference(item) {
-      if (opened) open(item, latest() ?? opened.list, opened.place);
+      if (!opened) return;
+      // The panel's list may be of another subfolder's repository by now, whose numbers are other items.
+      const held = latest();
+      const list = held && held.selected === opened.place.repository ? held : opened.list;
+      open(item, list, opened.place);
     },
     move(step) {
       const next = opened?.entries?.[opened.index + step];

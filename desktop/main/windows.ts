@@ -67,9 +67,9 @@ const digestOf = (content?: Content): string | undefined => {
     .digest("hex");
 };
 
-/** The place a New issue window writes for: its bot, and the channel and thread of the issue. */
+/** The place a New issue window writes for: its bot, and the channel, the thread and the subfolder's repository of the issue. */
 const placeOfIssue = ({ channel, bot, about }: Extract<Content, { kind: "issue" }>): string =>
-  JSON.stringify([channel, bot, about.channel, about.thread]);
+  JSON.stringify([channel, bot, about.channel, about.thread, about.repository]);
 
 /** What the main process follows of the windows it makes, told when a window ends too: the composer's stub and a set-up's held message. */
 export interface Watch {

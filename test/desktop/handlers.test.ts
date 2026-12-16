@@ -452,6 +452,28 @@ test("a menu's point reaches the system, and a menu with none is left to open at
   ]);
 });
 
+test("an entry's check reaches the system, and an entry that says nothing of it has none", async () => {
+  const { handlers, calls, answers } = harness();
+  answers.menu = 1;
+  const items: MenuItem[] = [
+    { is: "item", id: "0", label: "api", checked: false },
+    { is: "item", id: "1", label: "web", checked: true },
+    { is: "item", id: "2", label: "Plain" },
+  ];
+  assert.equal(await handlers.popMenu(from, { items }), "1");
+  assert.deepEqual(calls, [
+    [
+      "popMenu",
+      7,
+      [
+        { label: "api", enabled: true, checked: false },
+        { label: "web", enabled: true, checked: true },
+        { label: "Plain", enabled: true },
+      ],
+    ],
+  ]);
+});
+
 test("a submenu is shown with its own entries, and the index chosen counts every entry of the menu, a submenu's in place of itself", async () => {
   const { handlers, calls, answers } = harness();
   const items: MenuItem[] = [

@@ -155,6 +155,10 @@ export function rig() {
       panels.asked.push(["updates", undefined]);
       return panels.run();
     },
+    panelUsage: () => {
+      panels.asked.push(["usage", undefined]);
+      return panels.run();
+    },
     panelUpdate: (expect: unknown) => {
       panels.asked.push(["update", undefined, expect]);
       return panels.run(expect);

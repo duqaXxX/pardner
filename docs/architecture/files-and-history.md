@@ -63,7 +63,7 @@ agent without `touched` opens the files inside the folder alone). Two paths use 
   repository (a home that is one) never lists or opens what lies above it; a folder in no repository, or in
   one the owner never trusted, lists the thread's `directory`
   (`topOf` in `flows/files-panel.ts`), and `panelOpen` opens from the same folder. The relay module answers
-  a panel request only in a channel of the owner's alone (`PANEL_NOT_ALONE`, `docs/relay-provider.md`). Each file has its size and a changed label: a thread's file is labelled when
+  a panel request only in a channel of the owner's alone (`PANEL_NOT_ALONE`, `docs/relay-provider-panels.md`). Each file has its size and a changed label: a thread's file is labelled when
   the session wrote it (`AgentBackend.changedBy`, asked with the thread's own `directory` and session; its
   paths are compared after `fs.promises.realpath`, and a path that no longer exists is skipped) or, in a
   repository the agent trusts, when `changedAcross` says it was committed since the session's start; no time
@@ -76,7 +76,8 @@ agent without `touched` opens the files inside the folder alone). Two paths use 
 - **The GitHub panel.** `ChatInbound.panelGithub(about)` reads the pull requests, the issues and the
   commits of the channel's repository (`about.channel`'s folder alone: a thread in the request changes
   nothing, and a channel whose folder `/unbind` removed gets `PANEL_NO_FOLDER`, a thread's request included). The repository comes from `strictVerdictBy(agent)`: one the agent has not trusted gets
-  `GITHUB_UNTRUSTED` and no process runs in it, a folder in no repository `GITHUB_NO_REMOTE`, an agent with no
+  `GITHUB_UNTRUSTED` and no process runs in it, a folder in no repository and with no subfolder that holds a `.git`
+  `GITHUB_NO_REMOTE`, an agent with no
   record of trust `GITHUB_NO_TRUST_RECORD` and a lookup that failed `GITHUB_TRUST_UNREAD`. The repository gh is
   asked about is the one of `origin` (`git remote get-url origin`, so `url.<base>.insteadOf` applies; read once, 20 seconds): `targetOf` gives
   `github.com/owner/name` or null (no origin, a host other than github.com, GitHub Enterprise hosts included, a path of other than two parts, or a character outside what an
@@ -88,7 +89,7 @@ agent without `touched` opens the files inside the folder alone). Two paths use 
   once: `gh pr list --repo <target> --state open --limit 50`, three pages of GitHub's REST list `gh api 'repos/<owner>/<name>/issues?state=open&per_page=100&page=<n>' --hostname github.com` (pull requests, which the list holds too, are dropped, the pages are joined with an issue once by number and the first 250 kept, so fewer than 250 when pull requests take slots of the pages), the count `gh api graphql --hostname github.com -f owner=<owner> -f name=<name> -f query=...` (`issues(states: OPEN) { totalCount }`; its failure leaves `openIssues` out and never refuses the panel), the closed issues `gh api 'search/issues?q=repo:<owner>/<name>+is:issue+is:closed&sort=updated&order=desc&per_page=50' --hostname github.com --jq .items` (a search, since the REST list of closed issues holds the closed pull requests too; read as the REST entries and sorted by `closedAt`, newest first; its failure or refusal leaves `closedIssues` out, adds the error of source `closed` and never refuses the panel) and `git log -n 30
   --no-show-signature` of the default branch through `runGit` (`origin`'s HEAD, else a local `main` or
   `master`; the ref is written `refs/...` so it is never an option; the branch and the log share one 20
-  seconds, the log having what the branch read left, so the worst case is 20 for `origin` and 20 for the commits; a log cut at its 1 MiB cap drops its last, cut line, and one cut before its first newline is `GITHUB_COMMITS_FAILED`). The blob is `{repository, defaultBranch,
+  seconds, the log having what the branch read left, so the worst case is 20 for `origin` and 20 for the commits, and in a folder with its repositories in subfolders 20 for the walk, 20 for each group of `GIT_CHAINS` (4) candidates' origins and 20 for the commits; a log cut at its 1 MiB cap drops its last, cut line, and one cut before its first newline is `GITHUB_COMMITS_FAILED`). The blob is `{repository, defaultBranch,
   readAt, prs, issues, openIssues?, closedIssues?, commits, errors}`: an issue's `comments` is its count, its `status` (optional) the name of its planning status and its `createdAt` and `closedAt` are GitHub's times as text (empty for an open issue, and when the value is null or no string), `openIssues` GitHub's count of the open issues (left out when the count failed or the list did), `closedIssues` issues of the same shape (`[]` when there are none, left out when they could not be read; with no error of source `closed` either, the bot is of before them), a pull request's checks one of
   `passed`, `failing <n>`, `pending <done>/<total>`, `none`, counted over the newest run of each check (`startedAt`; a status
   context by its `context`, a run by its name and workflow, as `gh pr checks` keeps them), and one run that fails fills `errors` and leaves the others. A
@@ -100,6 +101,20 @@ agent without `touched` opens the files inside the folder alone). Two paths use 
   `ISSUE_NOT_STARTED`, a timeout or an unreadable answer `ISSUE_UNCONFIRMED`), and the body goes on stdin ending
   with `Opened from Pardner by <by>`; the answer is the number and address in the last line of stdout. Neither
   an issue's text nor anything gh printed is logged.
+  A folder with no `.git` entry in it or above it takes its repository from a direct subfolder. The
+  candidates come from `repositoryFolders(folder, 1)` (`src/core/files/listing.ts`), the first 20 in
+  `compareFolders` order; a walk that takes more than 20 seconds is `GITHUB_FOLDER_UNREAD`. One counts when `originOf` accepts it and the entry, not followed (`lstat`), is
+  the repository's root by device and inode. `panelGithub` resolves all of them, `GIT_CHAINS` at a time,
+  answers for the one `about.repository` names or for the first, and adds `selected` and `repositories` to the
+  blob. When there are candidates and none counts, the list request and any request that names no repository
+  are refused with the refusal of the first candidate by name that is other than `GITHUB_NO_REMOTE`, and with
+  `GITHUB_NO_REMOTE` when they all are. The commit, item, templates and issue requests resolve the named
+  candidate alone, and one that does not count gets its own refusal. They get
+  `GITHUB_NO_REPOSITORY_NAMED` when a candidate counts and the request names none, and
+  `GITHUB_REPOSITORY_GONE` when the name is no candidate (every name, in a folder that is in a repository) or
+  the entry is no longer the root. There gh runs in the subfolder's repository root. `hasGithubRemote` is true
+  when the folder's own origin resolves or, within 20 seconds for the walk and the candidates together, as soon
+  as one candidate counts.
   `ChatInbound.panelIssueTemplates(about)` serves the New issue window (#356): through the same `located` check it
   runs `gh api graphql -f owner=<owner> -f name=<name> -f query=<TEMPLATE_QUERY>` once (the owner and name are
   `target`'s parts, variables of the query and never spliced into it, and `-f` keeps `123` a string), which reads

@@ -48,10 +48,11 @@ export interface Windows {
   showMain(target?: MainTarget): Promise<unknown>;
 }
 
-/** An entry of the menu the system shows that can be chosen: its label, and whether it is on. */
+/** An entry of the menu the system shows that can be chosen: its label, whether it is on and, for one of a set of choices, whether it is the chosen one. */
 export interface MenuLeaf {
   label: string;
   enabled: boolean;
+  checked?: boolean;
 }
 /** An entry of the menu the system shows: `null` for a separator, a leaf, or a submenu of leaves and separators. */
 export type MenuEntry = null | MenuLeaf | (MenuLeaf & { items: (MenuLeaf | null)[] });
@@ -201,7 +202,13 @@ export function createMainHandlers(deps: {
       // A separator has nothing to be off.
       const on = (item: MenuItem) => item.is === "separator" || item.enabled !== false;
       const leaf = (item: Exclude<MenuItem, { is: "submenu" }>) =>
-        item.is === "item" ? { label: item.label, enabled: on(item) } : null;
+        item.is === "item"
+          ? {
+              label: item.label,
+              enabled: on(item),
+              ...(item.checked !== undefined && { checked: item.checked }),
+            }
+          : null;
       const chosen = await system.popMenu(
         from.id,
         items.map((item) =>

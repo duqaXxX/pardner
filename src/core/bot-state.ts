@@ -6,7 +6,7 @@
  */
 
 import type { AgentBackend } from "../agent/seam.ts";
-import type { BotStateSource } from "../chat/seam.ts";
+import type { BotStateSource, BotUsage } from "../chat/seam.ts";
 import type { Clock } from "../clock.ts";
 import { getLogger } from "../log.ts";
 import { errorName } from "../values.ts";
@@ -36,6 +36,23 @@ interface Checked {
   readonly folder: string;
   readonly word: ReturnType<typeof stateOf>;
   readonly github: boolean;
+}
+
+/** The usage as the bot tells it, from what `cache` holds now; null while it has nothing to say. */
+export function usageOf(cache: UsageCache): BotUsage | null {
+  const current = cache.current;
+  // The cache holds the limits and their date together; an account with no limit has nothing to say of them.
+  const limits =
+    current && cache.readAt !== null && (current.session || current.week) ? current : null;
+  const cost = cache.cost;
+  if (!limits && !cost) return null;
+  return {
+    // The limits' date; a cost alone is as new as the turn that carried it, as in the turn-end message.
+    at: limits ? (cache.readAt as number) : (cost as { at: number }).at,
+    session: limits?.session ?? null,
+    week: limits?.week ?? null,
+    ...(cost && { cost: cost.value }),
+  };
 }
 
 /** The source a chat that tells its app the bot's state is given. */
@@ -77,20 +94,7 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
   return {
     usage() {
       const cache = deps.usage();
-      if (!cache) return null;
-      const current = cache.current;
-      // The cache holds the limits and their date together; an account with no limit has nothing to say of them.
-      const limits =
-        current && cache.readAt !== null && (current.session || current.week) ? current : null;
-      const cost = cache.cost;
-      if (!limits && !cost) return null;
-      return {
-        // The limits' date; a cost alone is as new as the turn that carried it, as in the turn-end message.
-        at: limits ? (cache.readAt as number) : (cost as { at: number }).at,
-        session: limits?.session ?? null,
-        week: limits?.week ?? null,
-        ...(cost && { cost: cost.value }),
-      };
+      return cache ? usageOf(cache) : null;
     },
     channels: () => state.channels(),
     async channel(channel, check, take) {

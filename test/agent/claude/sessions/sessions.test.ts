@@ -758,6 +758,7 @@ test("rate limit event invalidates usage", async (t) => {
   // the spec measured one RateLimitEvent on a client's first turn
   assert.ok(events.length > 0);
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
+  h.usageResetsAt = Date.now() + 3_600_000; // no read at the turn's end: the event's alone
   const session = h.session();
   await (await session.submit("a")).done.wait();
   await h.until(() => h.usageFetches === 1);
@@ -3027,7 +3028,8 @@ test("status lists the turn-end message s values of the latest reply", async (t)
   const h = make({ turns: [withStopHook(sdkMessages("tools"), stayed)] });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await h.until(() => h.usageFetches === 1); // the turn's own refresh of the limits
+  // The turn's own refresh of the limits; the read after its end may have come too.
+  await h.until(() => h.usageFetches >= 1);
   const text = await session.status();
   assert.ok(text.startsWith("Directory:") && text.includes("Claude Code: `2.1.286`"));
   await h.idle(); // the turn-end message is drawn once the session has ended
@@ -4647,6 +4649,7 @@ test("after a login switch between two turns the turn-end message names the acco
     info: infoOf({ commands: [], current_permission_mode: "default", account }),
   });
   h.usageAccount = { name: "alice@example.com", plan: "Claude Max" };
+  h.usageResetsAt = Date.now() + 3_600_000; // one read a turn: none at its end
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await h.idle();

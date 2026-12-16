@@ -77,7 +77,8 @@ type ListPanel =
   | "commit"
   | "github-item"
   | "updates"
-  | "update";
+  | "update"
+  | "usage";
 const LIST_REFUSED = {
   files: texts.PANEL_LIST_REFUSED,
   github: texts.GITHUB_LIST_REFUSED,
@@ -86,6 +87,7 @@ const LIST_REFUSED = {
   issue: texts.ISSUE_ANSWER_REFUSED,
   updates: texts.UPDATES_ANSWER_REFUSED,
   update: texts.UPDATE_ANSWER_REFUSED,
+  usage: texts.USAGE_ANSWER_REFUSED,
   // Nothing was created, so the issue's texts would be false.
   "issue-templates": texts.GITHUB_LIST_REFUSED,
 } as const;
@@ -97,6 +99,7 @@ const LIST_LOST = {
   issue: texts.ISSUE_ANSWER_LOST,
   updates: texts.UPDATES_ANSWER_LOST,
   update: texts.UPDATE_ANSWER_LOST,
+  usage: texts.USAGE_ANSWER_LOST,
   "issue-templates": texts.GITHUB_LIST_LOST,
 } as const;
 /** Whether `panel` (the `panel` of an answer's body) is one whose answer is a list or a result, with its own refusal texts. */
@@ -108,7 +111,8 @@ export const isListPanel = (panel: unknown): panel is ListPanel =>
   panel === "commit" ||
   panel === "github-item" ||
   panel === "updates" ||
-  panel === "update";
+  panel === "update" ||
+  panel === "usage";
 /** `refusedText` for a panel's answer, which has no file name the owner knows. */
 export const listRefusedText = (code: number | undefined, panel: ListPanel = "files") =>
   fill(LIST_REFUSED[panel], { error: reasonOf(code) });

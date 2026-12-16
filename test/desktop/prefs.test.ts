@@ -247,6 +247,38 @@ test("a file whose read marks are past the cap or of another shape gives the def
   }
 });
 
+test("the repositories picked for the GitHub panel are written by channel and bot, replaced whole and read back by a new start", async () => {
+  const file = join(fresh(), "prefs.json");
+  const channel = "ab".repeat(32);
+  const one = `${channel}/${"cd".repeat(32)}`;
+  const two = `${channel}/${"ef".repeat(32)}`;
+  const prefs = createPrefs(file);
+  await prefs.set({ githubRepositories: { [one]: "api", [two]: "my docs" } });
+  assert.deepEqual((await createPrefs(file).get()).githubRepositories, {
+    [one]: "api",
+    [two]: "my docs",
+  });
+  assert.deepEqual(
+    (await prefs.set({ folded: [] })).githubRepositories,
+    { [one]: "api", [two]: "my docs" },
+    "another change keeps them",
+  );
+  assert.deepEqual((await prefs.set({ githubRepositories: {} })).githubRepositories, {});
+});
+
+test("a picked repository is a name of 1 to 255 characters under a channel and a bot, and nothing else", () => {
+  const takes = (githubRepositories: unknown) =>
+    REQUESTS["prefs:set"].arg.is({ githubRepositories });
+  const key = `${"ab".repeat(32)}/${"cd".repeat(32)}`;
+  assert.equal(takes({}), true);
+  assert.equal(takes({ [key]: "x".repeat(255) }), true);
+  assert.equal(takes({ [key]: "x".repeat(256) }), false);
+  assert.equal(takes({ [key]: "" }), false);
+  assert.equal(takes({ [key]: 4 }), false);
+  assert.equal(takes({ ["ab".repeat(32)]: "api" }), false);
+  assert.equal(takes({ [`${key}/more`]: "api" }), false);
+});
+
 test("the channel last on screen is written, read back by a new start, and an older file without it is valid", async () => {
   const folder = fresh();
   const file = join(folder, "prefs.json");
@@ -268,4 +300,27 @@ test("the channel last on screen is written, read back by a new start, and an ol
   const old = await createPrefs(file).get();
   assert.deepEqual(old, DEFAULT_PREFS);
   assert.equal("lastChannel" in old, false);
+});
+
+test("the usage boxes left open are written, read back by a new start, and an older file without them is valid", async () => {
+  const file = join(fresh(), "prefs.json");
+  const bot = "cd".repeat(32);
+  const prefs = createPrefs(file);
+  assert.equal((await prefs.set({ folded: [] })).openUsage, undefined);
+  assert.equal((await createPrefs(file).get()).openUsage, undefined);
+  await prefs.set({ openUsage: [bot] });
+  assert.deepEqual((await createPrefs(file).get()).openUsage, [bot]);
+  assert.deepEqual((await prefs.set({ folded: [] })).openUsage, [bot], "another change keeps them");
+  assert.deepEqual((await prefs.set({ openUsage: [] })).openUsage, [], "replaced whole");
+});
+
+test("an open usage box is a bot's id of 64 hex digits, and nothing else", () => {
+  const takes = (openUsage: unknown) => REQUESTS["prefs:set"].arg.is({ openUsage });
+  const bot = "cd".repeat(32);
+  assert.equal(takes([]), true);
+  assert.equal(takes(Array(4096).fill(bot)), true);
+  assert.equal(takes(Array(4097).fill(bot)), false);
+  assert.equal(takes(["a@example.com"]), false);
+  assert.equal(takes([bot.slice(2)]), false);
+  assert.equal(takes(bot), false);
 });

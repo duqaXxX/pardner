@@ -10,6 +10,7 @@ What this page describes appears only once a Mac is
 The functions of this page:
 
 - [The Electron app lists a repository's pull requests, issues and commits in the GitHub panel](#the-electron-app-lists-a-repositorys-pull-requests-issues-and-commits-in-the-github-panel)
+- [The GitHub panel of a folder with its repositories in subfolders](#the-github-panel-of-a-folder-with-its-repositories-in-subfolders)
 - [The issue and pull request card](#the-issue-and-pull-request-card)
 - [The commit card](#the-commit-card)
 - [The Electron app's GitHub panel ticks items into a message](#the-electron-apps-github-panel-ticks-items-into-a-message)
@@ -26,9 +27,11 @@ The functions of this page:
 
 - `GitHub pull requests, issues and commits` in the channel's header shows the panel in the right column; the column's
   head switches between it, `Files` and an open thread. It is offered while `GitHub panel` is `Yes` in
-  [Settings](desktop-settings.md), General, and the bot says the channel's folder has a GitHub remote.
+  [Settings](desktop-settings.md), General, and the bot says the channel's folder has a GitHub remote, or is in no
+  repository and has one in a direct subfolder.
 - The panel asks the open thread's bot, else the channel's first, and never on a timer: each time the panel appears,
-  when the channel or the bot changes, and at `Refresh`. The lists already read stay while a request waits.
+  when the channel, the bot or the picked repository changes, and at `Refresh`. The lists already read stay while a
+  request waits, unless it is for another channel, bot or repository.
 - Its head names the repository, else the folder, how old the list is, whose credentials read it, the default branch and
   `Open on GitHub`.
 - The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
@@ -49,6 +52,31 @@ The functions of this page:
   the tabs and lists.
 - `Open on GitHub` and the number of a pull request or an issue ask `Open this link?` before they open. An address that
   is not `https` is drawn as text.
+
+## The GitHub panel of a folder with its repositories in subfolders
+
+- Test suite: `test/desktop/panels/github.window.ts`, `test/desktop/panels/github-subfolders.test.ts`, `test/core/flows/github-subfolders.test.ts`
+- Probe: n/a: the app and the bot read the repositories with no SDK call
+- Rests on:
+- By hand: none
+
+### Details
+
+- A channel's folder that is in no git repository, and holds repositories with a GitHub remote in its direct subfolders,
+  is offered the GitHub panel. [Limits](../limits/relay-chat-app.md#the-github-panel) says which subfolders count.
+- The lists are of one subfolder's repository at a time: the one you picked, or the first by name. The cards opened from
+  them and `New issue` are for that repository.
+- With more than one repository, the repository's name in the panel's head is a button (`Choose a repository`). It opens
+  a menu of the subfolders' names, with a check on the one the lists are of. With one, the head is as for any other
+  folder.
+- While the lists of a picked repository are on their way, could not be read or were refused, the name stays a button
+  once the bot has listed the subfolders for that channel since the app started. The check is then on the picked one.
+- Picking a repository reads its lists, also the checked one when it is not the pick yet. The panel goes back to
+  `Pull requests`, the issues to `Open` and `Send to` to the open thread.
+- The pick is kept on this Mac, for the channel and the bot, and outlives a restart of the app. Only a choice in the menu
+  changes it: while the bot does not list that subfolder, the panel shows the first one and the pick stays. Deleting the
+  channel removes its pick, and unpairing the Mac removes them all.
+- A folder that is itself a repository, or is inside one, is read as before, whatever was picked for the channel earlier.
 
 ## The issue and pull request card
 
@@ -127,9 +155,10 @@ The functions of this page:
   [Files panel's](desktop-files.md#the-electron-apps-files-panel-ticks-files-into-a-message) is.
 - A box on each row ticks the item. A ticked item is a chip over the field (`PR #18`, `Issue #4`, a short hash), and
   its line goes under the message's text: `Pull request #18 <title>: <address>`, `Issue #4 <title>: <address>` or
-  `Commit <short hash> <subject>`.
+  `Commit <short hash> <subject>`. The session runs in the channel's folder, so a commit of a subfolder's repository
+  names the subfolder: `Commit <short hash> in <subfolder>: <subject>`.
 - Ticks go with the bot and the repository they came from, so another panel's ticks are dropped when you switch to this
-  one.
+  one, and a subfolder's ticks when the lists of another subfolder arrive.
 
 ## New issue
 
@@ -141,7 +170,8 @@ The functions of this page:
 ### Details
 
 - `New issue` on the panel's `Issues` tab opens a window of its own, titled `New issue`, for the channel and its bot.
-  A second press for the same channel and bot brings it forward; one for another channel or bot takes its place. `Esc`
+  A second press for the same channel, bot and repository brings it forward; one for another channel, bot or subfolder's
+  repository takes its place. `Esc`
   or the window's close button closes it, and what was typed goes. The window also closes when the pairing ends.
 - The window asks the bot for the repository's issue templates once, showing `Waiting for <bot>…` meanwhile. With
   templates or contact links it offers `Choose a template`: each template with its description, `Blank issue` where

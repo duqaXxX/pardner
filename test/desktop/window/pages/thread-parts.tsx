@@ -1,7 +1,8 @@
 // The test entry of the thread's head and foot (`thread/head.tsx`, `thread/activity.tsx`) and of the usage boxes (`shared/usage/`): the
 // real frame, with its own Escape listener, holding them on a real reading store over the fake host. `showParts` mounts them; each menu
 // popped waits in `__menus` until the test answers it; `__parts` keeps what they asked of their owner; `__intervals` gives the delays of
-// the intervals that run, `__tick` runs those of one delay and `__later` moves the clock on. Built with React's profiling build, so that
+// the intervals that run, `__tick` runs those of one delay and `__later` moves the clock on. The boxes have no refresh button until
+// `__refresh` says what one shows and which usages were answered; `__parts.asked` keeps the bots of each box clicked. Built with React's profiling build, so that
 // `Profiler` reports into `__renders`; for the tests only, the app's `main` does not import it.
 import "./problems.ts";
 import { Profiler } from "react";
@@ -16,8 +17,10 @@ import { Frame } from "../../../../desktop/pages/frame.tsx";
 import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
 import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
 import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
+import type { SessionUsage } from "../../../../desktop/pages/shared/reading/session-text.ts";
 import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
 import { UsageBoxes } from "../../../../desktop/pages/shared/usage/boxes.tsx";
+import type { RefreshIcon, UsageRefresh } from "../../../../desktop/pages/shared/usage/refresh.ts";
 import { ThreadActivity } from "../../../../desktop/pages/thread/activity.tsx";
 import { ThreadHead } from "../../../../desktop/pages/thread/head.tsx";
 
@@ -32,7 +35,14 @@ export interface Shown {
 declare global {
   var showParts: (shown: Shown | undefined) => void;
   var __menus: { items: MenuItem[]; answer(choice: string | null): void }[];
-  var __parts: { deletions: Ask[]; tasks: string[]; closed: number; escaped: number };
+  var __parts: {
+    deletions: Ask[];
+    tasks: string[];
+    asked: string[][];
+    closed: number;
+    escaped: number;
+  };
+  var __refresh: (icon: RefreshIcon, answered?: readonly [Hex, SessionUsage][]) => void;
   var __renders: string[];
   var __intervals: () => number[];
   var __tick: (ms: number) => void;
@@ -67,7 +77,7 @@ globalThis.__later = (ms) => {
 };
 
 globalThis.__menus = [];
-globalThis.__parts = { deletions: [], tasks: [], closed: 0, escaped: 0 };
+globalThis.__parts = { deletions: [], tasks: [], asked: [], closed: 0, escaped: 0 };
 globalThis.__renders = [];
 
 const store = startReading(window.host, { messages: true, pages: false });
@@ -99,6 +109,42 @@ const menus = {
 const root = createRoot(document.getElementById("root") as HTMLElement);
 let current: Shown | undefined;
 const measure = (id: string) => void globalThis.__renders.push(id);
+// The usage boxes left open, held as the shell's layout holds them.
+let open: readonly Hex[] = [];
+const folds = {
+  get open() {
+    return open;
+  },
+  onToggle(bots: readonly Hex[], to: boolean) {
+    const rest = open.filter((bot) => !bots.includes(bot));
+    open = to ? [...rest, ...bots] : rest;
+    flushSync(render);
+  },
+};
+
+// The refresh buttons' owner, played by the test.
+let refresh: UsageRefresh | undefined;
+let icon: RefreshIcon = { spinning: false, able: true, title: "" };
+let answered: readonly [Hex, SessionUsage][] = [];
+let snapshot = {};
+const refreshing = new Set<() => void>();
+globalThis.__refresh = (next, usages = []) => {
+  icon = next;
+  answered = usages;
+  snapshot = {};
+  if (refresh) return flushSync(() => refreshing.forEach((listener) => void listener()));
+  refresh = {
+    subscribe(listener) {
+      refreshing.add(listener);
+      return () => void refreshing.delete(listener);
+    },
+    snapshot: () => snapshot,
+    icon: () => icon,
+    ask: (bots) => void globalThis.__parts.asked.push([...bots]),
+    usages: (told) => new Map([...told, ...answered]),
+  };
+  flushSync(render);
+};
 
 function render(): void {
   const shown = current;
@@ -119,7 +165,7 @@ function render(): void {
           data-ground="side"
           style={{ display: "flex", flexDirection: "column", gap: 12, padding: "0 12px" }}
         >
-          <UsageBoxes store={store} devices={devices} />
+          <UsageBoxes store={store} devices={devices} folds={folds} {...(refresh && { refresh })} />
         </div>
       }
       panel={

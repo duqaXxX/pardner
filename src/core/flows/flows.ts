@@ -23,6 +23,7 @@ import { planLost } from "./plan-lost.ts";
 import { rewindFlow } from "./rewind.ts";
 import { type FlowDeps, Talk } from "./talk.ts";
 import { updating } from "./update.ts";
+import { panelUsage } from "./usage-panel.ts";
 import { inboundStop } from "./words.ts";
 
 export interface Built {
@@ -93,6 +94,7 @@ export function buildFlows(deps: FlowDeps): Built {
       panelIssue: panelIssue(deps),
       panelCommit: panelCommit(deps),
       panelGithubItem: panelGithubItem(deps),
+      panelUsage: panelUsage(deps),
       // Served only by a daemon that can update itself, as `/pardner` is offered.
       ...(pardner
         ? {

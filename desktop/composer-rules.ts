@@ -166,7 +166,7 @@ const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
 /** What tells a ticked item from another: all it says. */
 const itemKey = (item: TickedItem): string => {
   if (item.is === "path") return JSON.stringify([item.is, item.path]);
-  if (item.is === "commit") return JSON.stringify([item.is, item.sha, item.subject]);
+  if (item.is === "commit") return JSON.stringify([item.is, item.sha, item.subject, item.in]);
   return JSON.stringify([item.is, item.number, item.title, item.url]);
 };
 /** Whether two ticked items are one: the same kind, saying the same. */
@@ -210,7 +210,13 @@ function titled(head: string, title: string): string {
 
 /** The line a pull request, an issue or a commit adds; a file joins the `Files:` line instead. */
 function itemLine(item: Exclude<TickedItem, { is: "path" }>): string {
-  if (item.is === "commit") return titled(`Commit ${item.sha.slice(0, 7)}`, item.subject);
+  if (item.is === "commit") {
+    const head = `Commit ${item.sha.slice(0, 7)}`;
+    if (item.in === undefined) return titled(head, item.subject);
+    // The session runs in the bound folder: the line says which subfolder's commit it is.
+    const at = titled(`${head} in`, item.in);
+    return titled(flat(item.subject).trim() === "" ? at : `${at}:`, item.subject);
+  }
   const head = item.is === "pull" ? "Pull request" : "Issue";
   return titled(`${head} #${item.number}`, item.title) + (item.url === "" ? "" : `: ${item.url}`);
 }

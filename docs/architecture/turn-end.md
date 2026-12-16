@@ -110,7 +110,17 @@ started in the home directory with none of the owner's setting sources, without 
 permission to bypass and without the Chrome flag (`UsageProbe`, over `ClaudeBackend.startBare`).
 The core caches them for five minutes (`turn-end.UsageCache`, `turn-end.USAGE_TTL`); the event `limits_changed`, which
 the back end makes of the SDK's rate-limit record, invalidates the cache. A turn starts a read in the
-background. When the session has ended and a read is still on its way, the turn-end message waits for it in a
+background, and a turn's end starts another (`UsageCache.readAfterTurn`, within the five minutes too) once a read
+has given limits and they hold no reset to come for the 5-hour window, since the message that opens a window comes after the read
+of its turn's start. It waits for the turn-start read first, and a turn-end message due at the turn's end does not
+wait for it; one still owed because background work outlives the turn waits for it as for any read on its way. An
+after-turn read that failed, or answered a window with still no reset to come, keeps the turns' ends from reading
+for the cache's five minutes, and one that answered no 5-hour window for 30. A turn in which a request failed to
+authenticate is followed by none, since a read that names an account clears the signed-out mark, and neither is
+a session closed meanwhile. A read the owner asks for from the app (`UsageCache.readNow`) passes the five minutes
+and both holds, sets neither, and starts at most one process in 15 seconds; a request inside those seconds is answered
+as read once any read has given limits since that one started. An asked read that failed or named no account does not
+start the five minutes, so the next turn's start reads again, on a new login if the owner made one. When the session has ended and a read is still on its way, the turn-end message waits for it in a
 task of its own (`turnEndWaiting` marks it, `turnEndWaits` holds it, up to `constants.USAGE_WAIT`, 10 seconds) while the reader goes on, then
 draws the turn-end message owed at that moment; `/status` waits the same way inline. The cache dates the limits
 (`readAt`), which the bot's usage (kind 18) carries as `at`, and an

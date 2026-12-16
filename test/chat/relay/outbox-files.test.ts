@@ -266,6 +266,7 @@ for (const [panel, lost, refused] of [
   ["github-item", texts.GITHUB_ITEM_ANSWER_LOST, texts.GITHUB_ITEM_ANSWER_REFUSED],
   ["updates", texts.UPDATES_ANSWER_LOST, texts.UPDATES_ANSWER_REFUSED],
   ["update", texts.UPDATE_ANSWER_LOST, texts.UPDATE_ANSWER_REFUSED],
+  ["usage", texts.USAGE_ANSWER_LOST, texts.USAGE_ANSWER_REFUSED],
 ] as const) {
   const answer = JSON.stringify({ markdown: "", panel });
   test(
