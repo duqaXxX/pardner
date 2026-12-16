@@ -77,6 +77,8 @@ const answer = holding({
   commits: listOf(commit, Number.MAX_SAFE_INTEGER),
   errors: listOf(holding({ source: words, message: words }), Number.MAX_SAFE_INTEGER),
   openIssues: maybe(whole),
+  // A bot of before the closed issues sends neither this nor an error of them.
+  closedIssues: maybe(listOf(issue, Number.MAX_SAFE_INTEGER)),
 });
 
 export type GithubPull = Of<typeof pull>;
@@ -96,6 +98,9 @@ export interface GithubItem {
 
 /** The three lists, as the tabs name them. */
 export type GithubTab = "pulls" | "issues" | "commits";
+
+/** Which issues the Issues tab lists. */
+export type IssueFilter = "open" | "progress" | "closed";
 
 /** The value of a blob of JSON; none for bytes that are no JSON in UTF-8. */
 export function parsed(bytes: Uint8Array): unknown {
@@ -118,13 +123,26 @@ export function readGithub(bytes: Uint8Array): GithubList | undefined {
   };
 }
 
-/** The issues the tab lists: a bot of before the open list also sent closed ones. */
+/** The open issues of `issues`: a bot of before the open list also sent closed ones there. */
 export const openIssues = (list: GithubList): GithubIssue[] =>
   list.issues.filter((one) => one.state.toUpperCase() === "OPEN");
 
-/** The sentence of the run that failed for a tab's list, which the panel shows over it. */
-export const failureOf = (list: GithubList, source: "prs" | "issues" | "commits") =>
+/** The sentence of the run that failed for a list, which the panel shows over it. */
+export const failureOf = (list: GithubList, source: "prs" | "issues" | "closed" | "commits") =>
   list.errors.find((one) => one.source === source)?.message;
+
+/** The filters a list offers: `closed` only from a bot that sent the closed issues, or the error of reading them. */
+export const issueFilters = (list: GithubList): readonly IssueFilter[] =>
+  list.closedIssues !== undefined || failureOf(list, "closed") !== undefined
+    ? ["open", "progress", "closed"]
+    : ["open", "progress"];
+
+/** The issues of one filter, in the order the bot sent them. */
+export function filteredIssues(list: GithubList, filter: IssueFilter): readonly GithubIssue[] {
+  if (filter === "closed") return list.closedIssues ?? [];
+  const open = openIssues(list);
+  return filter === "open" ? open : open.filter((one) => one.status === "In progress");
+}
 
 /** The address a click may open: an `https` one that a link may offer, whatever the bot sent. */
 export const address = (url: string): string | undefined =>
@@ -198,9 +216,11 @@ export function pullPills({ checks, reviewDecision, isDraft }: GithubPull): Gith
   return pills;
 }
 
-/** The pills of an issue: the `In progress` status, then the labels. */
-export const issuePills = ({ status, labels }: GithubIssue): GithubPill[] => [
-  ...(status === "In progress" ? [{ text: "In progress", tone: "waiting" } as const] : []),
+/** The pills of an issue: the `In progress` status of an open one, then the labels. */
+export const issuePills = ({ state, status, labels }: GithubIssue): GithubPill[] => [
+  ...(status === "In progress" && state.toUpperCase() === "OPEN"
+    ? [{ text: "In progress", tone: "waiting" } as const]
+    : []),
   ...labels.map(({ name }) => ({ text: shown(name), tone: "neutral" }) as const),
 ];
 
@@ -209,9 +229,9 @@ const joined = (parts: readonly (string | false | undefined)[]) =>
 
 const opened = (author: string) => author !== "" && `opened by ${shown(author)}`;
 
-function updated(iso: string, now: number, region: Region) {
-  const ms = githubDate(iso);
-  return ms !== undefined && `updated ${ageWords(ms, now, region)}`;
+function aged(verb: string, iso: string | null | undefined, now: number, region: Region) {
+  const ms = githubDate(iso ?? "");
+  return ms !== undefined && `${verb} ${ageWords(ms, now, region)}`;
 }
 
 /** `#n · opened by <login> · updated <age> · <head> into <base>`; a part the bot left empty is left out. */
@@ -219,18 +239,20 @@ export const pullLine = (one: GithubPull, now: number, region: Region = {}): str
   joined([
     `#${one.number}`,
     opened(one.author),
-    updated(one.updatedAt, now, region),
+    aged("updated", one.updatedAt, now, region),
     one.headRefName !== "" &&
       one.baseRefName !== "" &&
       `${shown(one.headRefName)} into ${shown(one.baseRefName)}`,
   ]);
 
-/** `#n · opened by <login> · updated <age>`, then the comments when there are any. */
+/** `#n · opened by <login> · updated <age>` (`closed <age>` for a closed issue), then the comments when there are any. */
 export const issueLine = (one: GithubIssue, now: number, region: Region = {}): string =>
   joined([
     `#${one.number}`,
     opened(one.author),
-    updated(one.updatedAt, now, region),
+    one.state.toUpperCase() === "CLOSED"
+      ? aged("closed", one.closedAt, now, region)
+      : aged("updated", one.updatedAt, now, region),
     one.comments !== 0 && (one.comments === 1 ? "1 comment" : `${one.comments} comments`),
   ]);
 

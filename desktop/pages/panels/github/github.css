@@ -72,10 +72,25 @@
   padding: 8px var(--space-margin);
 }
 
+/* The issues' filter at the left and New issue at the right; in a narrow column they take a line each. */
 .pd-github-new {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
   padding: 4px var(--space-margin) 6px;
+}
+
+.pd-github-new .pd-selector {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pd-github-new > .pd-button {
+  margin-left: auto;
 }
 
 .pd-github > .pd-github-list {

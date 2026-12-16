@@ -86,6 +86,21 @@ const ISSUES = [
     status: { id: 4, name: "In progress", category: "in_progress" },
   },
 ];
+const CLOSED_ISSUES = [
+  {
+    number: 5,
+    title: "Typo in the help",
+    state: "closed",
+    user: { login: "carol" },
+    labels: [],
+    comments: 0,
+    created_at: "2026-11-20T08:30:00Z",
+    updated_at: "2026-11-29T10:00:00Z",
+    closed_at: "2026-11-29T10:00:00Z",
+    body: "",
+    html_url: "https://github.com/alice/demo/issues/5",
+  },
+];
 const COMMENT = {
   author: { login: "carol" },
   authorAssociation: "MEMBER",
@@ -178,6 +193,8 @@ const LISTS: Record<string, Behavior> = {
   pr: json(PULLS),
   api: json(ISSUES),
   "api graphql": json({ data: { repository: { issues: { totalCount: 1 } } } }),
+  "api search/issues?q=repo:alice/demo+is:issue+is:closed&sort=updated&order=desc&per_page=50":
+    json(CLOSED_ISSUES),
 };
 const CARDS: Record<string, Behavior> = {
   "issue view": json(ISSUE_VIEW),

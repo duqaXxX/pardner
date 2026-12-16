@@ -209,6 +209,12 @@ const words = (value: Record<string, unknown>) =>
   ]);
 
 test("an issue's lines say its state, its status, who opened it and its fields", () => {
+  assert.ok(
+    !JSON.stringify(words(detail("issue", 7, { state: "CLOSED", status: "In progress" }))).includes(
+      "In progress",
+    ),
+    "a closed issue keeps its status and is not in progress",
+  );
   assert.deepEqual(words(detail("issue", 7, { status: "In progress" })), [
     [["Open", "In progress"], `opened by bob on ${at(OPENED)} · updated ${at(UPDATED)}`],
     [[], "Labels: bug · Assignees: carol · Milestone: v2"],
@@ -578,6 +584,49 @@ test("a pull request opens among the pull requests of the list", async (t) => {
   assert.equal(made.card.get()?.pull?.number, 18);
   assert.equal(made.card.get()?.issue, undefined);
   await asked(made, 0, "pull", 18);
+});
+
+const closed = (number: number) => issue(number, { state: "CLOSED" });
+
+test("the arrows walk the list of the filter the card was opened from", (t) => {
+  const shown = list({
+    issues: [issue(4, { status: "In progress" }), issue(5), issue(6, { status: "In progress" })],
+    closedIssues: [closed(2), closed(3), closed(1)],
+  });
+  const made = rig(t);
+  const { model, card } = made;
+  model.openItem({ is: "issue", number: 4 }, shown, PLACE, "progress");
+  assert.equal(position(made), "1 of 2");
+  card.move(1);
+  assert.deepEqual(card.get()?.item, { is: "issue", number: 6 }, "5 is not in progress");
+  card.move(1);
+  assert.deepEqual(card.get()?.item, { is: "issue", number: 6 }, "the end stays");
+  model.openItem({ is: "issue", number: 4 }, shown, PLACE, "open");
+  assert.equal(position(made), "1 of 3");
+  model.openItem({ is: "issue", number: 3 }, shown, PLACE, "closed");
+  assert.equal(position(made), "2 of 3");
+  assert.equal(card.get()?.issue?.state, "CLOSED");
+  card.move(1);
+  assert.deepEqual(card.get()?.item, { is: "issue", number: 1 });
+  // A pull request is of no filter.
+  model.openItem({ is: "pull", number: 18 }, list(), PLACE, "closed");
+  assert.equal(position(made), "1 of 1");
+});
+
+test("a reference to a closed issue the list holds opens among the closed ones", (t) => {
+  const shown = list({ closedIssues: [closed(2), closed(3)] });
+  const made = opened(t, shown);
+  const { card } = made;
+  card.openReference({ is: "issue", number: 3 });
+  assert.equal(position(made), "2 of 2");
+  assert.equal(card.get()?.issue?.state, "CLOSED");
+  card.move(-1);
+  assert.deepEqual(card.get()?.item, { is: "issue", number: 2 });
+  card.openReference({ is: "issue", number: 5 });
+  assert.equal(position(made), "2 of 2", "an open one opens among the open ones");
+  assert.equal(card.get()?.issue?.state, "OPEN");
+  card.openReference({ is: "issue", number: 77 });
+  assert.equal(position(made), undefined, "one in neither list opens alone");
 });
 
 test("a reference in the matching list opens there, any other opens alone", async (t) => {

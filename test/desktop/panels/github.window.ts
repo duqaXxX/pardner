@@ -49,7 +49,7 @@ const ALERT = `${CELL} .pd-github-alert`;
 const EMPTY = `${CELL} .pd-github-empty`;
 const END = `${CELL} .pd-github-end`;
 const FOOT = `${CELL} .pd-github-foot`;
-const NEW = `${CELL} .pd-github-new button`;
+const NEW = `${CELL} .pd-github-new .pd-button`;
 const REFRESH = `${CELL} [aria-label="Refresh"]`;
 const SEND_TO = `${CELL} select[aria-label="Send to"]`;
 const PANELS_ID = hexOf(0x50, 32);
@@ -85,6 +85,7 @@ type Blob = {
   issues: Record<string, unknown>[];
   commits: Record<string, unknown>[];
   openIssues?: number;
+  closedIssues?: Record<string, unknown>[];
   errors: { source: string; message: string }[];
 };
 const LIST = (
@@ -672,7 +673,7 @@ async function wired(panels = SERVED, list: object = LIST) {
 }
 const asked = () => page.eval<unknown[]>("window.__githubAsked");
 const TITLE = ".pd-github-row .pd-github-title";
-const OPENERS = [".pd-github-new button", '.pd-selector[aria-label="List"] button'] as const;
+const OPENERS = [".pd-github-new .pd-button", '.pd-selector[aria-label="List"] button'] as const;
 
 test("with the cards and the window wired, a title and New issue open them", async () => {
   await wired();
@@ -692,11 +693,86 @@ test("with the cards and the window wired, a title and New issue open them", asy
   await page.click(TITLE);
   assert.deepEqual(await asked(), [
     ["item", { is: "pull", number: 18 }, "alice/demo", place],
-    ["item", { is: "issue", number: 7 }, "alice/demo", place],
+    ["item", { is: "issue", number: 7 }, "alice/demo", place, "open"],
     ["new", place, "alice/demo"],
     ["commit", SHA, "alice/demo", place],
   ]);
   assert.deepEqual(await calls(page, "tickDraft"), [], "opening ticks nothing");
+});
+
+test("the issues' three choices each list their own issues, and a title opens with the choice it is under", async () => {
+  const later = { ...ISSUE, number: 5, title: "Later", status: undefined };
+  const done = {
+    ...ISSUE,
+    number: 3,
+    title: "Done",
+    state: "CLOSED",
+    closedAt: "2026-12-01T00:00:00Z",
+    status: undefined,
+  };
+  const FILTER = '.pd-selector[aria-label="Issues listed"] button';
+  const pick = async (at: number) => {
+    await page.click(`${FILTER}:nth-child(${at})`);
+    await frames(page);
+  };
+  const pressed = () => texts(`${FILTER}[aria-pressed="true"]`);
+  const end = () => texts(".pd-github-end");
+  await wired(SERVED, { ...LIST, issues: [ISSUE, later], openIssues: 412, closedIssues: [done] });
+  assert.equal(await count(page, FILTER), 0, "the choices are the Issues tab's");
+  await page.click(`${OPENERS[1]}:nth-child(2)`);
+  await frames(page);
+  assert.deepEqual(await texts(FILTER), ["Open", "In progress", "Closed"]);
+  assert.equal(await cursor(`${FILTER}:nth-child(3)`), "pointer");
+  assert.deepEqual(await pressed(), ["Open"]);
+  assert.deepEqual(await texts(TITLE), [String(ISSUE?.title), "Later"]);
+  assert.deepEqual(await end(), ["Showing the 2 newest of 412 open issues."]);
+  assert.equal(
+    await page.eval(
+      `(([f, n]) => f.getBoundingClientRect().left < n.getBoundingClientRect().left)
+        ([document.querySelector(".pd-github-new .pd-selector"), document.querySelector(${literal(OPENERS[0])})])`,
+    ),
+    true,
+    "the choices stand at the left of New issue",
+  );
+  await pick(2);
+  assert.deepEqual(await pressed(), ["In progress"]);
+  assert.deepEqual(await texts(TITLE), [String(ISSUE?.title)]);
+  assert.deepEqual(await end(), []);
+  await page.click(TITLE);
+  await pick(3);
+  assert.deepEqual(await texts(TITLE), ["Done"]);
+  assert.match((await texts(".pd-github-line"))[0] ?? "", /^#3 · opened by bob · closed .+/);
+  assert.deepEqual(await end(), []);
+  await page.click(TITLE);
+  const place = { channel: CHANNEL_ID, bot: hexOf(BOT, 32) };
+  assert.deepEqual(await asked(), [
+    ["item", { is: "issue", number: 7 }, "alice/demo", place, "progress"],
+    ["item", { is: "issue", number: 3 }, "alice/demo", place, "closed"],
+  ]);
+  assert.deepEqual(await texts(`${OPENERS[1]}:nth-child(2)`), ["Issues412"], "the open count");
+
+  // Each empty choice says so in its own words; a search that failed is Closed's alert.
+  await wired(SERVED, { ...LIST, issues: [later], openIssues: 1, closedIssues: [] });
+  await page.click(`${OPENERS[1]}:nth-child(2)`);
+  await frames(page);
+  await pick(2);
+  assert.deepEqual(await texts(".pd-github-empty"), ["No issues in progress."]);
+  await pick(3);
+  assert.deepEqual(await texts(".pd-github-empty"), ["No closed issues."]);
+  const errors = [{ source: "closed", message: "gh took too long." }];
+  await wired(SERVED, { ...LIST, closedIssues: undefined, errors });
+  await page.click(`${OPENERS[1]}:nth-child(2)`);
+  await frames(page);
+  assert.equal(await count(page, ".pd-github-alert"), 0, "the error is not the open list's");
+  await pick(3);
+  assert.deepEqual(await texts(".pd-github-alert"), ["gh took too long."]);
+  assert.equal(await count(page, ".pd-github-empty"), 0);
+
+  // A bot of before the closed issues sends neither them nor their error.
+  await wired(SERVED, { ...LIST, closedIssues: undefined });
+  await page.click(`${OPENERS[1]}:nth-child(2)`);
+  await frames(page);
+  assert.deepEqual(await texts(FILTER), ["Open", "In progress"]);
 });
 
 test("a bot of before the cards opens no pull request, and its issues still open", async () => {

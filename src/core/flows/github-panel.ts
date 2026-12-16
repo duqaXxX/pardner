@@ -35,7 +35,7 @@ import { placeOf, remoteOf, repositoryName } from "./files-panel.ts";
 import { itemDetail } from "./github-item.ts";
 import { type FlowDeps, logger } from "./talk.ts";
 
-/** The most pull requests one gh list asks for, and the most commits the panel shows. */
+/** The most pull requests and the most closed issues one gh run asks for, and the most commits the panel shows. */
 const LIST_LIMIT = 50;
 const COMMIT_LIMIT = 30;
 /** The open issues the panel lists: REST pages of `PAGE_SIZE`, `PAGES` of them at once, the newest `OPEN_LIMIT` of what they hold. */
@@ -471,6 +471,31 @@ async function openIssues(
   return { rows: [...rows.values()].slice(0, OPEN_LIMIT) };
 }
 
+/**
+ * The closed issues, `LIST_LIMIT` at most, the last closed first. A search, for `is:issue`: the REST
+ * list of closed issues holds the closed pull requests too, which would take half of a page. The
+ * search has no order by closing, so it gives the ones updated last, which are then sorted here.
+ */
+async function closedIssues(
+  deps: FlowDeps,
+  folder: string,
+  target: string,
+): Promise<Listed<GithubIssue>> {
+  const { host, owner, name } = partsOf(target);
+  const query = `q=repo:${owner}/${name}+is:issue+is:closed&sort=updated&order=desc&per_page=${LIST_LIMIT}`;
+  const run = await listed(
+    deps,
+    folder,
+    ["api", `search/issues?${query}`, "--hostname", host, "--jq", ".items"],
+    issueOf,
+  );
+  if (!("rows" in run)) return run;
+  const rows = run.rows.filter((row) => row !== null);
+  return {
+    rows: rows.sort((a, b) => (Date.parse(b.closedAt) || 0) - (Date.parse(a.closedAt) || 0)),
+  };
+}
+
 /** How many issues are open, from GitHub's own count; null when the run or its answer fails (the list still shows). */
 async function openCount(deps: FlowDeps, folder: string, target: string): Promise<number | null> {
   const { host, owner, name } = partsOf(target);
@@ -498,13 +523,13 @@ async function openCount(deps: FlowDeps, folder: string, target: string): Promis
   }
 }
 
-/** `ChatInbound.panelGithub`: the open pull requests, the issues and the latest commits of the channel's repository. */
+/** `ChatInbound.panelGithub`: the open pull requests, the open and the closed issues and the latest commits of the channel's repository. */
 export function panelGithub(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<GithubPanel | Refusal> => {
     const found = await located(deps, about);
     if ("refusal" in found) return found;
     const { folder, repository, target, name } = found;
-    const [prs, issues, count, local] = await Promise.all([
+    const [prs, issues, closed, count, local] = await Promise.all([
       listed(
         deps,
         folder,
@@ -523,19 +548,22 @@ export function panelGithub(deps: FlowDeps) {
         pullOf,
       ),
       openIssues(deps, folder, target),
+      closedIssues(deps, folder, target),
       openCount(deps, folder, target),
       readLocal(deps, repository, name),
     ]);
-    // The same cause stops the gh runs: its refusal is the panel's. The count is no part of it: it
-    // only leaves its number out.
+    // The same cause stops the gh runs: its refusal is the panel's. The count and the search are no
+    // part of it: the count only leaves its number out, and the search's refusal is its list's error.
     for (const run of [prs, issues]) if ("refusal" in run) return run;
-    const errors: { source: "prs" | "issues" | "commits"; message: string }[] = [];
+    const errors: { source: "prs" | "issues" | "closed" | "commits"; message: string }[] = [];
     for (const [source, run] of [
       ["prs", prs],
       ["issues", issues],
+      ["closed", closed],
       ["commits", local.commits],
     ] as const) {
       if ("error" in run) errors.push({ source, message: run.error });
+      else if ("refusal" in run) errors.push({ source, message: run.refusal });
     }
     return {
       repository: local.repository,
@@ -545,6 +573,8 @@ export function panelGithub(deps: FlowDeps) {
       issues: "rows" in issues ? issues.rows : [],
       // A count beside a list that failed would say how many there are where none is shown.
       ...(count !== null && "rows" in issues && { openIssues: count }),
+      // Present when the search answered, empty or not: an app reads its absence with no error as a bot that reads none.
+      ...("rows" in closed && { closedIssues: closed.rows }),
       commits: "rows" in local.commits ? local.commits.rows : [],
       errors,
     };

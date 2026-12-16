@@ -120,6 +120,21 @@
           }
         ],
         "openIssues": 1,
+        "closedIssues": [
+          {
+            "number": 5,
+            "title": "Typo in the help",
+            "state": "CLOSED",
+            "labels": [],
+            "author": "carol",
+            "comments": 0,
+            "createdAt": "2026-11-20T08:30:00Z",
+            "updatedAt": "2026-11-29T10:00:00Z",
+            "closedAt": "2026-11-29T10:00:00Z",
+            "body": "",
+            "url": "https://github.com/alice/demo/issues/5"
+          }
+        ],
         "commits": [
           {
             "sha": "e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683",
