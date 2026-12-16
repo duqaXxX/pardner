@@ -1,7 +1,7 @@
 {
-  "date": "2026-12-15",
-  "sdk": "0.3.347",
-  "cli": "2.1.347",
+  "date": "2026-12-16",
+  "sdk": "0.3.350",
+  "cli": "2.1.350",
   "types": [
     "SDKAssistantMessage",
     "SDKUserMessage",

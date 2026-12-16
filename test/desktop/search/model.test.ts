@@ -1086,7 +1086,7 @@ test("the results of a long run are inserted without copying the list for each m
     return { took: performance.now() - began, results: snap().results, snap, told };
   }
   const none = await drive(0);
-  // The copy of the list per message told took 2.3 s over no matches at this size with 20,000 matches and 60,000 misses, and 2.8 s with 80,000 matches (7.8 s and more at twice the size).
+  // The copy of the list per message told took 2.3 s over no matches at this size with 20,000 matches and 60,000 misses, and 2.8 s with 80,000 matches (7.8 s and more at twice the size). The bound stays under those and far over what the code takes, which was 1.1 s on a hosted macOS runner (run 49749791866).
   for (const hits of [COUNT, COUNT / 4]) {
     const run = await drive(hits);
     assert.equal(run.results.length, hits);
@@ -1096,7 +1096,7 @@ test("the results of a long run are inserted without copying the list for each m
     );
     assert.equal(run.snap().results, run.results, "one stable list between changes");
     assert.ok(
-      run.took - none.took < 1000,
+      run.took - none.took < 2000,
       `${hits} matches with a reader took ${run.took - none.took} ms more`,
     );
     assert.ok(run.told < 2 * Math.ceil(COUNT / 256) + 10, `told ${run.told} times`);

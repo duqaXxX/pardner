@@ -68,7 +68,8 @@ jobs:
             >> "$GITHUB_OUTPUT"
 
       # The checkout without its `.git`, in a folder of its own, with a new `.git` made here, before
-      # any release code runs, because `test/english.test.ts` lists the sources with `git ls-files`.
+      # any release code runs, because `test/english.test.ts` lists the sources with `git ls-files`
+      # and `test/github/node-scripts.test.ts` archives `HEAD`, which exists only after a commit.
       # The copy is no security boundary: the release's code runs as a user with passwordless sudo,
       # and every npm step below names this folder so that none runs in the checkout.
       - name: Copy the checkout for the release under test
@@ -80,6 +81,8 @@ jobs:
           tar --exclude=./.git -C "$GITHUB_WORKSPACE" -cf - . | tar -xf - -C "$COPY"
           git -C "$COPY" init -q
           git -C "$COPY" add -A
+          git -C "$COPY" -c user.name=sdk-release-watch -c user.email=sdk-release-watch@invalid \
+            commit -q -m "The checkout under test"
 
       # The runner's Node here is the project's (`.node-version`), as in `ci.yml`.
       # No npm cache: `cache-mode: none` above, and `package-manager-cache: false` here.
