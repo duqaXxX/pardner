@@ -38,11 +38,12 @@ The functions of this page:
   of its id, and a count when threads in it wait for the person.
 - The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
   choice to the one above; a reconnection does not move it.
-- A launch opens on the channel you last had on screen on this Mac, when the pairing still holds it, and on the one with
-  the lowest id otherwise (a deleted channel, another pairing, the Panels channel). A window opened with a channel, by
-  the menu bar panel, shows that channel. The channel is stored as one id in the app's settings file, with the folds and
-  widths, and each Mac has its own. A launch that quit on the sessions board opens on the last channel, not the board. If
-  the settings are not read by the time the start cover lifts, the lowest id shows, as before.
+- A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar
+  panel or a notification, shows that instead, and with no channel the window says `No channels yet`.
+- The channel you last had on screen on this Mac is stored as one id in the app's settings file, with the folds and
+  widths, and each Mac has its own. A launch reads it behind the board: the start cover waits for that channel's first
+  page, or for the first page of the one with the lowest id when the pairing no longer holds it or the settings are not
+  read in time.
 - The list is one tab stop: the arrows, Home and End move among its rows and headers.
 - A channel's row is 26 points high with 2 points between rows. A section's header is 24 points high with 2 points
   under it. A subsection starts 2 points under what precedes it, and a top-level section 8 points under the one before.

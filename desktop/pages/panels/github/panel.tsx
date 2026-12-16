@@ -9,7 +9,7 @@ import type { Composers } from "../../composer/view/composers.ts";
 import type { Stores } from "../../composer/view/hooks.ts";
 import { PanelComposer, useTicks } from "../../composer/view/panel-composer.tsx";
 import { Button } from "../../shared/components/button.tsx";
-import { LinkQuestion } from "../../shared/markdown/link-question.tsx";
+import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.tsx";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
@@ -30,7 +30,7 @@ import { Alert, type GithubOpeners, Listed } from "./content.tsx";
 import { type GithubList, repositoryMenu, repositoryPage, sourceFolder } from "./list.ts";
 import { type GithubModel, keptAt, openedPlace } from "./model.ts";
 import { Address } from "./rows.tsx";
-import { credentialsWords, UPDATE_THE_BOT } from "./words.ts";
+import { NO_BOT_HERE, UPDATE_THE_BOT } from "./words.ts";
 import "./github.css";
 
 /** The state before anything is asked, which another place's state reads as. */
@@ -49,6 +49,25 @@ export type GithubPanelProps = GithubOpeners & {
   /** Opens the New issue window for `place`, whose repository its hint names. With none, the button is disabled. */
   newIssue?(place: PanelPlace, repository: string | undefined): void;
 };
+
+/** The way to the repository's page where its name is taken by the menu: it asks before it opens, as a link does. */
+function PageButton({ url }: { url: string }) {
+  const ask = useAskToOpen();
+  return (
+    <Button kind="icon" aria-label="Open on GitHub" title="Open on GitHub" onClick={() => ask(url)}>
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+        <path
+          d="M9.5 2.5h4v4M13.5 2.5 7.75 8.25M12 9.75v2.75a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h2.75"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </Button>
+  );
+}
 
 /** The ticks of the list held, which its boxes read and write, and the tabs over it. */
 function Held({
@@ -173,15 +192,12 @@ export function GithubPanel({
         <PanelFacts
           name={headerName(value?.repository ?? value?.selected, bound)}
           onName={choose}
-          fact={credentialsWords(botName)}
+          fact={bot === undefined ? NO_BOT_HERE : undefined}
           branch={value?.defaultBranch}
-          link={
-            page !== undefined && (
-              <span className="pd-github-page">
-                <Address url={page}>Open on GitHub</Address>
-              </span>
-            )
-          }
+          {...(page !== undefined &&
+            (choose
+              ? { beside: <PageButton url={page} /> }
+              : { wrapName: (name) => <Address url={page}>{name}</Address> }))}
           readAt={value?.readAt}
         />
       </PanelHead>

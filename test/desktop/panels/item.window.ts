@@ -19,7 +19,16 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { count } from "../rows/page.ts";
 import { BOT } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
-import { arrangement, calls, FIXTURES, frames, PREFS, paired, tell } from "../window/shell.ts";
+import {
+  arrangement,
+  calls,
+  FIXTURES,
+  frames,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 
 let page: Page;
@@ -196,7 +205,12 @@ const SERVED = ["files", "github", "commit", "github-item"];
 /** The window with the GitHub panel shown, the lists answered, on its tab `tab` (1 pull requests, 2 issues). */
 async function listed(tab = 2, list: object = LIST, panels: string[] = SERVED) {
   named = 0x10;
-  await page.load("index.html", { ...FIXTURES, ...ANSWERS, ...nextName() });
+  await page.load("index.html", {
+    ...FIXTURES,
+    ...openedOn(CHANNEL_ID),
+    ...ANSWERS,
+    ...nextName(),
+  });
   await page.until("document.querySelector('#root > *') !== null");
   await paired(page);
   await tell(

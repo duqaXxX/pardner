@@ -21,7 +21,7 @@ function Run({ inline }: { inline: Inline }) {
  * selection made inside the label, and Enter or Space held with Ctrl, Meta or Alt, are the owner's own gestures
  * (copying the label, a shortcut) and ask nothing.
  */
-function Link({ address, children }: { address: string; children: ReactNode }) {
+export function Link({ address, children }: { address: string; children: ReactNode }) {
   const ask = useAskToOpen();
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;

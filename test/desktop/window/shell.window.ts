@@ -19,6 +19,7 @@ import {
   frames,
   names,
   open,
+  openedOn,
   PREFS,
   paired,
   rows,
@@ -46,8 +47,11 @@ const uncovered = () =>
   page.until(`document.querySelector(${literal(COVER)}).hasAttribute("data-done")`);
 const label = () => page.eval<string>(`document.querySelector(".pd-bar-dot").ariaLabel`);
 
-/** The page, paired and uncovered, holding three channels. */
-async function three(fixtures: Parameters<typeof open>[1] = {}) {
+/**
+ * The page, paired and uncovered, holding three channels, as the launch drew it: the sessions board, unless the fixtures open the window
+ * on a channel. `under` runs first, with the channels drawn and the cover still over them.
+ */
+async function three(fixtures: Parameters<typeof open>[1] = {}, under?: () => Promise<void>) {
   await open(page, fixtures);
   await paired(page);
   const event = linkEvents();
@@ -61,9 +65,10 @@ async function three(fixtures: Parameters<typeof open>[1] = {}) {
       [TWO, "two"],
       [THREE, "three"],
     ]),
-    event({ is: "startEnded" }),
   );
   await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 3`);
+  await under?.();
+  await tell(page, event({ is: "startEnded" }));
   await uncovered();
   return event;
 }
@@ -175,6 +180,8 @@ test("the cover goes once the start set is read and there is no channel to show"
   await paired(page);
   await tell(page, { is: "loaded" });
   await uncovered();
+  assert.equal(await count(".pd-empty"), 1, "a launch with no channel is the empty window");
+  assert.equal(await count(".pd-board-header"), 0);
 });
 
 test("with a channel, the cover waits for the first page of the channel shown", async () => {
@@ -194,8 +201,57 @@ test("with a channel, the cover waits for the first page of the channel shown", 
   await uncovered();
 });
 
-test("the cover never comes back: not at a reset, not when the window is paired again", async () => {
+const BOARD_HEADER = "#pd-header .pd-board-header";
+
+test("a launch opens on the sessions board, and no channel is drawn once the cover lifts", async () => {
+  await open(page);
+  await paired(page);
+  // What the header holds at the change that lifts the cover: a channel drawn first and left a moment later would be seen.
+  await page.eval(`void new MutationObserver((_, watching) => {
+    const cover = document.querySelector(".pd-cover");
+    if (!cover?.hasAttribute("data-done")) return;
+    window.lifted = document.querySelector("#pd-header")?.textContent;
+    watching.disconnect();
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-done"] })`);
+  const event = linkEvents();
+  await tell(
+    page,
+    event({ is: "add", channel: ONE }),
+    names([[ONE, "one"]]),
+    event({ is: "startEnded" }),
+  );
+  await uncovered();
+  assert.match(await page.eval<string>("window.lifted"), /^Sessions/);
+  assert.equal(await count(BOARD_HEADER), 1);
+  assert.equal(await count(".pd-board-entry[aria-current]"), 1);
+  assert.equal(await chosen(page), null, "no channel row is the chosen one");
+});
+
+test("a launch on a target opens the target and not the sessions board", async () => {
+  await three({ windowContent: { kind: "main", channel: THREE } });
+  assert.equal(await chosen(page), THREE);
+  assert.equal(await count(BOARD_HEADER), 0);
+});
+
+test("the sessions board is the launch's alone: a channel chosen after it stays, through a reset", async () => {
   await three();
+  await choose(page, ONE);
+  await tell(page, { is: "reset" });
+  await page.until(`document.querySelector(".pd-empty") !== null`);
+  const again = linkEvents();
+  await tell(
+    page,
+    again({ is: "add", channel: ONE }),
+    names([[ONE, "one"]]),
+    again({ is: "startEnded" }),
+  );
+  await page.until(`document.querySelector("[data-channel='${ONE}']") !== null`);
+  await frames(page);
+  assert.equal(await count(BOARD_HEADER), 0);
+});
+
+test("the cover never comes back: not at a reset, not when the window is paired again", async () => {
+  await three(openedOn(ONE));
   await tell(page, { is: "reset" });
   await page.until(`document.querySelector(".pd-empty") !== null`);
   assert.equal(await covered(), false);
@@ -207,9 +263,9 @@ test("the cover never comes back: not at a reset, not when the window is paired 
 });
 
 test("the chosen channel is the lowest id until one is chosen, and its header strip is drawn", async () => {
-  await three();
+  await three({}, async () => assert.equal(await chosen(page), ONE, "before anything is chosen"));
   assert.deepEqual(await rows(page), ["one", "two", "three"]);
-  assert.equal(await chosen(page), ONE);
+  await choose(page, ONE);
   assert.equal(await count(".pd-empty"), 0);
   assert.equal(await count("#pd-header[data-empty]"), 0);
   await page.click(`[data-channel="${TWO}"] .pd-row-main`);
@@ -231,7 +287,7 @@ test("the window opens on the channel it was opened with, and follows each time 
   assert.equal(await chosen(page), TWO);
 });
 
-test("the channel chosen is written to this Mac's settings, and the next launch opens on it", async () => {
+test("the channel chosen is written to this Mac's settings, and the next launch holds it behind the sessions board", async () => {
   await three();
   assert.deepEqual(
     await calls(page, "setPrefs"),
@@ -242,14 +298,17 @@ test("the channel chosen is written to this Mac's settings, and the next launch 
   await waitFor("the write", async () => (await calls(page, "setPrefs")).length === 1);
   assert.deepEqual(await calls(page, "setPrefs"), [{ lastChannel: TWO }]);
   // The window closed and opened again: the same page, with the settings the write left.
-  await three({ prefs: { ...PREFS, lastChannel: TWO } });
-  assert.equal(await chosen(page), TWO);
+  await three({ prefs: { ...PREFS, lastChannel: TWO } }, () =>
+    page.until(`document.querySelector("[data-channel='${TWO}'] [aria-current]") !== null`),
+  );
+  assert.equal(await count(BOARD_HEADER), 1);
   assert.deepEqual(await calls(page, "setPrefs"), [], "what the file held is not written again");
 });
 
 test("a stored channel the pairing does not hold, and a window opened with a target, leave the lowest id and the target", async () => {
-  await three({ prefs: { ...PREFS, lastChannel: channelId(9) } });
-  assert.equal(await chosen(page), ONE);
+  await three({ prefs: { ...PREFS, lastChannel: channelId(9) } }, async () =>
+    assert.equal(await chosen(page), ONE),
+  );
   await three({
     prefs: { ...PREFS, lastChannel: TWO },
     windowContent: { kind: "main", channel: THREE },
@@ -279,7 +338,7 @@ test("the channel the arrangement names as the Panels channel leaves the list an
 });
 
 test("the shown channel asks its page when it changes", async () => {
-  await three();
+  await three(openedOn(ONE));
   await tell(page, { is: "loaded" });
   await waitFor("the first page", async () => (await calls(page, "page")).length === 1);
   await page.click(`[data-channel="${TWO}"] .pd-row-main`);

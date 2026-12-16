@@ -101,7 +101,7 @@ const Head = ({
       onClick={onToggle}
     >
       <svg viewBox="0 0 10 10" aria-hidden="true">
-        <path d={open ? "M1.5 6.5L5 3L8.5 6.5" : "M1.5 3.5L5 7L8.5 3.5"} />
+        <path d={open ? "M1.5 3.5L5 7L8.5 3.5" : "M3.5 1.5L7 5L3.5 8.5"} />
       </svg>
     </button>
   </div>

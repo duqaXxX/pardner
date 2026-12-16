@@ -53,12 +53,14 @@ The functions of this page:
 ### Details
 
 - The head holds the session's title on one line, once the bot has sent one.
-- Its `…` button (`Thread actions`) offers `Add note` or `Edit note` ([the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread))
-  once the app holds the opening message, and `Delete Thread…` when a device of the person wrote it.
-  Before it, and before the `ⓘ` of a note, stands the magnifier `Search in this thread`, which opens
+- Its `…` button (`Thread actions`) offers `Delete Thread…`, and is there when a device of the person wrote the opening
+  message. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
+  once the app holds the opening message, and before the `ⓘ` the magnifier `Search in this thread`, which opens
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
-  removed, `Context N%` with a bar, the tokens. The whole line is its tooltip.
+  removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
+  its line is in neither, since the channel's header names it; a line with no context, no tokens and no git part is
+  shown whole, as its last part cannot be told from the model or the branch.
 - The mode mark of the data (`⏸ plan`, `⚡ bypass`) comes from the thread's `settings` while they are newer than
   the session line, so it moves when the bot says plan mode was lost; after a turn's end has written a newer line,
   it is the one that line holds.
@@ -73,29 +75,39 @@ The functions of this page:
 
 ## The Electron app's thread column keeps a note on a thread
 
-- Test suite: `test/desktop/thread/note.window.ts`, `test/desktop/thread/note.test.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/desktop/reading/thread-fields-link.test.ts`
+- Test suite: `test/desktop/thread/note.window.ts`, `test/desktop/thread/note-column.window.ts`, `test/desktop/thread/note.test.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/desktop/reading/thread-fields-link.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet: write a note on a thread from one Mac with the bot off, then open the thread on a second Mac: the `ⓘ` is there and shows the same text
+- By hand: not run yet: write a note on a thread from one Mac with the bot off, then open the thread on a second Mac and click its `ⓘ`: the field shows the same text
 
 ### Details
 
-- A thread has one note of up to 500 characters, or none. `Add note` in the thread's `…` opens a field under the head,
-  with `Save` and `Cancel`.
-- While the thread has a note, an `ⓘ` (`Note`) stands before the `…`. It opens the text and `Edit`, and the menu offers
-  `Edit note`. A thread with no note shows nothing of it outside the menu.
-- `Save` on an empty field removes the note. `Save` is off while the text is the note as it stands, and over 500
-  characters, where `A note holds at most 500 characters.` stands under the field.
+- A thread has one note of up to 500 characters, or none. An `ⓘ` (`Note`) stands in the thread's head, with a note or
+  without one, and opens the note in a field under it. The field has no `Save` or `Cancel`.
+- The note is saved when you leave the field: a click outside, the `ⓘ` again, the focus moving elsewhere, another
+  window or app coming to the front, `Cmd+Enter`, or another thread opened in its place. An unchanged field sends
+  nothing, and an emptied one removes the note. Esc closes the field and discards what was typed, with the focus in
+  the field or in no text field at all, as after a note that could not be sent came back.
+- Over 500 characters the field stays open with `A note holds at most 500 characters.` under it, and nothing is saved
+  until the text is shorter.
+- A note with invisible or direction-changing characters is also shown above the field, with those characters written
+  out (`[U+202E]`).
 - Anyone in the channel can edit the note, from any of their Macs, and the one the relay placed last is the note. A
   bot cannot write one, and the note is never sent to the agent. It is encrypted as the channel's messages are.
-- While the text is unchanged, a click outside closes the field. A text that was changed stays through a click
-  outside; `Cancel` and Esc discard it, and so does closing the thread.
 - If another note arrives while the field is open, `Another note was saved while you were editing:` shows it above the
-  field, or `The note was removed while you were editing.`, and `Save` then replaces it.
-- After `Save` the button reads `Saving…` until the relay has the note, and the field closes then. This Mac shows the
-  saved text meanwhile, offline too. A note the relay refuses leaves the text in the field under `Not saved.`.
-- While the newest note cannot be read on this Mac, the thread has no `ⓘ`, no `Add note` and no `Edit note` there; a
-  field already open says `A newer note cannot be read on this device.` and `Save` is off.
+  field, or `The note was removed while you were editing.`, with `Use theirs` and `Keep mine`. A text that was changed
+  stays in the field and is not saved by leaving it: `Keep mine` saves it over the other note and `Use theirs`
+  discards it.
+- The field closes as the note is sent. This Mac shows the sent text meanwhile, offline too: the `ⓘ` opens the field
+  on it.
+- A note that cannot be sent, or that the relay refuses, comes back in the field under `Not saved.`, without taking the
+  keyboard; with Files or GitHub over the thread, it comes back when the thread does. Leaving it untouched hides it
+  behind a dot on the `ⓘ` and sends nothing. `Cmd+Enter` sends it again, and so does changing the text and leaving.
+- A field kept open by its own line (too long, or another note saved meanwhile) is hidden while Files, GitHub, a file or a GitHub item opened over the window covers
+  the thread, and is there again, with what was typed, when the thread is. A click that opens one of them is a click
+  outside, so a field that can be saved is saved and closed first.
+- While the newest note cannot be read on this Mac, the thread has no `ⓘ` there; a field already open says
+  `A newer note cannot be read on this device.` and is not saved.
 - The note is no message of the thread: it draws no row and counts as no reply.
 
 ## The Electron app's thread column lists the opening message and the replies by day
@@ -209,7 +221,8 @@ The functions of this page:
   starts closed: the account, cut in the middle when long, and a donut for each of the 5-hour and the 7-day window
   it knows, filled to the window's share and followed by `5h 23%` or `7d 48%`. The window's reset (`Resets in 3h`)
   is the tooltip of the donut and its words. A click on the box's title row, or Return or Space on its chevron,
-  opens the box: the account, the plan, and for each window its share, when it resets and a bar. The lines about
+  opens the box: the account, the plan, and for each window its share, when it resets and a bar. The chevron points
+  right while the box is closed and down while it is open. The lines about
   the login show closed and open. Each box opens and closes on its own, and this Mac's settings keep it that way
   across a restart, as the ids of the box's bots; an unpairing closes them all. An `API` box has no chevron. In the
   menu bar panel the boxes are always open, with no chevron and no donuts.

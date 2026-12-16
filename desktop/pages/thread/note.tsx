@@ -1,11 +1,13 @@
 /**
- * The thread's note in the head (thread fields design 7): the `ⓘ` that shows it, and one popover that shows the note with `Edit` or its field with
- * `Save` and `Cancel`. A Save goes through `channels:send` and the app's outbox; the popover stays until the relay places the note or refuses it,
- * and a refused note of the thread is acknowledged. The note is the owner's text: it reaches the page as React children, its hidden code points
- * written as numbers.
+ * The thread's note in the head (thread fields design 7): the `ⓘ`, always there, and one popover with the note's field. What is typed is saved
+ * when the owner leaves the field: a press outside, the `ⓘ`, the keyboard moving out, the window's blur, Cmd+Enter, or the head going. A save
+ * goes through `channels:send` and the app's outbox; the popover comes back only when the relay or the link refuses it, and a refused note of
+ * the thread is acknowledged. The note is the owner's text: it reaches the page as React children and the field's value, its hidden code
+ * points written as numbers where it is read.
  */
 import {
-  type FormEvent,
+  type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -18,6 +20,7 @@ import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import {
+  commitOf,
   type NoteOpen,
   type NoteView,
   noteMessage,
@@ -25,6 +28,7 @@ import {
   noteView,
   refusedNotes,
   sendEnded,
+  tooLong,
 } from "./note.ts";
 import "./note.css";
 
@@ -37,23 +41,39 @@ export interface NoteSources {
   };
 }
 
-/** The note of the head's thread, the popover's state, and a Save. */
+type Edit = Extract<NoteOpen, { is: "edit" }>;
+type Trigger = Parameters<typeof commitOf>[2];
+
+/** The note of the head's thread, the popover's state, and its moves. */
 export interface ThreadNoteState {
   readonly view: NoteView | undefined;
   readonly open: NoteOpen | undefined;
-  setOpen(open: NoteOpen | undefined): void;
-  /** Whether the field holds what a click outside must not discard: a text that differs from the one it opened with, or a Save on its way. */
-  readonly kept: boolean;
-  /** Opens the field on the note `text`; a field that is kept stays as it is. */
-  edit(text: string): void;
-  /** Saves `text` over `drawn`, the note the popover showed when Save was pressed: nothing when another one came since, or the note locked. */
-  save(drawn: string, text: string): void;
+  /** The `ⓘ`: a press or the keyboard on it leaves nothing, it is the popover's own toggle. */
+  readonly button: RefObject<HTMLButtonElement | null>;
+  /** The `ⓘ` pressed: opens the field, or leaves the one shown. */
+  press(): void;
+  change(text: string): void;
+  /** Leaves a shown field: it is saved, closed or kept up, as `commitOf` says. */
+  commit(trigger: Trigger): void;
+  /** Closes a shown field with what was typed thrown away. */
+  discard(): void;
+  /** Saves over `drawn`, the other note as the popover showed it: a newer one than that is shown first. */
+  keepMine(drawn: string): void;
+  composing(on: boolean): void;
+  /** The popover was hidden, or its head went `inert` under Files, GitHub or a card over the window: the field waits. */
+  hid(): void;
+  /** Shows again a field that waits. */
+  show(): void;
+  /** Whether the field being shown was opened by the `ⓘ`, which alone gives it the keyboard; asked once. */
+  takesFocus(): boolean;
 }
 
 let popovers = 0;
 
-const kept = (open: NoteOpen | undefined) =>
-  open?.is === "saving" || (open?.is === "edit" && open.text !== open.base);
+const shownAgain = (field: Edit): Edit => {
+  const { waits: _, ...rest } = field;
+  return { ...rest, shown: true };
+};
 
 /** The note of the thread `key`, as the head draws it, and the popover's state; it acknowledges the thread's refused notes. */
 export function useThreadNote(
@@ -65,72 +85,169 @@ export function useThreadNote(
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
   const channels = useSyncExternalStore(notes.link.subscribe, () => notes.link.get().channels);
-  const [open, setOpen] = useState<NoteOpen>();
+  const [open, draw] = useState<NoteOpen>();
+  // What the moves read: a trigger that comes before the next render sees the one before it, so that one leave sends once.
+  const latest = useRef<NoteOpen>(undefined);
+  // An input method's composition in the field, with the leave that waits for its end.
+  const composition = useRef<{ waits?: Trigger } | undefined>(undefined);
+  const focus = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // A note is sent to the thread the head was mounted for, whatever it is told later.
+  const [mounted] = useState(() => ({ channel, key }));
   const acknowledged = useRef(new Set<string>());
   const outbox = channels?.outboxes[channel];
   const undelivered = channels?.undelivered[channel];
   const view = thread && noteView(thread, outbox);
 
+  const set = useCallback((next: NoteOpen | undefined) => {
+    // A field that goes or hides takes its composition with it.
+    if (!(next?.is === "edit" && next.shown)) composition.current = undefined;
+    latest.current = next;
+    draw(next);
+  }, []);
+
   useEffect(() => {
     if (!thread) return;
-    const now = noteView(thread, outbox);
-    // The note went, or no longer reads here: there is nothing to show.
-    if (open?.is === "view" && (now.text === "" || now.locked)) {
-      setOpen(undefined);
-      return;
-    }
     const next = open && noteMoved(open, { outbox, undelivered, note: thread.note });
     if (next !== open) {
-      setOpen(next);
+      if (latest.current === open) set(next);
       return;
     }
-    // A Save whose call has not answered could be refused under a name not known yet: its refusal is the field's, so it waits.
+    // A save whose call has not answered could be refused under a name not known yet: its refusal is the field's, so it waits.
     if (open?.is === "saving" && open.name === undefined) return;
     const names = refusedNotes(undelivered, key).filter((n) => !acknowledged.current.has(n));
     if (names.length === 0) return;
     for (const name of names) acknowledged.current.add(name);
     void notes.host.acknowledgeUndelivered({ channel, names }).catch(() => {});
-  }, [open, thread, outbox, undelivered, notes, channel, key]);
+  }, [open, thread, outbox, undelivered, notes, channel, key, set]);
 
-  const save = (drawn: string, text: string) => {
-    const now = held();
-    if (!now || open?.is !== "edit") return;
-    const current = noteView(now, notes.link.get().channels?.outboxes[channel]);
-    // Another note came after the popover was drawn: it is drawn first, and only a press that saw it saves over it.
-    if (current.locked || current.text !== drawn) return;
-    const message = noteMessage(channel, key, text);
+  /** The thread the head was mounted for and its note, as they are when asked rather than when last drawn. */
+  const now = () => {
+    const at = store.snapshot().reading.channels.get(mounted.channel)?.threads.get(mounted.key);
+    return (
+      at && {
+        thread: at,
+        view: noteView(at, notes.link.get().channels?.outboxes[mounted.channel]),
+      }
+    );
+  };
+
+  const commit = (trigger: Trigger) => {
+    const field = latest.current;
+    if (field?.is !== "edit" || !field.shown) return;
+    if (composition.current) {
+      if (composition.current.waits !== "key") composition.current.waits = trigger;
+      return;
+    }
+    const at = now();
+    if (!at) return;
+    const does = commitOf(field, at.view, trigger);
+    if (does === "stay") return;
+    if (does === "none") return set(undefined);
+    if (does === "hide") return set({ ...field, shown: false });
+    const message = noteMessage(mounted.channel, mounted.key, field.text);
     if (!message) return;
-    const since = now.note?.position ?? -1;
-    const saving: NoteOpen = { is: "saving", base: open.base, text, since, listed: false };
-    setOpen(saving);
-    const ended = (sent: Sent | undefined) =>
-      setOpen((o) => (o === saving ? sendEnded(saving, sent) : o));
+    const since = at.thread.note?.position ?? -1;
+    const { base, text } = field;
+    const saving: NoteOpen = { is: "saving", base, text, since, listed: false, shown: false };
+    set(saving);
+    const ended = (sent: Sent | undefined) => {
+      if (latest.current === saving) set(sendEnded(saving, sent));
+    };
     void notes.host.send({ message }).then(ended, () => ended(undefined));
   };
 
-  const edit = (text: string) => setOpen((o) => (kept(o) ? o : { is: "edit", base: text, text }));
+  const leave = useRef(commit);
+  useLayoutEffect(() => {
+    leave.current = commit;
+  });
+  useEffect(
+    () => () => {
+      if (!composition.current) leave.current("leave");
+    },
+    [],
+  );
 
-  return { view, open, setOpen, kept: kept(open), edit, save };
+  return {
+    view,
+    open,
+    button,
+    commit,
+    press() {
+      const field = latest.current;
+      if (field?.is === "edit" && field.shown) return commit("leave");
+      if (field?.is === "edit") {
+        focus.current = true;
+        return set(shownAgain(field));
+      }
+      const at = now();
+      if (!at || at.view.locked) return;
+      focus.current = true;
+      set({ is: "edit", base: at.view.text, text: at.view.text, shown: true });
+    },
+    change(text) {
+      const field = latest.current;
+      if (field?.is === "edit") set({ is: "edit", base: field.base, text, shown: field.shown });
+    },
+    discard() {
+      if (latest.current?.is === "edit" && latest.current.shown) set(undefined);
+    },
+    keepMine(drawn) {
+      const field = latest.current;
+      if (field?.is !== "edit") return;
+      set({ ...field, base: drawn });
+      // The press is a save of its own, so it also sends a text that failed.
+      commit("key");
+    },
+    composing(on) {
+      if (on) {
+        composition.current = {};
+        return;
+      }
+      const waits = composition.current?.waits;
+      composition.current = undefined;
+      if (waits) commit(waits);
+    },
+    hid() {
+      const field = latest.current;
+      if (field?.is === "edit" && field.shown) set({ ...field, shown: false, waits: true });
+    },
+    show() {
+      const field = latest.current;
+      if (field?.is === "edit" && !field.shown && field.waits) set(shownAgain(field));
+    },
+    takesFocus() {
+      const takes = focus.current;
+      focus.current = false;
+      return takes;
+    },
+  };
 }
 
-/** The `ⓘ`: it opens and closes the popover `target` on the note, and leaves it open while its field is `kept`. */
+/** The `ⓘ` over the popover `target`, which stands under it (`anchor`); it is marked while a note that did not go waits behind it. */
 export function NoteButton({
   target,
-  pressed,
-  kept,
+  anchor,
+  note,
 }: {
   target: string;
-  pressed: boolean;
-  kept: boolean;
+  anchor: string;
+  note: ThreadNoteState;
 }) {
+  const { open } = note;
+  const failed = open?.is === "edit" && !open.shown && open.failed === true;
+  const label = failed ? "Note, not saved" : "Note";
   return (
     <Button
+      ref={note.button}
       kind="icon"
-      aria-label="Note"
-      title="Note"
-      aria-expanded={pressed}
-      popoverTarget={target}
-      onClick={(event) => kept && event.preventDefault()}
+      aria-label={label}
+      title={label}
+      aria-expanded={open?.is === "edit" && open.shown}
+      aria-controls={target}
+      data-note-failed={failed || undefined}
+      style={{ anchorName: anchor }}
+      onClick={note.press}
     >
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.4" />
@@ -141,7 +258,7 @@ export function NoteButton({
   );
 }
 
-/** The id of a head's popover, and the anchor it stands under (the `…`): two heads can be on screen at once. */
+/** The id of a head's popover, and the anchor it stands under (the `ⓘ`): two heads can be on screen at once. */
 export function usePopoverNames(): { id: string; anchor: string } {
   const [names] = useState(() => {
     const n = ++popovers;
@@ -150,96 +267,84 @@ export function usePopoverNames(): { id: string; anchor: string } {
   return names;
 }
 
-const codePointCount = (text: string) => [...text].length;
-
-/** The field, the lines about it and Save, for a note shown as `current` now. */
+/** The field and the lines about it, for a note that reads as `current` now. */
 function Editor({
+  field,
   open,
   current,
   locked,
-  onChange,
-  onSave,
-  onCancel,
+  note,
 }: {
-  open: Extract<NoteOpen, { is: "edit" | "saving" }>;
+  field: RefObject<HTMLTextAreaElement | null>;
+  open: Edit;
   current: string;
   locked: boolean;
-  onChange(text: string): void;
-  onSave(drawn: string, text: string): void;
-  onCancel(): void;
+  note: ThreadNoteState;
 }) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const element = field.current;
-    if (!element) return;
-    element.focus();
-    element.setSelectionRange(element.value.length, element.value.length);
-  }, []);
-  const saving = open.is === "saving";
-  const failed = open.is === "edit" && open.failed === true;
-  // A send that did not go gives the field back the keyboard, which Save had.
-  useEffect(() => {
-    if (failed) field.current?.focus();
-  }, [failed]);
-  const long = codePointCount(open.text) > MAX_NOTE;
-  // A Save on its way is itself the note shown, from the outbox: it is not another one, nor a removal by another.
-  const changed = !saving && current !== open.base;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!saving && !long && !locked && open.text !== current) onSave(current, open.text);
+  const read = shown(open.base);
+  // The buttons leave with the line they answer, so the keyboard goes back to the field first.
+  const answered = (move: () => void) => () => {
+    field.current?.focus();
+    move();
   };
   return (
-    <form className="pd-note" onSubmit={submit}>
-      {changed &&
-        (current === "" ? (
-          <p className="pd-note-line">The note was removed while you were editing.</p>
-        ) : (
-          <>
-            <p className="pd-note-line">Another note was saved while you were editing:</p>
-            <p className="pd-note-text pd-note-other scroll">{shown(current)}</p>
-          </>
-        ))}
+    <div className="pd-note">
+      {current !== open.base && (
+        <>
+          {current === "" ? (
+            <p className="pd-note-line">The note was removed while you were editing.</p>
+          ) : (
+            <>
+              <p className="pd-note-line">Another note was saved while you were editing:</p>
+              <p className="pd-note-text pd-note-other scroll">{shown(current)}</p>
+            </>
+          )}
+          <div className="pd-note-actions">
+            <Button onClick={answered(note.discard)}>Use theirs</Button>
+            <Button kind="prominent" onClick={answered(() => note.keepMine(current))}>
+              Keep mine
+            </Button>
+          </div>
+        </>
+      )}
+      {/* A field draws bidi overrides and invisible code points as they are: the note is also read with them written out. */}
+      {read !== open.base && <p className="pd-note-text scroll">{read}</p>}
       <textarea
         ref={field}
         className="pd-note-field"
         aria-label="Note text"
         placeholder="Why this thread exists, where you left off"
-        rows={3}
+        rows={7}
         value={open.text}
-        readOnly={saving}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => note.change(event.target.value)}
+        onCompositionStart={() => note.composing(true)}
+        onCompositionEnd={() => note.composing(false)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !event.metaKey) return;
+          if (!event.nativeEvent.isComposing) event.preventDefault();
+          note.commit("key");
+        }}
       />
       {locked ? (
         <p className="pd-note-line">A newer note cannot be read on this device.</p>
-      ) : long ? (
+      ) : tooLong(open.text) ? (
         <p className="pd-note-line" data-failed="">
           A note holds at most {MAX_NOTE} characters.
         </p>
-      ) : failed ? (
+      ) : open.failed ? (
         <p className="pd-note-line" data-failed="">
           Not saved.
         </p>
       ) : null}
-      <div className="pd-note-actions">
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button
-          type="submit"
-          kind="prominent"
-          disabled={saving || long || locked || open.text === current}
-        >
-          {saving ? "Saving…" : "Save"}
-        </Button>
-      </div>
-    </form>
+    </div>
   );
 }
 
 /**
- * The note's popover under the `…` (`anchor`): the note and `Edit`, or the editor. The page keeps it closed while `open` is none; the `ⓘ` opens
- * and closes it by itself, which `onToggle` tells. Its Escape closes it before the frame's, which would close the thread's panel. With the field
- * it is a manual popover, since the browser closes an auto one for any press outside, which would discard what is typed: a press outside closes
- * it here while the field is not kept. The mode does not wait for the first change of the text, since a switch hides an open popover and would
- * take the keyboard from the field mid-word.
+ * The note's popover under the `ⓘ` (`anchor`). It is up while the field is `shown`, which is not while the head is `inert`. It is a manual
+ * popover, since the browser closes an auto one for any press outside before the field is saved: what leaves the field is heard here. It takes
+ * the keyboard itself for a press on its own text. The Escape that follows is its own and not the panel's, as is one with the keyboard in no
+ * field, where a note that came back after a failure has left it.
  */
 export function NotePopover({
   id,
@@ -251,71 +356,106 @@ export function NotePopover({
   note: ThreadNoteState;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const { open, setOpen, view } = note;
-  const editing = open?.is === "edit" || open?.is === "saving";
-  const dismissable = editing && !note.kept;
-  // It also shows the popover again after Edit, whose switch to manual hid it.
+  const field = useRef<HTMLTextAreaElement>(null);
+  const moves = useRef(note);
+  useLayoutEffect(() => {
+    moves.current = note;
+  });
+  const { open, view } = note;
+  const up = open?.is === "edit" && open.shown;
+  const waits = open?.is === "edit" && !open.shown && open.waits === true;
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
     const showing = element.matches(":popover-open");
-    if (open && !showing) element.showPopover();
-    else if (!open && showing) element.hidePopover();
-  }, [open]);
+    if (up && !showing) {
+      element.showPopover();
+      const input = field.current;
+      if (moves.current.takesFocus() && input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    } else if (!up && showing) element.hidePopover();
+  }, [up]);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!(up || waits) || !element) return;
+    const look = () => {
+      const inert = element.closest("[inert]") !== null;
+      if (up && inert) moves.current.hid();
+      else if (waits && !inert) moves.current.show();
+    };
+    look();
+    // Files and GitHub make the thread's cell `inert`, and a card the whole window, and give it back with no render of the head. Only the
+    // cell's popovers are hidden for it by the column.
+    const observer = new MutationObserver(look);
+    observer.observe(document.documentElement, { subtree: true, attributeFilter: ["inert"] });
+    return () => observer.disconnect();
+  }, [up, waits]);
   useEffect(() => {
-    if (!open) return;
-    // In the capture phase on the document: a press on the note's text leaves the focus on the body.
+    const element = box.current;
+    if (!up || !element) return;
+    const leaving = (event: Event) => {
+      const at = event.target;
+      if (!(at instanceof Node) || element.contains(at)) return;
+      if (moves.current.button.current?.contains(at)) return;
+      moves.current.commit("leave");
+    };
+    const away = () => moves.current.commit("leave");
+    // In the capture phase on the document, before the frame's Escape, which would close the thread's panel.
     const keyed = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
+      if (!(event.target instanceof Node) || !element.contains(event.target)) return;
       event.preventDefault();
-      setOpen(undefined);
+      moves.current.discard();
     };
-    document.addEventListener("keydown", keyed, true);
-    return () => document.removeEventListener("keydown", keyed, true);
-  }, [open, setOpen]);
-  useEffect(() => {
-    if (!dismissable) return;
-    const pressed = (event: PointerEvent) => {
+    // Outside the popover, in the bubble phase: a card, a menu, a list and a dialog take their own Escape first, and so does a field. Before
+    // the frame's on the window.
+    const nowhere = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       const at = event.target;
-      // The ⓘ closes it by itself.
-      if (!(at instanceof Element) || at.closest(`[popovertarget="${id}"]`)) return;
-      if (!box.current?.contains(at)) setOpen(undefined);
+      if (!(at instanceof Element) || at.closest("input, textarea, [contenteditable]")) return;
+      if (document.querySelector("dialog[open]") !== null) return;
+      if ([...document.querySelectorAll(":popover-open")].some((other) => other !== element))
+        return;
+      event.preventDefault();
+      moves.current.discard();
     };
-    document.addEventListener("pointerdown", pressed, true);
-    return () => document.removeEventListener("pointerdown", pressed, true);
-  }, [dismissable, id, setOpen]);
-  const current = view?.text ?? "";
+    document.addEventListener("pointerdown", leaving, true);
+    document.addEventListener("focusin", leaving, true);
+    document.addEventListener("keydown", keyed, true);
+    document.addEventListener("keydown", nowhere);
+    window.addEventListener("blur", away);
+    return () => {
+      document.removeEventListener("pointerdown", leaving, true);
+      document.removeEventListener("focusin", leaving, true);
+      document.removeEventListener("keydown", keyed, true);
+      document.removeEventListener("keydown", nowhere);
+      window.removeEventListener("blur", away);
+    };
+  }, [up]);
   return (
     <div
       ref={box}
       id={id}
-      popover={editing ? "manual" : "auto"}
+      popover="manual"
+      tabIndex={-1}
       className="pd-note-popover"
       style={{ positionAnchor: anchor }}
       onToggle={(event) => {
-        if (event.newState === "closed") setOpen(undefined);
-        else if (!open) setOpen({ is: "view" });
+        if (event.newState === "closed" && !event.currentTarget.matches(":popover-open"))
+          note.hid();
       }}
     >
-      {open?.is === "view" && current !== "" ? (
-        <div className="pd-note">
-          <p className="pd-note-text scroll">{shown(current)}</p>
-          <div className="pd-note-actions">
-            <Button onClick={() => setOpen({ is: "edit", base: current, text: current })}>
-              Edit
-            </Button>
-          </div>
-        </div>
-      ) : open?.is === "edit" || open?.is === "saving" ? (
+      {open?.is === "edit" && (
         <Editor
+          field={field}
           open={open}
-          current={current}
+          current={view?.text ?? ""}
           locked={view?.locked === true}
-          onChange={(text) => open.is === "edit" && setOpen({ is: "edit", base: open.base, text })}
-          onSave={note.save}
-          onCancel={() => setOpen(undefined)}
+          note={note}
         />
-      ) : null}
+      )}
     </div>
   );
 }

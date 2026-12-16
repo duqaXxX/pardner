@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { Pill } from "../../shared/components/pill.tsx";
-import { Runs } from "../../shared/markdown/inline.tsx";
+import { Link } from "../../shared/markdown/inline.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { address, type GithubCommit, type GithubPill } from "./list.ts";
 
@@ -18,8 +18,8 @@ export interface Ticks {
 }
 
 /** An address as a link: it asks before it opens, and stands in no attribute of the page. */
-export const Address = ({ url, children }: { url: string; children: string }) => (
-  <Runs inlines={[{ text: children, link: 0 }]} links={[url]} />
+export const Address = ({ url, children }: { url: string; children: ReactNode }) => (
+  <Link address={url}>{children}</Link>
 );
 
 /** One row of a list: its checkbox, its title with the pills, and the line under it. */

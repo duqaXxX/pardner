@@ -379,7 +379,7 @@ settings' `planStays`: anything but `true` there reads as absent. The vectors ar
 | `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`), and alone by `publishTitle` |
 | `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries | Beside each message that carries `settings`, when they differ from the last this process queued for the thread, and the first time after a start |
 | `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}}`, each key optional | Beside a work's end that has a session line or a cost; a forced end writes none |
-| `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | At the person's `Save`, through `channels:send` (`writeNote`, `desktop/link/writers.ts`) |
+| `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | When the person leaves the changed field, or at `Cmd+Enter` or `Keep mine`, through `channels:send` (`writeNote`, `desktop/link/writers.ts`) |
 
 The bot goes on writing the `title` text and the fields inside the turn-end message, which is what
 an app without field messages reads. A field message that cannot be queued is logged by its slot.

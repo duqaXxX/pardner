@@ -121,9 +121,24 @@ export function sessionFacts(
   return { parts, text: written.join(SEPARATOR), firstRight: right < 0 ? undefined : right };
 }
 
+/** The context or the tokens as the bot writes them: after the last of the two, its line has only the folder left. */
+const MEASURED = /^(?:ctx \d+%|\d+(?:\.\d+)?[kM]? tokens)$/;
+
 /**
- * The line the head reads: the thread's session line, with the session's cost appended when the bot's account has no plan (its profile
- * read); none when there is neither.
+ * The bot's line without the folder it ends with, which the channel's header names: what follows the context or the tokens or, with
+ * neither, what follows the git part. A line with none of those is kept whole, for its last part may be the model or the branch.
+ */
+function withoutFolder(session: string): string {
+  const parts = session.split(SEPARATOR);
+  let last = parts.findLastIndex((part) => MEASURED.test(part));
+  if (last < 0)
+    last = parts.findLastIndex((part) => part === "git not trusted" || changes(part) !== undefined);
+  return last < 0 ? session : parts.slice(0, last + 1).join(SEPARATOR);
+}
+
+/**
+ * The line the head reads: the thread's session line without its folder, with the session's cost appended when the bot's account has no
+ * plan (its profile read); none when there is neither.
  */
 export function sessionLine(
   session: string | undefined,
@@ -135,5 +150,5 @@ export function sessionLine(
       ? // The cost line has no window, so no reset to count down: no time is read.
         usageLine({ profileRead: true, cost, apiSeen: true, place: "composer", now: 0 })
       : undefined;
-  return [session, spent].filter(Boolean).join(SEPARATOR) || undefined;
+  return [session && withoutFolder(session), spent].filter(Boolean).join(SEPARATOR) || undefined;
 }

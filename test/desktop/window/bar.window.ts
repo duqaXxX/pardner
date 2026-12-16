@@ -10,7 +10,7 @@ import { A, B, cand, done, found, say } from "../search/rig.ts";
 import { attribute, computed, focused, focusOn, hover, tabTo } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
-import { calls, choose, names, open, paired, tell } from "./shell.ts";
+import { calls, choose, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -45,7 +45,7 @@ const SEARCH: Fixtures = {
 
 /** The page, paired, with its start cover gone: the window can be used. */
 async function ready(theme = "light", width = 1440, height = 900) {
-  await open(page, SEARCH);
+  await open(page, { ...SEARCH, ...openedOn(A) });
   await page.eval(`document.documentElement.dataset.theme = ${literal(theme)}`);
   await page.resize(width, height);
   await paired(page);

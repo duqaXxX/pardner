@@ -136,6 +136,12 @@ export async function choose(page: Page, channel: Hex): Promise<void> {
   );
 }
 
+/**
+ * The fixture of a window opened on `channel`, as a notification opens it. A launch with no target opens on the sessions board, so a test
+ * that starts on a channel's screen opens its window on that channel.
+ */
+export const openedOn = (channel: Hex): Fixtures => ({ windowContent: { kind: "main", channel } });
+
 /** The arguments of the calls of `method` the page made, in order. */
 export const calls = async (page: Page, method: string): Promise<unknown[]> =>
   (await page.calls()).filter((call) => call.method === method).map((call) => call.argument);

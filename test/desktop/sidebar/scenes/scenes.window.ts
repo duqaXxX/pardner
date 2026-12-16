@@ -20,6 +20,7 @@ import {
   frames,
   names,
   open,
+  openedOn,
   paired,
   rightClick,
   rows,
@@ -70,7 +71,7 @@ const outline = () =>
 
 /** A first device: the channels with a thread waiting in one, their names, the sections, and the page of the channel shown. */
 async function first(event = linkEvents()) {
-  await open(page);
+  await open(page, openedOn(ONE));
   await paired(page);
   await page.emit("link:light", "connected");
   await tell(

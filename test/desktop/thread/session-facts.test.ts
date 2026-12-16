@@ -230,3 +230,52 @@ test("with no session line and no cost there is none", () => {
   assert.equal(sessionLine(undefined, undefined, {}), undefined);
   assert.equal(sessionLine("", undefined, undefined), undefined);
 });
+
+const drawn = (session: string) => sessionLine(session, undefined, undefined);
+
+test("the folder the bot writes after the context or the tokens is left out", () => {
+  const whole =
+    "⚡ bypass · Opus 5.5 · advisor Opus · effort low · main (+1,-2) · ctx 7% · 12k tokens";
+  assert.equal(drawn(`${whole} · pardner/demo`), whole);
+  assert.equal(drawn("Sonnet · ctx 7% · demo"), "Sonnet · ctx 7%");
+  assert.equal(drawn("Sonnet · 1.2M tokens · demo"), "Sonnet · 1.2M tokens");
+  assert.equal(drawn("Sonnet · 457 tokens · progetti/caffè nero"), "Sonnet · 457 tokens");
+  assert.equal(drawn("ctx 0% · demo"), "ctx 0%", "no model known");
+  assert.equal(drawn("Sonnet · ctx 7% · work/a · b.c"), "Sonnet · ctx 7%", "a name with a ` · `");
+  assert.equal(drawn("Sonnet · 12k tokens · my tokens"), "Sonnet · 12k tokens");
+});
+
+test("with no context and no tokens, the folder is left out after the git part", () => {
+  assert.equal(
+    drawn("Sonnet · effort low · main (+0,-0) · demo"),
+    "Sonnet · effort low · main (+0,-0)",
+  );
+  assert.equal(drawn("(+3,-1) · pardner/demo"), "(+3,-1)", "changes with no branch");
+  assert.equal(drawn("Sonnet · git not trusted · demo"), "Sonnet · git not trusted");
+});
+
+test("a line with no folder, or none that can be told from the other parts, is left as it is", () => {
+  for (const line of [
+    "Opus 5.5",
+    "⏸ plan · Opus 5.5",
+    "Opus 5.5 · effort high",
+    "Opus 5.5 · effort high · ctx 34%",
+    "Sonnet · ctx 7% · 457.4k tokens",
+    "Sonnet · effort low · main (+0,-0)",
+    "Sonnet · git not trusted",
+    "Sonnet · main",
+  ])
+    assert.equal(drawn(line), line);
+});
+
+test("the cost stands after the line without its folder", () => {
+  assert.equal(
+    sessionLine("Sonnet · ctx 7% · demo", cost, {}),
+    "Sonnet · ctx 7% · API · $1.84 this session",
+  );
+});
+
+test("a long line is read in linear time", () => {
+  linear((size) => `ctx 7% · ${"1".repeat(size)}. tokens`, drawn);
+  linear((size) => "x · ".repeat(size / 4), drawn);
+});

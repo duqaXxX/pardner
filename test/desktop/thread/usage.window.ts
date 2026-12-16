@@ -179,6 +179,18 @@ test("two warnings of one account are one block, its lines with no gap between t
 
 // MARK: closed and open
 
+test("the chevron points right while the box is closed and down while it is open", async () => {
+  await show(page, new Talk());
+  await tell(page, profile("mini", ACCOUNT));
+  await tell(page, usage(windows(1, 40, 130)));
+  await page.until(has(TOGGLE));
+  const drawn = () => all(page, `${TOGGLE} path`, "el.getAttribute('d')");
+  assert.deepEqual(await drawn(), ["M3.5 1.5L7 5L3.5 8.5"]);
+  await page.click(TOGGLE);
+  await page.until(expanded(true));
+  assert.deepEqual(await drawn(), ["M1.5 3.5L5 7L8.5 3.5"]);
+});
+
 test("a box is closed until it is opened: a donut for each window in place of the plan, the bars and the resets", async () => {
   await show(page, new Talk());
   await tell(page, profile("mini", ACCOUNT));

@@ -29,8 +29,8 @@ import {
 } from "../../../desktop/pages/panels/github/list.ts";
 import { createGithubModel, keptAt } from "../../../desktop/pages/panels/github/model.ts";
 import {
-  credentialsWords,
   GITHUB_WORDS,
+  NO_BOT_HERE,
   NO_FILTERED,
   named,
   showingWords,
@@ -358,8 +358,7 @@ test("the bot's machine is read as the bot's name, whatever the name holds", () 
 });
 
 test("the header's, the issues' end and the failures' words", () => {
-  assert.equal(credentialsWords("mini"), "Read with mini's credentials");
-  assert.equal(credentialsWords(undefined), "No bot is set up here");
+  assert.equal(NO_BOT_HERE, "No bot is set up here");
   assert.equal(showingWords(250, 1412), "Showing the 250 newest of 1412 open issues.");
   assert.equal(GITHUB_WORDS.notSent, "The request could not be sent. Refresh to try again.");
   assert.equal(

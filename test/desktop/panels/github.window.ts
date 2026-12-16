@@ -19,7 +19,16 @@ import { count } from "../rows/page.ts";
 import { ALICE as ALICE_REF, BOT, keyOf } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { arrangement, calls, FIXTURES, frames, PREFS, paired, tell } from "../window/shell.ts";
+import {
+  arrangement,
+  calls,
+  FIXTURES,
+  frames,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 
 /** The app's window; the cases of what the later parts wire swap it for the page of the panel alone. */
@@ -154,7 +163,7 @@ async function open(
   fixtures: Fixtures = blob(LIST),
   { panels = SERVED, bot = "Mini", talk = talkWithBot() } = {},
 ) {
-  await page.load("index.html", { ...FIXTURES, ...ANSWERS, ...fixtures });
+  await page.load("index.html", { ...FIXTURES, ...openedOn(CHANNEL_ID), ...ANSWERS, ...fixtures });
   await page.until("document.querySelector('#root > *') !== null");
   await paired(page);
   await tell(page, ...told(talk, panels, bot));
@@ -234,13 +243,13 @@ const unlevel = () =>
     return Math.abs(box.top + box.height / 2 - (title.getBoundingClientRect().top + line / 2));
   })()`);
 
-/** Whether the link stands on one line beside the second fact, as the narrow header puts it. */
-const beside = () =>
+/** Whether the repository's link stands on one line, inside the panel: a long name is cut, not wrapped. */
+const cut = () =>
   page.eval<[boolean, boolean]>(`(() => {
     const box = (s) => document.querySelector(s).getBoundingClientRect();
     const link = box(${literal(`${META} [role="link"]`)});
     const fact = box(${literal(`${META} .pd-files-machine`)});
-    return [link.top < fact.bottom && link.bottom > fact.top, link.height < 1.5 * fact.height];
+    return [link.right <= box(${literal(CELL)}).right, link.height < 1.5 * fact.height];
   })()`);
 
 // MARK: the panel
@@ -252,7 +261,7 @@ test("the panel asks the bot once and draws the header, the tabs and the pull re
   await says(NOTE, "Waiting for Mini…");
   assert.equal(await count(page, TABS), 0, "no tabs before a list is held");
   assert.deepEqual(await texts(`${META} .pd-files-name-of`), ["demo"]);
-  assert.deepEqual(await texts(`${META} .pd-files-machine`), ["Read with Mini's credentials"]);
+  assert.deepEqual(await texts(`${META} .pd-files-machine`), [], "no fact before a branch is read");
   assert.deepEqual(await texts(`${META} .pd-files-age`), []);
   assert.deepEqual(await texts(`${META} [role="link"]`), []);
   assert.equal(await count(page, SEND_TO), 1, "the composer is there while the list loads");
@@ -266,11 +275,9 @@ test("the panel asks the bot once and draws the header, the tabs and the pull re
   await page.until(has(TABS));
   await frames(page);
   assert.deepEqual(await texts(`${META} .pd-files-name-of`), ["alice/demo"]);
-  assert.deepEqual(await texts(`${META} .pd-files-machine`), [
-    "Read with Mini's credentials · branch main",
-  ]);
-  assert.deepEqual(await texts(`${META} [role="link"]`), ["Open on GitHub"]);
-  assert.deepEqual(await beside(), [true, true]);
+  assert.deepEqual(await texts(`${META} .pd-files-machine`), ["branch main"]);
+  assert.deepEqual(await texts(`${META} [role="link"]`), ["alice/demo"], "the name is the link");
+  assert.equal(await count(page, `${META} button`), 0, "no other way to the page in the head");
   assert.match((await texts(`${META} .pd-files-age`))[0] ?? "", /^Updated /);
   assert.deepEqual(await texts(TABS), ["Pull requests1", "Issues1", "Commits2"]);
   assert.deepEqual(await texts(`${CELL} .pd-github-hint`), [
@@ -473,7 +480,7 @@ test("a box ticks its item with the bot and the repository, and a ticked row is 
 
 // MARK: links
 
-test("a number and Open on GitHub ask before they open", async () => {
+test("a number and the repository's name ask before they open", async () => {
   await listed();
   const number = `${ROW} .pd-github-line [role="link"]`;
   assert.deepEqual(await texts(number), ["#18"]);
@@ -523,9 +530,7 @@ test("text from GitHub is text: no element, the hidden code points as their numb
     },
     { bot: "<i>Mini</i>‮" },
   );
-  assert.deepEqual(await texts(`${META} .pd-files-machine`), [
-    "Read with <i>Mini</i>[U+202E]'s credentials · branch <b>m</b>[U+202E]",
-  ]);
+  assert.deepEqual(await texts(`${META} .pd-files-machine`), ["branch <b>m</b>[U+202E]"]);
   assert.deepEqual(await texts(`${ROW} .pd-github-title`), [marked]);
   assert.match(
     (await texts(`${ROW} .pd-github-line`))[0] ?? "",
@@ -560,7 +565,7 @@ test("a very long title, label, author, repository and branch stay inside the pa
         return list.scrollWidth <= list.clientWidth; })()`,
     );
   assert.equal(await fits(), true);
-  assert.deepEqual(await beside(), [true, true]);
+  assert.deepEqual(await cut(), [true, true]);
   assert.equal(
     await page.eval(`(() => {
       const cell = document.querySelector(${literal(CELL)}).getBoundingClientRect();
@@ -606,7 +611,7 @@ test("the tabs lose their counts where they do not fit, and keep the panel's mar
     `document.querySelector(${literal(CELL)}).getBoundingClientRect().width === 320`,
   );
   await frames(page);
-  assert.deepEqual(await beside(), [true, true]);
+  assert.deepEqual(await cut(), [true, true]);
   const narrow = await box();
   assert.deepEqual([narrow.left, narrow.counts], [20, 0]);
   assert.ok(narrow.right >= 20, `the row ends ${narrow.right} px from the other edge`);
@@ -883,13 +888,49 @@ test("with several repositories the header's name is a button that opens a menu 
   assert.deepEqual(at, box, "the menu opens under the name");
 });
 
-test("with one repository, or none named, the header is as before", async () => {
+test("with several repositories an icon beside the name asks before it opens the repository's page", async () => {
+  await subfolders();
+  const icon = `${META} button[aria-label="Open on GitHub"]`;
+  assert.equal(await count(page, `${META} [role="link"]`), 0, "the name stays the menu's button");
+  assert.equal(await page.eval(`document.querySelector(${literal(icon)}).title`), "Open on GitHub");
+  assert.equal(await cursor(icon), "pointer");
+  type Box = { left: number; right: number; top: number; bottom: number };
+  const [name, drawn] = await page.eval<[Box, Box]>(
+    `[${literal(PICK)}, ${literal(icon)}].map((s) => document.querySelector(s).getBoundingClientRect().toJSON())`,
+  );
+  assert.ok(drawn.left >= name.right && drawn.left - name.right < 8, "beside the name");
+  assert.ok(drawn.top < name.bottom && drawn.bottom > name.top, "on the name's line");
+  await page.click(icon);
+  await page.until(has("dialog[open]"));
+  assert.deepEqual(await texts("dialog[open] .pd-dialog-title"), ["Open this link?"]);
+  assert.deepEqual(await calls(page, "openLink"), []);
+  assert.deepEqual(await calls(page, "popMenu"), [], "the icon opens no menu");
+  await page.click("dialog[open] .pd-button-prominent");
+  await waitFor("the link", async () => (await calls(page, "openLink")).length === 1, 10_000);
+  assert.deepEqual(await calls(page, "openLink"), [{ url: "https://github.com/alice/demo" }]);
+});
+
+test("with several repositories and no page to open, the header has the menu's name alone", async () => {
+  await subfolders({ ...SEVERAL, repository: null });
+  assert.equal(await count(page, PICK), 1);
+  assert.equal(await count(page, `${META} button[aria-label="Open on GitHub"]`), 0);
+  assert.equal(await count(page, `${META} [role="link"]`), 0);
+});
+
+test("with one repository the name is the link to its page, with no menu; with no page it is text", async () => {
   await subfolders({ ...LIST, selected: "api", repositories: ["api"] });
   assert.equal(await count(page, PICK), 0);
-  assert.deepEqual(await texts(`${META} .pd-files-name-of`), ["alice/demo"]);
-  assert.notEqual(await cursor(`${META} .pd-files-name-of`), "pointer");
-  await listed();
+  assert.deepEqual(await texts(`${META} [role="link"]`), ["alice/demo"]);
+  assert.equal(await cursor(`${META} [role="link"] .pd-files-name-of`), "pointer");
+  assert.equal(
+    await page.style(`${META} [role="link"] .pd-files-name-of`, "color"),
+    await page.style(`${META} [role="link"]`, "color"),
+    "in the link's colour",
+  );
+  await listed({ ...LIST, repository: null });
   assert.equal(await count(page, PICK), 0);
+  assert.equal(await count(page, `${META} [role="link"]`), 0);
+  assert.notEqual(await cursor(`${META} .pd-files-name-of`), "pointer");
 });
 
 test("another repository picked is kept for the channel and the bot and asked for, and its lists start on the first tab", async () => {

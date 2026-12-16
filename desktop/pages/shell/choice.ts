@@ -1,4 +1,4 @@
-/** The channel on screen: what the person or the window's opening chose, moved by a deletion, and at launch the one last on screen. */
+/** The channel on screen: what the person or the window's opening chose, moved by a deletion, and at launch the one last on screen, under the sessions board. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { SidebarChannel, SidebarSnapshot } from "../shared/reading/sidebar-types.ts";

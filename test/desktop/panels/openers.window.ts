@@ -13,7 +13,16 @@ import { count, texts } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { calls, devices, FIXTURES, frames, PREFS, paired, tell } from "../window/shell.ts";
+import {
+  calls,
+  devices,
+  FIXTURES,
+  frames,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 
 let page: Page;
@@ -60,7 +69,12 @@ const read = (selector: string) =>
 
 /** The app, paired and uncovered, with the talk's channel on screen. */
 async function open(talk: Talk, fixtures: Fixtures = {}, list = devices()) {
-  await page.load("viewer.html", { ...FIXTURES, ...answers(PNG), ...fixtures });
+  await page.load("viewer.html", {
+    ...FIXTURES,
+    ...openedOn(CHANNEL_ID),
+    ...answers(PNG),
+    ...fixtures,
+  });
   await page.until("document.querySelector('#root > *') !== null");
   await paired(page, list);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
