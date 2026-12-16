@@ -15,7 +15,16 @@ import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { BOT, keyOf } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
-import { arrangement, calls, FIXTURES, frames, PREFS, paired, tell } from "../window/shell.ts";
+import {
+  arrangement,
+  calls,
+  FIXTURES,
+  frames,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 
 let page: Page;
@@ -131,7 +140,7 @@ async function open(
   fixtures: Fixtures = blob(LIST),
   { panels = ["files"], bot = "Mini" } = {},
 ) {
-  await page.load("index.html", { ...FIXTURES, ...ANSWERS, ...fixtures });
+  await page.load("index.html", { ...FIXTURES, ...openedOn(CHANNEL_ID), ...ANSWERS, ...fixtures });
   await page.until("document.querySelector('#root > *') !== null");
   await paired(page);
   await tell(

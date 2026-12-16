@@ -76,14 +76,13 @@ test("the title is the session's newest, on one line as it is marked, and none i
   assert.deepEqual(await problems(page), []);
 });
 
-test("the menu offers Add note, then Delete Thread… where a device of the person wrote the opening message", async () => {
+test("the menu offers Delete Thread… alone where a device of the person wrote the opening message", async () => {
   const talk = new Talk();
   await show(page, talk);
   assert.equal(await count(page, ACTIONS), 1);
   await page.click(ACTIONS);
   await page.until("globalThis.__menus.length === 1");
   assert.deepEqual(await page.eval("globalThis.__menus[0].items"), [
-    { is: "item", id: "note", label: "Add note" },
     { is: "item", id: "delete", label: "Delete Thread…" },
   ]);
   // The question says what the thread does when the choice is made: it runs when the menu opens, and no longer when it answers.
@@ -113,18 +112,14 @@ test("the menu offers Add note, then Delete Thread… where a device of the pers
   assert.deepEqual(await problems(page), []);
 });
 
-test("an opening message of none of the person's devices offers the note alone", async () => {
+test("an opening message of none of the person's devices has the note's ⓘ and no menu", async () => {
   const list = devices();
   await show(page, new Talk(), {
     list: { ...list, rows: list.rows.filter((r) => r.kind === "bot") },
   });
   assert.equal(await count(page, ".pd-thread-head"), 1);
-  await page.click(ACTIONS);
-  await page.until("globalThis.__menus.length === 1");
-  assert.deepEqual(await page.eval("globalThis.__menus[0].items"), [
-    { is: "item", id: "note", label: "Add note" },
-  ]);
-  await page.eval("globalThis.__menus[0].answer(null)");
+  assert.equal(await count(page, ACTIONS), 0);
+  assert.equal(await count(page, '[aria-label="Note"]'), 1);
 });
 
 test("the close button says what it does and closes", async () => {
@@ -136,7 +131,7 @@ test("the close button says what it does and closes", async () => {
 
 // MARK: the session's data
 
-test("the session's data stand in the bot's order, each in its own way, the context and the tokens at the right", async () => {
+test("the session's data stand in the bot's order without its folder, each in its own way, the context and the tokens at the right", async () => {
   const talk = new Talk();
   turnEnd(talk, "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo");
   await show(page, talk, { panel: 700 });
@@ -146,7 +141,6 @@ test("the session's data stand in the bot's order, each in its own way, the cont
     "main +12 −3",
     "Context 50%",
     "457.4k tokens",
-    "demo",
   ]);
   const colour = (value: string) => computed(page, "color", `var(--color-${value})`);
   assert.equal(await page.style(".pd-session", "font-size"), "12px");
@@ -166,7 +160,8 @@ test("the session's data stand in the bot's order, each in its own way, the cont
   assert.equal((await rect(page, ".pd-session-fill")).width, 24);
   assert.equal(
     await page.eval("document.querySelector('.pd-session').title"),
-    "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo",
+    "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens",
+    "the folder the bot wrote last is in no part and not in the tooltip",
   );
   const row = await rect(page, ".pd-session");
   assert.equal(row.height, 28);

@@ -46,6 +46,16 @@
   color: var(--color-muted);
 }
 
+/* The name's menu with a small button of the holder's after it. */
+.pd-files-name-beside {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  --button-icon-size: 20px;
+}
+
 .pd-files-machine {
   overflow: hidden;
   max-width: 100%;

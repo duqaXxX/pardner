@@ -13,7 +13,7 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { count } from "../rows/page.ts";
 import { keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
-import { answered, choose, frames, open, paired, tell } from "../window/shell.ts";
+import { answered, choose, frames, open, openedOn, paired, tell } from "../window/shell.ts";
 import { CHANNEL_ID, delivered, Talk } from "./data.ts";
 
 let page: Page;
@@ -46,7 +46,7 @@ function long(n = 40): { talk: Talk; refs: Ref[] } {
 
 /** The window, paired and on line: `loaded` and the talk, so the channel's first page is asked and not answered. */
 async function opening(talk: Talk, fixtures: Fixtures = {}): Promise<void> {
-  await open(page, fixtures);
+  await open(page, { ...openedOn(CHANNEL_ID), ...fixtures });
   await paired(page);
   await page.emit("link:light", "connected");
   await tell(page, { is: "loaded" }, delivered(talk));

@@ -1,6 +1,7 @@
 /**
  * The thread's note as the head reads and writes it (thread fields design 7): the note shown, from this device's outbox while a saved note is
- * not placed; whether one may be written; the message a Save sends; and where a saved note stands until the relay places or refuses it.
+ * not placed; whether one may be written; what leaving the field does; the message a save sends; and where a saved note stands until the relay
+ * places or refuses it.
  * Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -8,6 +9,7 @@ import { test } from "node:test";
 import type { OutboxItem } from "../../../desktop/host-interface.ts";
 import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import {
+  commitOf,
   type NoteOpen,
   noteMessage,
   noteMoved,
@@ -78,6 +80,45 @@ test("a newest note that does not read here locks the note, whatever the outbox 
   assert.equal(noteView(talk.thread, [item(talk, 1)]).locked, true);
 });
 
+test("leaving the field sends a changed note, sends nothing for an unchanged one and stays where the text cannot be saved", () => {
+  const edit = (base: string, text: string, failed?: true) => ({
+    is: "edit" as const,
+    base,
+    text,
+    shown: true,
+    ...(failed && { failed }),
+  });
+  const view = (text: string, locked = false) => ({ text, locked });
+  for (const [what, open, now, trigger, does] of [
+    ["untouched", edit("Old", "Old"), view("Old"), "leave", "none"],
+    ["untouched, by Cmd+Enter", edit("Old", "Old"), view("Old"), "key", "none"],
+    ["no note, nothing typed", edit("", ""), view(""), "leave", "none"],
+    ["untouched, another note since", edit("Old", "Old"), view("Theirs"), "leave", "none"],
+    ["untouched, locked since", edit("Old", "Old"), view("Old", true), "leave", "none"],
+    ["typed to the other note's text", edit("Old", "Theirs"), view("Theirs"), "leave", "none"],
+    ["emptied after a removal by another", edit("Old", ""), view(""), "leave", "none"],
+    ["changed", edit("Old", "New"), view("Old"), "leave", "send"],
+    ["changed, by Cmd+Enter", edit("Old", "New"), view("Old"), "key", "send"],
+    ["a first note", edit("", "New"), view(""), "leave", "send"],
+    ["emptied: the note is deleted", edit("Old", ""), view("Old"), "leave", "send"],
+    ["only a space more", edit("Old", "Old "), view("Old"), "leave", "send"],
+    ["500 code points", edit("", "😀".repeat(500)), view(""), "leave", "send"],
+    ["501 code points", edit("", "😀".repeat(501)), view(""), "leave", "stay"],
+    ["501 code points, by Cmd+Enter", edit("", "x".repeat(501)), view(""), "key", "stay"],
+    ["locked", edit("Old", "New"), view("Old", true), "leave", "stay"],
+    ["locked, by Cmd+Enter", edit("Old", "New"), view("Old", true), "key", "stay"],
+    ["another note since", edit("Old", "New"), view("Theirs"), "leave", "stay"],
+    ["another note since, by Cmd+Enter", edit("Old", "New"), view("Theirs"), "key", "stay"],
+    ["removed by another since", edit("Old", "New"), view(""), "leave", "stay"],
+    ["failed, untouched", edit("Old", "New", true), view("Old"), "leave", "hide"],
+    ["failed, by Cmd+Enter", edit("Old", "New", true), view("Old"), "key", "send"],
+    ["failed, another note since", edit("Old", "New", true), view("Theirs"), "leave", "stay"],
+    ["failed, locked since", edit("Old", "New", true), view("Old", true), "key", "stay"],
+    ["failed, the note has its text", edit("Old", "New", true), view("New"), "leave", "none"],
+  ] as const)
+    assert.equal(commitOf(open, now, trigger), does, what);
+});
+
 test("a Save sends the note of the thread's root, empty to remove it", () => {
   const talk = new Session();
   const key = keyOf(talk.prompt);
@@ -105,9 +146,16 @@ test("the refused notes of the thread are the ones to acknowledge, and no other 
 
 test("a saved note: the answer names it, the outbox lists it, and it is placed when listed no more; a refusal is Not saved", () => {
   const talk = new Session();
-  const saving: NoteOpen = { is: "saving", base: "", text: "pending 1", since: -1, listed: false };
+  const saving: NoteOpen = {
+    is: "saving",
+    base: "",
+    text: "pending 1",
+    since: -1,
+    listed: false,
+    shown: false,
+  };
   const name = hexOf(1, 16);
-  // The call failed: the text stays in the field, with the failure.
+  // The call failed: the text goes back to its field with the failure, which waits to be shown where the head can be.
   for (const sent of [
     undefined,
     { is: "refused", why: "bad-input" },
@@ -118,6 +166,8 @@ test("a saved note: the answer names it, the outbox lists it, and it is placed w
       is: "edit",
       base: "",
       text: "pending 1",
+      shown: false,
+      waits: true,
       failed: true,
     });
   const named = sendEnded(saving, { is: "queued", name });
@@ -138,15 +188,19 @@ test("a saved note: the answer names it, the outbox lists it, and it is placed w
     is: "edit",
     base: "",
     text: "pending 1",
+    shown: false,
+    waits: true,
     failed: true,
   });
   assert.deepEqual(noteMoved(named, world([], [refused])), {
     is: "edit",
     base: "",
     text: "pending 1",
+    shown: false,
+    waits: true,
     failed: true,
   });
-  const edit: NoteOpen = { is: "edit", base: "", text: "x" };
+  const edit: NoteOpen = { is: "edit", base: "", text: "x", shown: true };
   assert.equal(noteMoved(edit, world([], [refused])), edit, "only a note on its way moves");
 });
 
@@ -161,6 +215,7 @@ test("a saved note the outbox dropped before this page heard it listed is placed
     since,
     name: hexOf(1, 16),
     listed: false,
+    shown: false,
   };
   const world = () => ({ outbox: [], undelivered: [], note: talk.thread.note });
   assert.equal(noteMoved(named, world()), named);

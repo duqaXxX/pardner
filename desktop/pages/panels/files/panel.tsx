@@ -68,55 +68,71 @@ function Age({ readAt }: { readAt: number }) {
 
 /**
  * The lines under the head's row, which the GitHub panel shows too: the folder or repository, a second
- * fact of whose it is with the branch, a link, and how old the list is.
+ * fact where there is one with the branch, and how old the list is.
  */
 export function PanelFacts({
   name,
   onName,
   fact,
   branch,
-  link,
+  wrapName = (plain) => plain,
+  beside,
   readAt,
 }: {
   name: string | undefined;
   /** With it the name is a button that opens the menu of what it can be, under the point given. */
   onName?: ((at: { x: number; y: number }) => void) | undefined;
-  fact: string;
+  fact: string | undefined;
   branch: string | undefined;
-  link?: ReactNode;
+  /** Draws the name that opens no menu, given as it would stand. */
+  wrapName?: ((name: ReactNode) => ReactNode) | undefined;
+  /** Stands right after the name that opens a menu, on its line. */
+  beside?: ReactNode;
   readAt: number | undefined;
 }) {
+  const named = name !== undefined && <Cut text={shown(name)} className="pd-files-name-of" />;
+  const picker = onName && (
+    <button
+      type="button"
+      className="pd-files-name-pick"
+      aria-haspopup="menu"
+      title="Choose a repository"
+      onClick={(event) => {
+        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+        onName({ x: Math.round(left), y: Math.round(bottom) });
+      }}
+    >
+      {named}
+      <ChevronDown />
+    </button>
+  );
   return (
     <div className="pd-files-meta">
       <div>
         {name !== undefined &&
-          (onName ? (
-            <button
-              type="button"
-              className="pd-files-name-pick"
-              aria-haspopup="menu"
-              title="Choose a repository"
-              onClick={(event) => {
-                const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                onName({ x: Math.round(left), y: Math.round(bottom) });
-              }}
-            >
-              <Cut text={shown(name)} className="pd-files-name-of" />
-              <ChevronDown />
-            </button>
+          (picker ? (
+            beside ? (
+              <span className="pd-files-name-beside">
+                {picker}
+                {beside}
+              </span>
+            ) : (
+              picker
+            )
           ) : (
-            <Cut text={shown(name)} className="pd-files-name-of" />
+            wrapName(named)
           ))}
-        <span className="pd-files-machine">
-          {fact}
-          {branch !== undefined && (
-            <>
-              {" · branch "}
-              <span className="pd-files-branch">{shown(branch)}</span>
-            </>
-          )}
-        </span>
-        {link}
+        {(fact !== undefined || branch !== undefined) && (
+          <span className="pd-files-machine">
+            {fact}
+            {branch !== undefined && (
+              <>
+                {fact === undefined ? "branch " : " · branch "}
+                <span className="pd-files-branch">{shown(branch)}</span>
+              </>
+            )}
+          </span>
+        )}
       </div>
       {readAt !== undefined && <Age readAt={readAt} />}
     </div>

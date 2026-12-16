@@ -60,10 +60,12 @@
   padding: 0;
 }
 
-/* A narrow column cuts `Go to` before the buttons. */
+/* A narrow column cuts `Go to` before the buttons. Its padding goes too: the search, the `ⓘ`, the `…` and close take 144px with their gaps,
+   which at the least width leaves it less than the padding. */
 .pd-panel-head-actions > .pd-thread-go {
   min-width: 0;
   overflow: hidden;
+  padding: 0 clamp(0px, calc((100% - 144px) / 2), 10px);
   text-overflow: ellipsis;
 }
 

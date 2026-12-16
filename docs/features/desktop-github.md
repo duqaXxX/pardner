@@ -32,8 +32,8 @@ The functions of this page:
 - The panel asks the open thread's bot, else the channel's first, and never on a timer: each time the panel appears,
   when the channel, the bot or the picked repository changes, and at `Refresh`. The lists already read stay while a
   request waits, unless it is for another channel, bot or repository.
-- Its head names the repository, else the folder, how old the list is, whose credentials read it, the default branch and
-  `Open on GitHub`.
+- Its head names the repository, else the folder, how old the list is and the default branch. The repository's name is
+  the link to its page on GitHub, where the bot named one.
 - The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
   issues. A count of zero is not shown, and where the row does not fit no count is.
 - A pull request shows its title, the pills of its checks, review and draft state, and the line
@@ -50,8 +50,8 @@ The functions of this page:
   `Waiting for <bot>…`; a bot too old gets `Update the bot to see its GitHub pull requests and issues here.`; an answer
   that is no list says `The GitHub lists could not be read.` over the old lists. The bot's refusal takes the place of
   the tabs and lists.
-- `Open on GitHub` and the number of a pull request or an issue ask `Open this link?` before they open. An address that
-  is not `https` is drawn as text.
+- The repository's name in the head and the number of a pull request or an issue ask `Open this link?` before they
+  open. An address that is not `https` is drawn as text.
 
 ## The GitHub panel of a folder with its repositories in subfolders
 
@@ -67,8 +67,8 @@ The functions of this page:
 - The lists are of one subfolder's repository at a time: the one you picked, or the first by name. The cards opened from
   them and `New issue` are for that repository.
 - With more than one repository, the repository's name in the panel's head is a button (`Choose a repository`). It opens
-  a menu of the subfolders' names, with a check on the one the lists are of. With one, the head is as for any other
-  folder.
+  a menu of the subfolders' names, with a check on the one the lists are of, so the link to the repository's page is an
+  icon beside it (`Open on GitHub`), which asks `Open this link?` too. With one, the head is as for any other folder.
 - While the lists of a picked repository are on their way, could not be read or were refused, the name stays a button
   once the bot has listed the subfolders for that channel since the app started. The check is then on the picked one.
 - Picking a repository reads its lists, also the checked one when it is not the pick yet. The panel goes back to

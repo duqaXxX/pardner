@@ -16,7 +16,17 @@ import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { calls, choose, FIXTURES, frames, names, PREFS, paired, tell } from "../window/shell.ts";
+import {
+  calls,
+  choose,
+  FIXTURES,
+  frames,
+  names,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 import { png } from "./png.ts";
 
@@ -142,7 +152,7 @@ async function open(
   shell: Fixtures = FIXTURES,
 ) {
   await page.resize(1400, 900);
-  await page.load("viewer.html", { ...shell, ...answers, ...fixtures });
+  await page.load("viewer.html", { ...shell, ...openedOn(CHANNEL_ID), ...answers, ...fixtures });
   await page.until("document.querySelector('#root > *') !== null");
   await paired(page);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });

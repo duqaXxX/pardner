@@ -1,10 +1,10 @@
-/* The note's popover under the head's `…`, toward the column's start, flipped where it does not fit. Its text can be selected, the head's
+/* The note's popover under the head's `ⓘ`, toward the column's start, flipped where it does not fit. Its text can be selected, the head's
    cannot. */
 .pd-note-popover {
   position-area: block-end span-inline-start;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   inset: auto;
-  width: 320px;
+  width: 420px;
   max-width: calc(100vw - 16px);
   margin: 6px 0;
   padding: var(--space-gap);
@@ -13,7 +13,24 @@
   background: var(--color-surface);
   box-shadow: 0 6px 20px var(--color-composer-shadow);
   color: var(--color-text);
+  outline: none;
   user-select: text;
+}
+
+/* A note that did not go waits behind the ⓘ. */
+.pd-button[data-note-failed] {
+  position: relative;
+}
+
+.pd-button[data-note-failed]::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-del-text);
 }
 
 .pd-note {
@@ -43,7 +60,7 @@
 .pd-note-field {
   box-sizing: border-box;
   width: 100%;
-  min-height: 62px;
+  min-height: 142px;
   padding: 7px calc(var(--space-gap) * 1.25);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);

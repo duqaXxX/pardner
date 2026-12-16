@@ -13,7 +13,7 @@ import { A, ALICE, B, cand, done, found, nameOf } from "../search/rig.ts";
 import { focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
-import { calls, devices, frames, names, open, paired, tell } from "./shell.ts";
+import { calls, devices, frames, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -75,7 +75,7 @@ let event: ReturnType<typeof linkEvents>;
 /** The page paired and drawn, the channel A shown with the thread rooted at 2 open in the side column. */
 async function ready(width = 1440, height = 900) {
   told = 0;
-  await open(page, SEARCH);
+  await open(page, { ...SEARCH, ...openedOn(A) });
   await page.resize(width, height);
   await paired(page, devices());
   event = linkEvents();

@@ -4,7 +4,7 @@
  * deletion's alerts. The right column draws the open thread's panel, or the Files or the GitHub panel over it (`panels/column/side.ts`);
  * the Files and GitHub panels (P8) are the shell's own, with what each keeps for each pairing, and so are the GitHub panel's cards.
  * The thread's requests are answered by their cards, on the window's answer store. The sessions board takes the conversation's place while
- * it is on (a flag of the window, never saved): the column is then on the chosen thread of any channel. A part that comes later takes one
+ * it is on (a flag of the window, never saved, on at a launch with no target): the column is then on the chosen thread of any channel. A part that comes later takes one
  * import and one slot here. The composer's parts (P7) stand in the conversation's and
  * the panel's slots, each drawn from the controller of its place, and Stop is the composer's too. The file viewer's card (P8) is the
  * shell's own, over one exchange for each pairing.
@@ -462,9 +462,13 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     onDelete: deletions.request,
   };
 
-  // The cover goes once, and never comes back in this page's life: not at a reconnection, not at another pairing.
+  // The cover goes once, and never comes back in this page's life: not at a reconnection, not at another pairing. As it goes, a launch
+  // takes the sessions board, in the same render so that no channel is drawn first: not one opened on a target, and not one with no channel.
   const [uncovered, setUncovered] = useState(false);
-  if (paired && side.startEnded && !uncovered) setUncovered(true);
+  if (paired && side.startEnded && !uncovered) {
+    setUncovered(true);
+    if (link.target === undefined && shown !== undefined) setOnBoard(true);
+  }
 
   if (!paired) return <PairingScreens host={host} link={shell.link} />;
 

@@ -1,9 +1,9 @@
 /**
  * The thread's note (thread fields design 7) as the head reads and writes it: the note shown, from this device's outbox while a note it saved is
- * not placed, else the fold's; whether one may be written; the message a Save sends; and where a saved note stands until the relay places or
- * refuses it. No DOM here.
+ * not placed, else the fold's; whether one may be written; what leaving its field does; the message a save sends; and where a saved note stands
+ * until the relay places or refuses it. No DOM here.
  */
-import type { ArgOf, OutboxItem, Sent } from "../../host-interface.ts";
+import { type ArgOf, MAX_NOTE, type OutboxItem, type Sent } from "../../host-interface.ts";
 import { readFieldContent } from "../shared/reading/field-content.ts";
 import { type Hex, refKey, refOfKey } from "../shared/reading/ids.ts";
 import type { Thread, ThreadNote } from "../shared/reading/thread.ts";
@@ -17,13 +17,20 @@ export interface NoteView {
 }
 
 /**
- * The editor's popover: the note shown (`view`), its field (`edit`, `failed` after a send that did not go), or a note on its way (`saving`) until the
- * relay places it (the popover closes) or refuses it (`edit` again). `base` is the note the field opened on; `since` the place of the thread's note
- * when Save was pressed; `name` the outbox item's, once the call answered; `listed` once the outbox named it.
+ * The note's popover while it is not closed: its field (`edit`, `failed` after a send that did not go), or a note on its way (`saving`, hidden)
+ * until the relay places it or refuses it (`edit` again). `shown` is whether the popover is up: a hidden `edit` keeps its text, and one that
+ * `waits` is shown again as soon as the head is not under Files or GitHub. `base` is the note the field opened on; `since` the place of the
+ * thread's note when it was sent; `name` the outbox item's, once the call answered; `listed` once the outbox named it.
  */
 export type NoteOpen =
-  | { readonly is: "view" }
-  | { readonly is: "edit"; readonly base: string; readonly text: string; readonly failed?: true }
+  | {
+      readonly is: "edit";
+      readonly base: string;
+      readonly text: string;
+      readonly shown: boolean;
+      readonly waits?: true;
+      readonly failed?: true;
+    }
   | {
       readonly is: "saving";
       readonly base: string;
@@ -31,7 +38,36 @@ export type NoteOpen =
       readonly since: number;
       readonly name?: string;
       readonly listed: boolean;
+      readonly shown: false;
     };
+
+/** Whether `text` is over what a note holds, counted as code points. */
+export const tooLong = (text: string): boolean => [...text].length > MAX_NOTE;
+
+/**
+ * What leaving the field `open` does, the note being `now`: close it with nothing sent, keep it up with the line that says why it is not saved,
+ * hide a failure the owner has not touched since (only `key`, which is Cmd+Enter or `Keep mine`, sends it again), or send it.
+ */
+export function commitOf(
+  open: Extract<NoteOpen, { is: "edit" }>,
+  now: NoteView,
+  trigger: "leave" | "key",
+): "none" | "stay" | "hide" | "send" {
+  if (open.text === open.base || open.text === now.text) return "none";
+  if (now.locked || tooLong(open.text) || now.text !== open.base) return "stay";
+  if (open.failed && trigger !== "key") return "hide";
+  return "send";
+}
+
+/** The field of a note that did not go: with its failure, shown again once the head can show it. */
+const failedOf = (open: { readonly base: string; readonly text: string }): NoteOpen => ({
+  is: "edit",
+  base: open.base,
+  text: open.text,
+  shown: false,
+  waits: true,
+  failed: true,
+});
 
 /** The note of an outbox item of the thread `key`, `undefined` for any other item: the app writes no kind 11 in a thread but its note. */
 function noteOf(item: OutboxItem, key: string): string | undefined {
@@ -49,7 +85,7 @@ export function noteView(thread: Thread, outbox: readonly OutboxItem[] | undefin
   return { text: pending ?? thread.note?.text ?? "", locked: thread.noteUnreadable === true };
 }
 
-/** What a Save of `text` sends in the thread `key`: the note of its root, which an empty text removes. */
+/** What a save of `text` sends in the thread `key`: the note of its root, which an empty text removes. */
 export function noteMessage(
   channel: Hex,
   key: string,
@@ -70,7 +106,7 @@ export const refusedNotes = (
 export function sendEnded(open: NoteOpen, sent: Sent | undefined): NoteOpen {
   if (open.is !== "saving" || open.name !== undefined) return open;
   if (sent?.is === "queued") return { ...open, name: sent.name };
-  return { is: "edit", base: open.base, text: open.text, failed: true };
+  return failedOf(open);
 }
 
 /** What the head reads after a change of the link or of the thread. */
@@ -82,14 +118,13 @@ export interface NoteWorld {
 
 /**
  * The editor after a change of the outbox or of the thread: a note on its way is refused (`edit` with the failure), listed, or placed
- * (`undefined`: the popover closes). Placed is read back: the outbox listed it and lists it no more, or the thread's note is newer than at the
- * Save and has its text, since the outbox may drop an item before this page heard it listed.
+ * (`undefined`). Placed is read back: the outbox listed it and lists it no more, or the thread's note is newer than at the
+ * send and has its text, since the outbox may drop an item before this page heard it listed.
  */
 export function noteMoved(open: NoteOpen, world: NoteWorld): NoteOpen | undefined {
   if (open.is !== "saving" || open.name === undefined) return open;
   const { name } = open;
-  if (world.undelivered?.some((item) => item.name === name))
-    return { is: "edit", base: open.base, text: open.text, failed: true };
+  if (world.undelivered?.some((item) => item.name === name)) return failedOf(open);
   const inOutbox = world.outbox?.some((item) => item.name === name) === true;
   const { note } = world;
   if (

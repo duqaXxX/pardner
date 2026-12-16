@@ -23,6 +23,7 @@ import {
   FIXTURES,
   frames,
   names,
+  openedOn,
   PREFS,
   paired,
   tell,
@@ -126,7 +127,7 @@ async function arrives(talk: Talk, more: () => void) {
 
 /** The window, paired and uncovered, with the talk's channel on screen. */
 async function open(talk: Talk, fixtures: Fixtures = {}) {
-  await page.load("side.html", { ...FIXTURES, ...ANSWERS, ...fixtures });
+  await page.load("side.html", { ...FIXTURES, ...openedOn(CHANNEL_ID), ...ANSWERS, ...fixtures });
   await page.until("document.querySelector('#root > *') !== null");
   await paired(page);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
@@ -490,7 +491,12 @@ test("a deletion of the channel shown closes its panel", async () => {
 test("entering the sessions board turns the column back to the thread, whose selector then shows a panel over it", async () => {
   const deck = new Deck();
   const root = deck.ended("write the notes", ONE, 10, 20);
-  await page.load("side.html", { ...FIXTURES, ...ANSWERS, prefs: { ...MARKS } });
+  await page.load("side.html", {
+    ...FIXTURES,
+    ...openedOn(ONE_ID),
+    ...ANSWERS,
+    prefs: { ...MARKS },
+  });
   await paired(page);
   await tell(
     page,

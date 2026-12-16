@@ -15,7 +15,7 @@ import { A, ALICE, B, cand, done, found, nameOf, say } from "../search/rig.ts";
 import { focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
-import { calls, devices, names, open, paired, tell } from "./shell.ts";
+import { calls, devices, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -318,7 +318,7 @@ const count = (selector: string) =>
 /** The channel A with its newest 39 messages read, the search open on a run that found every candidate, and the list of its results on screen. */
 async function ready() {
   answered = new Set();
-  await open(page, SEARCH);
+  await open(page, { ...SEARCH, ...openedOn(A) });
   // Short rows in a low window: the rows after the message fill more than the list, so that it can stand at the top.
   await page.resize(1440, 600);
   await paired(page, devices());

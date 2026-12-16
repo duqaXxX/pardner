@@ -25,9 +25,8 @@ export const GITHUB_WORDS: PanelWords = {
   notRead: (bot) => `${bot} could not read the request. Refresh to ask again.`,
 };
 
-/** The header's second fact: whose `gh` the lists are read with. */
-export const credentialsWords = (bot: string | undefined): string =>
-  bot === undefined ? "No bot is set up here" : `Read with ${bot}'s credentials`;
+/** The header's fact where there is no bot to read the lists. */
+export const NO_BOT_HERE = "No bot is set up here";
 
 /** The line that ends the issues when GitHub holds more open ones than the bot sent. */
 export const showingWords = (count: number, total: number): string =>

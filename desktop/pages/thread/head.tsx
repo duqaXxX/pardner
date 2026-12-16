@@ -15,7 +15,6 @@ import { shownSessionTitle } from "../shared/reading/naming.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
-import { noteView } from "./note.ts";
 import {
   NoteButton,
   NotePopover,
@@ -133,26 +132,15 @@ export function ThreadHead({
   const stored = thread.settings?.choice.advisor;
   const advisor = stored && (profile?.models.find((m) => m.value === stored)?.name ?? stored);
   const offered = offerForThread(thread, menus.devices());
-  const shownNote = note.view?.text ?? "";
-  const locked = note.view?.locked === true;
-  // A note is written on a thread whose opening message is held, and never over one that did not read here.
-  const notable = thread.root !== undefined && !locked;
+  // A note is written on a thread whose opening message is held, and never over one that did not read here: a field open when it locks stays.
+  const notable = thread.root !== undefined && (!note.view?.locked || note.open?.is === "edit");
   const actions = async () => {
-    const items = [
-      ...(notable
-        ? [{ is: "item" as const, id: "note", label: shownNote === "" ? "Add note" : "Edit note" }]
-        : []),
-      ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
-    ];
+    if (!offered) return;
+    const items = [{ is: "item" as const, id: "delete", label: offered.title }];
     const choice = await menus.host.popMenu({ items }).catch(() => null);
     // The thread as it is held when the choice is made, not when the menu opened.
-    const now = choice === null ? undefined : held();
-    if (choice === "note" && now?.root !== undefined) {
-      const fresh = noteView(now, notes.link.get().channels?.outboxes[channel]);
-      if (!fresh.locked) note.edit(fresh.text);
-      return;
-    }
-    const offer = choice === "delete" && now && offerForThread(now, menus.devices());
+    const now = choice === "delete" ? held() : undefined;
+    const offer = now && offerForThread(now, menus.devices());
     if (offer) menus.onDelete(offer.ask);
   };
   const heading = title !== undefined && (
@@ -186,15 +174,12 @@ export function ThreadHead({
           </svg>
         </Button>
       )}
-      {notable && shownNote !== "" && (
-        <NoteButton target={popover.id} pressed={note.open?.is === "view"} kept={note.kept} />
-      )}
-      {(notable || offered) && (
+      {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
+      {offered && (
         <Button
           kind="icon"
           aria-label="Thread actions"
           aria-haspopup="menu"
-          style={{ anchorName: popover.anchor }}
           onClick={() => void actions()}
         >
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -204,7 +189,6 @@ export function ThreadHead({
           </svg>
         </Button>
       )}
-      {/* Kept while the note locks under an open field: its line says why Save is off. */}
       {thread.root !== undefined && (
         <NotePopover id={popover.id} anchor={popover.anchor} note={note} />
       )}

@@ -11,7 +11,7 @@ import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, keyOf, type Ref } from "../rows/session.ts";
 import { type KeyEvent, literal, type Page } from "../window/page-driver.ts";
-import { calls, frames, open, paired, tell } from "../window/shell.ts";
+import { calls, frames, open, openedOn, paired, tell } from "../window/shell.ts";
 
 const CASES: { name: string; request: Record<string, unknown> }[] = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "..", "chat", "relay", "app-answers.json"), "utf8"),
@@ -70,7 +70,11 @@ export const ask = (talk: Talk, request: unknown, title = "Allow Bash?"): Ref =>
 
 /** The window, paired, with the talk's thread open in the panel and its card drawn. */
 export async function app(page: Page, talk: Talk, fixtures: Fixtures = {}): Promise<void> {
-  await open(page, { send: { is: "queued", name: QUEUED }, ...fixtures });
+  await open(page, {
+    ...openedOn(CHANNEL_ID),
+    send: { is: "queued", name: QUEUED },
+    ...fixtures,
+  });
   await paired(page);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
   await page.until(has(".pd-block"));

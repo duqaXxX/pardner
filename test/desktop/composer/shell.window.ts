@@ -11,7 +11,7 @@ import { hexOf } from "../reading/fixtures.ts";
 import { rect } from "../rows/page.ts";
 import { keyOf } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
-import { calls, frames, open, paired, tell } from "../window/shell.ts";
+import { calls, frames, open, openedOn, paired, tell } from "../window/shell.ts";
 
 let page: Page;
 before(async () => {
@@ -45,7 +45,7 @@ const texts = (selector: string) =>
   );
 
 async function app(talk: Talk) {
-  await open(page, ANSWERS);
+  await open(page, { ...openedOn(CHANNEL_ID), ...ANSWERS });
   await paired(page);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
   await page.until(`document.querySelector(".pd-block") !== null`);

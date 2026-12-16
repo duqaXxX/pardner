@@ -14,7 +14,17 @@ import { count, rect } from "../rows/page.ts";
 import { keyOf, type Ref, task } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { calls, choose, devices, frames, open, PREFS, paired, tell } from "../window/shell.ts";
+import {
+  calls,
+  choose,
+  devices,
+  frames,
+  open,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 import { given, has, list, show } from "./list-page.ts";
 import { profile, usage } from "./page.ts";
@@ -42,7 +52,7 @@ const gap = () =>
 
 /** The window, paired and uncovered, with the talk's channel on screen. */
 async function app(talk: Talk) {
-  await open(page);
+  await open(page, openedOn(CHANNEL_ID));
   await paired(page);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
   await page.until(has(".pd-block"));
@@ -207,14 +217,14 @@ test("the head's Delete Thread… follows the device list, beside the note", asy
     const menu = (await calls(page, "popMenu")).at(-1) as { items: { label: string }[] };
     return menu.items.map((item) => item.label);
   };
-  assert.deepEqual(await labels(), ["Add note", "Delete Thread…"]);
+  assert.deepEqual(await labels(), ["Delete Thread…"]);
   const all = devices();
   await page.emit("link:devices", { ...all, rows: all.rows.filter((r) => r.kind === "bot") });
-  await frames(page);
-  assert.deepEqual(await labels(), ["Add note"]);
+  await page.until(gone(actions));
+  assert.equal(await count(page, `${PANEL} [aria-label="Note"]`), 1);
   await page.emit("link:devices", all);
-  await frames(page);
-  assert.deepEqual(await labels(), ["Add note", "Delete Thread…"]);
+  await page.until(has(actions));
+  assert.deepEqual(await labels(), ["Delete Thread…"]);
 });
 
 test("the app's head writes the thread's note through channels:send and shows it from the link's outbox", async () => {
@@ -223,11 +233,11 @@ test("the app's head writes the thread's note through channels:send and shows it
   await app(talk);
   await openThread(talk.prompt);
   const name = "51".repeat(16);
-  await page.set({ popMenu: "note", send: { is: "queued", name } });
-  await page.click(`${PANEL} [aria-label="Thread actions"]`);
+  await page.set({ send: { is: "queued", name } });
+  await page.click(`${PANEL} [aria-label="Note"]`);
   await page.until(`document.activeElement?.matches("${PANEL} .pd-note-field") === true`);
   await page.type("Why it exists");
-  await page.click(`${PANEL} .pd-note-actions button[type="submit"]`);
+  await page.press("Enter", ["meta"]);
   const thread = { device: keyOf(talk.prompt).slice(0, 64), name: keyOf(talk.prompt).slice(64) };
   await waitFor("the send", async () => (await calls(page, "send")).length === 1);
   assert.deepEqual(await calls(page, "send"), [
@@ -247,13 +257,15 @@ test("the app's head writes the thread's note through channels:send and shows it
     faulted: [],
     undelivered: {},
   });
-  await page.press("Escape");
-  await page.until(has(`${PANEL} [aria-label="Note"]`));
-  assert.equal(await count(page, PANEL), 1, "Escape closed the note, not the panel");
+  await frames(page);
   await page.click(`${PANEL} [aria-label="Note"]`);
+  await page.until(`document.querySelector("${PANEL} .pd-note-field")?.value === "Why it exists"`);
+  await page.press("Escape");
   await page.until(
-    `document.querySelector("${PANEL} .pd-note > .pd-note-text")?.textContent === "Why it exists"`,
+    `document.querySelector("${PANEL} .pd-note-popover").matches(":popover-open") === false`,
   );
+  await frames(page);
+  assert.equal(await count(page, PANEL), 1, "Escape closed the note, not the panel");
 });
 
 // MARK: the task list

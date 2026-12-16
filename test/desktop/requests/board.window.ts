@@ -15,6 +15,7 @@ import {
   frames,
   names,
   open,
+  openedOn,
   PREFS,
   paired,
   tell,
@@ -51,7 +52,12 @@ async function app(
   deck: Deck,
   { fixtures = {}, channels, done = [ONE_ID, TWO_ID] }: Setup = {},
 ): Promise<void> {
-  await open(page, { send: { is: "queued", name: QUEUED }, prefs: READ, ...fixtures });
+  await open(page, {
+    ...openedOn(ONE_ID),
+    send: { is: "queued", name: QUEUED },
+    prefs: READ,
+    ...fixtures,
+  });
   await paired(page);
   await tell(
     page,
@@ -283,7 +289,7 @@ const LISTENS = `document.activeElement === document.querySelector(".pd-board-li
 
 /** The window loaded and on line with `alpha` whole: the board's go asks `beta`'s first page, which is not answered. */
 async function opening(before: () => Promise<void> = async () => {}): Promise<void> {
-  await open(page, { send: { is: "queued", name: QUEUED }, prefs: READ });
+  await open(page, { ...openedOn(ONE_ID), send: { is: "queued", name: QUEUED }, prefs: READ });
   await paired(page);
   await page.emit("link:light", "connected");
   await tell(

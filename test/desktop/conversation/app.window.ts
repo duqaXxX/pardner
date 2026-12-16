@@ -22,6 +22,7 @@ import {
   frames,
   names,
   open,
+  openedOn,
   paired,
   rightClick,
   tell,
@@ -46,7 +47,7 @@ const text = (selector: string) => page.text(selector);
 
 /** The window, paired and uncovered, with the talk's channel on screen. */
 async function app(talk: Talk, fixtures: Fixtures = {}) {
-  await open(page, fixtures);
+  await open(page, { ...openedOn(CHANNEL_ID), ...fixtures });
   await paired(page);
   await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
   await page.until(has(".pd-block"));
@@ -303,7 +304,13 @@ test("the band returns after a reset and the replay, which empty and fill the ch
 test("a thread opened before any channel was chosen hides while another is first, and returns with its own", async () => {
   const talk = new Talk();
   talk.answer();
-  await app(talk);
+  // No target and no choice: the cover lifts before there is a channel, so the one that comes is on screen by default and not the sessions board.
+  await open(page);
+  await paired(page);
+  await tell(page, { is: "unreached" });
+  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await tell(page, delivered(talk));
+  await page.until(has(".pd-summary"));
   await page.click(".pd-summary");
   await page.until(has("#pd-panel"));
   await tell(page, linkEvents()({ is: "add", channel: FIRST }));

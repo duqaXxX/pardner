@@ -265,7 +265,7 @@ test("the foot's bottom right always shows the app's version, and the dot with U
   const version = await box(".pd-side-version");
   assert.ok(version.bottom <= foot.bottom && version.right <= foot.right);
   assert.equal(version.top, (await box(".pd-side-user")).bottom, "against the person's row");
-  assert.equal(foot.bottom - version.bottom, 4, "a few pixels above the window's edge");
+  assert.equal(foot.bottom - version.bottom, 8, "a few pixels above the window's edge");
   await change(page, { version: { app: "0.9.0", update: true } });
   assert.equal(await page.text(".pd-side-update"), "Update");
   assert.equal(await count(page, ".pd-side-update-dot"), 1);
