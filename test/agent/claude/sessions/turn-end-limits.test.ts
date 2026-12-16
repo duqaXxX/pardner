@@ -11,6 +11,7 @@ import type { TurnEndFields } from "../../../../src/chat/seam.ts";
 import { USAGE_WAIT } from "../../../../src/core/sessions/constants.ts";
 import { type Usage, UsageCache } from "../../../../src/core/turn-end.ts";
 import { memoryHarnessFor, sdkMessages } from "../../../support/sessions.ts";
+import { splitBackground } from "./helpers.ts";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -119,8 +120,9 @@ function held(
 const turnEnds = (h: { room: { calls(call: string): readonly { args: readonly unknown[] }[] } }) =>
   h.room.calls("showTurnEnd").map((call) => call.args[0] as TurnEndFields);
 
+// With a reset to come, so that no read follows a turn's end: the turn-start read alone is held.
 const share = (percent: number): Usage => ({
-  session: { percent, resetsAt: null },
+  session: { percent, resetsAt: NOW + HOUR },
   week: null,
   account: null,
 });
@@ -131,6 +133,31 @@ test("a short turn's turn-end message waits for the read the turn started, off t
   await h.idle();
   assert.equal(turnEnds(h).length, 0, "no turn-end message while the read runs");
   gate.release();
+  await h.until(() => turnEnds(h).length === 1);
+  assert.equal(turnEnds(h)[0]?.sessionLimit?.percent, 41);
+});
+
+// Here the message is owed and waiting when the turn-start read answers, so it goes with that read.
+// One that becomes owed once the read after the turn is running waits for that one, as for any read.
+test("a turn-end message already waiting for the turn-start read does not wait for the read after the turn", async (t) => {
+  const [first, notice, injected] = splitBackground();
+  const h = memoryHarnessFor(t)({ turns: [first] });
+  h.wall = NOW;
+  const reads: ((usage: Usage) => void)[] = [];
+  (h.deps as { usage: UsageCache | null }).usage = new UsageCache(
+    () => new Promise<Usage>((resolve) => reads.push(resolve)),
+  );
+  const session = h.session();
+  await (await session.submit("start it")).done.wait();
+  await h.idle();
+  assert.equal(reads.length, 1);
+  h.clients[0]?.inject([...notice, ...injected]);
+  await h.until(() => session.idle);
+  await h.idle();
+  assert.equal(turnEnds(h).length, 0, "it waits for the turn-start read");
+  reads[0]?.({ session: { percent: 41, resetsAt: null }, week: null, account: null });
+  await h.until(() => reads.length === 2);
+  // That read is never answered and the clock never moves: a message that waited for it would not come.
   await h.until(() => turnEnds(h).length === 1);
   assert.equal(turnEnds(h)[0]?.sessionLimit?.percent, 41);
 });

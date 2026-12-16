@@ -4,7 +4,7 @@ Back to [Features](../features.md).
 
 The column of one thread in the Electron app's main window (`desktop/pages/thread/`), with what it opens: the
 window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sidebar
-(`desktop/pages/shared/usage/`).
+(`desktop/pages/shared/usage/`, with their refresh in `desktop/pages/usage/`).
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in
@@ -164,16 +164,39 @@ The functions of this page:
 
 ## The Electron app's sidebar shows the usage of each account
 
-- Test suite: `test/desktop/thread/usage.window.ts`, `test/desktop/thread/usage-bots.test.ts`, `test/desktop/reading/usage-box.test.ts`, `test/desktop/thread/panel.window.ts`
+- Test suite: `test/desktop/thread/usage.window.ts`, `test/desktop/thread/usage-bots.test.ts`, `test/desktop/reading/usage-box.test.ts`, `test/desktop/usage/model.test.ts`, `test/desktop/thread/panel.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-- At the foot of the sidebar, over the person's row, stands one box for each account of the person's bots: the
-  account, cut in the middle when long, the plan, and for the 5-hour and the 7-day window its share, when it
-  resets and a bar. The boxes are drawn again each minute.
-- A bot with no plan that wrote a cost has a box of its own that says `API`.
-- A box whose account has a bot with no valid login says `Not signed in` in the sidebar's amber, one short line however many bots it covers; the line's tooltip names them: ``Claude Code is not signed in on <bots>. Run `claude` and `/login` on the bot's machine.`` The windows of the account stay while another bot of the account is signed in, and are left out when every bot of it is signed out (they were the last ones read). The same box shows in the menu bar panel, and Settings, Bots shows `Not signed in` on a line of its own below the bot's four lines. A login that expired, a `/logout` and a bot never signed in read alike, so the line claims no cause. The bot learns it at a session start or when a turn's request fails to authenticate, and the line goes at the start of the next turn after the owner signs in again (or when the bot restarts on a working login); a login that expires with no turn after it shows no warning until one. A bot of an older version writes no mark, and its box goes as before.
-- A box whose account has a login that ends in 5 days or less says `Login ends in about N days` (`1 day` for one), in the same amber, and the menu bar panel shows it too; the tooltip of the line reads ``Claude Code login ends in about N days on <bot>. Run `claude` and `/login` on the bot's machine.`` Settings, Bots shows `Login ends in about N days` on a line of its own below the bot's four lines. A date that has passed reads `Login may have ended` in the box and in Settings, Bots, and its tooltip ``Claude Code login may have ended on <bot>. Run `claude` and `/login` on the bot's machine.``: an idle bot sets no signed-out mark, and the SDK calls a past date "probably ended". The date is the end of the login's refresh chain, so the real end can come up to 3 days earlier. The box names the bot whose login ends first among those that are signed in; a signed-out bot shows the signed-out line only. The bot reads the date when it reads the usage, at a turn's start or for `/status`, so after `/login` on the bot's machine the line stays until the next prompt to that bot, and longer when the `/usage` run that carries the date fails on that read: the bot's log then says `usage: login end date not read (timeout)` or `(error)`, and the old date stays. An API-key login has no date and no line.
+- At the foot of the sidebar, over the person's row, stands one box for each account of the person's bots. A box
+  starts closed: the account, cut in the middle when long, and a donut for each of the 5-hour and the 7-day window
+  it knows, filled to the window's share and followed by `5h 23%` or `7d 48%`. The window's reset (`Resets in 3h`)
+  is the tooltip of the donut and its words. A click on the box's title row, or Return or Space on its chevron,
+  opens the box: the account, the plan, and for each window its share, when it resets and a bar. The lines about
+  the login show closed and open. Each box opens and closes on its own, and this Mac's settings keep it that way
+  across a restart, as the ids of the box's bots; an unpairing closes them all. An `API` box has no chevron. In the
+  menu bar panel the boxes are always open, with no chevron and no donuts.
+- The boxes are drawn again each minute, the resets in the tooltips included. The reset of a 5-hour window shows once the turn of the
+  message that opened the window has ended: the bot reads the usage again then. It leaves that read out for 5
+  minutes after one that failed or found no reset, for 30 after one that found no 5-hour window, and after a turn
+  that failed to authenticate.
+- In the sidebar, each box with a plan has a refresh button left of its chevron, closed and open. A click asks each
+  bot of the box that is online and lists `usage` in its profile's `panels` to read its usage now, with no message
+  sent to a session, and the icon turns (under Reduce Motion it stands still) until each has answered or its request
+  has ended. A request ends after 120 seconds, or at once when the relay reports its bot offline before the bot has
+  answered. The numbers a bot answers with show in this window at once; the menu bar panel,
+  which has no button, and the person's other devices get them with the bot's own usage message, which it writes at
+  most once a minute. The icon's tooltip is `Refresh usage`. After a request that brought no numbers it says why
+  until the next click: the bot's refusal (`pardner is updating. Try again in a moment.`,
+  `The usage could not be read. Try again in a few seconds.`, `The bot is stopping.`),
+  `The bot did not answer. Try again.`, `The request could not be sent.`, `The answer of the bot could not be read.`,
+  `<bot> restarted before it answered.` or `<bot> did not read the request.` With no bot to ask the icon is dim and a
+  click does nothing: `The bot is offline` (also while the app is not connected to the relay), or
+  `Update the bot to refresh usage` when no bot of the box is new enough. The answered numbers are kept in memory
+  until the bot's usage message is as new, and an unpairing drops them.
+- A bot with no plan that wrote a cost has a box of its own that says `API`, with no refresh button.
+- A box whose account has a bot with no valid login says `Not signed in` in the sidebar's amber, one short line however many bots it covers; the line's tooltip names them: ``Claude Code is not signed in on <bots>. Run `claude` and `/login` on the bot's machine.`` The windows of the account stay while another bot of the account is signed in, and are left out when every bot of it is signed out (they were the last ones read). The same box shows in the menu bar panel, and Settings, Bots shows `Not signed in` on a line of its own below the bot's four lines. A login that expired, a `/logout` and a bot never signed in read alike, so the line claims no cause. The bot learns it at a session start or when a turn's request fails to authenticate, and after the owner signs in again the line goes at the bot's next usage read on the working login: at the start of the next turn that reads, at a turn's end while the 5-hour window has no reset to come, or at a click on the box's refresh button (or when the bot restarts on a working login); a login that expires with no turn after it shows no warning until one. A bot of an older version writes no mark, and its box goes as before.
+- A box whose account has a login that ends in 5 days or less says `Login ends in about N days` (`1 day` for one), in the same amber, and the menu bar panel shows it too; the tooltip of the line reads ``Claude Code login ends in about N days on <bot>. Run `claude` and `/login` on the bot's machine.`` Settings, Bots shows `Login ends in about N days` on a line of its own below the bot's four lines. A date that has passed reads `Login may have ended` in the box and in Settings, Bots, and its tooltip ``Claude Code login may have ended on <bot>. Run `claude` and `/login` on the bot's machine.``: an idle bot sets no signed-out mark, and the SDK calls a past date "probably ended". The date is the end of the login's refresh chain, so the real end can come up to 3 days earlier. The box names the bot whose login ends first among those that are signed in; a signed-out bot shows the signed-out line only. The bot reads the date when it reads the usage (at a turn's start, for `/status`, at some turns' ends while the 5-hour window has no reset to come, and at a click on the box's refresh button), so after `/login` on the bot's machine the line stays until the bot's next usage read, at the latest the one of the next prompt to that bot that reads, and longer when the `/usage` run that carries the date fails on that read: the bot's log then says `usage: login end date not read (timeout)` or `(error)`, and the old date stays. An API-key login has no date and no line.

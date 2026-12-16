@@ -84,7 +84,7 @@ export interface Channel {
   readonly bound: ReadonlyMap<Hex, BindAnswer>;
   /** What new threads start with, by bot, from whichever is placed later: the bot's newest state or its newest `defaults` in an answer to a word. */
   readonly defaults: ReadonlyMap<Hex, SessionChoice>;
-  /** Whether each bot's folder has a GitHub remote, from the bot's newest state alone. */
+  /** Whether each bot's folder, or a direct subfolder of it, has a GitHub remote, from the bot's newest state alone. */
   readonly github: ReadonlyMap<Hex, boolean>;
 }
 

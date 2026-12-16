@@ -1,9 +1,12 @@
 /**
  * `ChatInbound.panelGithub` and `panelIssue`: the GitHub panel of a channel's folder and a new issue
- * from it. gh and git run only in a repository the agent trusts (`strictVerdictBy`), in the channel's
- * own folder, never above it, and gh always for the repository `origin` names. Nothing of an issue's
- * text or of what gh printed is logged.
+ * from it. gh and git run only in a repository the agent trusts (`strictVerdictBy`): the one holding
+ * the channel's folder, with gh in that folder and never above it, or, for a folder in no
+ * repository, one in a direct subfolder of it. gh always runs for the repository `origin` names.
+ * Nothing of an issue's text or of what gh printed is logged.
  */
+import { lstat, realpath, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { Repository } from "../../agent/seam.ts";
 import type {
   CreatedIssue,
@@ -20,13 +23,16 @@ import type {
 import { monotonicClock } from "../../clock.ts";
 import type { Logger } from "../../log.ts";
 import { strip } from "../../text.ts";
-import { errorName } from "../../values.ts";
-import { usable } from "../files/listing.ts";
+import { errorCode, errorName } from "../../values.ts";
+import { GIT_CHAINS, repositoryFolders, usable } from "../files/listing.ts";
 import { TIMED_OUT, within } from "../files/waiting.ts";
+import { compareFolders } from "../folders.ts";
 import { GH_MAX_OUTPUT, type GhResult, runGh } from "../github/gh.ts";
 import { buildBody } from "../github/issue-body.ts";
 import { type Folder, offered, readFolder, TEMPLATE_QUERY } from "../github/issue-templates.ts";
+import { ABSENT } from "../paths.ts";
 import { strictVerdictBy } from "../sessions/directory.ts";
+import { Semaphore } from "../sessions/tasks.ts";
 import * as texts from "../texts.ts";
 import { fill, type Named, named } from "../texts.ts";
 import { type GitRead, readGit, runGit } from "../turn-end.ts";
@@ -47,6 +53,8 @@ const OPEN_COUNT_QUERY =
 /** The time each run has, gh's and git's. */
 const RUN_SECONDS = 20;
 const LOG_BYTES = 1024 * 1024;
+/** How many subfolders that hold a `.git` are candidates for the panel of a folder in no repository, by name. */
+const SUBFOLDER_LIMIT = 20;
 /** What GitHub takes as an issue's title. */
 const TITLE_LIMIT = 256;
 /** The longest name of the owner that goes into an issue's last line. */
@@ -389,9 +397,135 @@ async function originOf(
 }
 
 /**
- * Whether `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, as
- * the panel asks it; false for any refusal and for an error, which it logs by its class alone, through
- * the caller's `log`. It never runs gh, and it never throws.
+ * Whether `folder` or a folder above it holds a `.git` entry: it is then in a repository, trusted or
+ * not, and none of its subfolders is read. A lookup that fails for another reason than "not there"
+ * says it is, so that nothing below a folder that could not be read is offered.
+ */
+async function inRepository(folder: string): Promise<boolean> {
+  try {
+    for (let at = await realpath(folder); ; at = dirname(at)) {
+      try {
+        await lstat(join(at, ".git"));
+        return true;
+      } catch (error) {
+        if (!ABSENT.has(errorCode(error) ?? "")) return true;
+      }
+      if (dirname(at) === at) return false;
+    }
+  } catch {
+    return true;
+  }
+}
+
+/** The names of the direct subfolders of `folder` that may be repositories of the panel; none when `folder` is in a repository. */
+async function candidates(folder: string): Promise<string[]> {
+  if (await inRepository(folder)) return [];
+  return (await repositoryFolders(folder, 1))
+    .map((path) => basename(path))
+    .toSorted(compareFolders)
+    .slice(0, SUBFOLDER_LIMIT);
+}
+
+/** `candidates` in `RUN_SECONDS`: a child of the folder can block the read of it for ever. */
+async function walked(
+  deps: Pick<FlowDeps, "clock">,
+  folder: string,
+  log: Logger,
+): Promise<readonly string[] | Reason> {
+  const names = await within(deps.clock ?? monotonicClock, RUN_SECONDS, () => candidates(folder));
+  if (names !== TIMED_OUT) return names;
+  log.warning("could not read the folder's subfolders: timed out");
+  return { refusal: texts.GITHUB_FOLDER_UNREAD };
+}
+
+/** Whether the entry at `path`, a symlink not followed, is the directory `root` on disk. */
+async function isRoot(path: string, root: string): Promise<boolean> {
+  try {
+    const [entry, found] = await Promise.all([
+      lstat(path, { bigint: true }),
+      stat(root, { bigint: true }),
+    ]);
+    return entry.dev === found.dev && entry.ino === found.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `originOf` for the subfolder `name` of `folder`, one of `candidates`, refused too when the
+ * repository it found is not that subfolder itself: an entry swapped for a symlink since the walk
+ * leads to another trusted repository.
+ */
+async function subfolderOrigin(
+  deps: Pick<FlowDeps, "agent" | "clock">,
+  folder: string,
+  name: string,
+  log: Logger,
+): Promise<Origin | Reason> {
+  const path = join(folder, name);
+  const origin = await originOf(deps, path, log);
+  if ("refusal" in origin) return origin;
+  return (await isRoot(path, origin.repository.root))
+    ? origin
+    : { refusal: texts.GITHUB_REPOSITORY_GONE };
+}
+
+type Subfolder = { readonly subfolder: string; readonly origin: Origin };
+
+/**
+ * The repositories of the GitHub panel among `names`, the candidates of `folder`: those that are a
+ * trusted repository whose `origin` names a GitHub repository, in `names`' order, `GIT_CHAINS` asked
+ * at once. When none is, why not: the refusal of the first that says more than "no GitHub remote".
+ * With `first` it answers as soon as one is found. A name still waiting for its turn by then, or
+ * when `signal` is aborted, is not asked.
+ */
+async function subfolderRepositories(
+  deps: Pick<FlowDeps, "agent" | "clock">,
+  folder: string,
+  names: readonly string[],
+  log: Logger,
+  { first = false, signal }: { first?: boolean; signal?: AbortSignal } = {},
+): Promise<readonly [Subfolder, ...Subfolder[]] | Reason> {
+  const gate = new Semaphore(GIT_CHAINS);
+  const origins: (Origin | Reason)[] = [];
+  let enough = false;
+  await new Promise<void>((resolve, reject) => {
+    const asked = names.map((name, at) =>
+      gate.run(async () => {
+        if (enough || signal?.aborted) return;
+        const origin = await subfolderOrigin(deps, folder, name, log);
+        origins[at] = origin;
+        if (first && !("refusal" in origin)) {
+          enough = true;
+          resolve();
+        }
+      }),
+    );
+    Promise.all(asked).then(() => resolve(), reject);
+  });
+  const found: Subfolder[] = [];
+  const reasons: Reason[] = [];
+  names.forEach((subfolder, at) => {
+    const origin = origins[at];
+    if (origin === undefined) return;
+    if ("refusal" in origin) reasons.push(origin);
+    else found.push({ subfolder, origin });
+  });
+  const [head, ...rest] = found;
+  if (head !== undefined) return [head, ...rest];
+  return (
+    reasons.find(({ refusal }) => refusal !== texts.GITHUB_NO_REMOTE) ?? {
+      refusal: texts.GITHUB_NO_REMOTE,
+    }
+  );
+}
+
+/**
+ * Whether `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, or
+ * is in no repository and has such a one in a direct subfolder, as the panel asks it, true at the
+ * first one found; false for any refusal, for subfolders that gave none in `RUN_SECONDS` and for an
+ * error, which it logs by its class alone, through the caller's `log`. It never runs gh, and it
+ * never throws.
  */
 export async function hasGithubRemote(
   deps: Pick<FlowDeps, "agent" | "clock">,
@@ -399,30 +533,88 @@ export async function hasGithubRemote(
   log: Logger,
 ): Promise<boolean> {
   try {
-    return !("refusal" in (await originOf(deps, folder, log)));
+    if (!("refusal" in (await originOf(deps, folder, log)))) return true;
+    // One limit for the walk and every subfolder: the channel's state waits for this answer.
+    const found = await within(deps.clock ?? monotonicClock, RUN_SECONDS, async (signal) => {
+      const names = await candidates(folder);
+      if (names.length === 0) return false;
+      const options = { first: true, signal };
+      return !("refusal" in (await subfolderRepositories(deps, folder, names, log, options)));
+    });
+    if (found !== TIMED_OUT) return found;
+    log.warning("could not tell whether the folder has a GitHub remote: timed out");
+    return false;
   } catch (error) {
     log.warning(`could not tell whether the folder has a GitHub remote: ${errorName(error)}`);
     return false;
   }
 }
 
+/** The folder gh runs in and the repository a request is about, or the sentence that says why not. */
+type Located = ({ folder: string } & Origin) | Refusal;
+
+const said = (deps: FlowDeps, { refusal }: Reason): Refusal => ({
+  refusal: typeof refusal === "string" ? refusal : named(refusal, deps.names),
+});
+
+/** The repository holding the channel's own folder `folder`, with gh in that folder. */
+async function ownRepository(deps: FlowDeps, folder: string): Promise<Located> {
+  const origin = await originOf(deps, folder, logger);
+  return "refusal" in origin ? said(deps, origin) : { folder, ...origin };
+}
+
 /**
- * The folder gh and git run in: the channel's own, the trusted repository that holds it and the
- * repository `origin` names, or the sentence that says why not.
+ * What a request for one commit, item or issue is about. In a folder whose repositories are in its
+ * subfolders, `about.repository` names one of the walk's candidates and that one alone is looked at;
+ * anywhere else it names nothing and is refused. No path is built from the request's string.
  */
-async function located(
-  deps: FlowDeps,
-  about: PanelAbout,
-): Promise<({ folder: string } & Origin) | Refusal> {
+async function located(deps: FlowDeps, about: PanelAbout): Promise<Located> {
   // The channel alone: a thread's own folder is no part of the GitHub panel.
   const place = await placeOf(deps, { channel: about.channel }, false);
   if ("refusal" in place) return place;
-  const origin = await originOf(deps, place.folder, logger);
-  if ("refusal" in origin) {
-    const { refusal } = origin;
-    return { refusal: typeof refusal === "string" ? refusal : named(refusal, deps.names) };
+  const names = await walked(deps, place.folder, logger);
+  if ("refusal" in names) return said(deps, names);
+  if (about.repository === undefined) {
+    if (names.length === 0) return ownRepository(deps, place.folder);
+    // Naming one would help only where one counts; otherwise the answer is why none does.
+    const found = await subfolderRepositories(deps, place.folder, names, logger, { first: true });
+    return "refusal" in found ? said(deps, found) : { refusal: texts.GITHUB_NO_REPOSITORY_NAMED };
   }
-  return { folder: place.folder, ...origin };
+  const name = names.find((candidate) => candidate === about.repository);
+  if (name === undefined) return { refusal: texts.GITHUB_REPOSITORY_GONE };
+  const origin = await subfolderOrigin(deps, place.folder, name, logger);
+  // gh runs in the root that was checked against the entry, whatever the entry is by now.
+  return "refusal" in origin ? said(deps, origin) : { folder: origin.repository.root, ...origin };
+}
+
+/**
+ * What the lists are of: `located` for the channel's own repository, whatever `about.repository`
+ * says (a pick kept from before a rebind), and in a folder whose repositories are in its subfolders
+ * the one named, or the first when none of them has that name. `subfolders` is what the answer says
+ * of the latter.
+ */
+async function locatedLists(
+  deps: FlowDeps,
+  about: PanelAbout,
+): Promise<
+  ({ folder: string; subfolders?: { selected: string; repositories: string[] } } & Origin) | Refusal
+> {
+  const place = await placeOf(deps, { channel: about.channel }, false);
+  if ("refusal" in place) return place;
+  const names = await walked(deps, place.folder, logger);
+  if ("refusal" in names) return said(deps, names);
+  if (names.length === 0) return ownRepository(deps, place.folder);
+  const found = await subfolderRepositories(deps, place.folder, names, logger);
+  if ("refusal" in found) return said(deps, found);
+  const chosen = found.find(({ subfolder }) => subfolder === about.repository) ?? found[0];
+  return {
+    folder: chosen.origin.repository.root,
+    ...chosen.origin,
+    subfolders: {
+      selected: chosen.subfolder,
+      repositories: found.map(({ subfolder }) => subfolder),
+    },
+  };
 }
 
 /** The host, owner and name of `target`, which `targetOf` made `github.com/<owner>/<name>`. */
@@ -523,10 +715,10 @@ async function openCount(deps: FlowDeps, folder: string, target: string): Promis
   }
 }
 
-/** `ChatInbound.panelGithub`: the open pull requests, the open and the closed issues and the latest commits of the channel's repository. */
+/** `ChatInbound.panelGithub`: the open pull requests, the open and the closed issues and the latest commits of the channel's repository, or of one in a subfolder of its folder. */
 export function panelGithub(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<GithubPanel | Refusal> => {
-    const found = await located(deps, about);
+    const found = await locatedLists(deps, about);
     if ("refusal" in found) return found;
     const { folder, repository, target, name } = found;
     const [prs, issues, closed, count, local] = await Promise.all([
@@ -577,6 +769,7 @@ export function panelGithub(deps: FlowDeps) {
       ...("rows" in closed && { closedIssues: closed.rows }),
       commits: "rows" in local.commits ? local.commits.rows : [],
       errors,
+      ...found.subfolders,
     };
   };
 }
@@ -812,7 +1005,7 @@ async function templatesOf(
 
 /**
  * `ChatInbound.panelIssueTemplates`: the repository's issue templates, its blank issue and its
- * contact links for the New issue window, from one gh run in the channel's folder.
+ * contact links for the New issue window, from one gh run in the folder `located` gives.
  */
 export function panelIssueTemplates(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<IssueTemplates | Refusal> => {
@@ -858,7 +1051,7 @@ const answered = (answers: IssueAnswers | undefined): boolean =>
   answers !== undefined && Object.keys(answers).length > 0;
 
 /**
- * `ChatInbound.panelIssue`: `gh issue create` in the channel's folder for `origin`'s repository; the
+ * `ChatInbound.panelIssue`: `gh issue create` in the folder `located` gives, for `origin`'s repository; the
  * title one argument, the body on stdin. From a template (read again, refused when its `oid` is not
  * the one the owner chose) the body of a form is built from the answers, and the template's labels
  * the repository has and its assignees are applied.

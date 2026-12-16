@@ -63,13 +63,17 @@ export function issueOpener({
         if (target.is !== "channel") return github.list.say(target.sentence);
         // A place asked again keeps its one entry.
         if (!opened.some((one) => samePlace(one, place))) opened.push(place);
-        const { channel, thread, bot } = place;
+        const { channel, thread, bot, repository: folder } = place;
         const kept = repository !== undefined && repository.length <= MOST_REPOSITORY;
         const content = {
           kind: "issue" as const,
           channel: target.channel,
           bot,
-          about: { channel, ...(thread !== undefined && { thread }) },
+          about: {
+            channel,
+            ...(thread !== undefined && { thread }),
+            ...(folder !== undefined && { repository: folder }),
+          },
           ...(kept && { repository }),
         };
         // A window the system could not make leaves nothing to say.

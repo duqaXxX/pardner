@@ -260,3 +260,138 @@ test("a settings read that fails leaves nothing written", async () => {
   await turn();
   assert.deepEqual(writes, []);
 });
+
+const [BOT_ONE, BOT_TWO] = ["cd".repeat(32), "ef".repeat(32)] as const;
+
+test("a repository picked is kept for its channel and bot alone, in the page at once and written with the other picks", async () => {
+  const { layout, writes } = settings({
+    ...PREFS,
+    githubRepositories: { [`${ONE}/${BOT_ONE}`]: "api" },
+  });
+  const { picks } = layout;
+  assert.equal(picks.of(ONE, BOT_ONE), undefined, "none until the settings are read");
+  await turn();
+  assert.equal(picks.of(ONE, BOT_ONE), "api");
+  assert.equal(picks.of(ONE, BOT_TWO), undefined, "another bot of the channel has its own");
+  assert.equal(picks.of(TWO, BOT_ONE), undefined);
+  let told = 0;
+  picks.subscribe(() => void told++);
+  picks.pick(ONE, BOT_TWO, "web");
+  assert.equal(picks.of(ONE, BOT_TWO), "web");
+  assert.equal(picks.of(ONE, BOT_ONE), "api");
+  assert.equal(told, 1);
+  await turn();
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ githubRepositories: { [`${ONE}/${BOT_ONE}`]: "api", [`${ONE}/${BOT_TWO}`]: "web" } }],
+  );
+});
+
+test("while a pick is being written, what is heard of the picks is older and leaves the page's", async () => {
+  const { layout, writes, hear } = settings();
+  await turn();
+  layout.picks.pick(ONE, BOT_ONE, "web");
+  hear({ ...PREFS, githubRepositories: { [`${ONE}/${BOT_ONE}`]: "api" } });
+  assert.equal(layout.picks.of(ONE, BOT_ONE), "web");
+  await turn();
+  writes[0]?.end();
+  await turn();
+  hear({ ...PREFS, githubRepositories: { [`${ONE}/${BOT_ONE}`]: "api" } });
+  assert.equal(layout.picks.of(ONE, BOT_ONE), "api");
+});
+
+test("the picks of the channels no longer kept go in one write, and with all kept nothing is written", async () => {
+  const stored = {
+    [`${ONE}/${BOT_ONE}`]: "api",
+    [`${ONE}/${BOT_TWO}`]: "web",
+    [`${TWO}/${BOT_ONE}`]: "docs",
+  };
+  const { layout, writes } = settings({ ...PREFS, githubRepositories: stored });
+  layout.keepPicks(() => false);
+  await turn();
+  assert.equal(writes.length, 0, "nothing before the settings are read");
+  layout.keepPicks(() => true);
+  await turn();
+  assert.equal(writes.length, 0);
+  layout.keepPicks((channel) => channel !== ONE);
+  await turn();
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ githubRepositories: { [`${TWO}/${BOT_ONE}`]: "docs" } }],
+  );
+  writes[0]?.end();
+  await turn();
+  layout.keepPicks(() => false);
+  await turn();
+  assert.deepEqual(writes[1]?.change, { githubRepositories: {} });
+  writes[1]?.end();
+  await turn();
+  layout.keepPicks(() => false);
+  await turn();
+  assert.equal(writes.length, 2, "an empty map is not written again");
+});
+
+// The usage boxes left open, by their bots' ids.
+
+const [BOT_THREE] = ["12".repeat(32)] as const;
+
+test("a usage box opened is kept by its bots' ids, in the page at once and written with the other open ones", async () => {
+  const { layout, writes } = settings({ ...PREFS, openUsage: [BOT_THREE] });
+  assert.equal(layout.get().openUsage, undefined, "none until the settings are read");
+  await turn();
+  assert.deepEqual(layout.get().openUsage, [BOT_THREE]);
+  layout.foldUsage([BOT_ONE, BOT_TWO], true);
+  assert.deepEqual(layout.get().openUsage, [BOT_THREE, BOT_ONE, BOT_TWO]);
+  await turn();
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ openUsage: [BOT_THREE, BOT_ONE, BOT_TWO] }],
+  );
+});
+
+test("a usage box closed takes every id of its bots away and leaves the other boxes' ids", async () => {
+  const { layout, writes } = settings({ ...PREFS, openUsage: [BOT_ONE, BOT_THREE, BOT_TWO] });
+  await turn();
+  layout.foldUsage([BOT_ONE, BOT_TWO], false);
+  assert.deepEqual(layout.get().openUsage, [BOT_THREE]);
+  await turn();
+  assert.deepEqual(writes[0]?.change, { openUsage: [BOT_THREE] });
+});
+
+test("a usage box opened again writes each id once", async () => {
+  const { layout } = settings({ ...PREFS, openUsage: [BOT_ONE] });
+  await turn();
+  layout.foldUsage([BOT_ONE, BOT_TWO], true);
+  assert.deepEqual(layout.get().openUsage, [BOT_ONE, BOT_TWO], "a bot that joined an open box");
+});
+
+test("while a fold of a usage box is being written, what is heard of them is older and leaves the page's", async () => {
+  const { layout, writes, hear } = settings();
+  await turn();
+  layout.foldUsage([BOT_ONE], true);
+  hear({ ...PREFS, openUsage: [BOT_TWO] });
+  assert.deepEqual(layout.get().openUsage, [BOT_ONE]);
+  await turn();
+  writes[0]?.end();
+  await turn();
+  hear({ ...PREFS, openUsage: [BOT_TWO] });
+  assert.deepEqual(layout.get().openUsage, [BOT_TWO]);
+});
+
+test("the open usage boxes go in one write, and with none open nothing is written", async () => {
+  const { layout, writes } = settings({ ...PREFS, openUsage: [BOT_ONE, BOT_TWO] });
+  layout.forgetUsage();
+  await turn();
+  assert.equal(writes.length, 0, "nothing before the settings are read");
+  layout.forgetUsage();
+  await turn();
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ openUsage: [] }],
+  );
+  writes[0]?.end();
+  await turn();
+  layout.forgetUsage();
+  await turn();
+  assert.equal(writes.length, 1);
+});

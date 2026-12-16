@@ -256,8 +256,12 @@ export function createIssueForm({
         return put({ notice: ISSUE_WORDS.templatesGone });
       const own = fields();
       // The content the link writes (`writers.ts`), measured as the frame takes it.
-      const { channel, thread } = place;
-      const about = { channel, ...(thread !== undefined && { thread }) };
+      const { channel, thread, repository } = place;
+      const about = {
+        channel,
+        ...(thread !== undefined && { thread }),
+        ...(repository !== undefined && { repository }),
+      };
       const content = { ...own, about, open: true, panel: "issue", text: "/issue" };
       if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_BODY)
         return put({ notice: ISSUE_WORDS.tooLong });

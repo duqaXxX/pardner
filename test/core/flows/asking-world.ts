@@ -59,6 +59,8 @@ export interface WorldOptions {
   readonly botState?: boolean;
   /** The usage cache the sessions share; none by default. */
   readonly usage?: UsageCache;
+  /** Whether another process is updating pardner (`SessionDeps.updating`); no by default. */
+  readonly updating?: () => Promise<boolean>;
 }
 
 export class AskingWorld {
@@ -87,6 +89,7 @@ export class AskingWorld {
     agent: AgentBackend,
     earlier: AskingWorld | undefined,
     usage: UsageCache | null,
+    updating: (() => Promise<boolean>) | undefined,
   ) {
     this.folder = folder;
     this.chat = chat;
@@ -111,6 +114,7 @@ export class AskingWorld {
       login: new LoginState(this.provider, () => usage),
       usage,
       clock: this.clock,
+      ...(updating !== undefined && { updating }),
     });
     const deps: FlowDeps = {
       chat: this.provider,
@@ -159,6 +163,7 @@ export class AskingWorld {
       options.agent ?? new PlainAgent(),
       earlier,
       options.usage ?? null,
+      options.updating,
     );
     await provider.start(world.inbound);
     t.after(async () => {

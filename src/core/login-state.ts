@@ -47,7 +47,7 @@ export class LoginState {
     this.#set();
   }
 
-  /** A turn failed: while the state is set, the next turn's start reads the usage again, on a new process. */
+  /** A turn failed: while the state is set, the cache is invalidated, so the next read is on a new process: usually the next turn's start, never this turn's end after a failure to authenticate. */
   turnFailed(): void {
     if (this.#signedOut) this.#usage()?.invalidate();
   }

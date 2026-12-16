@@ -16,6 +16,19 @@ import {
 } from "./list.ts";
 import { GITHUB_WORDS } from "./words.ts";
 
+/**
+ * The place of what is opened from `list`, a card or a New issue: the list's channel and bot, and the subfolder the bot answered for.
+ * The list's own place is what was asked, which may name no subfolder, or one the bot no longer lists.
+ */
+export const openedPlace = ({ channel, bot }: PanelPlace, list: GithubList): PanelPlace => ({
+  channel,
+  bot,
+  ...(list.selected !== undefined && { repository: list.selected }),
+});
+
+/** The subfolders' repositories a bot listed, and the one it answered for. */
+export type Repositories = Required<Pick<GithubList, "selected" | "repositories">>;
+
 export interface GithubKept {
   /** The channel and the bot the lists are of: no thread. */
   readonly place?: PanelPlace | undefined;
@@ -62,6 +75,8 @@ export interface GithubModel {
   setTab(tab: GithubTab): void;
   setFilter(filter: IssueFilter): void;
   pick(thread: string | undefined): void;
+  /** What the last answer for `place`'s channel and bot listed, whatever repository it was of: the header's menu outlives a pick. */
+  repositories(place: PanelPlace): Repositories | undefined;
   /** Asks again after an issue was created in `place`, or may exist: only while the lists are still of it, else the next visit asks. */
   refreshed(place: PanelPlace): void;
 }
@@ -76,6 +91,17 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
   const commit = createCommitCard(exchange);
   const item = createItemCard(exchange, () => list.snapshot().value);
   const listeners = new Set<() => void>();
+  const listed = new Map<string, Repositories>();
+  const listedKey = ({ channel, bot }: PanelPlace): string => `${channel}/${bot}`;
+  // Read off the answer held, before another place drops it: a subscription would count as a view that waits.
+  const note = (): void => {
+    const { place, value } = list.snapshot();
+    if (!place || !value) return;
+    const { selected, repositories } = value;
+    if (selected !== undefined && repositories)
+      listed.set(listedKey(place), { selected, repositories });
+    else listed.delete(listedKey(place));
+  };
   let kept = keptAt({ tab: "pulls", filter: "open" }, undefined, undefined);
   const put = (next: GithubKept): void => {
     if (next === kept) return;
@@ -112,6 +138,7 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
       }
       const next = keptAt(kept, place, thread);
       put(options?.reload && next.filter !== "open" ? { ...next, filter: "open" } : next);
+      note();
       list.follow(place, options);
     },
     setTab(tab) {
@@ -123,8 +150,20 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
     pick(target) {
       put({ ...kept, target });
     },
-    refreshed({ channel, bot }) {
-      if (!samePlace(list.snapshot().place, { channel, bot })) return;
+    repositories(place) {
+      note();
+      return listed.get(listedKey(place));
+    },
+    refreshed({ channel, bot, repository }) {
+      const { place, value } = list.snapshot();
+      if (place?.channel !== channel || place.bot !== bot) return;
+      // The repository shown is the one the bot answered for; until it has, the one asked for, and with none asked for any may be.
+      if (
+        value
+          ? value.selected !== repository
+          : place.repository !== undefined && place.repository !== repository
+      )
+        return;
       // The new issue is an open one: under another filter it would look as if it was not created.
       if (kept.filter !== "open") put({ ...kept, filter: "open" });
       list.refresh();

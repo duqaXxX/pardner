@@ -401,11 +401,11 @@ test("a menu may hold one level of submenu: each level has its own limit, a subm
   const item = (n: number) => ({ is: "item", id: `i${n}`, label: `L${n}` });
   const sub = (items: unknown[], label = "Move") => ({ is: "submenu", label, items });
   const many = (n: number) => Array.from({ length: n }, (_, i) => item(i));
-  // The top level: 16 entries as before, a submenu among them counting as one.
-  assert.equal(menu.is({ items: many(16) }), true);
-  assert.equal(menu.is({ items: many(17) }), false);
-  assert.equal(menu.is({ items: [...many(15), sub([item(0)])] }), true);
-  assert.equal(menu.is({ items: [...many(16), sub([item(0)])] }), false);
+  // The top level: the 20 repositories a bot may list, a submenu among the entries counting as one.
+  assert.equal(menu.is({ items: many(20) }), true);
+  assert.equal(menu.is({ items: many(21) }), false);
+  assert.equal(menu.is({ items: [...many(19), sub([item(0)])] }), true);
+  assert.equal(menu.is({ items: [...many(20), sub([item(0)])] }), false);
   // A submenu holds 64 sections, "Channels", a separator and "New Section…": 67.
   assert.equal(menu.is({ items: [sub(many(67))] }), true);
   assert.equal(menu.is({ items: [sub(many(68))] }), false);
@@ -771,6 +771,13 @@ test("an issue window names the subject it was opened with, and no other", () =>
   assert.equal(send(bound(listed), { channel: SUBJECT, thread: "u" }), false, "other thread");
   assert.equal(send(bound(listed), { channel: SUBJECT }), false, "thread dropped");
   assert.equal(send(bound({ channel: SUBJECT }), listed), false, "thread added");
+  // Another subfolder's repository, one added or one dropped.
+  const api = { channel: SUBJECT, repository: "api" };
+  const of = (about: { channel: string; repository?: string }) => bound(about);
+  assert.equal(send(of(api), api), true);
+  assert.equal(send(of(api), { channel: SUBJECT, repository: "web" }), false, "other repository");
+  assert.equal(send(of(api), { channel: SUBJECT }), false, "repository dropped");
+  assert.equal(send(of({ channel: SUBJECT }), api), false, "repository added");
   // The channel and the bot of the request stay the bound ones.
   assert.equal(send(bound(listed), listed, { channel: SUBJECT }), false, "subject as channel");
   assert.equal(send(bound(listed), listed, { bot: SUBJECT }), false, "other bot");

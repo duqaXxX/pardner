@@ -1102,6 +1102,8 @@ export interface OpenedFile {
 export interface PanelAbout {
   readonly channel: string;
   readonly thread?: string;
+  /** The GitHub panel's requests alone: the name of the subfolder whose repository is asked about, for a folder that holds its repositories in subfolders. */
+  readonly repository?: string;
 }
 
 /** One file of the Files panel: its path from the folder, its size in bytes, and whether it changed. */
@@ -1331,6 +1333,10 @@ export interface GithubPanel {
     readonly source: "prs" | "issues" | "closed" | "commits";
     readonly message: string;
   }[];
+  /** The subfolder the lists are of; present only when the folder's repositories are in its subfolders. */
+  readonly selected?: string;
+  /** Every subfolder whose repository the panel can show, `selected` among them; present with it. */
+  readonly repositories?: readonly string[];
 }
 
 /** One element of an issue form, as the New issue window draws it; `index` is its place in the template's `body`. */
@@ -1564,15 +1570,18 @@ export interface ChatInbound {
   /**
    * The owner opened the GitHub panel of a channel: its pull requests, issues and commits, read with
    * `gh` and git on the bot's machine in the channel's folder, only in a repository the agent
-   * trusts. No session or turn is reached. A refusal is the owner's sentence; a run that fails while
-   * the others answer is in `errors`.
+   * trusts. When the folder is in no repository, they are of one in a direct subfolder of it:
+   * `about.repository` when it names one, else the first, and the answer says which (`selected`).
+   * The four requests below are about that same subfolder only when `about.repository` names it,
+   * and are refused without it. No session or turn is reached. A refusal is the owner's sentence; a
+   * run that fails while the others answer is in `errors`.
    */
   panelGithub?(about: PanelAbout): Promise<GithubPanel | { readonly refusal: string }>;
   /**
    * The owner opened the New issue window of the GitHub panel: the issue templates of the channel's
    * repository (default branch), the blank issue and the contact links, read with `gh` in the channel's
-   * folder, only in a repository the agent trusts. A refusal is the owner's sentence; the window
-   * then offers the blank form.
+   * folder (the subfolder's repository root when `about.repository` names one), only in a repository
+   * the agent trusts. A refusal is the owner's sentence; the window then offers the blank form.
    */
   panelIssueTemplates?(about: PanelAbout): Promise<IssueTemplates | { readonly refusal: string }>;
   /**
@@ -1594,8 +1603,9 @@ export interface ChatInbound {
   ): Promise<CreatedIssue | { readonly refusal: string }>;
   /**
    * The owner opened a commit of the GitHub panel's list: its message, files and diff, read with git
-   * alone on the bot's machine, in the channel's folder and only in a repository the agent trusts. A
-   * refusal is the owner's sentence.
+   * alone on the bot's machine, in the channel's folder (the subfolder's repository root when
+   * `about.repository` names one) and only in a repository the agent trusts. A refusal is the owner's
+   * sentence.
    */
   panelCommit?(
     about: PanelAbout,
@@ -1604,8 +1614,9 @@ export interface ChatInbound {
   /**
    * The owner opened an issue (`item` `issue`) or a pull request (`pull`) of the GitHub panel's
    * repository, from the list or from a reference: its fields and comments, read with gh on the bot's
-   * machine, in the channel's folder and only in a repository the agent trusts. The answer names the
-   * kind it holds. A refusal is the owner's sentence.
+   * machine, in the channel's folder (the subfolder's repository root when `about.repository` names
+   * one) and only in a repository the agent trusts. The answer names the kind it holds. A refusal is
+   * the owner's sentence.
    */
   panelGithubItem?(
     about: PanelAbout,
@@ -1618,6 +1629,13 @@ export interface ChatInbound {
    * a channel, so it takes no `about`.
    */
   panelUpdates?(): Promise<UpdatesPanel | { readonly refusal: string }>;
+  /**
+   * The owner asked for the account's usage now: the core reads the limits (a process of the
+   * agent's, shared with any read running) and answers what `BotStateSource.usage` says after
+   * it, or a refusal when it could not read or may not. It is about the bot, so it takes no
+   * `about`. No session or turn is reached.
+   */
+  panelUsage?(): Promise<BotUsage | { readonly refusal: string }>;
   /**
    * The owner asked to install the update the Updates panel showed: `expect` is the newer version
    * it showed, `null` when the request named none. The core installs the newer version it knows

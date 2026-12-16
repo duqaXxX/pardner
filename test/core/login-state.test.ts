@@ -21,10 +21,12 @@ function unit() {
   let named: AgentAccount | null = null;
   let ends: number | null | undefined;
   let limits = true;
+  let failing = false;
   let now = 1_000;
   const usage = new UsageCache(
     async () => {
       reads += 1;
+      if (failing) throw new Error("no answer");
       return {
         session: limits ? { percent: 10, resetsAt: null } : null,
         week: null,
@@ -32,7 +34,7 @@ function unit() {
         ...(ends === undefined ? {} : { loginEndsAt: ends }),
       };
     },
-    { now: () => now },
+    { now: () => now, warn: () => {} },
   );
   const login = new LoginState(
     {
@@ -55,6 +57,10 @@ function unit() {
     told,
     all,
     reads: () => reads,
+    /** Whether the next read fails. */
+    fails: (failed: boolean) => {
+      failing = failed;
+    },
     name: (account: AgentAccount | null) => {
       named = account;
     },
@@ -154,6 +160,32 @@ test("a usage read that names none never tells the chat, and the state stays", a
   u.login.turnFailed();
   await u.usage.refreshIfStale();
   assert.equal(u.reads(), 2);
+});
+
+test("a read the owner asks for on the dead login does not keep the next turn from reading the new one", async () => {
+  for (const dead of ["the read fails", "the read names no account"] as const) {
+    const u = unit();
+    u.name(ACCOUNT);
+    await u.usage.refreshIfStale();
+    u.login.authenticationFailed();
+    u.login.turnFailed();
+    u.told.length = 0;
+    u.tick();
+    if (dead === "the read fails") u.fails(true);
+    else u.name(null);
+    await u.usage.readNow(() => false);
+    u.login.usageRead();
+    assert.equal(u.reads(), 2, dead);
+    assert.deepEqual(u.told, [], dead);
+    // The owner logs in again, and the next turn starts.
+    u.fails(false);
+    u.name(ACCOUNT);
+    u.tick();
+    await u.usage.refreshIfStale();
+    u.login.usageRead();
+    assert.equal(u.reads(), 3, dead);
+    assert.deepEqual(u.told, ["account:alice@example.com"], dead);
+  }
 });
 
 test("the read the state was set on, told again by a cost, does not end it", async () => {

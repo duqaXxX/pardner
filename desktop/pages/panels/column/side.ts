@@ -66,7 +66,7 @@ export function panelBot(
   return named[0]?.[1];
 }
 
-/** Whether the GitHub panel is offered: its setting is on and the bot it would ask says its folder has a GitHub remote. */
+/** Whether the GitHub panel is offered: its setting is on and the bot it would ask says its folder, or a direct subfolder of it, has a GitHub remote. */
 export function githubOffered(
   reading: ReadingState,
   setting: boolean,

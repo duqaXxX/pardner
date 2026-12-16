@@ -136,6 +136,11 @@ export class Harness {
   usageFetches = 0;
   /** The account the next usage fetch names; a test sets it. */
   usageAccount: AgentAccount | null = null;
+  /**
+   * The reset the next usage fetch names for the 5-hour window; a test sets it. With none, a turn's
+   * end reads the usage again, and with one to come it does not.
+   */
+  usageResetsAt: number | null = null;
   /** The usage cache of the sessions' deps; throws when the harness was made with none. */
   get usage(): UsageCache {
     if (this.deps.usage === null) throw new Error("the harness has no usage cache");
@@ -182,7 +187,7 @@ export class Harness {
           : new UsageCache(async () => {
               this.usageFetches += 1;
               return {
-                session: { percent: 5, resetsAt: null },
+                session: { percent: 5, resetsAt: this.usageResetsAt },
                 week: null,
                 account: this.usageAccount,
               };

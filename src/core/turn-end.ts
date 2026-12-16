@@ -9,6 +9,16 @@ import { errorName } from "../values.ts";
 export const logger = getLogger("pardner.core.turn-end");
 
 export const USAGE_TTL = 300_000;
+// How long an after-turn read that answered no 5-hour window keeps the turns' ends from reading
+// again: a plan with no such window would otherwise be read at every one.
+const NO_WINDOW_HOLD = 30 * 60_000;
+// How long after a read the owner asked for has started a new ask repeats its outcome, so that
+// clicks in a row start one process.
+const ASKED_GAP = 15_000;
+/** Whether a read the owner asked for brought limits. */
+type ReadOutcome = "read" | "failed";
+const resetToCome = (limit: UsageLimit, now: number): boolean =>
+  limit.resetsAt !== null && limit.resetsAt > now;
 // For every git call of one turn-end message together: the reply waits for it.
 export const GIT_TIMEOUT = 5_000;
 // ` 2 files changed, 42 insertions(+), 10 deletions(-)`, as every --shortstat writes it, git 2.54
@@ -66,7 +76,9 @@ export interface TurnEndField {
 
 /**
  * The usage cache: a read of `/usage` starts a Claude Code process of its own (no model turn,
- * measured 2026-12-15), so it is read at most once in `ttl` unless `invalidate` says the limits moved.
+ * measured 2026-12-15), so it is read at most once in `ttl` unless `invalidate` says the limits
+ * moved, a turn has ended with no reset for the 5-hour window (`readAfterTurn`, which holds
+ * itself back after a read that brought none) or the owner asks for one (`readNow`).
  */
 export class UsageCache {
   current: Usage | null = null;
@@ -85,6 +97,23 @@ export class UsageCache {
   private readonly changed: () => void;
   private fetchedAt: number | null = null;
   private refreshing: Promise<void> | null = null;
+  // `readsGiven` as it was when the read in `refreshing` started.
+  private givenBefore = 0;
+  // The last read the owner asked for, running or not, when it started on `clock` and what
+  // `readsGiven` was then.
+  private asked: {
+    readonly startedAt: number;
+    readonly givenBefore: number;
+    readonly outcome: Promise<ReadOutcome>;
+    running: boolean;
+  } | null = null;
+  private afterTurn: Promise<void> | null = null;
+  // When an after-turn read last answered that the account has no 5-hour window.
+  private noWindowAt: number | null = null;
+  // When an after-turn read last failed or answered a window with still no reset to come, on `clock`.
+  private noResetAt: number | null = null;
+  // Counts the reads that gave limits: a failed one leaves `current` as it was.
+  private readsGiven = 0;
   // Counts `invalidate` calls: a read that one came during is not fresh, its limits may predate the change.
   private generation = 0;
 
@@ -125,14 +154,19 @@ export class UsageCache {
   }
 
   /** Refresh when older than the TTL; a failure keeps the old value and waits a full TTL. */
-  async refreshIfStale(): Promise<void> {
+  refreshIfStale(): Promise<void> {
+    return this.refresh(false);
+  }
+
+  private async refresh(asked: boolean): Promise<void> {
     if (this.refreshing !== null) {
       return;
     }
     if (this.fetchedAt !== null && this.clock() - this.fetchedAt < this.ttl) {
       return;
     }
-    const refresh = this.read();
+    this.givenBefore = this.readsGiven;
+    const refresh = this.read(asked);
     this.refreshing = refresh;
     try {
       await refresh;
@@ -141,19 +175,98 @@ export class UsageCache {
     }
   }
 
-  private async read(): Promise<void> {
+  /**
+   * Read now because the owner asked: past the ttl and the turns' holds, which it does not set.
+   * A read already running answers for this one, and so does an asked one started less than 15
+   * seconds ago, or any read that has given limits since that one started. `blocked` is asked in the step a process would start in, and starts none while true.
+   */
+  readNow(blocked: () => boolean): Promise<ReadOutcome> {
+    const last = this.asked;
+    if (last?.running) return last.outcome;
+    // A sink that throws when told of the read rejects it: the limits say whether it read.
+    const outcomeSince = (given: number) => (): ReadOutcome =>
+      this.readsGiven === given ? "failed" : "read";
+    if (this.refreshing !== null) {
+      const outcome = outcomeSince(this.givenBefore);
+      return this.refreshing.then(outcome, outcome);
+    }
+    if (last !== null && this.clock() - last.startedAt < ASKED_GAP)
+      return Promise.resolve(outcomeSince(last.givenBefore)());
+    if (blocked()) return Promise.resolve("failed");
+    const givenBefore = this.readsGiven;
+    const outcome = outcomeSince(givenBefore);
+    const settled = (): ReadOutcome => {
+      asked.running = false;
+      return outcome();
+    };
+    this.invalidate();
+    const asked = {
+      startedAt: this.clock(),
+      givenBefore,
+      running: true,
+      outcome: this.refresh(true).then(settled, settled),
+    };
+    this.asked = asked;
+    return asked.outcome;
+  }
+
+  /**
+   * Read again for a turn that has just ended, when the limits show no reset to come for the
+   * 5-hour window: the message that opens the window comes after the read of its turn's start.
+   * Never awaits before the read is started, so two turns ending at once share one read.
+   */
+  readAfterTurn(): Promise<void> {
+    if (this.afterTurn !== null) return this.afterTurn;
+    // A read running now began after the turn ended (the caller waited for the older one).
+    if (this.refreshing !== null || this.current === null) return Promise.resolve();
+    // Only the turns' ends wait here: `invalidate` below would pass the ttl a failure waits, and
+    // an answer that never carries the reset would start a probe at every end.
+    if (this.noResetAt !== null && this.clock() - this.noResetAt < this.ttl) {
+      return Promise.resolve();
+    }
+    const { session } = this.current;
+    const now = this.now();
+    if (session === null) {
+      if (this.noWindowAt !== null && now - this.noWindowAt < NO_WINDOW_HOLD) {
+        return Promise.resolve();
+      }
+    } else if (resetToCome(session, now)) {
+      return Promise.resolve();
+    }
+    const given = this.readsGiven;
+    this.invalidate();
+    const run = this.refreshIfStale()
+      .then(() => {
+        // Undefined when the read failed: `current` is then the older read's.
+        const read = this.readsGiven === given ? undefined : this.current?.session;
+        if (read === null) this.noWindowAt = this.now();
+        else if (read === undefined || !resetToCome(read, this.now()))
+          this.noResetAt = this.clock();
+      })
+      .finally(() => {
+        this.afterTurn = null;
+      });
+    this.afterTurn = run;
+    return run;
+  }
+
+  private async read(asked: boolean): Promise<void> {
     const generation = this.generation;
     let gave = false;
     try {
       // One step for the two: a reader takes the limits and their date together.
       this.current = await this.fetch();
       this.readAt = this.now();
+      this.readsGiven += 1;
       gave = true;
     } catch (error) {
       // The turn-end message is optional: never let it break a reply. The name only, never the text.
       this.warn(`usage refresh failed: ${errorName(error)}`);
     }
-    if (generation === this.generation) this.fetchedAt = this.clock();
+    // An asked read can run on a login that died: one that failed or named no account must not
+    // keep the next turn's start from reading the new login, which clears the signed-out mark.
+    const unproven = asked && (!gave || this.current?.account === null);
+    if (generation === this.generation && !unproven) this.fetchedAt = this.clock();
     // Outside the try: what the sink does is no failed read.
     if (gave) this.changed();
   }

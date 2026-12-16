@@ -198,7 +198,7 @@
   flex: none;
   flex-direction: column;
   gap: 12px;
-  padding: 0 12px var(--space-margin);
+  padding: 0 12px 4px;
 }
 
 .pd-side-user {
@@ -241,7 +241,8 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-gap);
-  margin-top: -4px;
+  /* Cancels the foot's gap: the person's row already has room under its buttons. */
+  margin-top: -12px;
   padding: 0 4px;
   color: var(--color-side-muted);
   font-size: 12px;

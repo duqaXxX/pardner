@@ -18,6 +18,8 @@ export interface PanelPlace {
   readonly channel: Hex;
   readonly thread?: string;
   readonly bot: Hex;
+  /** The GitHub panel's alone: the subfolder whose repository is asked about, in a folder that holds its repositories in subfolders. */
+  readonly repository?: string;
 }
 
 /** The panel word of a request, which its text `/word` repeats. */
@@ -29,7 +31,8 @@ export type PanelWord =
   | "issue-templates"
   | "issue"
   | "updates"
-  | "update";
+  | "update"
+  | "usage";
 
 /** The sentences a view shows for what its request came to when the bot gave none. */
 export interface PanelWords {
@@ -154,8 +157,8 @@ export interface Exchange {
 
 /**
  * The profile's word each request needs, whether the `GitHub panel` setting must be on, and whether the request is about a channel
- * (`about`). A bot lists no `issue`: `github` says it, and `update` rides on `updates`. The two words of the bot's own state are about
- * no channel: their place's channel is never sent.
+ * (`about`). A bot lists no `issue`: `github` says it, and `update` rides on `updates`. The words of the bot's own state (`updates`,
+ * `update`, `usage`) are about no channel: their place's channel is never sent.
  */
 const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean }> = {
   files: { serves: "files", github: false, about: true },
@@ -166,6 +169,7 @@ const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean
   issue: { serves: "github", github: true, about: true },
   updates: { serves: "updates", github: false, about: false },
   update: { serves: "updates", github: false, about: false },
+  usage: { serves: "usage", github: false, about: false },
 };
 
 /** The most requests kept once deleted: a bot answers in order, so the newest are the ones still waited for. */
@@ -229,7 +233,10 @@ export interface ExchangeDeps {
 
 /** Whether two places are one, none being a place of its own. */
 export const samePlace = (a: PanelPlace | undefined, b: PanelPlace | undefined): boolean =>
-  a?.channel === b?.channel && a?.thread === b?.thread && a?.bot === b?.bot;
+  a?.channel === b?.channel &&
+  a?.thread === b?.thread &&
+  a?.bot === b?.bot &&
+  a?.repository === b?.repository;
 
 const bare = ({ device, name }: Ref): Ref => ({ device, name });
 
@@ -580,7 +587,7 @@ export function createExchange({
         const { place } = held.state;
         if (stopped || !place || servedBy(place.bot, serves) !== true) return;
         if (github && !githubPanel()) return;
-        const { channel, thread, bot } = place;
+        const { channel, thread, bot, repository } = place;
         // The contract takes no empty `by`.
         const { by, ...own } = fields;
         begin(held, {
@@ -598,7 +605,13 @@ export function createExchange({
             files: [],
             open: true,
             panel: word,
-            ...(about && { about: { channel, ...(thread !== undefined && { thread }) } }),
+            ...(about && {
+              about: {
+                channel,
+                ...(thread !== undefined && { thread }),
+                ...(repository !== undefined && { repository }),
+              },
+            }),
           }),
         });
       },

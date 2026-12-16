@@ -39,6 +39,7 @@ export interface Flows {
   readonly panelGithubItem?: NonNullable<ChatInbound["panelGithubItem"]>;
   readonly panelUpdates?: NonNullable<ChatInbound["panelUpdates"]>;
   readonly panelUpdate?: NonNullable<ChatInbound["panelUpdate"]>;
+  readonly panelUsage?: NonNullable<ChatInbound["panelUsage"]>;
 }
 
 export class Inbound implements ChatInbound {
@@ -132,6 +133,10 @@ export class Inbound implements ChatInbound {
 
   panelUpdate(expect: string | null): ReturnType<NonNullable<ChatInbound["panelUpdate"]>> {
     return this.#flow("panelUpdate")(expect);
+  }
+
+  panelUsage(): ReturnType<NonNullable<ChatInbound["panelUsage"]>> {
+    return this.#flow("panelUsage")();
   }
 
   #flow<Name extends keyof Flows>(name: Name): NonNullable<Flows[Name]> {

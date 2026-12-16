@@ -14,7 +14,7 @@ import { installedVersion } from "../../../src/version.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 
-const PANELS = ["files", "github", "issue-templates", "commit", "github-item", "updates"];
+const PANELS = ["files", "github", "issue-templates", "commit", "github-item", "updates", "usage"];
 const ACCOUNT = { name: "alice@example.com", plan: "Max" };
 
 /** What a profile's content holds that the tests read beyond its name. */

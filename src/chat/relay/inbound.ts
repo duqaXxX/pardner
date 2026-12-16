@@ -38,6 +38,7 @@ import type {
   UpdatesPanel,
 } from "../seam.ts";
 import { attach, imagePositions } from "./attachments.ts";
+import { usageContent } from "./bot-state.ts";
 import { idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
@@ -104,6 +105,9 @@ interface Blob {
 
 /** A channel id as a panel request writes it: hex, in whole bytes. */
 const ASKED = /^(?:[0-9a-f]{2})+$/;
+
+/** The longest `about.repository` a panel request may name: a folder's name. */
+const REPOSITORY_LIMIT = 255;
 
 /** What the app reads on a line the bot closed after its own restart. */
 const STOPPED = "Stopped: the bot restarted";
@@ -830,12 +834,18 @@ export class Inbound {
             ...(typeof named.thread === "string" && referenceOf(named.thread)
               ? { thread: named.thread }
               : {}),
+            ...(typeof named.repository === "string" &&
+            named.repository.length > 0 &&
+            named.repository.length <= REPOSITORY_LIMIT
+              ? { repository: named.repository }
+              : {}),
           }
         : undefined;
     const issue = panel === "issue" ? issueOf(fields) : undefined;
     const item = panel === "github-item" ? itemOf(fields) : undefined;
     let answer:
       | Awaited<ReturnType<NonNullable<ChatInbound["panelOpen"]>>>
+      | Blob
       | FilesPanel
       | GithubPanel
       | GithubCommitDetail
@@ -849,6 +859,19 @@ export class Inbound {
       if (panel === "updates") {
         // The bot's own state, not a channel's: it takes no `about`, so it is served before that test.
         if (target?.panelUpdates) answer = await target.panelUpdates();
+      } else if (panel === "usage") {
+        // The bot's own too. The blob is the content of a kind 18, encoded as its writer encodes it.
+        if (target?.panelUsage) {
+          const usage = await target.panelUsage();
+          if ("refusal" in usage) answer = usage;
+          else {
+            const content = usageContent(usage);
+            answer =
+              content === undefined
+                ? { refusal: texts.USAGE_UNREADABLE }
+                : { name: "usage.json", title: "usage", content: Buffer.from(content) };
+          }
+        }
       } else if (panel === "update") {
         // Installing is the bot's too. `expect` is the version the app showed: a request without a text one is asked as none.
         if (target?.panelUpdate) {
@@ -856,7 +879,11 @@ export class Inbound {
             typeof fields.expect === "string" ? fields.expect : null,
           );
         }
-      } else if (!asked || (named?.thread !== undefined && asked.thread === undefined)) {
+      } else if (
+        !asked ||
+        (named?.thread !== undefined && asked.thread === undefined) ||
+        (named?.repository !== undefined && asked.repository === undefined)
+      ) {
         answer = { refusal: texts.PANEL_NO_FOLDER };
       } else if (panel === "files" && target?.panelFiles) {
         answer = await target.panelFiles(asked);

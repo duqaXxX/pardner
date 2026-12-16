@@ -829,3 +829,287 @@ test("the panel appearing leaves the draft of a thread that is not shown alone",
     [],
   );
 });
+
+// MARK: repositories in subfolders
+
+const PICK = `${META} button.pd-files-name-pick`;
+const PICKED = `${CHANNEL_ID}/${hexOf(BOT, 32)}`;
+const SEVERAL = { ...LIST, selected: "api", repositories: ["api", "web", "docs"] };
+
+/** The window, whose menu answers `choice`, with the bot's `list` drawn; `picks` are what this Mac keeps. */
+async function subfolders(
+  list: object = SEVERAL,
+  { choice = null as string | null, picks = {} as Record<string, string> } = {},
+) {
+  page = app;
+  await open({
+    ...blob(list),
+    popMenu: choice,
+    prefs: { ...PREFS, read: { floor: 0, marks: {} }, githubRepositories: picks },
+  });
+  await show();
+  await requests(1);
+  await answers();
+  await page.until(has(TABS));
+  await frames(page);
+}
+
+const picksWritten = async () =>
+  ((await calls(page, "setPrefs")) as ArgOf<"prefs:set">[]).flatMap((change) =>
+    change.githubRepositories ? [change.githubRepositories] : [],
+  );
+
+test("with several repositories the header's name is a button that opens a menu of them, the one shown checked", async () => {
+  await subfolders();
+  assert.deepEqual(await texts(PICK), ["alice/demo"]);
+  assert.equal(await cursor(PICK), "pointer");
+  assert.equal(await cursor(`${PICK} .pd-files-name-of`), "pointer");
+  assert.equal(await page.eval(`document.querySelector(${literal(PICK)}).ariaHasPopup`), "menu");
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(PICK)}).title`),
+    "Choose a repository",
+  );
+  await page.click(PICK);
+  await waitFor("the menu", async () => (await calls(page, "popMenu")).length === 1, 10_000);
+  const [{ items, at }] = (await calls(page, "popMenu")) as [ArgOf<"menu:pop">];
+  assert.deepEqual(items, [
+    { is: "item", id: "0", label: "api", checked: true },
+    { is: "item", id: "1", label: "web", checked: false },
+    { is: "item", id: "2", label: "docs", checked: false },
+  ]);
+  const box = await page.eval<{ x: number; y: number }>(
+    `(({ left, bottom }) => ({ x: Math.round(left), y: Math.round(bottom) }))(document.querySelector(${literal(PICK)}).getBoundingClientRect())`,
+  );
+  assert.deepEqual(at, box, "the menu opens under the name");
+});
+
+test("with one repository, or none named, the header is as before", async () => {
+  await subfolders({ ...LIST, selected: "api", repositories: ["api"] });
+  assert.equal(await count(page, PICK), 0);
+  assert.deepEqual(await texts(`${META} .pd-files-name-of`), ["alice/demo"]);
+  assert.notEqual(await cursor(`${META} .pd-files-name-of`), "pointer");
+  await listed();
+  assert.equal(await count(page, PICK), 0);
+});
+
+test("another repository picked is kept for the channel and the bot and asked for, and its lists start on the first tab", async () => {
+  await subfolders(SEVERAL, { choice: "1" });
+  const [first] = await sends();
+  assert.deepEqual(first?.about, { channel: CHANNEL_ID }, "nothing kept: nothing named");
+  await tab("Commits");
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await page.click(PICK);
+  await requests(2);
+  assert.deepEqual((await sends()).at(-1)?.about, { channel: CHANNEL_ID, repository: "web" });
+  assert.deepEqual(await picksWritten(), [{ [PICKED]: "web" }]);
+  await page.until(gone(TABS));
+  assert.equal(await count(page, ROW), 0, "the lists left are not drawn under the new pick");
+  await page.set(blob({ ...SEVERAL, selected: "web", repository: "alice/web" }));
+  await answers(undefined, { name: 0xac });
+  await page.until(has(TABS));
+  await frames(page);
+  assert.deepEqual(await texts(PICK), ["alice/web"]);
+  assert.deepEqual(await texts(`${ROW} .pd-github-title`), ["Add a --version flag"]);
+});
+
+test("the repository already kept, or a menu left with no choice, asks and writes nothing", async () => {
+  for (const [choice, picks] of [
+    ["0", { [PICKED]: "api" }],
+    [null, {}],
+  ] as const) {
+    await subfolders(SEVERAL, { choice, picks });
+    await page.click(PICK);
+    await waitFor("the menu", async () => (await calls(page, "popMenu")).length === 1, 10_000);
+    await frames(page);
+    assert.equal((await sends()).length, 1, String(choice));
+    assert.deepEqual(await picksWritten(), [], String(choice));
+  }
+});
+
+test("the entry already checked is kept when chosen, with no pick kept or with one that is no longer listed", async () => {
+  const kept: Record<string, string>[] = [{}, { [PICKED]: "gone" }];
+  for (const picks of kept) {
+    await subfolders(SEVERAL, { choice: "0", picks });
+    await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+    await page.click(PICK);
+    await requests(2);
+    assert.deepEqual((await sends()).at(-1)?.about, { channel: CHANNEL_ID, repository: "api" });
+    assert.deepEqual(await picksWritten(), [{ [PICKED]: "api" }]);
+  }
+});
+
+test("the header's menu stays while the lists of a picked repository wait, cannot be read or are refused, with that one checked", async () => {
+  await subfolders(SEVERAL, { choice: "1" });
+  const menu = async (times: number) => {
+    await page.click(PICK);
+    await waitFor(
+      `menu ${times}`,
+      async () => (await calls(page, "popMenu")).length === times,
+      10_000,
+    );
+    const { items } = (await calls(page, "popMenu")).at(-1) as ArgOf<"menu:pop">;
+    return items.flatMap((item) => (item.is === "item" && item.checked ? [item.label] : []));
+  };
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  assert.deepEqual(await menu(1), ["api"]);
+  await requests(2);
+  await says(NOTE, "Waiting for Mini…");
+  await page.until(has(PICK));
+  assert.equal(await count(page, `${TABS}, ${ROW}, ${NEW}`), 0, "nothing to open a card from");
+  assert.deepEqual(await menu(2), ["web"]);
+  await frames(page);
+  assert.equal((await sends()).length, 2, "the pick that waits is not asked again");
+
+  await page.set(blob({ not: "a list" }));
+  await answers(undefined, { name: 0xac });
+  await says(NOTE, "The GitHub lists could not be read.");
+  assert.deepEqual(await menu(3), ["web"]);
+
+  await page.set({ send: { is: "queued", name: hexOf(0xad, 16) } });
+  await page.click(REFRESH);
+  await requests(3);
+  await answers({ markdown: "That folder is not trusted." }, { name: 0xad });
+  await says(ALERT, "That folder is not trusted.");
+  assert.equal(await count(page, `${TABS}, ${ROW}, ${NEW}`), 0, "nothing to open a card from");
+
+  await page.set({ popMenu: "2", send: { is: "queued", name: hexOf(0xae, 16) } });
+  assert.deepEqual(await menu(4), ["web"]);
+  await requests(4);
+  assert.deepEqual((await sends()).at(-1)?.about, { channel: CHANNEL_ID, repository: "docs" });
+  assert.deepEqual(await picksWritten(), [{ [PICKED]: "web" }, { [PICKED]: "docs" }]);
+});
+
+test("the kept pick is asked for when the panel opens, and an answer for another repository leaves it", async () => {
+  await subfolders(SEVERAL, { picks: { [PICKED]: "gone" } });
+  const [first] = await sends();
+  assert.deepEqual(first?.about, { channel: CHANNEL_ID, repository: "gone" });
+  assert.deepEqual(
+    await texts(PICK),
+    ["alice/demo"],
+    "the bot answered for another, and it is drawn",
+  );
+  assert.equal((await sends()).length, 1);
+  assert.deepEqual(await picksWritten(), []);
+});
+
+test("a ticked commit carries its subfolder, and its source the subfolder with the repository", async () => {
+  await subfolders();
+  await tab("Commits");
+  await page.click(`${ROW} input`);
+  await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
+  assert.deepEqual((await calls(page, "tickDraft"))[0], {
+    place: { channel: CHANNEL_ID, panel: true },
+    source: { bot: hexOf(BOT, 32), folder: JSON.stringify(["api", "alice/demo"]) },
+    item: { is: "commit", sha: SHA, subject: "b.txt", in: "api" },
+    on: true,
+  });
+});
+
+test("after a repository is picked the panel's composer is addressed to it, which drops the ticks of the other", async () => {
+  await subfolders(SEVERAL, { choice: "1" });
+  const sources = async () =>
+    ((await calls(page, "addressDraft")) as ArgOf<"composer:address">[]).map(
+      ({ source }) => source.folder,
+    );
+  const place: PlaceRef = { channel: CHANNEL_ID, panel: true };
+  const ticked = {
+    source: { bot: hexOf(BOT, 32), folder: JSON.stringify(["api", "alice/demo"]) },
+    items: [{ is: "commit" as const, sha: SHA, subject: "b.txt", in: "api" }],
+  };
+  await page.emit("composer:changed", {
+    place,
+    state: { ...DRAFT, label: hexOf(BOT, 32), refs: ticked },
+  });
+  await frames(page);
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await page.click(PICK);
+  await requests(2);
+  await page.set(blob({ ...SEVERAL, selected: "web" }));
+  await answers(undefined, { name: 0xac });
+  // Two subfolders of one origin: the subfolder alone tells the source apart.
+  await waitFor("the address of the new source", async () =>
+    (await sources()).includes(JSON.stringify(["web", "alice/demo"])),
+  );
+});
+
+test("New issue is about the repository shown, and the lists are read again once its issue is answered", async () => {
+  await subfolders();
+  await tab("Issues");
+  await page.click(NEW);
+  await waitFor("the window", async () => (await calls(page, "openWindow")).length === 1);
+  assert.deepEqual(((await calls(page, "openWindow")) as { content: unknown }[])[0]?.content, {
+    kind: "issue",
+    channel: PANELS_ID,
+    bot: hexOf(BOT, 32),
+    about: { channel: CHANNEL_ID, repository: "api" },
+    repository: "alice/demo",
+  });
+  assert.equal((await sends()).length, 1);
+  const made = writeDraft(platform, {
+    is: "prompt",
+    channel: PANELS_ID,
+    bot: hexOf(BOT, 32),
+    text: "/issue",
+    files: [],
+    open: true,
+    panel: "issue",
+    about: { channel: CHANNEL_ID, repository: "api" },
+    title: "Idea",
+    body: "",
+  });
+  assert.equal(made.is, "draft");
+  const view = (options: Parameters<typeof messageView>[0]): MessageView => ({
+    ...messageView(options),
+    channel: filled(0x50, 32),
+  });
+  const name = 0xbd;
+  position += 2;
+  const echo = view({
+    kind: 2,
+    text: made.is === "draft" ? made.draft.content : "",
+    sender: 2,
+    name,
+    to: BOT,
+    position,
+    time: Date.now(),
+  });
+  const reply = view({
+    kind: 5,
+    text: { markdown: "", panel: "issue" },
+    sender: BOT,
+    name: name ^ 0xff,
+    re: [2, name],
+    position: position + 1,
+    time: Date.now(),
+    files: [fileView(name, "issue.json", "application/octet-stream")],
+  });
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await tell(page, { is: "delivered", views: [echo, reply] as unknown as Json[] });
+  await requests(2);
+  const last = (await sends()).at(-1);
+  assert.deepEqual([last?.panel, last?.about], ["github", { channel: CHANNEL_ID }]);
+});
+
+test("a deleted channel's pick goes, and another channel's stays", async () => {
+  const other = `${hexOf(0x77, 32)}/${hexOf(BOT, 32)}`;
+  await subfolders(SEVERAL, { picks: { [PICKED]: "api", [other]: "web" } });
+  assert.deepEqual(await picksWritten(), []);
+  await tell(page, {
+    is: "delivered",
+    views: [
+      { do: "deletion", channel: filled(0x77, 32), scope: "channel", covered: [] },
+    ] as unknown as Json[],
+  });
+  await waitFor("the write", async () => (await picksWritten()).length === 1, 10_000);
+  assert.deepEqual(await picksWritten(), [{ [PICKED]: "api" }]);
+});
+
+test("an unpairing removes every pick, and a link that starts again none", async () => {
+  await subfolders(SEVERAL, { picks: { [PICKED]: "api" } });
+  await page.emit("link:phase", { is: "starting" });
+  await frames(page);
+  assert.deepEqual(await picksWritten(), []);
+  await page.emit("link:phase", { is: "unpaired" });
+  await waitFor("the write", async () => (await picksWritten()).length === 1, 10_000);
+  assert.deepEqual(await picksWritten(), [{}]);
+});

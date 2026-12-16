@@ -33,6 +33,7 @@ import { Cancelled } from "../sessions/tasks.ts";
 import type { StateStore } from "../state.ts";
 import * as texts from "../texts.ts";
 import { fill, type Names, named } from "../texts.ts";
+import type { UsageCache } from "../turn-end.ts";
 import type { Updates } from "../updates.ts";
 
 export const logger = getLogger("pardner.core.flows");
@@ -66,6 +67,8 @@ export interface FlowDeps {
   readonly clock?: Clock;
   /** The update of the daemon; absent when the host gave it no way to update itself (`/pardner`). */
   readonly updates?: Updates;
+  /** The account's usage limits, which the owner can ask to be read; absent for an agent that has none. */
+  readonly usage?: UsageCache;
 }
 
 /** How a failure reaches the owner: the text of one line, delivered where the failed act answers. */

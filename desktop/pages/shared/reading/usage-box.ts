@@ -7,10 +7,16 @@ import { formatUntil, loginEnd, type SessionUsage } from "./session-text.ts";
 
 /** One box of the sidebar: an account, or a bot that has no login to share. */
 export interface UsageBox {
+  /** What the bots are grouped by, the login or a bot on its own: no two boxes share it, and it stays while bots join or leave the box. */
+  readonly id: string;
   /** The login's email, or the bot's name when the box is the bot's own. */
   readonly title: string;
   /** The account's plan; `API` for a bot with no plan. */
   readonly plan: string;
+  /** The box of a bot with no plan: it has no window and no plan of its own to show. */
+  readonly api?: true;
+  /** The listed bots the box stands for, in their order: what this Mac keeps the box open or closed by. */
+  readonly bots: readonly Hex[];
   /** The newest usage of the account that carries a window; absent for an API box and for a plan whose windows are not read yet. */
   readonly usage?: SessionUsage;
   /** The names of the bots of the account that hold no valid login; absent when none does. */
@@ -21,9 +27,10 @@ export interface UsageBox {
   readonly ended?: { readonly bot: string };
 }
 
-/** One window's line: its words, its share (for the bar) and when it resets, when that is ahead. */
+/** One window's line: its words, its short words (beside a closed box's donut), its share and when it resets, when that is ahead. */
 export interface UsageRow {
   readonly label: string;
+  readonly short: string;
   readonly percent: number;
   readonly resets?: string;
 }
@@ -52,7 +59,8 @@ export function usageBoxes(
   apiBots: ReadonlySet<Hex>,
   now: number = Date.now(),
 ): UsageBox[] {
-  const found = new Map<string, UsageBox>();
+  const found = new Map<string, Omit<UsageBox, "id" | "bots">>();
+  const ids = new Map<string, Hex[]>();
   // The earliest login end among the bots that are signed in: a revoked login keeps its date and would hide another bot's.
   const members = new Map<
     string,
@@ -62,7 +70,7 @@ export function usageBoxes(
     const { profile } = bot;
     if (!profile) continue;
     let key: string;
-    let box: UsageBox;
+    let box: Omit<UsageBox, "id" | "bots">;
     if (profile.plan !== undefined) {
       // The id keeps two bots with no login apart from each other, and from a login named like a bot.
       key = profile.account !== undefined ? `account:${profile.account}` : `bot:${bot.id}`;
@@ -89,13 +97,15 @@ export function usageBoxes(
             };
     } else if (apiBots.has(bot.id)) {
       key = `bot:${bot.id}`;
-      box = { title: bot.name, plan: "API" };
+      box = { title: bot.name, plan: "API", api: true };
     } else {
       continue;
     }
     found.set(key, box);
+    ids.set(key, [...(ids.get(key) ?? []), bot.id]);
   }
-  return [...found].map(([key, box]) => {
+  return [...found].map(([key, kept]) => {
+    const box = { ...kept, id: key, bots: ids.get(key) ?? [] };
     const group = members.get(key);
     if (!group) return box;
     const end = loginEnd(group.first?.at, now);
@@ -116,14 +126,15 @@ export function usageBoxes(
 /** A row for each window the usage knows, the 5-hour one first; the reset is left out when it has passed or is unknown. `now` is epoch milliseconds. */
 export function usageRows(box: UsageBox, now: number): UsageRow[] {
   const rows: UsageRow[] = [];
-  for (const [name, window] of [
-    ["5 hours", box.usage?.session],
-    ["7 days", box.usage?.week],
+  for (const [name, short, window] of [
+    ["5 hours", "5h", box.usage?.session],
+    ["7 days", "7d", box.usage?.week],
   ] as const) {
     if (!window) continue;
     const ahead = window.resetsAt !== undefined && window.resetsAt > now;
     rows.push({
       label: `${name} · ${Math.round(window.percent)}%`,
+      short: `${short} ${Math.round(window.percent)}%`,
       percent: window.percent,
       ...(ahead && { resets: `Resets in ${formatUntil((window.resetsAt as number) - now)}` }),
     });

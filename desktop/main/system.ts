@@ -27,7 +27,7 @@ const loginItem = (): LoginItem => {
 
 /**
  * The template of a menu: a separator for `null`, a submenu for an entry with `items`, an entry
- * that is off shown off, and `choose` told the index of each entry that is clicked, counted as
+ * that is off shown off, one that says whether it is chosen with the system's check or without it, and `choose` told the index of each entry that is clicked, counted as
  * `System.popMenu` counts (in order, a submenu's own in place of the submenu).
  */
 export function menuTemplate(
@@ -39,7 +39,12 @@ export function menuTemplate(
     const at = index++;
     return entry === null
       ? { type: "separator" }
-      : { label: entry.label, enabled: entry.enabled, click: () => choose(at) };
+      : {
+          label: entry.label,
+          enabled: entry.enabled,
+          ...(entry.checked !== undefined && { type: "checkbox", checked: entry.checked }),
+          click: () => choose(at),
+        };
   };
   return entries.map((entry) =>
     entry !== null && "items" in entry

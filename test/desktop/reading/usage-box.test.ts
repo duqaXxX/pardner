@@ -125,7 +125,9 @@ test("a bot with a plan and no account has a box named by the bot", () => {
 test("a bot with no plan that costed gets an API box with no bars", () => {
   const api = bot(1, "mini");
   const boxes = usageBoxes([api], windows([api, usage(1, 10)]), new Set([api.id]));
-  assert.deepEqual(boxes, [{ title: "mini", plan: "API" }]);
+  assert.deepEqual(boxes, [
+    { id: `bot:${api.id}`, title: "mini", plan: "API", api: true, bots: [api.id] },
+  ]);
 });
 
 test("a bot with no plan and no cost has no box", () => {
@@ -152,27 +154,34 @@ const NOW = 1_764_000_000_000;
 
 test("the rows name each known window with its reset when it is ahead", () => {
   const box = {
+    id: "account:owner@example.com",
     title: "owner@example.com",
     plan: "Claude Max",
+    bots: [],
     usage: usage(1_763_999_820_000, 39.6, 35, 1_764_007_500_000),
   };
   assert.deepEqual(usageRows(box, NOW), [
-    { label: "5 hours · 40%", percent: 39.6, resets: "Resets in 2h" },
-    { label: "7 days · 35%", percent: 35 },
+    { label: "5 hours · 40%", short: "5h 40%", percent: 39.6, resets: "Resets in 2h" },
+    { label: "7 days · 35%", short: "7d 35%", percent: 35 },
   ]);
 });
 
 test("a reset that has passed and an unknown window are left out", () => {
   const box = {
+    id: "account:owner@example.com",
     title: "owner@example.com",
     plan: "Claude Max",
+    bots: [],
     usage: usage(1_763_999_820_000, 10, undefined, 1_763_990_000_000),
   };
-  assert.deepEqual(usageRows(box, NOW), [{ label: "5 hours · 10%", percent: 10 }]);
-  assert.deepEqual(usageRows({ title: "mini", plan: "API" }, NOW), []);
+  assert.deepEqual(usageRows(box, NOW), [{ label: "5 hours · 10%", short: "5h 10%", percent: 10 }]);
+  assert.deepEqual(usageRows({ id: "bot:mini", title: "mini", plan: "API", bots: [] }, NOW), []);
   assert.deepEqual(
-    usageRows({ title: "x", plan: "p", usage: usage(1, 5, undefined, NOW) }, NOW),
-    [{ label: "5 hours · 5%", percent: 5 }],
+    usageRows(
+      { id: "bot:x", title: "x", plan: "p", bots: [], usage: usage(1, 5, undefined, NOW) },
+      NOW,
+    ),
+    [{ label: "5 hours · 5%", short: "5h 5%", percent: 5 }],
     "a reset at this very moment is not ahead",
   );
 });
@@ -198,8 +207,10 @@ test("a box whose bots are all signed out names each and leaves the windows out"
   );
   assert.deepEqual(boxes, [
     {
+      id: "account:owner@example.com",
       title: "owner@example.com",
       plan: "Claude Max",
+      bots: [mini.id, studio.id],
       signedOut: ["mini", "studio"],
     },
   ]);
@@ -208,7 +219,15 @@ test("a box whose bots are all signed out names each and leaves the windows out"
 test("one signed-out bot with its own box keeps the box and loses its windows", () => {
   const mini = bot(1, "mini", undefined, "Claude Max", true, "signed-out");
   const boxes = usageBoxes([mini], windows([mini, usage(2_000, 80)]), new Set());
-  assert.deepEqual(boxes, [{ title: "mini", plan: "Claude Max", signedOut: ["mini"] }]);
+  assert.deepEqual(boxes, [
+    {
+      id: `bot:${mini.id}`,
+      title: "mini",
+      plan: "Claude Max",
+      bots: [mini.id],
+      signedOut: ["mini"],
+    },
+  ]);
 });
 
 test("a box with no signed-out bot carries no signedOut", () => {
@@ -287,7 +306,13 @@ test("a signed-out bot's date is no candidate: the line is the other bot's", () 
 test("the signed-out line wins for the same bot: a box of one signed-out bot has no end line", () => {
   const mini = ends("mini", 1, END_NOW - DAY, "signed-out");
   assert.deepEqual(usageBoxes([mini], new Map(), new Set(), END_NOW), [
-    { title: "owner@example.com", plan: "Claude Max", signedOut: ["mini"] },
+    {
+      id: "account:owner@example.com",
+      title: "owner@example.com",
+      plan: "Claude Max",
+      bots: [mini.id],
+      signedOut: ["mini"],
+    },
   ]);
 });
 
@@ -311,5 +336,28 @@ test("a bot's own box with no account names the bot, and an API box has no line"
   assert.equal(
     "endsSoon" in (usageBoxes([api], new Map(), new Set([api.id]), END_NOW)[0] as object),
     false,
+  );
+});
+
+// What the sidebar keeps open or closed: a box is known by its bots, and only an API box has nothing to open onto.
+
+test("a box carries the ids of its bots, the signed-out ones too, and only a bot with no plan is marked api", () => {
+  const mini = bot(1, "mini", "owner@example.com", "Claude Max", true, "signed-out");
+  const alone = bot(2, "laptop", undefined, "API");
+  const studio = bot(3, "studio", "owner@example.com", "Claude Max");
+  const keyed = bot(4, "ci");
+  const boxes = usageBoxes(
+    [mini, alone, studio, keyed],
+    windows([keyed, usage(1, undefined, undefined, undefined, 2)]),
+    new Set([keyed.id]),
+  );
+  assert.deepEqual(
+    boxes.map((b) => [b.title, b.bots, b.api]),
+    [
+      ["owner@example.com", [mini.id, studio.id], undefined],
+      ["laptop", [alone.id], undefined],
+      ["ci", [keyed.id], true],
+    ],
+    "a plan that reads `API` is a plan all the same",
   );
 });

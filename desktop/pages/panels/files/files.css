@@ -21,6 +21,31 @@
   font-family: var(--font-mono);
 }
 
+/* The name while it opens a menu: the name as it is, with a chevron after it. */
+.pd-files-name-pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+}
+
+.pd-files-name-pick .pd-files-name-of {
+  min-width: 0;
+}
+
+.pd-files-name-pick svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  color: var(--color-muted);
+}
+
 .pd-files-machine {
   overflow: hidden;
   max-width: 100%;

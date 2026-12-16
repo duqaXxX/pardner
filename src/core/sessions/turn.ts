@@ -112,6 +112,11 @@ export interface ActiveTurn {
    * turn's.
    */
   ended: boolean;
+  /**
+   * A request of the turn failed to authenticate: no usage read follows its end, since a read
+   * that names an account clears the signed-out mark just set (`LoginState.usageRead`).
+   */
+  authFailed: boolean;
   /** A scheduled run: its words go to the loop card and it touches neither status nor turn-end message. */
   readonly run: boolean;
   /** When the turn began, epoch milliseconds: a run is dated and timed from it. */

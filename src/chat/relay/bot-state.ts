@@ -348,7 +348,7 @@ function fits<T>(encode: (value: T) => string, base: T, part: Partial<T>): boole
 }
 
 /** The usage's content with each field cut to what the codec reads: a limit or a cost that does not read is left out; `undefined` when the date does not. */
-function usageContent(usage: BotUsage): string | undefined {
+export function usageContent(usage: BotUsage): string | undefined {
   const base: Usage = { at: usage.at, session: null, week: null };
   if (!fits(encodeUsage, base, {})) return undefined;
   return encodeUsage({

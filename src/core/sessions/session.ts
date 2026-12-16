@@ -2947,6 +2947,27 @@ export class ThreadSession {
     });
   }
 
+  /**
+   * Read the usage limits again once the turn that just ended can show in them
+   * (`UsageCache.readAfterTurn`). A task of its own, never `usageRefresh`: a turn-end message due
+   * now does not wait for it, one still owed for background work waits as for any read running
+   * (`usagePending`). Never cancelled, as `refreshUsage`'s.
+   */
+  private refreshUsageAfterTurn(): void {
+    const usage = this.usage;
+    if (usage === null) return;
+    new Task(async () => {
+      // The turn-start read's answer is older than the turn.
+      await this.usageRefresh?.settled();
+      await usage.inFlight;
+      if (await this.updatingElsewhere()) return;
+      // After the waits, with no `await` before the read starts: an update may have begun in them,
+      // and a session closed in them has left the manager, so `blockStarts` no longer reaches it.
+      if (this.startsBlocked || this.closedFlag) return;
+      await usage.readAfterTurn();
+    });
+  }
+
   /** The usage read a turn-end message would wait for, or null when none is on its way. */
   private usagePending(): Promise<void> | null {
     const own = this.usageRefresh;
@@ -4063,7 +4084,10 @@ export class ThreadSession {
       logger.warning(
         `${this.deps.agent.name} reported an error in ${this.where}: ${event.category}`,
       );
-      if (event.kind === "authentication") this.deps.login.authenticationFailed();
+      if (event.kind === "authentication") {
+        active.authFailed = true;
+        this.deps.login.authenticationFailed();
+      }
     }
     if (event.type === "turn_ended" && event.ending === "error") this.deps.login.turnFailed();
     if (event.type === "call_ended" && event.fileChange !== null) {
@@ -4123,6 +4147,7 @@ export class ThreadSession {
         this.turnEnding = false;
         this.showThreadStatus();
         void this.title.refresh();
+        if (!active.authFailed) this.refreshUsageAfterTurn();
       }
     }
   }
@@ -5093,6 +5118,7 @@ export class ThreadSession {
       takenNoted: false,
       unanswered: null,
       ended: false,
+      authFailed: false,
       run,
       startedAt: this.now(),
     };

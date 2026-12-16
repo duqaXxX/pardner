@@ -104,11 +104,14 @@ export function scoped(strip: string): string[] {
 /** How far below a session's folder its repositories are looked for. */
 const REPOSITORY_DEPTH = 2;
 
-/** The folders under `folder`, as `/bind` lists them, that hold a `.git` entry. */
-async function repositoryFolders(folder: string): Promise<string[]> {
+/** The folders at most `depth` levels under `folder`, as `/bind` lists them, that hold a `.git` entry. */
+export async function repositoryFolders(
+  folder: string,
+  depth = REPOSITORY_DEPTH,
+): Promise<string[]> {
   let below: string[];
   try {
-    below = await foldersWithin(folder, REPOSITORY_DEPTH);
+    below = await foldersWithin(folder, depth);
   } catch (error) {
     // A system error has a code.
     if (typeof (error as { code?: unknown } | null)?.code === "string") return [];

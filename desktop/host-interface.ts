@@ -52,7 +52,10 @@ const section = hex(16); // a section's id is 16 random bytes (`HEX_ID` of `src/
 const channelName = text(80, 1);
 const ref = object({ device: id, name: hex(16) });
 const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255, 1) });
-const about = maybe(object({ channel: id, thread: maybe(text(200)) })); // a panel request's subject
+// A folder's name, which is how a subfolder holding a repository is named.
+const folderName = text(255, 1);
+const subject = object({ channel: id, thread: maybe(text(200)), repository: maybe(folderName) });
+const about = maybe(subject); // a panel request's subject
 const address = text(255, 1);
 const relayKey = text(200, 1);
 const person = text(256, 1);
@@ -69,6 +72,8 @@ const matching = (pattern: RegExp): Shape<string> => ({
 const THREAD = "[0-9a-f]{64}/[0-9a-f]{96}"; // `<channel>/<thread key>`
 const threadPath = matching(new RegExp(`^${THREAD}$`));
 const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) });
+// The GitHub panel's picks: by `<channel>/<bot>`, the name of the subfolder whose repository the owner chose.
+const picks = record(text(255, 1), 4096, matching(/^[0-9a-f]{64}\/[0-9a-f]{64}$/));
 // A notification's id, so that the main process reads a press's channel and thread off it:
 // `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended. The uuid is
 // lowercase, as `crypto.randomUUID()` writes it.
@@ -87,9 +92,10 @@ const tickedItem = union(
     title: text(MAX_TEXT),
     url: text(MAX_TEXT),
   }),
-  object({ is: word("commit"), sha: text(64, 1), subject: text(MAX_TEXT) }),
+  // `in`: the subfolder whose repository the commit is of, when the bound folder holds its repositories in subfolders
+  object({ is: word("commit"), sha: text(64, 1), subject: text(MAX_TEXT), in: maybe(folderName) }),
 );
-// The bot whose machine an item is on, and the folder its list was of (the repository, for the GitHub panel).
+// The bot whose machine an item is on, and the folder its list was of (for the GitHub panel the repository, with the subfolder when the bot selected one).
 const tickedSource = object({ bot: id, folder: maybe(text(MAX_TEXT)) });
 
 // A search's run: the page starts at `Date.now()` (about 1.8e12) so that a number never falls below the last the link served
@@ -247,7 +253,7 @@ const plainContent = union(
     thread: maybe(text(200)),
     repository: maybe(text(256)),
     // The channel the issue is for: the window sends to `channel`, the Panels channel
-    about: object({ channel: id, thread: maybe(text(200)) }),
+    about: subject,
   }),
   object({ kind: word("reply"), title: text(512), output: text(MAX_TEXT) }),
   object({ kind: word("table"), text: text(MAX_TEXT), piece: int(0, 100_000), size: int(8, 64) }),
@@ -341,9 +347,11 @@ export type Content = Of<typeof content>;
 /**
  * A submenu holds the 64 sections of the sidebar's `Move to Section` (`MAX_SECTIONS` of the
  * protocol), the section-less "Channels", a separator and "New Section…": 67 entries, which is
- * the most it shows. The 16 of a menu is the limit of its own level.
+ * the most it shows. `MAX_MENU` is the limit of a menu's own level.
  */
 const MAX_SUBMENU = 67;
+/** The most entries of a menu's own level: the repositories a bot lists for one folder are the longest, 20. */
+export const MAX_MENU = 20;
 const leaf = union(
   object({
     is: word("item"),
@@ -351,6 +359,7 @@ const leaf = union(
     label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
     danger: maybe(flag),
     enabled: maybe(flag), // absent is on; an item that is off cannot be chosen
+    checked: maybe(flag), // one of a set of choices, shown with the system's check while true; absent is a plain item
   }),
   object({ is: word("separator") }),
 );
@@ -532,7 +541,7 @@ export const REQUESTS = {
   "menu:pop": toMain(
     "popMenu",
     object({
-      items: list(menuItem, 16),
+      items: list(menuItem, MAX_MENU),
       at: maybe(object({ x: int(0, 100_000), y: int(0, 100_000) })),
     }),
   ),
@@ -567,6 +576,8 @@ export const REQUESTS = {
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
       read: maybe(read), // replaced whole
+      githubRepositories: maybe(picks), // replaced whole
+      openUsage: maybe(list(id, 4096)), // replaced whole
     }),
   ),
   "login-item:get": toMain("loginItem", null),
@@ -712,6 +723,13 @@ export interface Prefs {
   lastChannel?: string;
   /** Absent until the main window first writes it: thread keys and times, no text. */
   read?: Of<typeof read>;
+  /** The repository picked in the GitHub panel, by `<channel>/<bot>`: absent until the owner picks one. */
+  githubRepositories?: Of<typeof picks>;
+  /**
+   * The usage boxes left open in the sidebar, as the ids of their bots: a box is open while one of its bots is named, and no account's
+   * email is kept for it. Absent until the owner opens one.
+   */
+  openUsage?: string[];
 }
 
 /** The answer to each request. */
@@ -1227,7 +1245,7 @@ export interface Binding {
   channel: string;
   /** Absent for one window: a channel's settings form, bound to its channel alone. */
   bot?: string;
-  about?: { channel: string; thread?: string };
+  about?: { channel: string; thread?: string; repository?: string };
 }
 /**
  * The binding of a window opened with `content`: the main process keeps it with the window. `null`
@@ -1299,8 +1317,14 @@ const named = (value: unknown): [key: string, id: unknown][] =>
 /** Whether a request's `about` is the binding's own subject, or absent. */
 const aboutIs = (about: unknown, bound: Binding["about"]): boolean => {
   if (about === undefined) return true;
-  const a = about as { channel?: unknown; thread?: unknown } | null;
-  return !!bound && !!a && a.channel === bound.channel && a.thread === bound.thread;
+  const a = about as { channel?: unknown; thread?: unknown; repository?: unknown } | null;
+  return (
+    !!bound &&
+    !!a &&
+    a.channel === bound.channel &&
+    a.thread === bound.thread &&
+    a.repository === bound.repository
+  );
 };
 
 /** The fields of a new issue's request, which `/issue` alone carries. */

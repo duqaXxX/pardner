@@ -1159,6 +1159,8 @@ export interface PlainAgentOptions {
   readonly terminal?: true;
   /** The agent declares `daemonActions`: `start` takes the actions, and a `share` step may use them. */
   readonly daemonActions?: true;
+  /** The agent declares `usageLimits`: the sessions read the usage cache of their deps. */
+  readonly usageLimits?: true;
   /** The agent declares `nextPrompts`; a turn's `suggest` step then reaches the core. */
   readonly suggestions?: true;
   /** The agent declares `scheduledJobs`; a turn's `scheduledRun` step then reaches the core. */
@@ -1328,6 +1330,9 @@ export class PlainAgent implements AgentBackend {
     }
     if (options.daemonActions === true) {
       this.capabilities = Object.freeze({ ...this.capabilities, daemonActions: true });
+    }
+    if (options.usageLimits === true) {
+      this.capabilities = Object.freeze({ ...this.capabilities, usageLimits: true });
     }
     if (options.suggestions) {
       this.capabilities = Object.freeze({ ...this.capabilities, nextPrompts: true });

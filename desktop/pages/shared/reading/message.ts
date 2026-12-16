@@ -268,7 +268,7 @@ export interface ChannelState {
   readonly defaults: SessionChoice;
   /** The bot removed the channel's folder (`/unbind`): `bind.folder` is the last one it had, and the bot is not set up here until a `/bind`. */
   readonly unbound: boolean;
-  /** The bot found a GitHub remote for the folder: the GitHub tab shows only then. A bot that does not write the field says no. */
+  /** The bot found a GitHub remote for the folder or for a direct subfolder of it: the GitHub tab shows only then. A bot that does not write the field says no. */
   readonly github: boolean;
 }
 const MOST_WORKING = 64;

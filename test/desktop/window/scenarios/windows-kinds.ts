@@ -118,6 +118,20 @@ export default async function (running: Running) {
     back: (await made(opening(issue))).length,
   };
 
+  // Another subfolder's repository of the same channel is another issue: it takes the window's place too, and is never raised as it.
+  const of = (repository: string) => opening({ ...issue, about: { ...issue.about, repository } });
+  const [api] = await made(of("api"));
+  const sameApi = (await made(of("api"))).length;
+  const [web] = await made(of("web"));
+  if (api !== undefined)
+    await waitFor("the first repository's New issue window to close", () => api.isDestroyed());
+  const repositories = {
+    made: api !== undefined,
+    again: sameApi,
+    other: web !== undefined,
+    closed: api?.isDestroyed(),
+  };
+
   // A file's window takes the bytes it was opened with, once; the second ask above replaced them.
   const pullHeld = `host.windowHeld().then((held) => held && { ...held, bytes: Array.from(held.bytes), avatar: held.avatar && Array.from(held.avatar) })`;
   const held = windows.file && [
@@ -281,6 +295,7 @@ export default async function (running: Running) {
     values,
     another,
     replaced,
+    repositories,
     held,
     pulled,
     bad,

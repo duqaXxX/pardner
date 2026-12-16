@@ -42,6 +42,7 @@ let live: {
   values: Record<string, { made: number; raises: number }>;
   another: Record<string, number>;
   replaced: { made: boolean; closed: boolean; again: number; back: number };
+  repositories: { made: boolean; again: number; other: boolean; closed: boolean };
   held: { value: unknown }[];
   pulled: Record<string, unknown>;
   bad: { error?: string };
@@ -159,6 +160,10 @@ test("the same path of two bots, another table and a relative path each open a w
 
 test("a New issue for another channel takes the window's place", () => {
   assert.deepEqual(live.replaced, { made: true, closed: true, again: 0, back: 1 });
+});
+
+test("a New issue for another subfolder's repository of the channel takes the window's place", () => {
+  assert.deepEqual(live.repositories, { made: true, again: 0, other: true, closed: true });
 });
 
 test("a file's window shows the bytes it was opened with, taken once", () => {

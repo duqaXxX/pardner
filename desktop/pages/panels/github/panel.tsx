@@ -4,6 +4,7 @@
  * is `model.ts`'s. Titles, names and a bot's sentences are another device's text; a link asks before it opens.
  */
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import type { HostApi } from "../../../host-interface.ts";
 import type { Composers } from "../../composer/view/composers.ts";
 import type { Stores } from "../../composer/view/hooks.ts";
 import { PanelComposer, useTicks } from "../../composer/view/panel-composer.tsx";
@@ -12,6 +13,7 @@ import { LinkQuestion } from "../../shared/markdown/link-question.tsx";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import type { RepositoryPicks } from "../../shell/state.ts";
 import type { PanelAt } from "../column/column.tsx";
 import { PanelHead } from "../column/head.tsx";
 import { panelBot } from "../column/side.ts";
@@ -25,8 +27,8 @@ import {
 import { PanelFacts, useHeard } from "../files/panel.tsx";
 import { headerName, NOTHING_READ } from "../files/words.ts";
 import { Alert, type GithubOpeners, Listed } from "./content.tsx";
-import { type GithubList, repositoryPage } from "./list.ts";
-import { type GithubModel, keptAt } from "./model.ts";
+import { type GithubList, repositoryMenu, repositoryPage, sourceFolder } from "./list.ts";
+import { type GithubModel, keptAt, openedPlace } from "./model.ts";
 import { Address } from "./rows.tsx";
 import { credentialsWords, UPDATE_THE_BOT } from "./words.ts";
 import "./github.css";
@@ -40,6 +42,10 @@ export type GithubPanelProps = GithubOpeners & {
   reading: ReadingStore;
   composers: Composers;
   stores: Stores;
+  /** Pops the menu of the folder's repositories. */
+  host: Pick<HostApi, "popMenu">;
+  /** The repository picked for a channel and a bot, in a folder that holds its repositories in subfolders. */
+  picks: RepositoryPicks;
   /** Opens the New issue window for `place`, whose repository its hint names. With none, the button is disabled. */
   newIssue?(place: PanelPlace, repository: string | undefined): void;
 };
@@ -59,7 +65,7 @@ function Held({
     channel: listed.place.channel,
     bot: listed.place.bot,
     target,
-    folder: listed.list.repository,
+    folder: sourceFolder(listed.list),
   });
   return <Listed {...listed} ticks={ticks} onTab={model.setTab} onFilter={model.setFilter} />;
 }
@@ -73,10 +79,15 @@ export function GithubPanel({
   reading,
   composers,
   stores,
+  host,
+  picks,
   newIssue,
 }: GithubPanelProps) {
   const { channel, thread } = at;
   const bot = useHeard(reading, (state) => panelBot(state, channel, thread));
+  const pick = useSyncExternalStore(picks.subscribe, () =>
+    bot === undefined ? undefined : picks.of(channel, bot),
+  );
   const botName = useHeard(reading, (state) =>
     bot === undefined ? undefined : shownInProse(senderName(bot, state)),
   );
@@ -88,7 +99,11 @@ export function GithubPanel({
     const profile = bot === undefined ? undefined : state.profiles.get(bot);
     return profile === undefined || profile.panels?.includes("github-item") === true;
   });
-  const place: PanelPlace | undefined = bot === undefined ? undefined : { channel, bot };
+  // What the lists are asked for. The repository they turn out to be of is the answer's, and never changes this.
+  const place: PanelPlace | undefined =
+    bot === undefined
+      ? undefined
+      : { channel, bot, ...(pick !== undefined && { repository: pick }) };
   const snapshot = useSyncExternalStore(model.list.subscribe, model.list.snapshot);
   // Of this place and thread from the first draw: the composer under the lists addresses its draft before the effect below runs.
   const kept = keptAt(useSyncExternalStore(model.subscribe, model.get), place, thread);
@@ -99,9 +114,9 @@ export function GithubPanel({
   // The panel appears: it asks again, over the lists it holds too. A request that still waits is not replaced.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the panel appears
   useLayoutEffect(() => model.follow(place, thread, { reload: true }), []);
-  // The channel or the bot changes, another thread opens, or the bot's profile says what it serves.
+  // The channel, the bot or the picked repository changes, another thread opens, or the bot's profile says what it serves.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `place` is its parts, which are listed
-  useLayoutEffect(() => model.follow(place, thread), [model, channel, thread, bot, served]);
+  useLayoutEffect(() => model.follow(place, thread), [model, channel, thread, bot, pick, served]);
 
   const status =
     served === false && state.place
@@ -112,6 +127,25 @@ export function GithubPanel({
           ? undefined
           : sentence;
   const page = repositoryPage(value?.repository);
+  // Not from the answer of this place alone: a pick whose lists wait or never come must leave the way to another.
+  const listing = place && model.repositories(place);
+  const menu =
+    listing &&
+    repositoryMenu({ ...listing, selected: value?.selected ?? pick ?? listing.selected });
+  const choose =
+    listing && menu && bot !== undefined
+      ? (below: { x: number; y: number }) =>
+          void host
+            .popMenu({ items: menu, at: below })
+            .then((id) => {
+              const name = id === null ? undefined : listing.repositories[Number(id)];
+              // The entry already checked is a choice too: with no pick kept, or a stale one, it pins what is shown.
+              if (name !== undefined && name !== picks.of(channel, bot))
+                picks.pick(channel, bot, name);
+            })
+            // A menu the system could not show chooses nothing.
+            .catch(() => {})
+      : undefined;
   return (
     <LinkQuestion>
       <PanelHead
@@ -137,7 +171,8 @@ export function GithubPanel({
         }
       >
         <PanelFacts
-          name={headerName(value?.repository, bound)}
+          name={headerName(value?.repository ?? value?.selected, bound)}
+          onName={choose}
           fact={credentialsWords(botName)}
           branch={value?.defaultBranch}
           link={
@@ -156,7 +191,7 @@ export function GithubPanel({
         ) : value && place ? (
           <Held
             list={value}
-            place={place}
+            place={openedPlace(place, value)}
             tab={kept.tab}
             filter={kept.filter}
             status={status}
@@ -169,7 +204,9 @@ export function GithubPanel({
             {...(openCommit && { openCommit })}
             {...(openItem && { openItem })}
             onNewIssue={
-              newIssue && served === true ? () => newIssue(place, value.repository) : undefined
+              newIssue && served === true
+                ? () => newIssue(openedPlace(place, value), value.repository)
+                : undefined
             }
           />
         ) : (
@@ -183,7 +220,7 @@ export function GithubPanel({
           channel={channel}
           bot={bot}
           target={kept.target}
-          folder={value?.repository}
+          folder={value && sourceFolder(value)}
           onTarget={model.pick}
         />
       )}

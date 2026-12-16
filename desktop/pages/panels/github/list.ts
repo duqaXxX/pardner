@@ -3,6 +3,7 @@
  * plain values, no DOM. Titles, names, labels, branches and addresses are GitHub's text, as another device gives it.
  */
 
+import { MAX_MENU, type MenuItem } from "../../../host-interface.ts";
 import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
 import { isKept } from "../../shared/markdown/links.ts";
 import { shown } from "../../shared/markdown/marks.ts";
@@ -79,15 +80,25 @@ const answer = holding({
   openIssues: maybe(whole),
   // A bot of before the closed issues sends neither this nor an error of them.
   closedIssues: maybe(listOf(issue, Number.MAX_SAFE_INTEGER)),
+  // Sent only for a folder that holds its repositories in subfolders.
+  selected: optional,
+  repositories: maybe(listOf(words, Number.MAX_SAFE_INTEGER)),
 });
 
 export type GithubPull = Of<typeof pull>;
 export type GithubIssue = Of<typeof issue>;
 export type GithubCommit = Of<typeof commit>;
-export type GithubList = Omit<Of<typeof answer>, "repository" | "defaultBranch"> & {
+export type GithubList = Omit<
+  Of<typeof answer>,
+  "repository" | "defaultBranch" | "selected" | "repositories"
+> & {
   /** `owner/name` of the `origin` remote. */
   readonly repository?: string;
   readonly defaultBranch?: string;
+  /** The subfolder whose repository the lists are of; none when the folder is itself a repository. */
+  readonly selected?: string;
+  /** Every subfolder whose repository the bot can show; only with `selected`. */
+  readonly repositories?: readonly string[];
 };
 
 /** An issue or a pull request, as a card is asked to open it. */
@@ -111,17 +122,52 @@ export function parsed(bytes: Uint8Array): unknown {
   }
 }
 
+/** A subfolder's name a request and the settings can carry back. */
+const isName = (name: string | null | undefined): name is string =>
+  typeof name === "string" && name.length >= 1 && name.length <= 255;
+
 /** The lists from the blob's bytes; none for bytes that are no list. A name the bot could not tell is left out. */
 export function readGithub(bytes: Uint8Array): GithubList | undefined {
   const value = parsed(bytes);
   if (!answer.is(value)) return undefined;
-  const { repository, defaultBranch, ...rest } = value;
+  const { repository, defaultBranch, selected, repositories, ...rest } = value;
   return {
     ...rest,
     ...(typeof repository === "string" && { repository }),
     ...(typeof defaultBranch === "string" && { defaultBranch }),
+    ...(isName(selected) && {
+      selected,
+      ...(repositories && { repositories: repositories.filter(isName) }),
+    }),
   };
 }
+
+/** `name` as a menu's label, which the contract takes up to 80 code points. */
+function menuLabel(name: string): string {
+  const points = [...shown(name)];
+  return points.length <= 80 ? points.join("") : `${points.slice(0, 79).join("")}…`;
+}
+
+/** The menu of the header's repository name: the subfolders listed, each by its index, `selected` checked. None with fewer than two. */
+export function repositoryMenu({
+  selected,
+  repositories,
+}: Pick<GithubList, "selected" | "repositories">): MenuItem[] | undefined {
+  if (!repositories || repositories.length < 2) return undefined;
+  return repositories.slice(0, MAX_MENU).map((name, at) => ({
+    is: "item",
+    id: String(at),
+    label: menuLabel(name),
+    checked: name === selected,
+  }));
+}
+
+/**
+ * What the items ticked on `list` are of, as their source's folder: the repository, and with it the subfolder where the bot named one,
+ * since two subfolders may hold one repository.
+ */
+export const sourceFolder = ({ selected, repository }: GithubList): string | undefined =>
+  selected === undefined ? repository : JSON.stringify([selected, repository ?? ""]);
 
 /** The open issues of `issues`: a bot of before the open list also sent closed ones there. */
 export const openIssues = (list: GithubList): GithubIssue[] =>
