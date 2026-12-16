@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
   - Update the apps on every Mac first, then the bot. A bot updated first breaks nothing, but an app that is not updated downloads each titled thread whole as its title arrives. The relay needs no update.
 - The usage boxes at the foot of the sidebar start closed, to take less of its height: the account, and a donut for the 5-hour and for the 7-day window with `5h 23%` and `7d 48%` beside them. The reset time is the donut's tooltip, and the login's warning lines stay in view, last in the box whether it is closed or open. A click on the title row opens a box on the plan, the bars and the reset times. The app's settings file keeps which boxes are open, as the ids of their bots (`openUsage`, an optional field of `prefs:set`), and an unpairing clears it. The boxes of the menu bar panel stay open, as before.
 - A usage box at the foot of the sidebar has a refresh button, which updates its numbers without sending a message to a session. The app sends a new panel word, `usage`, to each online bot of the box whose profile lists it in `panels`. The bot reads its usage limits then, in a new process at most once every 15 seconds and with no model turn, and answers with the content of its usage message, which the app shows at once; the bot's own usage message follows under its once-a-minute rule, for the menu bar panel and the other devices. The bot refuses while pardner is updating or while it is stopping, and the app gives a request up after 120 seconds, or when the bot goes offline before it has answered. The button's tooltip says why a refresh brought nothing, and with an older bot the button is off and says `Update the bot to refresh usage`. The bot and the app change; no protocol or relay change.
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.350, which bundles Claude Code 2.1.350 (issue #519; 0.3.348 and
+  0.3.349 are skipped). The release probe certified it on 2026-12-16 against 0.3.347: the SDK surface table holds and
+  no claim is broken. `/design`, `/design-consent` and `/design-revoke` leave the commands recorded in
+  `test/fixtures/sdk/server-info.json`; the list moves between runs of the same release (a run that day also lacked
+  `/eval-builder`, `/send-to-project` and `/ultrareview`, and the next one had them). Three stream shapes that nothing
+  reads are accepted in `probe/accepted-shapes.json`: `wakes_on_message` on `task_started`, the same field on each task
+  of `background_tasks_changed`, and `sections[].source` on a tool result. Claim P47 was not proven. The suite the SDK release watch runs no longer fails on its own setup: the copy it
+  tests in gets a commit, and a search performance test has a 2 s bound in place of 1 s.
 
 ### Fixed
 

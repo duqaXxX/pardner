@@ -176,7 +176,8 @@
       "tool_result_meta[].file_refusal.reason:string": "2.1.334",
       "tool_result_meta[].file_refusal:object": "2.1.334",
       "tool_use_result.backgroundOutputPath:string": "2.1.334",
-      "tool_result_meta[].call_ended:string": "2.1.341"
+      "tool_result_meta[].call_ended:string": "2.1.341",
+      "tool_use_result.sections[].source:string": "2.1.350"
     },
     "stream_event/message_start": {
       "event.message.input_transformations[].path:string": "2.1.318",
@@ -204,7 +205,8 @@
       "written_at:string": "2.1.333",
       "tasks[].start_time:number": "2.1.337",
       "tasks[].accepts_messages:boolean": "2.1.341",
-      "waiting_task_ids:array": "2.1.341"
+      "waiting_task_ids:array": "2.1.341",
+      "tasks[].wakes_on_message:boolean": "2.1.350"
     },
     "system/compact_boundary": {
       "written_at:string": "2.1.333"
@@ -229,7 +231,8 @@
     },
     "system/task_started": {
       "written_at:string": "2.1.333",
-      "accepts_messages:boolean": "2.1.341"
+      "accepts_messages:boolean": "2.1.341",
+      "wakes_on_message:boolean": "2.1.350"
     },
     "system/task_updated": {
       "written_at:string": "2.1.333"
