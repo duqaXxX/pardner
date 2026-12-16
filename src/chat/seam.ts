@@ -1143,7 +1143,7 @@ export interface GithubPull {
   readonly url: string;
 }
 
-/** An open issue of the GitHub panel; its comments reduced to their count. */
+/** An issue of the GitHub panel; its comments reduced to their count. */
 export interface GithubIssue {
   readonly number: number;
   readonly title: string;
@@ -1323,10 +1323,12 @@ export interface GithubPanel {
   readonly issues: readonly GithubIssue[];
   /** How many issues are open in all, which `issues` may hold only the newest of; absent when it could not be counted. */
   readonly openIssues?: number;
+  /** The closed issues, the last closed first; absent when they could not be read. */
+  readonly closedIssues?: readonly GithubIssue[];
   readonly commits: readonly GithubCommit[];
   /** One entry for each run that failed while the others answered. */
   readonly errors: readonly {
-    readonly source: "prs" | "issues" | "commits";
+    readonly source: "prs" | "issues" | "closed" | "commits";
     readonly message: string;
   }[];
 }

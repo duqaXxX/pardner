@@ -4,10 +4,16 @@
  */
 import type { PanelWords } from "../exchange/exchange.ts";
 import { FILES_WORDS } from "../files/words.ts";
+import type { IssueFilter } from "./list.ts";
 
 export const UPDATE_THE_BOT = "Update the bot to see its GitHub pull requests and issues here.";
 export const NO_PULLS = "No open pull requests.";
-export const NO_ISSUES = "No issues.";
+/** What the Issues tab says when the list of a filter is empty. */
+export const NO_FILTERED: Readonly<Record<IssueFilter, string>> = {
+  open: "No issues.",
+  progress: "No issues in progress.",
+  closed: "No closed issues.",
+};
 export const NO_COMMITS = "No commits.";
 export const HINT = "Tick items to add them to your message.";
 export const READ_ONLY = "Pull requests and commits open read-only. Change them on GitHub.";

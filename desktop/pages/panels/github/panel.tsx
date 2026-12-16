@@ -51,7 +51,7 @@ function Held({
   stores,
   target,
   ...listed
-}: Omit<Parameters<typeof Listed>[0], "ticks" | "onTab"> &
+}: Omit<Parameters<typeof Listed>[0], "ticks" | "onTab" | "onFilter"> &
   Pick<GithubPanelProps, "model" | "composers" | "stores"> & { target: string | undefined }) {
   const ticks = useTicks({
     composers,
@@ -61,7 +61,7 @@ function Held({
     target,
     folder: listed.list.repository,
   });
-  return <Listed {...listed} ticks={ticks} onTab={model.setTab} />;
+  return <Listed {...listed} ticks={ticks} onTab={model.setTab} onFilter={model.setFilter} />;
 }
 
 /** The GitHub panel of the column: its header, the three lists of the bot's folder, and the composer its ticks go into. */
@@ -158,6 +158,7 @@ export function GithubPanel({
             list={value}
             place={place}
             tab={kept.tab}
+            filter={kept.filter}
             status={status}
             bot={botName ?? ""}
             model={model}

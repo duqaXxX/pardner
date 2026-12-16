@@ -57,8 +57,14 @@ globalThis.__show = (channel) =>
       openCommit={(commit, list, place) =>
         globalThis.__githubAsked.push(["commit", commit.sha, list.repository, place])
       }
-      openItem={(item, list, place) =>
-        globalThis.__githubAsked.push(["item", item, list.repository, place])
+      openItem={(item, list, place, filter) =>
+        globalThis.__githubAsked.push([
+          "item",
+          item,
+          list.repository,
+          place,
+          ...(filter ? [filter] : []),
+        ])
       }
       model={model}
       reading={reading}

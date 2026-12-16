@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- The Issues tab of the GitHub panel lists the open issues, the ones in progress or the closed ones (issue #399), with `Open`, `In progress` and `Closed` at the left of `New issue`. The choice starts on `Open` each time the panel appears, and a card's arrows move through the list it was opened from. The bot makes one more `gh` call for the closed issues, a search for the 50 closed issues updated most recently, and sends them as an optional `closedIssues` field of the panel's answer, or an error of source `closed` when the search fails. An app with an older bot shows no `Closed`, and an older app skips the field. The bot and the app change; no protocol or relay change.
+
 ### Fixed
 
 - A thread no longer keeps showing `Plan` after the bot lost the agent process that was in plan mode (issue #514). Plan mode still belongs to the running process, and the bot now says so in the thread: `Plan mode is off in this session: it ended with Claude Code's process.`, or a line that says bypass is on when the next prompt runs without asking. The line carries the thread's `settings`, so the app's mode picker and the thread's head move with it. It is posted when the process goes (idle close, a crash of the agent, a rewind, a move to the terminal, `/stop` with only background work), before the bot goes off on a restart or an update, and at the next start after a crash of the bot, which reads the mode back from its own messages. `settings` gains an optional `planStays` key for a folder whose own settings start the agent in plan. No protocol change, and nothing new in `state.json`. The line needs the new bot; the thread head's mode mark needs the new app.
