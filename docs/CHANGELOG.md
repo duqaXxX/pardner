@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## [0.21.0] - 2026-12-16
+
 ### Added
 
 - The Electron app searches messages (issue #110; the pull request closes it). A bar across the top of the window holds a search field. `Find…` in the Edit menu (Command-F) gives it the keyboard. Two characters and 250 ms open a dropdown with the scope rows (`Search everywhere for:`, the channel, the thread), the newest five matches and `Show all`. Return shows the full list in the centre column, newest first, with From and Date chips, a line that says how far the search has gone and `<k> messages could not be searched` when some could not be opened. A click on a result shows its channel, loads older messages down to it, brings its row to the top and marks it for 1.4 seconds (a still tint under Reduce Motion), or opens its thread in the side column at its row; `← Results` in the channel's header brings the list back as it was. The match ignores case and accents and is not identical to macOS's own in every script. The Thread tab has its own magnifier, `Search in this thread`, with a field row and a list in the panel. Nothing is stored on disk: the opened texts stay in memory for 10 minutes after the search closes. The limits are in `docs/limits/relay-chat-search.md`.
@@ -1273,6 +1275,7 @@ The first version published on npm as `pardner`.
 Versions 0.1.0 to 0.14.0 were published on npm under the earlier product's name, a daemon driven from Slack. Their changelog is not
 carried here.
 
+[0.21.0]: https://github.com/duqaXxX/pardner/tree/v0.21.0
 [0.20.0]: https://github.com/duqaXxX/pardner/tree/v0.20.0
 [0.19.0]: https://github.com/duqaXxX/pardner/tree/v0.19.0
 [0.18.0]: https://github.com/duqaXxX/pardner/tree/v0.18.0
