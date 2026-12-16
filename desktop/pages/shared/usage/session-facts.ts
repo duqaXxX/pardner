@@ -59,19 +59,34 @@ function changes(part: string) {
 const ASIDES = ["⚡ ", "⏸ ", "effort "];
 const MARKS = ["⚡ ", "⏸ "];
 const ADVISOR = "advisor ";
+const MODE_MARK = { normal: undefined, plan: "⏸ plan", bypass: "⚡ bypass" };
 
 /**
  * `line` by its parts, and the thread's `advisor` as a fact of its own. Each is marked as it is drawn (#298): the branch, which is monospace,
  * as code, the others as prose. The first part that is no mode mark or effort is the model: the turn-end message writes it right after the mark. The
  * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the turn-end message wrote it: an
- * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none.
+ * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none. The mode mark comes
+ * from the settings' `mode` instead while those are `current`, not older than the line: a plan mode can end with no turn-end message to
+ * write a new line, and a session that cannot name its model writes a new line with no settings.
  */
-export function sessionFacts(line: string | undefined, advisor?: string): SessionFacts {
+export function sessionFacts(
+  line: string | undefined,
+  advisor?: string,
+  mode?: keyof typeof MODE_MARK,
+  current = false,
+): SessionFacts {
   const parts: Fact[] = [];
   const written: string[] = [];
+  const marking = current ? mode : undefined;
+  const mark = marking && MODE_MARK[marking];
+  if (mark) {
+    parts.push({ is: "plain", text: mark });
+    written.push(mark);
+  }
   let named = false;
   for (const part of line === undefined ? [] : line.split(SEPARATOR)) {
     if (part.startsWith(ADVISOR)) continue;
+    if (marking !== undefined && MARKS.some((m) => part.startsWith(m))) continue;
     const found = changes(part);
     if (found) {
       const { added, removed } = found;

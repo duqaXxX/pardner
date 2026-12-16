@@ -610,6 +610,71 @@ test("result 8: not delivered, and the next message goes", DARWIN, async () => {
   }
 });
 
+test("`flushed` resolves once the relay took what was queued, and no sooner", DARWIN, async () => {
+  const r = await rig();
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let asked = false;
+  let taken = false;
+  const b = botOn(r, {
+    submit: (real) => async (k, s, g) => {
+      if (k !== 4) return real(k, s, g);
+      asked = true;
+      await gate;
+      const code = await real(k, s, g);
+      taken = code === 0;
+      return code;
+    },
+  });
+  try {
+    b.connection.start();
+    await b.rested();
+    await b.outbox.flushed(new AbortController().signal); // nothing is queued: nothing to wait for
+    await b.outbox.queue(r.channel, text);
+    let done = false;
+    const flushed = b.outbox.flushed(new AbortController().signal).then(() => {
+      done = true;
+    });
+    await b.until(() => asked);
+    assert.equal(done, false, "the relay has not answered");
+    open();
+    await flushed;
+    assert.equal(taken, true);
+    assert.equal((await r.held()).messages.length, 1);
+  } finally {
+    open();
+    await b.stop();
+    await r.stop();
+  }
+});
+
+test(
+  "`flushed` ends at its signal, and at a stop, when the relay takes nothing",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      await b.outbox.queue(r.channel, text); // never connected: nothing is sent
+      const limit = new AbortController();
+      const aborted = b.outbox.flushed(limit.signal);
+      limit.abort();
+      await aborted;
+      await b.outbox.flushed(limit.signal); // a signal that had aborted already
+      const stopped = b.outbox.flushed(new AbortController().signal);
+      b.outbox.release();
+      await stopped;
+      await b.outbox.flushed(new AbortController().signal); // and after the stop
+      assert.equal(b.queued().length, 1);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
 test(
   "C6: a restart sends the stored bytes again, identical, and builds nothing new",
   DARWIN,

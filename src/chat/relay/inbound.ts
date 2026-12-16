@@ -33,6 +33,7 @@ import type {
   IssueTemplates,
   OwnerAnswer,
   ThreadRef,
+  ThreadSettings,
   UpdateAnswer,
   UpdatesPanel,
 } from "../seam.ts";
@@ -175,6 +176,26 @@ function itemOf(
   return Number.isSafeInteger(number) && number > 0 ? { kind: item, number } : undefined;
 }
 
+/** The `settings` of a text of the bot's, or `undefined` for a value the app would not read either. */
+function settingsOf(value: unknown): ThreadSettings | undefined {
+  const given = record(value);
+  if (given === undefined) return undefined;
+  const { model, effort, mode, bypass, advisor, planStays } = given;
+  if (typeof model !== "string" || model === "" || typeof effort !== "string" || effort === "")
+    return undefined;
+  if (mode !== "normal" && mode !== "plan" && mode !== "bypass") return undefined;
+  if (typeof bypass !== "boolean") return undefined;
+  if (advisor !== undefined && (typeof advisor !== "string" || advisor === "")) return undefined;
+  return {
+    model,
+    effort,
+    mode,
+    bypass,
+    ...(advisor !== undefined && { advisor }),
+    ...(planStays === true && { planStays }),
+  };
+}
+
 const parse = (text: string) => {
   try {
     return record(JSON.parse(text));
@@ -256,6 +277,11 @@ export class Inbound {
     string,
     { channel: Bytes; name: Bytes; thread: Reference | undefined; body: Record<string, unknown> }
   >();
+  /**
+   * The newest `settings` of the bot's own texts read back, by thread, until the run's first rest tells the core
+   * of those left in plan mode. Null from then on, a new incarnation included: what is read later is this run's.
+   */
+  #plans: Map<string, { ref: ThreadRef; settings: ThreadSettings }> | null = new Map();
 
   constructor(options: InboundOptions) {
     this.#o = options;
@@ -337,6 +363,7 @@ export class Inbound {
     if (out.do === "incarnation") {
       // A redial under the same incarnation reads on from the cursor: what is in flight stays (reading.ts, #serve).
       if (out.first || out.changed) this.#reader.newIncarnation(out.incarnation);
+      if (out.changed) this.#plans?.clear();
     } else if (out.do === "deletion") {
       // A start the outbox drops for it never lands: its prompt's files would stay (D2).
       this.#reader.forgetIf(
@@ -346,7 +373,10 @@ export class Inbound {
         .then(() => this.#deleted(out))
         .catch(() => this.#o.log("relay: a deletion was not taken"));
     } else if (out.do === "rest") {
-      if (out.first) this.#queue(undefined, this.#reader.caughtUp());
+      if (out.first) {
+        this.#queue(undefined, this.#reader.caughtUp());
+        this.#tellPlans();
+      }
       this.#channels.clear();
       this.#closeLines();
     } else if (out.do === "message") {
@@ -467,11 +497,36 @@ export class Inbound {
     if (!name || this.mine.has(toHex(name))) return;
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
     const body = opened?.ok ? parse(opened.value.content) : undefined;
+    if (h.kind === 1) this.#ownSettings(h, body);
     const line = record(body?.task);
     if (!body || !line || (h.kind === 1 ? body.say !== "task" : false)) return;
     if (line.status === "pending" || line.status === "in_progress")
       this.#lines.set(toHex(name), { channel: h.channel, name, thread: h.thread, body });
     else this.#lines.delete(toHex(name));
+  }
+
+  /** A text of the bot's own read back: the settings it carries are its thread's newest so far (#514). */
+  #ownSettings(h: Message["header"], body: Record<string, unknown> | undefined): void {
+    if (!this.#plans || !h.thread) return;
+    const settings = settingsOf(body?.settings);
+    if (!settings) return;
+    const ref = { channel: toHex(h.channel), thread: idOf(h.thread) };
+    this.#plans.set(`${ref.channel}/${ref.thread}`, { ref, settings });
+  }
+
+  /**
+   * At the run's first rest: the core is told each thread whose newest settings say a plan mode that ended with
+   * an earlier run's process. On the chain of the hand-ons, which come after it, so that the line is ahead of them.
+   */
+  #tellPlans(): void {
+    const plans = this.#plans;
+    this.#plans = null;
+    for (const { ref, settings } of plans?.values() ?? []) {
+      if (settings.mode !== "plan" || settings.planStays) continue;
+      this.#chain = this.#chain
+        .then(() => this.#target?.planLost?.(ref, settings))
+        .catch(() => this.#o.log("relay: the core did not take a lost plan mode"));
+    }
   }
 
   /**

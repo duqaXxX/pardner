@@ -607,6 +607,18 @@ export const PLAN_ON_THREAD = naming(
     "`/plan off` leaves it, and so does `/bypass on` or `/bypass off`.",
 );
 export const PLAN_OFF_THREAD = "Plan mode is off in this session.";
+export const PLAN_ON_LOST = naming(
+  "Plan mode was not turned on: {agent}'s process ended meanwhile. Send `/plan on` again.",
+);
+// Said on the daemon's own when plan mode ended with the agent's process, however that ended.
+export const PLAN_LOST = naming(
+  "Plan mode is off in this session: it ended with {agent}'s process. `/plan on` turns it on again.",
+);
+// The same where the next process runs in bypass, by the thread's switch or the folder's own settings.
+export const PLAN_LOST_BYPASS = naming(
+  "Plan mode is off in this session and bypass is on: the next prompt runs without asking you. " +
+    "Plan mode ended with {agent}'s process; `/plan on` turns it on again.",
+);
 export const STOPPED = "Stopped the current turn.";
 // An answered question, as the terminal keeps it in the transcript.
 export const ANSWERED = naming("User answered {author}'s questions:");

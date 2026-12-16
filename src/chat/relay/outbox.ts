@@ -210,6 +210,7 @@ export class Outbox {
   #dropped = new Set<string>(); // names that left the outbox without being read back: refused, too large, unwanted or covered by a deletion
   #asked = new Set<string>(); // the messages a deletion of this run was written for
   #landing = new Set<{ names: Bytes[]; done: (landed: boolean) => void }>();
+  #flushing = new Set<{ names: string[]; done: () => void }>();
   #blobs: BlobFiles;
 
   constructor(options: OutboxOptions) {
@@ -551,8 +552,37 @@ export class Outbox {
     });
   }
 
+  /**
+   * Resolves once the relay took every message the outboxes hold now (answered, read back or
+   * dropped), when `signal` aborts or after `release`.
+   */
+  flushed(signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      if (signal.aborted || this.#released) return resolve();
+      const end = () => {
+        this.#flushing.delete(waiter);
+        signal.removeEventListener("abort", end);
+        resolve();
+      };
+      const waiter = { names: [...this.#heldNames()], done: end };
+      signal.addEventListener("abort", end, { once: true });
+      this.#flushing.add(waiter);
+      this.#took();
+    });
+  }
+
+  /** Resolves the waiters of `flushed` none of whose messages is still to be taken. */
+  #took(): void {
+    if (this.#flushing.size === 0) return;
+    const held = this.#heldNames();
+    const sent = new Set([...this.#sent.values()].flatMap((names) => [...names]));
+    for (const waiter of this.#flushing)
+      if (waiter.names.every((n) => !held.has(n) || sent.has(n))) waiter.done();
+  }
+
   /** Resolves the waiters of `landed` whose messages are read back or dropped. */
   #land(): void {
+    this.#took();
     if (this.#landing.size === 0) return;
     const held = this.#heldNames();
     for (const waiter of this.#landing) {
@@ -565,6 +595,7 @@ export class Outbox {
   release(): void {
     this.#released = true;
     for (const waiter of [...this.#landing]) waiter.done(false);
+    for (const waiter of [...this.#flushing]) waiter.done();
   }
 
   /** Sends what each channel's outbox holds, once the reading is at rest. */
@@ -827,6 +858,7 @@ export class Outbox {
           return true;
         }
         this.#sent.set(key, (this.#sent.get(key) ?? new Set<string>()).add(name));
+        this.#took();
         return true;
       case 3: // closed
       case 4: // ended: the same message is built again in the next epoch, with a counter of its own

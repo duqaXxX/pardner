@@ -57,6 +57,8 @@ The functions of this page:
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The whole line is its tooltip.
+- The mode mark of the data (`⏸ plan`, `⚡ bypass`) comes from the thread's `settings` when they are not older than
+  the last turn's end, so it moves when the bot says plan mode was lost; otherwise it is the one the turn's end wrote.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
 - `advisor <model>` follows the model while the thread runs with an advisor. It is read from the newest `settings` the bot
   sent for the thread, whichever message carries them, and shown once, by the name in the bot's model list. A thread set to

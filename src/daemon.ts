@@ -60,6 +60,7 @@
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentConfigError, type AgentEntry } from "./agent/seam.ts";
+import type { ChatProvider } from "./chat/seam.ts";
 import { answerCommand, answerSetup, parseArguments } from "./cli.ts";
 import { type Clock, monotonicClock, systemClock } from "./clock.ts";
 import { botStateSource } from "./core/bot-state.ts";
@@ -310,6 +311,34 @@ export class StopSignals {
   /** Stops listening: the default disposition of the signals returns. */
   dispose(): void {
     for (const [signal, listener] of this.#listeners.splice(0)) this.#source.off(signal, listener);
+  }
+}
+
+/** How long a stop waits, in all, for the lines on a plan mode that ends with it to reach the chat. */
+const PLAN_LOST_WAIT_SECONDS = 5;
+
+/**
+ * Tells each thread whose plan mode ends with this process, and waits for the chat to take the
+ * lines: what a session posts from its close comes after the chat stopped, and reaches the owner
+ * only at the next start.
+ */
+async function tellPlanLosses(
+  sessions: SessionManager,
+  chat: ChatProvider,
+  clock: Clock,
+): Promise<void> {
+  const over = new AbortController();
+  const late = clock.sleep(PLAN_LOST_WAIT_SECONDS, over.signal).then(
+    () => over.abort(),
+    () => {}, // the lines were taken first
+  );
+  const told = async () => {
+    if (await sessions.tellPlanLosses()) await chat.flushed?.(over.signal);
+  };
+  try {
+    await Promise.race([told(), late]);
+  } finally {
+    over.abort();
   }
 }
 
@@ -632,6 +661,12 @@ export async function run(options: RunOptions = {}): Promise<number> {
       await step("stop the folder watch", async () => folders?.stop(), progress);
       // Before the chat stops, so that no report reaches it after.
       await step("stop the model watch", async () => models?.stop(), progress);
+      // Before the chat stops, while it still sends.
+      await step(
+        "tell the threads plan mode ends",
+        () => tellPlanLosses(sessions, chat, steady),
+        progress,
+      );
       // The connection, and the clips' waits, whose timers would keep the process alive.
       await step(
         "stop the chat",

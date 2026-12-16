@@ -648,6 +648,11 @@ export interface ChannelDefaults {
  */
 export interface ThreadSettings extends ChannelDefaults {
   readonly bypass: boolean;
+  /**
+   * Only with `mode` plan: a new process of the agent would run in plan too, so plan does not end
+   * with the one that runs now. Absent otherwise.
+   */
+  readonly planStays?: true;
 }
 
 /** The same-folder hold: another session works in the folder this message would wake one in. */
@@ -1523,6 +1528,13 @@ export interface ChatInbound {
    */
   deleted?(gone: Gone): Promise<void>;
   /**
+   * The provider read, in what an earlier run of the daemon wrote, that the newest `settings` told
+   * of the thread `ref` are plan mode without `planStays`: the process that ran in plan is gone.
+   * Called before any message of this run is handed over. The core tells the thread plan is off,
+   * unless it keeps no session of the thread or one runs in plan now.
+   */
+  planLost?(ref: ThreadRef, settings: ThreadSettings): Promise<void>;
+  /**
    * The owner used a control of the chat to stop the session of `ref`, as `/stop` typed there
    * does. True when something was stopped (a hold cancelled or a message not yet sent alone
    * counts). The provider checks the owner, the core does not. Called in the order described at
@@ -1792,6 +1804,12 @@ export interface ChatProvider {
   suggestCommands?(ref: ThreadRef, suggestion: CommandSuggestion): Promise<void>;
   /** Opens the connection: from here what the owner does reaches `inbound`. */
   start(inbound: ChatInbound): Promise<void>;
+  /**
+   * Resolves once the chat took everything queued for it so far, or when `signal` aborts: what a
+   * stop waits for before `stop` when it just wrote a line outside a reply. Never rejects. Absent
+   * for a chat that needs no wait.
+   */
+  flushed?(signal: AbortSignal): Promise<void>;
   /**
    * Closes the connection: nothing reaches the core any more, and a call already under way
    * does nothing from its next step on. What the daemon says outside a reply from here on may
