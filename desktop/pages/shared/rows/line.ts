@@ -198,8 +198,7 @@ export function replyContent(fields: LineFields): Reply | undefined {
 }
 
 export type UnderHead =
-  | { readonly is: "show"; readonly reply: Reply }
-  | { readonly is: "output"; readonly text: string };
+  { readonly is: "show"; readonly reply: Reply } | { readonly is: "output"; readonly text: string };
 
 /** What stands under the head of a line with no preview: a message's `Show`, or a failed call's output. */
 export function underHead(fields: LineFields): UnderHead | undefined {

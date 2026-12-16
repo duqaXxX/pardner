@@ -59,8 +59,7 @@ export type Phase =
 export type Step = "loading" | "choosing" | "writing";
 
 export type Selection =
-  | { readonly is: "blank" }
-  | { readonly is: "template"; readonly template: IssueTemplate };
+  { readonly is: "blank" } | { readonly is: "template"; readonly template: IssueTemplate };
 
 export interface IssueView {
   readonly title: string;

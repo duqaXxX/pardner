@@ -95,8 +95,7 @@ export async function readChosenAll(
 
 /** A file of a pick for a composer: read, or refused with the words of the notice, which name the file and no folder. */
 export type ChosenOrRefused =
-  | ({ is: "read" } & Chosen)
-  | { is: "refused"; name: string; line: string };
+  ({ is: "read" } & Chosen) | { is: "refused"; name: string; line: string };
 
 /** The words of the notice for a file that was not read, which name the file and no folder. */
 const refusedLine = ({ name, cause }: { name: string; cause: Cause }) =>

@@ -242,10 +242,7 @@ function deletionOf(item: OutboxItem): Deletion | undefined {
 
 /** What `arrange` answers: `not-ready` while the device is not current (sections design 3.1), `bad-input` for an act it refuses, `too-many` when the result passes a limit (64 sections, 1,024 channels), `queued` with the entry's message name and the effects of storing it. */
 export type ArrangeAnswer =
-  | "not-ready"
-  | "bad-input"
-  | "too-many"
-  | { answer: "queued"; name: Bytes; effects: AppEffect[] };
+  "not-ready" | "bad-input" | "too-many" | { answer: "queued"; name: Bytes; effects: AppEffect[] };
 
 /** A section as a screen draws it: ids in lowercase hex, its channels in order (the ones the device does not hold are the screen's to leave out, sections design 4), and the section it sits in, `null` for top level (nested sections design 2). */
 export interface SectionShown {
@@ -274,9 +271,7 @@ export interface NameShown {
 
 /** What `setProfile` answers: `not-ready` while the device is not current (person profile design 3.1), `bad-input` for a field it refuses, no name to start from, or a content that does not encode, `queued` with the entry's message name and the effects of storing it. */
 export type ProfileAnswer =
-  | "not-ready"
-  | "bad-input"
-  | { answer: "queued"; name: Bytes; effects: AppEffect[] };
+  "not-ready" | "bad-input" | { answer: "queued"; name: Bytes; effects: AppEffect[] };
 
 /** What the `profile-write` effect tells (person profile design 4.1): `current` and `behind` (3.1), whether there is a profile `base` to build over, this device's `pending` entry (a setup one only while no profile stands) and `notApplied` (the line of 3.2). */
 interface ProfileWrite {
@@ -445,10 +440,7 @@ export type { SearchCandidate, SearchFilters };
 
 /** What `AppLink.page` answers: `not-ready` before `loaded`, `busy` while a page of that channel or thread is in flight, `bad-input` for a channel not read, the space, or a root the channel holds none of. */
 export type PageAnswer =
-  | "not-ready"
-  | "busy"
-  | "bad-input"
-  | { page: number; effects: AppEffect[] };
+  "not-ready" | "busy" | "bad-input" | { page: number; effects: AppEffect[] };
 
 /** Whether `e` tells the screens the message at `position`. */
 const isViewAt = (e: AppEffect, position: number): boolean =>

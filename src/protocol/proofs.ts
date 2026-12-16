@@ -97,8 +97,7 @@ const headHolds = (platform: Platform, key: Bytes, id: Bytes, head: RelayHead, s
 /** What the checking side knows of the connection: the pinned relay key, the nonce it sent, its binding. */
 export type Expect = { relayPublic: Bytes; relayNonce: Bytes; binding: Bytes };
 export type ProofVerdict =
-  | { ok: true }
-  | { ok: false; rule: "session" | "signer" | "signature" | "head" };
+  { ok: true } | { ok: false; rule: "session" | "signer" | "signature" | "head" };
 
 /**
  * Whether a proof's signatures hold (design 6.6, security design 5.10), in this order: it names this

@@ -31,9 +31,7 @@ export type NotUpdatable =
 
 /** What `UpdatesHost.updatable` answers. */
 export type UpdatableAnswer =
-  | { readonly copy: string }
-  | { readonly refusal: NotUpdatable }
-  | { readonly swapping: true };
+  { readonly copy: string } | { readonly refusal: NotUpdatable } | { readonly swapping: true };
 
 /** How an install ended (`InstallResult` of the host layer). */
 export type InstallOutcome =

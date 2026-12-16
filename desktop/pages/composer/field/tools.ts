@@ -9,13 +9,7 @@ import * as ops from "./ops.ts";
 
 /** A tool as the card names it. `code` is the inline mark and `codeblock` the block: the field's `Editor.tool` takes this word. */
 export type ToolId =
-  | "strong"
-  | "em"
-  | "strike"
-  | "code"
-  | "link"
-  | Exclude<BlockType, "code">
-  | "codeblock";
+  "strong" | "em" | "strike" | "code" | "link" | Exclude<BlockType, "code"> | "codeblock";
 
 /** The row, left to right: the paragraph menu takes the fourth place, and a tool's words are its label and its help. */
 export const ROW: readonly { id: ToolId | "paragraph"; label: string }[] = [

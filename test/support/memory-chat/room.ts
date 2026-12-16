@@ -44,13 +44,7 @@ export const SOMEONE = "bob";
 export const DAEMON = "daemon";
 
 export type MessageKind =
-  | "message"
-  | "reply"
-  | "notice"
-  | "reference"
-  | "request"
-  | "list"
-  | "suggestion";
+  "message" | "reply" | "notice" | "reference" | "request" | "list" | "suggestion";
 
 /** A message as the chat holds it. */
 export interface StoredMessage {

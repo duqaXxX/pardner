@@ -131,16 +131,9 @@ export interface DeletionWorld {
 
 /** Why a deletion may not be placed: `decode` is the structure, the rest are design 3.4's rules, in this order. */
 export type DeletionRule =
-  | "decode"
-  | "device"
-  | "signature"
-  | "channel"
-  | "space"
-  | "authority"
-  | "target";
+  "decode" | "device" | "signature" | "channel" | "space" | "authority" | "target";
 export type DeletionVerdict =
-  | { ok: true; value: { deletion: Deletion; id: Bytes } }
-  | { ok: false; rule: DeletionRule };
+  { ok: true; value: { deletion: Deletion; id: Bytes } } | { ok: false; rule: DeletionRule };
 
 /**
  * Whether a deletion may be placed (design 3.4): the structure, the signer (an active device of

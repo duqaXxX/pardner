@@ -34,9 +34,7 @@ export function previewLabel(hidden: number): string {
 
 /** `whole`: as the engine lays it out. `squeezed`: wrapped, the `floored` columns no narrower than the floor and the others unwrapped. `preview`: the first `drawn` columns and a footer. */
 export type Fit =
-  | { is: "whole" }
-  | { is: "squeezed"; floored: boolean[] }
-  | { is: "preview"; drawn: number };
+  { is: "whole" } | { is: "squeezed"; floored: boolean[] } | { is: "preview"; drawn: number };
 
 /** How a table of columns this wide, unwrapped, is drawn in `width`. A column's floor is the lesser of `FLOOR` and its natural width. */
 export function fitOf(natural: readonly number[], width: number): Fit {

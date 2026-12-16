@@ -6,14 +6,7 @@
 import { type Doc, type Selection, sameSel } from "./model.ts";
 
 export type StepKind =
-  | "typing"
-  | "deleting"
-  | "tool"
-  | "return"
-  | "paste"
-  | "cut"
-  | "composition"
-  | "chip";
+  "typing" | "deleting" | "tool" | "return" | "paste" | "cut" | "composition" | "chip";
 
 /** What a step restores: the document and the selection. */
 export interface Snapshot {

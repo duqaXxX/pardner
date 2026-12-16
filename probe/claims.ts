@@ -27,12 +27,7 @@ export interface Claim {
 
 /** One fact a claim rests on: a name, a count, a flag, a fixed answer, a record type. */
 export type Fact =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly Fact[]
-  | { readonly [key: string]: Fact };
+  string | number | boolean | null | readonly Fact[] | { readonly [key: string]: Fact };
 
 /** What a claim saw, as facts by name; it is kept per release (`verdicts.ts`). */
 export type Facts = { readonly [key: string]: Fact };

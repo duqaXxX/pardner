@@ -129,8 +129,7 @@ function turnEndLine(turnEnd: TurnEndFields): string {
 }
 
 type Segment =
-  | { readonly kind: "text"; text: string }
-  | { readonly kind: "task"; update: TaskUpdate };
+  { readonly kind: "text"; text: string } | { readonly kind: "task"; update: TaskUpdate };
 
 /** What a call's `signal` does (seam.ts): the caller stops waiting, the call runs to its end. */
 export function releasing<T>(call: Promise<T>, signal: AbortSignal | undefined): Promise<T> {

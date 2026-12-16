@@ -11,10 +11,7 @@ export type Persist = { incarnation: Bytes } | { kept: Kept } | { putBack: true 
 
 /** How a recovery connection ended (recovery design 2.3): the verified log of a reading connection, the relay's answer to the reset, its refusal, or a log it made up. */
 export type RecoveryOutcome =
-  | { log: readonly LoggedEntry[] }
-  | { code: number }
-  | { refused: number }
-  | { fault: string };
+  { log: readonly LoggedEntry[] } | { code: number } | { refused: number } | { fault: string };
 
 /** What the driver performs, in the order returned: a `wake` replaces the timer, a `persist` is finished first. */
 export type Effect =
