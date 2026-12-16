@@ -64,8 +64,7 @@ export type MessageRule =
   | "to"
   | "re";
 export type MessageVerdict =
-  | { ok: true; value: { message: Message; id: Bytes } }
-  | { ok: false; rule: MessageRule };
+  { ok: true; value: { message: Message; id: Bytes } } | { ok: false; rule: MessageRule };
 
 /** The kind of a bot's start (6.4): a start belongs to the run that wrote it. */
 export const KIND_START = 3;

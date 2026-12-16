@@ -70,12 +70,7 @@ export interface StreamFailure {
 
 /** A wire record, or something the process does at that point. */
 export type Scripted =
-  | JsonObject
-  | AskCall
-  | HookRun
-  | TranscriptWrite
-  | EndOfStream
-  | StreamFailure;
+  JsonObject | AskCall | HookRun | TranscriptWrite | EndOfStream | StreamFailure;
 export type Batch = readonly Scripted[];
 
 export const END: EndOfStream = { end: true };

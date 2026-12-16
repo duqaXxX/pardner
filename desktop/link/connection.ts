@@ -76,12 +76,9 @@ type Refused<Why> = { is: "refused"; why: Why } | Ended;
 
 /** A device act on the log the link holds: a pairing checked or its add built, or a removal built. */
 export type DeviceRequest =
-  | { act: "check" | "add"; device: DeviceKeys; proof: Bytes }
-  | { act: "remove"; target: Bytes };
+  { act: "check" | "add"; device: DeviceKeys; proof: Bytes } | { act: "remove"; target: Bytes };
 export type Built =
-  | { is: "checked" }
-  | { is: "built"; entry: SignedEntry }
-  | Refused<DeviceActError>;
+  { is: "checked" } | { is: "built"; entry: SignedEntry } | Refused<DeviceActError>;
 /** A change of the app's outbox. `not-saved`: the write that held it failed, so the caller keeps what was typed. */
 export type Queued<Why> = { is: "queued"; name: Bytes } | { is: "not-saved" } | Refused<Why>;
 export type Created = { is: "created" | "not-saved"; channel: Bytes } | Refused<CreateError>;
@@ -89,8 +86,7 @@ export type Created = { is: "created" | "not-saved"; channel: Bytes } | Refused<
 export type Fetched = { is: "file"; bytes: Bytes } | { is: "gone" } | Ended;
 export type Paged = { is: "asked"; page: number } | Refused<Extract<PageAnswer, string>>;
 export type Candidates =
-  | { is: "candidates"; list: SearchCandidate[] }
-  | Refused<"not-ready" | "bad-input">;
+  { is: "candidates"; list: SearchCandidate[] } | Refused<"not-ready" | "bad-input">;
 export type SearchOpened = { is: "asked" } | Refused<Extract<SearchAnswer, string>>;
 /** What a recovery reads of the log (recovery design 2.6): every epoch, the keys the log named and the current one. */
 export interface RecoveryReading {

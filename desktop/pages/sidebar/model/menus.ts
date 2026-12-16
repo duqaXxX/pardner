@@ -105,8 +105,7 @@ export const addMenu = ({ ready, current }: { ready: boolean; current: boolean }
  * while another is open replaces it, and the act of the first ends without closing the second.
  */
 export type SectionEdit =
-  | { is: "new"; channel?: Hex; opening: number }
-  | { is: "rename"; section: string };
+  { is: "new"; channel?: Hex; opening: number } | { is: "rename"; section: string };
 
 const sameEdit = (a: SectionEdit, b: SectionEdit): boolean =>
   a.is === "new"

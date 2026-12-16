@@ -50,8 +50,7 @@ interface LinkStore {
 }
 
 export type CancelNote =
-  | { is: "wait-for-answer" | "confirm-unreachable" }
-  | { is: "failed"; why: string };
+  { is: "wait-for-answer" | "confirm-unreachable" } | { is: "failed"; why: string };
 
 export interface PairingState {
   readonly link: PairingLink;

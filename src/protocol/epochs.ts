@@ -54,19 +54,11 @@ export interface HistorySeal extends EpochSeal {
 
 /** Why an entry may not follow the epochs: `decode` is the structure, the rest are security design 4's rules. */
 export type EpochRule =
-  | "decode"
-  | "heads"
-  | "device"
-  | "signature"
-  | "position"
-  | "prev"
-  | "channel"
-  | "recipients";
+  "decode" | "heads" | "device" | "signature" | "position" | "prev" | "channel" | "recipients";
 
 export type EpochVerdict = { ok: true; value: LoggedEpoch } | { ok: false; rule: EpochRule };
 export type HistoryVerdict =
-  | { ok: true; value: HistorySeal }
-  | { ok: false; rule: "decode" | "device" | "signature" };
+  { ok: true; value: HistorySeal } | { ok: false; rule: "decode" | "device" | "signature" };
 
 const SEALED = 48; // a 32-byte key and the 16-byte tag
 const EMPTY = new Uint8Array(0);

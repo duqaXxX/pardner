@@ -1055,8 +1055,7 @@ export interface PermissionRequest {
 }
 
 export type PermissionAnswer =
-  | { readonly allow: true }
-  | { readonly allow: false; readonly message: string };
+  { readonly allow: true } | { readonly allow: false; readonly message: string };
 
 export interface QuestionOption {
   readonly label: string;

@@ -28,9 +28,7 @@ import { Markdown } from "../../../../desktop/pages/shared/markdown/view.tsx";
 type RunSpec = readonly [text: string, marks?: Marks, atom?: string];
 type BlockSpec = readonly [type: Parameters<typeof block>[0], runs: readonly RunSpec[]];
 type Edit =
-  | { replace: number; block: BlockSpec }
-  | { insert: number; block: BlockSpec }
-  | { remove: number };
+  { replace: number; block: BlockSpec } | { insert: number; block: BlockSpec } | { remove: number };
 
 declare global {
   var ready: boolean;

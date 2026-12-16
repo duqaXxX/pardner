@@ -37,9 +37,7 @@ const told = new Set<string>();
 export class HeldElsewhere extends Error {}
 
 export type Condition =
-  | { state: "none" }
-  | { state: "whole"; relay: Uint8Array }
-  | { state: "not whole"; why: string };
+  { state: "none" } | { state: "whole"; relay: Uint8Array } | { state: "not whole"; why: string };
 
 /**
  * Locks `dir` for this process, on a descriptor that also serves its `fsync` and rule 11. Node

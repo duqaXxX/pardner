@@ -444,9 +444,7 @@ function until<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
  * no trust would cover.
  */
 export type RepositoryVerdict =
-  | { readonly trusted: Repository }
-  | { readonly untrusted: Repository }
-  | null;
+  { readonly trusted: Repository } | { readonly untrusted: Repository } | null;
 
 /** The turn-end message's git reading: the state, and the repository whose missing trust left it empty. */
 export interface GitReading {

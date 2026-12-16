@@ -706,11 +706,7 @@ export interface ApprovalRequest extends PermissionRequest {
 
 /** What `ThreadChat.ask` puts to the owner. */
 export type OwnerRequest =
-  | ApprovalRequest
-  | QuestionRequest
-  | HoldRequest
-  | ShellRequest
-  | TerminalRequest;
+  ApprovalRequest | QuestionRequest | HoldRequest | ShellRequest | TerminalRequest;
 
 /** The owner's answer to a request, by the request's type. */
 export type OwnerAnswer =
