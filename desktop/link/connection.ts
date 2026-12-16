@@ -11,6 +11,7 @@ import { RenamedOnly } from "../../src/platform-node/key-file.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
 import type { DeviceKeys } from "../../src/protocol/device-log.ts";
+import { deviceId } from "../../src/protocol/ids.ts";
 import {
   type AppEffect,
   type AppLink,
@@ -168,6 +169,8 @@ interface Task {
 }
 
 export class RelayConnection {
+  /** This device's id, which a message it writes names where its header carries its sender (a field message's `re`). */
+  readonly self: Bytes;
   #link: AppLink;
   #endpoint: RelayEndpoint;
   #store: LinkStore;
@@ -209,6 +212,7 @@ export class RelayConnection {
     const signing = o.platform.publicKey(SIGN);
     const receiving = o.platform.publicKey(RECEIVE);
     if (!signing.ok || !receiving.ok) throw new Error("a key this Mac needs is missing");
+    this.self = deviceId(o.platform, signing.value, receiving.value);
     const { identity } = o.store;
     if (
       !bytesEqual(identity.signing, signing.value) ||
@@ -427,7 +431,7 @@ export class RelayConnection {
     });
   }
 
-  /** The floor of `channel` or of its thread `root`: every message at or above it is held. Null once the connection ended. */
+  /** The floor of `channel` or of its thread `root`: every message at or above it is held, field messages apart. Null once the connection ended. */
   floor(channel: Bytes, root?: Reference): Promise<number | null> {
     return this.#call<number | null>(null, (answer) => answer(this.#link.floor(channel, root)));
   }

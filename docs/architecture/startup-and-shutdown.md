@@ -49,6 +49,8 @@ reaches an agent or a chat.
    (`ChatProvider.index`), asks for the first one.
 9. It starts the chat (`ChatProvider.start`, given the `Inbound`), which opens the chat's connection. Once
    connected, the daemon rewrites the message a restart left (`notices.rewriteRestartNotice`), if one was kept.
+   For a chat that holds a thread's title apart from its messages (`ChatProvider.publishTitle`), it also
+   gives it the titles not given yet (`title.publishTitles`), beside the run.
 
 `daemon.main` is the daemon's entry point. A `ConfigError`, a `StateError` or `AlreadyRunning` is logged with
 its message, any other failure of `daemon.run` by its name alone, and the process exits with 1. A
@@ -132,12 +134,14 @@ text, since it can quote a message; the daemon logs the states of the connection
   task.
 
 When no session is working, after `daemon.DRAIN_LIMIT_SECONDS`, or on a second signal (and at once
-on `SIGINT` or a failure), the daemon stops the scheduled cleanup and tells every thread whose
-session would lose plan mode with its process. It waits for those lines to be taken by the chat
-(`ChatProvider.flushed`), 5 seconds at most: a line posted later, from a session's close, would wait
-in the outbox until the next start. A daemon that died instead says it at its next start, from the
-settings its own messages carry (`ChatInbound.planLost`). It then stops the chat (`ChatProvider.stop`: the provider closes its connection and tells its
-listeners it is stopping), closes
+on `SIGINT` or a failure), the daemon stops the scheduled cleanup and waits for
+`title.publishTitles` to end, which the same stop has told to take no further thread. It then tells
+every thread whose session would lose plan mode with its process, and waits for those lines to be
+taken by the chat (`ChatProvider.flushed`), 5 seconds at most: a line posted later, from a session's
+close, would wait in the outbox until the next start. A daemon that died instead says it at its next
+start, from the settings its own messages carry (`ChatInbound.planLost`). After that the daemon
+stops the chat (`ChatProvider.stop`: the provider closes its connection and tells its listeners it
+is stopping), closes
 every session (`SessionManager.closeAll`), closes the chat (`ChatProvider.close`: a provider with a
 session index publishes it a last time), closes the agent
 (`AgentBackend.close`: Claude ends its usage probe) and releases the lock. A step that fails is

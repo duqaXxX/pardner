@@ -39,6 +39,7 @@ import {
   GOOD,
   HELD,
   ID,
+  NOTE,
   NOTICE,
   OTHER,
   OWN,
@@ -981,6 +982,26 @@ test("the main window sends a panel's fields, an issue window those of a new iss
       );
     }
   }
+});
+
+test("a thread's note is channels:send's, up to 500 code points, and the main window's alone", () => {
+  const send = REQUESTS["channels:send"].arg;
+  const note = (text: string, thread: unknown = REF) => ({
+    message: { is: "note", channel: ID, thread, text },
+  });
+  assert.equal(send.is(note("")), true, "an empty note removes it");
+  assert.equal(send.is(note("😀".repeat(500))), true, "500 code points of two units each");
+  assert.equal(send.is(note("😀".repeat(501))), false);
+  assert.equal(send.is(note("x".repeat(501))), false);
+  assert.equal(send.is({ message: { is: "note", channel: ID, text: "x" } }), false, "no thread");
+  assert.equal(send.is(NOTE), true);
+  for (const { where, bad } of wrongShapes(NOTE)) assert.equal(send.is(bad), false, where);
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    assert.equal(
+      senderMayCall(kind, OWN, "channels:send", note("why")),
+      kind === "main",
+      `${kind}`,
+    );
 });
 
 test("composer:move is the main window's alone, between two places", () => {

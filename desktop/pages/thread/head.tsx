@@ -1,5 +1,5 @@
 /**
- * The thread panel's head: the session's title, the
+ * The thread panel's head: the session's title, the note's `ⓘ` and the
  * `…` menu of the thread, popped through the host, and the session's data under them. With a panel to switch to, the title and the data are
  * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
  * attribute values.
@@ -15,6 +15,14 @@ import { shownSessionTitle } from "../shared/reading/naming.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
+import { noteView } from "./note.ts";
+import {
+  NoteButton,
+  NotePopover,
+  type NoteSources,
+  usePopoverNames,
+  useThreadNote,
+} from "./note.tsx";
 import "./head.css";
 
 /** What the head's menu needs of the window; the column's menus give the same. */
@@ -80,12 +88,13 @@ function SessionRow({
   );
 }
 
-/** The head of the column of one thread: its title, its actions, close, and the session's data when the bot sent them. */
+/** The head of the column of one thread: its title, its note, its actions, close, and the session's data when the bot sent them. */
 export function ThreadHead({
   store,
   channel,
   thread: key,
   menus,
+  notes,
   onClose,
   closeLabel = "Close the thread",
   goTo,
@@ -97,6 +106,8 @@ export function ThreadHead({
   /** The key of the thread's opening message. */
   thread: string;
   menus: HeadMenus;
+  /** What the thread's note is written through. */
+  notes: NoteSources;
   onClose(): void;
   /** The close button's name where it closes more than the thread, as in the viewer's card. */
   closeLabel?: string | undefined;
@@ -113,6 +124,8 @@ export function ThreadHead({
     const bot = held()?.bot;
     return bot === undefined ? undefined : store.snapshot().reading.profiles.get(bot);
   });
+  const note = useThreadNote(store, notes, channel, key);
+  const popover = usePopoverNames();
   if (!thread) return null;
   const title = shownSessionTitle(thread);
   const line = sessionLine(thread.session, thread.costUsage, profile);
@@ -120,12 +133,26 @@ export function ThreadHead({
   const stored = thread.settings?.choice.advisor;
   const advisor = stored && (profile?.models.find((m) => m.value === stored)?.name ?? stored);
   const offered = offerForThread(thread, menus.devices());
-  const actions = async (label: string) => {
-    const items = [{ is: "item" as const, id: "delete", label }];
+  const shownNote = note.view?.text ?? "";
+  const locked = note.view?.locked === true;
+  // A note is written on a thread whose opening message is held, and never over one that did not read here.
+  const notable = thread.root !== undefined && !locked;
+  const actions = async () => {
+    const items = [
+      ...(notable
+        ? [{ is: "item" as const, id: "note", label: shownNote === "" ? "Add note" : "Edit note" }]
+        : []),
+      ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
+    ];
     const choice = await menus.host.popMenu({ items }).catch(() => null);
     // The thread as it is held when the choice is made, not when the menu opened.
-    const now = choice === "delete" ? held() : undefined;
-    const offer = now && offerForThread(now, menus.devices());
+    const now = choice === null ? undefined : held();
+    if (choice === "note" && now?.root !== undefined) {
+      const fresh = noteView(now, notes.link.get().channels?.outboxes[channel]);
+      if (!fresh.locked) note.edit(fresh.text);
+      return;
+    }
+    const offer = choice === "delete" && now && offerForThread(now, menus.devices());
     if (offer) menus.onDelete(offer.ask);
   };
   const heading = title !== undefined && (
@@ -159,12 +186,16 @@ export function ThreadHead({
           </svg>
         </Button>
       )}
-      {offered && (
+      {notable && shownNote !== "" && (
+        <NoteButton target={popover.id} pressed={note.open?.is === "view"} kept={note.kept} />
+      )}
+      {(notable || offered) && (
         <Button
           kind="icon"
           aria-label="Thread actions"
           aria-haspopup="menu"
-          onClick={() => void actions(offered.title)}
+          style={{ anchorName: popover.anchor }}
+          onClick={() => void actions()}
         >
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
             <circle cx="3" cy="8" r="1.4" />
@@ -172,6 +203,10 @@ export function ThreadHead({
             <circle cx="13" cy="8" r="1.4" />
           </svg>
         </Button>
+      )}
+      {/* Kept while the note locks under an open field: its line says why Save is off. */}
+      {thread.root !== undefined && (
+        <NotePopover id={popover.id} anchor={popover.anchor} note={note} />
       )}
     </>
   );

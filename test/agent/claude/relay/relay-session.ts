@@ -9,6 +9,7 @@ import type { TestContext } from "node:test";
 import type { QuestionRequest } from "../../../../src/agent/seam.ts";
 import { RelayProvider } from "../../../../src/chat/relay/provider.ts";
 import { buildFlows } from "../../../../src/core/flows/flows.ts";
+import { fieldSlot } from "../../../../src/protocol/fields.ts";
 import { botOn, hex, incarnation, rig } from "../../../chat/relay/relay-rig.ts";
 import { platform } from "../../../relay/support.ts";
 import { fill } from "../../../relay/world.ts";
@@ -178,8 +179,10 @@ export async function relayWorld(t: TestContext) {
           .map((m) => ({ name: name(m), re: re(m), body: r.body(m) as JsonObject })),
         cuts: of(6).map((m) => re(m)),
         requests: requests.map((m) => ({ name: name(m), body: r.body(m) as JsonObject })),
-        // A line's edit (a body with a task) names a line's text: the turn's lines are not requests.
+        // A line's edit (a body with a task) names a line's text, and a thread's field message names
+        // a field: neither is the edit of a request.
         edits: of(11)
+          .filter((m) => fieldSlot(platform, m) === undefined)
           .filter((m) => (r.body(m) as JsonObject).task === undefined)
           .map((m) => ({ re: re(m), body: r.body(m) as JsonObject })),
       };

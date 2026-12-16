@@ -1,0 +1,73 @@
+/* The note's popover under the head's `…`, toward the column's start, flipped where it does not fit. Its text can be selected, the head's
+   cannot. */
+.pd-note-popover {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  inset: auto;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  margin: 6px 0;
+  padding: var(--space-gap);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+  user-select: text;
+}
+
+.pd-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+
+/* The note as it was written: its line breaks kept, a long word broken; a long one scrolls (`scroll` of base.css). */
+.pd-note-text {
+  max-height: 240px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The note that came while the field was open, set apart from the field under it. */
+.pd-note-other {
+  max-height: 120px;
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+}
+
+.pd-note-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 62px;
+  padding: 7px calc(var(--space-gap) * 1.25);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 18px;
+  resize: vertical;
+}
+
+.pd-note-line {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-note-line[data-failed] {
+  color: var(--color-del-text);
+}
+
+.pd-note-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-gap);
+}

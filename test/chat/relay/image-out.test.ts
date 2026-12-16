@@ -14,6 +14,7 @@ import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { Reply, TaskUpdate } from "../../../src/chat/seam.ts";
 import { setWriter } from "../../../src/log.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
+import { platform as nodePlatform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
@@ -21,6 +22,7 @@ const prompt = "ab".repeat(32) + "cd".repeat(16);
 const ref = { channel: "01".repeat(32), thread: prompt };
 /** Every name the provider draws is sixteen 0x11 bytes: the vector's line. */
 const platform = {
+  ...nodePlatform,
   random: (n: number) => new Uint8Array(n).fill(0x11),
   now: () => 1_764_000_000_000,
 };

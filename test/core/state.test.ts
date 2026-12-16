@@ -1550,6 +1550,29 @@ test("the terminals the owner allowed round trip, are written only when set, and
   assert.deepEqual(mustThread(new StateStore(old, { modules: MODULES })).terminalsAllowed, []);
 });
 
+test("a title published round trips, is written only once true, survives a new session, and old files load", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD, SESSION);
+  assert.equal(mustThread(store).titlePublished, false);
+  assert.equal("title_published" in written(path), false);
+  store.markTitlePublished(CHANNEL, THREAD);
+  assert.equal(written(path).title_published, true);
+  assert.equal(mustThread(new StateStore(path, { modules: MODULES })).titlePublished, true);
+  store.setSession(CHANNEL, THREAD, "session-other");
+  assert.equal(mustThread(store).titlePublished, true, "the thread's title stays published");
+  store.markTitlePublished(CHANNEL, "thread-unknown"); // unknown: a no-op
+  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
+  const odd = join(dir, "odd.json");
+  writeThreadFile(odd, dir, { directory: dir, session_id: SESSION, title_published: "yes" });
+  assert.equal(mustThread(new StateStore(odd, { modules: MODULES })).titlePublished, false);
+  const old = join(dir, "old.json");
+  writeThreadFile(old, dir, { directory: dir, session_id: SESSION });
+  assert.equal(mustThread(new StateStore(old, { modules: MODULES })).titlePublished, false);
+});
+
 // A channel's defaults (session settings design 3.2): what its next thread starts with.
 const PLAN_DEFAULTS = { model: "big", effort: "full", mode: "plan" } as const;
 

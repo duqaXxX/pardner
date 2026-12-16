@@ -102,6 +102,22 @@ export type LineState =
   | { readonly is: "running"; readonly since?: number }
   | { readonly is: "waiting" | "written" | "interrupted" };
 
+/** The thread's note (thread fields design 7): the text of the newest readable note of an app device, which device wrote it, and where. */
+export interface ThreadNote {
+  /** Up to 500 characters; empty for no note. */
+  readonly text: string;
+  readonly sender: Hex;
+  readonly position: number;
+  readonly time: number;
+}
+
+/** Where the newest readable field message of each of the bot's slots stands: a slot held wins over what the ordinary messages say. */
+export interface FieldPlaces {
+  readonly title?: number;
+  readonly settings?: number;
+  readonly work?: number;
+}
+
 /** The sets a fold reads at the moment it runs: the person's own devices and bots (a thread keeps no copy of them). */
 export interface FoldContext {
   readonly own: ReadonlySet<Hex>;
@@ -130,16 +146,26 @@ export interface Thread {
   readonly reasons: ReadonlyMap<string, Refusal>;
   /** The time of the newest message of the session's bot: the sessions board's order. */
   readonly lastReply?: number;
+  /** The session's title: from the bot's `title` slot when one reads, else from its newest title message. */
   readonly sessionTitle?: string;
-  /** The session's line, from the newest work's end of its bot that has one. */
+  /** The session's line: from the bot's `work` slot when one reads, else from the newest work's end of its bot that has one. */
   readonly session?: string;
-  /** What the session runs with, from the newest `settings` of the bot's lines and turn-end messages. */
+  /** What the session runs with: from the bot's `settings` slot when one reads, else from the newest `settings` of its lines and turn-end messages. */
   readonly settings?: ThreadSettings;
-  /** `session` is from a work's end that came after `settings` and carries none: its line is newer than they are. */
+  /**
+   * The session's line is newer than `settings`: with a `work` or a `settings` slot, the newest `work` slot is newer than the newest `settings` slot
+   * (#518); with neither, `session` is from a work's end that came after `settings` and carries none.
+   */
   readonly settingsBehind?: true;
+  /** The bot's slots that hold a readable field message (thread fields design 7). */
+  readonly fieldPlaces?: FieldPlaces;
+  /** The newest readable note of an app device; absent when none was read. */
+  readonly note?: ThreadNote;
+  /** The newest note of an app device did not open or does not read on this device: an older readable one may stand in `note`, and no note is written over it. */
+  readonly noteUnreadable?: true;
   /** The words the app itself sent in this thread that change a value, by their message. */
   readonly sentWords: ReadonlyMap<string, string>;
-  /** The newest `usage` among this thread's works' ends that carries a cost: the thread's line. */
+  /** The `usage` of the bot's `work` slot when one reads, else the newest `usage` among this thread's works' ends that carries a cost: the thread's line. */
   readonly costUsage?: SessionUsage;
   /** The bot's guess at the owner's next prompt, while nothing has come after it. */
   readonly hint?: string;
@@ -425,9 +451,10 @@ export class ThreadDraft {
       this.#set("hint", this.#lastItemIsPrompt() ? undefined : m.sessionText.guess);
       return;
     }
-    if (fromBot && body.is === "text" && m.settings) {
+    const places = this.#w.fieldPlaces;
+    if (fromBot && body.is === "text" && m.settings && places?.settings === undefined) {
       this.#set("settings", m.settings);
-      this.#set("settingsBehind", undefined);
+      if (places?.work === undefined) this.#set("settingsBehind", undefined);
     }
     // The bot's line to a word the app sent is read above and not drawn when it confirms the word; a refusal, a line that reports another value, and
     // a line with no `answers` (an older bot) are drawn.
@@ -589,20 +616,72 @@ export class ThreadDraft {
     if (fromBot) this.#lastReply(m.time);
   }
 
+  /**
+   * A field message of the thread (thread fields design 7), in position order: the newest that reads, of the thread's bot for its three slots and of an
+   * app device for the note, wins over the ordinary messages. One that does not read changes nothing but the note's `noteUnreadable`.
+   */
+  takeField(m: Message): void {
+    const { field } = m;
+    if (!field) return;
+    if (field.slot === "note") {
+      if (field.senderKind !== "app") return;
+      // One that opened and does not read is unread as one that did not open: an editor saving over it would lose a newer note unseen.
+      if (field.value?.slot !== "note") this.#set("noteUnreadable", true);
+      else {
+        const { sender, position, time } = m;
+        this.#set("note", { text: field.value.note, sender, position, time });
+        this.#set("noteUnreadable", undefined);
+      }
+      return;
+    }
+    const value = field.value;
+    if (this.#w.bot === undefined || m.sender !== this.#w.bot || value === undefined) return;
+    switch (value.slot) {
+      case "title":
+        this.#set("sessionTitle", value.title === "" ? undefined : value.title);
+        break;
+      case "settings": {
+        const { model, effort, mode, advisor, bypass } = value.settings;
+        const choice = { model, effort, mode, ...(advisor !== undefined && { advisor }) };
+        this.#set("settings", { choice, bypass });
+        break;
+      }
+      case "work":
+        this.#set("session", value.session);
+        // -0 reads as 0, as a turn-end's cost does: never `$-0.00`.
+        this.#set("costUsage", value.usage && { at: value.usage.at, cost: value.usage.cost || 0 });
+        break;
+      default:
+        return;
+    }
+    const places = { ...this.#w.fieldPlaces, [value.slot]: m.position };
+    this.#set("fieldPlaces", places);
+    // Only a work or a settings slot moves the mark: with neither held, the ordinary messages keep deciding it.
+    if (value.slot === "title") return;
+    const behind =
+      (places.work ?? Number.NEGATIVE_INFINITY) > (places.settings ?? Number.NEGATIVE_INFINITY);
+    this.#set("settingsBehind", behind ? true : undefined);
+  }
+
   /** What the session's bot says around its turn; false for a text that is no reply (a title). */
   #sessionText(m: Message, text: NonNullable<Message["sessionText"]>): boolean {
     switch (text.is) {
       case "title":
-        if (text.title !== undefined) this.#set("sessionTitle", text.title);
+        if (text.title !== undefined && this.#w.fieldPlaces?.title === undefined)
+          this.#set("sessionTitle", text.title);
         return false;
       case "run":
         this.#items().push(m);
         break;
       case "turn-end":
         if (text.duration !== undefined) this.#items().push(m);
+        // The work slot holds the line and the cost whole; with either slot, the slots alone say whether the settings are behind.
+        if (this.#w.fieldPlaces?.work !== undefined) break;
         if (text.session !== undefined) {
           this.#set("session", text.session);
-          if (!m.settings && this.#w.settings) this.#set("settingsBehind", true);
+          const places = this.#w.fieldPlaces;
+          if (!m.settings && this.#w.settings && places?.settings === undefined)
+            this.#set("settingsBehind", true);
         }
         if (
           text.usage?.cost !== undefined &&

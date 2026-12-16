@@ -73,7 +73,7 @@ function setup(options: { prompt?: boolean; refuse?: (d: Draft) => boolean } = {
     self,
     outbox,
     inbound,
-    { random: platform.random.bind(platform), now: () => now },
+    { ...platform, now: () => now },
     inertOrder(self),
     undefined,
     clock,

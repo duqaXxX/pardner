@@ -1,12 +1,15 @@
 /**
  * The bot's own settings read back (#514): at the run's first rest the core is told each thread whose
- * newest settings say a plan mode that ended with the process of an earlier run, ahead of the run's prompts.
+ * newest settings say a plan mode that ended with the process of an earlier run, ahead of the run's prompts. A thread's
+ * settings field, when it has one, decides over its texts' settings, except a newer text that says plan
+ * (thread fields design 5).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { idOf, toHex } from "../../../src/chat/relay/hex.ts";
 import type { ThreadRef, ThreadSettings } from "../../../src/chat/seam.ts";
+import { fieldName } from "../../../src/protocol/fields.ts";
 import { channel, fill } from "../../protocol/sequence.ts";
 import { E1, inc, rig, wait } from "./inbound-rig.ts";
 
@@ -223,4 +226,83 @@ test("a core that fails on one thread is still told of the next", async () => {
   await wrote(r, settings(), other);
   await rest(r);
   assert.deepEqual(told, [ref(), ref(other)]);
+});
+
+/** The bot's own settings field (thread fields design 5) carrying `value`, read back from the journal. */
+async function field(r: Rig, value: unknown, at = root) {
+  r.bot.say({
+    kind: 11,
+    thread: at,
+    re: { device: r.bot.id, name: fieldName(r.bot.platform, at, "settings") },
+    content: JSON.stringify({ settings: value }),
+  });
+  r.bot.flush(r.seq, E1, inc);
+  await r.feed();
+}
+
+test("a thread's newest settings field decides over an older text's plan and a newer text's normal", async () => {
+  const r = rig();
+  const told = listening(r);
+  await wrote(r, settings());
+  await field(r, settings({ mode: "normal" }));
+  await field(r, settings({ effort: "brief" }), other);
+  await wrote(r, settings({ mode: "normal" }), other);
+  await rest(r);
+  assert.deepEqual(told, [[ref(other), settings({ effort: "brief" })]]);
+});
+
+test("a lost plan told by a line whose field never landed is told again at the next start", async () => {
+  const r = rig();
+  const told = listening(r);
+  await field(r, settings());
+  await wrote(r, settings({ mode: "normal" }));
+  await rest(r);
+  assert.deepEqual(told, [[ref(), settings()]]);
+});
+
+test("a settings field that does not read leaves the newest as it was", async () => {
+  const r = rig();
+  const told = listening(r);
+  await field(r, settings());
+  await field(r, settings({ mode: "turbo" }));
+  await field(r, "normal");
+  await rest(r);
+  assert.deepEqual(told, [[ref(), settings()]]);
+});
+
+test("a settings field of another device's is not read", async () => {
+  const r = rig();
+  const told = listening(r);
+  await wrote(r, settings());
+  r.app.say({
+    kind: 11,
+    thread: root,
+    re: { device: r.app.id, name: fieldName(r.bot.platform, root, "settings") },
+    content: JSON.stringify({ settings: settings({ mode: "normal" }) }),
+  });
+  r.app.flush(r.seq, E1, inc);
+  await r.feed();
+  await rest(r);
+  assert.deepEqual(told, [[ref(), settings()]]);
+});
+
+test("a text that says plan, newer than the newest settings field, is told: its own field was never queued", async () => {
+  const r = rig();
+  const told = listening(r);
+  await field(r, settings({ mode: "normal" }));
+  await wrote(r, settings({ effort: "brief" }));
+  await rest(r);
+  assert.deepEqual(told, [[ref(), settings({ effort: "brief" })]]);
+});
+
+test("a newer text's plan that stays is told nothing, and a plan text followed by a normal one leaves the field to decide", async () => {
+  const r = rig();
+  const told = listening(r);
+  await field(r, settings({ mode: "normal" }));
+  await wrote(r, settings({ planStays: true }));
+  await field(r, settings({ mode: "normal" }), other);
+  await wrote(r, settings(), other);
+  await wrote(r, settings({ mode: "normal" }), other);
+  await rest(r);
+  assert.deepEqual(told, []);
 });

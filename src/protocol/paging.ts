@@ -6,6 +6,7 @@
 import { bytesEqual } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
+import type { FieldSlot } from "./fields.ts";
 import {
   KIND_CHANNEL_NAME,
   KIND_PROFILE,
@@ -115,6 +116,45 @@ export function fallbacks(
     .map((l) => (l.at(-2) as Stub).position);
 }
 
+/**
+ * The newest field message of each slot and sender of each root in `roots` (`refKey`s) among `heads`, in position order (thread fields
+ * design 6): what the device holds of a root's fields beside the root. `slotOf` gives a stub's slot, `undefined` for any other message.
+ */
+export function newestFields(
+  heads: readonly Stub[],
+  roots: ReadonlySet<string>,
+  slotOf: (s: Stub) => FieldSlot | undefined,
+): Stub[] {
+  const newest = new Map<string, Stub>();
+  for (const s of heads) {
+    const root = s.h.thread && refKey(s.h.thread);
+    const slot = root && roots.has(root) ? slotOf(s) : undefined;
+    if (slot) newest.set(`${root} ${slot} ${idKey(s.h.sender)}`, s);
+  }
+  return [...newest.values()];
+}
+
+/**
+ * The roots a page asks or keeps under it (thread fields design 6 point 1), as `refKey`s: each message at `positions`, and each root `held`
+ * holds that one of them names by its `thread`.
+ */
+export function pageRoots(
+  heads: readonly Stub[],
+  positions: readonly number[],
+  held: (position: number) => boolean,
+): Set<string> {
+  const asked = new Set(positions);
+  const at = new Map(heads.map((s) => [rootKey(s), s]));
+  const roots = new Set<string>();
+  for (const s of heads) {
+    if (!asked.has(s.position)) continue;
+    roots.add(rootKey(s));
+    const top = s.h.thread && at.get(refKey(s.h.thread));
+    if (top && held(top.position)) roots.add(rootKey(top));
+  }
+  return roots;
+}
+
 /** What a page asks (5.2, 5.3), the lowest position of its newest messages (the new floor) and whether nothing older is left to ask. */
 export interface Page {
   positions: number[];
@@ -124,8 +164,9 @@ export interface Page {
 
 /**
  * `seeds` and what they name, and so on down, among the messages below `floor` that `asks` takes (5.2's closure): what a message's `re`
- * names (directly, or the prompt whose answer a part names) and, when `threads` is set, the root it names by its `thread`. A page walks it
- * from its newest messages and a drop from the messages it keeps (5.4). Positions, the seeds' included.
+ * names (directly, or the prompt whose answer a part names) and, when `threads` is set, the root it names by its `thread`, unless `isField`
+ * says it is a field message (thread fields design 6 point 6). A page walks it from its newest messages and a drop from the messages it
+ * keeps (5.4). Positions, the seeds' included.
  */
 export function closureOf(
   heads: readonly Stub[],
@@ -133,6 +174,7 @@ export function closureOf(
   seeds: readonly Stub[],
   asks: (s: Stub) => boolean,
   answerOf: (prompt: Stub) => string,
+  isField: (s: Stub) => boolean,
   threads = true,
 ): Set<number> {
   const positions = new Set(seeds.map((s) => s.position));
@@ -147,7 +189,9 @@ export function closureOf(
         if (p.h.kind === KIND_PROMPT && p.position < floor) answers.set(answerOf(p), p);
     }
     const at = (r: Reference | undefined) => (r ? byRef.get(refKey(r)) : undefined);
-    return [at(re), re ? answers.get(idKey(re.name)) : undefined, threads ? at(thread) : undefined];
+    // A field's root comes with the root's own page (thread fields design 6 point 6): a field held today keeps no old root, and a page never brings one.
+    const root = threads && !isField(s) ? at(thread) : undefined;
+    return [at(re), re ? answers.get(idKey(re.name)) : undefined, root];
   };
   const queue = [...seeds];
   for (let s = queue.shift(); s; s = queue.shift())
@@ -164,20 +208,22 @@ export function closureOf(
  * the messages their `re` names (directly, or the prompt whose answer a part names) and, in a channel, the root each names by its
  * `thread`, and so on down, below the floor. A thread's page keeps to the thread's members and always asks its root. Ascending, so that a named message is
  * taken before what names it and a deletion's closure through `re` is fed in order (A2). `answerOf` gives the name a prompt's answer has.
+ * A field message (`isField`) takes none of the `PAGE` places and leaves nothing older to ask: it comes with its root (thread fields design 6 point 6).
  */
 export function pageOf(
   heads: readonly Stub[],
   floor: number,
   held: (position: number) => boolean,
   answerOf: (prompt: Stub) => string,
+  isField: (s: Stub) => boolean,
   root?: Reference,
 ): Page {
   const members = root && new Set(membersOf(heads, root).map((s) => s.position));
   const asks = (s: Stub) => !held(s.position) && (!members || members.has(s.position));
-  const below = heads.filter((s) => s.position < floor && asks(s));
+  const below = heads.filter((s) => s.position < floor && asks(s) && !isField(s));
   const newer = below.slice(-PAGE);
   const lowest = newer[0]?.position;
-  const positions = closureOf(heads, floor, newer, asks, answerOf, !members);
+  const positions = closureOf(heads, floor, newer, asks, answerOf, isField, !members);
   const top = root && members && heads.find((s) => rootKey(s) === refKey(root));
   if (top && asks(top)) positions.add(top.position);
   return {

@@ -43,6 +43,7 @@ import {
   openEpochSeal,
   openHistorySeal,
 } from "./epochs.ts";
+import { type FieldSlot, fieldName } from "./fields.ts";
 import { openBlob, sealBlobUnderKey } from "./files.ts";
 import { decodeFrame, encodeFrame, type Frame, frameLength, type Side } from "./frames.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
@@ -1121,6 +1122,10 @@ function outcome(
     case "cut-name":
     case "unread-name":
       return messageCase(p, file, c);
+    case "field-name": // the root's sender (`input`) and name (`id`), and the slot (`text`)
+      return toHex(
+        fieldName(p, { device: fromHex(c.input), name: fromHex(c.id) }, c.text as FieldSlot),
+      );
     case "deletion":
     case "deletion-encode":
     case "deletion-covers":
@@ -1341,6 +1346,7 @@ const STRUCTURES = [
   "arrangement",
   "deletion",
   "person",
+  "field",
 ];
 
 /**

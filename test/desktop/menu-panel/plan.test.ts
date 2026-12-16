@@ -217,6 +217,21 @@ test("a message of another thread does not end a session filled in from history"
   assert.deepEqual(told(old, deck.reading, { seen }), []);
 });
 
+test("a field message of the thread is no live message: it does not end a session filled in from history (thread fields design 7)", () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix it", ONE, 0);
+  deck.start(root, ONE, 1);
+  const old = deck.reading;
+  deck.answer(root, root, ONE, 30);
+  const seen = new Map([[ONE_ID, deck.position(root) + 2]]);
+  deck.send(11, ONE, BOT, { title: "Fix it" }, 40, {
+    thread: root,
+    re: [BOT, 0xf0],
+    field: { slot: "title", senderKind: "bot" },
+  });
+  assert.deepEqual(told(old, deck.reading, { seen }), []);
+});
+
 test("an interrupted session raises no done", () => {
   const deck = new Deck();
   const root = deck.prompt("fix it", ONE, 0);

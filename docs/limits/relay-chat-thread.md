@@ -2,11 +2,30 @@
 
 Back to [Limits](../limits.md).
 
+The sections of this page:
+
+- [The rows](#the-rows)
+- [A thread's title, model and mode, session line and cost in the app](#a-threads-title-model-and-mode-session-line-and-cost-in-the-app)
+- [A note on a thread](#a-note-on-a-thread)
+- [The reply's tool lines](#the-replys-tool-lines)
+- [A long block in the thread](#a-long-block-in-the-thread)
+- [The files of a message](#the-files-of-a-message)
+- [The place of an image in the text](#the-place-of-an-image-in-the-text)
+- [A deleted prompt](#a-deleted-prompt)
+- [The turn-end message's place](#the-turn-end-messages-place)
+- [A scheduled run's line (`/loop`)](#a-scheduled-runs-line-loop)
+- [The suggested next prompt](#the-suggested-next-prompt)
+- [An image a tool returns (a `Read` of a PNG, a browser screenshot)](#an-image-a-tool-returns-a-read-of-a-png-a-browser-screenshot)
+- [A file card's preview](#a-file-cards-preview)
+- [A file a call named, opened from its line](#a-file-a-call-named-opened-from-its-line)
+
 ## The rows
 
 | What differs | In the terminal | From the relay chat | Looked into |
 |---|---|---|---|
 | The reply's tool lines | A line for each call, with its status, and the terminal folds a run of calls into a count (`Read 3 files`) | A line for each call of a reply, as a text when the call starts and an edit when its status, output or preview changes. [More](#the-replys-tool-lines) | [#27](https://github.com/duqaXxX/pardner/issues/27) |
+| A thread's title, model and mode, session line and cost in the app | Read from the session that is open | Each is a message of the bot's own that the app loads with the thread's opening message. A thread from before this gets its title at the bot's first start and the rest at its next turn, and an older bot or app behaves otherwise. [More](#a-threads-title-model-and-mode-session-line-and-cost-in-the-app) | none |
+| A note on a thread | Not a terminal feature | One note per thread, which anyone in the channel can replace. A note saved offline replaces a newer one when it is sent, and two saves at the same moment are not detected. [More](#a-note-on-a-thread) | none |
 | A preview of a call in a thread | One scrollable block | The body is drawn in rows of at most 200 lines, so a selection stops at a row's end | none |
 | A long block in the thread | The terminal draws an Edit's whole diff, and a Write's first 10 lines followed by `… +N lines` (measured on Claude Code 2.1.332, 2026-11-27) | A call's preview body and a fenced code block of a message are drawn whole up to 30 lines. [More](#a-long-block-in-the-thread) | none |
 | A line past the size of a message | The whole call | The longest of the preview's body, the details and the output is cut at a line end with `… +N lines`; a single line past the limit is cut between characters and ends with `…`. A line that cannot fit even so is not written | none |
@@ -32,6 +51,32 @@ Back to [Limits](../limits.md).
 | A file a call named, opened from its line | The terminal shows a path as text and the editor opens it | The line carries the path as the agent wrote it (`Read`, `Edit`, `Write`, `NotebookEdit`), and the app shows the file in the viewer from a click on the line. [More](#a-file-a-call-named-opened-from-its-line) | none |
 | The size of a file the bot sends | A file of any size | 30 MB (31,457,280 bytes) as one file, for a click, `/open <path>` and `share_file`: a larger one is refused with a sentence, and so is one the relay will not take (its unnamed blobs are bounded per device). The relay keeps each file as long as the message that names it | none |
 | A file the owner opened, or the bot shared, while the bot restarts | Not a terminal feature | The copy of a file waiting to be sent is kept on disk beside the bot's state until its message is read back. A restart after the file was put and before its message was queued loses it: a click's prompt reads as cut, and a file row is lost with its turn. A copy lost from disk is sent as the message with a sentence in place of the file | none |
+
+### A thread's title, model and mode, session line and cost in the app
+
+The bot writes each of them as a [field message](../architecture/turns.md#a-threads-field-messages), and the app loads the newest of each with the thread's opening message, however much of the thread it holds. What stays different:
+
+- A thread titled before the bot was updated gets its title at the updated bot's first start, and its model, mode, session line and cost at its next turn. A thread whose bot never comes back, or whose session is no longer on disk, shows what the messages the app holds say.
+- With a bot older than the field messages, a new app reads all of them from the messages it holds, so a long thread can show none.
+- With a bot updated first, an app that is not updated shows what it showed before, and it downloads a thread it does not hold whole the first time in a launch that a field message of that thread arrives live: at the bot's first start that is every thread that gets its title then. Updating the apps on every Mac before the bot avoids it. The relay needs no update.
+- A bot downgraded after it wrote them: a new app keeps showing its last values over what the older bot writes.
+- The cost is written with the session line, so after a second person joins the channel it leaves at the thread's next turn.
+- A member who joined later and has no key for the messages of that time sees no value from them. When the newest value of a kind does not open or does not read on a Mac, an older one is not always loaded, and the app falls back to what the messages it holds say.
+- A value the bot could not queue stays at the older one until the bot next writes it.
+- A relay whose store went back in time gives an older value until the next write.
+- The older values stay on the relay, encrypted, until the thread is deleted: a turn adds one or two small messages.
+
+### A note on a thread
+
+The note is a field message an app writes, encrypted as the channel's messages are and never sent to the agent. Every person in the channel can edit it, from any of their Macs, and the one the relay placed last is the note.
+
+- A note saved while the Mac is offline is shown on that Mac until it is sent, also over a newer note from another Mac, and it replaces that note when it is sent.
+- A note that arrived while the field was open is shown before `Save` can replace it. Two `Save` presses at the same moment are not detected: the later message is the note and the other text is not shown.
+- When the newest note cannot be read on a Mac (no key for it, or a content its app refuses), that Mac offers no `Add note` or `Edit note` on the thread, and shows no `ⓘ`.
+- A note being typed when the thread is closed is discarded. A note the relay refuses after its field was closed is not saved and nothing says so.
+- Deleting a thread removes the notes its deleter wrote. A note another person wrote stays on the relay, encrypted, as their messages do, and no app shows it.
+- A device stolen and not yet removed can write a note as it can write messages.
+- An app older than the note shows none and draws nothing for it, except a note it has no key for, which it draws as a message it cannot read.
 
 ### The reply's tool lines
 

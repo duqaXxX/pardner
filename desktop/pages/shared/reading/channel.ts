@@ -248,6 +248,14 @@ export class ChannelDraft {
   fold(m: Message, ctx: FoldContext): void {
     const d = this.#d;
     d.push("messages", m);
+    // A field message, opened or not, is a value of its thread alone (thread fields design 7): no row of the thread or of the channel, no reply, no
+    // edit, and no member of the thread in `threadOf`, which makes a thread live or unrooted. A thread whose root is not held takes none, whatever
+    // message made it: a page that brings the root later is read again in position order, the root before its fields.
+    if (m.field) {
+      const thread = m.thread === undefined ? undefined : this.#thread(m.thread);
+      if (thread?.root) thread.takeField(m);
+      return;
+    }
     // A bot's state of the channel is drawn as nothing, whether its body opened and the codec reads it or not. One of the person's own bots sets
     // the setup and the defaults from it; the messages are folded in position order, so the later place wins against an answer, each word on its own.
     if (m.kind === 8) {

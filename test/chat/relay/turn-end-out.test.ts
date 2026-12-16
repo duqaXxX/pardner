@@ -310,13 +310,13 @@ test("a store write that fails writes one turn-end message in all: the flag stay
   assert.equal(w.texts().length, 1);
 });
 
-test("a turn-end message lands after the text the reply still holds", async () => {
+test("a turn-end message lands after the text the reply still holds, and its work field after it", async () => {
   const w = setup();
   await w.reply.text("held words");
   await w.reply.showTurnEnd(full);
   assert.deepEqual(
     w.queued.map((d) => d.kind),
-    [4, 1],
+    [4, 1, 11],
   );
   assert.equal(w.body(w.queued[0]).markdown, "held words");
 });

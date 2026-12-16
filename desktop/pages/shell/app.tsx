@@ -362,6 +362,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
 
   // One controller for each place the window has shown, and the stores they read their world from.
   const stores = useMemo(() => ({ reading, link: shell.link }), [reading, shell.link]);
+  // What a thread's head writes its note through.
+  const notes = useMemo(() => ({ host, link: shell.link }), [host, shell.link]);
   const [composers] = useState(() =>
     createComposers({
       host,
@@ -578,6 +580,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                       opens={opens}
                       pages={pages}
                       menus={menus}
+                      notes={notes}
                       onOpenReply={openReply}
                       card={card}
                       stop={composers.stop}
@@ -727,6 +730,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 files={files}
                 opens={opens}
                 menus={menus}
+                notes={notes}
                 onOpenReply={openReply}
                 card={card}
                 stop={composers.stop}

@@ -11,10 +11,12 @@ import { rowId } from "../shared/rows/thread-rows.ts";
 import { ThreadActivity } from "./activity.tsx";
 import { ThreadHead } from "./head.tsx";
 import { ThreadList, type ThreadListProps } from "./list.tsx";
+import type { NoteSources } from "./note.tsx";
 
 /** The thread the window has open, head to composer; `onClose` is the head's button. */
 export function ThreadPanel({
   menus,
+  notes,
   onClose,
   closeLabel,
   goTo,
@@ -27,6 +29,8 @@ export function ThreadPanel({
   ...list
 }: Omit<ThreadListProps, "reveal"> & {
   menus: Menus;
+  /** What the head's note is written through. */
+  notes: NoteSources;
   /** The head's close button. */
   onClose(): void;
   /** Its name, when not `Close the thread`. */
@@ -64,6 +68,7 @@ export function ThreadPanel({
         channel={channel}
         thread={thread}
         menus={menus}
+        notes={notes}
         onClose={onClose}
         closeLabel={closeLabel}
         {...(goTo && { goTo })}

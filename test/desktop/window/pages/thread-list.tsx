@@ -72,6 +72,8 @@ const menus = {
   devices: () => devices,
   onDelete: (ask: Ask) => void globalThis.__deletions.push(ask),
 };
+// The thread's note: no outbox here (the head's window tests hold it).
+const notes = { host: window.host, link: { get: () => ({}), subscribe: () => () => {} } };
 const onOpenReply = (reply: Reply) => void globalThis.__replies.push(reply);
 const card = (request: Message) => <div className="test-card">card of {request.key}</div>;
 
@@ -126,6 +128,7 @@ globalThis.showList = ({
             presence={presence}
             files={files}
             menus={menus}
+            notes={notes}
             onOpenReply={onOpenReply}
             onClose={() => {}}
             pending={sending}

@@ -90,6 +90,7 @@ import type { ChatContext, CorePort } from "./core/port.ts";
 import { Approvals } from "./core/requests.ts";
 import { trustedBy } from "./core/sessions/directory.ts";
 import { SessionManager } from "./core/sessions/manager.ts";
+import { publishTitles } from "./core/sessions/title.ts";
 import { StateError, type StateModules, StateStore } from "./core/state.ts";
 import { namesOf } from "./core/texts.ts";
 import { UsageCache } from "./core/turn-end.ts";
@@ -570,6 +571,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
     const cleaning = new AbortController();
     let cleaned: Promise<void> | null = null;
     let checked: Promise<void> | null = null;
+    let published: Promise<void> | null = null;
     // Held until the shutdown is done (see the header).
     const keepAlive = setInterval(() => {}, 2 ** 31 - 1);
     try {
@@ -619,6 +621,8 @@ export async function run(options: RunOptions = {}): Promise<number> {
       folders?.start();
       models?.start();
       await chat.start(inbound);
+      // The titles of threads titled before the chat held them apart, once each, beside the run.
+      published = publishTitles({ agent: backend, chat, state }, cleaning.signal);
       // The message a restart asked from the chat left, now that the daemon is back.
       await rewriteRestartNotice(chat, state, restartNotice, updates.installed, wall.time());
       await signals.requested;
@@ -659,6 +663,8 @@ export async function run(options: RunOptions = {}): Promise<number> {
         },
         progress,
       );
+      // Before the chat stops: a title given after would not be queued.
+      await step("stop publishing titles", async () => published, progress);
       await step("stop the folder watch", async () => folders?.stop(), progress);
       // Before the chat stops, so that no report reaches it after.
       await step("stop the model watch", async () => models?.stop(), progress);

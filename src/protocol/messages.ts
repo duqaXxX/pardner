@@ -329,6 +329,17 @@ function viewOf(
   return { recipients: new Set(epoch.entry.seals.map((s) => idKey(s.recipient))), kinds };
 }
 
+/** The kind of `sender`'s device as the check of a message of `epoch` reads it (`viewOf`); `undefined` for a sender the check refuses. */
+export function senderKind(
+  platform: Platform,
+  epoch: LoggedEpoch,
+  devices: readonly (readonly LoggedEntry[])[],
+  sender: Bytes,
+): DeviceKeys["kind"] | undefined {
+  const view = viewOf(platform, epoch, devices);
+  return view?.recipients.has(idKey(sender)) ? view.kinds.get(idKey(sender))?.kind : undefined;
+}
+
 /**
  * The check of a message (security design 5.6, conditions 2 and 3, and 6.4's table), built once for
  * `epochs` and the device logs `devices`. A caller builds a new one when an epoch is added. A log
@@ -337,7 +348,7 @@ function viewOf(
  * member's log reaches its head; the sender is a recipient of it and a device active in its log at
  * the heads (a recovery key is none), whose signature verifies; the counter is at most 100,000; the
  * sender's kind is the one 6.4 gives the message's kind; `to` is a bot among the recipients; and
- * `re` names the sender's own message for an edit or a part, the message of `to` for a reply, and
+ * `re` names the sender's own message (or a field name of the sender's) for an edit, its own message for a part, the message of `to` for a reply, and
  * another sender's for a start, an answer, a cut, a not-read notice or a request; a text may answer
  * any message, its sender's own included. An id two logs name with two kinds is no device. A message
  * belongs to the class of its channel: `space` is whether the channel is a person's space, where a

@@ -10,6 +10,7 @@ The sections of this page:
 - [Scheduled runs and the loop card](#scheduled-runs-and-the-loop-card)
 - [Bypass](#bypass)
 - [The title on the root](#the-title-on-the-root)
+- [A thread's field messages](#a-threads-field-messages)
 
 ## Turns and background tasks
 
@@ -296,7 +297,7 @@ How each case reaches the agent is in the doc comment of `ThreadSession.bypassCh
 
 ## The title on the root
 
-A chat that cannot or need not replace the root gives the thread its title beside it: the relay chat writes the title as a text of its own (`say` `title`) that the app reads as the thread's name, keeps the last title written per thread in memory so a session object rebuilt after an idle close writes nothing again, and never calls `keep`, so `root_prompt` stays empty and `/status` shows no `Prompt:` line. The rest of this section describes a chat that replaces the root.
+A chat that cannot or need not replace the root gives the thread its title beside it: the relay chat writes the title as a text of its own (`say` `title`) that the app reads as the thread's name and as the thread's [title field](#a-threads-field-messages), which the app reads first. It keeps the last title written per thread in memory so a session object rebuilt after an idle close writes nothing again, and never calls `keep`, so `root_prompt` stays empty and `/status` shows no `Prompt:` line. The rest of this section describes a chat that replaces the root.
 
 At the end of every turn (`ThreadSession` calls `title.ThreadTitle.refresh` after the status is
 shown, and does not await it), at a `/status` that read a title, and once more after an idle close
@@ -356,3 +357,61 @@ because a line after it would read as part of it, and every piece carries its ow
 leaves its line out, and a failure to read the title is logged and leaves that line out alone. A
 thread not titled yet has no prompt. With Claude Code the title
 is `SDKSessionInfo.customTitle` (see `docs/sdk-surface.md`).
+
+## A thread's field messages
+
+The relay chat keeps four values of a thread as messages of their own, called field messages: the
+title, the settings, the work line with the cost, and the note. The app loads a window of a thread,
+and a field message comes with the thread's root whatever that window holds.
+
+A field message is a kind 11 (the kind of an edit) whose header's `thread` is the root and whose
+`re` names the sender itself and `fieldName(root, slot)`: the first 16 bytes of a SHA-256 over a
+label, the root's sender and name and the slot's number (`src/protocol/fields.ts`). No message has
+that name. The content is encrypted as any message's and holds the slot's whole value, so the
+newest field message of a slot is its value and no write depends on an earlier one. A reader skips
+a key it does not know, and refuses the whole value when a known key does not read, except the
+settings' `planStays`: anything but `true` there reads as absent. The vectors are
+`test/protocol/vectors/field.json` and
+`test/protocol/content-vectors/thread-field-content.json`.
+
+| Slot | Writer | Content | Written |
+|---|---|---|---|
+| `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`), and alone by `publishTitle` |
+| `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries | Beside each message that carries `settings`, when they differ from the last this process queued for the thread, and the first time after a start |
+| `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}}`, each key optional | Beside a work's end that has a session line or a cost; a forced end writes none |
+| `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | At the person's `Save`, through `channels:send` (`writeNote`, `desktop/link/writers.ts`) |
+
+The bot goes on writing the `title` text and the fields inside the turn-end message, which is what
+an app without field messages reads. A field message that cannot be queued is logged by its slot.
+
+A thread titled before field messages existed gets its title field from `title.publishTitles`. At
+each start, once the chat has started, it goes over the threads of `state.json` that have a session
+and no `title_published`, reads each title from the agent and hands it to
+`ChatProvider.publishTitle`, which writes the field message with no `title` text. `title_published`
+is set once that is queued, or once a turn's `titleThread` is. A thread the agent has no title for,
+or whose read or write fails, is tried again at the next start.
+
+The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) holds field messages by
+their header, opened or not:
+
+- A page that asks for a root, or keeps it under a message it asks for, also asks for the newest
+  field message of each slot and sender of that root it does not hold, in the same batch. So does
+  the start set after a relay restart, for each root it asks for.
+- A drop that keeps a root keeps the newest held field message of each slot and sender of it.
+- A field message takes none of a page's 100 places, and neither a page nor a drop follows its
+  `thread` to the root.
+- A field message that arrives live is held alone and does not make the link ask for its thread
+  whole.
+
+The link tags each field message it hands to the page with its slot and the kind of its sender's
+device. The page's reading (`ThreadDraft.takeField`) takes the three bot slots from the thread's
+bot and the note from an app device. A field message draws no row and counts as no reply. A bot
+slot with a readable field message wins over the thread's ordinary messages, and a slot with none
+is read from them. When the newest note does not open or does not read, the note is locked and the
+app offers no way to write over it.
+
+The bot reads its own settings field messages back for one thing, the plan mode of an earlier run.
+At the run's first rest the inbound tells the core each thread whose newest settings field says
+plan mode without `planStays` (`ChatInbound.planLost`). A newer text of the bot's own that says
+plan wins over a field that says otherwise, and a thread with no settings field is read from the
+newest `settings` of the bot's texts.
