@@ -115,6 +115,29 @@ export default async function (running: Running) {
   press("Redo");
   Menu.sendActionToFirstResponder = send;
 
+  // Find…: `window:find` to the main window alone, also with another window in front; the main window comes forward.
+  const found: unknown[][] = [];
+  const deliverTo = running.router.deliverTo;
+  running.router.deliverTo = (id, event, payload) => {
+    if (event === "window:find") found.push([id, payload]);
+    deliverTo(id, event, payload);
+  };
+  await run(main, "window.finds = 0; host.onFind(() => { window.finds += 1; }); true");
+  await run(composer, "window.finds = 0; host.onFind(() => { window.finds += 1; }); true");
+  const finds = () => run(main, "window.finds");
+  press("Find…", main);
+  await waitFor("the first find", async () => (await finds()) === 1);
+  main.minimize();
+  await waitFor("the minimised main window", () => main.isMinimized());
+  press("Find…", composer);
+  await waitFor("the find with the composer in front", async () => (await finds()) === 2);
+  await waitFor("the main window restored", () => !main.isMinimized());
+  const findFromFront = {
+    heard: { main: await finds(), composer: await run(composer, "window.finds") },
+    to: found.map(([id]) => id === main.webContents.id),
+    minimized: main.isMinimized(),
+  };
+
   // What the Window menu lists: every window but the main one is kept out of it.
   for (const kind of ["reply", "table", "issue"] as const) await run(main, opening(CONTENT[kind]));
   await run(main, `host.openWindow({ content: ${JSON.stringify(CONTENT.file)}, held: ${HELD} })`);
@@ -131,6 +154,16 @@ export default async function (running: Running) {
   press("Settings…", main);
   press("New Channel…", main);
   const after = { settings: ofKind("settings").length, form: ofKind("form").length };
+
+  // With the main window closed, Find… only shows it: an event sent to a page still loading is lost.
+  found.length = 0;
+  main.destroy();
+  await waitFor("the main window's end", () => !running.router.has("main"));
+  press("Find…");
+  const reopened = await loaded("main");
+  // A round trip to the page: the press's own answer to the load has run by then.
+  await run(reopened, "1");
+  const findWithMainClosed = { shown: reopened !== main, told: found.length };
 
   return {
     name: app.name,
@@ -151,5 +184,7 @@ export default async function (running: Running) {
     excluded,
     removed,
     after,
+    findFromFront,
+    findWithMainClosed,
   };
 }

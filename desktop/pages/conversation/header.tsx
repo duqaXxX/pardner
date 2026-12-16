@@ -1,6 +1,6 @@
 /**
  * The channel's header: `#name` and, after it, the folder's path below the bot's root with what new threads start with
- * (`channelFacts`), on one line; then the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
+ * (`channelFacts`), on one line, with `← Results` before the name while the search's list waits; then the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
  * panel has its button while the column offers it. A narrow column cuts the facts before the name.
  */
 import { useSyncExternalStore } from "react";
@@ -12,6 +12,7 @@ import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { RESULTS_BACK } from "../shell/search/words.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
 import "./header.css";
 
@@ -40,6 +41,7 @@ export function ChannelHeader({
   offered,
   shown,
   onPanel,
+  onBack,
 }: {
   channel: Hex;
   source: SidebarSource;
@@ -54,6 +56,8 @@ export function ChannelHeader({
   /** What the right column draws: a screen reader says its button is pressed, which looks no other. */
   shown: Side | undefined;
   onPanel(panel: Panel): void;
+  /** `← Results`: the search's list waits behind it; without it the button is not drawn. */
+  onBack?: (() => void) | undefined;
 }) {
   const name = useSyncExternalStore(source.subscribe, () => bareChannelName(channel, source.get()));
   // One string, not the object: a snapshot that is a new object each time never settles. JSON keeps any character of the facts whole.
@@ -85,6 +89,11 @@ export function ChannelHeader({
   };
   return (
     <div className="pd-channel-header">
+      {onBack && (
+        <button type="button" className="pd-results-back" onClick={onBack}>
+          {RESULTS_BACK}
+        </button>
+      )}
       <h1>
         #<bdi>{name}</bdi>
       </h1>

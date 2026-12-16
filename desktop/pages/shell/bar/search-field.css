@@ -1,0 +1,111 @@
+/*
+ * The search field, in the middle of the bar: at most 620 px, shrinking with the window. The dropdown hangs from it (`dropdown.css`). The field is a control, so
+ * it is out of the region that moves the window. The bar is dark in both themes: the field takes the sidebar's tokens.
+ */
+.pd-search-zone {
+  position: relative;
+  align-self: center;
+  height: 32px;
+  container-type: inline-size;
+  -webkit-app-region: no-drag;
+}
+
+.pd-search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 9px;
+  border: 1px solid var(--color-side-line);
+  border-radius: var(--radius-control);
+  background: var(--color-side-surface);
+  color: var(--color-side-muted);
+}
+
+.pd-search-field:focus-within {
+  border-color: var(--color-side-brand);
+}
+
+.pd-search-field svg {
+  flex: none;
+}
+
+.pd-search-field input {
+  flex: 1;
+  min-width: 40px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-side-text);
+  font-size: 14px;
+}
+
+.pd-search-field input::placeholder {
+  color: var(--color-side-muted);
+}
+
+.pd-search-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 50%;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.pd-search-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-search-hint {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--color-side-line);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+}
+
+/* In a narrow window the field shrinks and gives up its hint. */
+@container (max-width: 560px) {
+  .pd-search-hint {
+    display: none;
+  }
+}
+
+/*
+ * The thread panel's field (design 2.6): in the row under the panel's head, on the panel's ground, not the bar's. It takes the row's width beside the close button, and has no
+ * hint to give up.
+ */
+.pd-search-zone[data-in="panel"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.pd-search-zone[data-in="panel"] .pd-search-field {
+  border-color: var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-muted);
+}
+
+.pd-search-zone[data-in="panel"] .pd-search-field:focus-within {
+  border-color: var(--color-brand);
+}
+
+.pd-search-zone[data-in="panel"] .pd-search-field input {
+  color: var(--color-text);
+}
+
+.pd-search-zone[data-in="panel"] .pd-search-field input::placeholder {
+  color: var(--color-muted);
+}

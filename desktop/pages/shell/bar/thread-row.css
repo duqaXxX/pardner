@@ -1,0 +1,13 @@
+/* The row under the thread panel's head: the field and the close button. The field's dropdown hangs over the list under it: a positioned box paints over the rows around it. */
+.pd-thread-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: var(--divider) solid var(--color-line);
+}
+
+.pd-thread-search > .pd-button {
+  flex: none;
+}

@@ -102,8 +102,12 @@ export const GOOD: Record<string, unknown[]> = {
     { scope: { is: "channel", channel: ID }, from: [] },
     { scope: { is: "thread", channel: ID, root: REF }, from: [] },
   ],
-  "search:open": [{ run: 1, positions: [0, 1] }],
-  "search:stop": [{ run: 1 }],
+  // The second run is `Date.now()`-sized, which is where the page's first run number starts (search design 4.1)
+  "search:open": [
+    { run: 1, positions: [0, 1] },
+    { run: 1_800_000_000_000, positions: [0] },
+  ],
+  "search:stop": [{ run: 1 }, { run: 1_800_000_000_000 }],
   "window:open": [
     { content: { kind: "settings", pane: "Bots" } },
     { content: { kind: "form", form: { is: "create" } } },

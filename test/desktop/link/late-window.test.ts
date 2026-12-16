@@ -97,7 +97,7 @@ async function held(readings: readonly Reading[]) {
   const store = startReading(page.host, { messages: true, pages: true });
   page.devices(DEVICES);
   for (const event of readings) page.reading(event);
-  await taken(page, store, { is: "found", value: null });
+  await taken(page, store, { is: "found", value: { do: "found", run: 1, done: true } });
   const { reading, history } = store.snapshot();
   const { loaded, stopped, startEnded } = history;
   return { reading: { ...reading, generation: 0 }, loaded, stopped, startEnded };

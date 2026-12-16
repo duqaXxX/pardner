@@ -75,10 +75,17 @@ import { Sidebar } from "../sidebar/sidebar.tsx";
 import { ThreadPanel } from "../thread/panel.tsx";
 import { createUpdates } from "../updates/model.ts";
 import { anyUpdate, appVersionWord, updateBlock } from "../updates/view.ts";
+import { Bar } from "./bar/bar.tsx";
+import { useSearch } from "./bar/search.ts";
+import { ThreadSearchRow } from "./bar/thread-row.tsx";
 import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
 import { StartCover } from "./cover.tsx";
+import { useOpening } from "./opening.ts";
 import { OtherKeyBar } from "./other-key.tsx";
+import { ResultsHeader } from "./results/header.tsx";
+import { ResultsList } from "./results/list.tsx";
+import { placeOf, sameScope } from "./search/scope.ts";
 import { openThread, type Shell } from "./state.ts";
 import "./shell.css";
 
@@ -106,6 +113,10 @@ function ReadsDrawn({
 /** `slots`, a test page's, stands in for the shell's own panels, and raises a card in GitHub's place. */
 export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const { host, layout, source, pages, reading, thread } = shell;
+  const search = useSearch(host, reading);
+  const { results } = search;
+  const listed = useSyncExternalStore(results.subscribe, results.snapshot);
+  const threadSearch = useSyncExternalStore(search.thread.subscribe, search.thread.snapshot);
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
   const { folded, columns, githubPanel, lastChannel } = useSyncExternalStore(
     layout.subscribe,
@@ -170,7 +181,20 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   useEffect(() => (onBoard ? undefined : thread.follow(choice)), [thread, choice, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
   useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal });
+  useOpening({
+    search,
+    opening: listed.opening,
+    reading,
+    pages,
+    reveal: shell.reveal,
+    thread,
+    shown,
+    onBoard,
+    choose,
+    setOnBoard,
+  });
   const panel = useSyncExternalStore(thread.subscribe, thread.panel);
+  const target = useSyncExternalStore(thread.subscribe, thread.target);
   // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;
   const { viewer } = panels;
@@ -246,6 +270,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     pages?.open(at === undefined || open === undefined ? undefined : { channel: at, thread: open });
   }, [pages, paired, at, open]);
 
+  // The centre column shows something else (a channel of the sidebar, the board, the window opened again on a channel or a thread, which may be the one under the
+  // list): the list waits behind `← Results`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the effect runs when the column's subject changes
+  useEffect(() => results.leaveList(), [results, shown, onBoard, link.target]);
+
   const offersGithub = useSyncExternalStore(
     reading.subscribe,
     () =>
@@ -266,6 +295,33 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     thread.show(left ? undefined : { is: panel.is, channel: at });
   }, [thread, panel, at, left]);
   const column = left ? undefined : drawnSide(panel?.is ?? "thread", open !== undefined, offered);
+  // Files and GitHub cover the thread: a thread nobody sees is no scope to search.
+  const inColumn =
+    column === "thread" && at !== undefined && open !== undefined
+      ? { channel: at, root: open }
+      : undefined;
+  // The row of the thread's search is drawn for the thread it was opened for: a panel mounted for another one, before the effect below ends the search, takes no keyboard from the page.
+  const ownScope = inColumn && placeOf(undefined, inColumn)[0];
+  const rowDrawn =
+    threadSearch.isOpen &&
+    ownScope !== undefined &&
+    threadSearch.scope !== undefined &&
+    sameScope(threadSearch.scope, ownScope);
+  // The scopes the dropdown offers beside everywhere: the channel the window shows (none on the board) and the thread open in its column.
+  const placeChannel = onBoard ? undefined : shown;
+  const { field } = search;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `inColumn` is made of `at`, `open` and the column
+  useEffect(
+    () => field.setPlace(placeOf(placeChannel, inColumn)),
+    [field, placeChannel, at, open, column],
+  );
+  // The thread's own search ends with its thread (another one opens, the column closes) and under Files or GitHub (design 8, U5); the window's end is the store's own.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cleanup runs when the thread on the column changes
+  useEffect(() => () => search.thread.close(), [search, at, open]);
+  useEffect(() => {
+    if (column !== "thread") search.thread.close();
+  }, [search, column]);
+
   const show = (side: Side) =>
     thread.show(side === "thread" || at === undefined ? undefined : { is: side, channel: at });
   const options = sideOptions(open !== undefined, offered);
@@ -406,11 +462,26 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
           <OtherKeyBar onPairAgain={() => void host.pairAgain().catch(() => {})} />
         )}
         <Frame
+          bar={
+            <Bar
+              light={link.light}
+              {...(linkBlock !== null && { warning: linkBlock })}
+              search={search}
+              reading={reading}
+            />
+          }
           columns={columns}
           onSize={layout.size}
           onSized={layout.settle}
           header={
-            onBoard ? (
+            listed.isListed ? (
+              <ResultsHeader
+                search={search.search}
+                results={results}
+                field={field}
+                reading={reading}
+              />
+            ) : onBoard ? (
               <BoardHeader store={reading} />
             ) : shown === undefined ? undefined : (
               <ChannelHeader
@@ -424,6 +495,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 offered={offered}
                 shown={column}
                 onPanel={(asked) => show(afterButton(asked, column))}
+                onBack={listed.canReturn ? results.back : undefined}
               />
             )
           }
@@ -431,8 +503,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
             <Sidebar
               source={source}
               host={host}
-              light={link.light}
-              {...(linkBlock !== null && { warning: linkBlock })}
               ready={ready}
               {...(link.channels && { channels: link.channels })}
               folded={folded}
@@ -445,11 +515,13 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                   onOpen={() => {
                     // The Files and GitHub panels belong to a channel: the board turns back to the thread.
                     thread.show(undefined);
+                    results.leaveList();
                     setOnBoard(true);
                   }}
                 />
               }
               onChoose={(id) => {
+                results.leaveList();
                 setOnBoard(false);
                 choose(id);
               }}
@@ -486,6 +558,24 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                       card={card}
                       stop={composers.stop}
                       selector={selector}
+                      target={target}
+                      onTaken={thread.take}
+                      search={{
+                        open: rowDrawn,
+                        onSearch: () => {
+                          const [scope] = placeOf(undefined, { channel: at, root: open });
+                          if (scope) search.thread.open(scope);
+                        },
+                        row: <ThreadSearchRow search={search} reading={reading} />,
+                        list: listed.isListedInPanel ? (
+                          <ResultsList
+                            search={search.search}
+                            results={results}
+                            reading={reading}
+                            inThread
+                          />
+                        ) : undefined,
+                      }}
                       pending={
                         <PlacePending
                           composers={composers}
@@ -533,14 +623,17 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
           }
           composer={
             shown !== undefined &&
-            !onBoard && (
+            !onBoard &&
+            !listed.isListed && (
               <PlaceComposer composers={composers} stores={stores} place={{ channel: shown }} />
             )
           }
           // A card over the window takes its own Escape.
           onClosePanel={covered ? undefined : thread.close}
         >
-          {onBoard ? (
+          {listed.isListed ? (
+            <ResultsList search={search.search} results={results} reading={reading} />
+          ) : onBoard ? (
             <SessionsBoard
               store={reading}
               answers={answers}

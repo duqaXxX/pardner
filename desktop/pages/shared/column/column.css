@@ -9,6 +9,13 @@
   user-select: none;
 }
 
+/* A list that gives its place to another one keeps its scroll position: a box with no height has it, one with no box (`display: none`) does not. */
+.pd-list-kept {
+  flex: none;
+  height: 0;
+  visibility: hidden;
+}
+
 .pd-list [data-selects] {
   user-select: text;
 }
@@ -46,4 +53,34 @@
   flex: 1;
   height: 1px;
   background: var(--color-line);
+}
+
+/* The row a search result opened at, for a moment (`shell/search/opening.ts`): the tint stays, then fades. */
+.pd-found {
+  animation: pd-found 1.4s ease-out;
+}
+
+@keyframes pd-found {
+  0%,
+  65% {
+    background: var(--color-brand-soft);
+  }
+
+  100% {
+    background: transparent;
+  }
+}
+
+/* Under Reduce Motion the tint holds and does not fade. It is still an animation, so that it beats a row's `:hover` as the moving one does: a plain background would lose to it. */
+@keyframes pd-found-still {
+  from,
+  to {
+    background: var(--color-brand-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-found {
+    animation: pd-found-still 1.4s step-end;
+  }
 }

@@ -21,6 +21,7 @@ after(() => page.close());
 const SIDEBAR = "#pd-sidebar";
 const CONVERSATION = "#pd-conversation";
 const PANEL = "#pd-panel";
+const BAR = "#pd-bar";
 const HEADER = "#pd-header";
 const DIVIDERS = ["[aria-controls=pd-sidebar]", "[aria-controls=pd-panel]"] as const;
 const [SIDE_DIVIDER, PANEL_DIVIDER] = DIVIDERS;
@@ -83,9 +84,9 @@ const until = (selector: string, width: number) =>
     `document.querySelector(${literal(selector)}).getBoundingClientRect().width === ${width}`,
   );
 
-test("three empty columns and a header across the conversation and the panel", async () => {
+test("a bar across the window, three empty columns under it and a header across the conversation and the panel", async () => {
   await open();
-  for (const selector of [SIDEBAR, CONVERSATION, PANEL, HEADER])
+  for (const selector of [BAR, SIDEBAR, CONVERSATION, PANEL, HEADER])
     assert.equal(
       await page.eval(`document.querySelector(${literal(selector)}).childElementCount`),
       0,
@@ -96,21 +97,39 @@ test("three empty columns and a header across the conversation and the panel", a
     [248, 550, 640],
     "the default widths, the conversation takes the rest",
   );
-  const [side, conversation, panel, header] = await Promise.all(
-    [SIDEBAR, CONVERSATION, PANEL, HEADER].map(box),
+  const [bar, side, conversation, panel, header] = await Promise.all(
+    [BAR, SIDEBAR, CONVERSATION, PANEL, HEADER].map(box),
   );
-  assert.ok(side && conversation && panel && header);
+  assert.ok(bar && side && conversation && panel && header);
+  assert.deepEqual(
+    [bar.top, bar.left, bar.width, bar.height],
+    [0, 0, 1440, 56],
+    "the bar spans the window",
+  );
   assert.equal(header.height, 54, "the channel header's height");
-  assert.equal(header.top, 0);
+  assert.equal(header.top, 56, "under the bar");
   assert.equal(header.left, conversation.left, "the header starts where the conversation does");
   assert.equal(
     header.right,
     panel.right,
     "and ends where the panel does, the divider between them under it",
   );
-  assert.equal(conversation.top, 54);
-  assert.equal(panel.top, 54);
-  assert.equal(side.height, 900, "the sidebar has the whole height");
+  assert.equal(conversation.top, 110);
+  assert.equal(panel.top, 110);
+  assert.equal(side.top, 56, "the sidebar starts under the bar");
+  assert.equal(side.height, 844, "and has the rest of the height");
+  const [sideDivider, panelDivider] = await Promise.all(DIVIDERS.map(box));
+  assert.ok(sideDivider && panelDivider);
+  assert.deepEqual(
+    [sideDivider.top, sideDivider.bottom],
+    [56, 900],
+    "the first divider runs under the bar",
+  );
+  assert.deepEqual(
+    [panelDivider.top, panelDivider.bottom],
+    [110, 900],
+    "the second under the header",
+  );
   assert.equal(conversation.bottom, 900);
 });
 

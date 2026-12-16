@@ -1,4 +1,4 @@
-/** The connection light of the sidebar's header (connection lights design 2.2, connection notices design 4.1). */
+/** The connection light of the top bar (connection lights design 2.2, connection notices design 4.1). */
 import type { Events } from "../../../host-interface.ts";
 
 export type Light = Events["link:light"];

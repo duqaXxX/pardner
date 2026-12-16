@@ -1,5 +1,5 @@
 /**
- * The main window's sidebar: the header with the connection's dot, the sections and the
+ * The main window's sidebar: the sections and the
  * channels with their waiting counts, and the foot. It reads the reading model through a `SidebarSource` and takes the rest from its
  * owner: the link's states, the folds and the chosen channel are the shell's, and what the person asks goes back to it or to the host.
  * The open name field, the pending removal, the acts in flight and a drag (`drag.ts`) are its own, and go with it. Every name reaches the page as a React child or an attribute's value, isolated from the direction of its neighbours.
@@ -19,7 +19,6 @@ import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { Dialog } from "../shared/components/dialog.tsx";
 import { Tooltip } from "../shared/components/tooltip.tsx";
-import { Logo } from "../shared/logo.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import { sidebarCommands } from "./commands.ts";
@@ -27,7 +26,6 @@ import { useRowDrag } from "./drag.ts";
 import { Gear, Person, Plus } from "./icons.tsx";
 import { menuPoint, useListKeys } from "./keys.ts";
 import { actQueue } from "./model/acts.ts";
-import { type Light, lightColour, lightWord } from "./model/light.ts";
 import { afterDone, keptEdit, liveEdit, type SectionEdit } from "./model/menus.ts";
 import {
   channelsSpaced,
@@ -48,7 +46,6 @@ import "./sidebar.css";
 export interface SidebarProps {
   source: SidebarSource;
   host: Pick<HostApi, "arrange" | "popMenu" | "openWindow">;
-  light: Light;
   /** The device list is read: `link:devices` has rows. */
   ready: boolean;
   /** What `link:channels` last said, none before it spoke. */
@@ -67,33 +64,11 @@ export interface SidebarProps {
   foot?: ReactNode;
   /** The app's version, always at the foot's bottom right, and whether some part has an update, which Settings, About starts. */
   version?: { app?: string; update: boolean };
-  /** Why the app and the relay cannot work together (`updateBlock({ is: "link" })`), said with the light's word. */
-  warning?: string;
-}
-
-function Header({ light, warning }: { light: Light; warning: string | undefined }) {
-  const word = lightWord(light);
-  const said = warning === undefined ? word : `${word}. ${warning}`;
-  return (
-    <header className="pd-side-header">
-      <Logo size={32} bubble="var(--color-side-brand)" cut="var(--color-side)" />
-      <span className="pd-side-title">Pardner</span>
-      <Tooltip text={said}>
-        <span
-          className="pd-side-dot"
-          role="img"
-          aria-label={said}
-          style={{ background: `var(${lightColour(light)})` }}
-        />
-      </Tooltip>
-    </header>
-  );
 }
 
 /** The sidebar, as high and as wide as what holds it. */
 export function Sidebar(props: SidebarProps) {
-  const { source, host, light, ready, channels, folded, chosen, board, foot, version, warning } =
-    props;
+  const { source, host, ready, channels, folded, chosen, board, foot, version } = props;
   // Called on the source, never detached: a class source reads `this`.
   const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
   const snapshot = useSyncExternalStore(subscribe, () => source.get());
@@ -223,7 +198,6 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <div className="pd-side" data-ground="side">
-      <Header light={light} warning={warning} />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list's keys move among its buttons, and its press starts their drag */}
       <div
         className="pd-side-list scroll"

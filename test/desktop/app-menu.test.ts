@@ -17,6 +17,7 @@ function harness(fail = false) {
       if (fail) throw new Error("not saved");
     },
     edit: (edit, window) => void done.push(["edit", edit, window]),
+    find: () => void done.push(["find"]),
   };
   const menu = createAppMenu({ set: (template) => void drawn.push(template), actions });
   const items = (of: MenuItemConstructorOptions): MenuItemConstructorOptions[] =>
@@ -72,7 +73,13 @@ test("the menu is Swift's, with no Reload, zoom of the page or developer tools",
       ],
     ],
     ["File", ["New Channel… Command+N", "Devices… Shift+Command+D", "-", "close"]],
-    ["Edit", ["Undo Command+Z", "Redo Shift+Command+Z", "-", "cut", "copy", "paste", "selectAll"]],
+    [
+      "Edit",
+      [
+        ...["Undo Command+Z", "Redo Shift+Command+Z", "-", "cut", "copy", "paste", "selectAll"],
+        ...["-", "Find… Command+F"],
+      ],
+    ],
     ["View", ["Appearance", "-", "togglefullscreen"]],
     ["Window", ["minimize", "zoom", "-", "front"]],
   ]);
@@ -184,4 +191,13 @@ test("About opens Settings on its About pane while paired, and is the system's p
   assert.deepEqual(done, [["open", { kind: "settings", pane: "About" }]]);
   menu.paired(false);
   assert.equal(item("about").role, "about");
+});
+
+test("Find… is on whatever the pairing, and a press tells the app to find", () => {
+  const { menu, done, item, press } = harness();
+  assert.equal(item("Find…").enabled, undefined, "no `enabled`: it is never turned off");
+  press("Find…");
+  menu.paired(true);
+  press("Find…");
+  assert.deepEqual(done, [["find"], ["find"]]);
 });

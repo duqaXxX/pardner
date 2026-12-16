@@ -53,6 +53,18 @@ test("Undo and Redo move a native field's history, and are told to the window in
   assert.deepEqual(live.sent, ["undo:", "redo:"]);
 });
 
+test("Find… tells the main window alone, with another window in front, and brings it forward", () => {
+  assert.deepEqual(live.findFromFront, {
+    heard: { main: 2, composer: 0 },
+    to: [true, true],
+    minimized: false,
+  });
+});
+
+test("Find… with the main window closed shows it and tells no page", () => {
+  assert.deepEqual(live.findWithMainClosed, { shown: true, told: 0 });
+});
+
 test("the Window menu lists the main window alone", () => {
   assert.deepEqual(live.excluded, {
     main: false,

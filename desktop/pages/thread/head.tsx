@@ -14,6 +14,7 @@ import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
+import { THREAD_LABEL } from "../shell/search/words.ts";
 import "./head.css";
 
 /** What the head's menu needs of the window; the column's menus give the same. */
@@ -79,6 +80,7 @@ export function ThreadHead({
   closeLabel = "Close the thread",
   goTo,
   selector,
+  search,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -92,6 +94,8 @@ export function ThreadHead({
   goTo?: { name: string; onGo(): void };
   /** The right column's selector, with a panel to switch to. */
   selector?: ReactNode;
+  /** The thread's own search (design 2.6): its magnifier stands before the other actions of the Thread tab, pressed while the search's row is open. */
+  search?: { open: boolean; onSearch(): void };
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -125,6 +129,25 @@ export function ThreadHead({
         <button type="button" className="pd-thread-go" onClick={goTo.onGo}>
           Go to <bdi>{goTo.name}</bdi>
         </button>
+      )}
+      {search && (
+        <Button
+          kind="icon"
+          aria-label={THREAD_LABEL}
+          title={THREAD_LABEL}
+          aria-pressed={search.open}
+          onClick={search.onSearch}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              d="M2.3 7a4.7 4.7 0 1 0 9.4 0 4.7 4.7 0 1 0-9.4 0M10.4 10.4 14 14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </Button>
       )}
       {offered && (
         <Button

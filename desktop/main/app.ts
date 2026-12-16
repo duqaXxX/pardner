@@ -201,6 +201,17 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         contents[edit]();
         router.deliverTo(contents.id, "window:edit", edit);
       },
+      find: () => {
+        // A window that is still loading, or made by this press, loses an event sent to it, and its page is `inert` until its start cover goes.
+        const open = router.has("main");
+        windows
+          .showMain()
+          .then(({ webContents }) => {
+            if (open && !webContents.isLoading())
+              router.deliverTo(webContents.id, "window:find", undefined);
+          })
+          .catch(logNotLoaded("the main window"));
+      },
     },
   });
   const storePrefs = prefsWriter({ prefs, router, menuBar, appMenu, system });

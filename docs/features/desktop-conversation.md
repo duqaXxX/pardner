@@ -184,7 +184,8 @@ the hover then lists each bot's line. The name keeps its room first: a long
 name cuts the line down to nothing. Its `…` menu holds `Rename…`, `Channel Settings…`, which
 opens [the channel's settings](desktop-sidebar.md#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel),
 and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read, and `Rename…` is
-off in a channel the link stopped sending in.
+off in a channel the link stopped sending in. `← Results` stands before the name while the search's list waits
+([the message search](desktop-search.md)).
 
 ## The Electron app selects and copies the text of one message at a time
 

@@ -118,7 +118,7 @@ export function waitingSum(
 export const rowName = (names: ReadonlyMap<Hex, string>, channel: Hex): string =>
   bareChannelName(channel, { names: { channels: names } });
 
-/** The muted line under the sidebar's header: why the section commands are off, or that the device's last change took no part. */
+/** The muted line at the top of the sidebar's list: why the section commands are off, or that the device's last change took no part. */
 export function sectionsLine({
   current,
   behind,

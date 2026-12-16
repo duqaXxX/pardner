@@ -9,7 +9,7 @@
 import { Component, createRef, type MouseEvent, type ReactNode } from "react";
 import type { Hex } from "../reading/ids.ts";
 import { atEnd, follows } from "./follow.ts";
-import { REVEAL_INPUTS, type Reveal } from "./reveal.ts";
+import { REVEAL_INPUTS, type Reveal, type RevealRequest, TOP } from "./reveal.ts";
 import { holdSelection, keptSelection } from "./selection.ts";
 import "./column.css";
 
@@ -23,6 +23,8 @@ export interface ScrollerProps {
    * rows above can take a row's key away, as older calls that join a thread's fold do. 1 by default.
    */
   holds?: number;
+  /** Another list takes this one's place for a while: it has no height and is out of sight, with its position kept (`display: none` would lose it). */
+  kept?: boolean | undefined;
   onContextMenu(event: MouseEvent): void;
   children: ReactNode;
 }
@@ -109,6 +111,7 @@ export class Scroller extends Component<ScrollerProps> {
   }
 
   private row(key: string): HTMLElement | undefined {
+    if (key === TOP) return this.rows.current ?? undefined;
     return this.drawn().find((row) => row.dataset.row === key);
   }
 
@@ -152,13 +155,15 @@ export class Scroller extends Component<ScrollerProps> {
     this.lastEnd = end(list);
   }
 
-  /** Starts to hold the row `key` at the top. One the list does not draw is let be. */
-  private show(key: string | undefined) {
-    if (key === undefined || !this.row(key)) return;
-    this.revealing = key;
+  /** Starts to hold the row of `request` at the top. One the list does not draw is let be, and its asker is not told. */
+  private show(request: RevealRequest | undefined) {
+    const row = request && this.row(request.root);
+    if (!request || !row) return;
+    this.revealing = request.root;
     this.following = false;
     for (const input of REVEAL_INPUTS) addEventListener(input, this.letGo, LISTEN);
     this.toRow();
+    request.landed?.(row);
   }
 
   private toRow() {
@@ -194,7 +199,7 @@ export class Scroller extends Component<ScrollerProps> {
       // biome-ignore lint/a11y/noStaticElementInteractions: one handler for the menus of every row, each of which is text to read
       <div
         ref={this.list}
-        className="pd-list scroll"
+        className={this.props.kept ? "pd-list pd-list-kept scroll" : "pd-list scroll"}
         onScroll={this.scrolled}
         onContextMenu={this.props.onContextMenu}
       >

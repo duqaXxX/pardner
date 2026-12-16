@@ -1,0 +1,45 @@
+/*
+ * The bar's row: the brand at the left and, in the middle, the search (`search-field.tsx`), which stays centred and shrinks with the window. The two sides keep the
+ * room the brand needs (the title and the dot at their own size take 209 px).
+ */
+.pd-bar-row {
+  --bar-room: 220px;
+  display: grid;
+  grid-template-columns: minmax(var(--bar-room), 1fr) minmax(0, 620px) minmax(var(--bar-room), 1fr);
+  align-items: center;
+  height: 100%;
+}
+
+/* 80 px at the left is the traffic lights' room; it is part of the bar that moves the window. */
+.pd-bar-brand {
+  padding: 0 var(--space-gap) 0 80px;
+  white-space: nowrap;
+}
+
+/* The group a pointer can rest on (the dot's tooltip): out of the region that moves the window. */
+.pd-bar-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-gap);
+  -webkit-app-region: no-drag;
+}
+
+.pd-bar-mark > svg {
+  flex: none;
+}
+
+.pd-bar-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.pd-bar-mark .pd-tooltip-anchor {
+  flex: none;
+}
+
+.pd-bar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}

@@ -152,7 +152,7 @@ const SESSION: Reading[] = [
   ),
   { is: "loaded" },
   { is: "page", value: { do: "page", page: 1, channel: filled(GENERAL, 32), done: false } },
-  { is: "found", value: null },
+  { is: "found", value: { do: "found", run: 1, done: true } },
   // An older page, then a message delivered again at its own place, opened this time.
   delivered(text(5, "five"), text(6, "six")),
   delivered(view(21, undefined, { channel: OTHER })),
@@ -192,7 +192,7 @@ async function windowOf(events: readonly Reading[]) {
   const store = startReading(link.host, { messages: true, pages: true });
   link.devices(DEVICES);
   for (const event of events) link.reading(event);
-  await taken(link, store, { is: "found", value: null });
+  await taken(link, store, { is: "found", value: { do: "found", run: 1, done: true } });
   const { reading, history } = store.snapshot();
   const { loaded, stopped, startEnded } = history;
   return { reading: { ...reading, generation: 0 }, loaded, stopped, startEnded };
