@@ -1,6 +1,6 @@
 /**
  * What the GitHub panel keeps while it is not drawn: its one handle on the exchange, which holds the
- * lists, the two cards opened from them, one at a time, and the tab and the pick of `Send to`. One for a pairing, outside the React tree. The lists are the channel's: the open thread is no
+ * lists, the two cards opened from them, one at a time, and the tab, the issues' filter and the pick of `Send to`. One for a pairing, outside the React tree. The lists are the channel's: the open thread is no
  * part of their place, only where the pick starts.
  */
 import { type Exchange, type Panel, type PanelPlace, samePlace } from "../exchange/exchange.ts";
@@ -11,6 +11,7 @@ import {
   type GithubItem,
   type GithubList,
   type GithubTab,
+  type IssueFilter,
   readGithub,
 } from "./list.ts";
 import { GITHUB_WORDS } from "./words.ts";
@@ -21,6 +22,8 @@ export interface GithubKept {
   /** The thread open when the panel last followed. */
   readonly thread?: string | undefined;
   readonly tab: GithubTab;
+  /** Which issues the Issues tab lists; `open` again each time the panel appears. */
+  readonly filter: IssueFilter;
   /** The thread picked in `Send to`; none for a new thread. */
   readonly target?: string | undefined;
 }
@@ -31,7 +34,8 @@ export function keptAt(
   place: PanelPlace | undefined,
   thread: string | undefined,
 ): GithubKept {
-  if (!samePlace(kept.place, place)) return { place, thread, tab: "pulls", target: thread };
+  if (!samePlace(kept.place, place))
+    return { place, thread, tab: "pulls", filter: "open", target: thread };
   return kept.thread === thread ? kept : { ...kept, thread, target: thread };
 }
 
@@ -42,9 +46,9 @@ export interface GithubModel {
   readonly commit: CommitCard;
   /** The issue or pull request card, which outlives the panel too. */
   readonly item: ItemCard;
-  /** A title of the lists opens its card; the other card, if open, goes. */
+  /** A title of the lists opens its card; the other card, if open, goes. An issue's title gives the filter it is listed under. */
   openCommit(commit: GithubCommit, list: GithubList, place: PanelPlace): void;
-  openItem(item: GithubItem, list: GithubList, place: PanelPlace): void;
+  openItem(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void;
   /** `Refresh`: the lists are asked again, and the items held besides the one shown may be old. */
   refresh(): void;
   get(): GithubKept;
@@ -56,6 +60,7 @@ export interface GithubModel {
     options?: { reload?: boolean },
   ): void;
   setTab(tab: GithubTab): void;
+  setFilter(filter: IssueFilter): void;
   pick(thread: string | undefined): void;
   /** Asks again after an issue was created in `place`, or may exist: only while the lists are still of it, else the next visit asks. */
   refreshed(place: PanelPlace): void;
@@ -71,7 +76,7 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
   const commit = createCommitCard(exchange);
   const item = createItemCard(exchange, () => list.snapshot().value);
   const listeners = new Set<() => void>();
-  let kept = keptAt({ tab: "pulls" }, undefined, undefined);
+  let kept = keptAt({ tab: "pulls", filter: "open" }, undefined, undefined);
   const put = (next: GithubKept): void => {
     if (next === kept) return;
     kept = next;
@@ -86,9 +91,9 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
       item.close();
       commit.open(entry, shownIn, place);
     },
-    openItem(entry, shownIn, place) {
+    openItem(entry, shownIn, place, filter) {
       commit.close();
-      item.open(entry, shownIn, place);
+      item.open(entry, shownIn, place, filter);
     },
     refresh() {
       item.panelRefreshed();
@@ -105,17 +110,24 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
         commit.close();
         item.close();
       }
-      put(keptAt(kept, place, thread));
+      const next = keptAt(kept, place, thread);
+      put(options?.reload && next.filter !== "open" ? { ...next, filter: "open" } : next);
       list.follow(place, options);
     },
     setTab(tab) {
       put({ ...kept, tab });
     },
+    setFilter(filter) {
+      put({ ...kept, filter });
+    },
     pick(target) {
       put({ ...kept, target });
     },
     refreshed({ channel, bot }) {
-      if (samePlace(list.snapshot().place, { channel, bot })) list.refresh();
+      if (!samePlace(list.snapshot().place, { channel, bot })) return;
+      // The new issue is an open one: under another filter it would look as if it was not created.
+      if (kept.filter !== "open") put({ ...kept, filter: "open" });
+      list.refresh();
     },
   };
 }

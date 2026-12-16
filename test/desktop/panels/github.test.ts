@@ -13,10 +13,12 @@ import {
   address,
   commitLine,
   failureOf,
+  filteredIssues,
   type GithubIssue,
   type GithubList,
   type GithubPull,
   githubDate,
+  issueFilters,
   issueLine,
   issuePills,
   openIssues,
@@ -29,6 +31,7 @@ import { createGithubModel, keptAt } from "../../../desktop/pages/panels/github/
 import {
   credentialsWords,
   GITHUB_WORDS,
+  NO_FILTERED,
   named,
   showingWords,
 } from "../../../desktop/pages/panels/github/words.ts";
@@ -225,6 +228,7 @@ test("an issue's pills are its In progress status, then its labels; no other sta
     { text: "In progress", tone: "waiting" },
     { text: "bug", tone: "neutral" },
   ]);
+  assert.deepEqual(issuePills(issue({ status: "In progress", state: "CLOSED" })), []);
   assert.deepEqual(issuePills(issue({ status: "Backlog" })), []);
   assert.deepEqual(issuePills(issue()), []);
 });
@@ -368,6 +372,81 @@ test("the header's, the issues' end and the failures' words", () => {
   );
 });
 
+// MARK: the issues' filter
+
+test("the closed issues are read, and a list of them that is no list is no answer", () => {
+  const closedIssues = [issue({ state: "CLOSED", closedAt: "2026-12-03T00:00:00Z" })];
+  assert.deepEqual(readGithub(bytes(list({ closedIssues })))?.closedIssues, closedIssues);
+  assert.equal(readGithub(bytes(list({ closedIssues: {} }))), undefined);
+  assert.equal(readGithub(bytes(list({ closedIssues: [{ ...issue(), title: 3 }] }))), undefined);
+});
+
+test("Closed is offered by a bot that sends the closed issues or their error, and by no older one", () => {
+  const offered = (more: Record<string, unknown>) =>
+    issueFilters(readGithub(bytes(list(more))) as GithubList);
+  assert.deepEqual(offered({}), ["open", "progress"]);
+  assert.deepEqual(offered({ errors: [{ source: "issues", message: "no" }] }), [
+    "open",
+    "progress",
+  ]);
+  assert.deepEqual(offered({ closedIssues: [] }), ["open", "progress", "closed"]);
+  assert.deepEqual(offered({ errors: [{ source: "closed", message: "no" }] }), [
+    "open",
+    "progress",
+    "closed",
+  ]);
+});
+
+test("each filter lists its own issues: the open ones, those in progress among them, the closed ones", () => {
+  const issues = [
+    issue({ number: 1 }),
+    issue({ number: 2, status: "In progress" }),
+    issue({ number: 3, status: "Backlog" }),
+    // A bot of before the open list sent closed ones here: they are of no filter's list.
+    issue({ number: 4, state: "CLOSED", status: "In progress" }),
+    issue({ number: 5, status: "In progress" }),
+  ];
+  const closedIssues = [
+    issue({ number: 9, state: "CLOSED" }),
+    issue({ number: 6, state: "CLOSED" }),
+  ];
+  const read = readGithub(bytes(list({ issues, closedIssues }))) as GithubList;
+  const numbers = (filter: "open" | "progress" | "closed") =>
+    filteredIssues(read, filter).map((one) => one.number);
+  assert.deepEqual(numbers("open"), [1, 2, 3, 5]);
+  assert.deepEqual(numbers("progress"), [2, 5]);
+  assert.deepEqual(numbers("closed"), [9, 6], "in the bot's order");
+  assert.deepEqual(filteredIssues(readGithub(bytes(list())) as GithubList, "closed"), []);
+});
+
+test("a closed issue's line says when it closed, where an open one's says when it was updated", () => {
+  const now = at("2026-12-05T09:00:00Z");
+  const closedAt = "2026-12-03T09:00:00Z";
+  const age = ageWords(at(closedAt), now, REGION);
+  assert.equal(
+    issueLine(issue({ state: "CLOSED", closedAt, comments: 2 }), now, REGION),
+    `#7 · opened by bob · closed ${age} · 2 comments`,
+  );
+  assert.equal(
+    issueLine(issue({ state: "closed", closedAt }), now, REGION),
+    `#7 · opened by bob · closed ${age}`,
+  );
+  for (const none of [undefined, null, "", "not a time"])
+    assert.equal(
+      issueLine(issue({ state: "CLOSED", closedAt: none }), now, REGION),
+      "#7 · opened by bob",
+    );
+  assert.match(issueLine(issue({ closedAt }), now, REGION), /· updated /, "an open one, reopened");
+});
+
+test("an empty filter says which list is empty", () => {
+  assert.deepEqual(NO_FILTERED, {
+    open: "No issues.",
+    progress: "No issues in progress.",
+    closed: "No closed issues.",
+  });
+});
+
 // MARK: what the panel keeps
 
 function modelRig(t: TestContext, options: Parameters<typeof exchangeRig>[1] = {}) {
@@ -451,6 +530,36 @@ test("the panel shown again asks again; another channel or bot forgets the lists
   model.follow(BOB, undefined);
   assert.equal(model.list.snapshot().value, undefined);
   assert.equal(model.get().tab, "pulls");
+});
+
+test("the issues' filter stays over the tabs and a thread, and starts on Open when the panel appears and on another bot", async (t) => {
+  const { r, model } = modelRig(t);
+  model.follow(PLACE, undefined, { reload: true });
+  await r.requests(1);
+  assert.equal(model.get().filter, "open");
+  model.setFilter("closed");
+  model.setTab("commits");
+  model.setTab("issues");
+  model.follow(PLACE, "ab12");
+  assert.equal(model.get().filter, "closed");
+  assert.equal(keptAt(model.get(), BOB, "ab12").filter, "open");
+  model.follow(PLACE, "ab12", { reload: true });
+  assert.equal(model.get().filter, "open", "the panel appears again");
+  assert.equal(model.get().tab, "issues", "the tab is kept, as before");
+  model.setFilter("progress");
+  model.follow(BOB, undefined);
+  assert.equal(model.get().filter, "open");
+});
+
+test("after an issue was created the filter is Open, where the new issue is listed; another place's leaves it", async (t) => {
+  const { r, model } = modelRig(t);
+  model.follow(PLACE, undefined, { reload: true });
+  await r.requests(1);
+  model.setFilter("closed");
+  model.refreshed(BOB);
+  assert.equal(model.get().filter, "closed");
+  model.refreshed(PLACE);
+  assert.equal(model.get().filter, "open");
 });
 
 test("with no bot nothing is asked", (t) => {

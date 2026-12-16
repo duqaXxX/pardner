@@ -34,10 +34,15 @@ The functions of this page:
 - The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
   issues. A count of zero is not shown, and where the row does not fit no count is.
 - A pull request shows its title, the pills of its checks, review and draft state, and the line
-  `#n · opened by <login> · updated <age> · <head> into <base>`. An issue shows `In progress` when that is its status on
-  GitHub, then its labels. A commit shows its subject over its short hash, author and day.
-- Past the issues the bot sends, the list ends with `Showing the <n> newest of <total> open issues.`. An empty list says
-  `No open pull requests.`, `No issues.` or `No commits.`. A list the bot could not read has its sentence above it.
+  `#n · opened by <login> · updated <age> · <head> into <base>`. An issue shows its labels, and an open one shows `In progress` before them when that is its status on
+  GitHub. A commit shows its subject over its short hash, author and day.
+- The Issues tab has `Open`, `In progress` and `Closed` at the left of `New issue`, and starts on `Open` each time the
+  panel appears and on another channel or bot. `In progress` lists the open issues with that status on GitHub. `Closed`
+  lists up to 50 closed issues, the last closed first, each line saying `closed <age>` where an open issue's says
+  `updated <age>`. A bot too old to read the closed issues has no `Closed`.
+- Past the open issues the bot sends, `Open` ends with `Showing the <n> newest of <total> open issues.`. An empty list
+  says `No open pull requests.`, `No issues.`, `No issues in progress.`, `No closed issues.` or `No commits.`. A list the
+  bot could not read has its sentence above it.
 - Before anything is read the panel says `No files read yet.`. While a request waits it says
   `Waiting for <bot>…`; a bot too old gets `Update the bot to see its GitHub pull requests and issues here.`; an answer
   that is no list says `The GitHub lists could not be read.` over the old lists. The bot's refusal takes the place of
@@ -59,7 +64,7 @@ The functions of this page:
 - The card opens at once on what the list holds: `#n` and the title, the pills and the line of who opened it and when it
   was updated, and an issue's text, or `This issue has no description.`. It says `Waiting for <bot>…` until the bot
   answers.
-- With the answer an issue shows `Open`, `Closed`, `Closed as not planned` or `Closed as duplicate`, `In progress`, the
+- With the answer an issue shows `Open`, `Closed`, `Closed as not planned` or `Closed as duplicate`, `In progress` while it is open and that is its status on GitHub, the
   dates, then `Labels`, `Assignees` and `Milestone`. A pull request shows `Merged`, `Open` or `Closed`, `Draft`, its
   branches, the dates, `Checks`, `Review` and the lines added and removed.
 - Below, a pull request's `Checks` (a mark, the name, which asks to open the check's page, the workflow and the time, or
@@ -68,9 +73,11 @@ The functions of this page:
 - A text or a comment over 16,000 bytes is drawn as plain monospace text in a box of its own. The card says
   `This text is cut.`, `<n> more files` and `<n> earlier comments not shown` for what the bot left out.
 - While a pull request shown has a check pending, the card asks the bot for it again every 15 seconds.
-- A reference of the same repository opens that item's card, with no arrows when the list does not hold it. Another
+- A reference of the same repository opens that item's card, with no arrows when the lists do not hold it. Another
   repository's asks `Open this link?`.
-- Left, Right, the `Previous` and `Next` buttons move through the list as it was when the card opened. The card keeps the
+- Left, Right, the `Previous` and `Next` buttons move through the list as it was when the card opened: for an issue,
+  the list of `Open`, `In progress` or `Closed` it was opened from, and for a reference to an issue, the open ones or
+  the closed ones, whichever hold it. The card keeps the
   last 8 items it read until it closes.
 - The bar has `Open on GitHub`, `Read from the list at <date and time>` and the place, such as `3 of 17`.
 - `Esc`, `Close the issue` or `Close the pull request`, a change of channel and, with the panel drawn behind the card, a

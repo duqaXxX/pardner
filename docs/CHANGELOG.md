@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- The Issues tab of the GitHub panel lists the open issues, the ones in progress or the closed ones (issue #399), with `Open`, `In progress` and `Closed` at the left of `New issue`. The choice starts on `Open` each time the panel appears, and a card's arrows move through the list it was opened from. The bot makes one more `gh` call for the closed issues, a search for the 50 closed issues updated most recently, and sends them as an optional `closedIssues` field of the panel's answer, or an error of source `closed` when the search fails. An app with an older bot shows no `Closed`, and an older app skips the field. The bot and the app change; no protocol or relay change.
+
 ## [0.21.0] - 2026-12-16
 
 ### Added

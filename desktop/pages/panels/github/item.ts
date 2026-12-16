@@ -12,6 +12,7 @@ import type { Exchange, PanelPlace, PanelWords } from "../exchange/exchange.ts";
 import { type CardNote, createCardReader } from "./card-reader.ts";
 import {
   address,
+  filteredIssues,
   type GithubIssue,
   type GithubItem,
   type GithubList,
@@ -19,7 +20,7 @@ import {
   type GithubPull,
   githubDate,
   holding,
-  openIssues,
+  type IssueFilter,
   optional,
   parsed,
   pullPills,
@@ -179,7 +180,7 @@ function issueLine(
         ? "Closed as duplicate"
         : "Closed";
   const pills: GithubPill[] = [{ text: open ? "Open" : closed, tone: open ? "good" : "neutral" }];
-  if (one.status === "In progress") pills.push({ text: "In progress", tone: "waiting" });
+  if (open && one.status === "In progress") pills.push({ text: "In progress", tone: "waiting" });
   return {
     pills,
     text: joined([
@@ -463,8 +464,11 @@ export interface ItemCard {
   /** What is open, the same object until something changes; none while the card is closed. */
   get(): ItemShot | undefined;
   subscribe(listener: () => void): () => void;
-  /** Opens `item` among the items of its kind of `list`, which a later list never reorders; one it does not hold opens alone. */
-  open(item: GithubItem, list: GithubList, place: PanelPlace): void;
+  /**
+   * Opens `item` among the items of its kind of `list`, which a later list never reorders; one it does not hold opens alone. An issue is
+   * opened among those of `filter`; with none, among the open ones, or the closed ones when only they hold it.
+   */
+  open(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void;
   /** Opens a reference of the card shown, among the panel's list. */
   openReference(item: GithubItem): void;
   /** To the previous (-1) or the next (1) item; the ends stay where they are. */
@@ -558,8 +562,18 @@ export function createItemCard(
     reader.show(next.place, `${next.item.is}/${next.item.number}`);
   }
 
-  function open(item: GithubItem, list: GithubList, place: PanelPlace): void {
-    const entries = item.is === "issue" ? openIssues(list) : list.prs;
+  function entriesFor(item: GithubItem, list: GithubList, filter: IssueFilter | undefined) {
+    if (item.is === "pull") return list.prs;
+    if (filter) return filteredIssues(list, filter);
+    const closed = filteredIssues(list, "closed");
+    const holds = (entries: readonly GithubIssue[]) =>
+      entries.some((one) => one.number === item.number);
+    const open = filteredIssues(list, "open");
+    return !holds(open) && holds(closed) ? closed : open;
+  }
+
+  function open(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void {
+    const entries = entriesFor(item, list, filter);
     const index = entries.findIndex((one) => one.number === item.number);
     show({ place, list, item, index, ...(index >= 0 && { entries }) });
   }
