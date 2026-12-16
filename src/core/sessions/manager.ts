@@ -130,6 +130,12 @@ export class SessionManager {
     return this.session(channelId, threadId, thread.directory);
   }
 
+  /** Whether the thread's live session runs in plan mode. Asked with no effect. */
+  planning(channelId: string, threadId: string): boolean {
+    const session = this.sessions.get(keyOf(channelId, threadId));
+    return session !== undefined && !session.closed && session.planning;
+  }
+
   /**
    * Whether `get` would give the thread a session. Asking does what `get` does: it touches the
    * session, or rebuilds one from `state.json`, so a clip is told what a message would be.
@@ -415,7 +421,10 @@ export class SessionManager {
   ): Promise<void> {
     const session = this.sessions.get(keyOf(channelId, threadId));
     if (session !== undefined) {
-      if (!session.closed) await session.close(texts.ENDED_IDLE, false, deletion !== undefined);
+      if (!session.closed) {
+        const forgotten = deletion?.forget ?? true;
+        await session.close(texts.ENDED_IDLE, false, deletion !== undefined, forgotten);
+      }
       await session.doneClosing.wait();
     }
     // The thread is being deleted: nothing of it is remembered after the session let go of it.
@@ -592,6 +601,16 @@ export class SessionManager {
       // Polled: a turn ends in several places, and a stop needs no finer timing.
       await this.deps.clock.sleep(DRAIN_POLL_SECONDS, cutShort).catch(() => {});
     }
+  }
+
+  /**
+   * At a stop, before the chat's connection closes: every live session whose plan mode will end
+   * with its process tells its thread (`ThreadSession.tellPlanLoss`). True when any posted a line.
+   */
+  async tellPlanLosses(): Promise<boolean> {
+    const live = [...this.sessions.values()].filter((session) => !session.closed);
+    const told = await Promise.all(live.map((session) => session.tellPlanLoss()));
+    return told.includes(true);
   }
 
   /**

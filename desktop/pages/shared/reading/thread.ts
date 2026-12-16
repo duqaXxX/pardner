@@ -135,6 +135,8 @@ export interface Thread {
   readonly session?: string;
   /** What the session runs with, from the newest `settings` of the bot's lines and turn-end messages. */
   readonly settings?: ThreadSettings;
+  /** `session` is from a work's end that came after `settings` and carries none: its line is newer than they are. */
+  readonly settingsBehind?: true;
   /** The words the app itself sent in this thread that change a value, by their message. */
   readonly sentWords: ReadonlyMap<string, string>;
   /** The newest `usage` among this thread's works' ends that carries a cost: the thread's line. */
@@ -423,7 +425,10 @@ export class ThreadDraft {
       this.#set("hint", this.#lastItemIsPrompt() ? undefined : m.sessionText.guess);
       return;
     }
-    if (fromBot && body.is === "text" && m.settings) this.#set("settings", m.settings);
+    if (fromBot && body.is === "text" && m.settings) {
+      this.#set("settings", m.settings);
+      this.#set("settingsBehind", undefined);
+    }
     // The bot's line to a word the app sent is read above and not drawn when it confirms the word; a refusal, a line that reports another value, and
     // a line with no `answers` (an older bot) are drawn.
     if (fromBot && body.is === "text" && body.say === "tell" && m.answers && m.settings) {
@@ -595,7 +600,10 @@ export class ThreadDraft {
         break;
       case "turn-end":
         if (text.duration !== undefined) this.#items().push(m);
-        if (text.session !== undefined) this.#set("session", text.session);
+        if (text.session !== undefined) {
+          this.#set("session", text.session);
+          if (!m.settings && this.#w.settings) this.#set("settingsBehind", true);
+        }
         if (
           text.usage?.cost !== undefined &&
           text.usage.at > (this.#w.costUsage?.at ?? Number.NEGATIVE_INFINITY)

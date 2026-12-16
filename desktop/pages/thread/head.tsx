@@ -56,8 +56,18 @@ function Part({ part, right }: { part: Fact; right: true | undefined }) {
 }
 
 /** The session's data on one line, in the order the bot wrote them; the whole line is its tooltip. */
-function SessionRow({ line, advisor }: { line: string | undefined; advisor: string | undefined }) {
-  const { parts, text, firstRight } = sessionFacts(line, advisor);
+function SessionRow({
+  line,
+  advisor,
+  mode,
+  current,
+}: {
+  line: string | undefined;
+  advisor: string | undefined;
+  mode: "normal" | "plan" | "bypass" | undefined;
+  current: boolean;
+}) {
+  const { parts, text, firstRight } = sessionFacts(line, advisor, mode, current);
   // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
   if (parts.length === 0) return null;
   return (
@@ -165,8 +175,10 @@ export function ThreadHead({
       )}
     </>
   );
-  const data = (line !== undefined || advisor !== undefined) && (
-    <SessionRow line={line} advisor={advisor} />
+  const mode = thread.settings?.choice.mode;
+  const marked = mode === "plan" || mode === "bypass";
+  const data = (line !== undefined || advisor !== undefined || marked) && (
+    <SessionRow line={line} advisor={advisor} mode={mode} current={!thread.settingsBehind} />
   );
   if (selector !== undefined)
     return (

@@ -11,7 +11,7 @@ import { helpText, type Shell, WORD, type Word, wordHelpLine } from "../commands
 import { guideText } from "../guide.ts";
 import { memoryText, skillsText } from "../loaded.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
-import { BypassUnavailable, PlanUnavailable } from "../sessions/errors.ts";
+import { BypassUnavailable, PlanNotSet, PlanUnavailable } from "../sessions/errors.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import { shareFile } from "../sessions/share.ts";
 import * as texts from "../texts.ts";
@@ -386,8 +386,14 @@ export function wordFlow(
         try {
           switched = await session.switchPlan(command.on);
         } catch (error) {
-          if (!(error instanceof PlanUnavailable)) throw error;
-          await talk.tell(ref, named(texts.PLAN_UNAVAILABLE, names), { answers: message });
+          const refusal =
+            error instanceof PlanUnavailable
+              ? texts.PLAN_UNAVAILABLE
+              : error instanceof PlanNotSet
+                ? texts.PLAN_ON_LOST
+                : null;
+          if (refusal === null) throw error;
+          await talk.tell(ref, named(refusal, names), { answers: message });
           return;
         }
         if (!switched) {

@@ -56,6 +56,14 @@ Where the chat offers a hint in the composer (the app, row `The suggested next p
 
 `/plan` typed at the top of a channel stores the mode as that channel's default, and a thread starts in plan when its channel's default is plan: the mode is switched before the first prompt (measured 2026-11-30, SDK 0.3.332, Claude Code 2.1.332: `system:init` reported plan and the first turn wrote only its plan file and asked `ExitPlanMode`); `/plan` inside a thread switches that session by the SDK's permission mode switch, and `/plan off` leaves it. Plan mode lasts for the running session only: it does not survive a restart of pardner or an idle close, and the session reopens in the mode your settings give (a session put in plan and resumed after a restart came back in that mode, not in plan: measured twice on 2026-10-22, SDK 0.3.304, Claude Code 2.1.304). `/bypass on` or `/bypass off` sent during plan mode ends it. Approving the plan restores the mode from before it (measured 2026-10-20, SDK 0.3.303)
 
+When plan mode ends with the process, the thread gets a line that says so and names bypass when the next prompt runs in it. Where that line comes too late or says too much:
+
+- A prompt sent while the bot was down after a crash was sent with `Plan` on screen and runs without plan. The line comes before its reply.
+- A prompt that finds a terminal wrote in the session since the last message, and a prompt sent in the moment the process ends, run without plan in the same way.
+- In a folder whose own settings start Claude Code in plan, a thread last written to by an older bot gets the line once, at the first start after the update, although its next prompt runs in plan. The next turn's end shows `Plan` again.
+- While a stop is under way, a turn still running in plan can be labelled with the mode that comes after it.
+- With the relay unreachable at a stop, the line can come twice.
+
 ### The changes of a session, as `/diff` shows them
 
 `/diff` inside a thread lists the same files and shares one file's diff on a click ([setup](../setup/using-it.md#using-it)). The per-turn views read the hunks of Claude's Write and Edit calls and cover the turns this daemon ran since the session's process last started: a restart, an idle close and a turn typed in a terminal leave none, and a change a shell command made shows under `Current` only. The SDK's dry run of a rewind is not used: it gives no content and cannot say which of two turns edited a file. A repository you have not trusted in Claude Code is refused, as is a folder outside git. During a merge or a rebase the terminal's panel shows nothing, where `/diff` shows what git shows. A diff over 30 MB is not shared. A diff shown in the list is copied text: where it held a fence or a run of three backticks, zero-width spaces break it, so what you copy does not apply as a patch (the shared `.diff` file does)

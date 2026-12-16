@@ -735,6 +735,10 @@ export class RelayProvider implements ChatProvider {
     this.#link?.folders?.(folders, root);
   }
 
+  flushed(signal: AbortSignal): Promise<void> {
+    return this.#outbox.flushed(signal);
+  }
+
   /** Nothing reaches the core from here on, and no reply waits on a read-back that cannot come. */
   async stop(): Promise<void> {
     this.#inbound.start(undefined);

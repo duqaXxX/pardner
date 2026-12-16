@@ -141,6 +141,7 @@ import {
 import {
   BypassUnavailable,
   DirectoryUnavailable,
+  PlanNotSet,
   PlanUnavailable,
   SessionClosed,
   SessionGone,
@@ -346,6 +347,8 @@ export class ThreadSession {
   private readonly unsavedReports: Unsaved[] = [];
   /** The clients whose report was kept: a client is reported once. */
   private readonly reportedClients = new WeakSet<AgentSession>();
+  /** Plan mode ended with a client and the thread has not been told yet (`announcePlanLost`). */
+  private planLineDue = false;
   /** Set once close starts: no client starts after it, and no word stores a setting. */
   private closedFlag = false;
   /**
@@ -483,6 +486,9 @@ export class ThreadSession {
   private advisorToolOff = false;
   // Counts the invalidations of `lastContext`: a read that started before one is not kept.
   private contextGeneration = 0;
+  // The full id of the last model the session knew, which `forgetContext` keeps: a plan mode can
+  // end with the process during a compaction, and the line on it names the model.
+  private lastModel: string | null = null;
   // Whether this turn's end already asked for the read `keepContext` makes: one per turn.
   private contextKept = false;
   // The replies already logged as ended with no report under them: `closeOut` sets its flag
@@ -1704,6 +1710,60 @@ export class ThreadSession {
   }
 
   /**
+   * The mode a session is left in once its client is gone: what `connectHeld` leaves a new client
+   * in, given the thread's switch and the mode the agent itself starts in.
+   */
+  private modeAfterLoss(): string {
+    const modes = this.deps.agent.capabilities.permissionModes;
+    const choice = this.bypassChoice;
+    if (choice === true && modes.bypass !== null) return modes.bypass;
+    if (choice === false && this.nativeMode === modes.bypass) return modes.default;
+    return this.nativeMode;
+  }
+
+  /**
+   * Whether the session is in a plan mode that ends with its client. A folder whose own settings
+   * start the agent in plan loses nothing, unless the thread's bypass is on.
+   */
+  private get planLost(): boolean {
+    return (
+      this.planning && this.modeAfterLoss() !== this.deps.agent.capabilities.permissionModes.plan
+    );
+  }
+
+  /**
+   * (sync) The client is going or gone: a plan mode that ends with it is over, and the session's
+   * mode becomes the next client's before anything is posted, so that no line says plan. With
+   * `tell` the thread is owed a line, which `announcePlanLost` posts.
+   */
+  private takePlanLoss(tell = true): void {
+    if (!this.planLost) return;
+    this.mode = this.modeAfterLoss();
+    if (tell) this.planLineDue = true;
+  }
+
+  /** Posts the line `takePlanLoss` owes, unless plan is on again by now; true when it was posted. */
+  private async announcePlanLost(): Promise<boolean> {
+    if (!this.planLineDue) return false;
+    this.planLineDue = false;
+    if (this.planning) return false;
+    const text = this.bypassInForce ? texts.PLAN_LOST_BYPASS : texts.PLAN_LOST;
+    // With the model the session last knew: a compaction drops the read one and changes no model.
+    const settings = this.knownSettings(this.lastContext?.model ?? this.lastModel);
+    await this.thread.tell(texts.named(text, this.names), { settings });
+    return true;
+  }
+
+  /**
+   * The daemon stops, and the chat still sends: a plan mode that will end with this process is
+   * told now, since a line posted by `close` waits for the next start. True when a line was posted.
+   */
+  tellPlanLoss(): Promise<boolean> {
+    this.takePlanLoss();
+    return this.announcePlanLost();
+  }
+
+  /**
    * The mode `/plan off` returns to: bypass when the thread's is on, else the mode the agent
    * started in, and the default one when that was plan itself (the owner's settings start the
    * folder in plan: setting it again would leave plan mode running).
@@ -1726,7 +1786,18 @@ export class ThreadSession {
     try {
       if (this.beforeStart) return false;
       const client = await this.ensureConnected();
-      this.mode = await this.applyMode(client, on ? plan : this.modeAfterPlan(plan));
+      const mode = await this.applyMode(client, on ? plan : this.modeAfterPlan(plan));
+      if (this.closedFlag) throw new SessionClosed();
+      if (this.client !== client) {
+        // An answer of a client dropped meanwhile says nothing of the next one. The drop decides
+        // the mode, and may still be waiting for its reader.
+        (await this.connectLock.acquire())();
+        if (this.closedFlag) throw new SessionClosed();
+        if (on) throw new PlanNotSet();
+        if (this.planning) throw new SessionClosed();
+        return true;
+      }
+      this.mode = mode;
       return true;
     } finally {
       release();
@@ -1777,6 +1848,7 @@ export class ThreadSession {
           : this.effortSetting) ?? DEFAULT,
       mode: this.planning ? "plan" : this.bypassInForce ? "bypass" : "normal",
       bypass: this.bypass,
+      ...(this.planning && !this.planLost && { planStays: true as const }),
       ...(this.deps.agent.capabilities.advisor && advisor !== null && { advisor }),
     };
   }
@@ -2018,7 +2090,12 @@ export class ThreadSession {
         await this.setBypass(true);
       }
       const plan = this.deps.agent.capabilities.permissionModes.plan;
-      if (choice.mode === "plan" && plan !== null) this.mode = await this.applyMode(client, plan);
+      if (choice.mode === "plan" && plan !== null) {
+        const mode = await this.applyMode(client, plan);
+        // As in `switchPlan`: the answer of a client dropped meanwhile is not taken.
+        if (this.closedFlag || this.client !== client) throw new SessionClosed();
+        this.mode = mode;
+      }
     } catch (error) {
       try {
         await this.forgetSetup();
@@ -2086,8 +2163,9 @@ export class ThreadSession {
     this.deps.state.setAdvisor(this.channelId, this.threadId, null);
     this.deps.state.setBypass(this.channelId, this.threadId, null);
     // The process has saved nothing worth a notice before the first turn, and a wait would
-    // add its exit to every new thread's start.
-    await this.dropClient(false);
+    // add its exit to every new thread's start. No line on a lost plan: the next message applies
+    // the start's choice again.
+    await this.dropClient(false, false);
   }
 
   /**
@@ -2095,7 +2173,8 @@ export class ThreadSession {
    * is now: the way to a new effort for a back end that cannot change it live.
    */
   private async reconnect(): Promise<AgentSession> {
-    await this.dropClient(true);
+    // No line on a lost plan: `applyChoice` sets the start's mode on the new client.
+    await this.dropClient(true, false);
     return this.ensureConnected();
   }
 
@@ -2206,10 +2285,10 @@ export class ThreadSession {
     return warnings;
   }
 
-  private async dropClient(awaitExit: boolean): Promise<void> {
+  private async dropClient(awaitExit: boolean, tellPlanLoss: boolean): Promise<void> {
     const release = await this.connectLock.acquire();
     try {
-      await this.dropClientLocked(awaitExit);
+      await this.dropClientLocked(awaitExit, tellPlanLoss);
     } finally {
       release();
     }
@@ -2218,9 +2297,10 @@ export class ThreadSession {
 
   /**
    * `dropClient` for a caller that holds the connect lock. What the agent reports it could not
-   * save is kept: the caller posts it with `announceUnsaved` once it let go of the lock.
+   * save, and a plan mode that ended with the client (`tellPlanLoss`), are kept: the caller posts
+   * them with `announceUnsaved` once it let go of the lock.
    */
-  private async dropClientLocked(awaitExit: boolean): Promise<void> {
+  private async dropClientLocked(awaitExit: boolean, tellPlanLoss = true): Promise<void> {
     this.settleGoalDebt();
     const reader = this.reader;
     this.reader = null;
@@ -2230,6 +2310,8 @@ export class ThreadSession {
       reader.cancel();
       await reader.settled();
     }
+    // After the reader: a mode it had already read cannot land after this.
+    this.takePlanLoss(tellPlanLoss);
     if (client !== null) await this.disconnect(client, awaitExit);
   }
 
@@ -2901,7 +2983,8 @@ export class ThreadSession {
    * Stop the session. The running reply ends with a line saying why, and one note names the
    * messages that were sent or queued and will never be answered, so no stream is left open.
    * `silent` (a deletion's close, deletion design 3.7) writes neither: the note quotes the prompts, and one of them
-   * may be the deleted one.
+   * may be the deleted one. It still tells of a plan mode that ends here, which quotes nothing,
+   * unless the thread is being `forgotten`.
    *
    * `doneClosing` always fires, from a `finally`: a step below failing must not leave a
    * rebuilt session's `ensureConnected` waiting on it forever, or `closeAll` hanging at
@@ -2911,6 +2994,7 @@ export class ThreadSession {
     reason: string = texts.ENDED_SHUTDOWN,
     awaitExit = false,
     silent = false,
+    forgotten = false,
   ): Promise<void> {
     // (sync) Read before anything below settles it back to idle. A close that cuts anything
     // short (a shutdown or a restart's drain, most likely: `busy` alone misses a queued or
@@ -2940,6 +3024,8 @@ export class ThreadSession {
       const release = await this.connectLock.acquire();
       try {
         await this.cancelTasks();
+        // After the reader, as in `dropClientLocked`, and before `abandon` posts anything.
+        this.takePlanLoss(!forgotten);
       } finally {
         release();
       }
@@ -3071,7 +3157,10 @@ export class ThreadSession {
     }
   }
 
-  /** Posts one notice per report `disconnect` kept. A failed post is logged, never thrown. */
+  /**
+   * Posts what a client that went away left to say: one notice per report `disconnect` kept, then
+   * the line of a plan mode that ended with it. A failed post is logged, never thrown.
+   */
   private async announceUnsaved(): Promise<void> {
     for (const unsaved of this.unsavedReports.splice(0)) {
       const cause = texts.UNSAVED_CAUSES[unsaved.cause];
@@ -3085,6 +3174,7 @@ export class ThreadSession {
         logger.warning(`could not post a notice in ${this.where}: ${errorName(error)}`);
       }
     }
+    await this.announcePlanLost();
   }
 
   private async connect(
@@ -3406,7 +3496,11 @@ export class ThreadSession {
     // A request still waiting for a call's start is denied below (`settleRequests`).
     this.callsInFlight.clear();
     this.callWaiters.clear();
-    if (this.client === client) this.client = null;
+    if (this.client === client) {
+      this.client = null;
+      // (sync) Before anything below is posted.
+      this.takePlanLoss();
+    }
     this.settleGoalDebt();
     try {
       // Nobody is left to take an answer: the requests of the lost process go as `close` sends
@@ -3641,6 +3735,7 @@ export class ThreadSession {
         }
         // The share was measured against the old model's window.
         this.forgetContext();
+        this.lastModel = event.model;
         return;
       case "folder_changed":
         this.workingDirectory = event.folder;
@@ -4668,6 +4763,7 @@ export class ThreadSession {
 
   /** Drop the kept model and context share, and any read that is on its way to replace it. */
   private forgetContext(): void {
+    this.lastModel = this.lastContext?.model ?? this.lastModel;
     this.lastContext = null;
     this.contextGeneration += 1;
   }

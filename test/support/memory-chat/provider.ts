@@ -999,6 +999,9 @@ export class MemoryProvider implements ChatProvider {
     this.#room.attach(inbound);
   }
 
+  /** A message is in the room when its call resolves: nothing is left to wait for. */
+  async flushed(_signal: AbortSignal): Promise<void> {}
+
   async stop(): Promise<void> {
     if (this.#inbound !== null) this.#room.detach(this.#inbound);
   }

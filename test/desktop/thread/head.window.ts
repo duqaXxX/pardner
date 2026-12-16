@@ -233,6 +233,89 @@ test("the advisor of the thread's settings is drawn once after the model, and no
   assert.deepEqual(await problems(page), []);
 });
 
+test("the mode mark is the one of the thread's newest settings, whatever the session's line says (#514)", async () => {
+  const settings = (mode: string) => ({
+    model: "opus",
+    effort: "low",
+    mode,
+    bypass: mode === "bypass",
+  });
+  const talk = new Talk();
+  turnEnd(talk, "⏸ plan · Opus 5.5 · effort low", undefined, settings("plan"));
+  await show(page, talk, { panel: 700 });
+  const facts = () => all(page, ".pd-session > *", "el.textContent");
+  assert.deepEqual(await facts(), ["⏸ plan", "Opus 5.5", "effort low"]);
+  // The line on a plan mode that ended carries settings and no session line: the last turn's line stays.
+  const tells = async (mode: string, done: string) => {
+    const from = talk.views.length;
+    talk.put(
+      1,
+      BOT,
+      { say: "tell", markdown: "Plan mode is off in this session.", settings: settings(mode) },
+      { inThread: true },
+    );
+    await more(page, talk, from, done);
+  };
+  const first = "document.querySelector('.pd-session > :first-child')?.textContent";
+  await tells("normal", `${first} === 'Opus 5.5'`);
+  assert.deepEqual(await facts(), ["Opus 5.5", "effort low"]);
+  assert.equal(
+    await page.eval("document.querySelector('.pd-session').title"),
+    "Opus 5.5 · effort low",
+  );
+  await tells("bypass", `${first} === '⚡ bypass'`);
+  assert.deepEqual(await facts(), ["⚡ bypass", "Opus 5.5", "effort low"]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a work's end newer than the thread's settings draws its own line's mode mark (#514)", async () => {
+  const settings = { model: "opus", effort: "low", mode: "normal", bypass: false };
+  const tells = (talk: Talk, mode: string) =>
+    talk.put(
+      1,
+      BOT,
+      {
+        say: "tell",
+        markdown: "Plan mode is off in this session.",
+        settings: { ...settings, mode },
+      },
+      { inThread: true },
+    );
+  const talk = new Talk();
+  turnEnd(talk, "⏸ plan · Opus 5.5 · effort low", undefined, { ...settings, mode: "plan" });
+  tells(talk, "normal");
+  await show(page, talk, { panel: 700 });
+  const facts = () => all(page, ".pd-session > *", "el.textContent");
+  const first = "document.querySelector('.pd-session > :first-child')?.textContent";
+  assert.deepEqual(await facts(), ["Opus 5.5", "effort low"]);
+  // A session that cannot name its model writes its line and no settings.
+  let from = talk.views.length;
+  turnEnd(talk, "⚡ bypass · effort high");
+  await more(page, talk, from, `${first} === '⚡ bypass'`);
+  assert.deepEqual(await facts(), ["⚡ bypass", "effort high"]);
+  from = talk.views.length;
+  tells(talk, "plan");
+  await more(page, talk, from, `${first} === '⏸ plan'`);
+  assert.deepEqual(await facts(), ["⏸ plan", "effort high"]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a thread in plan mode with no session line yet draws the mark alone", async () => {
+  const talk = new Talk();
+  talk.put(
+    1,
+    BOT,
+    {
+      say: "tell",
+      markdown: "Plan mode is on.",
+      settings: { model: "opus", effort: "low", mode: "plan", bypass: false },
+    },
+    { inThread: true },
+  );
+  await show(page, talk, { panel: 700 });
+  assert.deepEqual(await all(page, ".pd-session > *", "el.textContent"), ["⏸ plan"]);
+});
+
 test("a narrow panel cuts the branch first, on one line", async () => {
   const talk = new Talk();
   turnEnd(

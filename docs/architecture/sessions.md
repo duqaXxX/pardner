@@ -78,7 +78,7 @@ closed when the start returns (`ThreadSession.connect`).
   `/status` and the channel list both read it.
 - The daemon never chooses the mode a thread runs in with bypass off: it is the one the owner's
   Claude Code settings give (`permissions.defaultMode`). `ThreadSession.mode` holds the mode the
-  session runs in: what the start left, then each `mode_changed` event, which the back end makes of
+  session runs in: what the start left, then each `mode_changed` event (and, when a client in plan goes away, the mode the next one starts in), which the back end makes of
   the `permissionMode` Claude Code reports in a `status` system record after every change of mode
   (measured: "Permission mode status"). The `Mode:` line of `/status` shows it; the turn-end message and the
   channel list mark bypass alone. When Claude Code refuses the mode `/bypass off` returns to (auto

@@ -17,7 +17,7 @@ import type {
   StartOptions,
 } from "../../../src/agent/seam.ts";
 import type { AsyncEvent } from "../../support/fake-clock.ts";
-import { PLAIN_MODELS, PlainAgent } from "../../support/plain-agent.ts";
+import { PLAIN_MODELS, PlainAgent, type PlainAgentOptions } from "../../support/plain-agent.ts";
 
 export const DEFAULT_MODE = "standard";
 export const BYPASS_MODE = "unrestricted";
@@ -51,6 +51,10 @@ export interface ModeAgentOptions {
   readonly plan?: boolean;
   /** Words the agent names beyond the plain ones (its `/model` and `/effort`). */
   readonly words?: Partial<AgentWords>;
+  /** The plain agent's `rewind`: the agent keeps a prompt list and cuts a conversation. */
+  readonly rewind?: PlainAgentOptions["rewind"];
+  /** The plain agent's `terminal`: the agent reads the turns a terminal wrote. */
+  readonly terminal?: true;
 }
 
 /** What a test holds the core on: each waits until set. */
@@ -93,6 +97,8 @@ export class ModeAgent extends PlainAgent {
         models: options.models === true ? PLAIN_MODELS : options.models,
       }),
       ...(options.advisor === true && { advisor: true as const }),
+      ...(options.rewind !== undefined && { rewind: options.rewind }),
+      ...(options.terminal === true && { terminal: true as const }),
     });
     const capabilities: Capabilities = {
       ...this.capabilities,

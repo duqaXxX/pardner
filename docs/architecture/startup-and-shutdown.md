@@ -131,8 +131,12 @@ text, since it can quote a message; the daemon logs the states of the connection
   and of the restart wait line. The drain still waits for that session's turn and for every other
   task.
 
-When no session is working, after `daemon.DRAIN_LIMIT_SECONDS`, or on a second signal, the daemon
-stops the scheduled cleanup and stops the chat (`ChatProvider.stop`: the provider closes its connection and tells its
+When no session is working, after `daemon.DRAIN_LIMIT_SECONDS`, or on a second signal (and at once
+on `SIGINT` or a failure), the daemon stops the scheduled cleanup and tells every thread whose
+session would lose plan mode with its process. It waits for those lines to be taken by the chat
+(`ChatProvider.flushed`), 5 seconds at most: a line posted later, from a session's close, would wait
+in the outbox until the next start. A daemon that died instead says it at its next start, from the
+settings its own messages carry (`ChatInbound.planLost`). It then stops the chat (`ChatProvider.stop`: the provider closes its connection and tells its
 listeners it is stopping), closes
 every session (`SessionManager.closeAll`), closes the chat (`ChatProvider.close`: a provider with a
 session index publishes it a last time), closes the agent

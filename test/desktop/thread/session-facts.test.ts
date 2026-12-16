@@ -94,6 +94,49 @@ test("the advisor is a fact of the thread's settings, drawn after the model and 
   );
 });
 
+test("the mode mark is the one of the thread's settings, and the line's own marks are dropped (#514)", () => {
+  const facts = (line: string | undefined, mode?: "normal" | "plan" | "bypass") =>
+    sessionFacts(line, undefined, mode, true);
+  const planned = "⏸ plan · Opus 5.5 · effort low";
+  assert.deepEqual(facts(planned, "normal").parts, [model("Opus 5.5"), plain("effort low")]);
+  assert.equal(facts(planned, "normal").text, "Opus 5.5 · effort low", "the tooltip says it too");
+  assert.deepEqual(facts(planned, "bypass").parts, [
+    plain("⚡ bypass"),
+    model("Opus 5.5"),
+    plain("effort low"),
+  ]);
+  assert.deepEqual(facts(planned, "plan").parts, facts(planned).parts, "once, not twice");
+  assert.deepEqual(facts("⚡ bypass · Opus 5.5", "plan").parts, [
+    plain("⏸ plan"),
+    model("Opus 5.5"),
+  ]);
+  assert.deepEqual(facts("Opus 5.5", "plan").parts, [plain("⏸ plan"), model("Opus 5.5")]);
+  assert.deepEqual(facts(undefined, "plan").parts, [plain("⏸ plan")], "no line yet");
+  assert.deepEqual(facts(undefined, "normal").parts, []);
+  assert.deepEqual(facts("⏸ plan", "normal").parts, [], "nothing left to draw");
+  assert.deepEqual(
+    sessionFacts("⚡ bypass · effort high", "Haiku", "plan", true).parts,
+    [plain("⏸ plan"), advisor("advisor Haiku"), plain("effort high")],
+    "the advisor stays after the marks when no model is known",
+  );
+  const counted = facts("⏸ plan · ctx 7% · 12k tokens", "normal");
+  assert.equal(counted.firstRight, 0, "the right side starts where the parts left it");
+  assert.deepEqual(parts(planned)[0], plain("⏸ plan"), "a thread with no settings is as written");
+});
+
+test("settings older than the session's line give no mark: the line's own marks are drawn (#514)", () => {
+  const bypassed = "⚡ bypass · effort high";
+  assert.deepEqual(sessionFacts(bypassed, undefined, "normal").parts, [
+    plain("⚡ bypass"),
+    plain("effort high"),
+  ]);
+  assert.deepEqual(sessionFacts(bypassed, undefined, "plan").parts, [
+    plain("⚡ bypass"),
+    plain("effort high"),
+  ]);
+  assert.deepEqual(sessionFacts("Opus 5.5", undefined, "plan").parts, [model("Opus 5.5")]);
+});
+
 test("a part the row does not know stays as written", () => {
   const found = parts("⚡ bypass · Opus 5.5 · feature/x (+12,-3) · API · $1.84 this session");
   assert.deepEqual(

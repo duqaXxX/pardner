@@ -74,6 +74,7 @@ import {
 } from "../src/daemon.ts";
 import type { Registry } from "../src/registry.ts";
 import { installedVersion } from "../src/version.ts";
+import { ModeAgent, PLAN_MODE } from "./core/flows/mode-agent.ts";
 import { AsyncEvent, FakeClock } from "./support/fake-clock.ts";
 import { FakeSdk } from "./support/fake-query.ts";
 import { MEMORY_IDENTITY, type MemoryChat, memoryChat, OWNER } from "./support/memory-chat.ts";
@@ -168,6 +169,10 @@ class Daemon {
   home: string;
   running: Promise<number> | null = null;
   startFails: Error | null = null;
+  /** The back end the daemon runs: the scripted one, unless a test gives its own. */
+  readonly agent: AgentBackend;
+  /** `flushed` of the chat answers only once its signal aborts, as a relay that takes nothing. */
+  flushHangs = false;
   /** The machine the update asks of: no registry to reach and no service, as with no network. */
   readonly machine: FakeMachine;
 
@@ -179,6 +184,7 @@ class Daemon {
       lookups?: boolean;
       folders?: boolean | { limit: number };
       botState?: boolean;
+      agent?: AgentBackend;
     } = {},
   ) {
     const identities = options.identities ?? [MEMORY_IDENTITY];
@@ -187,6 +193,7 @@ class Daemon {
     this.held = heldByARunningDaemon(identities.length);
     this.machine = new FakeMachine(this.dir, installedVersion());
     this.backend = new FakeAgentBackend(options.scripts ?? []);
+    this.agent = options.agent ?? this.backend;
     // `rootStatus` for the repair of a root a crash left working, `index` for the page.
     this.chat = memoryChat({
       identities,
@@ -258,6 +265,14 @@ class Daemon {
             daemon.connected.set();
           };
         }
+        if (property === "flushed" && target.flushed !== undefined) {
+          return async (signal: AbortSignal) => {
+            daemon.events.push("flushed");
+            if (daemon.flushHangs && !signal.aborted) {
+              await new Promise((taken) => signal.addEventListener("abort", taken, { once: true }));
+            }
+          };
+        }
         if (property === "stop") {
           return async () => {
             // A chat that never started has no connection to stop.
@@ -296,6 +311,12 @@ class Daemon {
     const daemon = this;
     return new Proxy(thread, {
       get(target, property) {
+        if (property === "tell") {
+          return (...args: Parameters<ThreadChat["tell"]>) => {
+            if (args[0].startsWith("Plan mode is off in this session:")) daemon.events.push("told");
+            return target.tell(...args);
+          };
+        }
         if (property === "showStatus" && target.showStatus !== undefined) {
           const show = target.showStatus.bind(target);
           return async (...args: Parameters<NonNullable<ThreadChat["showStatus"]>>) => {
@@ -327,7 +348,7 @@ class Daemon {
     return {
       configDir: this.dir,
       home: this.home,
-      registry: registryOf(this.backend, this.entry),
+      registry: registryOf(this.agent, this.entry),
       clock: this.clock,
       signals: this.signals as SignalSource,
       machine: this.machine,
@@ -1487,6 +1508,63 @@ test("a stop by SIGTERM lets running turns finish and SIGINT does not", async (t
     again().filter((line) => line.startsWith("stopping") || line === "shutting down"),
     ["shutting down"],
   );
+});
+
+/** A daemon up, with one thread whose session is idle in plan mode, or not in plan at all. */
+async function upWithThread(t: TestContext, plan: boolean, extra: RunOptions = {}) {
+  const agent = new ModeAgent({ models: true, live: true, plan: true });
+  const d = new Daemon(t, { agent });
+  const folder = join(d.dir, "project");
+  mkdirSync(folder);
+  new StateStore(d.path, { modules: MODULES }).bind(d.channel, folder);
+  d.start(extra);
+  await d.booted();
+  const { ref } = await d.chat.as(OWNER).says(d.channel, "hello");
+  await d.until(() => d.chat.calls("showTurnEnd").length > 0);
+  if (plan) {
+    await d.says("/plan on", ref.thread);
+    await d.until(() => agent.recorded.at(-1)?.modes.includes(PLAN_MODE) === true);
+    await d.until(() =>
+      d.chat.calls("tell").some((call) => JSON.stringify(call.args).includes('"mode":"plan"')),
+    );
+  }
+  d.events.length = 0;
+  return d;
+}
+
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  test(`a stop by ${signal} tells a thread in plan mode it is off, and the chat takes the line before it stops`, async (t) => {
+    const d = await upWithThread(t, true);
+    assert.equal(await d.stop(signal), 0);
+    assert.deepEqual(d.events, ["told", "flushed", "app.stop"]);
+  });
+}
+
+test("a stop after a failure tells a thread in plan mode too, before the chat stops", async (t) => {
+  const failure = new AbortController();
+  const d = await upWithThread(t, true, { failure: failure.signal });
+  failure.abort();
+  assert.equal(await d.running, 1);
+  assert.deepEqual(d.events, ["told", "flushed", "app.stop"]);
+});
+
+test("a stop with no thread in plan mode tells nothing and waits for nothing", async (t) => {
+  const d = await upWithThread(t, false);
+  assert.equal(await d.stop("SIGINT"), 0);
+  assert.deepEqual(d.events, ["app.stop"]);
+});
+
+test("a chat that does not take the lines holds the stop for 5 seconds and no longer", async (t) => {
+  const d = await upWithThread(t, true);
+  d.flushHangs = true;
+  const began = d.clock.time();
+  const stopped = d.stop("SIGINT");
+  await d.until(() => d.events.includes("flushed"));
+  assert.ok(!d.events.includes("app.stop"), "the chat is not stopped while the lines wait");
+  await d.until(() => d.events.includes("app.stop"));
+  const waited = d.clock.time() - began;
+  assert.ok(waited >= 4 && waited <= 10, `waited ${waited} seconds`);
+  assert.equal(await stopped, 0);
 });
 
 test("a stop closes the connection before the last page of the session index", async (t) => {

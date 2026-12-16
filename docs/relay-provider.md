@@ -134,6 +134,11 @@ start reads it as cut.
 The answer to a word that set a channel's defaults (`ChannelChat.notice`'s fourth argument) adds `"defaults": { "model", "effort", "mode" }` to the first piece in the same way, `mode` being `normal`, `plan` or `bypass`, and `advisor` (a text, absent for none) when the agent has an advisor, which a reader refuses when it is not a text or is empty; only the channel state of kind 8 bounds it, to 1 to 128 code points; a refusal has none (vectors: `test/protocol/content-vectors/defaults-content.json`). A prompt's body carries no start settings: a thread starts with its channel's defaults, and a `settings` key in a prompt of an older app is ignored.
 
 
+At a stop the daemon waits on `flushed`, which resolves once everything queued so far was taken by the relay or its
+signal aborts. At the run's first rest the inbound tells the core each thread whose newest `settings`, read back from
+the bot's own texts, say plan mode without `planStays` (`ChatInbound.planLost`), ahead of any prompt's hand-on; nothing
+of it is stored.
+
 ## Epochs and history seals
 
 The outbox takes its epoch decisions from the keeper (`src/protocol/keeper.ts`), the function the app runs

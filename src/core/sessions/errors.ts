@@ -86,6 +86,17 @@ export class PlanUnavailable extends Error {
 }
 
 /**
+ * The process `/plan on` was sent to went away before it answered, and the session goes on: plan
+ * was not switched on.
+ */
+export class PlanNotSet extends Error {
+  constructor() {
+    super("the agent's process ended before plan mode was set");
+    this.name = "PlanNotSet";
+  }
+}
+
+/**
  * An install is replacing pardner's own copy: no agent process starts until it ends,
  * since a new one would run the new copy's agent under the old code, or a half-written copy. A
  * session already connected is not touched.
