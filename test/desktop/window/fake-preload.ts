@@ -50,7 +50,15 @@ const page = globalThis as unknown as {
     options: object,
   ): void;
 };
-for (const type of ["keydown", "keyup", "pointerdown", "pointerup", "pointermove", "wheel"])
+for (const type of [
+  "keydown",
+  "keyup",
+  "pointerdown",
+  "pointerup",
+  "pointermove",
+  "wheel",
+  "resize",
+])
   page.addEventListener(
     type,
     // Not what a case dispatches itself.

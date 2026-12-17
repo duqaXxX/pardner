@@ -216,3 +216,28 @@ test("an input command resolves once the page has had its event, so what follows
     await page.close();
   }
 });
+
+test("a resize resolves once the page has the new size and has heard of it", async () => {
+  const page = await openPage({ pages: testPages() });
+  try {
+    await page.load("sample.html", {
+      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    });
+    await page.eval(`void addEventListener("resize", () => { globalThis.__heard = innerWidth; })`);
+    // Sixty: without the wait about two reads in three still see the old size.
+    for (let n = 1; n <= 60; n++) {
+      const set = await page.resize(n % 2 ? 1000 : 797, 700);
+      assert.deepEqual(
+        await page.eval("[innerWidth, innerHeight, globalThis.__heard]"),
+        [set.width, set.height, set.width],
+        `resize ${n}`,
+      );
+    }
+    // The size the window already has makes no event, so none is waited for.
+    const began = Date.now();
+    await page.resize(797, 700);
+    assert.ok(Date.now() - began < 15_000, "a resize to the same size waited for an event");
+  } finally {
+    await page.close();
+  }
+});
