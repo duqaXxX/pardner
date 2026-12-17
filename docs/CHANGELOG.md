@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## [0.22.0] - 2026-12-17
+
 - In the Electron app, a row of the menu bar panel is on lines of its own: the title with the time, the channel and the bot with `Stop`, and what the session does or asks, with the buttons of a request on a fourth line. The rows' text is a point smaller. The rows of the sessions board do not change. The card of an issue or of a pull request keeps its labels as tinted pills after the bot's answer, where they used to turn into a `Labels:` text.
 - In the Electron app, an issue's labels are tinted with their colour on GitHub, in the GitHub panel's list and in a card's header while it is drawn from the list; a colour that is not six hex digits leaves the label grey. The bot's label at the start of the composer takes the colours of a mention in a message, and the head shared by the Thread, Files and GitHub panels is 8 points lower. A thread's note is edited in the composer's field with its formatting row under it and is kept as Markdown; the note is still one string, with no protocol, relay or bot change, and an older app shows the Markdown signs. The sidebar's sections are closed each time the app's window opens, subsections included: what is opened stays open for that window and is no longer remembered (the `folded` key of `prefs.json` is dropped, and a file that still has it is read as before), and a section made in the window opens as it appears, as does a closed section a channel is moved into from the window. The menu bar panel is 290 points wide instead of 410: the count of sessions that wait and run is on a line under `Pardner`, and a row with a request to approve has its buttons on a line under its words.
 - The Electron app opens on the Sessions board at launch, unless its window is opened on a channel or a thread (a notification, the menu bar panel) or there is no channel yet. The GitHub panel's head drops `Read with <bot>'s credentials`, and the repository's name is the link to its page on GitHub, with an `Open on GitHub` icon beside the name where the name is the menu of several repositories. A thread's session line no longer shows the folder the bot writes last in it, a closed usage box's chevron points right, and the app's version at the foot of the sidebar has 8 points under it. A thread's note has no `Add note`, `Edit note`, `Save` or `Cancel` any more: the `ⓘ` is always in the thread's head and opens the note in a field, which saves when it is left and discards on Esc; a note that another Mac changed meanwhile is saved over only with `Keep mine`.
@@ -1301,6 +1303,7 @@ The first version published on npm as `pardner`.
 Versions 0.1.0 to 0.14.0 were published on npm under the earlier product's name, a daemon driven from Slack. Their changelog is not
 carried here.
 
+[0.22.0]: https://github.com/duqaXxX/pardner/tree/v0.22.0
 [0.21.0]: https://github.com/duqaXxX/pardner/tree/v0.21.0
 [0.20.0]: https://github.com/duqaXxX/pardner/tree/v0.20.0
 [0.19.0]: https://github.com/duqaXxX/pardner/tree/v0.19.0
