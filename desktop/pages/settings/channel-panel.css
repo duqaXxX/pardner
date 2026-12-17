@@ -37,6 +37,14 @@
   line-height: 16px;
 }
 
+/* Two points above the foot and in the brand's colour, so that it is not read as part of the fine print. */
+.pd-channel-panel .pd-channel-open {
+  margin: 0;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--color-brand-text);
+}
+
 .pd-channel-panel .pd-channel-bots {
   display: flex;
   flex-direction: column;

@@ -115,10 +115,13 @@ their place (`docs/features/desktop-requests.md`).
 the app's one form window, so while another form is open that one comes forward instead.
 
 - A card for each bot that has a folder in the channel, in the order of their names: `Folder` (the full path, a hidden
-  character shown as its number) and `Starts` (the model, the effort and the mode new threads start with, as `Normal`,
+  character shown as its number) and `New threads` (the model, the effort and the mode new threads start with, as `Normal`,
   `Plan`, `Bypass` or `Plan, then bypass`, followed by `Advisor` and its model while one is set; `not known yet` until the
   bot has said).
 - A red line under them says why the bot cannot use the folder, or `No folder` once the bot removed it.
+- Under the cards, one line in the brand's colour, two points larger than the foot's: `Threads already open keep what they
+  use.` A change of what new threads start with does not reach a thread that is already open, whose own header keeps what it
+  started with. The foot below says only `Mention another bot in the channel to add it.`
 - `Change…` opens the bot's set-up window in this window's place. It is off for a bot removed from your devices, whose
   card stays, in a channel the link stopped sending in, and until the device list is read.
 - A row under `Not set up here` for each of your active bots of this release that has no folder in the channel, in the

@@ -30,8 +30,8 @@ before(async () => {
 });
 after(() => page.close());
 
-const FOOTER =
-  "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.";
+const FOOTER = "Mention another bot in the channel to add it.";
+const OPEN_THREADS = "Threads already open keep what they use.";
 const EMPTY = "No bot is set up here. Mention one in the channel to set it up.";
 const API = under("work/api");
 const CHANGE = "button[aria-label='Change mini']";
@@ -105,11 +105,17 @@ test("the window's words, a card's values, and the name of the channel", async (
   assert.deepEqual(await texts(page, "dt, dd"), [
     "Folder",
     API,
-    "Starts",
+    "New threads",
     "Opus 5.5 · Effort high · Normal",
   ]);
   assert.deepEqual(await texts(page, "button"), ["Change…"]);
   assert.deepEqual(await texts(page, ".pd-channel-foot"), [FOOTER]);
+  assert.deepEqual(await texts(page, ".pd-channel-open"), [OPEN_THREADS]);
+  assert.equal(await page.style(".pd-channel-open", "font-size"), "14px");
+  assert.equal(
+    await page.style(".pd-channel-open", "color"),
+    await computed(page, "color", "var(--color-brand-text)"),
+  );
   assert.equal(await page.style(".pd-channel-value", "user-select"), "text");
   await called(page, "fitWindow");
   assert.deepEqual(await problems(page), []);

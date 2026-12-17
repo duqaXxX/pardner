@@ -11,7 +11,14 @@ import { openWorld } from "../requests/setup/world.ts";
 import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { bareChannelName, botPictures } from "../shared/reading/naming.ts";
-import { botCards, botsToSetUp, EMPTY_LINE, FOOTER, OFFERED_LINE } from "./channel-model.ts";
+import {
+  botCards,
+  botsToSetUp,
+  EMPTY_LINE,
+  FOOTER,
+  OFFERED_LINE,
+  OPEN_THREADS_NOTE,
+} from "./channel-model.ts";
 import "./channel-panel.css";
 
 export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings" }> }) {
@@ -63,12 +70,13 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
               <dd className="pd-channel-value pd-channel-folder">
                 <bdi dir="ltr">{card.folder}</bdi>
               </dd>
-              <dt>Starts</dt>
+              <dt>New threads</dt>
               <dd className="pd-channel-value">{card.starts}</dd>
               {card.state !== undefined && <dd className="pd-channel-state">{card.state}</dd>}
             </dl>
           </section>
         ))}
+        {cards.length > 0 && <p className="pd-channel-open">{OPEN_THREADS_NOTE}</p>}
         {offers.length > 0 && (
           <>
             <h2>Not set up here</h2>

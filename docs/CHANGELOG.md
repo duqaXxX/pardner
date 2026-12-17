@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- Channel Settings and the channel's header say what their values are for. The card's `Starts` row is now `New threads`, the header reads `New threads: Opus 5.5 · Effort high · Normal`, and `Threads already open keep what they use.` stands under the cards, two points larger and in the brand's colour, where it used to end the foot in small grey. A thread that is already open keeps the settings it started with, and its own header shows them.
 - The app shows whether a thread's bot is working as it happens (issue #541). After a background task ended or was stopped, a thread could keep `Working…` and `Stop` for up to a minute, and a task that started soon after another change could read as idle through the whole turn that reports it. The bot wrote the channel's state (kind 8) at most once a minute; it now writes it at every change, one item at a time per channel. The usage (kind 18) and the profile keep their minute. No protocol or relay change.
   - The bot reads which background tasks live from the Agent SDK's `background_tasks_changed`, which carries the whole set, where it used to pair each task's start with its end. `Stop` also ends a task in that set that the bot never saw start.
   - A background task that ended while `/model`, `/goal clear` or `/rename` ran used to be dropped with the command's own records, and its line stayed `Running`. Its records now reach the thread.

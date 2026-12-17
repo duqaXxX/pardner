@@ -10,6 +10,7 @@ import {
   channelFacts,
   EMPTY_LINE,
   FOOTER,
+  OPEN_THREADS_NOTE,
 } from "../../../desktop/pages/settings/channel-model.ts";
 import {
   emptyReading,
@@ -278,12 +279,10 @@ test("Change is on for an active bot of a channel that takes a set-up", () => {
   assert.deepEqual(on({ devices: { ...devices(), rows: [] } }), none, "no device log read");
 });
 
-test("the empty state and the footer are Swift's words", () => {
+test("the empty state and the footer are Swift's words, and the note on open threads stands apart", () => {
   assert.equal(EMPTY_LINE, "No bot is set up here. Mention one in the channel to set it up.");
-  assert.equal(
-    FOOTER,
-    "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.",
-  );
+  assert.equal(FOOTER, "Mention another bot in the channel to add it.");
+  assert.equal(OPEN_THREADS_NOTE, "Threads already open keep what they use.");
 });
 
 /** The world with the two bots' profiles carrying a `root`, as a bot of this release's do. */
@@ -328,10 +327,10 @@ const facts = (...steps: Step[]) => channelFacts(reading(...steps), CHANNEL_ID);
 
 test("the header says the folder and what new threads start with, the whole folder in the tooltip", () => {
   assert.deepEqual(facts(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")), {
-    text: "api · Opus 5.5 · Effort high · Normal · Advisor Opus 5.5",
+    text: "api · New threads: Opus 5.5 · Effort high · Normal · Advisor Opus 5.5",
     title: `mini: ${A} · Opus 5.5 · Effort high · Normal · Advisor Opus 5.5`,
   });
-  assert.equal(facts(bind(MINI, A))?.text, "api · not known yet");
+  assert.equal(facts(bind(MINI, A))?.text, "api · New threads: not known yet");
 });
 
 /** The channel's facts with both bots' profiles carrying `root`, as a bot of this release's do; no `root` is an older bot's. */
@@ -351,12 +350,15 @@ const factsUnder = (root: string | undefined, ...steps: Step[]) => {
 
 test("the header says the folder's path below the bot's root, with or without a slash on the root", () => {
   const deep = bind(MINI, under("pardner/demo"));
-  assert.equal(factsUnder("/srv/code", deep)?.text, "pardner/demo · not known yet");
-  assert.equal(factsUnder("/srv/code/", deep)?.text, "pardner/demo · not known yet");
-  assert.equal(factsUnder("/srv/code", bind(MINI, A))?.text, "work/api · not known yet");
+  assert.equal(factsUnder("/srv/code", deep)?.text, "pardner/demo · New threads: not known yet");
+  assert.equal(factsUnder("/srv/code/", deep)?.text, "pardner/demo · New threads: not known yet");
+  assert.equal(
+    factsUnder("/srv/code", bind(MINI, A))?.text,
+    "work/api · New threads: not known yet",
+  );
   assert.equal(
     factsUnder("/srv/code", bind(MINI, `${under("pardner/demo")}/`))?.text,
-    "pardner/demo · not known yet",
+    "pardner/demo · New threads: not known yet",
     "a folder with a trailing slash",
   );
   assert.equal(
@@ -367,30 +369,42 @@ test("the header says the folder's path below the bot's root, with or without a 
 });
 
 test("the header says the folder's last part when the root is the folder, not above it or not known", () => {
-  assert.equal(factsUnder("/srv/code", bind(MINI, "/srv/code"))?.text, "code · not known yet");
-  assert.equal(factsUnder("/srv/code/", bind(MINI, "/srv/code/"))?.text, "code · not known yet");
+  assert.equal(
+    factsUnder("/srv/code", bind(MINI, "/srv/code"))?.text,
+    "code · New threads: not known yet",
+  );
+  assert.equal(
+    factsUnder("/srv/code/", bind(MINI, "/srv/code/"))?.text,
+    "code · New threads: not known yet",
+  );
   assert.equal(
     factsUnder("/srv/code", bind(MINI, "/srv/code2/demo"))?.text,
-    "demo · not known yet",
+    "demo · New threads: not known yet",
     "a root is whole segments, not a prefix of text",
   );
   assert.equal(
     factsUnder("/srv/code", bind(MINI, "/opt/other/demo"))?.text,
-    "demo · not known yet",
+    "demo · New threads: not known yet",
   );
-  assert.equal(factsUnder("/srv/code", bind(MINI, "/srv"))?.text, "srv · not known yet");
+  assert.equal(
+    factsUnder("/srv/code", bind(MINI, "/srv"))?.text,
+    "srv · New threads: not known yet",
+  );
   assert.equal(
     factsUnder(undefined, bind(MINI, under("pardner/demo")))?.text,
-    "demo · not known yet",
+    "demo · New threads: not known yet",
     "an older bot tells no root",
   );
-  assert.equal(factsUnder("/", bind(MINI, "/srv/demo"))?.text, "srv/demo · not known yet");
-  assert.equal(factsUnder("/", bind(MINI, "/"))?.text, "/ · not known yet");
+  assert.equal(
+    factsUnder("/", bind(MINI, "/srv/demo"))?.text,
+    "srv/demo · New threads: not known yet",
+  );
+  assert.equal(factsUnder("/", bind(MINI, "/"))?.text, "/ · New threads: not known yet");
 });
 
 test("bots with the same folder and values still give one line below the root, and two folders of one name apart give their count", () => {
   const alike = factsUnder("/srv/code", bind(MINI, A), bind(PICO, A));
-  assert.equal(alike?.text, "work/api · not known yet");
+  assert.equal(alike?.text, "work/api · New threads: not known yet");
   assert.equal(
     factsUnder("/srv/code", bind(MINI, under("one/api")), bind(PICO, under("two/api")))?.text,
     "2 bots",
@@ -426,7 +440,7 @@ test("two bots that start alike give one line, and bots that differ give their c
     started(MINI, "opus", "low", "plan"),
     started(PICO, "opus", "low", "plan"),
   );
-  assert.equal(alike?.text, "api · Opus 5.5 · Effort low · Plan");
+  assert.equal(alike?.text, "api · New threads: Opus 5.5 · Effort low · Plan");
   const apart = facts(
     bind(MINI, A),
     bind(PICO, "/srv/code/web"),
@@ -442,6 +456,9 @@ test("two bots that start alike give one line, and bots that differ give their c
 test("the header leaves out a bot with no folder or one it cannot use, and tells two folders of one name apart", () => {
   assert.equal(facts(bind(MINI, A), stated(MINI, A, true))?.text, undefined);
   assert.equal(facts(bind(MINI, A, "missing")), undefined);
-  assert.equal(facts(bind(MINI, A, "untrusted"), bind(PICO, A))?.text, "api · not known yet");
+  assert.equal(
+    facts(bind(MINI, A, "untrusted"), bind(PICO, A))?.text,
+    "api · New threads: not known yet",
+  );
   assert.equal(facts(bind(MINI, A), bind(PICO, under("other/api")))?.text, "2 bots");
 });
