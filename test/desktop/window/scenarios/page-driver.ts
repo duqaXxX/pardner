@@ -210,9 +210,14 @@ export default async function (running: Running, params: { preload: string; answ
       });
     },
     resize: ({ width, height }: { width: number; height: number }) => {
+      const [wideBefore, highBefore] = window.getContentSize();
       window.setContentSize(width, height);
       const [wide = 0, high = 0] = window.getContentSize();
-      return { width: wide, height: high };
+      const size = { width: wide, height: high };
+      // The page has the new size, and its listeners run, only with its `resize` event: a click before it
+      // reads coordinates of the old layout. The event's report cannot arrive before this wait is set up.
+      if (!loaded || (wide === wideBefore && high === highBefore)) return size;
+      return delivered({ resize: 1 }, () => {}).then(() => size);
     },
     // A key's own events (`keydown`, `keyup`); `type` is for text.
     press: ({

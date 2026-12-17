@@ -20,6 +20,12 @@ All notable changes to this project are documented here. The format follows
 - The bot names a thread as one it works on from a background task's end to the end of the turn that reports it. It used to say the thread was idle as soon as the task ended and, since it writes the channel's state at most once a minute, a report turn shorter than that never showed as `Running` in the app (issue #516). When no report follows a task's end, the bot names the thread for up to 30 seconds more, and the once-a-minute write can add to that.
 - In the Electron app, a thread shows as `Running` while its bot names it as one it works on with no prompt open, such as a background task between two lines or a turn the agent started itself: on the sessions board, in the thread's summary, in the row above the composer and in the menu bar (issue #516). The app reads the `working` list the bot already writes in the channel's state. A thread whose bot goes off meanwhile stays `Running` until the bot is back, unless a prompt to that bot waits to be taken. No protocol, relay or bot change.
 
+### Changed
+
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.351, which bundles Claude Code 2.1.351 (issue #529). The release
+  probe certified it on 2026-12-17 against 0.3.350: the SDK surface table holds, no claim is broken or changed, the
+  offered commands are the recorded ones and the stream has no new shape. Claim P47 was not proven.
+
 ## [0.22.0] - 2026-12-17
 
 - In the Electron app, a row of the menu bar panel is on lines of its own: the title with the time, the channel and the bot with `Stop`, and what the session does or asks, with the buttons of a request on a fourth line. The rows' text is a point smaller. The rows of the sessions board do not change. The card of an issue or of a pull request keeps its labels as tinted pills after the bot's answer, where they used to turn into a `Labels:` text.
