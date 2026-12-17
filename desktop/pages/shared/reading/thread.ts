@@ -131,6 +131,8 @@ export interface Thread {
   readonly root?: Message;
   /** The bot the opening prompt mentions: the session's bot. */
   readonly bot?: Hex;
+  /** The session's bot names the thread as one it works on with no prompt of the owner open, in its newest state of the channel. */
+  readonly aside?: true;
   readonly items: readonly Item[];
   readonly prompts: ReadonlyMap<string, PromptStatus>;
   /** When the bot started each prompt it did, by the time of its start (the bot's clock). A cut or an answer keeps it. */
@@ -331,6 +333,11 @@ export class ThreadDraft {
   setRoot(root: Message): void {
     this.#set("root", root);
     this.#set("bot", root.kind === 2 ? root.to : undefined);
+  }
+
+  /** Whether the session's bot says it works on the thread aside, which the channel reads from the bot's state. */
+  setAside(aside: boolean): void {
+    this.#set("aside", aside || undefined);
   }
 
   /** A word the app sent in this thread that changes a value: a line of the bot that names it and confirms it is read and not drawn. */
@@ -809,8 +816,24 @@ const isOpen = (thread: Thread, at: number): WorkLine | undefined => {
 export const openLines = (thread: Thread): readonly WorkLine[] =>
   [...thread.lineIndex.values()].sort((a, b) => a - b).flatMap((at) => isOpen(thread, at) ?? []);
 
-/** Waiting for the owner while a request is open; running while a prompt runs or a line is open; idle otherwise. */
-export function threadState(thread: Thread): SessionState {
+/**
+ * The newest prompt of the thread by position: the last of its items that is one, else the opening prompt. With `bot`, a prompt addressed
+ * to another bot is passed over.
+ */
+export function newestPrompt(thread: Thread, bot?: Hex): Message | undefined {
+  for (let i = thread.items.length - 1; i >= 0; i--) {
+    const item = thread.items[i];
+    if (item?.item !== "message" || !thread.prompts.has(item.key)) continue;
+    if (bot === undefined || item.to === undefined || item.to === bot) return item;
+  }
+  return thread.root && thread.prompts.has(thread.root.key) ? thread.root : undefined;
+}
+
+/**
+ * The state the thread's own messages make, without what its bot says it works on aside: waiting for the owner while a request is open;
+ * running while a prompt runs or a line is open; idle otherwise. What `Work done` is told from.
+ */
+export function turnState(thread: Thread): SessionState {
   if ([...thread.requests.values()].some((r) => r.is === "open")) return "waiting";
   if (
     [...thread.prompts.values()].includes("running") ||
@@ -818,6 +841,15 @@ export function threadState(thread: Thread): SessionState {
   )
     return "running";
   return "idle";
+}
+
+/** The state the screens show: `turnState`, and running also while the bot works on the thread aside, unless its newest prompt waits for the bot. */
+export function threadState(thread: Thread): SessionState {
+  const state = turnState(thread);
+  if (state !== "idle" || !thread.aside) return state;
+  // Only the session's bot takes a prompt of its own: one to another bot says nothing of this work.
+  const prompt = newestPrompt(thread, thread.bot);
+  return prompt && awaitsBot(thread, refOf(prompt)) ? "idle" : "running";
 }
 
 /** The prompts that are sent or running while an earlier prompt of the thread, by position, still runs. One pass over the thread. */

@@ -778,9 +778,19 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
   assert.deepEqual(ok, {
     bind: { folder: "/srv/demo", state: "usable" },
     defaults: { model: "opus", effort: "high", mode: "plan" },
+    working: new Set(),
     unbound: false,
     github: false,
   });
+  const roots = [
+    { sender: "a".repeat(64), name: "b".repeat(32) },
+    { sender: "c".repeat(64), name: "d".repeat(32) },
+  ];
+  assert.deepEqual(
+    read({ kind: 8, text: { ...state, working: roots } }).channelState?.working,
+    new Set(["a".repeat(64) + "b".repeat(32), "c".repeat(64) + "d".repeat(32)]),
+    "each root as the key of its thread",
+  );
   assert.equal(
     read({ kind: 8, text: { ...state, unbound: true, github: true } }).channelState?.unbound,
     true,

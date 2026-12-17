@@ -86,6 +86,8 @@ export interface Channel {
   readonly defaults: ReadonlyMap<Hex, SessionChoice>;
   /** Whether each bot's folder, or a direct subfolder of it, has a GitHub remote, from the bot's newest state alone. */
   readonly github: ReadonlyMap<Hex, boolean>;
+  /** The threads each bot works on with no prompt of the owner open, by key, from the bot's newest state alone. */
+  readonly working: ReadonlyMap<Hex, ReadonlySet<string>>;
 }
 
 const NO_MAP: ReadonlyMap<unknown, unknown> = new Map();
@@ -113,6 +115,7 @@ export const newChannel = (id: Hex): Channel => ({
   bound: noMap(),
   defaults: noMap(),
   github: noMap(),
+  working: noMap(),
 });
 
 const SENT: OpenAnswer = { is: "sent" };
@@ -186,6 +189,13 @@ export class ChannelDraft {
     return draft;
   }
 
+  /** Keeps the thread `key` true to what its own bot says it works on aside: another bot's state says nothing of it. */
+  #aside(key: string): void {
+    const thread = this.#thread(key);
+    const bot = thread?.bot;
+    thread?.setAside(bot !== undefined && this.#d.now.working.get(bot)?.has(key) === true);
+  }
+
   /** Whether a thread of the channel opened with a prompt to `bot`: only a bot of the channel takes back a text of its own. */
   #hasBot(bot: Hex): boolean {
     for (const [key, thread] of this.#d.now.threads)
@@ -216,6 +226,8 @@ export class ChannelDraft {
       case "text":
         if (m.thread !== undefined) return m.thread;
         this.#ensure(m.key).setRoot(m);
+        // A state of the bot can name the thread before its root is held.
+        this.#aside(m.key);
         this.#d.push("timeline", m.position);
         return m.key;
       case "start":
@@ -269,6 +281,10 @@ export class ChannelDraft {
         });
         d.put("defaults", m.sender, state.defaults);
         d.put("github", m.sender, state.github);
+        // Only the threads this state or the one before it names can change.
+        const before = d.now.working.get(m.sender) ?? noSet<string>();
+        d.put("working", m.sender, state.working);
+        for (const key of new Set([...before, ...state.working])) this.#aside(key);
       }
       return;
     }

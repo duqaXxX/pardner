@@ -110,7 +110,8 @@ function folderLine(all: readonly string[] | undefined, rows: number): string | 
 }
 
 const MODE_HELP: Record<SessionMode, string> = {
-  normal: "Normal: the bot asks before actions that need your approval.",
+  normal:
+    "Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.",
   plan: "Plan: new threads start by writing a plan and wait for your go.",
   bypass: "Bypass: the bot acts without asking. Use only in folders you trust.",
 };

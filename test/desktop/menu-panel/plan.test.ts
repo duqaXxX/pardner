@@ -282,6 +282,40 @@ test("no done for the start set or for an ended session that stays ended", () =>
   assert.deepEqual(told(old, deck.reading), [], "a session that starts running is no end");
 });
 
+test("a turn that ends while the thread works aside raises done as any turn", () => {
+  const deck = new Deck();
+  const root = deck.prompt("watch the build", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.working([root], ONE, 2);
+  const old = deck.reading;
+  deck.answer(root, root, ONE, 30);
+  assert.equal(threadState(deck.thread(root, ONE)), "running", "the bot still names it");
+  assert.deepEqual(told(old, deck.reading), [done(deck, ONE, root)]);
+});
+
+test("work aside that goes on and off with no prompt raises nothing", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch the build", ONE, 0, 5);
+  const ended = deck.reading;
+  deck.working([root], ONE, 10);
+  assert.deepEqual(told(ended, deck.reading), []);
+  const aside = deck.reading;
+  deck.working([], ONE, 70);
+  assert.deepEqual(told(aside, deck.reading), []);
+});
+
+test("work aside that ends with a live message of the thread does not announce the prompt answered before it", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch the build", ONE, 0, 5);
+  deck.working([root], ONE, 10);
+  const aside = deck.reading;
+  assert.equal(threadState(deck.thread(root, ONE)), "running");
+  deck.working([], ONE, 70);
+  deck.send(1, ONE, BOT, { markdown: "The build passed." }, 71, { thread: root });
+  assert.equal(threadState(deck.thread(root, ONE)), "idle");
+  assert.deepEqual(told(aside, deck.reading), []);
+});
+
 test("no done for a page of older history", () => {
   const deck = new Deck();
   const root = deck.prompt("fix it", ONE, 0);

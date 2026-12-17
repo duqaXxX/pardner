@@ -127,6 +127,25 @@ export class Deck {
     this.send(1, channel, BOT, { say: "task", task }, seconds, { re: root, thread: root });
   }
 
+  /** The channel's state as `bot` writes it (kind 8), naming `roots` as the threads it works on aside. */
+  working(roots: readonly Ref[], channel: number, seconds: number, bot = BOT): Ref {
+    return this.send(
+      8,
+      channel,
+      bot,
+      {
+        folder: "/work",
+        state: "usable",
+        defaults: { model: "opus", effort: "high", mode: "normal" },
+        working: roots.map(([sender, name]) => ({
+          sender: hexOf(sender, 32),
+          name: hexOf(name, 16),
+        })),
+      },
+      seconds,
+    );
+  }
+
   /** A text of the owner that is no session: what a channel's floor can stand on. */
   floor(channel: number, seconds: number): Ref {
     return this.send(1, channel, ALICE, { markdown: "floor" }, seconds);

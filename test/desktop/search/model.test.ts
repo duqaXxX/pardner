@@ -1057,49 +1057,70 @@ test("a search is told to its readers once a change, and a snapshot stays the sa
 });
 
 test("the results of a long run are inserted without copying the list for each match, and stay in order", async () => {
-  const COUNT = 80_000;
-  // Both runs open the same batches, and a reader takes the snapshot at each notification as the page's `useSyncExternalStore` does; only the run with matches inserts.
-  // The extra time is what the matches cost: the insertions, and the copies of the list the reader makes. `hits` newest messages match, the older ones do not.
-  async function drive(hits: number) {
-    const { host, reading, search, snap } = make();
+  const COUNT = 5_120;
+  // A copy of the list for each match is quadratic, which no time limit tells from a slow runner: the test counts. The
+  // list is the array the matches are spliced into, and a copy of it is a spread, or a `slice`, `concat` or `toSpliced`
+  // of more than the dropdown's five. A reader takes the snapshot at each notification, as the page's
+  // `useSyncExternalStore` does, so one copy for each notification is the most there may be. `hits` newest messages match.
+  for (const hits of [COUNT, COUNT / 4]) {
+    const { host, reading, search, snap, begin } = make();
     let told = 0;
     search.subscribe(() => {
       told++;
       snap();
     });
-    host.list = {
-      is: "candidates",
-      list: Array.from({ length: COUNT }, (_, i) => cand(COUNT - i)),
+    let copies = 0;
+    let inserted = 0;
+    const lists = new Set<unknown[]>();
+    const watch = (list: unknown[]) => {
+      lists.add(list);
+      for (const key of [Symbol.iterator, "slice", "concat", "toSpliced"] as const) {
+        const real = Array.prototype[key] as (...args: unknown[]) => unknown;
+        const value = function (this: unknown[], ...args: unknown[]) {
+          const made = Reflect.apply(real, this, args);
+          if (key === Symbol.iterator || (made as unknown[]).length > 5) copies++;
+          return made;
+        };
+        Object.defineProperty(list, key, { value, configurable: true });
+      }
     };
-    search.start("needle", EVERYWHERE);
-    await until("the first batch", () => host.opens.length > 0);
-    const began = performance.now();
-    for (let b = 0; b < host.opens.length; b++) {
-      const { run, positions } = host.opens[b] ?? { run: 0, positions: [] };
-      for (const p of [...positions].sort((x, y) => x - y))
-        reading.found(
-          found(run, p, say(p > COUNT - hits ? `a needle in message ${p}` : `nothing in ${p}`)),
-        );
-      reading.found(done(run));
-      await settle();
+    const { splice } = Array.prototype;
+    Array.prototype.splice = function (this: unknown[], ...args: unknown[]) {
+      const item = args[2];
+      if (args[1] === 0 && typeof item === "object" && item !== null && "snippet" in item) {
+        inserted++;
+        if (!lists.has(this)) watch(this);
+      }
+      return Reflect.apply(splice, this, args);
+    } as typeof splice;
+    try {
+      await begin(reversed(1, COUNT).map((p) => cand(p)));
+      for (let b = 0; b < host.opens.length; b++) {
+        const { run, positions } = host.opens[b] ?? { run: 0, positions: [] };
+        for (const p of [...positions].sort((x, y) => x - y))
+          reading.found(
+            found(run, p, say(p > COUNT - hits ? `a needle in message ${p}` : `nothing in ${p}`)),
+          );
+        reading.found(done(run));
+        await settle();
+      }
+    } finally {
+      Array.prototype.splice = splice;
     }
-    return { took: performance.now() - began, results: snap().results, snap, told };
-  }
-  const none = await drive(0);
-  // The copy of the list per message told took 2.3 s over no matches at this size with 20,000 matches and 60,000 misses, and 2.8 s with 80,000 matches (7.8 s and more at twice the size). The bound stays under those and far over what the code takes, which was 1.1 s on a hosted macOS runner (run 49749791866).
-  for (const hits of [COUNT, COUNT / 4]) {
-    const run = await drive(hits);
-    assert.equal(run.results.length, hits);
+    assert.equal(inserted, hits, "each match is spliced into the list");
+    assert.equal(lists.size, 1, "one list through the run, changed in place");
     assert.ok(
-      run.results.every((r, i) => r.position === COUNT - i),
+      copies > 0 && copies <= told,
+      `${copies} copies of the list for ${told} notifications`,
+    );
+    assert.ok(told < 2 * Math.ceil(COUNT / 256) + 10, `told ${told} times`);
+    const { results } = snap();
+    assert.equal(results.length, hits);
+    assert.ok(
+      results.every((r, i) => r.position === COUNT - i),
       "newest first",
     );
-    assert.equal(run.snap().results, run.results, "one stable list between changes");
-    assert.ok(
-      run.took - none.took < 2000,
-      `${hits} matches with a reader took ${run.took - none.took} ms more`,
-    );
-    assert.ok(run.told < 2 * Math.ceil(COUNT / 256) + 10, `told ${run.told} times`);
+    assert.equal(snap().results, results, "one stable list between changes");
   }
 });
 

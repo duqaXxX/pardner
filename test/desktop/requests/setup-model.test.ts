@@ -512,7 +512,10 @@ test("a bot named by its pairing label is drawn in quotes, its initial taken wit
 
 test("the mode has its help line for each of the three", () => {
   const w = rig();
-  assert.equal(w.view.modeHelp, "Normal: the bot asks before actions that need your approval.");
+  assert.equal(
+    w.view.modeHelp,
+    "Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.",
+  );
   w.setup.choose({ mode: "plan" });
   assert.equal(w.view.modeHelp, "Plan: new threads start by writing a plan and wait for your go.");
   w.setup.choose({ mode: "bypass" });
