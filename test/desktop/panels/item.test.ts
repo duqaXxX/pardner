@@ -170,7 +170,7 @@ test("each kind has its own fields, a later bot's are skipped and an absent opti
   assert.equal(pr.checkList, undefined, "a bot that sends no list");
   assert.equal(hasPendingCheck(pr), false);
   const bare = read(detail("issue", 7, { status: null, closedBy: null }));
-  assert.equal(headerLines(bare, {}).length, 2);
+  assert.equal(headerLines(bare, {}).length, 3);
 });
 
 test("a check with fewer fields reads empty, and the card keeps its other fields", () => {
@@ -217,13 +217,14 @@ test("an issue's lines say its state, its status, who opened it and its fields",
   );
   assert.deepEqual(words(detail("issue", 7, { status: "In progress" })), [
     [["Open", "In progress"], `opened by bob on ${at(OPENED)} · updated ${at(UPDATED)}`],
-    [[], "Labels: bug · Assignees: carol · Milestone: v2"],
+    [["bug"], ""],
+    [[], "Assignees: carol · Milestone: v2"],
   ]);
   const gone = { state: "CLOSED", stateReason: "NOT_PLANNED", createdAt: "", author: "" };
   const none = { labels: [], assignees: [], milestone: "", updatedAt: "x" };
   assert.deepEqual(words(detail("issue", 7, { ...gone, ...none })), [
     [["Closed as not planned"], ""],
-    [[], "Labels: — · Assignees: — · Milestone: —"],
+    [[], "Assignees: — · Milestone: —"],
   ]);
   const duplicate = detail("issue", 7, { state: "CLOSED", stateReason: "DUPLICATE" });
   assert.deepEqual(words(duplicate)[0]?.[0], ["Closed as duplicate"]);
@@ -254,7 +255,8 @@ test("a pull request's lines say its state, branches, dates, checks, review and 
     [["Open", "Draft"], "feat → main"],
     [[], `opened by bob on ${at(OPENED)} · updated ${at(UPDATED)}`],
     [[], "Checks: failing 2 · Review: changes requested · +12 −3 in 1 file"],
-    [[], "Labels: bug · Assignees: carol · Milestone: v2"],
+    [["bug"], ""],
+    [[], "Assignees: carol · Milestone: v2"],
   ]);
   const ended = "2026-12-03T10:00:00Z";
   const merged = words(detail("pull", 8, { state: "MERGED", mergedAt: ended, closedAt: ended }));
@@ -276,6 +278,27 @@ test("a pull request's lines say its state, branches, dates, checks, review and 
   assert.match(review("APPROVED") ?? "", /Review: approved/);
   assert.match(review("REVIEW_REQUIRED") ?? "", /Review: required/);
   assert.match(review("SOMETHING_NEW") ?? "", /Review: something new/);
+});
+
+test("the answer's labels are pills in their colours, neutral without a valid one", () => {
+  const labels = [
+    { name: "bug", color: "d73a4a" },
+    { name: "ui", color: "" },
+    { name: "odd", color: "red;x" },
+  ];
+  for (const kind of ["issue", "pull"] as const) {
+    const tagged = headerLines(read(detail(kind, 7, { labels })), {}).at(-2);
+    assert.deepEqual(
+      tagged?.pills,
+      [
+        { text: "bug", tone: "neutral", color: "d73a4a" },
+        { text: "ui", tone: "neutral" },
+        { text: "odd", tone: "neutral" },
+      ],
+      kind,
+    );
+  }
+  assert.deepEqual(headerLines(read(detail("issue", 7, { labels: [] })), {}).at(-1)?.pills, []);
 });
 
 test("before the answer the header is the list's copy, and a lone card has none", () => {

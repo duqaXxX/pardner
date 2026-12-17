@@ -52,6 +52,8 @@ const PANEL = ".pd-panel";
 const ROW = ".pd-board-row";
 const ITEM = ".pd-board-item";
 const DETAIL = ".pd-board-line button.pd-board-detail";
+/** The command's words: the rest of its line is the row's, and a press there opens the thread. */
+const WORDS = `${DETAIL} .pd-board-subject bdi`;
 const OPEN_CARD = ".pd-board-open .pd-card";
 const STOP = ".pd-board-stop";
 const ANSWERS = ".pd-board-buttons .pd-board-act:not(.pd-board-stop)";
@@ -295,7 +297,7 @@ for (const [kind, request, words] of [
       [],
       "the command's words",
     );
-    await page.click(DETAIL);
+    await page.click(WORDS);
     await page.until(has(OPEN_CARD));
     await frames(page);
     assert.deepEqual(await texts(`${OPEN_CARD} .pd-card-actions button`), [...words]);
@@ -313,6 +315,173 @@ test("a pending question's row and a running one fit, with their Stop whole", as
   assert.deepEqual(await overflowing(), []);
   assert.deepEqual(await unusable(STOP), []);
   assert.deepEqual(await unusable(".pd-board-title bdi", true), []);
+});
+
+// MARK: the lines of a row
+
+/** The paired page with `deck`'s rows in `#<channel>`, their bot named `bot`. */
+async function drawn(deck: Deck, channel = "demo", bot = "Carol (DEV)"): Promise<void> {
+  await paired(deck);
+  await tell(page, names([[ONE_ID, channel]]), {
+    is: "profile",
+    value: { do: "profile", bot: filled(BOT, 32), profile: { name: bot } } as unknown as Json,
+  });
+  await page.until(
+    `document.querySelector(".pd-board-bot bdi")?.textContent === ${literal(bot)} && document.querySelector(".pd-board-channel").textContent.includes(${literal(channel)})`,
+  );
+  await frames(page);
+}
+
+/** A running session titled `title`, with a running tool line saying `activity` when given. */
+function running(title: string, activity?: string): Deck {
+  const deck = new Deck();
+  const root = deck.prompt(title, ONE, 0);
+  deck.start(root, ONE, 1);
+  if (activity !== undefined)
+    deck.line({ id: "x", title: activity, status: "in_progress" }, root, ONE, 2);
+  return deck;
+}
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+/** Where the first element of each selector stands. */
+const boxes = <const T extends readonly string[]>(...selectors: T) =>
+  page.eval(
+    `${literal(selectors)}.map((s) => ((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }))(document.querySelector(s).getBoundingClientRect()))`,
+  ) as Promise<{ [K in keyof T]: Box }>;
+/** Whether the two boxes stand on one line: the middle of each is within the other. */
+const level = (a: Box, b: Box): boolean => {
+  const within = (x: Box, y: Box) =>
+    (x.top + x.bottom) / 2 > y.top && (x.top + x.bottom) / 2 < y.bottom;
+  return within(a, b) && within(b, a);
+};
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
+
+test("a running row is three lines: the title and the time, the channel and the bot with Stop, the activity whole across", async () => {
+  await drawn(running("Sleep di 180 secondi", "Wait 60 seconds"));
+  assert.equal(await page.text(".pd-board-subject"), "Wait 60 seconds");
+  const [icon, title, time, channel, bot, stop, detail] = await boxes(
+    ".pd-board-spin",
+    ".pd-board-title",
+    ".pd-board-time",
+    ".pd-board-channel",
+    ".pd-board-bot",
+    STOP,
+    ".pd-board-detail",
+  );
+  assert.ok(level(icon, title), "the icon is on the title's line");
+  assert.ok(level(time, title), "the time is on the title's line");
+  assert.ok(time.left >= title.right, "the time is at the right");
+  assert.ok(title.left >= icon.right, "the words are indented past the icon");
+  assert.ok(channel.top >= title.bottom - 1, "the channel is under the title");
+  assert.ok(near(channel.left, title.left), "the channel is under the title's words");
+  assert.ok(level(bot, channel), "the bot is on the channel's line");
+  assert.ok(level(stop, channel), "Stop is on the channel's line");
+  assert.ok(stop.left >= bot.right, "Stop is after the bot");
+  assert.ok(near(stop.right, time.right), "Stop is at the right, as the time is");
+  assert.ok(detail.top >= channel.bottom - 1, "the activity is under the channel");
+  assert.ok(detail.top >= stop.bottom - 1, "the activity is under Stop");
+  assert.ok(near(detail.left, title.left), "the activity is under the title's words");
+  assert.ok(near(detail.right, time.right), "the activity has the line's whole width");
+  assert.equal(await page.style(".pd-board-sep", "display"), "none", "no leading dot");
+  assert.equal(await page.text(".pd-board-channel"), "#demo");
+  assert.equal(await page.text(".pd-board-bot bdi"), "Carol (DEV)");
+  assert.deepEqual(await unusable(".pd-board-channel"), []);
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(".pd-board-channel, .pd-board-bot, .pd-board-bot bdi, .pd-board-subject")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent)`,
+    ),
+    [],
+    "nothing is cut",
+  );
+  assert.deepEqual(await unusable(STOP), []);
+  assert.deepEqual(await overflowing(), []);
+});
+
+test("a row's font is a point smaller than the board's: the title 13, the lines under it 11", async () => {
+  await drawn(running("Sleep di 180 secondi", "Wait 60 seconds"));
+  for (const [selector, size] of [
+    [".pd-board-title", "13px"],
+    [".pd-board-time", "11px"],
+    [".pd-board-channel", "11px"],
+    [".pd-board-bot bdi", "11px"],
+    [".pd-board-subject bdi", "11px"],
+  ] as const)
+    assert.equal(await page.style(selector, "font-size"), size, selector);
+  await drawn(waiting(bash("ls")));
+  assert.equal(await page.style(".pd-board-act[data-primary]", "font-size"), "11px");
+});
+
+for (const [kind, request, words] of [
+  ["permission", bash("npm run deploy"), ["Allow", "Deny"]],
+  ["shell command", shell("npm run deploy"), ["Run", "Don’t run"]],
+] as const)
+  test(`a row with a pending ${kind} has its command on the third line and its buttons on a fourth`, async () => {
+    await drawn(waiting(request, "Deploy della demo"));
+    assert.deepEqual(await texts(ANSWERS), [...words]);
+    await page.eval(
+      `void document.querySelectorAll(${literal(ANSWERS)}).forEach((b, i) => { b.dataset.nth = String(i); })`,
+    );
+    const [title, time, channel, detail, first, second, stop] = await boxes(
+      ".pd-board-title",
+      ".pd-board-time",
+      ".pd-board-channel",
+      DETAIL,
+      '[data-nth="0"]',
+      '[data-nth="1"]',
+      STOP,
+    );
+    assert.ok(level(time, title), "the time is on the title's line");
+    assert.ok(channel.top >= title.bottom - 1, "the channel is under the title");
+    assert.ok(near(channel.left, title.left));
+    assert.ok(detail.top >= channel.bottom - 1, "the command is under the channel");
+    assert.ok(near(detail.left, title.left));
+    assert.ok(near(detail.right, time.right), "the command has the line's whole width");
+    assert.ok(first.top >= detail.bottom, "the buttons are under the command");
+    assert.ok(near(first.left, title.left), "the buttons start under the title's words");
+    assert.ok(level(first, second) && level(first, stop), "the three buttons are on one line");
+    assert.ok(first.right <= second.left && second.right <= stop.left, "in their order");
+    assert.equal(await page.style(".pd-board-sep", "display"), "none", "no leading dot");
+    assert.equal(await page.text(".pd-board-bot bdi"), "Carol (DEV)");
+    assert.deepEqual(
+      await page.eval(
+        `[...document.querySelectorAll(".pd-board-channel, .pd-board-bot, .pd-board-bot bdi, .pd-board-subject")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent)`,
+      ),
+      [],
+      "nothing is cut",
+    );
+    assert.deepEqual(await unusable(".pd-board-act"), [], "the buttons");
+    assert.deepEqual(await overflowing(), []);
+  });
+
+test("a row with no detail ends with its second line", async () => {
+  await drawn(running("write the docs"));
+  assert.equal(await exists(".pd-board-detail"), false);
+  const [line, channel, stop] = await boxes(".pd-board-line", ".pd-board-channel", STOP);
+  assert.ok(level(stop, channel), "Stop is on the channel's line");
+  assert.ok(near(line.bottom, Math.max(channel.bottom, stop.bottom)), "nothing under it");
+});
+
+test("a channel and a bot with long names are cut before Stop", async () => {
+  await drawn(
+    running("write the docs", "Read"),
+    `a-channel-${"with-a-long-name-".repeat(6)}`,
+    `a bot ${"with a long name ".repeat(6)}`.trim(),
+  );
+  const [channel, bot, stop, time] = await boxes(
+    ".pd-board-channel",
+    ".pd-board-bot",
+    STOP,
+    ".pd-board-time",
+  );
+  assert.ok(channel.right <= stop.left && bot.right <= stop.left, "the words stop before Stop");
+  assert.ok(near(stop.right, time.right));
+  assert.deepEqual(await unusable(STOP), []);
+  assert.deepEqual(await overflowing(), []);
 });
 
 // MARK: presses
@@ -469,7 +638,7 @@ test("a press on a command opens the whole card in the row, and another closes i
   await paired(waiting(bash("ls -la /somewhere")));
   assert.equal(await exists(OPEN_CARD), false);
   const from = await mark();
-  await page.click(DETAIL);
+  await page.click(WORDS);
   await page.until(has(OPEN_CARD));
   assert.equal(await exists(".pd-board-whole"), false, "no popover");
   assert.equal(
@@ -482,7 +651,7 @@ test("a press on a command opens the whole card in the row, and another closes i
   );
   assert.match(await page.text(OPEN_CARD), /ls -la \/somewhere/);
   assert.equal(await page.style(OPEN_CARD, "border-top-style"), "solid", "the request's own frame");
-  await page.click(DETAIL);
+  await page.click(WORDS);
   await page.until(`!(${has(OPEN_CARD)})`);
   await stillDrawn();
   assert.deepEqual(await asked(from), [], "neither press opens a window or hides the panel");
@@ -494,7 +663,7 @@ test("the card closes when the row's request becomes another, so that no answer 
   deck.start(root, ONE, 1);
   const first = deck.request(bash("ls"), root, ONE, 2);
   await paired(deck);
-  await page.click(DETAIL);
+  await page.click(WORDS);
   await page.until(has(OPEN_CARD));
   // A second request behind it changes nothing: the row is of the oldest open one.
   deck.request(bash("rm -rf build"), root, ONE, 3);
@@ -511,7 +680,7 @@ test("the card closes when the row's request becomes another, so that no answer 
 
 test("the card in the row closes when the panel loses the focus, as a popover over it did", async () => {
   await paired(waiting(bash("ls")));
-  await page.click(DETAIL);
+  await page.click(WORDS);
   await page.until(has(OPEN_CARD));
   await page.eval("void window.dispatchEvent(new Event('blur'))");
   await page.until(`!(${has(OPEN_CARD)})`);
@@ -520,7 +689,7 @@ test("the card in the row closes when the panel loses the focus, as a popover ov
 
 test("with the card focused Escape is its second button's and the panel stays", async () => {
   await paired(waiting(bash("ls")));
-  await page.click(DETAIL);
+  await page.click(WORDS);
   await page.until(has(OPEN_CARD));
   await focusOpenCard();
   const from = await mark();
@@ -536,7 +705,7 @@ test("with the card focused Escape is its second button's and the panel stays", 
 
 test("a press on a row's button takes the keyboard from the open card, so that no Return answers it", async () => {
   await paired(busy());
-  await page.click(DETAIL);
+  await page.click(WORDS);
   await page.until(has(OPEN_CARD));
   await focusOpenCard();
   await page.click(STOP);

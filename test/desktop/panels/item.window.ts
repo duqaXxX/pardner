@@ -278,8 +278,9 @@ test("the answer fills an issue's card with its fields, references and comments"
   await page.until(has(WHO));
   await frames(page);
   assert.equal(await count(page, NOTE), 0);
-  assert.deepEqual(await texts(PILLS), ["Open", "In progress"]);
-  assert.equal((await texts(LINES))[1], "Labels: bug · Assignees: carol · Milestone: v2");
+  assert.deepEqual(await texts(PILLS), ["Open", "In progress", "bug"]);
+  assert.deepEqual(await texts(`${LINES}:nth-child(2) > *`), ["bug"]);
+  assert.deepEqual(await texts(`${LINES}:nth-child(3) > *`), ["Assignees: carol · Milestone: v2"]);
   assert.deepEqual(await texts(REFS), ["Closed by:#9"]);
   assert.match((await texts(WHO))[0] ?? "", /^carol · .+2026/);
   assert.deepEqual(await texts(`${BODY} .pd-md`), ["It crashes.Steps: run it.", "Seen too."]);
@@ -648,6 +649,29 @@ test("a label's pill in the list's copy of the header is tinted with its colour,
   );
 });
 
+test("a label stays a pill in its colour once the bot's answer fills the card", async () => {
+  await listed();
+  await open();
+  await requests(1);
+  await answers(
+    issueDetail({
+      labels: [
+        { name: "bug", color: "d73a4a" },
+        { name: "ui", color: "" },
+      ],
+    }),
+  );
+  await page.until(has(WHO));
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll(${literal(`${LINES}:nth-child(2) .pd-pill`)})]
+      .map((e) => [e.textContent, e.className, e.style.getPropertyValue("--pd-label-color")])`),
+    [
+      ["bug", "pd-pill pd-pill-label", "#d73a4a"],
+      ["ui", "pd-pill pd-pill-neutral", ""],
+    ],
+  );
+});
+
 test("the header's lines are one row each, cut short, and nothing leaves the card", async () => {
   await page.resize(900, 640);
   const labels = Array.from({ length: 40 }, (_, n) => ({
@@ -670,9 +694,10 @@ test("the header's lines are one row each, cut short, and nothing leaves the car
   await page.until(has(WHO));
   await frames(page);
   const full = await headerRows();
-  assert.equal(full.length, 2);
+  assert.equal(full.length, 3);
   assert.ok(oneRow(full), JSON.stringify(full));
-  assert.deepEqual(full[1]?.cut, [true], "the fields are cut short");
+  assert.deepEqual(full[1]?.cut, Array(40).fill(true), "the labels are cut short");
+  assert.deepEqual(full[2]?.cut, [true], "the fields have a line of their own");
   assert.deepEqual(await outside(), [0, 0, 0, 0]);
 
   const pr = { ...LIST.prs[0], headRefName: `feature/${"long-".repeat(100)}` };
