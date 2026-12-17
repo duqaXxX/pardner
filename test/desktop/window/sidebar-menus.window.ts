@@ -171,6 +171,44 @@ test("Move to Section and Move Up and Down send the act of the shown order", asy
   assert.deepEqual(await problems(page), []);
 });
 
+/** FILLED as it reads once channel TWO is in Clients. */
+const IN_CLIENTS = [
+  { id: W, name: "Work", channels: [ONE, THREE] },
+  { id: C, name: "Clients", channels: [TWO], parent: W },
+];
+
+test("a channel moved here into a closed section opens it and the closed sections above it, once the move is drawn", async () => {
+  await show(page, FILLED, { folded: [C] });
+  await page.set({ popMenu: C });
+  await rightClick(page, `${rowOf(TWO)} .pd-row-main`);
+  await called(page, "arrange");
+  // Closed again above it before the relay's echo: nothing is on screen to open for yet.
+  await change(page, { folded: [W, C] });
+  assert.equal(await count(page, headerOf(C)), 0);
+  await give(page, { sections: IN_CLIENTS });
+  await page.until(`document.querySelector('${rowOf(TWO)}') !== null`);
+  assert.equal((await log(page)).at(-1), "fold:", "no section is closed");
+  // It opened for the move alone: closed by the person, it stays closed at the next delivery.
+  await change(page, { folded: [C] });
+  await give(page, { sections: IN_CLIENTS.map((section) => ({ ...section })) });
+  assert.equal(await count(page, rowOf(TWO)), 0);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a channel moved on another Mac into a closed section opens nothing, and so does a move made here that is refused", async () => {
+  await show(page, FILLED, { folded: [C] });
+  await give(page, { sections: IN_CLIENTS });
+  assert.equal(await count(page, rowOf(TWO)), 0);
+  assert.deepEqual(await log(page), []);
+  await show(page, FILLED, { folded: [C] });
+  await page.set({ popMenu: C, arrange: { is: "not-saved" } });
+  await rightClick(page, `${rowOf(TWO)} .pd-row-main`);
+  await page.until("document.querySelector('.pd-side-problem') !== null");
+  await give(page, { sections: IN_CLIENTS });
+  assert.equal(await count(page, rowOf(TWO)), 0);
+  assert.deepEqual(await log(page), ["arrange:move-channel"]);
+});
+
 test("a menu closed with no choice does nothing", async () => {
   await choose("channels"); // the control: a choice is acted on
   await page.until("side.log.length === 1");

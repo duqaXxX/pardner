@@ -1,5 +1,5 @@
 /**
- * What the sidebar does with what the person asks: the folds, the menus it pops through the host, and what each choice of a menu does,
+ * What the sidebar does with what the person asks: opening and closing a section, the menus it pops through the host, and what each choice of a menu does,
  * read from the sidebar as it is when the choice is made, not when the menu opened.
  */
 import type { Content } from "../../host-interface.ts";
@@ -8,7 +8,7 @@ import type { SidebarSnapshot } from "../shared/reading/sidebar-types.ts";
 import type { MenuPoint } from "./keys.ts";
 import { type ActQueue, channelMove, type End, moveStep } from "./model/acts.ts";
 import { addMenu, channelMenu, MOVE_WORDS, type SectionEdit, sectionMenu } from "./model/menus.ts";
-import { type Tree, toggleFold } from "./model/tree.ts";
+import { type Tree, toggleOpen } from "./model/tree.ts";
 import type { SidebarProps } from "./sidebar.tsx";
 
 type Form = Extract<Content, { kind: "form" }>["form"];
@@ -66,14 +66,14 @@ export function sidebarCommands({
     view().tree.sections.some((group) => group.id === choice);
 
   const setFolded = (section: string, folded: boolean) => {
-    const now = props().folded;
-    if (now.includes(section) !== folded) props().onFold(toggleFold(now, section));
+    const now = props().open;
+    if (now.includes(section) === folded) props().onOpen(toggleOpen(now, section));
   };
 
   return {
     choose: (channel: Hex) => props().onChoose(channel),
     setFolded,
-    fold: (section: string) => setFolded(section, !props().folded.includes(section)),
+    fold: (section: string) => setFolded(section, props().open.includes(section)),
     async addMenu(at?: MenuPoint) {
       const { host, ready } = props();
       const choice = await host.popMenu({

@@ -7,6 +7,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OutboxItem } from "../../../desktop/host-interface.ts";
+import {
+  type Block,
+  block,
+  type Doc,
+  doc,
+  marksOf,
+  run,
+} from "../../../desktop/pages/composer/field/model.ts";
+import { restored } from "../../../desktop/pages/composer/field/parse.ts";
+import { serialize } from "../../../desktop/pages/composer/field/serialize.ts";
 import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import {
   commitOf,
@@ -16,6 +26,7 @@ import {
   noteView,
   refusedNotes,
   sendEnded,
+  sentText,
 } from "../../../desktop/pages/thread/note.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, keyOf, Session } from "../rows/session.ts";
@@ -223,4 +234,137 @@ test("a saved note the outbox dropped before this page heard it listed is placed
   assert.equal(noteMoved(named, world()), named, "another text is not this save");
   note(talk, { note: "Newer" });
   assert.equal(noteMoved(named, world()), undefined);
+});
+
+const bold = marksOf({ strong: true });
+const p = (...runs: ReturnType<typeof run>[]) => block("p", runs);
+/** The text a save sends for a field whose model is `d`. */
+const sentFor = (d: Doc) => sentText({ text: serialize(d), doc: d });
+
+for (const [what, d, want] of [
+  [
+    "an empty line between a bold line and the next",
+    doc([p(run("done", bold)), p(), p(run("next: deploy"))]),
+    "**done**\nnext: deploy",
+  ],
+  ["a trailing Return", doc([p(run("done", bold)), p()]), "**done**"],
+  ["a trailing space after a mark", doc([p(run("done", bold), run(" "))]), "**done**"],
+] as const)
+  test(`a formatted note with ${what} is sent as a text that reopens formatted`, () => {
+    const sent = sentFor(d);
+    assert.equal(sent, want);
+    assert.ok(
+      restored(sent).blocks.some((b) => b.runs.some((r) => r.marks.strong)),
+      `${JSON.stringify(serialize(d))} was sent as ${JSON.stringify(sent)}`,
+    );
+  });
+
+for (const text of [
+  "17. call Anna",
+  "[PR]: https://example.com/pull/3",
+  "__init__.py is broken",
+  "---",
+  "before\n\n---\n\nafter",
+  "trailing Return\n",
+  "",
+])
+  test(`text with no formatting is sent as typed: ${JSON.stringify(text)}`, () => {
+    const d = doc(text.split("\n").map((line) => (line ? p(run(line)) : p())));
+    assert.equal(sentText({ text, doc: d }), text);
+  });
+
+test("a formatted text that reads back is sent as it is", () => {
+  const d = doc([p(run("done", bold)), p(run("next"))]);
+  assert.equal(sentFor(d), "**done**\nnext");
+});
+
+test("a formatted text that no canonical form reads back is sent as it is", () => {
+  // A list item right under a paragraph interrupts it: with or without the trailing space the text does not write back.
+  const d = doc([p(run("done", bold)), p(run("1. call "))]);
+  assert.equal(sentFor(d), serialize(d));
+  assert.equal(restored(sentFor(d)).blocks[0]?.runs[0]?.marks.strong, undefined);
+});
+
+test("a list or a quote with an empty line after it is sent without that line", () => {
+  const d = doc([block("bullet", [run("one ")]), p()]);
+  assert.equal(sentFor(d), "- one");
+});
+
+test("a field not edited since it was given its text sends that text as it is", () => {
+  assert.equal(sentText({ text: "**done** " }), "**done** ");
+});
+
+const line = (type: Block["type"], text = "") => block(type, text ? [run(text)] : []);
+for (const [what, blocks, want] of [
+  ["a Return after a bullet", [line("bullet", "one"), line("bullet")], "- one"],
+  [
+    "a Return after the second bullet",
+    [line("bullet", "one"), line("bullet", "two"), line("bullet")],
+    "- one\n- two",
+  ],
+  ["a Return after a numbered item", [line("number", "one"), line("number")], "1. one"],
+  ["a Return after a quote", [line("quote", "one"), line("quote")], "> one"],
+  ["a Return in a code block", [line("code", "one"), line("code")], "```\none\n```"],
+  [
+    "two Returns in a code block",
+    [line("code", "one"), line("code"), line("code")],
+    "```\none\n```",
+  ],
+  [
+    "a line of blanks after a bullet's text",
+    [line("bullet", "one"), line("bullet", "  "), line("p")],
+    "- one",
+  ],
+  [
+    "an empty item between two bullets",
+    [line("bullet", "one"), line("bullet"), line("bullet", "two")],
+    "- one\n- two",
+  ],
+  [
+    "an empty item between two numbered ones",
+    [line("number", "one"), line("number"), line("number", "two")],
+    "1. one\n2. two",
+  ],
+  [
+    "an empty line in a quote",
+    [line("quote", "one"), line("quote"), line("quote", "two")],
+    "> one\n> two",
+  ],
+  [
+    "an empty line inside a code block, with a Return at its end",
+    [line("code", "one"), line("code"), line("code", "two"), line("code")],
+    "```\none\n\ntwo\n```",
+  ],
+] as const)
+  test(`a note with ${what} is sent as a text that reopens formatted`, () => {
+    const sent = sentFor(doc(blocks));
+    assert.equal(sent, want);
+    assert.equal(restored(sent).blocks[0]?.type, blocks[0].type);
+  });
+
+test("an edit whose sent text is the note it opened on, or the note as it is now, sends nothing", () => {
+  const d = doc([p(run("done", bold)), p()]);
+  const edit = (base: string) => ({
+    is: "edit" as const,
+    base,
+    text: serialize(d),
+    doc: d,
+    shown: true,
+  });
+  const view = (text: string) => ({ text, locked: false });
+  assert.equal(commitOf(edit("**done**"), view("**done**"), "leave"), "none");
+  assert.equal(commitOf(edit("**done**"), view("Theirs"), "leave"), "none");
+  assert.equal(commitOf(edit("**done**"), view("Theirs"), "key"), "none");
+  assert.equal(commitOf(edit("Old"), view("**done**"), "leave"), "none");
+  assert.equal(commitOf(edit("Old"), view("Old"), "leave"), "send");
+});
+
+test("the 500 characters are counted on the text that is sent", () => {
+  const edit = (letters: number, after: Block[]) => {
+    const d = doc([p(run("a".repeat(letters), bold)), ...after]);
+    return { is: "edit" as const, base: "", text: serialize(d), doc: d, shown: true };
+  };
+  const view = { text: "", locked: false };
+  assert.equal(commitOf(edit(496, [p()]), view, "leave"), "send");
+  assert.equal(commitOf(edit(497, [p()]), view, "leave"), "stay");
 });

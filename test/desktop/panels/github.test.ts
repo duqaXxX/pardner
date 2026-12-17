@@ -226,11 +226,32 @@ test("an issue's pills are its In progress status, then its labels; no other sta
   const labels = [{ name: "bug", color: "d73a4a" }];
   assert.deepEqual(issuePills(issue({ status: "In progress", labels })), [
     { text: "In progress", tone: "waiting" },
-    { text: "bug", tone: "neutral" },
+    { text: "bug", tone: "neutral", color: "d73a4a" },
   ]);
   assert.deepEqual(issuePills(issue({ status: "In progress", state: "CLOSED" })), []);
   assert.deepEqual(issuePills(issue({ status: "Backlog" })), []);
   assert.deepEqual(issuePills(issue()), []);
+});
+
+test("a label's colour is taken only as exactly six hex digits", () => {
+  const colour = (color: string) => issuePills(issue({ labels: [{ name: "x", color }] }))[0];
+  for (const good of ["000000", "ffffff", "fef2c0", "D73A4A"])
+    assert.deepEqual(colour(good), { text: "x", tone: "neutral", color: good }, good);
+  const odd = [
+    "",
+    "fff",
+    "#d73a4a",
+    "d73a4a0",
+    "d73a4",
+    "zzzzzz",
+    "d73a4a\n",
+    " d73a4a",
+    "red",
+    "ＦＦＦＦＦＦ",
+    "d73a4a;x",
+  ];
+  for (const bad of odd)
+    assert.deepEqual(colour(bad), { text: "x", tone: "neutral" }, JSON.stringify(bad));
 });
 
 // MARK: the lines

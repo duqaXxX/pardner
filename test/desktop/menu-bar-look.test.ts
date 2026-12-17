@@ -63,17 +63,17 @@ const AREA = { x: 0, y: 25, width: 1440, height: 875 };
 const icon = (x: number, y = 0, width = 30, height = 24) => ({ x, y, width, height });
 
 test("the panel opens centred under the icon, below the menu bar", () => {
-  assert.deepEqual(panelPlace(icon(700), 410, AREA), { x: 510, y: 25 });
+  assert.deepEqual(panelPlace(icon(700), 290, AREA), { x: 570, y: 25 });
   // A menu bar taller than the area says: the icon's foot is the higher of the two.
-  assert.deepEqual(panelPlace(icon(700, 0, 30, 37), 410, AREA), { x: 510, y: 37 });
+  assert.deepEqual(panelPlace(icon(700, 0, 30, 37), 290, AREA), { x: 570, y: 37 });
   // An odd width rounds to a whole point.
-  assert.deepEqual(panelPlace(icon(700, 0, 29), 410, AREA), { x: 510, y: 25 });
+  assert.deepEqual(panelPlace(icon(700, 0, 29), 290, AREA), { x: 570, y: 25 });
 });
 
 test("the panel stays on the icon's screen at either edge, also on a display left of the first", () => {
-  assert.equal(panelPlace(icon(1400), 410, AREA).x, 1030);
-  assert.equal(panelPlace(icon(0), 410, AREA).x, 0);
+  assert.equal(panelPlace(icon(1400), 290, AREA).x, 1150);
+  assert.equal(panelPlace(icon(0), 290, AREA).x, 0);
   const left = { x: -1920, y: 0, width: 1920, height: 1080 };
-  assert.deepEqual(panelPlace(icon(-1900, -1), 410, left), { x: -1920, y: 23 });
-  assert.deepEqual(panelPlace(icon(-40, -1), 410, left), { x: -410, y: 23 });
+  assert.deepEqual(panelPlace(icon(-1900, -1), 290, left), { x: -1920, y: 23 });
+  assert.deepEqual(panelPlace(icon(-40, -1), 290, left), { x: -290, y: 23 });
 });

@@ -24,7 +24,6 @@ export const PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  folded: [],
   columns: {},
 };
 

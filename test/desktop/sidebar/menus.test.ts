@@ -180,8 +180,12 @@ test("the + menu: New Channel waits for ready, New Section for current", () => {
   ]);
 });
 
-const shown = (folded: string[], ...rows: Parameters<typeof layout>) =>
-  visibleSections(treeOf([], layout(...rows)), folded);
+/** The sections drawn with every one open but `folded`. */
+const shown = (folded: string[], ...rows: Parameters<typeof layout>) => {
+  const tree = treeOf([], layout(...rows));
+  const open = tree.sections.map((group) => group.id).filter((id) => !folded.includes(id));
+  return visibleSections(tree, open);
+};
 const rename = (byte: number): SectionEdit => ({ is: "rename", section: section(byte) });
 const fresh = (opening: number, byte?: number): SectionEdit => ({
   is: "new",

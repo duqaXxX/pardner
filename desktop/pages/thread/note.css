@@ -57,19 +57,36 @@
   background: var(--color-raised);
 }
 
+.pd-note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pd-note-host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The field's own element (`createField` makes it): about seven lines, then more up to its maximum, where it scrolls (`.scroll`). */
 .pd-note-field {
   box-sizing: border-box;
-  width: 100%;
   min-height: 142px;
+  max-height: 260px;
   padding: 7px calc(var(--space-gap) * 1.25);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
-  outline: none;
   background: var(--color-surface);
   color: var(--color-text);
-  font: inherit;
   line-height: 18px;
-  resize: vertical;
+}
+
+/* The composer's formatting row, under the field and with no rule of its own: the popover is the frame. */
+.pd-note-editor .pd-formatting {
+  padding: 0;
+  border-bottom: 0;
 }
 
 .pd-note-line {

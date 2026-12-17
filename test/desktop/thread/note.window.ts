@@ -1,5 +1,6 @@
 /**
- * The thread's note in the head, in a real window (thread fields design 7): the `ⓘ` that opens its field, what saves it (a press outside, the
+ * The thread's note in the head, in a real window (thread fields design 7): the `ⓘ` that opens its field (the composer's field with its
+ * formatting row, the note kept as Markdown), what saves it (a press outside, the
  * `ⓘ`, the keyboard leaving, the window's blur, Cmd+Enter, the head going) through `channels:send` and the app's outbox, what keeps it (a note
  * from another device, a text too long, a newest note that does not read here) and a send that did not go. The link's side is played by the
  * fake host's answers and its `link:channels`. Synthetic content.
@@ -7,6 +8,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ChannelsState, OutboxItem } from "../../../desktop/host-interface.ts";
+import { PARAGRAPH_STYLES, ROW } from "../../../desktop/pages/composer/field/tools.ts";
 import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import { CHANNEL_ID, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
@@ -119,7 +121,27 @@ async function acknowledgedOnce(): Promise<void> {
   assert.deepEqual(await acknowledged(), want);
 }
 
-const fieldValue = () => page.eval<string>(`document.querySelector('${FIELD}').value`);
+/** The field's lines as the owner reads them: the text of each block, without the Markdown's signs. */
+const fieldValue = () =>
+  page.eval<string>(
+    `[...document.querySelector('${FIELD}').children]
+      .flatMap((el) => (el.matches('ul, ol') ? [...el.children] : [el]))
+      .map((el) => el.textContent).join('\\n')`,
+  );
+
+/** Puts the caret `from` characters into the field's first line, or at the end of its last with none, and waits for the field to hear it. */
+async function caret(from?: number): Promise<void> {
+  await page.eval(
+    from === undefined
+      ? `(() => { const last = document.querySelector('${FIELD}').lastElementChild;
+          getSelection().collapse(last, last.childNodes.length); })()`
+      : `void getSelection().collapse(document.querySelector('${FIELD}').firstElementChild.firstChild, ${from})`,
+  );
+  await frames(page);
+}
+
+/** The tool of the formatting row named `label`. */
+const tool = (label: string) => `.pd-note-popover .pd-formatting [aria-label="${label}"]`;
 const noteTexts = () =>
   page.eval<string[]>(
     "[...document.querySelectorAll('.pd-note-text')].map((el) => el.textContent)",
@@ -163,7 +185,12 @@ test("the ⓘ is there with no note and opens an empty field with the keyboard, 
   assert.equal(await page.eval(CLOSED), true);
   await openField();
   assert.equal(await fieldValue(), "");
-  assert.equal(await count(page, ".pd-note-popover button"), 0);
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('.pd-note-popover button')].map((b) => b.textContent).filter((t) => t === 'Save' || t === 'Cancel')",
+    ),
+    [],
+  );
   assert.equal(
     await page.eval(`document.querySelector('${INFO}').getAttribute('aria-expanded')`),
     "true",
@@ -205,7 +232,6 @@ test("the popover stands under the ⓘ, 420 px wide, with a field of seven rows"
   assert.equal(popover.width, 420);
   assert.ok(popover.top >= info.bottom, "under the ⓘ");
   assert.ok(Math.abs(popover.right - info.right) < 2, `${popover.right} at ${info.right}`);
-  assert.equal(await page.eval(`document.querySelector('${FIELD}').rows`), 7);
   assert.ok(field.height >= 7 * 18, `${field.height}`);
   assert.ok(info.right <= (await rect(page, ACTIONS)).left, "the ⓘ stands left of the …");
   assert.deepEqual(await problems(page), []);
@@ -294,12 +320,17 @@ test("the keyboard leaving for an element outside saves the note; leaving for th
   assert.deepEqual(await problems(page), []);
 });
 
-test("Tab out of the field saves the note", async () => {
+test("Tab from the field goes to its formatting row and saves nothing; Tab past the row saves the note", async () => {
   const talk = new Talk();
   await shown(talk);
   await openField();
   await page.type("By Tab");
   await page.press("Tab");
+  await page.until("document.activeElement?.closest('.pd-note-popover .pd-formatting') != null");
+  assert.deepEqual(await sent(0), []);
+  assert.equal(await page.eval(OPEN), true);
+  for (let tries = 0; tries < ROW.length && (await page.eval<boolean>(OPEN)); tries++)
+    await page.press("Tab");
   await page.until(CLOSED);
   assert.deepEqual(await sent(1), [message(talk, "By Tab")]);
   assert.deepEqual(await problems(page), []);
@@ -402,15 +433,31 @@ test("a note holds 500 characters, counted as code points: one more keeps the fi
   assert.deepEqual(await sent(0), []);
   await page.click(FIELD);
   await page.until(FOCUSED);
-  await page.eval(
-    `(() => { const f = document.querySelector('${FIELD}'); f.setSelectionRange(f.value.length, f.value.length); })()`,
-  );
+  await caret();
   await page.press("Backspace");
   await page.until("document.querySelector('.pd-note-line') === null");
   await clickOutside();
   await page.until(CLOSED);
   const [only] = await sent(1);
   assert.equal([...(only as { text: string }).text].length, 500);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the 500 characters are counted on the text that is sent: a Return after a note of 500 says nothing and saves", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.press("b", ["meta"]);
+  await page.until(
+    `document.querySelector('${tool("Bold (⌘B)")}').getAttribute('aria-pressed') === 'true'`,
+  );
+  await page.type("a".repeat(496));
+  await page.keys(ENTER);
+  await settle();
+  assert.deepEqual(await lines(), []);
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, `**${"a".repeat(496)}**`)]);
   assert.deepEqual(await problems(page), []);
 });
 
@@ -421,7 +468,7 @@ test("another note that arrives while the field is open is shown and nothing is 
   await openField();
   await page.type(" and more");
   assert.deepEqual(await lines(), []);
-  assert.equal(await count(page, ".pd-note-popover button"), 0);
+  assert.equal(await count(page, ".pd-note-actions"), 0);
   let from = talk.views.length;
   note(talk, { note: "Theirs\nsecond \u202E line" }, BOB);
   await more(page, talk, from, "document.querySelector('.pd-note-line') !== null");
@@ -467,10 +514,20 @@ test("a newest note that does not read here keeps an open field up with why, and
   note(talk, undefined, BOB);
   await more(page, talk, from, "document.querySelector('.pd-note-line') !== null");
   assert.deepEqual(await lines(), ["A newer note cannot be read on this device."]);
+  await page.until(`document.querySelector('${FIELD}').isContentEditable === false`);
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('.pd-note-popover .pd-formatting button[aria-label]')].filter((b) => !b.disabled).map((b) => b.ariaLabel)",
+    ),
+    [],
+    "the row is off",
+  );
+  assert.equal(await page.style(tool("Quote"), "cursor"), "default");
   await clickOutside();
   assert.equal(await page.eval(OPEN), true);
+  // A field that takes no edit takes no keyboard either: a press on it leaves the keyboard in the popover, whose Escape it is.
   await page.click(FIELD);
-  await page.until(FOCUSED);
+  await page.until("document.querySelector('.pd-note-popover').contains(document.activeElement)");
   await page.press("Escape");
   await page.until(CLOSED);
   assert.deepEqual(await sent(0), []);
@@ -613,9 +670,7 @@ test("typing after a failure clears it, and leaving the field then saves", async
   await page.until("document.querySelector('.pd-note-line[data-failed]') !== null");
   await page.click(FIELD);
   await page.until(FOCUSED);
-  await page.eval(
-    `(() => { const f = document.querySelector('${FIELD}'); f.setSelectionRange(f.value.length, f.value.length); })()`,
-  );
+  await caret();
   await page.type("!");
   await page.until("document.querySelector('.pd-note-line') === null");
   await page.set({ send: { is: "queued", name: NAME } });
@@ -716,9 +771,8 @@ test("a save during an input method composition waits for its end", async () => 
   await page.eval(`void window.dispatchEvent(new FocusEvent('blur'))`);
   assert.deepEqual(await sent(0), []);
   assert.equal(await page.eval(OPEN), true);
-  await page.type("!");
   await page.eval(
-    `void document.querySelector('${FIELD}').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))`,
+    `void document.querySelector('${FIELD}').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '!' }))`,
   );
   await page.until(CLOSED);
   assert.deepEqual(await sent(1), [message(talk, "Composed!")]);
@@ -832,8 +886,343 @@ test("a note's text is the owner's: hidden code points are written as numbers ab
   assert.equal(await page.style(".pd-note-text", "white-space"), "pre-wrap");
   assert.ok((await rect(page, ".pd-note-text")).bottom <= (await rect(page, FIELD)).top);
   assert.equal(
-    await page.eval(`document.querySelector(${literal(".pd-note-text")}).closest('textarea')`),
+    await page.eval(
+      `document.querySelector(${literal(".pd-note-text")}).closest('[contenteditable]')`,
+    ),
     null,
   );
+  assert.deepEqual(await problems(page), []);
+});
+
+// MARK: formatting
+
+test("the field has the composer's formatting row under it, inside the popover, and nothing else of the composer", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('.pd-note-popover button')].map((b) => b.ariaLabel).filter(Boolean)",
+    ),
+    ROW.map((t) => t.label),
+  );
+  const [popover, field] = [await rect(page, ".pd-note-popover"), await rect(page, FIELD)];
+  for (const { label } of ROW) {
+    const at = await rect(page, tool(label));
+    assert.ok(at.top >= field.bottom, `${label} is under the field`);
+    assert.ok(at.left >= popover.left && at.right <= popover.right, `${label} is inside`);
+    assert.ok(at.bottom <= popover.bottom, `${label} is above the popover's foot`);
+    assert.equal(await page.style(tool(label), "cursor"), "pointer", label);
+  }
+  assert.equal(
+    await page.eval(`document.querySelector('${FIELD}').dataset.placeholder`),
+    "Why this thread exists, where you left off",
+  );
+  assert.equal(
+    await page.eval(`document.querySelector('${FIELD}').getAttribute('aria-label')`),
+    "Note text",
+  );
+  assert.equal(
+    await page.eval(
+      "((el) => el.scrollWidth <= el.clientWidth)(document.querySelector('.pd-note-popover'))",
+    ),
+    true,
+  );
+  assert.deepEqual(await problems(page), []);
+});
+
+test("in a window too narrow for the row it wraps inside the popover", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.eval("void (document.querySelector('.pd-note-popover').style.width = '240px')");
+  const popover = await rect(page, ".pd-note-popover");
+  for (const { label } of ROW) {
+    const at = await rect(page, tool(label));
+    assert.ok(at.left >= popover.left && at.right <= popover.right, `${label} is inside`);
+  }
+  assert.ok(
+    (await rect(page, tool("Code block"))).top > (await rect(page, tool("Bold (⌘B)"))).top,
+    "on a second line",
+  );
+  assert.deepEqual(await problems(page), []);
+});
+
+test("Cmd+B formats what is typed and the note is saved as Markdown; Return is a new line", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.type("call ");
+  await page.press("b", ["meta"]);
+  await page.until(
+    `document.querySelector('${tool("Bold (⌘B)")}').getAttribute('aria-pressed') === 'true'`,
+  );
+  await page.type("Anna");
+  await page.until(`document.querySelector('${FIELD} strong')?.textContent === 'Anna'`);
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, "call **Anna**")]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("Cmd+I and a press on a tool format the note too, and the press saves nothing", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.press("i", ["meta"]);
+  await page.type("later");
+  await page.click(tool("Bulleted list"));
+  await page.until(`document.querySelector('${FIELD} li em')?.textContent === 'later'`);
+  assert.equal(await page.eval(FOCUSED), true, "the caret stays in the field");
+  assert.deepEqual(await sent(0), []);
+  assert.equal(await page.eval(OPEN), true);
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, "- *later*")]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the paragraph menu opens in the popover and a style picked from it saves nothing", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.type("Plan");
+  await page.click(tool("Paragraph style"));
+  await page.until("document.querySelector('.pd-paragraph-menu').matches(':popover-open')");
+  assert.equal(await page.eval(OPEN), true);
+  const heading = PARAGRAPH_STYLES.findIndex((style) => style.id === "h2") + 1;
+  await page.click(`.pd-paragraph-menu button:nth-child(${heading})`);
+  await page.until(`document.querySelector('${FIELD} h2')?.textContent === 'Plan'`);
+  assert.deepEqual(await sent(0), []);
+  assert.equal(await page.eval(OPEN), true);
+  assert.deepEqual(await problems(page), []);
+});
+
+/** Opens the Link tool's popover and waits for its address field to have the keyboard. */
+async function openLink(): Promise<void> {
+  await page.click(tool("Link"));
+  await page.until("document.activeElement?.matches('.pd-link-pop .pd-link-address') === true");
+}
+
+test("a link is added through its popover, whose keyboard and presses are inside the note's", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.type("the PR");
+  await page.selectAll();
+  await frames(page);
+  await openLink();
+  assert.deepEqual(await sent(0), []);
+  assert.equal(await page.eval(OPEN), true);
+  await page.type("https://example.com/pull/3");
+  await page.until(
+    "document.querySelector('.pd-link-pop button[type=submit]')?.disabled === false",
+  );
+  await page.click(".pd-link-pop button[type=submit]");
+  await page.until(`document.querySelector('${FIELD} a')?.textContent === 'the PR'`);
+  assert.deepEqual(await sent(0), []);
+  assert.equal(await page.eval(OPEN), true);
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, "[the PR](https://example.com/pull/3)")]);
+  assert.deepEqual(await problems(page), []);
+});
+
+const MENU_UP = "document.querySelector('.pd-paragraph-menu')?.matches(':popover-open') === true";
+const LINK_UP = "document.querySelector('.pd-link-pop')?.matches(':popover-open') === true";
+
+for (const [what, up, open] of [
+  [
+    "the paragraph menu open",
+    MENU_UP,
+    async () => {
+      await page.click(tool("Paragraph style"));
+    },
+  ],
+  ["the keyboard in the link's address", LINK_UP, openLink],
+  [
+    "the link popover open and the keyboard in the field",
+    LINK_UP,
+    async () => {
+      await openLink();
+      await page.eval(`void document.querySelector('${FIELD}').focus()`);
+    },
+  ],
+  [
+    "the paragraph menu open and the keyboard on nothing",
+    MENU_UP,
+    async () => {
+      await page.click(tool("Paragraph style"));
+      await page.until(MENU_UP);
+      await page.eval("void document.activeElement.blur()");
+    },
+  ],
+] as const)
+  test(`Escape with ${what} closes that alone: the note stays open as typed and the panel stays; the next Escape discards`, async () => {
+    const talk = new Talk();
+    await shown(talk);
+    await openField();
+    await page.type("Kept");
+    await open();
+    await page.until(up);
+    await page.press("Escape");
+    await page.until(`!(${up})`);
+    await settle();
+    assert.equal(await page.eval(OPEN), true);
+    assert.equal(await fieldValue(), "Kept");
+    assert.equal(await page.eval("globalThis.__parts.escaped"), 0);
+    assert.deepEqual(await sent(0), []);
+    await page.click(FIELD);
+    await page.until(FOCUSED);
+    await page.press("Escape");
+    await page.until(CLOSED);
+    assert.equal(await page.eval("globalThis.__parts.escaped"), 0);
+    assert.deepEqual(await sent(0), []);
+    assert.deepEqual(await problems(page), []);
+  });
+
+test("a note in Markdown opens formatted, and closing it untouched sends nothing", async () => {
+  const talk = new Talk();
+  note(talk, { note: "**done** today\n\n- deploy" });
+  await shown(talk);
+  await openField();
+  assert.equal(await page.text(`${FIELD} strong`), "done");
+  assert.equal(await page.text(`${FIELD} li`), "deploy");
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(0), []);
+  assert.deepEqual(await problems(page), []);
+});
+
+for (const [what, text] of [
+  ["ends in a blank after a mark", "**done** "],
+  ["has carriage returns", "one\r\ntwo"],
+  ["is a list number the field would write otherwise", "17. call Anna"],
+] as const)
+  test(`a note that ${what} is unchanged by being opened: closing it sends nothing`, async () => {
+    const talk = new Talk();
+    note(talk, { note: text });
+    await shown(talk);
+    await openField();
+    await clickOutside();
+    await page.until(CLOSED);
+    assert.deepEqual(await sent(0), []);
+    assert.deepEqual(await problems(page), []);
+  });
+
+test("text typed with no formatting is sent as typed, whatever it would read as", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.type("[PR]: https://example.com/pull/3");
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, "[PR]: https://example.com/pull/3")]);
+  assert.deepEqual(await problems(page), []);
+});
+
+for (const [what, type, text] of [
+  [
+    "a trailing Return",
+    async () => {
+      await page.keys(ENTER);
+    },
+    "**done**",
+  ],
+  [
+    "a trailing space",
+    async () => {
+      await page.type(" ");
+    },
+    "**done**",
+  ],
+  [
+    "an empty line before the next",
+    async () => {
+      await page.keys(ENTER);
+      await page.keys(ENTER);
+      await page.press("b", ["meta"]);
+      await page.type("next");
+    },
+    "**done**\nnext",
+  ],
+] as const)
+  test(`a bold note with ${what} is sent as a text that reopens formatted`, async () => {
+    const talk = new Talk();
+    await shown(talk);
+    await openField();
+    await page.press("b", ["meta"]);
+    await page.type("done");
+    await type();
+    await clickOutside();
+    await page.until(CLOSED);
+    assert.deepEqual(await sent(1), [message(talk, text)]);
+    assert.deepEqual(await problems(page), []);
+  });
+
+test("the text waited for is the one sent: placed by the relay before the outbox listed it, a later refusal of its name is not the field's", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.press("b", ["meta"]);
+  await page.type("done");
+  await page.keys(ENTER);
+  await clickOutside();
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, "**done**")]);
+  const from = talk.views.length;
+  note(talk, { note: "**done**" });
+  await more(page, talk, from, "true");
+  await settle();
+  const refused = queued(talk, NAME, "**done**", "refused");
+  await page.emit("link:channels", channels([refused], [refused]));
+  await acknowledgedOnce();
+  assert.equal(await page.eval(CLOSED), true);
+  assert.equal(await count(page, FAILED), 0);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a composition that is the only edit is saved by the press outside that waited for its end", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  await openField();
+  await page.cdp("Input.imeSetComposition", { text: "東京", selectionStart: 2, selectionEnd: 2 });
+  await page.until(`document.querySelector('${tool("Quote")}').disabled === true`);
+  await page.eval(
+    "void document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))",
+  );
+  assert.deepEqual(await sent(0), []);
+  assert.equal(await page.eval(OPEN), true);
+  await page.cdp("Input.insertText", { text: "東京" });
+  await page.until(CLOSED);
+  assert.deepEqual(await sent(1), [message(talk, "東京")]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a render while the field is open leaves the caret where it was", async () => {
+  const talk = new Talk();
+  note(talk, { note: "Mine" });
+  await shown(talk);
+  await openField();
+  await page.type("!");
+  await caret(2);
+  const from = talk.views.length;
+  note(talk, { note: "Theirs" }, BOB);
+  await more(page, talk, from, "document.querySelector('.pd-note-line') !== null");
+  await page.type("X");
+  assert.equal(await fieldValue(), "MiXne!");
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a failed note hidden with its link popover up takes the popover with it", async () => {
+  const talk = new Talk();
+  await failedUp(talk);
+  await openLink();
+  await page.eval(`void window.dispatchEvent(new FocusEvent('blur'))`);
+  await page.until(CLOSED);
+  await page.until("document.querySelector('.pd-link-pop') === null");
+  await openField(FAILED);
+  assert.equal(await page.eval(`(${LINK_UP})`), false);
+  assert.equal(await fieldValue(), "Kept");
   assert.deepEqual(await problems(page), []);
 });

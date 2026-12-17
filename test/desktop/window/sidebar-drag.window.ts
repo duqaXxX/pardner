@@ -299,6 +299,29 @@ test("a channel on a folded header goes inside it wherever on the header it is",
   assert.deepEqual(await sent(), [channelTo(FOUR, HOME)]);
 });
 
+test("a channel dropped on a closed header opens that section once the move is drawn", async () => {
+  await show(page, FILLED, { folded: [HOME] });
+  await press(row(FOUR));
+  const at = await point(head(HOME));
+  await moveTo(at);
+  await release(at);
+  assert.deepEqual(await sent(), [channelTo(FOUR, HOME)]);
+  await give(page, {
+    sections: SECTIONS.map((section) => ({
+      ...section,
+      channels:
+        section.id === HOME
+          ? [...section.channels, FOUR]
+          : section.channels.filter((id) => id !== FOUR),
+    })),
+  });
+  await page.until(`document.querySelector('${row(FOUR)}') !== null`);
+  assert.equal(
+    await page.eval(`document.querySelector('${head(HOME)} svg').dataset.folded`),
+    "false",
+  );
+});
+
 test("the gutter left of an indented line takes its drop too, and the mark stays on the line", async () => {
   await show(page, FILLED);
   const at = await drag(row(FOUR), row(TWO), 0.2, 3);

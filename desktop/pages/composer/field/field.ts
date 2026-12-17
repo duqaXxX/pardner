@@ -76,6 +76,8 @@ export interface Field {
   /** Gives the field a draft (`typed` reads it as typed, as the bot's guess is); nothing changes when it is the draft already held. */
   setDraft(draft: Pick<Draft, "text" | "markers">, typed?: boolean): void;
   draft(): Draft;
+  /** The model the draft is written from. */
+  doc(): Doc;
   focus(): void;
   /** A picture chip at the caret, in place of the selection. */
   insertAtom(id: string): void;
@@ -193,6 +195,7 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
       refresh();
     },
     draft,
+    doc: () => editor.state.doc,
     focus() {
       root.focus();
       writeSelection(renderer, editor.state.sel);

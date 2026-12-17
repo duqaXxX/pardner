@@ -1,7 +1,7 @@
 /**
  * The main window's sidebar: the sections and the
  * channels with their waiting counts, and the foot. It reads the reading model through a `SidebarSource` and takes the rest from its
- * owner: the link's states, the folds and the chosen channel are the shell's, and what the person asks goes back to it or to the host.
+ * owner: the link's states, the open sections and the chosen channel are the shell's, and what the person asks goes back to it or to the host.
  * The open name field, the pending removal, the acts in flight and a drag (`drag.ts`) are its own, and go with it. Every name reaches the page as a React child or an attribute's value, isolated from the direction of its neighbours.
  */
 import {
@@ -31,6 +31,7 @@ import {
   channelsSpaced,
   countsOf,
   creatingLine,
+  homeOf,
   refusalLine,
   rowName,
   sectionsLine,
@@ -38,6 +39,7 @@ import {
   treeOf,
   visibleSections,
   waitingSum,
+  withAbove,
 } from "./model/tree.ts";
 import { NameField } from "./name-field.tsx";
 import { ChannelItem, EmptyRow, indent, SectionItem } from "./rows.tsx";
@@ -50,9 +52,9 @@ export interface SidebarProps {
   ready: boolean;
   /** What `link:channels` last said, none before it spoke. */
   channels?: Pick<ChannelsState, "creating" | "refusal" | "faulted">;
-  /** The sections folded on this Mac. */
-  folded: readonly string[];
-  onFold(folded: string[]): void;
+  /** The sections open in this window; every other one is closed. */
+  open: readonly string[];
+  onOpen(open: string[]): void;
   /** The channel on screen, none while the board is. */
   chosen?: Hex;
   onChoose(channel: Hex): void;
@@ -68,7 +70,7 @@ export interface SidebarProps {
 
 /** The sidebar, as high and as wide as what holds it. */
 export function Sidebar(props: SidebarProps) {
-  const { source, host, ready, channels, folded, chosen, board, foot, version } = props;
+  const { source, host, ready, channels, open, chosen, board, foot, version } = props;
   // Called on the source, never detached: a class source reads `this`.
   const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
   const snapshot = useSyncExternalStore(subscribe, () => source.get());
@@ -78,7 +80,7 @@ export function Sidebar(props: SidebarProps) {
     [snapshot.channels, arrangement.sections],
   );
   const counts = useMemo(() => countsOf(snapshot.channels), [snapshot.channels]);
-  const visible = visibleSections(tree, folded);
+  const visible = visibleSections(tree, open);
   const line = sectionsLine(arrangement);
   const creating = creatingLine(channels?.creating, snapshot.channels);
   const refusal = refusalLine(channels?.refusal);
@@ -92,13 +94,76 @@ export function Sidebar(props: SidebarProps) {
   const view = useRef({ snapshot, tree, visible });
   view.current = { snapshot, tree, visible };
 
+  // The sections the person made and has not seen yet: an act names no id, so each is known by its name among the sections that were not
+  // there when it was asked.
+  const asked = useRef<{ name: string; known: ReadonlySet<string> }[]>([]);
+  // The channels the person moved into another section here, until the move is drawn. A move made on another Mac is in none.
+  const moved = useRef<{ channel: Hex; section: string }[]>([]);
+  // A section was asked open for what has just arrived, which is drawn in the render after this one.
+  const opening = useRef(false);
   const [queue] = useState(() =>
     actQueue({
-      arrange: (argument) => latest.current.host.arrange(argument),
+      arrange: async (argument) => {
+        const { act } = argument;
+        let forget: () => void;
+        if (act.is === "new") {
+          const made = {
+            name: act.name,
+            known: new Set(view.current.tree.sections.map((group) => group.id)),
+          };
+          asked.current.push(made);
+          forget = () => {
+            asked.current = asked.current.filter((one) => one !== made);
+          };
+        } else if (
+          act.is === "move-channel" &&
+          act.section !== undefined &&
+          homeOf(view.current.tree, act.channel)?.id !== act.section
+        ) {
+          const move = { channel: act.channel, section: act.section };
+          moved.current.push(move);
+          forget = () => {
+            moved.current = moved.current.filter((one) => one !== move);
+          };
+        } else return latest.current.host.arrange(argument);
+        // Noted before the call: the section, or the move, can arrive ahead of the call's answer.
+        let queued = false;
+        try {
+          const sent = await latest.current.host.arrange(argument);
+          queued = sent.is === "queued";
+          return sent;
+        } finally {
+          if (!queued) forget();
+        }
+      },
       current: () => latest.current.source.get().arrangement.current,
     }),
   );
   const problem = useSyncExternalStore(queue.subscribe, queue.problem);
+  // A section made here opens as it arrives, and so does the section a channel was moved into here, with those above it: before the frame
+  // that would draw it closed.
+  useLayoutEffect(() => {
+    if (asked.current.length === 0 && moved.current.length === 0) return;
+    const arrived: string[] = [];
+    asked.current = asked.current.filter((made) => {
+      const found = tree.sections.find(
+        (group) =>
+          group.name === made.name && !made.known.has(group.id) && !arrived.includes(group.id),
+      );
+      if (found) arrived.push(found.id);
+      return !found;
+    });
+    const wanted = new Set(arrived);
+    moved.current = moved.current.filter((move) => {
+      if (homeOf(tree, move.channel)?.id !== move.section) return true;
+      for (const id of withAbove(tree, move.section)) wanted.add(id);
+      return false;
+    });
+    const closed = [...wanted].filter((id) => !latest.current.open.includes(id));
+    if (closed.length === 0) return;
+    opening.current = true;
+    latest.current.onOpen([...latest.current.open, ...closed]);
+  }, [tree]);
 
   const [edit, setEditState] = useState<SectionEdit>();
   const editRef = useRef<SectionEdit>(undefined);
@@ -125,7 +190,7 @@ export function Sidebar(props: SidebarProps) {
     keys.ref,
     () => ({
       tree: view.current.tree,
-      folded: latest.current.folded,
+      open: latest.current.open,
       current: view.current.snapshot.arrangement.current,
     }),
     queue.make,
@@ -141,8 +206,13 @@ export function Sidebar(props: SidebarProps) {
 
   // What the focus is given back to once the item `key` stands again: after a field ended by Return or Esc, its section or the list; after a
   // move chosen from the keyboard, the moved row, which is drawn again where it went. It waits while the focus is still on that item or on
-  // its `…` (the move has not reached the page), and is dropped when the focus is elsewhere or a press says the person went on.
+  // its `…` (the move has not reached the page), and is dropped when the focus is elsewhere or a press says the person went on. In the
+  // render where a section was asked open the row is not drawn yet, so it waits for the next.
   useLayoutEffect(() => {
+    if (opening.current) {
+      opening.current = false;
+      return;
+    }
     const key = refocus.current;
     if (key === undefined || editRef.current !== undefined) return;
     const on = document.activeElement;
@@ -212,7 +282,7 @@ export function Sidebar(props: SidebarProps) {
         {problem !== undefined && <p className="pd-side-line pd-side-problem">{problem}</p>}
         {shownEdit?.is === "new" && nameField(shownEdit, "")}
         {visible.map((group) => {
-          const isFolded = folded.includes(group.id);
+          const isFolded = !open.includes(group.id);
           return (
             <div
               className={group.depth > 0 ? "pd-side-block pd-side-nested" : "pd-side-block"}

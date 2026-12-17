@@ -346,7 +346,7 @@ test("a press after a move chosen from the keyboard drops the focus it would giv
   assert.equal(await redrawn(TWO), true, "the focus was not given back");
 });
 
-test("a row moved to a section that is folded leaves the focus on the list's tab stop", async () => {
+test("a row moved from the keyboard to a section that is closed opens it, and keeps the focus on the moved row", async () => {
   await show(page, FILLED, { folded: [Z] });
   await enterList("Fold Work");
   await press("Down", "alpha");
@@ -356,7 +356,8 @@ test("a row moved to a section that is folded leaves the focus on the list's tab
   await contextKey();
   await called(page, "arrange");
   await give(page, { sections: IN_ZOO });
-  await page.until("document.activeElement?.matches('.pd-side-list [data-nav]') === true");
+  await focusIsOn(TWO);
+  assert.equal((await log(page)).at(-1), "fold:", "no section is closed");
 });
 
 for (const width of [200, 248]) {

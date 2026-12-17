@@ -87,7 +87,7 @@ async function openField(talk: Talk) {
   await page.until(FOCUSED);
 }
 
-const fieldValue = () => page.eval<string>(`document.querySelector(${literal(FIELD)}).value`);
+const fieldValue = () => page.eval<string>(`document.querySelector(${literal(FIELD)}).textContent`);
 
 test("a field that could not be saved is hidden under Files with its text, and shown again with the thread, without the keyboard", async () => {
   const talk = new Talk();

@@ -280,7 +280,7 @@ test("a pull request's lines say its state, branches, dates, checks, review and 
 
 test("before the answer the header is the list's copy, and a lone card has none", () => {
   const labels = [
-    { name: "bug", color: "" },
+    { name: "bug", color: "d73a4a" },
     { name: "ui", color: "" },
   ];
   const copy = (comments: number) =>
@@ -291,6 +291,11 @@ test("before the answer the header is the list's copy, and a lone card has none"
     line?.pills.map((one) => one.text),
     ["Open", "In progress", "bug", "ui"],
   );
+  assert.deepEqual(line?.pills.slice(1), [
+    { text: "In progress", tone: "waiting" },
+    { text: "bug", tone: "neutral", color: "d73a4a" },
+    { text: "ui", tone: "neutral" },
+  ]);
   assert.equal(line?.text, `opened by bob · updated ${at(UPDATED)} · 2 comments`);
   assert.match(copy(1)[0]?.text ?? "", /· 1 comment$/);
   assert.doesNotMatch(copy(0)[0]?.text ?? "", /comment/);

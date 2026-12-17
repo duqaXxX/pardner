@@ -2,19 +2,25 @@
  * The thread's note in the head (thread fields design 7): the `ⓘ`, always there, and one popover with the note's field. What is typed is saved
  * when the owner leaves the field: a press outside, the `ⓘ`, the keyboard moving out, the window's blur, Cmd+Enter, or the head going. A save
  * goes through `channels:send` and the app's outbox; the popover comes back only when the relay or the link refuses it, and a refused note of
- * the thread is acknowledged. The note is the owner's text: it reaches the page as React children and the field's value, its hidden code
- * points written as numbers where it is read.
+ * the thread is acknowledged. The field is the composer's, with its formatting row under it, and the note is its Markdown. The note is the
+ * owner's text: it reaches the page as React children and as the text nodes the field draws, its hidden code points written as numbers where
+ * it is read.
  */
 import {
   type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { type ChannelsState, type HostApi, MAX_NOTE, type Sent } from "../../host-interface.ts";
+import { createField, type Field } from "../composer/field/field.ts";
+import type { Doc } from "../composer/field/model.ts";
+import type { FieldView } from "../composer/view/field-part.ts";
+import { FormattingRow } from "../composer/view/formatting-row.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -28,6 +34,7 @@ import {
   noteView,
   refusedNotes,
   sendEnded,
+  sentText,
   tooLong,
 } from "./note.ts";
 import "./note.css";
@@ -52,7 +59,8 @@ export interface ThreadNoteState {
   readonly button: RefObject<HTMLButtonElement | null>;
   /** The `ⓘ` pressed: opens the field, or leaves the one shown. */
   press(): void;
-  change(text: string): void;
+  /** The field's edit: its Markdown, and the model it is written from. */
+  change(text: string, doc: Doc): void;
   /** Leaves a shown field: it is saved, closed or kept up, as `commitOf` says. */
   commit(trigger: Trigger): void;
   /** Closes a shown field with what was typed thrown away. */
@@ -145,10 +153,11 @@ export function useThreadNote(
     if (does === "stay") return;
     if (does === "none") return set(undefined);
     if (does === "hide") return set({ ...field, shown: false });
-    const message = noteMessage(mounted.channel, mounted.key, field.text);
+    const text = sentText(field);
+    const message = noteMessage(mounted.channel, mounted.key, text);
     if (!message) return;
     const since = at.thread.note?.position ?? -1;
-    const { base, text } = field;
+    const { base } = field;
     const saving: NoteOpen = { is: "saving", base, text, since, listed: false, shown: false };
     set(saving);
     const ended = (sent: Sent | undefined) => {
@@ -185,9 +194,10 @@ export function useThreadNote(
       focus.current = true;
       set({ is: "edit", base: at.view.text, text: at.view.text, shown: true });
     },
-    change(text) {
+    change(text, doc) {
       const field = latest.current;
-      if (field?.is === "edit") set({ is: "edit", base: field.base, text, shown: field.shown });
+      if (field?.is === "edit")
+        set({ is: "edit", base: field.base, text, doc, shown: field.shown });
     },
     discard() {
       if (latest.current?.is === "edit" && latest.current.shown) set(undefined);
@@ -267,6 +277,90 @@ export function usePopoverNames(): { id: string; anchor: string } {
   return names;
 }
 
+type Row = Pick<FieldView, "active" | "composing">;
+
+/** The composer's field in `host` for as long as the editor is up, given `open`'s text when that is not what it last reported. */
+function useNoteField(
+  host: RefObject<HTMLDivElement | null>,
+  field: RefObject<Field | null>,
+  open: Edit,
+  locked: boolean,
+  note: ThreadNoteState,
+) {
+  const latest = useRef({ note, locked });
+  useLayoutEffect(() => {
+    latest.current = { note, locked };
+  });
+  const [view, setView] = useState<Row>({ active: [], composing: false });
+  const look = useCallback(() => {
+    const info = field.current?.state();
+    if (!info) return;
+    const { active, composing } = info;
+    setView((was) =>
+      was.composing === composing &&
+      was.active.length === active.length &&
+      was.active.every((one, at) => one === active[at])
+        ? was
+        : { active, composing },
+    );
+  }, [field]);
+  // What the field last reported or was given: a render gives it nothing, so it never moves the caret.
+  const held = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const made = createField(element, {
+      // Its keys are its own: Cmd+Enter is heard over the field, also while an input method composes.
+      key: () => false,
+      files: () => {},
+      moved: look,
+      composing: look,
+      change(change) {
+        const { text } = change.read();
+        held.current = text;
+        latest.current.note.change(text, made.doc());
+        look();
+      },
+      label: () => undefined,
+      picture: () => undefined,
+      hint: () => ({ placeholder: "Why this thread exists, where you left off" }),
+      editable: () => !latest.current.locked,
+    });
+    const box = element.querySelector(".pd-field");
+    box?.classList.add("pd-note-field", "scroll");
+    box?.setAttribute("aria-label", "Note text");
+    field.current = made;
+    held.current = undefined;
+    return () => {
+      field.current = null;
+      made.destroy();
+    };
+  }, [host, field, look]);
+  useLayoutEffect(() => {
+    if (held.current === open.text) return;
+    held.current = open.text;
+    field.current?.setDraft({ text: open.text, markers: [] });
+    look();
+  }, [field, open.text, look]);
+  // The field reads whether it takes edits only when it is refreshed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of `locked` is what the field is refreshed for
+  useLayoutEffect(() => {
+    field.current?.refresh();
+  }, [field, locked]);
+  const part = useMemo(
+    () => ({
+      tool(...step: Parameters<Field["tool"]>) {
+        const done = field.current?.tool(...step) ?? false;
+        look();
+        return done;
+      },
+      focus: () => field.current?.focus(),
+    }),
+    [field, look],
+  );
+  return { part, view };
+}
+
 /** The field and the lines about it, for a note that reads as `current` now. */
 function Editor({
   field,
@@ -275,13 +369,16 @@ function Editor({
   locked,
   note,
 }: {
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<Field | null>;
   open: Edit;
   current: string;
   locked: boolean;
   note: ThreadNoteState;
 }) {
+  const host = useRef<HTMLDivElement>(null);
+  const { part, view } = useNoteField(host, field, open, locked, note);
   const read = shown(open.base);
+  const over = useMemo(() => tooLong(sentText(open)), [open]);
   // The buttons leave with the line they answer, so the keyboard goes back to the field first.
   const answered = (move: () => void) => () => {
     field.current?.focus();
@@ -309,25 +406,23 @@ function Editor({
       )}
       {/* A field draws bidi overrides and invisible code points as they are: the note is also read with them written out. */}
       {read !== open.base && <p className="pd-note-text scroll">{read}</p>}
-      <textarea
-        ref={field}
-        className="pd-note-field"
-        aria-label="Note text"
-        placeholder="Why this thread exists, where you left off"
-        rows={7}
-        value={open.text}
-        onChange={(event) => note.change(event.target.value)}
-        onCompositionStart={() => note.composing(true)}
-        onCompositionEnd={() => note.composing(false)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || !event.metaKey) return;
-          if (!event.nativeEvent.isComposing) event.preventDefault();
-          note.commit("key");
-        }}
-      />
+      <div className="pd-note-editor">
+        {/* Heard after the field's own listeners: a leave that waits for a composition reads the text the composition wrote. */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears the events of the field made inside it */}
+        <div
+          ref={host}
+          className="pd-note-host"
+          onCompositionStart={() => note.composing(true)}
+          onCompositionEnd={() => note.composing(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.metaKey) note.commit("key");
+          }}
+        />
+        <FormattingRow part={part} view={view} off={locked ? "" : undefined} />
+      </div>
       {locked ? (
         <p className="pd-note-line">A newer note cannot be read on this device.</p>
-      ) : tooLong(open.text) ? (
+      ) : over ? (
         <p className="pd-note-line" data-failed="">
           A note holds at most {MAX_NOTE} characters.
         </p>
@@ -356,7 +451,7 @@ export function NotePopover({
   note: ThreadNoteState;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<Field>(null);
   const moves = useRef(note);
   useLayoutEffect(() => {
     moves.current = note;
@@ -370,12 +465,13 @@ export function NotePopover({
     const showing = element.matches(":popover-open");
     if (up && !showing) {
       element.showPopover();
-      const input = field.current;
-      if (moves.current.takesFocus() && input) {
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-      }
-    } else if (!up && showing) element.hidePopover();
+      if (moves.current.takesFocus()) field.current?.focus();
+    } else if (!up && showing) {
+      // A menu or a link's address of the row goes with it, or it would still count as open with nothing drawn.
+      for (const inner of element.querySelectorAll<HTMLElement>(":popover-open"))
+        inner.hidePopover();
+      element.hidePopover();
+    }
   }, [up]);
   useLayoutEffect(() => {
     const element = box.current;
@@ -402,10 +498,20 @@ export function NotePopover({
       moves.current.commit("leave");
     };
     const away = () => moves.current.commit("leave");
-    // In the capture phase on the document, before the frame's Escape, which would close the thread's panel.
+    // In the capture phase on the document, before the frame's Escape, which would close the thread's panel. A menu or a link's address of
+    // the formatting row takes the key first; the address's own field closes it itself.
     const keyed = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
-      if (!(event.target instanceof Node) || !element.contains(event.target)) return;
+      if (event.key !== "Escape" || event.isComposing || !(event.target instanceof Node)) return;
+      if (element.querySelector(".pd-link-pop")?.contains(event.target)) return;
+      const inner = element.querySelector<HTMLElement>(
+        ".pd-paragraph-menu:popover-open, .pd-link-pop:popover-open",
+      );
+      if (inner) {
+        event.preventDefault();
+        inner.hidePopover();
+        return;
+      }
+      if (!element.contains(event.target)) return;
       event.preventDefault();
       moves.current.discard();
     };

@@ -23,7 +23,7 @@ The functions of this page:
 - [The Electron app's Channel Settings window lists the bots set up in a channel](#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel)
 - [The Electron app covers its window until the first read ends](#the-electron-app-covers-its-window-until-the-first-read-ends)
 - [The Electron app says when the relay answers with another key and offers to pair again](#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again)
-- [The Electron app's main window has no title bar and keeps its column widths, folds and appearance](#the-electron-apps-main-window-has-no-title-bar-and-keeps-its-column-widths-folds-and-appearance)
+- [The Electron app's main window has no title bar and keeps its column widths and appearance](#the-electron-apps-main-window-has-no-title-bar-and-keeps-its-column-widths-and-appearance)
 
 ## The Electron app's sidebar lists the channels, with the threads waiting in each and the person's row
 
@@ -40,7 +40,7 @@ The functions of this page:
   choice to the one above; a reconnection does not move it.
 - A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar
   panel or a notification, shows that instead, and with no channel the window says `No channels yet`.
-- The channel you last had on screen on this Mac is stored as one id in the app's settings file, with the folds and
+- The channel you last had on screen on this Mac is stored as one id in the app's settings file, with the column
   widths, and each Mac has its own. A launch reads it behind the board: the start cover waits for that channel's first
   page, or for the first page of the one with the lowest id when the pairing no longer holds it or the settings are not
   read in time.
@@ -76,6 +76,14 @@ says `No channels yet` until the new connection has read the channels again.
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: a drag of a channel over a list longer than the window, which scrolls at its edges
+
+### Details
+
+Every section is closed when the app's window opens, subsections included, with the count of the sessions waiting
+inside it on its header. A section you open stays open until the window is closed or reloaded, and the next window
+starts with all of them closed. A section you make opens as it appears; one made on another Mac appears closed. A
+channel you move into a closed section, from its menu or by a drop on the section's header, opens that section and
+the closed sections above it; a move made on another Mac opens nothing.
 
 ## The Electron app makes and renames a channel in a window of its own
 
@@ -153,7 +161,7 @@ While the light is `Other relay key` and no dial has reached the relay, a bar ov
 `Your relay answered with another key`. `Pair again…` asks `Pair this Mac again?` with Cancel as the default;
 `Pair Again` erases this Mac's keys, its pairing and the messages it has not sent.
 
-## The Electron app's main window has no title bar and keeps its column widths, folds and appearance
+## The Electron app's main window has no title bar and keeps its column widths and appearance
 
 - Test suite: `test/desktop/sidebar/shell-state.test.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`, `test/desktop/window/frame.window.ts`
 - Probe: n/a: the app does not use the SDK
@@ -162,7 +170,7 @@ While the light is `Other relay key` and no dial has reached the relay, a bar ov
 
 ### Details
 
-The sidebar's width and the folded sections are kept on this Mac and never sent. The right column is closed
+The sidebar's width is kept on this Mac and never sent. The right column is closed
 while there is nothing in it. A drag of the divider sizes the sidebar from 200 to 360 points, and a double click on
 it gives 248 again; the conversation keeps at least 420.
 

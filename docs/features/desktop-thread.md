@@ -84,11 +84,21 @@ The functions of this page:
 
 - A thread has one note of up to 500 characters, or none. An `ⓘ` (`Note`) stands in the thread's head, with a note or
   without one, and opens the note in a field under it. The field has no `Save` or `Cancel`.
-- The note is saved when you leave the field: a click outside, the `ⓘ` again, the focus moving elsewhere, another
-  window or app coming to the front, `Cmd+Enter`, or another thread opened in its place. An unchanged field sends
-  nothing, and an emptied one removes the note. Esc closes the field and discards what was typed, with the focus in
-  the field or in no text field at all, as after a note that could not be sent came back.
-- Over 500 characters the field stays open with `A note holds at most 500 characters.` under it, and nothing is saved
+- The field is the composer's, with the composer's formatting row under it: bold (`⌘B`), italic (`⌘I`),
+  strikethrough, paragraph style, link, the two lists, quote, code and code block. It has no attachments, mentions,
+  emoji or send button. Return is a new line. The note is kept as Markdown: a note that was formatted opens formatted,
+  and a text typed with no formatting is kept as typed. When formatted text would not read back, what is sent leaves
+  out its empty lines, list items and quote lines, the empty lines at the end of a code block that ends the note and
+  the spaces at the end of a line outside a code block. A note that would not read back even without them is sent as
+  typed.
+- The note is saved when you leave the field: a click outside, the `ⓘ` again, the focus moving out of the popover
+  (Tab first goes through the formatting row), another window or app coming to the front, `Cmd+Enter`, or another
+  thread opened in its place. The paragraph menu and the link's address are part of the popover and save nothing. An
+  unchanged field sends nothing, and neither does one whose text as sent is the note already saved. An emptied one
+  removes the note. Esc closes the paragraph menu or the link's
+  address first; otherwise it closes the field and discards what was typed, with the focus in the field or in no text
+  field at all, as after a note that could not be sent came back.
+- Over 500 characters, counted on the Markdown that would be sent, with its signs, the field stays open with `A note holds at most 500 characters.` under it, and nothing is saved
   until the text is shorter.
 - A note with invisible or direction-changing characters is also shown above the field, with those characters written
   out (`[U+202E]`).

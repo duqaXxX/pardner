@@ -26,7 +26,6 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
     notifyWaiting: true,
     notifyDone: true,
     notifyUpdates: true,
-    folded: [],
     columns: {},
   });
   assert.deepEqual(await prefs.get(), DEFAULT_PREFS);
@@ -44,13 +43,25 @@ test("a change keeps the other settings, is written to the file and read by a ne
   assert.deepEqual(readdirSync(folder), ["prefs.json"], "no temporary file is left");
 });
 
-test("the columns merge one width at a time, and the folded sections are replaced whole", async () => {
+test("the columns merge one width at a time", async () => {
   const prefs = createPrefs(join(fresh(), "prefs.json"));
-  await prefs.set({ columns: { sidebar: 240 }, folded: ["aa".repeat(16)] });
+  await prefs.set({ columns: { sidebar: 240 } });
   const after = await prefs.set({ columns: { panel: 320 } });
   assert.deepEqual(after.columns, { sidebar: 240, panel: 320 });
-  assert.deepEqual((await prefs.set({ folded: [] })).folded, []);
   assert.deepEqual((await prefs.set({})).columns, { sidebar: 240, panel: 320 }, "an empty change");
+});
+
+test("a file of an older app, which kept the folded sections, is read without them and written without them", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  mkdirSync(folder, { recursive: true });
+  for (const folded of [["aa".repeat(16)], [], "x"]) {
+    writeFileSync(file, JSON.stringify({ ...DEFAULT_PREFS, appearance: "Dark", folded }));
+    const prefs = createPrefs(file);
+    assert.deepEqual(await prefs.get(), { ...DEFAULT_PREFS, appearance: "Dark" });
+    await prefs.set({ notifyDone: false });
+    assert.equal("folded" in (stored(folder) as object), false);
+  }
 });
 
 test("a field that is present and undefined changes nothing", async () => {
@@ -125,7 +136,6 @@ test("a file that is empty, cut, not JSON, not an object or of the wrong shape g
     "[]",
     "42",
     JSON.stringify({ ...DEFAULT_PREFS, appearance: "Sepia" }),
-    JSON.stringify({ ...DEFAULT_PREFS, folded: "x" }),
     JSON.stringify({ ...DEFAULT_PREFS, columns: { sidebar: -1 } }),
     JSON.stringify({ ...DEFAULT_PREFS, lastChannel: "ab".repeat(16) }),
     JSON.stringify({ ...DEFAULT_PREFS, lastChannel: 7 }),
@@ -184,7 +194,6 @@ test("a map of read marks at its cap is written and read back, and the other set
   const prefs = createPrefs(file);
   const others = {
     appearance: "Dark" as const,
-    folded: ["cd".repeat(16)],
     columns: { sidebar: 240, panel: 360 },
   };
   await prefs.set(others);
@@ -259,7 +268,7 @@ test("the repositories picked for the GitHub panel are written by channel and bo
     [two]: "my docs",
   });
   assert.deepEqual(
-    (await prefs.set({ folded: [] })).githubRepositories,
+    (await prefs.set({ notifyDone: false })).githubRepositories,
     { [one]: "api", [two]: "my docs" },
     "another change keeps them",
   );
@@ -288,7 +297,11 @@ test("the channel last on screen is written, read back by a new start, and an ol
   const back = await createPrefs(file).get();
   assert.deepEqual(back, { ...DEFAULT_PREFS, appearance: "Dark", lastChannel: channel });
   assert.deepEqual(stored(folder), back);
-  assert.equal((await prefs.set({ folded: [] })).lastChannel, channel, "another change keeps it");
+  assert.equal(
+    (await prefs.set({ notifyDone: false })).lastChannel,
+    channel,
+    "another change keeps it",
+  );
   const other = "cd".repeat(32);
   assert.equal(
     (await prefs.set({ lastChannel: other })).lastChannel,
@@ -306,11 +319,15 @@ test("the usage boxes left open are written, read back by a new start, and an ol
   const file = join(fresh(), "prefs.json");
   const bot = "cd".repeat(32);
   const prefs = createPrefs(file);
-  assert.equal((await prefs.set({ folded: [] })).openUsage, undefined);
+  assert.equal((await prefs.set({ notifyDone: false })).openUsage, undefined);
   assert.equal((await createPrefs(file).get()).openUsage, undefined);
   await prefs.set({ openUsage: [bot] });
   assert.deepEqual((await createPrefs(file).get()).openUsage, [bot]);
-  assert.deepEqual((await prefs.set({ folded: [] })).openUsage, [bot], "another change keeps them");
+  assert.deepEqual(
+    (await prefs.set({ notifyDone: false })).openUsage,
+    [bot],
+    "another change keeps them",
+  );
   assert.deepEqual((await prefs.set({ openUsage: [] })).openUsage, [], "replaced whole");
 });
 

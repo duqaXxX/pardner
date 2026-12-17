@@ -1,7 +1,7 @@
 /**
- * The menu bar panel's page (P10 design 4.8, reference 2), as the app builds it, in a real window of its kind on the fake host, 410 wide:
+ * The menu bar panel's page (P10 design 4.8, reference 2), as the app builds it, in a real window of its kind on the fake host, 290 wide:
  * the status screen outside `paired`, the header and the two groups of the board's compact rows, what each press asks of the main process,
- * the answers, the whole request opened in the row, the usage boxes, the height it asks for, what it tells the menu bar item and the
+ * the answers, the whole request opened in the row, the rows at that width, the usage boxes, the height it asks for, what it tells the menu bar item and the
  * notifications it asks for. The rows' words and order are the board's own and tested there, and when a notification is raised in
  * `notifier.test.ts`. Synthetic content.
  */
@@ -32,7 +32,7 @@ import { calls, devices, frames, names, PREFS, tell } from "../window/shell.ts";
 let page: Page;
 before(async () => {
   page = await openPage({ pages: testPages() });
-  await page.resize(410, 800);
+  await page.resize(290, 800);
 });
 after(() => page.close());
 
@@ -225,8 +225,94 @@ test("the list takes its height up to 440 and then scrolls, and the window follo
   assert.ok((await height()) > short);
   assert.equal(
     await page.eval(`document.querySelector("${PANEL}").getBoundingClientRect().width`),
-    410,
+    290,
   );
+});
+
+// MARK: the width
+
+/** What of the panel is wider than its room. */
+const overflowing = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll("html, .pd-panel, .pd-panel-list, .pd-board-item, .pd-board-line, .pd-card, .pd-card-mono, .pd-usage, .pd-usage-line")]
+      .filter((e) => e.scrollWidth > e.clientWidth)
+      .map((e) => (e.className || e.tagName) + " " + e.scrollWidth + " in " + e.clientWidth)`,
+  );
+
+/**
+ * The words of the elements of `selector` that are not inside the panel or not what a press at their middle hits, and unless they
+ * may be `cut`, those that do not stand whole.
+ */
+const unusable = (selector: string, cut = false) =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(selector)})]
+      .filter((b) => {
+        b.scrollIntoView({ block: "nearest" });
+        const r = b.getBoundingClientRect();
+        const p = document.querySelector(".pd-panel").getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return r.width === 0 || r.left < p.left || r.right > p.right || (!${cut} && b.scrollWidth > b.clientWidth) || !b.contains(hit);
+      })
+      .map((b) => b.textContent || b.className)`,
+  );
+
+test("the summary stands whole on a line of its own under the title", async () => {
+  for (const [deck, words] of [
+    [new Deck(), "Nothing waiting, nothing running"],
+    [busy(), "2 waiting for you · 1 running · across 2 channels"],
+  ] as const) {
+    await paired(deck);
+    assert.equal(await page.text(".pd-panel-header span"), words);
+    const at = await page.eval<{ under: boolean; whole: boolean }>(
+      `(() => {
+        const title = document.querySelector(".pd-panel-header h1").getBoundingClientRect();
+        const e = document.querySelector(".pd-panel-header span");
+        const r = e.getBoundingClientRect();
+        const p = document.querySelector(".pd-panel").getBoundingClientRect();
+        return {
+          under: r.top >= title.bottom && r.left === title.left,
+          whole: e.scrollWidth <= e.clientWidth && r.right <= p.right && getComputedStyle(e).textOverflow !== "ellipsis",
+        };
+      })()`,
+    );
+    assert.deepEqual(at, { under: true, whole: true }, words);
+  }
+});
+
+const LONG = `find /a-folder-with-a-long-name/${"nested-".repeat(20)}end -name '*.ts' | xargs grep -n TODO`;
+
+for (const [kind, request, words] of [
+  ["permission", bash(LONG), ["Allow", "Deny"]],
+  ["shell command", shell(LONG), ["Run", "Don’t run"]],
+] as const)
+  test(`a pending ${kind}: the row's buttons and the opened card's are whole and pressable`, async () => {
+    await paired(waiting(request, "a session with a title far longer than the row has room for"));
+    assert.deepEqual(await texts(ANSWERS), [...words]);
+    assert.deepEqual(await overflowing(), [], "closed");
+    assert.deepEqual(await unusable(".pd-board-act"), [], "the row's buttons");
+    assert.deepEqual(
+      await unusable(`${DETAIL} .pd-board-subject`, true),
+      [],
+      "the command's words",
+    );
+    await page.click(DETAIL);
+    await page.until(has(OPEN_CARD));
+    await frames(page);
+    assert.deepEqual(await texts(`${OPEN_CARD} .pd-card-actions button`), [...words]);
+    assert.deepEqual(await overflowing(), [], "open");
+    assert.deepEqual(await unusable(`${OPEN_CARD} .pd-card-actions button`), [], "the card's");
+    assert.deepEqual(await unusable(".pd-board-act"), [], "the row's, with the card open");
+  });
+
+test("a pending question's row and a running one fit, with their Stop whole", async () => {
+  const deck = waiting(question(`Which of ${"these-".repeat(30)} do you want?`));
+  const root = deck.prompt("write the docs for everything that changed this week", TWO, 30);
+  deck.start(root, TWO, 31);
+  await paired(deck);
+  assert.equal((await texts(STOP)).length, 2);
+  assert.deepEqual(await overflowing(), []);
+  assert.deepEqual(await unusable(STOP), []);
+  assert.deepEqual(await unusable(".pd-board-title bdi", true), []);
 });
 
 // MARK: presses
@@ -485,6 +571,7 @@ test("a box for each account on the sidebar's ground, and no strip with none", a
   await page.until(has(".pd-panel-usage .pd-usage"));
   assert.match(await page.text(".pd-usage-account"), /alice.*Max/);
   assert.match(await page.text(".pd-usage-line"), /5 hours · 41%/);
+  assert.deepEqual(await overflowing(), []);
   assert.equal(
     await page.eval("document.querySelectorAll('.pd-usage button, .pd-usage-donut').length"),
     0,

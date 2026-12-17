@@ -63,11 +63,11 @@
 /* The data stands nearer the head's bottom line than what is over it. What is added above is taken from below, so that the head
    is as high as Files' and GitHub's and its line stays put between the three. */
 .pd-thread-head .pd-panel-meta > .pd-session {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .pd-thread-head.pd-panel-head:has(.pd-session) {
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
 
 /* A narrow column cuts `Go to` before the buttons. Its padding goes too: the search, the `ⓘ`, the `…` and close take 144px with their gaps,

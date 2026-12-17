@@ -121,7 +121,8 @@ function Page() {
   setShell = set;
   useSyncExternalStore(source.subscribe, source.get);
   const say = (line: string) => globalThis.side.log.push(line);
-  const { width, board, foot, mounted, folded = [], ...rest } = shell;
+  const { width, board, foot, mounted, folded = [], open: given, ...rest } = shell;
+  const sections = (source.get().arrangement.sections ?? []).map((section) => section.id);
   return (
     <div style={{ display: "flex", height: "100vh" }}>
       <div id="frame" style={{ width, height: "100%", flex: "none" }}>
@@ -130,10 +131,12 @@ function Page() {
             {...(rest as Pick<SidebarProps, "ready">)}
             source={source}
             host={logged}
-            folded={folded}
-            onFold={(next) => {
-              say(`fold:${next.join(",")}`);
-              set((now) => ({ ...now, folded: next }));
+            open={given ?? sections.filter((id) => !folded.includes(id))}
+            onOpen={(next) => {
+              if (given) return set((now) => ({ ...now, open: next }));
+              const closed = sections.filter((id) => !next.includes(id)).sort();
+              say(`fold:${closed.join(",")}`);
+              set((now) => ({ ...now, folded: closed }));
             }}
             onChoose={(channel) => {
               say(`choose:${channel}`);

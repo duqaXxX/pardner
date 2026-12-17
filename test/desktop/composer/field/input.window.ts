@@ -171,6 +171,26 @@ test("the label is no text of the field, and the first line starts after it", as
   assert.ok(gap >= -0.5, `the text starts ${gap} pixels after the label`);
 });
 
+for (const theme of ["light", "dark"]) {
+  test(`${theme}: the label is drawn as a message's mention is, on the mention tokens`, async () => {
+    await mount({ label: true });
+    const seen = await page.eval<[string, string, string, string]>(`(() => {
+      document.documentElement.dataset.theme = ${literal(theme)};
+      const probe = document.createElement("i");
+      probe.style.background = "var(--color-mention-bg)";
+      probe.style.color = "var(--color-mention-text)";
+      document.body.append(probe);
+      const [want, got] = [probe, document.querySelector(".pd-label")].map((e) => getComputedStyle(e));
+      const out = [got.backgroundColor, want.backgroundColor, got.color, want.color];
+      probe.remove();
+      delete document.documentElement.dataset.theme;
+      return out;
+    })()`);
+    assert.notEqual(seen[1], "rgba(0, 0, 0, 0)", "the tokens are loaded");
+    assert.deepEqual([seen[0], seen[2]], [seen[1], seen[3]]);
+  });
+}
+
 test("Command-B at a caret tells the card the tools changed, and Command-Shift-B does nothing", async () => {
   await mount();
   await page.type("ab");

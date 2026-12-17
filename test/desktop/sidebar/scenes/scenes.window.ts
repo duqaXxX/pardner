@@ -21,6 +21,7 @@ import {
   names,
   open,
   openedOn,
+  openSections,
   paired,
   rightClick,
   rows,
@@ -89,6 +90,7 @@ async function first(event = linkEvents()) {
   await waitFor("the page asked", async () => (await calls(page, "page")).length === 1);
   await tell(page, answered(ONE));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await openSections(page);
   return event;
 }
 
@@ -212,10 +214,12 @@ test("1,000 channels and 64 sections: drawn within the limit, a delivery that ch
       Array.from({ length: each }, (_, i) => channelId(s * each + i)),
     ),
   );
-  // No read will end: the cover is gone, so that the keys reach the list below.
-  await tell(page, { is: "unreached" });
+  // No read will end: the cover is gone, so that the keys reach the list below. The sections come first and are opened, so that what
+  // is timed draws every row.
+  await tell(page, { is: "unreached" }, arrangement(sections));
+  await openSections(page);
   const started = performance.now();
-  await tell(page, names(entries), arrangement(sections), { is: "delivered", views });
+  await tell(page, names(entries), { is: "delivered", views });
   await page.until(
     `document.querySelectorAll(".pd-side-list [data-channel]").length === ${LARGE.channels} && document.body.offsetHeight > 0`,
     10_000,

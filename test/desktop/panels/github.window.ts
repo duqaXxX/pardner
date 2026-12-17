@@ -550,6 +550,71 @@ test("text from GitHub is text: no element, the hidden code points as their numb
   assert.equal(await page.eval("window.__hit === undefined"), true);
 });
 
+test("a label's pill is tinted with its own colour and stays readable in both themes; anything but six hex digits is neutral", async () => {
+  const colours = ["000000", "ffffff", "fef2c0", "d73a4a"];
+  const labels = [...colours, "red"].map((color) => ({ name: color, color }));
+  await listed({ ...LIST, issues: [{ ...ISSUE, labels }] });
+  await tab("Issues");
+  for (const theme of ["light", "dark"]) {
+    const seen = await page.eval<
+      { name: string; tinted: boolean; contrast: number; neutral: boolean }[]
+    >(`(() => {
+      document.documentElement.dataset.theme = ${literal(theme)};
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const paint = canvas.getContext("2d", { willReadFrequently: true });
+      // The colours as they are drawn, one over the other, then the luminance of the pixel.
+      const luminance = (layers) => {
+        for (const layer of layers) {
+          paint.fillStyle = layer;
+          paint.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) =>
+          v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const probe = document.createElement("i");
+      document.body.append(probe);
+      const token = (name) => {
+        probe.style.color = "var(" + name + ")";
+        return getComputedStyle(probe).color;
+      };
+      const out = [...document.querySelectorAll(${literal(`${ROW} .pd-pill`)})].slice(1).map((pill) => {
+        const style = getComputedStyle(pill);
+        // The panel, and a hovered or selected row over it: the darkest and the lightest grounds a pill has.
+        const grounds = ["--color-panel", "--color-raised"].map((name) => [token(name), style.backgroundColor]);
+        const contrast = Math.min(...grounds.map((ground) => {
+          const [a, b] = [luminance(ground), luminance([...ground, style.color])].sort((x, y) => y - x);
+          return (a + 0.05) / (b + 0.05);
+        }));
+        probe.style.color = "var(--color-muted)";
+        return {
+          name: pill.textContent,
+          tinted: pill.classList.contains("pd-pill-label"),
+          contrast,
+          neutral: style.color === getComputedStyle(probe).color,
+        };
+      });
+      probe.remove();
+      delete document.documentElement.dataset.theme;
+      return out;
+    })()`);
+    assert.deepEqual(
+      seen.map(({ name, tinted, neutral }) => [name, tinted, neutral]),
+      [...colours.map((color) => [color, true, false]), ["red", false, true]],
+      theme,
+    );
+    for (const { name, contrast } of seen.slice(0, colours.length))
+      assert.ok(contrast >= 4.5, `${theme} ${name}: contrast ${contrast.toFixed(2)}`);
+  }
+  assert.equal(
+    await page.style(`${ROW} .pd-pill-waiting`, "background-color"),
+    await page.eval(`(() => { const e = document.createElement("i"); e.style.background = "var(--color-agent-soft)";
+      document.body.append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; })()`),
+    "a status keeps its tone",
+  );
+});
+
 test("a very long title, label, author, repository and branch stay inside the panel", async () => {
   const long = "x".repeat(4000);
   await listed({
