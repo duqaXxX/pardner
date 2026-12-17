@@ -20,6 +20,7 @@ import {
   type AnswerGroup,
   awaitsBot,
   lineState,
+  newestPrompt,
   type Thread,
   threadState,
 } from "../../shared/reading/thread.ts";
@@ -174,15 +175,6 @@ function lastReply(thread: Thread): Detail | undefined {
     if (detail) return detail;
   }
   return undefined;
-}
-
-/** The newest prompt of the thread by position: the last of its items that is one, else the opening prompt. */
-function newestPrompt(thread: Thread): Message | undefined {
-  for (let i = thread.items.length - 1; i >= 0; i--) {
-    const item = thread.items[i];
-    if (item?.item === "message" && thread.prompts.has(item.key)) return item;
-  }
-  return thread.root && thread.prompts.has(thread.root.key) ? thread.root : undefined;
 }
 
 /** The start of the newest running prompt's turn, else of the oldest running call. */

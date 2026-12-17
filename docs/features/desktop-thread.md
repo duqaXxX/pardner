@@ -187,7 +187,7 @@ The functions of this page:
 
 ## The Electron app's thread column says what the session does, with its running tasks
 
-- Test suite: `test/desktop/thread/activity.window.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/reading/naming.test.ts`
+- Test suite: `test/desktop/thread/activity.window.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/reading/naming.test.ts`, `test/desktop/reading/thread-aside.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -197,6 +197,11 @@ The functions of this page:
 - While the session runs or waits, a row at the foot shows the bot's picture and name, then `Working…`,
   `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that sends
   `/stop` to the session's bot (see [the composer](desktop-composer.md)).
+- A session runs while a prompt of the thread runs, while a line of its work is open, and while its bot's newest state
+  of the channel names the thread as one it works on with no prompt open (a background task between two lines, a turn
+  the agent started itself). The last does not count while the newest prompt to that bot waits for the bot to take it. The
+  same state is the one of the thread's summary, its row on the [sessions board](desktop-requests.md) and the menu bar
+  icon. A `Work done` notification is for a prompt's turn and does not wait for work the bot does aside.
 - With tasks, a click on those words lists each open task with its name and `Running · 12s`, counted each second.
   A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
   list alone.

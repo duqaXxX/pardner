@@ -262,12 +262,14 @@ function readBind(value: unknown): Bind | undefined {
 
 /**
  * A channel's setup and defaults as its bot's kind 8 says them (paged-history design 4.8), read as the protocol's codec reads it (`readState`,
- * `src/protocol/bot-state.ts`): a known field that does not read leaves the whole item unread. `working` itself is not kept.
+ * `src/protocol/bot-state.ts`): a known field that does not read leaves the whole item unread.
  */
 export interface ChannelState {
   /** The folder and its state; `applied` is no part of a state. */
   readonly bind: Bind;
   readonly defaults: SessionChoice;
+  /** The threads the bot works on with no prompt of the owner open, by their key. */
+  readonly working: ReadonlySet<string>;
   /** The bot removed the channel's folder (`/unbind`): `bind.folder` is the last one it had, and the bot is not set up here until a `/bind`. */
   readonly unbound: boolean;
   /** The bot found a GitHub remote for the folder or for a direct subfolder of it: the GitHub tab shows only then. A bot that does not write the field says no. */
@@ -276,7 +278,7 @@ export interface ChannelState {
 const MOST_WORKING = 64;
 
 /** A thread's root in `working`: its sender's 64 lowercase hex digits and its name's 32. */
-const isRoot = (root: unknown) =>
+const isRoot = (root: unknown): root is { sender: Hex; name: Hex } =>
   isRecord(root) &&
   typeof root.sender === "string" &&
   /^[0-9a-f]{64}$/.test(root.sender) &&
@@ -305,7 +307,14 @@ function readChannelState(o: Record<string, unknown>): ChannelState | undefined 
   const unbound = flag(o.unbound);
   const github = flag(o.github);
   if (unbound === undefined || github === undefined) return undefined;
-  return { bind: { folder: o.folder, state: state as Bind["state"] }, defaults, unbound, github };
+  const working = new Set(o.working.map(({ sender, name }) => refKey({ device: sender, name })));
+  return {
+    bind: { folder: o.folder, state: state as Bind["state"] },
+    defaults,
+    working,
+    unbound,
+    github,
+  };
 }
 
 /** What the link tags a field message with (thread fields design 7), and what its content says. */

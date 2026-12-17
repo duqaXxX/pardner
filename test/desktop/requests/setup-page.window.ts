@@ -215,7 +215,7 @@ test("a window opened late asks the link again, and draws the folder, the list a
   );
   assert.equal(
     await text(".pd-setup-help"),
-    "Normal: the bot asks before actions that need your approval.",
+    "Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.",
   );
   assert.equal(await text(".pd-form-note"), "Your message to mini is sent once it is set up.");
   assert.equal(await text(button), "Set up and send");
@@ -437,6 +437,18 @@ test("the advisor's hint takes the form's width, and each mode segment is half a
   // The line under the mode segments has room between it and them.
   const [modes, help] = [await rect(page, ".pd-setup-modes"), await rect(page, ".pd-setup-help")];
   assert.ok(help.top - modes.bottom >= 16, `${help.top - modes.bottom} points under the segments`);
+  // The Normal line, the longest of the three, wraps inside the form: nothing of it is cut and it ends above the foot.
+  const room = await page.eval<{ wide: number; tall: number }>(
+    `(() => { const p = document.querySelector(".pd-setup-help");
+      return { wide: p.scrollWidth - p.clientWidth, tall: p.scrollHeight - p.clientHeight }; })()`,
+  );
+  assert.deepEqual(room, { wide: 0, tall: 0 }, "the line is drawn whole");
+  assert.ok(help.right <= field.right + 1, "the line stays inside the form's width");
+  const foot = await rect(page, ".pd-form-note");
+  assert.ok(
+    help.bottom <= foot.top,
+    `the line ends at ${help.bottom}, the foot starts at ${foot.top}`,
+  );
   assert.equal(widths.length, 3);
   for (const { own, asked } of widths)
     assert.ok(Math.abs(own - asked * 1.5) <= 1, JSON.stringify(widths));

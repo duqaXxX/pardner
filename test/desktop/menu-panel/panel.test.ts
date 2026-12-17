@@ -58,6 +58,21 @@ test("a prompt sent and not taken runs, as the board's queued row does", () => {
   assert.equal(icon(deck.reading).face, "running");
 });
 
+test("a session its bot names as working is in the running group and the icon is running", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch the build", ONE, 0, 30);
+  deck.ended("at rest", ONE, 40, 50);
+  deck.working([root], ONE, 60);
+  const { running } = board(deck.reading);
+  assert.deepEqual(
+    running.map((row) => [row.title, row.chip]),
+    [["watch the build", "Running"]],
+  );
+  assert.deepEqual(icon(deck.reading), { face: "running", waiting: 0 });
+  deck.working([], ONE, 120);
+  assert.deepEqual(icon(deck.reading), { face: "idle", waiting: 0 });
+});
+
 test("waiting comes before running and counts the sessions that wait", () => {
   assert.deepEqual(icon(busy().reading), { face: "waiting", waiting: 1 });
 });

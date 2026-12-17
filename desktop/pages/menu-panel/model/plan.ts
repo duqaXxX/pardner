@@ -8,7 +8,7 @@ import type { Channel } from "../../shared/reading/channel.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import { isSession, type Thread, threadState } from "../../shared/reading/thread.ts";
+import { isSession, type Thread, turnState } from "../../shared/reading/thread.ts";
 
 /** A thread of a channel, by the channel's id and the thread's key. */
 export interface Place {
@@ -88,7 +88,8 @@ export function changes(
     for (const thread of channel.threads.values()) {
       if (!thread.root || !isSession(thread)) continue;
       const place = { channel: id, thread: thread.key };
-      const state = threadState(thread);
+      // Without what the bot says it works on aside: that is no prompt's work, and its end comes with no answer.
+      const state = turnState(thread);
       if (state === "waiting") {
         for (const item of thread.items) {
           if (item.item !== "message" || thread.requests.get(item.key)?.is !== "open") continue;
@@ -101,7 +102,7 @@ export function changes(
         // of older history that fills in the thread brings none above `floor`.
         const before = old.channels.get(id)?.threads.get(thread.key);
         const prompt =
-          before && threadState(before) === "running" ? answeredPrompt(thread) : undefined;
+          before && turnState(before) === "running" ? answeredPrompt(thread) : undefined;
         if (prompt) inChannel.push({ is: "done", place, prompt });
       }
     }

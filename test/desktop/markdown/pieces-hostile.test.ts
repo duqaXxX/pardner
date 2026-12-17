@@ -183,19 +183,56 @@ test("a table is counted by the rows it draws: those with no run at its end are 
   assert.equal(parse(text, { characters: 16_000, pieces: 3 }).type, "refused");
 });
 
-// Rows with no run are not built until a later row has one: 20 columns of them are 40 million cells.
-const HEAD_OF_20 = `${"|a".repeat(20)}|\n${"|-".repeat(20)}|\n`;
-const EMPTY_TAILS: Record<string, string> = {
-  "rows of blank cells before one that draws nothing": `${"| |\n".repeat(2_000_000)}[](a)\n`,
-  "rows that draw nothing": "[](a)\n".repeat(1_200_000),
+// Rows with no run are counted and not kept: a file's table holds millions, and 20 columns of them are 40 million cells.
+// Building them costs a constant factor, which no time limit tells from a slow runner, so the test counts the rows:
+// `parse` builds the cells of one with `Array.from`, and a row is kept by a `push` or a `map` that holds it.
+const COLUMNS = 20;
+const HEAD_OF_20 = `${"|a".repeat(COLUMNS)}|\n${"|-".repeat(COLUMNS)}|\n`;
+const TAIL = 4_000;
+const isRow = (value: unknown) =>
+  Array.isArray(value) && value.length === COLUMNS && Array.isArray(value[0]);
+// `read` is the rows with cell text: each is built once, to learn that it draws nothing, and one of blank cells never.
+const EMPTY_TAILS: Record<string, { rows: string; read: number }> = {
+  "rows of blank cells before one that draws nothing": {
+    rows: `${"| |\n".repeat(TAIL)}[](a)\n`,
+    read: 1,
+  },
+  "rows that draw nothing": { rows: "[](a)\n".repeat(TAIL), read: TAIL },
 };
-for (const [name, rows] of Object.entries(EMPTY_TAILS)) {
+for (const [name, { rows, read }] of Object.entries(EMPTY_TAILS)) {
   test(`a wide table ending in ${name} is read without building them`, () => {
-    const bounds = { ...FILE_BOUNDS, characters: 16_000_000 };
-    const decision = within(HEAD_OF_20 + rows, (all) => parse(all, bounds));
+    const built = new Set<unknown>();
+    let kept = 0;
+    const { from } = Array;
+    const { push, map } = Array.prototype;
+    Array.from = function (this: unknown, ...args: unknown[]) {
+      const made: unknown = Reflect.apply(from, this, args);
+      const source = args[0] as { length?: number };
+      if (!Array.isArray(source) && source.length === COLUMNS) built.add(made);
+      return made;
+    } as typeof Array.from;
+    Array.prototype.push = function (...items) {
+      for (const item of items) if (isRow(item)) kept++;
+      return Reflect.apply(push, this, items);
+    };
+    Array.prototype.map = function (this: unknown[], ...args: unknown[]) {
+      const made = Reflect.apply(map, this, args) as unknown[];
+      for (const item of made) if (isRow(item)) kept++;
+      return made;
+    } as typeof map;
+    let decision: ReturnType<typeof parse>;
+    try {
+      decision = within(HEAD_OF_20 + rows, (all) => parse(all, FILE_BOUNDS));
+    } finally {
+      Array.from = from;
+      Array.prototype.push = push;
+      Array.prototype.map = map;
+    }
     assert.ok(decision.type === "read");
     const body = decision.pieces[0]?.body;
     assert.ok(body?.type === "table" && body.table.rows.length === 1);
+    assert.equal(built.size, 1 + read, "rows whose cells were built, the header's included");
+    assert.equal(kept, 1, "rows kept: the header alone");
   });
 }
 

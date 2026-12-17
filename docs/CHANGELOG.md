@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- In the Electron app, a thread shows as `Running` while its bot names it as one it works on with no prompt open, such as a background task between two lines or a turn the agent started itself: on the sessions board, in the thread's summary, in the row above the composer and in the menu bar (issue #516). The app reads the `working` list the bot already writes in the channel's state. `Work done` notifications do not change. A thread whose bot goes off meanwhile stays `Running` until the bot is back, unless a prompt to that bot waits to be taken. No protocol, relay or bot change.
+- In the Electron app, the line under `Normal` in the bot's set-up window says `Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.` It used to say the bot asks before actions that need your approval, which is false when the Claude Code settings on the bot's Mac start sessions in auto mode (issue #328).
+
 ## [0.22.0] - 2026-12-17
 
 - In the Electron app, a row of the menu bar panel is on lines of its own: the title with the time, the channel and the bot with `Stop`, and what the session does or asks, with the buttons of a request on a fourth line. The rows' text is a point smaller. The rows of the sessions board do not change. The card of an issue or of a pull request keeps its labels as tinted pills after the bot's answer, where they used to turn into a `Labels:` text.

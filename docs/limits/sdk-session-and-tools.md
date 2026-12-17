@@ -40,7 +40,7 @@ A session started from the chat has the tool `mcp__pardner__share_file`, which s
 
 ### The sign that Claude is working
 
-`Working…` under the thread while Claude Code says it is running, and `Working · N tasks running` while N lines of background tasks are open, which a click lists, oldest first, with the time each has run; the row stays while any line of the thread is open, so after the answer too, and goes when none is. A session is started with `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` for this, which a terminal session is not
+`Working…` under the thread while Claude Code says it is running, and `Working · N tasks running` while N lines of background tasks are open, which a click lists, oldest first, with the time each has run; the row stays while any line of the thread is open or the bot names the thread as one it still works on (unless the newest prompt to that bot waits to be taken), so after the answer too, and goes when neither holds. A session is started with `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` for this, which a terminal session is not
 
 ### The scope of `/advisor`
 
