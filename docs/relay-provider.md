@@ -209,24 +209,26 @@ named <name>` for another active bot whose profile holds its name.
 
 ## The bot's usage and each channel's state
 
-`BotStateWriters` (`bot-state.ts`) writes two kinds beside the profile, on the profile's rule. Kind 18
+`BotStateWriters` (`bot-state.ts`) writes two kinds beside the profile: kind 18 on the profile's rule, kind 8 at every change. Kind 18
 is the bot's usage, into the person's space: `at`, the `session` and `week` limits as the app
 draws them (`percent` and `resetsAt`), and a `cost` only for an account with no plan: the latest
 estimate a turn's end carried, the number the turn-end message carries, so such an account gets a usage with
 a cost and no limit, its `at` being when the cost was noted. Kind 8 is a
 channel's state, into each channel the bot is bound in, and into one whose folder it removed with `/unbind`: the bound `folder` (the last one, for a channel with none), the bind check's word
 (`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode, `plan: true` beside the mode `bypass` for plan with bypass after it, and `advisor` when one is set) and
-`working`, the roots (sender and name) of the threads where the agent works with no prompt of the
-owner open (a background task, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. The core gives the writers a
+`working`, the roots (sender and name) of the threads where the agent works beyond what a prompt's
+own turn says (a background task that lives, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. The core gives the writers a
 source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`, and
 `channel`, which hands a channel's state over in the step that read its stored folder) and tells
 them when a bind, an `/unbind`, a defaults word, a usage read or a thread's work may have changed something.
 
 A writer decides at each rest and at each such word. It writes when what it would write differs from
 the newest item of its kind in the place (the space, or the channel) and from the newest of this
-run's, and none of this run was written there in the last 60 seconds of the epoch; a write the
-minute holds back is made when it ends, with the state of that moment. A usage whose `at` alone
-changed is no difference. Nothing is stored: a restart, or a store gone back, writes one again at
+run's, with at most one item of a kind waiting in a channel's outbox: what changes meanwhile is
+decided again when that item is read back. A channel's state has no interval, so a thread's work
+shows and goes as it happens. The usage has one: none while this run wrote one in the last 60
+seconds of the epoch, and a write the minute holds back is made when it ends, with the usage of
+that moment. A usage whose `at` alone changed is no difference. Nothing is stored: a restart, or a store gone back, writes one again at
 worst. The folder is checked again at the run's start, when the relay's incarnation changed and at a
 bind; between those the check's last word stands, and a bind's request to check stands for its
 channel until a decision takes it, though it was told while the reading was between an item and its

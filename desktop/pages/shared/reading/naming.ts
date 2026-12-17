@@ -193,6 +193,9 @@ export const stateWords = (state: SessionState): string => STATE_WORDS[state];
 export const statePill = (state: SessionState): string | undefined =>
   state === "idle" ? undefined : STATE_WORDS[state];
 
+/** What a session that runs says in place of its state while its bot is offline. */
+export const OFFLINE_STATE = "Bot offline";
+
 /** The words of the row above the composer: none while idle; while running, the count of the tasks that run. */
 export function activityWords(state: SessionState, tasks: number): string | undefined {
   if (state !== "running") return statePill(state);

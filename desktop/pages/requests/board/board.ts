@@ -3,6 +3,8 @@
  * of four groups, waiting for the owner, running, recent and ended, with the order of each, the counts, the header's words and what the
  * history's board go reads. A pure value over the reading model and a clock.
  */
+
+import { type BotsPresence, isAway } from "../../shared/presence.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, waiting as waitingIn } from "../../shared/reading/derived.ts";
 import { type BoardInputs, ENDED_FIRST } from "../../shared/reading/history.ts";
@@ -13,7 +15,7 @@ import type { HistoryState } from "../../shared/reading/store.ts";
 import { isSession } from "../../shared/reading/thread.ts";
 import { sectionPath, treeOf } from "../../sidebar/model/tree.ts";
 import { placeKey, type ReadMarks } from "./read-marks.ts";
-import { type Row, sessionOf } from "./rows.ts";
+import { offlineSession, type Row, type Session, sessionOf } from "./rows.ts";
 
 /** How far back an ended session still counts as recent. */
 const RECENT_SPAN = 6 * 3_600_000;
@@ -145,7 +147,15 @@ export interface BoardWorld {
   readonly marks?: Pick<ReadMarks, "isUnread">;
   /** The `placeKey` of the thread the right column draws, which shows no dot: it cannot flash between a reply and the mark it writes. */
   readonly drawn?: string;
+  /** Says which running rows are of a bot that is offline; none is where absent. */
+  readonly presence?: BotsPresence | undefined;
 }
+
+/** `session` under `presence`, applied to what `sessionOf` keeps by thread, so that a change of presence reads no stale row. */
+const present = (session: Session, presence: BotsPresence | undefined): Session =>
+  presence && session.chip === "Running" && isAway(session.bot, presence)
+    ? offlineSession(session)
+    : session;
 
 /** The board of `world`. With `marks`, the first one built with an ended session that has a reply may set their floor. */
 export function buildBoard(world: BoardWorld): Board {
@@ -158,8 +168,9 @@ export function buildBoard(world: BoardWorld): Board {
     const channel = reading.channels.get(id);
     if (!channel) continue;
     for (const thread of channel.threads.values()) {
-      const session = isSession(thread) ? sessionOf(thread, channel) : undefined;
-      if (!session) continue;
+      const held = isSession(thread) ? sessionOf(thread, channel) : undefined;
+      if (!held) continue;
+      const session = present(held, world.presence);
       const place = placeKey(id, thread.key);
       const unread =
         session.group === "ended" && place !== drawn && marks?.isUnread(id, thread) === true;

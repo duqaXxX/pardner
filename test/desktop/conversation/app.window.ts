@@ -550,6 +550,36 @@ test("the offline line follows the link's light and who it says is present", asy
   await page.until(gone(note));
 });
 
+test("a running session whose bot goes offline says so under its message, above the composer and on the board", async () => {
+  const talk = new Talk();
+  talk.answer();
+  talk.typed("and the rest");
+  const summary = `${block(talk.prompt)} .pd-summary`;
+  const word = `${summary} .pd-pill`;
+  await app(talk);
+  await page.emit("link:light", "connected");
+  await page.emit("link:present", [BOT_ID]);
+  talk.put(3, BOT, {}, { re: talk.typed("go on") });
+  await tell(page, delivered(talk));
+  await page.until(`document.querySelector(${literal(word)})?.textContent === "Running"`);
+  await page.emit("link:present", []);
+  await page.until(`document.querySelector(${literal(word)})?.textContent === "Bot offline"`);
+  assert.ok(await page.eval(has(`${word}.pd-pill-neutral`)));
+  assert.match(
+    await page.eval<string>(`document.querySelector(${literal(summary)}).ariaLabel`),
+    /, Bot offline$/,
+  );
+  await page.click(summary);
+  await page.until(`document.querySelector(".pd-activity-words")?.textContent === "Bot offline"`);
+  assert.equal(await count(page, ".pd-activity button"), 0);
+  await page.click('[data-nav="board:"]');
+  const pill = '.pd-board-row[data-group="running"] .pd-board-pill';
+  await page.until(`document.querySelector(${literal(pill)})?.textContent === "Bot offline"`);
+  await page.emit("link:present", [BOT_ID]);
+  await page.until(gone(pill));
+  assert.ok(await page.eval(has('.pd-board-row[data-group="running"] .pd-board-stop')));
+});
+
 test("a channel the link stopped sending in says so", async () => {
   await app(new Talk());
   await page.emit("link:channels", { outboxes: {}, faulted: [CHANNEL_ID], undelivered: {} });

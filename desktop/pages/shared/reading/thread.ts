@@ -133,7 +133,7 @@ export interface Thread {
   readonly root?: Message;
   /** The bot the opening prompt mentions: the session's bot. */
   readonly bot?: Hex;
-  /** The session's bot names the thread as one it works on with no prompt of the owner open, in its newest state of the channel. */
+  /** The session's bot names the thread as one it works on beyond a prompt's own turn, in its newest state of the channel. */
   readonly aside?: true;
   /** The session's bot is one of the person's that was removed: it writes no end of what it left running. */
   readonly gone?: true;

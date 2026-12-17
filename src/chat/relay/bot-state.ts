@@ -1,10 +1,12 @@
 /**
  * The bot's usage and each channel's state (paged-history design 4.8): the usage, kind 18,
  * written into its person's space, and for each channel it is bound in (or whose folder it removed)
- * a kind 8, written into the channel, on the rule of the profile (`profile.ts`): when what it would write differs from the
- * newest item of the kind there and from the newest of its own run, and none of the run was written
- * there in the last minute; a write the minute holds back is made when it ends, with the state of
- * that moment; a store that rejects is asked again once at the next tick, then once a minute.
+ * a kind 8, written into the channel. Both are written only when what they would say differs from
+ * the newest item of the kind there and from the newest of its own run, one at a time per channel.
+ * The usage also keeps the profile's minute (`profile.ts`): none while the run wrote one there in
+ * the last minute, and a write the minute holds back is made when it ends, with the state of that
+ * moment. A channel's state is what the owner sees of a working thread and has no interval. For
+ * both, a store that rejects is asked again once at the next tick, then once a minute.
  * Nothing is stored: what to write follows from the sequence and the core, so a restart, or a store
  * gone back, writes one again at worst.
  */
@@ -31,7 +33,7 @@ import { fromHex, toHex } from "./hex.ts";
 import type { Outbox } from "./outbox.ts";
 import type { Store } from "./store.ts";
 
-/** The most often a run writes one of these into one epoch of a channel, as the profile's (session settings design 3.9). */
+/** The most often a run writes its usage into one epoch, as the profile's (session settings design 3.9), and asks a store that keeps rejecting. */
 export const STATE_INTERVAL_MS = 60_000;
 
 export interface BotStateOptions {
@@ -41,7 +43,7 @@ export interface BotStateOptions {
   reading: Reading;
   outbox: Outbox;
   store: Store;
-  /** The time the one-minute interval of a run's writes is counted on. */
+  /** The time the one-minute interval of the usage, and of a store that rejects, is counted on. */
   clock?: Clock;
   log: (line: string) => void;
 }
@@ -61,6 +63,8 @@ interface OwnNewest {
 /** What one kind needs of the rule: which messages are its own, what makes two of them the same, and where a writer's refusals are kept. */
 interface Rule {
   kind: number;
+  /** Whether a run writes at most one of the kind a minute into one epoch. */
+  interval: boolean;
   /** The item's content as it is compared, `undefined` when it does not read. */
   said: (content: string) => string | undefined;
   /** Whether a message of this kind in `channel` is one the writer counts as its own. */
@@ -159,7 +163,7 @@ class KindWriter {
     if (mine?.ofRun?.said === want) return;
     const slot = `${key}/${idKey(epoch.id)}`;
     const wrote = this.#wrote.get(slot);
-    if (wrote !== undefined && clock.now() - wrote < STATE_INTERVAL_MS) {
+    if (this.#rule.interval && wrote !== undefined && clock.now() - wrote < STATE_INTERVAL_MS) {
       this.#hold(key, wrote + STATE_INTERVAL_MS - clock.now(), again);
       return;
     }
@@ -217,6 +221,7 @@ export class BotStateWriters implements BotStateSink {
     const space = () => options.reading.space();
     this.#usage = new KindWriter(options, {
       kind: KIND_USAGE,
+      interval: true,
       // Only the space's own: a spare is of the same class and is accepted as a message.
       here: (channel) => {
         const home = space();
@@ -234,6 +239,7 @@ export class BotStateWriters implements BotStateSink {
     });
     this.#state = new KindWriter(options, {
       kind: KIND_STATE,
+      interval: false,
       here: () => true, // a class check keeps a kind 8 out of the space and the spares
       said: (content) => {
         const read = readState(content);

@@ -69,7 +69,7 @@ export interface WorkingRoot {
   name: string;
 }
 
-/** A conversation channel as its bot holds it: the folder, whether a session can start there, the defaults, and the roots of the threads working with no prompt open. */
+/** A conversation channel as its bot holds it: the folder, whether a session can start there, the defaults, and the roots of the threads working beyond a prompt's own turn. */
 export interface ChannelState {
   folder: string;
   state: BindState;

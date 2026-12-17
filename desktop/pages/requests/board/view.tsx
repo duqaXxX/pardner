@@ -14,6 +14,7 @@ import {
 } from "react";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { useFirstGo } from "../../shared/column/first-go.ts";
+import type { BotsPresence } from "../../shared/presence.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { ENDED_FIRST } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -105,6 +106,8 @@ export interface BoardProps {
   chosen: string | undefined;
   /** The `placeKey` of the thread on screen: its row shows no dot. None under a panel or a card, where the thread is not read. */
   onScreen: string | undefined;
+  /** Who is there: a running row of a bot that is offline says so. */
+  presence: BotsPresence;
   /** The link is connected: without it no go ends, and the board draws what it holds. */
   online: boolean;
   /** The channel the sidebar lists first, which the empty board offers to go to. */
@@ -123,6 +126,7 @@ export function SessionsBoard({
   marks,
   chosen,
   onScreen,
+  presence,
   online,
   first,
   onOpen,
@@ -141,9 +145,10 @@ export function SessionsBoard({
         history,
         now: Date.now(),
         marks,
+        presence,
         ...(onScreen && { drawn: onScreen }),
       }),
-    [reading, history, marks, markState, onScreen],
+    [reading, history, marks, markState, onScreen, presence],
   );
   // Recent's rows move to Ended with time, with no message: the minute's clock regroups them.
   const board = useMemo(() => regrouped(built, clock), [built, clock]);

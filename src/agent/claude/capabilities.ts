@@ -34,6 +34,8 @@ export const CAPABILITIES: Capabilities = Object.freeze({
   compaction: true,
   // `session_state_changed`, which a session emits when asked to (`SESSION_SIGNALS`).
   declaredState: true,
+  // `background_tasks_changed`, the SDK's level signal of the live background tasks.
+  declaredTasks: true,
   questions: true,
   usageLimits: true,
   models: true,

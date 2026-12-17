@@ -7,9 +7,16 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import type { Stopper } from "../composer/view/composers.ts";
 import { StopButton } from "../composer/view/stop-button.tsx";
 import { Avatar } from "../shared/avatar.tsx";
+import { type BotsPresence, runsAway } from "../shared/presence.ts";
 import { openLines } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
-import { activityWords, runningWords, senderName, taskName } from "../shared/reading/naming.ts";
+import {
+  activityWords,
+  OFFLINE_STATE,
+  runningWords,
+  senderName,
+  taskName,
+} from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { threadState, type WorkLine } from "../shared/reading/thread.ts";
@@ -76,11 +83,15 @@ function Tasks({
   );
 }
 
-/** The row at the column's foot while the session runs or waits, with its task list; nothing otherwise. */
+/**
+ * The row at the column's foot while the session runs or waits, with its task list; nothing otherwise. A session that runs while its bot is
+ * offline says so, with no list and no Stop: the bot would not answer it.
+ */
 export function ThreadActivity({
   store,
   channel,
   thread: key,
+  presence,
   stop,
   onTask,
 }: {
@@ -88,6 +99,7 @@ export function ThreadActivity({
   channel: Hex;
   /** The key of the thread's opening message. */
   thread: string;
+  presence: BotsPresence;
   /** What Stop sends through (the composer's part); without it Stop is drawn off. */
   stop?: Stopper | undefined;
   /** A task of the list is chosen: its line is to be brought into view. */
@@ -106,8 +118,9 @@ export function ThreadActivity({
   const tasks = openLines(thread).filter((line) => line.fields.task);
   const words = activityWords(threadState(thread), tasks.length);
   if (words === undefined) return null;
+  const away = runsAway(thread, presence);
   return (
-    <div className="pd-activity">
+    <div className="pd-activity" data-away={away || undefined}>
       <Avatar
         name={name}
         pictures={[avatar, icon].filter((picture) => picture !== undefined)}
@@ -116,15 +129,17 @@ export function ThreadActivity({
       />
       <bdi className="pd-activity-name">{name}</bdi>
       {/* The list goes with the last task, and with it whether it was open. */}
-      {tasks.length === 0 ? (
-        <span className="pd-activity-words">{words}</span>
+      {away || tasks.length === 0 ? (
+        <span className="pd-activity-words">{away ? OFFLINE_STATE : words}</span>
       ) : (
         <Tasks words={words} tasks={tasks} onTask={onTask} />
       )}
-      <StopButton stop={stop} channel={channel} thread={key} className="pd-activity-stop">
-        <span className="pd-activity-stop-mark" aria-hidden="true" />
-        Stop
-      </StopButton>
+      {!away && (
+        <StopButton stop={stop} channel={channel} thread={key} className="pd-activity-stop">
+          <span className="pd-activity-stop-mark" aria-hidden="true" />
+          Stop
+        </StopButton>
+      )}
     </div>
   );
 }

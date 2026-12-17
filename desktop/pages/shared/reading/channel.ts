@@ -86,7 +86,7 @@ export interface Channel {
   readonly defaults: ReadonlyMap<Hex, SessionChoice>;
   /** Whether each bot's folder, or a direct subfolder of it, has a GitHub remote, from the bot's newest state alone. */
   readonly github: ReadonlyMap<Hex, boolean>;
-  /** The threads each bot works on with no prompt of the owner open, by key, from the bot's newest state alone. */
+  /** The threads each bot works on beyond a prompt's own turn, by key, from the bot's newest state alone. */
   readonly working: ReadonlyMap<Hex, ReadonlySet<string>>;
 }
 

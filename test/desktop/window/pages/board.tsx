@@ -12,6 +12,7 @@ import { createComposers } from "../../../../desktop/pages/composer/view/compose
 import { buildBoard, visible } from "../../../../desktop/pages/requests/board/board.ts";
 import { SessionRow } from "../../../../desktop/pages/requests/board/row.tsx";
 import { createAnswers } from "../../../../desktop/pages/requests/cards/store.ts";
+import { activeBotsOf } from "../../../../desktop/pages/shared/presence.ts";
 import { channelName, senderName } from "../../../../desktop/pages/shared/reading/naming.ts";
 import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
 
@@ -21,6 +22,8 @@ declare global {
     width: number;
     compact: boolean;
     selected?: string;
+    /** The link says no bot is present. */
+    away?: boolean;
   }) => void;
   var __boardOpened: string[];
   var __boardChannels: string[];
@@ -64,13 +67,26 @@ globalThis.__boardOpened = [];
 globalThis.__boardChannels = [];
 globalThis.__boardKeys = 0;
 
-function Rows({ now, width, compact, selected }: Parameters<typeof globalThis.showBoardRows>[0]) {
+function Rows({
+  now,
+  width,
+  compact,
+  selected,
+  away,
+}: Parameters<typeof globalThis.showBoardRows>[0]) {
   const { reading, history } = useSyncExternalStore(store.subscribe, store.snapshot);
   // No page is asked for here: every channel is held whole, so that its ended sessions are drawn.
   const board = useMemo(
     () =>
-      buildBoard({ reading, history: { ...history, done: new Set(reading.channels.keys()) }, now }),
-    [reading, history, now],
+      buildBoard({
+        reading,
+        history: { ...history, done: new Set(reading.channels.keys()) },
+        now,
+        ...(away && {
+          presence: { light: "connected", present: [], activeBots: activeBotsOf(devices) },
+        }),
+      }),
+    [reading, history, now, away],
   );
   return (
     <main style={{ width, padding: 12 }}>

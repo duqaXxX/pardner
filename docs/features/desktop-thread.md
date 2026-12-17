@@ -202,11 +202,14 @@ The functions of this page:
   `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that sends
   `/stop` to the session's bot (see [the composer](desktop-composer.md)).
 - A session runs while a prompt of the thread runs, while a line of its work is open, and while its bot's newest state
-  of the channel names the thread as one it works on with no prompt open (a background task between two lines, a task
+  of the channel names the thread as one it works on beyond a prompt's own turn (a background task that lives, a task
   that ended and waits for the turn that reports it, a turn the agent started itself). The last does not count while the
   newest prompt to that bot waits for the bot to take it. None of the three counts once the session's bot is removed in
   Devices; a request it left open keeps the thread `Waiting for you`. The same state is the one of the thread's summary,
   its row on the [sessions board](desktop-requests.md) and the menu bar icon.
+- While a session runs and the relay says its bot is not connected, the row at the foot says `Bot offline`, with no task
+  list and no `Stop`; the summary says `Bot offline` in a grey pill. Nothing changes while the app does not know who is
+  connected, and a session that waits for you keeps its words.
 - A `Work done` notification comes at the prompt's answer, except when a background task outlives that turn: then it
   comes once, at the message the bot writes to close the work after the turn that reports the task. If the bot never
   writes that message, no notification comes for that work, also when the report is in the thread. None comes either if

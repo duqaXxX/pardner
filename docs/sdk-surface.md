@@ -107,7 +107,6 @@ union, none of which any recording carries.
 - `stream_event:content_block_stop`: a stream event of the Claude API, below `SDKPartialAssistantMessage.event`
 - `stream_event:message_delta`: a stream event of the Claude API, below `SDKPartialAssistantMessage.event`
 - `system:api_retry`: `SDKAPIRetryMessage`
-- `system:background_tasks_changed`: `SDKBackgroundTasksChangedMessage`
 - `system:hook_response`: `SDKHookResponseMessage`
 - `system:hook_started`: `SDKHookStartedMessage`
 - `system:notification`: `SDKNotificationMessage`

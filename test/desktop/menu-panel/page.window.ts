@@ -877,3 +877,23 @@ test("the page keeps the Mac's appearance, and does nothing a page must not", as
   await page.until("document.documentElement.dataset.theme === 'light'");
   assert.deepEqual(await page.eval("globalThis.__problems"), []);
 });
+
+test("a presence change alone draws a running row again: Bot offline, then Running with its Stop", async () => {
+  await paired(busy());
+  const PILL = `${ROW}[data-group="running"] .pd-board-pill`;
+  const RUNNING_STOP = `${ROW}[data-group="running"] ${STOP}`;
+  assert.equal(await exists(PILL), false);
+  assert.equal(await exists(RUNNING_STOP), true);
+  await page.emit("link:present", []);
+  await page.until(has(PILL));
+  assert.deepEqual(await texts(PILL), ["Bot offline"]);
+  assert.equal(await exists(RUNNING_STOP), false);
+  assert.equal(
+    await exists(`${ROW}[data-group="waiting"] ${STOP}`),
+    true,
+    "a waiting row is as it was",
+  );
+  await page.emit("link:present", [BOT_ID]);
+  await page.until(`!(${has(PILL)})`);
+  assert.equal(await exists(RUNNING_STOP), true);
+});

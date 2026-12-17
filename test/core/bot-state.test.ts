@@ -411,7 +411,7 @@ test("a check that fails, or that has no word for what it found, gives nothing a
   assert.equal(await stateOf(source, w.channel, true), undefined, "no word for it");
 });
 
-test("a thread with a background task and no prompt open is working; one with a prompt open, one with nothing running, and a closed one are not", async (t) => {
+test("a thread is working while a background task outlives its prompt, whatever prompts follow; not in the turn that starts it, and not with nothing running", async (t) => {
   const agent = new Background();
   const w = await world(t, { agent });
   const source = botStateSource({
@@ -453,7 +453,11 @@ test("a thread with a background task and no prompt open is working; one with a 
   agent.next(say("Again."), hold());
   await session.submit("one more");
   await until(() => agent.sessions[0]?.holding === true);
-  assert.deepEqual((await stateOf(source, w.channel, false))?.working, [], "a new prompt is open");
+  assert.deepEqual(
+    (await stateOf(source, w.channel, false))?.working,
+    [ref.thread],
+    "a new prompt is open, and the task goes on",
+  );
   plain.release();
   await until(() => !session.busy);
   await settledTurn();

@@ -91,6 +91,32 @@ test("the row says what the session does while it runs, with the bot and a live 
   assert.deepEqual(await problems(page), []);
 });
 
+test("while the bot is offline the row says so, still, with no task list and no Stop, and takes them back with the bot", async () => {
+  const { talk } = twoTasks();
+  await show(page, talk);
+  assert.deepEqual(await texts(page, WORDS), ["Working · 2 tasks running"]);
+  await page.emit("link:light", "connected");
+  await page.emit("link:present", []);
+  await page.until(`document.querySelector('${WORDS}').textContent === 'Bot offline'`);
+  assert.equal(await count(page, ".pd-activity button"), 0, "no list and no Stop");
+  assert.equal(await count(page, ".pd-task"), 0);
+  assert.equal(await page.style(WORDS, "animation-name"), "none", "nothing is known to run");
+  assert.equal(await count(page, ".pd-activity-name"), 1, "the words stand beside the bot's name");
+  await page.emit("link:light", "reconnecting");
+  await page.until(
+    `document.querySelector('${WORDS}').textContent === 'Working · 2 tasks running'`,
+  );
+  assert.equal(await count(page, ".pd-activity-stop"), 1, "an unknown light changes nothing");
+  await page.emit("link:light", "connected");
+  await page.until(`document.querySelector('${WORDS}').textContent === 'Bot offline'`);
+  await page.emit("link:present", [BOT.toString(16).padStart(2, "0").repeat(32)]);
+  await page.until(
+    `document.querySelector('${WORDS}').textContent === 'Working · 2 tasks running'`,
+  );
+  assert.equal(await count(page, ".pd-activity-stop"), 1);
+  assert.deepEqual(await problems(page), []);
+});
+
 test("the words stand still under Reduce Motion", async () => {
   const still = await openParts(["--force-prefers-reduced-motion"]);
   try {

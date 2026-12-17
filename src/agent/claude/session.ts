@@ -363,6 +363,21 @@ const EXIT_GRACE_MS = 2000;
 
 const NO_REPORT: ClosedReport = { unsaved: null };
 
+/**
+ * The records of background tasks. A hidden command runs beside the tasks that were there and
+ * starts none of its own, so these are not its records: a task's end dropped with them would
+ * leave the task running for good.
+ */
+const TASK_RECORDS: ReadonlySet<unknown> = new Set([
+  "task_started",
+  "task_progress",
+  "task_updated",
+  "task_notification",
+  "background_tasks_changed",
+]);
+const ofBackgroundTask = (record: unknown): boolean =>
+  isRecord(record) && record.type === "system" && TASK_RECORDS.has(record.subtype);
+
 export class ClaudeSession implements AgentSession {
   readonly events: AsyncIterable<SessionEvent>;
   readonly #config: SessionConfig;
@@ -608,13 +623,16 @@ export class ClaudeSession implements AgentSession {
   }
 
   /**
-   * What the transcript held when `record` came (up to `until`), then `record`'s own events;
-   * nothing of either for a record of the hidden command's turn but its last saved message.
+   * What the transcript held when `record` came (up to `until`), then `record`'s own events. Of a
+   * record that came during a hidden command, the transcript gives its last saved message alone
+   * and the record gives nothing, unless it is a background task's.
    */
   async #handle(record: unknown, until: number | null | undefined, hidden: boolean): Promise<void> {
     const written = await this.#readTranscript(until);
-    if (hidden) return this.#savedOnly(written);
-    for (const event of written) this.#queue.push(event);
+    if (hidden) {
+      this.#savedOnly(written);
+      if (!ofBackgroundTask(record)) return;
+    } else for (const event of written) this.#queue.push(event);
     // One record that fails to read must not end the session: its line logs it (`#inLine`).
     for (const event of this.#translator.translate(record)) this.#queue.push(event);
   }

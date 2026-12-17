@@ -41,7 +41,8 @@ The functions of this page:
 - A message under one of the same author and day has no avatar and no name, unless a summary or a typed word's
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the session's title, the time of the last reply, and `Running`
-  or `Waiting for you`. A thread between people has no avatar and no state.
+  or `Waiting for you`, or `Bot offline` while the session runs and its bot is not connected. A thread between people has
+  no avatar and no state.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
 - A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an

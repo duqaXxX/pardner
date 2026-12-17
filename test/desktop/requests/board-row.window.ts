@@ -28,6 +28,8 @@ interface Look {
   selected?: string;
   /** The bot is not on the device list: no row has controls. */
   noBot?: boolean;
+  /** The link says no bot is present. */
+  away?: boolean;
 }
 
 /** The board's rows of `deck`, each in a column `width` wide, read at `NOW`. */
@@ -488,4 +490,23 @@ test("a row of a shell command shows Run and Don’t run", async () => {
   await rows(waiting(shell("ls /tmp")));
   assert.equal(await page.text(ALLOW), "Run");
   assert.equal(await page.text(DENY), "Don’t run");
+});
+
+test("a running session whose bot is offline has its pill, a still mark, no detail, no time and no Stop", async () => {
+  const deck = new Deck();
+  const root = deck.prompt("write the docs", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.line(task("Run the tests", { status: "in_progress", startedAt: at(2) }), root, ONE, 2);
+  await rows(deck);
+  assert.equal(await exists(`${ROW} .pd-board-pill`), false);
+  assert.equal(await exists(STOP), true);
+  assert.equal(await exists(DETAIL), true);
+  assert.notEqual(await page.text(`${ROW} .pd-board-time`), "");
+  await rows(deck, { away: true });
+  assert.equal(await page.text(`${ROW} .pd-board-pill`), "Bot offline");
+  assert.equal(await exists(`${ROW} .pd-board-spin[data-still]`), true);
+  assert.equal(await exists(STOP), false);
+  assert.equal(await exists(DETAIL), false);
+  assert.equal(await page.text(`${ROW} .pd-board-time`), "");
+  assert.equal(await page.eval(`document.querySelector(${literal(ROW)}).dataset.group`), "running");
 });

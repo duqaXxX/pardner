@@ -15,7 +15,7 @@ import { Scroller } from "../shared/column/scroller.tsx";
 import { useToday } from "../shared/column/today.ts";
 import "../shared/components/spinner.css";
 import type { FileStore } from "../shared/files/store.ts";
-import type { Presence } from "../shared/presence.ts";
+import { type BotsPresence, runsAway } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
 import { messageAt } from "../shared/reading/derived.ts";
 import type { History } from "../shared/reading/history.ts";
@@ -34,7 +34,7 @@ export interface ConversationProps {
   channel: Hex;
   /** The key of the open thread, whose message stands on the selected band. */
   open: string | undefined;
-  presence: Presence & { readonly activeBots: ReadonlySet<Hex> };
+  presence: BotsPresence;
   /** The link stopped sending in this channel. */
   faulted: boolean;
   files: FileStore;
@@ -109,6 +109,7 @@ function Messages({
               selected={opensThread(message, channel, open)}
               queued={promptQueued(message, thread)}
               offline={offlineBot(message, thread, presence, reading)}
+              away={thread !== undefined && runsAway(thread, presence)}
               folder={bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder}
               today={day}
               files={files}

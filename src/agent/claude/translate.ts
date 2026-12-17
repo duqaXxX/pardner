@@ -512,6 +512,16 @@ function sessionState(_memory: Memory, record: WireRecord): SessionEvent[] {
   return state === undefined ? [] : [{ type: "state_changed", state }];
 }
 
+/** The SDK's level of live background tasks. An `ambient` entry is no activity (sdk.d.ts 0.3.351). */
+function tasksLive(_memory: Memory, record: WireRecord): SessionEvent[] {
+  if (!Array.isArray(record.tasks)) return [];
+  const taskIds = records(record.tasks).flatMap((task) => {
+    const taskId = string(task.task_id);
+    return taskId === null || task.ambient === true ? [] : [taskId];
+  });
+  return [{ type: "tasks_live", taskIds }];
+}
+
 /** The agent's guess at the next prompt; one with no text shows nothing. */
 function promptSuggestion(_memory: Memory, record: WireRecord): SessionEvent[] {
   const text = strip(string(record.suggestion) ?? "");
@@ -785,6 +795,7 @@ const HANDLERS = {
   "stream_event:content_block_start": contentBlockStart,
   "stream_event:message_start": messageStart,
   "stream_event:message_stop": messageStop,
+  "system:background_tasks_changed": tasksLive,
   "system:compact_boundary": compactBoundary,
   "system:init": init,
   "system:model_refusal_fallback": refusalFallback,
@@ -814,8 +825,6 @@ export const UNREAD_KINDS: readonly string[] = [
   "stream_event:message_delta",
   // A request being retried: the message about the failure follows when the retries run out.
   "system:api_retry",
-  // The list of background tasks: the task records say the same, one task at a time.
-  "system:background_tasks_changed",
   // The CLI's report, as it exits, of a write the disk refused: `ClaudeSession.close` reads it.
   "system:session_writes_lost",
   // The terminal's toast that points to its own detail (`Stop hook error occurred · ctrl+o to

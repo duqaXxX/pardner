@@ -26,8 +26,9 @@ import {
 } from "../../../desktop/pages/requests/board/rows.ts";
 import { LIMIT, shownLine, toolSubject } from "../../../desktop/pages/requests/cards/text.ts";
 import { codePoints, shown } from "../../../desktop/pages/shared/markdown/marks.ts";
+import type { BotsPresence } from "../../../desktop/pages/shared/presence.ts";
 import { waiting } from "../../../desktop/pages/shared/reading/derived.ts";
-import { takeArrangement } from "../../../desktop/pages/shared/reading/reading.ts";
+import { setOwn, takeArrangement } from "../../../desktop/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
 import {
@@ -1121,4 +1122,82 @@ test("the selection moves across the groups and holds at the ends", () => {
     assert.equal(moved(hidden, step, rows), rows[0], "a row folded away is no selection");
   }
   assert.equal(moved(rows[0], 1, []), undefined);
+});
+
+// MARK: a session whose bot is offline
+
+const presence = (
+  present: readonly string[] | null,
+  { light = "connected", active = [BOT_ID] }: { light?: string; active?: readonly string[] } = {},
+) => ({ light, present, activeBots: new Set(active) }) as BotsPresence;
+
+const seen = (deck: Deck, told?: BotsPresence): Board =>
+  buildBoard({
+    reading: deck.reading,
+    history: { done: new Set([ONE_ID, TWO_ID]), floors: new Map() },
+    now: LATER,
+    ...(told && { presence: told }),
+  });
+
+/** A session whose turn runs a call, one the bot works on aside, one queued and one waiting. */
+function mixed(): Deck {
+  const deck = new Deck();
+  const turning = deck.prompt("turning", ONE, 300);
+  deck.start(turning, ONE, 301);
+  deck.line(line("Run the tests"), turning, ONE, 310);
+  const aside = deck.ended("aside", ONE, 0, 30);
+  deck.working([aside], ONE, 60);
+  deck.prompt("queued", TWO, 400);
+  deck.waiting("asks", bash("ls"), TWO, 500, 510);
+  return deck;
+}
+
+test("a running session whose bot is offline keeps its group and says so, with no detail and no running time", () => {
+  const rows = byTitle(seen(mixed(), presence([])).running);
+  for (const title of ["turning", "aside"]) {
+    const row = rows.get(title);
+    assert.equal(row?.chip, "Bot offline", title);
+    assert.equal(row?.group, "running", title);
+    assert.equal(row?.detail, undefined, title);
+    assert.deepEqual(row?.time, turn(), title);
+  }
+  assert.equal(isPill("Bot offline"), true);
+});
+
+test("a queued session and a waiting one say what they said, and the counts do not change", () => {
+  const deck = mixed();
+  const board = seen(deck, presence([]));
+  assert.equal(byTitle(board.running).get("queued")?.chip, "Queued");
+  assert.deepEqual(board.waiting, seen(deck).waiting);
+  assert.equal(board.summary, seen(deck).summary);
+  assert.equal(board.running.length, seen(deck).running.length);
+});
+
+test("a bot that is online, of unknown light or not an active bot changes no row", () => {
+  const deck = mixed();
+  const plain = seen(deck).running;
+  for (const told of [
+    presence([BOT_ID]),
+    presence(null),
+    presence([], { light: "reconnecting" }),
+    presence([], { active: [] }),
+  ])
+    assert.deepEqual(seen(deck, told).running, plain);
+});
+
+test("a removed bot's session is not running, and so is not drawn offline", () => {
+  const deck = new Deck();
+  deck.start(deck.prompt("turning", ONE, 300), ONE, 301);
+  deck.reading = setOwn(deck.reading, new Set([hexOf(ALICE, 32)]), new Set(), new Set([BOT_ID]));
+  const board = seen(deck, presence([], { active: [] }));
+  assert.ok(!chips(board.running).includes("Bot offline"));
+  assert.ok(!chips(board.running).includes("Running"));
+});
+
+test("a change of presence alone changes the rows of the same reading, both ways", () => {
+  const deck = mixed();
+  const chip = (told: BotsPresence) => byTitle(seen(deck, told).running).get("turning")?.chip;
+  assert.equal(chip(presence([BOT_ID])), "Running");
+  assert.equal(chip(presence([])), "Bot offline");
+  assert.equal(chip(presence([BOT_ID])), "Running");
 });

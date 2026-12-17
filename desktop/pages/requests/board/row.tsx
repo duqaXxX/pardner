@@ -61,6 +61,7 @@ const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
   "Asks to take over": "agent",
   "Waiting for you": "agent",
   Running: "brand",
+  "Bot offline": "quiet",
   Queued: "brand",
   Ended: "plain",
   Interrupted: "bad",
@@ -70,8 +71,9 @@ const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
 function Icon({ chip }: { chip: Chip }) {
   switch (chip) {
     case "Running":
+    case "Bot offline":
     case "Queued":
-      return <span className="pd-board-spin" data-still={chip === "Queued" || undefined} />;
+      return <span className="pd-board-spin" data-still={chip !== "Running" || undefined} />;
     case "Ended":
       return (
         <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="ok" aria-hidden="true">
@@ -341,7 +343,7 @@ export function SessionRow({
             {approval && request && (
               <RowAnswers key={request.key} answers={answers} request={request} />
             )}
-            {!ended && (
+            {!ended && row.chip !== "Bot offline" && (
               <StopButton
                 stop={stop}
                 channel={row.channel}

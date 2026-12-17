@@ -61,6 +61,7 @@ import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
 import { channelAsk, personDevices } from "../shared/deletion/offer.ts";
 import { createFileStore } from "../shared/files/files.tsx";
+import { activeBotsOf } from "../shared/presence.ts";
 import type { History } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
@@ -435,12 +436,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     thread.show(undefined);
   }, [files, answers, composers, thread, paired]);
 
-  const activeBots = useMemo(
-    () =>
-      new Set(
-        link.devices?.rows.flatMap((row) => (row.kind === "bot" && row.active ? [row.id] : [])),
-      ),
-    [link.devices],
+  const activeBots = useMemo(() => activeBotsOf(link.devices), [link.devices]);
+  // One object while nothing it holds changes: the board is built again when it is another.
+  const presence = useMemo(
+    () => ({ light: link.light, present: link.present, activeBots }),
+    [link.light, link.present, activeBots],
   );
   // What a click on a file or on a call's path opens, and whose text files show their first lines.
   const opens = useMemo<Openers>(
@@ -481,7 +481,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const rows = link.devices?.rows ?? [];
   const ready = rows.length > 0;
   const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
-  const presence = { light: link.light, present: link.present, activeBots };
   // Null: the app and the relay are not judged against each other yet.
   const linkBlock = updateBlock({ is: "link" });
   return (
@@ -678,6 +677,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               marks={shell.marks}
               chosen={column === undefined ? undefined : placed}
               onScreen={onScreen ? placed : undefined}
+              presence={presence}
               online={link.light === "connected"}
               first={first}
               onOpen={(row) => thread.choose({ channel: row.channel, root: row.thread })}

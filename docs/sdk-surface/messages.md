@@ -25,7 +25,9 @@ The sections of this page:
 | `SDKAssistantMessage` | `error` | field | translate.ts: assistant | reference | none |
 | `SDKAssistantMessage` | `message` | field | translate.ts: assistant | reference | none |
 | `SDKAssistantMessage` | `parent_tool_use_id` | field | translate.ts: parentOf | reference | none |
-| `SDKBackgroundTasksChangedMessage` | `tasks` | field | session.ts: ClaudeSession.#observe | package | none |
+| `SDKBackgroundTasksChangedMessage` | `tasks` | field | translate.ts: tasksLive; session.ts: ClaudeSession.#observe | package | none |
+| `SDKBackgroundTasksChangedMessage.tasks` | `ambient` | field | translate.ts: tasksLive | package | none |
+| `SDKBackgroundTasksChangedMessage.tasks` | `task_id` | field | translate.ts: tasksLive | package | none |
 | `SDKCompactBoundaryMessage` | `compact_metadata` | field | translate.ts: compactBoundary | reference | none |
 | `SDKCompactBoundaryMessage.compact_metadata` | `post_tokens` | field | translate.ts: compactBoundary | package | none |
 | `SDKCompactBoundaryMessage.compact_metadata` | `pre_tokens` | field | translate.ts: compactBoundary | package | none |
@@ -179,7 +181,7 @@ The sections of this page:
 | `SDKAssistantMessage.message.content[].type` | `"tool_use"` | value | translate.ts: assistant | measured | none |
 | `SDKAssistantMessage.message.model` | `"<synthetic>"` | value | translate.ts: SYNTHETIC_MODEL, assistant | measured | none |
 | `SDKAssistantMessage.type` | `"assistant"` | value | translate.ts: HANDLERS | reference | none |
-| `SDKBackgroundTasksChangedMessage.subtype` | `"background_tasks_changed"` | value | session.ts: ClaudeSession.#observe | package | none |
+| `SDKBackgroundTasksChangedMessage.subtype` | `"background_tasks_changed"` | value | translate.ts: HANDLERS; session.ts: ClaudeSession.#observe, TASK_RECORDS | package | none |
 | `SDKCompactBoundaryMessage.subtype` | `"compact_boundary"` | value | translate.ts: HANDLERS | reference | P21 |
 | `SDKModelRefusalFallbackMessage.scope` | `"local"` | value | translate.ts: refusalFallback | package | none |
 | `SDKModelRefusalFallbackMessage.subtype` | `"model_refusal_fallback"` | value | translate.ts: HANDLERS | package | none |

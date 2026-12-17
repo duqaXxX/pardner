@@ -939,7 +939,7 @@ export interface BotChannelState {
   readonly github: boolean;
   /** What the channel's next thread starts with. */
   readonly defaults: ChannelDefaults;
-  /** The threads (`ThreadRef.thread`) the agent works in with no prompt of the owner open: a background task or a scheduled run goes on, or a task's end waits for the turn that reports it. */
+  /** The threads (`ThreadRef.thread`) the agent works in beyond a prompt's own turn: a background task lives, a turn it started itself runs, or a task's end waits for the turn that reports it. */
   readonly working: readonly string[];
 }
 

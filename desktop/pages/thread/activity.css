@@ -41,6 +41,11 @@
   }
 }
 
+/* Nothing is known to run while the bot is offline. */
+.pd-activity[data-away] .pd-activity-words {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pd-activity-words {
     animation: none;

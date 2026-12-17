@@ -352,6 +352,17 @@ function assertDeclared(events: readonly SessionEvent[], caps: Capabilities): vo
     if (!caps.usageLimits) assert.notEqual(event.type, "limits_changed");
     if (!caps.models) assert.notEqual(event.type, "model_changed");
     if (!caps.declaredState) assert.notEqual(event.type, "state_changed");
+    if (!caps.declaredTasks) assert.notEqual(event.type, "tasks_live");
+    // The contract of `declaredTasks`: a task leaves the set only after its end, when it has one.
+    if (event.type === "task_ended") {
+      const before = events.slice(0, events.indexOf(event));
+      const sets = before.flatMap((e) => (e.type === "tasks_live" ? [e.taskIds] : []));
+      const held = sets.findLastIndex((ids) => ids.includes(event.taskId));
+      assert.ok(
+        held === -1 || held === sets.length - 1,
+        `${event.taskId} left the set of live tasks before its task_ended`,
+      );
+    }
     // The contract of `declaredState`: an idle never comes in the middle of a turn, after its
     // first word and before its end (an idle with no turn behind it, a command's, is fine).
     if (caps.declaredState && event.type === "state_changed" && event.state === "idle") {

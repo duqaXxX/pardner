@@ -270,26 +270,129 @@ test(
       );
       assert.equal((await states(r, r.channel)).length, 0, "nothing in the space");
 
+      // The clock is never advanced: a change waits for no interval.
       o.channels.set(talk, { ...STATE, working: [ROOT] });
       b.botState?.channelChanged(talk, false);
-      await waiting();
-      assert.equal((await states(r)).length, 1, "held for the minute");
-      assert.equal(time.waiting(), 1);
-      o.channels.set(talk, { ...STATE, working: [ROOT], state: "missing" });
-      time.advance(INTERVAL);
       await b.until(async () => (await states(r)).length === 2);
       assert.deepEqual((await states(r))[1]?.body, {
         folder: "/work/docs",
-        state: "missing",
+        state: "usable",
         defaults: STATE.defaults,
         working: [{ sender: SENDER, name: NAME }],
       });
+      o.channels.set(talk, STATE);
+      b.botState?.channelChanged(talk, false);
+      await b.until(async () => (await states(r)).length === 3);
+      assert.deepEqual(stateBody((await states(r))[2]).working, []);
+      assert.equal(time.waiting(), 0, "no write was held");
       assert.equal(
         o.checks.filter(([, check]) => check).length,
         1,
         "no later decision asked for a check",
       );
     } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "changes of a channel's state that come while its item is in flight give one more write, of the newest",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const { o, source } = fakeSource();
+    let open: () => void = () => {};
+    let gate: Promise<void> | null = null;
+    let held = 0;
+    const b = botOn(r, {
+      botState: true,
+      stateClock: time.clock,
+      submit: (real) => async (k, s, g) => {
+        const d = decodeMessage(s);
+        if (gate && d.ok && d.value.header.kind === KIND_STATE) {
+          held += 1;
+          await gate;
+        }
+        return real(k, s, g);
+      },
+    });
+    try {
+      const talk = hex(r.talk.channel);
+      o.channels.set(talk, STATE);
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await states(r)).length === 1);
+      gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      o.channels.set(talk, { ...STATE, working: [ROOT] });
+      b.botState?.channelChanged(talk, false);
+      await b.until(() => held > 0);
+      for (const word of ["missing", "untrusted", "unreadable"] as const) {
+        o.channels.set(talk, { ...STATE, working: [ROOT], state: word });
+        b.botState?.channelChanged(talk, false);
+        await waiting();
+      }
+      assert.equal(
+        (b.store.saved.outboxes.get(talk) ?? []).filter((i) => i.kind === KIND_STATE).length,
+        1,
+        "one item of the channel in the outbox, however many changes",
+      );
+      gate = null;
+      open();
+      await b.until(async () => (await states(r)).length === 3);
+      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await waiting();
+      assert.deepEqual(
+        (await states(r)).map((item) => stateBody(item).state),
+        ["usable", "usable", "unreadable"],
+      );
+    } finally {
+      open();
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "two copies of one bot with two states of a channel write once each and come to rest, with no interval",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const one = fakeSource();
+    const two = fakeSource();
+    const talk = hex(r.talk.channel);
+    one.o.channels.set(talk, STATE);
+    two.o.channels.set(talk, { ...STATE, state: "missing" });
+    const a = botOn(r, { botState: true, stateClock: time.clock });
+    const b = botOn(r, { botState: true, stateClock: time.clock });
+    try {
+      a.botState?.source(one.source);
+      a.connection.start();
+      await a.until(async () => (await states(r)).length === 1);
+      b.botState?.source(two.source);
+      b.connection.start();
+      await b.until(async () => (await states(r)).length === 2);
+      for (let i = 0; i < 5; i++) {
+        await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
+        await waiting();
+      }
+      assert.equal((await states(r)).length, 2, "neither answers the other");
+      one.o.channels.set(talk, { ...STATE, working: [ROOT] });
+      a.botState?.channelChanged(talk, false);
+      await a.until(async () => (await states(r)).length === 3);
+      for (let i = 0; i < 3; i++) {
+        await r.send({ kind: 1 }, { text: `another quiet push ${i}` });
+        await waiting();
+      }
+      assert.equal((await states(r)).length, 3, "one write for the one change");
+    } finally {
+      await a.stop();
       await b.stop();
       await r.stop();
     }
@@ -337,7 +440,7 @@ test(
 );
 
 test(
-  "a change of github alone is written again, within the minute's rule, as the flag when true and without it when false",
+  "a change of github alone is written again, as the flag when true and without it when false",
   DARWIN,
   async () => {
     const r = await rig({ space: true });
@@ -862,8 +965,7 @@ for (const where of ["queuing", "in the outbox"] as const) {
         b.botState?.channelChanged(talk, false);
         await waiting();
         open();
-        await b.until(async () => (await states(r)).length === 1);
-        time.advance(INTERVAL);
+        // The clock is never advanced: the change is written at the first item's read-back.
         await b.until(async () => (await states(r)).length === 2);
         assert.deepEqual(stateBody((await states(r))[1]).working, [{ sender: SENDER, name: NAME }]);
       } finally {

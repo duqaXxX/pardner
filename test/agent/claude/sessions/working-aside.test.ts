@@ -1,9 +1,11 @@
 /**
  * Whether a thread is told to the app as working (`workingAside`) from a background task's end to
- * the end of the turn that reports it. The chat writes that state at most once a minute, so a
- * `false` told in between hides the whole report turn: every value told is read, not the last.
- * Each test replays `background.jsonl`, where the end is a terminal `task_updated`, then the
- * `task_notification`, then the report turn.
+ * the end of the turn that reports it. A `false` told in between hides the report turn: every
+ * value told is read, not only the last.
+ * The end is a terminal `task_updated`, then the `task_notification`, then the report turn. Where
+ * a test reads the set of live tasks it replays `session-state-shell.jsonl`, in which the set
+ * loses the task after its notification, as the SDK promises; `background.jsonl` is older and
+ * empties the set before the update.
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
@@ -17,7 +19,7 @@ import {
   memoryHarnessFor,
   sdkMessages,
 } from "../../../support/sessions.ts";
-import { renamedBackground, splitBackground } from "./helpers.ts";
+import { renamedShell, splitBackground, splitShell } from "./helpers.ts";
 
 /** Every value of `workingAside` the chat is told of from here on, in order. */
 function recordTold(h: Harness, session: { readonly workingAside: boolean }): boolean[] {
@@ -35,8 +37,8 @@ function recordTold(h: Harness, session: { readonly workingAside: boolean }): bo
 }
 
 /** A thread whose background task runs, and every value of `workingAside` told from here on. */
-async function running(t: TestContext) {
-  const [first, notice, injected] = splitBackground();
+async function running(t: TestContext, split = splitShell) {
+  const [first, notice, injected] = split();
   const h: Harness = memoryHarnessFor(t, {}, { botState: true })({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
@@ -108,8 +110,8 @@ test("a notification no report turn follows is told idle once the wait is over",
   assert.equal(r.session.workingAside, false);
 });
 
-test("a terminal update no notification follows is told idle once the wait is over", async (t) => {
-  const r = await running(t);
+test("a terminal update no notification follows, the task already out of the set, is told idle", async (t) => {
+  const r = await running(t, splitBackground);
   await r.inject(r.update);
   await r.h.clock.advance(INJECTED_TURN_WAIT);
   await r.h.until(() => r.told.at(-1) === false);
@@ -117,8 +119,19 @@ test("a terminal update no notification follows is told idle once the wait is ov
 });
 
 test("a task that ends as another task's report turn opens leaves the thread working past that turn's end", async (t) => {
-  const [first, notice, injected] = splitBackground();
-  const [second, secondNotice] = renamedBackground();
+  const [first, firstNotice, injected] = splitShell();
+  const [alone, secondNotice] = renamedShell();
+  // Each recording knows its own task alone: in one session the set holds both, then the second.
+  const holding = (item: Item, ...taskIds: string[]): Item => {
+    assert.ok("record" in item);
+    const tasks = taskIds.map((task_id) => ({ task_id, task_type: "local_bash", description: "" }));
+    return { record: { ...item.record, tasks } };
+  };
+  const isSet = (item: Item) => isSystem(item, "background_tasks_changed");
+  const second = alone.map((item) =>
+    isSet(item) ? holding(item, "barbmqsk1", "bc41other") : item,
+  );
+  const notice = firstNotice.map((item) => (isSet(item) ? holding(item, "bc41other") : item));
   const h = memoryHarnessFor(t, {}, { botState: true })({ turns: [first, second] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
@@ -153,7 +166,7 @@ test("the thread reads working while the chat writes the ended task's line", asy
   );
   h.clients[0]?.inject(notice.slice(0, updated + 1));
   await h.sleep(0.05);
-  // The chat reads the state on its own too (a relay at rest, the end of a minute), so what it
+  // The chat reads the state on its own too (a relay at rest), so what it
   // reads during a write of the session's counts as much as what it is told.
   const read: boolean[] = [];
   const room = h.room as unknown as {
