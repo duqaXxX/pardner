@@ -5,18 +5,26 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changes, newest } from "../../../desktop/pages/menu-panel/model/plan.ts";
+import {
+  type Change,
+  changes,
+  type Held,
+  newest,
+} from "../../../desktop/pages/menu-panel/model/plan.ts";
 import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
 import {
   emptyReading,
   type ReadingState,
+  setOwn,
   takeArrangement,
+  takeViews,
 } from "../../../desktop/pages/shared/reading/reading.ts";
 import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
-import { hexOf } from "../reading/fixtures.ts";
+import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import {
   ALICE,
   BOT,
+  BOT_ID,
   bash,
   Deck,
   keyOf,
@@ -28,6 +36,7 @@ import {
   TWO,
   TWO_ID,
 } from "../requests/deck.ts";
+import { task } from "../rows/session.ts";
 
 const PANELS_ID = hexOf(PANELS, 32);
 
@@ -42,7 +51,21 @@ function told(
     seen: known.seen ?? seenOf(old),
     raised: new Set((known.raised ?? []).map(keyOf)),
     again: new Set((known.again ?? []).map(keyOf)),
-  });
+    held: new Map(),
+  }).changes;
+}
+
+/** The notifier's passes over `deck`: each call is one batch, what was sent since the call before, with the holds kept between them. */
+function passes(deck: Deck): () => Change[] {
+  let old = deck.reading;
+  let held: Held = new Map();
+  return () => {
+    const known = { seen: seenOf(old), raised: new Set<string>(), again: new Set<string>(), held };
+    const found = changes(old, deck.reading, known);
+    old = deck.reading;
+    held = found.held;
+    return found.changes;
+  };
 }
 
 function message(deck: Deck, ref: Ref, channel: number): Message {
@@ -282,15 +305,18 @@ test("no done for the start set or for an ended session that stays ended", () =>
   assert.deepEqual(told(old, deck.reading), [], "a session that starts running is no end");
 });
 
-test("a turn that ends while the thread works aside raises done as any turn", () => {
+test("a turn that ends while the thread works aside raises done at the turn-end message", () => {
   const deck = new Deck();
   const root = deck.prompt("watch the build", ONE, 0);
   deck.start(root, ONE, 1);
   deck.working([root], ONE, 2);
-  const old = deck.reading;
+  const pass = passes(deck);
   deck.answer(root, root, ONE, 30);
   assert.equal(threadState(deck.thread(root, ONE)), "running", "the bot still names it");
-  assert.deepEqual(told(old, deck.reading), [done(deck, ONE, root)]);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 90);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  assert.deepEqual(pass(), []);
 });
 
 test("work aside that goes on and off with no prompt raises nothing", () => {
@@ -371,4 +397,523 @@ test("the newest position of each listed channel but the channel of Panels", () 
   const positions = newest(reading);
   assert.equal(positions.get(ONE_ID), reading.channels.get(ONE_ID)?.messages.at(-1)?.position);
   assert.equal(positions.has(PANELS_ID), false);
+});
+
+// MARK: a background task and its report
+
+function turnEnd(deck: Deck, root: Ref, channel: number, seconds: number): void {
+  deck.send(1, channel, BOT, { say: "turn-end", markdown: "4s" }, seconds, { thread: root });
+}
+
+/** An open line of the thread `root`: its message, which `close` edits. */
+function open(deck: Deck, root: Ref, channel: number, seconds: number): Ref {
+  const line = task("Wait", { status: "in_progress", task: true });
+  return deck.send(1, channel, BOT, { say: "task", task: line }, seconds, {
+    re: root,
+    thread: root,
+  });
+}
+
+function close(deck: Deck, line: Ref, root: Ref, channel: number, seconds: number): void {
+  deck.send(11, channel, BOT, { task: task("Wait", { task: true }) }, seconds, {
+    re: line,
+    thread: root,
+  });
+}
+
+/** A part of the report: text of the bot in the thread, of no prompt. */
+function story(deck: Deck, root: Ref, seconds: number): void {
+  deck.send(1, ONE, BOT, { say: "say", markdown: "Once upon a time." }, seconds, { thread: root });
+}
+
+function stop(deck: Deck, root: Ref, seconds: number): void {
+  deck.send(2, ONE, ALICE, { text: "/stop", control: true }, seconds, { to: BOT, thread: root });
+}
+
+/** A prompt answered with a background line still open, and the passes from there. */
+function background(deck: Deck, channel = ONE, seconds = 0) {
+  const root = deck.prompt("wait, then tell a story", channel, seconds);
+  deck.start(root, channel, seconds + 1);
+  const line = open(deck, root, channel, seconds + 2);
+  deck.answer(root, root, channel, seconds + 5);
+  return { root, line };
+}
+
+/** As `background`, with the line closed and seen closed by a pass: the hold has started. */
+function held() {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), [], "the hold starts");
+  return { deck, root, pass };
+}
+
+test("done waits for the report of a background task and comes once, at its turn-end message", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  deck.working([root], ONE, 6);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), []);
+  story(deck, root, 95);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  deck.working([], ONE, 160);
+  assert.deepEqual(pass(), [], "none after a later state");
+});
+
+test("done waits for the report with no state of the bot read at all", () => {
+  const { deck, root, pass } = held();
+  story(deck, root, 95);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  assert.deepEqual(pass(), []);
+});
+
+test("work aside seen and then cleared releases nothing: done waits for the turn-end message", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  deck.working([root], ONE, 6);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), []);
+  deck.working([], ONE, 160);
+  assert.deepEqual(pass(), []);
+  assert.deepEqual(pass(), [], "nor at a later pass");
+  turnEnd(deck, root, ONE, 170);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a state that names the thread only after the line closed, then clears it, releases nothing", () => {
+  const { deck, root, pass } = held();
+  deck.working([root], ONE, 95);
+  assert.deepEqual(pass(), []);
+  deck.working([], ONE, 160);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 170);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a state cleared before a line of the report opens and closes leaves one done, at the turn-end message", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  deck.working([root], ONE, 6);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  const told = [...pass()];
+  deck.working([], ONE, 92);
+  told.push(...pass());
+  const tool = open(deck, root, ONE, 93);
+  told.push(...pass());
+  close(deck, tool, root, ONE, 94);
+  told.push(...pass());
+  assert.deepEqual(told, [], "none before the turn-end message");
+  turnEnd(deck, root, ONE, 95);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a new prompt taken during the hold drops it and raises its own done alone", () => {
+  const { deck, root, pass } = held();
+  const next = deck.prompt("and another", ONE, 95, root);
+  assert.deepEqual(pass(), []);
+  deck.start(next, ONE, 96);
+  assert.deepEqual(pass(), []);
+  deck.answer(next, root, ONE, 120);
+  assert.deepEqual(pass(), [
+    { is: "done", place: place(ONE, root), prompt: message(deck, next, ONE) },
+  ]);
+  turnEnd(deck, root, ONE, 121);
+  assert.deepEqual(pass(), []);
+});
+
+test("a new prompt whose whole turn comes in one batch during the hold raises its done", () => {
+  const { deck, root, pass } = held();
+  const next = deck.prompt("and another", ONE, 95, root);
+  deck.start(next, ONE, 96);
+  deck.answer(next, root, ONE, 120);
+  turnEnd(deck, root, ONE, 121);
+  assert.deepEqual(pass(), [
+    { is: "done", place: place(ONE, root), prompt: message(deck, next, ONE) },
+  ]);
+  assert.deepEqual(pass(), []);
+});
+
+for (const [how, end] of [
+  ["cut", (deck: Deck, next: Ref) => deck.cut(next, ONE, 96)],
+  ["not read", (deck: Deck, next: Ref) => deck.notRead(next, ONE, 96)],
+] as const)
+  test(`a new prompt that comes back ${how} during the hold drops it with no done`, () => {
+    const { deck, root, pass } = held();
+    const next = deck.prompt("and another", ONE, 95, root);
+    deck.start(next, ONE, 95);
+    end(deck, next);
+    assert.deepEqual(pass(), []);
+    turnEnd(deck, root, ONE, 100);
+    assert.deepEqual(pass(), []);
+  });
+
+test("a new prompt the bot has not taken leaves the hold: done at the turn-end message", () => {
+  const { deck, root, pass } = held();
+  deck.prompt("and another", ONE, 95, root);
+  story(deck, root, 96);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a stop with only the background task running raises no done at the line's end", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  const pass = passes(deck);
+  stop(deck, root, 50);
+  close(deck, line, root, ONE, 51);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 52);
+  assert.deepEqual(pass(), []);
+});
+
+test("a stop during the report drops the hold: no done at the turn-end message", () => {
+  const { deck, root, pass } = held();
+  stop(deck, root, 95);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), []);
+});
+
+for (const [where, send] of [
+  ["typed in the thread", (deck: Deck, root: Ref) => deck.prompt("/stop", ONE, 95, root)],
+  [
+    "typed in the thread in other case, with blanks",
+    (deck: Deck, root: Ref) => deck.prompt(" /Stop\n", ONE, 95, root),
+  ],
+  ["typed at the top of the channel", (deck: Deck) => deck.prompt("/stop", ONE, 95)],
+  [
+    "of a control at the top of the channel",
+    (deck: Deck) => deck.send(2, ONE, ALICE, { text: "/stop", control: true }, 95, { to: BOT }),
+  ],
+] as const)
+  test(`a /stop ${where} during the report drops the hold: no done at the turn-end message`, () => {
+    const { deck, root, pass } = held();
+    send(deck, root);
+    assert.deepEqual(pass(), []);
+    turnEnd(deck, root, ONE, 96);
+    assert.deepEqual(pass(), []);
+  });
+
+for (const [where, send] of [
+  ["typed in the thread", (deck: Deck, root: Ref) => deck.prompt("/stop", ONE, 50, root)],
+  ["typed at the top of the channel", (deck: Deck) => deck.prompt("/stop", ONE, 50)],
+] as const)
+  test(`a /stop ${where} with only the background task running raises no done at the line's end`, () => {
+    const deck = new Deck();
+    const { root, line } = background(deck);
+    const pass = passes(deck);
+    send(deck, root);
+    close(deck, line, root, ONE, 51);
+    assert.deepEqual(pass(), []);
+    turnEnd(deck, root, ONE, 52);
+    assert.deepEqual(pass(), []);
+  });
+
+for (const [what, send] of [
+  [
+    "a /stop to another bot at the top of the channel",
+    (deck: Deck) => deck.send(2, ONE, ALICE, { text: "/stop" }, 95, { to: 9 }),
+  ],
+  [
+    "a /stop of a device that is not the owner's",
+    (deck: Deck, root: Ref) =>
+      deck.send(2, ONE, 9, { text: "/stop" }, 95, { to: BOT, thread: root }),
+  ],
+  [
+    "a prompt that only begins with /stop",
+    (deck: Deck, root: Ref) => deck.prompt("/stop the music in the story", ONE, 95, root),
+  ],
+] as const)
+  test(`${what} leaves the hold: done at the turn-end message`, () => {
+    const { deck, root, pass } = held();
+    send(deck, root);
+    assert.deepEqual(pass(), []);
+    turnEnd(deck, root, ONE, 96);
+    assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  });
+
+test("a /stop typed in another thread of the channel leaves the hold", () => {
+  const deck = new Deck();
+  const other = deck.ended("something else", ONE, 0, 1);
+  const { root, line } = background(deck, ONE, 10);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), []);
+  deck.prompt("/stop", ONE, 95, other);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a stop of an earlier work does not hold back the next prompt's done", () => {
+  const { deck, root, pass } = held();
+  stop(deck, root, 95);
+  assert.deepEqual(pass(), []);
+  const next = deck.prompt("again", ONE, 100, root);
+  deck.start(next, ONE, 101);
+  assert.deepEqual(pass(), []);
+  deck.answer(next, root, ONE, 110);
+  assert.deepEqual(pass(), [
+    { is: "done", place: place(ONE, root), prompt: message(deck, next, ONE) },
+  ]);
+});
+
+test("the removal of the bot drops the hold: no done at a later turn-end message", () => {
+  const { deck, root, pass } = held();
+  const own = new Set([hexOf(ALICE, 32)]);
+  deck.reading = setOwn(deck.reading, own, new Set([BOT_ID]), new Set([BOT_ID]));
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), []);
+});
+
+function removeBot(deck: Deck): void {
+  const bots = new Set([BOT_ID]);
+  deck.reading = setOwn(deck.reading, new Set([hexOf(ALICE, 32)]), bots, bots);
+}
+
+test("the removal of the bot ends what its thread showed as running, and raises nothing", () => {
+  const deck = new Deck();
+  const { root } = background(deck);
+  const pass = passes(deck);
+  assert.equal(threadState(deck.thread(root, ONE)), "running");
+  removeBot(deck);
+  story(deck, root, 90);
+  assert.equal(threadState(deck.thread(root, ONE)), "idle");
+  assert.deepEqual(pass(), []);
+});
+
+test("a line of a removed bot's thread that closes with a turn-end message raises done as any thread's", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  removeBot(deck);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a plain answer of a removed bot's thread raises done as any thread's", () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix it", ONE, 0);
+  deck.start(root, ONE, 1);
+  removeBot(deck);
+  const pass = passes(deck);
+  deck.answer(root, root, ONE, 30);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a removed bot's background line that closes starts no hold", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  removeBot(deck);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), [], "no done at the line's close");
+  // The bot is added again: a hold kept from the close would be released by this turn-end message.
+  deck.reading = setOwn(deck.reading, new Set([hexOf(ALICE, 32)]), new Set([BOT_ID]), new Set());
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), []);
+});
+
+test("the removal of the bot in the batch of the report's end drops the hold with no done", () => {
+  const { deck, root, pass } = held();
+  const tool = open(deck, root, ONE, 95);
+  assert.deepEqual(pass(), []);
+  close(deck, tool, root, ONE, 96);
+  turnEnd(deck, root, ONE, 96);
+  removeBot(deck);
+  assert.deepEqual(pass(), []);
+});
+
+test("a request during the report raises waiting and keeps the hold for the turn-end message", () => {
+  const { deck, root, pass } = held();
+  const request = deck.request(bash("ls"), root, ONE, 95);
+  assert.deepEqual(pass(), [waits(deck, ONE, { root, request })]);
+  deck.send(11, ONE, BOT, { answered: true }, 96, { re: request, thread: root });
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a tool line inside the report raises nothing at its close", () => {
+  const { deck, root, pass } = held();
+  const tool = open(deck, root, ONE, 95);
+  assert.deepEqual(pass(), []);
+  close(deck, tool, root, ONE, 96);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a turn-end message read while a line of the report is open waits for the line", () => {
+  const { deck, root, pass } = held();
+  const tool = open(deck, root, ONE, 95);
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), []);
+  close(deck, tool, root, ONE, 97);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("the report's last line close and the turn-end message in one batch raise one done", () => {
+  const { deck, root, pass } = held();
+  const tool = open(deck, root, ONE, 95);
+  assert.deepEqual(pass(), []);
+  close(deck, tool, root, ONE, 96);
+  turnEnd(deck, root, ONE, 96);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  assert.deepEqual(pass(), []);
+});
+
+test("a line's close and the turn-end message in one batch raise done with no hold", () => {
+  const deck = new Deck();
+  const { root, line } = background(deck);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  turnEnd(deck, root, ONE, 91);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  assert.deepEqual(pass(), []);
+});
+
+test("a line that closes after the prompt's work had ended announces nothing", () => {
+  const deck = new Deck();
+  const root = deck.ended("fix it", ONE, 0, 5);
+  turnEnd(deck, root, ONE, 6);
+  const line = open(deck, root, ONE, 60);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 91);
+  assert.deepEqual(pass(), [], "no hold either");
+});
+
+test("a later work's turn-end message in the batch of a late line's close does not announce the prompt again", () => {
+  const deck = new Deck();
+  const root = deck.ended("fix it", ONE, 0, 5);
+  turnEnd(deck, root, ONE, 6);
+  const line = open(deck, root, ONE, 60);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  turnEnd(deck, root, ONE, 91);
+  assert.deepEqual(pass(), []);
+});
+
+test("an earlier work's turn-end message between a prompt and its start is not the prompt's end", () => {
+  const deck = new Deck();
+  const root = deck.ended("first", ONE, 0, 5);
+  const next = deck.prompt("wait, then tell a story", ONE, 10, root);
+  turnEnd(deck, root, ONE, 11);
+  deck.start(next, ONE, 12);
+  const line = open(deck, root, ONE, 13);
+  deck.answer(next, root, ONE, 15);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), [], "held");
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [
+    { is: "done", place: place(ONE, root), prompt: message(deck, next, ONE) },
+  ]);
+});
+
+test("a prompt whose start is not held is read from its own position", () => {
+  const deck = new Deck();
+  const root = deck.ended("first", ONE, 0, 5);
+  turnEnd(deck, root, ONE, 6);
+  const next = deck.prompt("wait, then tell a story", ONE, 10, root);
+  const line = open(deck, root, ONE, 13);
+  deck.answer(next, root, ONE, 15);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), [], "held: the only turn-end message is before the prompt");
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [
+    { is: "done", place: place(ONE, root), prompt: message(deck, next, ONE) },
+  ]);
+});
+
+test("a plain answer raises done at once, and nothing at its turn-end message", () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix it", ONE, 0);
+  deck.start(root, ONE, 1);
+  const pass = passes(deck);
+  deck.answer(root, root, ONE, 30);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  turnEnd(deck, root, ONE, 31);
+  assert.deepEqual(pass(), []);
+});
+
+test("an answer and its turn-end message in one batch raise one done", () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix it", ONE, 0);
+  deck.start(root, ONE, 1);
+  const pass = passes(deck);
+  deck.answer(root, root, ONE, 30);
+  turnEnd(deck, root, ONE, 31);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+  assert.deepEqual(pass(), []);
+});
+
+test("a turn-end message of another bot is not the end of the work", () => {
+  const { deck, root, pass } = held();
+  deck.send(1, ONE, 9, { say: "turn-end", markdown: "4s" }, 95, { thread: root });
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a hold of one channel is not released by the other's turn-end message", () => {
+  const deck = new Deck();
+  const one = background(deck, ONE, 0);
+  const two = background(deck, TWO, 20);
+  const pass = passes(deck);
+  close(deck, one.line, one.root, ONE, 90);
+  close(deck, two.line, two.root, TWO, 91);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, two.root, TWO, 100);
+  assert.deepEqual(pass(), [done(deck, TWO, two.root)]);
+  turnEnd(deck, one.root, ONE, 110);
+  assert.deepEqual(pass(), [done(deck, ONE, one.root)]);
+});
+
+test("a hold whose channel stops being listed is dropped", () => {
+  const { deck, root, pass } = held();
+  const listed = deck.reading;
+  deck.reading = takeArrangement(listed, { panels: ONE_ID });
+  assert.deepEqual(pass(), []);
+  deck.reading = listed;
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), []);
+});
+
+test("a page of older history with an older turn-end message releases nothing", () => {
+  const deck = new Deck();
+  // Messages of another channel, so that the page's places are free below this one's.
+  for (let i = 0; i < 4; i++) deck.floor(TWO, i);
+  const { root, line } = background(deck, ONE, 10);
+  const pass = passes(deck);
+  close(deck, line, root, ONE, 90);
+  assert.deepEqual(pass(), []);
+  const older = messageView({
+    kind: 1,
+    sender: BOT,
+    name: 0x79,
+    position: 2,
+    thread: root,
+    text: { say: "turn-end", markdown: "4s", thread: keyOf(root) },
+  });
+  deck.reading = takeViews(deck.reading, [{ ...older, channel: filled(ONE, 32) }]);
+  assert.equal(deck.reading.channels.get(ONE_ID)?.messages[0]?.position, 2, "the page is read");
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 100);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
 });

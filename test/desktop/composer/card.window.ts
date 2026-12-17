@@ -6,7 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { ChannelsState, DraftState, OutboxItem } from "../../../desktop/host-interface.ts";
+import type {
+  ChannelsState,
+  DraftState,
+  Json,
+  OutboxItem,
+} from "../../../desktop/host-interface.ts";
 import { ROW } from "../../../desktop/pages/composer/field/tools.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
@@ -312,6 +317,7 @@ test("a thread whose bot was removed says so, sends nothing and cannot be stoppe
       [true, "", null],
       [true, "", null],
       [true, "", null],
+      [true, "", null],
     ],
   );
 });
@@ -328,8 +334,10 @@ test("the sparkles button opens the thread's settings; before the bot reported o
     "Model",
     "Effort",
     "Mode",
+    "Bypass",
   ]);
-  assert.deepEqual(await texts(".pd-settings-modes button"), ["Normal", "Plan", "Bypass"]);
+  assert.deepEqual(await texts(".pd-settings-modes button"), ["Normal", "Plan", "Off", "On"]);
+  assert.deepEqual(await texts(".pd-settings-help"), [], "no line for switches nobody reported");
   assert.equal(await texts(".pd-settings-foot").then((t) => t[0]), "Applies to this thread only");
   assert.equal(await disabled(".pd-settings select"), true);
   assert.equal(
@@ -352,7 +360,22 @@ test("the sparkles button opens the thread's settings; before the bot reported o
   );
 });
 
-test("what the bot reported is what the pickers show", async () => {
+test("before the bot reported, a press of Normal sends /bypass off and then /plan off", async () => {
+  await show({ thread: true });
+  await page.click(tool("Session settings"));
+  await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
+  await page.click(".pd-settings-modes:first-of-type button:nth-child(1)");
+  const sent = (await called("send", 2)) as { message: { text: string; control: boolean } }[];
+  assert.deepEqual(
+    sent.map((call) => [call.message.text, call.message.control]),
+    [
+      ["/bypass off", true],
+      ["/plan off", true],
+    ],
+  );
+});
+
+const reports = (settings: Json): Talk => {
   const talk = new Talk();
   const key = keyOf(talk.prompt);
   talk.put(
@@ -362,19 +385,69 @@ test("what the bot reported is what the pickers show", async () => {
       thread: ALICE_ID + key.slice(ALICE_ID.length),
       say: "turn-end",
       markdown: "5s",
-      settings: { model: "default", effort: "default", mode: "plan", bypass: false },
+      settings,
     },
     { re: talk.prompt, thread: talk.prompt },
   );
+  return talk;
+};
+const pressed = () => texts('.pd-settings-modes [aria-pressed="true"]');
+
+test("what the bot reported is what the pickers show, and Bypass On waits for a bot that names the mode in force", async () => {
+  const talk = reports({ model: "default", effort: "default", mode: "plan", bypass: false });
   await show({ thread: true, talk });
   await page.click(tool("Session settings"));
   await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
   assert.equal(await disabled(".pd-settings select"), false);
-  assert.equal(
+  assert.deepEqual(await pressed(), ["Plan", "Off"]);
+  const [mode, bypass] = [
+    ".pd-settings-modes:first-of-type button",
+    ".pd-settings-modes:last-of-type button",
+  ];
+  // This reading holds no profile and no name of the bot, so it is named by its id's start.
+  const gate = `Update ${BOT_ID.slice(0, 8)} to combine Plan and Bypass`;
+  assert.deepEqual(
     await page.eval(
-      `document.querySelector('.pd-settings-modes [aria-pressed="true"]').textContent`,
+      `[...document.querySelectorAll(${literal(bypass)})].map((b) => [b.disabled, b.title, getComputedStyle(b).cursor])`,
     ),
-    "Plan",
+    [
+      [false, "", "pointer"],
+      [true, gate, "default"],
+    ],
+    "Off can be pressed; On is off, saying why, with the arrow",
+  );
+  assert.deepEqual(await texts(".pd-settings-note"), [gate]);
+  assert.equal(
+    await page.eval(`getComputedStyle(document.querySelector(${literal(mode)})).cursor`),
+    "pointer",
+    "Mode keeps the pointing hand",
+  );
+});
+
+test("a thread planning with bypass after it says so, and a press of Off sends the bypass word alone", async () => {
+  const talk = reports({
+    model: "default",
+    effort: "default",
+    mode: "plan",
+    bypass: true,
+    runs: "plan",
+  });
+  await show({ thread: true, talk });
+  await page.click(tool("Session settings"));
+  await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
+  assert.deepEqual(await pressed(), ["Plan", "On"]);
+  assert.deepEqual(await texts(".pd-settings-help"), [
+    "The bot proposes a plan first. Once you approve it, it works without asking.",
+  ]);
+  assert.deepEqual(await texts(".pd-settings-plan"), [
+    "While it plans, shell commands can run without asking when auto mode is available, and an edit you approve is written.",
+  ]);
+  assert.deepEqual(await texts(".pd-settings-note"), [], "nothing is off");
+  await page.click(".pd-settings-modes:last-of-type button:nth-child(1)");
+  const sent = (await called("send")) as { message: { text: string } }[];
+  assert.deepEqual(
+    sent.map((call) => call.message.text),
+    ["/bypass off"],
   );
 });
 
@@ -555,12 +628,12 @@ test("the mode picker commits a pick by click, Enter or Space, never by an arrow
   assert.equal(
     (await calls(page, "send")).length,
     0,
-    "two arrow moves along the three modes ask the bot for nothing",
+    "two arrow moves along the segments ask the bot for nothing",
   );
   await focus(1);
   await enter(page);
   await called("send", 1);
-  await focus(2);
+  await focus(3);
   await page.press(" ");
   const sent = (await called("send", 2)) as { message: { text: string; control: boolean } }[];
   assert.deepEqual(

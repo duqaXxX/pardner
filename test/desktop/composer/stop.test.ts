@@ -8,9 +8,10 @@ import { isSendable, type Outgoing } from "../../../desktop/composer-rules.ts";
 import {
   canCommand,
   chooseEffort,
-  chooseMode,
   chooseModel,
+  chooseSwitch,
   controlPrompt,
+  pressSwitch,
   STOP,
   stop,
 } from "../../../desktop/pages/composer/model/control.ts";
@@ -21,6 +22,7 @@ import {
   settingsView,
   valuesOff,
 } from "../../../desktop/pages/composer/model/settings.ts";
+import type { Switches } from "../../../desktop/pages/shared/reading/session-settings.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   ALICE,
@@ -36,7 +38,7 @@ import {
   REMOVED,
   threadPlace,
 } from "./rig.ts";
-import { where, withProfile, withSettings } from "./world.ts";
+import { where, withLabelled, withNames, withProfile, withSettings } from "./world.ts";
 
 const MODELS = [
   { value: "default", name: "Default (recommended)", effort: ["low", "high"] },
@@ -102,19 +104,61 @@ test("a thread whose bot has not reported its settings offers the mode alone and
   assert.equal(valuesOff(w), NOT_REPORTED);
   assert.equal(chooseModel(w, "opus"), undefined);
   assert.equal(chooseEffort(w, "low"), undefined);
-  const words = ["plan", "bypass", "normal"].map((mode) => text(chooseMode(w, mode as "plan")));
+  const presses = [
+    ["plan", false],
+    ["plan", true],
+    ["bypass", false],
+    ["bypass", true],
+  ] as const;
   assert.deepEqual(
-    words,
-    ["/plan on", "/bypass on", "/bypass off"],
-    "Normal ends plan and bypass alike, whatever runs",
+    presses.map(([which, on]) => text(chooseSwitch(w, which, on))),
+    ["/plan off", "/plan on", "/bypass off", "/bypass on"],
+    "each press sends the word of its own switch",
   );
-  for (const mode of ["plan", "bypass", "normal"] as const) {
-    const made = chooseMode(w, mode);
+  for (const [which, on] of presses) {
+    const made = chooseSwitch(w, which, on);
     assert.ok(made?.is === "prompt");
     assert.equal(made.control, true);
     assert.deepEqual(made.thread, THREAD);
     assert.equal(made.bot, id(MINI));
   }
+});
+
+test("before a report, Normal turns bypass off and then leaves plan: `/plan off` alone would put a Plan + Bypass thread in bypass; every other press is one word", () => {
+  const w = world();
+  const words = (which: keyof Switches, on: boolean) => pressSwitch(w, which, on).map(text);
+  assert.deepEqual(words("plan", false), ["/bypass off", "/plan off"]);
+  assert.deepEqual(words("plan", true), ["/plan on"]);
+  assert.deepEqual(words("bypass", false), ["/bypass off"]);
+  assert.deepEqual(words("bypass", true), ["/bypass on"]);
+  for (const made of pressSwitch(w, "plan", false)) {
+    assert.ok(made.is === "prompt");
+    assert.equal(made.control, true);
+    assert.deepEqual(made.thread, THREAD);
+    assert.equal(isSendable(made), true);
+  }
+  assert.deepEqual(
+    pressSwitch(inState("PB"), "plan", false).map(text),
+    ["/plan off"],
+    "after a report, Mode moves Mode alone",
+  );
+  assert.deepEqual(pressSwitch(inState("P"), "plan", true).map(text), ["/plan on"]);
+  assert.deepEqual(pressSwitch(where(conversation(), threadPlace(REMOVED)), "plan", false), []);
+});
+
+test("On and then Off, pressed before the bot answered the first: the Off press sends its word", () => {
+  // Both presses are judged against the same report: the reading has not moved between them.
+  const reported = inState("P");
+  assert.equal(text(chooseSwitch(reported, "bypass", true)), "/bypass on");
+  assert.equal(text(chooseSwitch(reported, "bypass", false)), "/bypass off");
+  assert.deepEqual(pressSwitch(reported, "bypass", false).map(text), ["/bypass off"]);
+});
+
+test("Normal and then Plan, pressed before the bot answered the first: the Plan press sends its word", () => {
+  // With bypass after the plan, `/plan off` alone would leave bypass in force with no plan.
+  const reported = inState("PB");
+  assert.equal(text(chooseSwitch(reported, "plan", false)), "/plan off");
+  assert.equal(text(chooseSwitch(reported, "plan", true)), "/plan on");
 });
 
 test("a thread with reported settings has all three rows on", () => {
@@ -125,7 +169,7 @@ test("a thread with reported settings has all three rows on", () => {
 
 test("a change sends its word as a control prompt in the thread, and the picker keeps showing what the bot reported", () => {
   const w = world({ model: "default", effort: "default", mode: "normal", bypass: false });
-  const sent = [chooseModel(w, "opus"), chooseEffort(w, "low"), chooseMode(w, "plan")];
+  const sent = [chooseModel(w, "opus"), chooseEffort(w, "low"), chooseSwitch(w, "plan", true)];
   assert.deepEqual(sent.map(text), ["/model opus", "/effort low", "/plan on"]);
   for (const made of sent) {
     assert.ok(made?.is === "prompt");
@@ -154,29 +198,187 @@ test("a value already in force sends nothing", () => {
   const w = world({ model: "opus", effort: "low", mode: "plan", bypass: false });
   assert.equal(chooseModel(w, "opus"), undefined);
   assert.equal(chooseEffort(w, "low"), undefined);
-  assert.equal(chooseMode(w, "plan"), undefined);
+  assert.equal(chooseSwitch(w, "bypass", true), undefined, "the gate, on a bot with no `runs`");
 });
 
-test("Normal leaves the plan or the bypass that is in force", () => {
-  const pick = (mode: string, bypass: boolean, to: "normal" | "plan" | "bypass") =>
-    text(chooseMode(world({ model: "default", effort: "default", mode, bypass }), to));
-  assert.equal(
-    pick("plan", true, "normal"),
-    "/bypass off",
-    "plan over a stored bypass ends by /bypass off",
+// The four states of a thread, as a bot that names the mode in force reports them.
+const STATES = {
+  N: { mode: "normal", bypass: false, runs: "auto" },
+  B: { mode: "bypass", bypass: true, runs: "bypass" },
+  P: { mode: "plan", bypass: false, runs: "plan" },
+  PB: { mode: "plan", bypass: true, runs: "plan" },
+};
+type State = keyof typeof STATES;
+const SWITCHES: Record<State, Switches> = {
+  N: { plan: false, bypass: false },
+  B: { plan: false, bypass: true },
+  P: { plan: true, bypass: false },
+  PB: { plan: true, bypass: true },
+};
+const inState = (state: State) => world({ model: "default", effort: "default", ...STATES[state] });
+
+test("a press moves one switch of a thread: each state by each press, one word or none, and Plan and Off their word in every state", () => {
+  const sent: Record<State, [string?, string?, string?, string?]> = {
+    //    Normal       Plan        Off            On
+    N: [undefined, "/plan on", "/bypass off", "/bypass on"],
+    B: [undefined, "/plan on", "/bypass off", undefined],
+    P: ["/plan off", "/plan on", "/bypass off", "/bypass on"],
+    PB: ["/plan off", "/plan on", "/bypass off", undefined],
+  };
+  for (const state of Object.keys(sent) as State[]) {
+    const w = inState(state);
+    assert.deepEqual(
+      [
+        text(chooseSwitch(w, "plan", false)),
+        text(chooseSwitch(w, "plan", true)),
+        text(chooseSwitch(w, "bypass", false)),
+        text(chooseSwitch(w, "bypass", true)),
+      ],
+      sent[state],
+      state,
+    );
+  }
+});
+
+test("from any state of a thread to any other: Mode first into plan, Bypass first out of it, and bypass is never in force on the way to a plan", () => {
+  // What the bot does with a word (design, Transitions).
+  const after = (from: Switches, word: string): Switches =>
+    word.startsWith("/plan")
+      ? { ...from, plan: word === "/plan on" }
+      : { ...from, bypass: word === "/bypass on" };
+  const press = (from: Switches, which: keyof Switches, on: boolean) => {
+    const state = (Object.keys(SWITCHES) as State[]).find(
+      (s) => SWITCHES[s].plan === from.plan && SWITCHES[s].bypass === from.bypass,
+    );
+    assert.ok(state);
+    return text(chooseSwitch(inState(state), which, on));
+  };
+  const paths: Record<State, Record<State, string[]>> = {
+    N: { N: [], B: ["/bypass on"], P: ["/plan on"], PB: ["/plan on", "/bypass on"] },
+    B: { N: ["/bypass off"], B: [], P: ["/plan on", "/bypass off"], PB: ["/plan on"] },
+    P: { N: ["/plan off"], B: ["/plan off", "/bypass on"], P: [], PB: ["/bypass on"] },
+    PB: { N: ["/bypass off", "/plan off"], B: ["/plan off"], P: ["/bypass off"], PB: [] },
+  };
+  for (const from of Object.keys(paths) as State[]) {
+    for (const to of Object.keys(paths) as State[]) {
+      const end = SWITCHES[to];
+      const order: (keyof Switches)[] =
+        SWITCHES[from].plan && !end.bypass ? ["bypass", "plan"] : ["plan", "bypass"];
+      let now = SWITCHES[from];
+      const words: string[] = [];
+      for (const which of order) {
+        if (now[which] === end[which]) continue;
+        const word = press(now, which, end[which]);
+        if (word === undefined) continue;
+        words.push(word);
+        now = after(now, word);
+        if (end.plan)
+          assert.ok(now.plan || !now.bypass || from === "B", `${from} to ${to}: ${word}`);
+      }
+      assert.deepEqual(words, paths[from][to], `${from} to ${to}`);
+      assert.deepEqual(now, end, `${from} to ${to}`);
+    }
+  }
+});
+
+test("while a thread plans on a bot that names no mode in force, Bypass On is off and says to update the bot, and Off can be pressed", () => {
+  const old = (mode: string, bypass: boolean) =>
+    world({ model: "default", effort: "default", mode, bypass });
+  for (const bypass of [false, true]) {
+    const w = old("plan", bypass);
+    assert.equal(chooseSwitch(w, "bypass", true), undefined, "no word goes");
+    assert.equal(text(chooseSwitch(w, "bypass", false)), "/bypass off");
+    assert.equal(text(chooseSwitch(w, "plan", false)), "/plan off", "Mode stays on");
+    const view = settingsView(w);
+    assert.equal(view.bypass.off, undefined, "the control is on");
+    assert.deepEqual(
+      view.bypass.options.map((option) => [option.value, option.off]),
+      [
+        ["off", undefined],
+        ["on", "Update mini to combine Plan and Bypass"],
+      ],
+    );
+    assert.equal(view.bypass.note, "Update mini to combine Plan and Bypass");
+    assert.equal(view.bypass.value, bypass ? "on" : "off");
+    assert.equal(view.mode.off, undefined);
+  }
+  for (const [mode, bypass] of [
+    ["normal", false],
+    ["bypass", true],
+  ] as const)
+    assert.equal(onOff(old(mode, bypass)), undefined, `not planning: ${mode}`);
+  for (const state of ["P", "PB"] as const)
+    assert.equal(onOff(inState(state)), undefined, `a bot that says runs: ${state}`);
+  assert.equal(onOff(world()), undefined, "nothing reported: not known to plan");
+});
+
+/** Why the On of Bypass cannot be pressed, none when it can. */
+function onOff(w: ReturnType<typeof where>) {
+  const { bypass } = settingsView(w);
+  return bypass.off ?? bypass.options.find((option) => option.value === "on")?.off;
+}
+
+test("the gate names the bot as the person knows it, a pairing label in quotes", () => {
+  const settings = { model: "default", effort: "default", mode: "plan", bypass: false };
+  const named = where(
+    withNames(withSettings(conversation(), settings), [[MINI, "Stu\u202Edio"]]),
+    threadPlace(MINE),
   );
-  assert.equal(pick("plan", true, "plan"), undefined, "the mode already in force sends nothing");
-  assert.equal(pick("plan", true, "bypass"), "/bypass on");
-  assert.equal(pick("bypass", true, "normal"), "/bypass off");
-  assert.equal(pick("plan", false, "normal"), "/plan off");
-  assert.equal(pick("normal", false, "plan"), "/plan on");
+  assert.equal(onOff(named), "Update Stu[U+202E]dio to combine Plan and Bypass");
+  const list = withLabelled(devices(), 0x7a, "zeta");
+  const labelled = {
+    ...list,
+    rows: list.rows
+      .filter((row) => row.id !== id(MINI))
+      .map((row) => (row.label === "zeta" ? { ...row, id: id(MINI) } : row)),
+  };
+  const byLabel = where(withSettings(conversation(), settings), threadPlace(MINE), labelled);
+  assert.equal(onOff(byLabel), "Update \u201czeta\u201d to combine Plan and Bypass");
+});
+
+test("the two switches show what the bot reported, with the help line of the pair and the note under Plan", () => {
+  const note =
+    "While it plans, shell commands can run without asking when auto mode is available, and an edit you approve is written.";
+  const shows = (state: State) => {
+    const { mode, bypass, help, planNote } = settingsView(inState(state));
+    return [mode.value, bypass.value, help, planNote];
+  };
+  assert.deepEqual(shows("N"), [
+    "normal",
+    "off",
+    "The bot uses the permission mode your Claude Code settings give on its Mac. In auto mode, most actions run without asking.",
+    undefined,
+  ]);
+  assert.deepEqual(shows("B"), [
+    "normal",
+    "on",
+    "The bot acts without asking. Use only in folders you trust.",
+    undefined,
+  ]);
+  assert.deepEqual(shows("P"), [
+    "plan",
+    "off",
+    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+    note,
+  ]);
+  assert.deepEqual(shows("PB"), [
+    "plan",
+    "on",
+    "The bot proposes a plan first. Once you approve it, it works without asking.",
+    note,
+  ]);
+  const kept = settingsView(
+    world({ model: "default", effort: "default", mode: "normal", bypass: true }),
+  );
+  assert.equal(kept.bypass.value, "off", "stored on while another mode runs: not in force");
 });
 
 test("a thread of a removed bot, and the channel's composer, have the settings off with no reason", () => {
   assert.equal(settingsOff(where(conversation(), threadPlace(REMOVED))), "");
   assert.equal(settingsOff(where(conversation(), CHANNEL_PLACE)), "");
   const off = where(conversation(), threadPlace(REMOVED));
-  assert.equal(chooseMode(off, "plan"), undefined);
+  assert.equal(chooseSwitch(off, "plan", true), undefined);
+  assert.equal(chooseSwitch(off, "bypass", true), undefined);
   assert.equal(chooseModel(off, "opus"), undefined);
 });
 
@@ -202,7 +404,10 @@ test("the settings words: This thread uses, Model, Effort, Mode, Default first, 
   assert.deepEqual(view.mode.options, [
     { value: "normal", name: "Normal" },
     { value: "plan", name: "Plan" },
-    { value: "bypass", name: "Bypass" },
+  ]);
+  assert.deepEqual(view.bypass.options, [
+    { value: "off", name: "Off" },
+    { value: "on", name: "On" },
   ]);
   assert.equal(view.mode.value, "normal");
   assert.equal(view.model.off, undefined);
@@ -229,6 +434,10 @@ test("before the first report Model and Effort are off with their reason and hol
   assert.equal(view.model.value, undefined);
   assert.deepEqual(view.model.options, []);
   assert.equal(view.mode.value, undefined);
+  assert.equal(view.bypass.value, undefined);
+  assert.equal(view.bypass.off, undefined);
+  assert.equal(view.help, undefined, "no line for switches nobody reported");
+  assert.equal(view.planNote, undefined);
   assert.equal(view.off, undefined);
 });
 
@@ -238,6 +447,8 @@ test("a composer that cannot command has the whole popover off, with no reason",
   const removed = settingsView(where(conversation(), threadPlace(REMOVED)));
   assert.equal(removed.off, "");
   assert.equal(removed.mode.off, "");
+  assert.equal(removed.bypass.off, "");
+  assert.equal(removed.bypass.note, undefined);
 });
 
 test("a model's name is the bot's text: a direction override is a number, a stack of marks is counted", () => {

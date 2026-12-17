@@ -66,7 +66,7 @@ What crosses the agent seam:
 |---|---|---|
 | commands | core to back end | on `AgentBackend`: `start`, `listSessions`, `datedSessions` and the other methods the core calls on it [More](#commands) |
 | events | back end to core | `SessionEvent`, read in order from `AgentSession.events`, from the session's id and version to a lost process [More](#events) |
-| requests | back end to core, which answers | `RequestHandler.permission` and `RequestHandler.question`: each resolves once, for as long as the owner takes, with a `PermissionAnswer` or a `QuestionAnswer` |
+| requests | back end to core, which answers | `RequestHandler.permission` and `RequestHandler.question`: each resolves once, for as long as the owner takes, with a `PermissionAnswer` or a `QuestionAnswer`; the allow of a plan's approval names the mode the session goes on in (`mode`) |
 | declarations | read by the core | `AgentBackend.name`, `AgentBackend.words`, `AgentBackend.tools`, the names of the commands the core treats on its own, and `AgentBackend.capabilities` [More](#declarations) |
 
 What crosses the chat seam, in both directions:
@@ -204,7 +204,7 @@ on `AgentBackend`: `start`, `listSessions` and `datedSessions` (with `sessionLis
 
 ### a thread
 
-`ThreadChat`, one per thread from `ChatProvider.thread`: `openReply`, the root's status (`showStatus`, `clearStatus`, `settleStatus`), the activity line under the last message (`showActivity`, which takes an `Activity` and leaves its words to the provider, `activityRefused`, `written`), the list of what still runs (`showRunning`), the loop card of scheduled runs (`showLoop`, `endLoop`), the daemon's own lines (`notice`, `withdrawableNotice`, which resolves with the message's id or null and is for the one line the session takes back, `tell`, `say`, `rewrite`, `acknowledge`, `link`), a request put to the owner (`ask`, `withdraw`, `keepAnswers`), a list with a control per row (`offer`, with `threadLists`) and a shared file (`share`, with `fileUpload`; `unshare`, which deletes it, is optional under `fileUpload`), a reply a stop left open (`endReply`) and `close`
+`ThreadChat`, one per thread from `ChatProvider.thread`: `openReply`, the root's status (`showStatus`, `clearStatus`, `settleStatus`), the activity line under the last message (`showActivity`, which takes an `Activity` and leaves its words to the provider, `activityRefused`, `written`), the list of what still runs (`showRunning`), the loop card of scheduled runs (`showLoop`, `endLoop`), the daemon's own lines (`notice`, `withdrawableNotice`, which resolves with the message's id or null and is for the one line the session takes back, `tell`, `say`, `rewrite`, `acknowledge`, `link`), the settings alone after a mode the agent reported (`settingsChanged`, optional), a request put to the owner (`ask`, `withdraw`, `keepAnswers`), a list with a control per row (`offer`, with `threadLists`) and a shared file (`share`, with `fileUpload`; `unshare`, which deletes it, is optional under `fileUpload`), a reply a stop left open (`endReply`) and `close`
 
 ### a channel
 

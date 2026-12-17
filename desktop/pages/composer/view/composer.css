@@ -283,6 +283,8 @@
   outline-offset: 2px;
 }
 
+.pd-settings-help,
+.pd-settings-plan,
 .pd-settings-note,
 .pd-settings-foot {
   margin: 10px 0 0;

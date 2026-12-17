@@ -6,19 +6,27 @@
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import {
   effortOptions,
+  modeHelp,
   modelOptions,
-  modeTitle,
   type Option,
-  type SessionChoice,
-  type SessionMode,
+  PLAN_NOTE,
+  threadSwitches,
 } from "../../shared/reading/session-settings.ts";
 import { sessionBot, type Where } from "./availability.ts";
-import { canCommand, threadSettings } from "./control.ts";
+import { bypassGate, canCommand, threadSettings } from "./control.ts";
 
 export const NOT_REPORTED =
   "Available once the bot has reported this thread's settings, with its first reply";
 const NOT_FOR_MODEL = "Not for this model";
-const MODES: readonly SessionMode[] = ["normal", "plan", "bypass"];
+/** The segments of the two controls, the one that is off first. */
+const MODES: readonly Option[] = [
+  { value: "normal", name: "Normal" },
+  { value: "plan", name: "Plan" },
+];
+const BYPASS: readonly Option[] = [
+  { value: "off", name: "Off" },
+  { value: "on", name: "On" },
+];
 
 /** Why the settings cannot be opened, none when they can; an empty reason is a composer that cannot command. */
 export const settingsOff = (world: Where): string | undefined =>
@@ -51,19 +59,33 @@ export interface SettingsView {
   };
   readonly mode: {
     readonly options: readonly Option[];
-    readonly value: SessionMode | undefined;
+    readonly value: string | undefined;
     readonly off: string | undefined;
   };
+  readonly bypass: {
+    /** An option may be off on its own, with its reason. */
+    readonly options: readonly (Option & { readonly off?: string })[];
+    readonly value: string | undefined;
+    readonly off: string | undefined;
+    /** Why Bypass is off, when that is the bot's doing: said under the controls as well. */
+    readonly note: string | undefined;
+  };
+  /** What the two reported switches do, and what is added while they plan; none before a report. */
+  readonly help: string | undefined;
+  readonly planNote: string | undefined;
 }
 
 const marked = (options: readonly Option[]): Option[] =>
   options.map((option) => ({ value: option.value, name: shownInProse(option.name) }));
 
-/** The three pickers of the popover for a thread's composer. */
+/** The pickers and the two controls of the popover for a thread's composer. */
 export function settingsView(world: Where): SettingsView {
   const off = settingsOff(world);
   const reported = valuesOff(world);
-  const choice: SessionChoice | undefined = threadSettings(world)?.choice;
+  const settings = threadSettings(world);
+  const choice = settings?.choice;
+  const switches = settings && threadSwitches(settings);
+  const gate = off === undefined ? bypassGate(world) : undefined;
   const bot = sessionBot(world);
   const models = (bot && world.reading.profiles.get(bot.id)?.models) ?? [];
   const efforts = choice && effortOptions(models, choice.model, choice.effort);
@@ -85,9 +107,17 @@ export function settingsView(world: Where): SettingsView {
       off: valuesOn && efforts ? undefined : (why ?? ""),
     },
     mode: {
-      options: MODES.map((mode) => ({ value: mode, name: modeTitle(mode) })),
-      value: choice?.mode,
+      options: MODES,
+      value: switches && (switches.plan ? "plan" : "normal"),
       off,
     },
+    bypass: {
+      options: BYPASS.map((one) => (gate && one.value === "on" ? { ...one, off: gate } : one)),
+      value: switches && (switches.bypass ? "on" : "off"),
+      off,
+      note: gate,
+    },
+    help: switches && modeHelp(switches),
+    planNote: switches?.plan ? PLAN_NOTE : undefined,
   };
 }

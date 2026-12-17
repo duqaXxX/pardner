@@ -140,7 +140,9 @@ import {
 } from "./directory.ts";
 import {
   BypassUnavailable,
+  BypassWaitsForPlan,
   DirectoryUnavailable,
+  PlanJustApproved,
   PlanNotSet,
   PlanUnavailable,
   SessionClosed,
@@ -347,8 +349,35 @@ export class ThreadSession {
   private readonly unsavedReports: Unsaved[] = [];
   /** The clients whose report was kept: a client is reported once. */
   private readonly reportedClients = new WeakSet<AgentSession>();
-  /** Plan mode ended with a client and the thread has not been told yet (`announcePlanLost`). */
-  private planLineDue = false;
+  /**
+   * Plan mode ended with a client and the thread has not been told yet (`announcePlanLost`);
+   * `bypassPending` when bypass waited for the plan's approval then. `planStays` where plan did not
+   * end (a folder whose own settings start in plan) and only the waiting bypass went.
+   */
+  private planLineDue: { readonly bypassPending: boolean; readonly planStays?: true } | null = null;
+  /**
+   * Set only while the session plans with bypass waiting for the approval (PB), or while that
+   * plan is being applied: `choice` is what the stored switch goes back to at the approval, `true`
+   * for the owner's word, null where the bypass was the folder's own. The stored switch reads off
+   * meanwhile, so that a fork, a restart and an older bot never run bypass before the approval.
+   * Dropped by every report of a mode other than plan and by every loss of the client
+   * (`takePlanLoss`). Bypass is never set on the agent while it is set, but by `/plan off`.
+   */
+  private afterPlan: { readonly choice: true | null } | undefined;
+  /**
+   * From the moment an approval of the plan is read in plan until the agent says the mode it set,
+   * the turn ends or the client goes: a `/plan` or `/bypass` word landing in between would race
+   * the mode the answer sets, so it is refused (`PlanJustApproved`).
+   */
+  private planApproving = false;
+  /**
+   * The mode a `setPermissionMode` under way is setting, null with none (the setup lock runs one at
+   * a time). The agent takes that call before an answer sent after it, so an approval of the plan
+   * read meanwhile goes by it, not by the mode the session still shows.
+   */
+  private modeSetting: string | null = null;
+  /** The open requests to approve a plan (by approval id): `/bypass on` waits for them. */
+  private readonly plansAsked = new Set<string>();
   /** Set once close starts: no client starts after it, and no word stores a setting. */
   private closedFlag = false;
   /**
@@ -504,6 +533,8 @@ export class ThreadSession {
   private readonly goalCleared = new Event();
   private goalDrop: Task | null = null;
   private injectedExpected = false;
+  // Task ends whose line is being written, before their report turn is expected (`notified`).
+  private endsWriting = 0;
   // The prompts whose replay arrived with no turn running, in order: the turn that starts next
   // is the first one's own and takes the others in (`acknowledge`, `whoseTurn`).
   private announced: Turn[] = [];
@@ -975,11 +1006,14 @@ export class ThreadSession {
 
   /**
    * Whether the agent works in this thread with no prompt of the owner's open: a background task
-   * runs, or a turn the agent started itself (a scheduled run, the report of a task) does. The
-   * chat tells its app of such a thread, whose lines name no prompt (paged-history design 4.8).
+   * runs, its end waits for the turn that reports it, or a turn the agent started itself (a
+   * scheduled run, the report of a task) does. The chat tells its app of such a thread, whose
+   * lines name no prompt (paged-history design 4.8), and may hold a change for a minute: a
+   * `false` between a task's end and its report would hide the report.
    */
   get workingAside(): boolean {
     if (this.closedFlag || this.promptOwed()) return false;
+    if (this.injectedExpected || this.reporting || this.endsWriting > 0) return true;
     return this.runningKindsOf() !== "" || this.active !== null;
   }
 
@@ -1069,6 +1103,19 @@ export class ThreadSession {
     this.stateChanged(); // what this shows follows what `workingAside` reads
     if (!this.deps.chat.capabilities.activityLine) return;
     this.thread.showActivity?.(this.threadActivity());
+  }
+
+  /**
+   * The settings as they are now, to a chat that keeps them beside the thread, after a mode the
+   * agent reported: display only, so it never waits on the chat, and nothing while no model is
+   * known (a line leaves out what it does not know).
+   */
+  private showSettings(): void {
+    const settings = this.knownSettings();
+    if (settings === undefined || this.thread.settingsChanged === undefined) return;
+    this.thread.settingsChanged(settings).catch((error: unknown) => {
+      logger.warning(`could not write the settings of ${this.where}: ${errorName(error)}`);
+    });
   }
 
   /**
@@ -1669,6 +1716,7 @@ export class ThreadSession {
     let mode = wanted;
     try {
       try {
+        this.modeSetting = mode;
         mode = (await client.setPermissionMode(mode)) ?? mode;
       } catch (error) {
         if (mode !== modes.auto || this.closedFlag) throw error;
@@ -1679,11 +1727,14 @@ export class ThreadSession {
           `could not return ${this.where} to auto mode, setting default: ${errorName(error)}`,
         );
         mode = modes.default;
+        this.modeSetting = mode;
         mode = (await client.setPermissionMode(mode)) ?? mode;
       }
     } catch (error) {
       if (this.closedFlag) throw new SessionClosed(); // the close disconnected the client under the call
       throw error;
+    } finally {
+      this.modeSetting = null;
     }
     return mode;
   }
@@ -1737,17 +1788,41 @@ export class ThreadSession {
    * `tell` the thread is owed a line, which `announcePlanLost` posts.
    */
   private takePlanLoss(tell = true): void {
-    if (!this.planLost) return;
+    // A bypass waiting for the approval goes with the client however it went, also where plan
+    // itself stays (a folder that starts in plan): the switch already reads off.
+    const bypassPending = this.afterPlan !== undefined;
+    this.afterPlan = undefined;
+    this.planApproving = false;
+    if (!this.planLost) {
+      // Plan stays with the folder's own settings: only the bypass that waited for it went.
+      if (tell && bypassPending && this.planning) {
+        this.planLineDue = { bypassPending, planStays: true };
+      }
+      return;
+    }
     this.mode = this.modeAfterLoss();
-    if (tell) this.planLineDue = true;
+    if (tell) this.planLineDue = { bypassPending };
   }
 
-  /** Posts the line `takePlanLoss` owes, unless plan is on again by now; true when it was posted. */
+  /**
+   * Posts the line `takePlanLoss` owes, unless plan is on again by now (or, where plan stayed, was
+   * left or has bypass waiting again); true when it was posted.
+   */
   private async announcePlanLost(): Promise<boolean> {
-    if (!this.planLineDue) return false;
-    this.planLineDue = false;
-    if (this.planning) return false;
-    const text = this.bypassInForce ? texts.PLAN_LOST_BYPASS : texts.PLAN_LOST;
+    const due = this.planLineDue;
+    if (due === null) return false;
+    this.planLineDue = null;
+    if (due.planStays === true) {
+      if (!this.planning || this.afterPlan !== undefined) return false;
+    } else if (this.planning) return false;
+    const text =
+      due.planStays === true
+        ? texts.PLAN_STAYS_BYPASS_OFF
+        : due.bypassPending
+          ? texts.PLAN_LOST_BYPASS_OFF
+          : this.bypassInForce
+            ? texts.PLAN_LOST_BYPASS
+            : texts.PLAN_LOST;
     // With the model the session last knew: a compaction drops the read one and changes no model.
     const settings = this.knownSettings(this.lastContext?.model ?? this.lastModel);
     await this.thread.tell(texts.named(text, this.names), { settings });
@@ -1764,19 +1839,48 @@ export class ThreadSession {
   }
 
   /**
-   * The mode `/plan off` returns to: bypass when the thread's is on, else the mode the agent
-   * started in, and the default one when that was plan itself (the owner's settings start the
-   * folder in plan: setting it again would leave plan mode running).
+   * The mode the plan's approval or `/plan off` leads to: bypass when it waits for the approval
+   * (PB) or, outside plan, when the thread's is on; else the mode the agent started in, and the
+   * default one when that was plan itself (the owner's settings start the folder in plan: setting
+   * it again would leave plan mode running). In P it is never bypass.
    */
   private modeAfterPlan(plan: string): string {
-    const mode = this.modeFor(this.bypass);
+    const mode = this.modeFor(this.afterPlan !== undefined || (!this.planning && this.bypass));
     return mode === plan ? this.deps.agent.capabilities.permissionModes.default : mode;
+  }
+
+  /** Bypass waits for the plan's approval (PB), as `afterPlan` says. */
+  get bypassAfterPlan(): boolean {
+    return this.afterPlan !== undefined;
+  }
+
+  /**
+   * (sync) Bypass in force goes to wait for the plan's approval: the switch's choice (true, or
+   * null for a folder's own bypass) is kept in `afterPlan` and the switch stored off; with
+   * `owners`, the choice is the owner's word whatever is in force (a channel's default of plan with
+   * bypass after it). Returns what puts both back as they were.
+   */
+  private pendBypass(owners = false): () => void {
+    const before = this.bypassChoice;
+    this.afterPlan = { choice: owners || before === true ? true : null };
+    this.deps.state.setBypass(this.channelId, this.threadId, false);
+    return () => {
+      this.afterPlan = undefined;
+      this.deps.state.setBypass(this.channelId, this.threadId, before);
+      // A loss of the client meanwhile is told with the switch as it is again: where plan stayed,
+      // nothing is left to tell.
+      const due = this.planLineDue;
+      if (due !== null) this.planLineDue = due.planStays === true ? null : { bypassPending: false };
+    };
   }
 
   /**
    * `/plan` or `/plan off` typed in the thread: true once switched, false, changing nothing,
-   * before the thread's start. Off returns to the mode the thread would otherwise have (bypass when it is
-   * on). Like `switchBypass`, it waits for a start under way.
+   * before the thread's start. On from bypass in force keeps bypass for after the approval (PB),
+   * the switch stored off first; one that does not take puts the switch back. Off returns to the
+   * mode the thread would otherwise have: bypass when it waited for the approval (the owner's word
+   * stores it) or, outside plan, when it is on. Like `switchBypass`, it waits for a start under
+   * way; `PlanJustApproved` refuses it right after an approval.
    */
   async switchPlan(on: boolean): Promise<boolean> {
     const plan = this.deps.agent.capabilities.permissionModes.plan;
@@ -1786,18 +1890,56 @@ export class ThreadSession {
     try {
       if (this.beforeStart) return false;
       const client = await this.ensureConnected();
-      const mode = await this.applyMode(client, on ? plan : this.modeAfterPlan(plan));
-      if (this.closedFlag) throw new SessionClosed();
+      if (this.planApproving) throw new PlanJustApproved();
+      // (sync) From here to the call: the switch reads off before the agent can plan.
+      let undo: (() => void) | null = null;
+      let wanted: string;
+      if (on) {
+        if (
+          !this.planning &&
+          this.afterPlan === undefined &&
+          this.isBypassMode(this.mode) &&
+          this.bypass
+        ) {
+          undo = this.pendBypass();
+        }
+        wanted = plan;
+      } else {
+        wanted = this.modeAfterPlan(plan);
+        const pending = this.afterPlan;
+        if (pending !== undefined) {
+          this.afterPlan = undefined;
+          this.deps.state.setBypass(this.channelId, this.threadId, pending.choice);
+          undo = () => {
+            this.afterPlan = pending;
+            this.deps.state.setBypass(this.channelId, this.threadId, false);
+          };
+        }
+      }
+      let mode: string;
+      try {
+        mode = await this.applyMode(client, wanted);
+      } catch (error) {
+        // Off puts the wait back only while the session still plans on the same client.
+        if (on || (this.client === client && this.planning)) undo?.();
+        throw error;
+      }
+      if (this.closedFlag) {
+        if (on) undo?.();
+        throw new SessionClosed();
+      }
       if (this.client !== client) {
         // An answer of a client dropped meanwhile says nothing of the next one. The drop decides
         // the mode, and may still be waiting for its reader.
         (await this.connectLock.acquire())();
+        if (on) undo?.();
         if (this.closedFlag) throw new SessionClosed();
         if (on) throw new PlanNotSet();
         if (this.planning) throw new SessionClosed();
         return true;
       }
       this.mode = mode;
+      if (on && mode !== plan) undo?.();
       return true;
     } finally {
       release();
@@ -1816,6 +1958,19 @@ export class ThreadSession {
     const release = await this.setupLock.acquire();
     try {
       if (this.beforeStart) return false;
+      await this.ensureConnected();
+      if (this.planApproving) throw new PlanJustApproved();
+      // A card for the plan would say less than approving it then does.
+      if (on && this.plansAsked.size > 0) throw new BypassWaitsForPlan();
+      if (this.planning) {
+        // (sync) Bypass never runs while the session plans: the word says what follows the
+        // approval, nothing is sent, and the switch reads off until then.
+        // The owner's word, also over a folder's own bypass that waits.
+        if (on) this.afterPlan = { choice: true };
+        else this.afterPlan = undefined;
+        this.deps.state.setBypass(this.channelId, this.threadId, false);
+        return true;
+      }
       await this.setBypass(on);
       return true;
     } finally {
@@ -1826,7 +1981,7 @@ export class ThreadSession {
   /**
    * What the thread runs with, as the app selects by it (session settings design 3.5): the
    * model and the effort by value, the mode in force, and the stored bypass switch, which `mode`
-   * hides while plan runs. `ran`: the full id of the model the agent last reported, which names
+   * hides while plan runs; `runs` names the mode in force where the agent has a word for it. `ran`: the full id of the model the agent last reported, which names
    * the model of a session whose own choice a close or a restart lost. The model reads `default`
    * where nothing says which runs (`knownSettings` tells).
    */
@@ -1839,6 +1994,8 @@ export class ThreadSession {
           ? null
           : (this.deps.state.thread(this.channelId, this.threadId)?.advisor ?? null)
         : this.lastAdvisor;
+    // The agent's word for the mode in force, which tells the owner what Normal runs as.
+    const runs = this.deps.agent.capabilities.permissionModes.names?.[this.mode];
     return {
       model: this.chosenModel ?? this.modelOf(ran) ?? DEFAULT,
       // Unconnected, the level a connect will start with is the stored one.
@@ -1847,9 +2004,11 @@ export class ThreadSession {
           ? this.validEffort(this.deps.state.thread(this.channelId, this.threadId)?.effort ?? null)
           : this.effortSetting) ?? DEFAULT,
       mode: this.planning ? "plan" : this.bypassInForce ? "bypass" : "normal",
-      bypass: this.bypass,
+      // With plan, true where bypass follows the approval: the switch reads off meanwhile.
+      bypass: this.afterPlan !== undefined || (!this.planning && this.bypass),
       ...(this.planning && !this.planLost && { planStays: true as const }),
       ...(this.deps.agent.capabilities.advisor && advisor !== null && { advisor }),
+      ...(runs !== undefined && { runs }),
     };
   }
 
@@ -1897,7 +2056,7 @@ export class ThreadSession {
    */
   async changeSettings(
     kind: "model" | "effort" | "advisor",
-    decide: (current: ThreadSettings, known: boolean) => Choice | string,
+    decide: (current: Choice, known: boolean) => Choice | string,
   ): Promise<"done" | "stopped" | "before-start" | { readonly refused: string }> {
     // The start of the thread, if one is under way, finishes first, as for `/bypass`.
     const setup = await this.setupLock.acquire();
@@ -1917,7 +2076,9 @@ export class ThreadSession {
         }
         try {
           await this.learnModel(client, wait.signal);
-          const next = decide(this.ownSettings(), this.knownSettings() !== undefined);
+          // The model, the effort and the advisor are what a word judges: the switches are no part of it.
+          const { bypass: _on, planStays: _stays, runs: _runs, ...own } = this.ownSettings();
+          const next = decide(own, this.knownSettings() !== undefined);
           if (typeof next === "string") return { refused: next };
           await this.applySettings(client, kind, next);
         } finally {
@@ -2059,7 +2220,9 @@ export class ThreadSession {
    * run at is set on it when the back end can (`liveEffort`), and goes through a fresh client
    * when it cannot (no prompt has been sent, so no session is lost); then the model on the live
    * client, then the mode: bypass through `setBypass`, plan through `applyMode`, session only
-   * like `/plan` (measured to make the first turn run in plan, SDK 0.3.332, 2026-11-30).
+   * like `/plan` (measured to make the first turn run in plan, SDK 0.3.332, 2026-11-30). Plan
+   * with bypass after it stores the switch explicit off and keeps the owner's bypass for the
+   * approval (`afterPlan`): bypass is never set at the start, and a plan not set says so.
    * Measured 2026-09-30 (CLI 2.1.285): a model set on the live session survives a resume and
    * leaves the owner's own default alone, so the daemon does not store the model. A failure
    * undoes what was applied (`forgetSetup`) and goes on. The caller holds the setup lock, which
@@ -2071,6 +2234,8 @@ export class ThreadSession {
     const effort = choice.effort === DEFAULT ? null : choice.effort;
     const advisor = this.deps.agent.capabilities.advisor ? (choice.advisor ?? null) : null;
     const bypass = choice.mode === "bypass";
+    // Puts back a folder's bypass held for a plan the start did not set.
+    let unpend: (() => void) | null = null;
     try {
       this.deps.state.setEffort(this.channelId, this.threadId, effort);
       if (bypass) this.deps.state.setBypass(this.channelId, this.threadId, true);
@@ -2091,12 +2256,26 @@ export class ThreadSession {
       }
       const plan = this.deps.agent.capabilities.permissionModes.plan;
       if (choice.mode === "plan" && plan !== null) {
+        // The channel's plan with bypass after it: the owner's bypass waits for the approval, the
+        // switch stored off, from before plan is asked. Or a folder whose own settings start in
+        // bypass: as `/plan on` from bypass, that bypass waits. An answer that is not plan puts
+        // either back, as a failure does.
+        if (choice.bypass === true) unpend = this.pendBypass(true);
+        else if (this.afterPlan === undefined && this.isBypassMode(this.mode) && this.bypass) {
+          unpend = this.pendBypass();
+        }
         const mode = await this.applyMode(client, plan);
         // As in `switchPlan`: the answer of a client dropped meanwhile is not taken.
         if (this.closedFlag || this.client !== client) throw new SessionClosed();
         this.mode = mode;
+        if (mode !== plan) {
+          unpend?.();
+          if (choice.bypass === true) await this.planNotSetAtStart(client);
+        }
       }
     } catch (error) {
+      // Before `forgetSetup`, which may stop short: nothing waits for a plan that was not set.
+      unpend?.();
       try {
         await this.forgetSetup();
       } catch (undo) {
@@ -2106,6 +2285,26 @@ export class ThreadSession {
     } finally {
       this.applying = false;
     }
+  }
+
+  /**
+   * A channel's plan with bypass after it whose plan the agent did not take: fails closed before
+   * the first prompt. The switch is stored explicit off and a bypass in force (a folder that starts
+   * in bypass) is left for the normal mode, so the first prompt never runs in bypass; one the
+   * agent keeps fails the start. Then the thread is told.
+   */
+  private async planNotSetAtStart(client: AgentSession): Promise<void> {
+    this.deps.state.setBypass(this.channelId, this.threadId, false);
+    if (this.isBypassMode(this.mode)) {
+      const mode = await this.applyMode(client, this.modeFor(false));
+      if (this.closedFlag || this.client !== client) throw new SessionClosed();
+      this.mode = mode;
+      this.clientBypass = this.isBypassMode(mode);
+      if (this.clientBypass) throw new PlanNotSet();
+    }
+    await this.thread.tell(texts.named(texts.PLAN_START_NOT_SET, this.names), {
+      settings: this.knownSettings(),
+    });
   }
 
   /**
@@ -3791,10 +3990,32 @@ export class ThreadSession {
           this.ended = [];
         }
         break;
-      case "mode_changed":
+      case "mode_changed": {
         // Claude Code reports the permission mode after a change (measured after each
         // `set_permission_mode`): the mode shown follows what it says.
+        const plan = this.deps.agent.capabilities.permissionModes.plan;
+        if (plan !== null && event.mode === plan) {
+          // The agent went into plan by itself (a model's own call) from bypass: bypass waits for
+          // the approval. The report that follows `/plan on` finds `afterPlan` already set. Only
+          // the switch's bypass waits: one a late report shows after `/bypass off` does not.
+          if (this.afterPlan === undefined && this.isBypassMode(this.mode) && this.bypass) {
+            this.pendBypass();
+          }
+          this.mode = event.mode;
+          this.showSettings();
+          break;
+        }
+        // A report never stores the switch on or sends a mode, since it may be one read late while
+        // the agent plans. Out of plan by a way not pardner's (the owner's own rule or hook, a
+        // mode the agent did not take), a bypass that waited goes and the mode reported stays.
+        this.afterPlan = undefined;
+        this.planApproving = false;
         this.mode = event.mode;
+        this.showSettings();
+        break;
+      }
+      case "turn_ended":
+        this.planApproving = false;
         break;
       case "compaction_started":
       case "compaction_ended": {
@@ -3964,9 +4185,17 @@ export class ThreadSession {
     const holder = task === null ? undefined : this.taskReplies.get(task.taskId);
     if (task !== null && holder !== undefined) {
       // A task that outlived its turn shows only on its own line, wherever it started.
-      if (!waiting) await holder.feed(task);
-      this.showRunning();
+      const ending = this.active === null && event.type === "task_ended" && !stopped;
+      if (ending) this.endsWriting += 1;
+      try {
+        if (!waiting) await holder.feed(task);
+      } finally {
+        if (ending) this.endsWriting -= 1;
+      }
+      // The report turn is expected before the chat is told that the task no longer runs, and
+      // after the write above: a prompt sent during it carries the report.
       if (this.active === null && event.type === "task_ended" && !stopped) this.notified();
+      this.showRunning();
       // The task that just ended may have been the last thing keeping this reply's stream
       // open; `notified` above, if it fired, already re-armed the wait.
       const owed = this.stillOwed(holder) || this.injectedExpected || !this.settled.isSet;
@@ -4024,7 +4253,10 @@ export class ThreadSession {
           // A task that ends between turns is reported in a turn of the agent's own, or not at all.
           if (!this.background) return;
           this.held.push(task);
-          if (event.type === "task_ended" && !stopped) this.notified();
+          if (event.type === "task_ended" && !stopped) {
+            this.notified();
+            this.showThreadStatus(); // no line of this task's says it: the wait is what changed
+          }
           return;
         }
         // A compaction comes before every event of its turn that shows something, on
@@ -4126,10 +4358,11 @@ export class ThreadSession {
             this.active = null;
             this.noTurn.set();
             this.compacting = false;
-            this.showThreadStatus(); // whichever way it ended, `/stop` included
             // An end told after this turn had begun is reported in a turn to come, which
-            // nothing waits for yet: the turn's start cancelled the wait.
+            // nothing waits for yet: the turn's start cancelled the wait. Before the status, so
+            // that the thread is not told idle between the two report turns.
             if (this.ended.length > 0) this.notified();
+            this.showThreadStatus(); // whichever way it ended, `/stop` included
           }
         }
         // Checked only now, with the turn no longer active: `finish` alone still reads busy.
@@ -6120,11 +6353,17 @@ export class ThreadSession {
     // shown in a thread whose session is going away, and nothing would ever settle it. It gets
     // the answer the others got.
     if (this.closedFlag) return toAnswer(DENY, questions);
-    const title =
+    const heading =
       request.title ||
       (request.type === "question"
         ? request.toolName
         : taskTitle(request.toolName, request.input, request.verb));
+    // A plan whose approval puts bypass in force says so where the owner reads it first: the card's
+    // title, which a notification of the card shows too. As it stands now: a word after it is not told.
+    const title =
+      this.isPlanRequest(request) && this.planning && this.afterPlan !== undefined
+        ? `${heading}${texts.PLAN_THEN_BYPASS}`
+        : heading;
     const [approvalId, pending] = this.deps.approvals.open(
       this.channelId,
       this.threadId,
@@ -6132,6 +6371,7 @@ export class ThreadSession {
       questions,
     );
     this.waiting.add(approvalId);
+    if (this.isPlanRequest(request)) this.plansAsked.add(approvalId);
     this.idleTimerCheck(); // an open approval or question holds the session
     this.react("waiting");
     const callId = request.callId;
@@ -6203,7 +6443,7 @@ export class ThreadSession {
         withdrawn = true;
         await this.deleteRequest(messageId); // decided while it was posted
       }
-      decision = await pending.decision;
+      decision = this.planAnswer(request, await pending.decision);
       // The line runs from the owner's word, before the agent has it and runs the call.
       if (callId !== null && "allow" in decision && decision.allow) {
         await marked?.release(callId).catch((error: unknown) => {
@@ -6215,6 +6455,7 @@ export class ThreadSession {
       signal.removeEventListener("abort", giveUp);
       this.deps.approvals.discard(approvalId);
       this.waiting.delete(approvalId);
+      this.plansAsked.delete(approvalId);
       this.idleTimerCheck(); // may (re)start the idle-close timer
       if (!this.interrupting) this.reactWaitingOrWorking();
     }
@@ -6225,6 +6466,46 @@ export class ThreadSession {
       await this.keepAnswers(request.callId, messageId, questions, decision.answers);
     }
     return decision;
+  }
+
+  /** Whether `request` asks to approve a plan, by the tool the agent declares for it. */
+  private isPlanRequest(request: PermissionRequest | QuestionRequest): boolean {
+    return request.type === "permission" && request.toolName === this.deps.agent.tools.plan?.tool;
+  }
+
+  /**
+   * (sync) The owner's decision on `request`, with the mode an approved plan goes on in: every
+   * allow of the plan names it, so that none relies on the agent's own return to the mode from
+   * before plan. In plan, bypass in PB and the normal mode in P (`modeAfterPlan`, never plan); once
+   * plan was left (`/plan off` while the card waited), the mode in force; while a word's mode call
+   * is under way, the mode it sets stands for both (`modeSetting`). An approval read in plan
+   * also stores the switch's choice, drops `afterPlan` and opens `planApproving`, all before the
+   * agent has the answer.
+   */
+  private planAnswer(request: PermissionRequest | QuestionRequest, decision: Decision): Decision {
+    const plan = this.deps.agent.capabilities.permissionModes.plan;
+    if (plan === null || !this.isPlanRequest(request)) return decision;
+    if (!("allow" in decision) || !decision.allow) return decision;
+    // A word's mode call under way reaches the agent first: the answer goes by what it sets.
+    const setting = this.modeSetting;
+    const planning = setting === null ? this.planning : setting === plan;
+    if (!planning) return { ...decision, mode: this.notBypassAgainst(setting ?? this.mode, plan) };
+    const mode = this.modeAfterPlan(plan);
+    const pending = this.afterPlan;
+    if (pending !== undefined) {
+      this.deps.state.setBypass(this.channelId, this.threadId, pending.choice);
+    }
+    this.afterPlan = undefined;
+    this.planApproving = true;
+    return { ...decision, mode: this.notBypassAgainst(mode, plan) };
+  }
+
+  /**
+   * `mode`, unless it is bypass the stored switch does not give: then the mode the plan leads to.
+   * A mode a late report left in force never reaches the agent as an approval's.
+   */
+  private notBypassAgainst(mode: string, plan: string): string {
+    return this.isBypassMode(mode) && !this.bypass ? this.modeAfterPlan(plan) : mode;
   }
 
   /**

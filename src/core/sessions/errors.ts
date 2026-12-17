@@ -97,6 +97,25 @@ export class PlanNotSet extends Error {
 }
 
 /**
+ * A `/plan` or `/bypass` word came between the plan's approval and the mode the agent said it set:
+ * refused, nothing changed.
+ */
+export class PlanJustApproved extends Error {
+  constructor() {
+    super("the plan was just approved");
+    this.name = "PlanJustApproved";
+  }
+}
+
+/** `/bypass on` while a request to approve a plan waits: refused, nothing changed. */
+export class BypassWaitsForPlan extends Error {
+  constructor() {
+    super("a plan waits for its approval");
+    this.name = "BypassWaitsForPlan";
+  }
+}
+
+/**
  * An install is replacing pardner's own copy: no agent process starts until it ends,
  * since a new one would run the new copy's agent under the old code, or a half-written copy. A
  * session already connected is not touched.

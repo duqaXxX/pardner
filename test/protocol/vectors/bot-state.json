@@ -644,6 +644,18 @@
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"plan\",\"advisor\":\"claude-opus-5-5\"},\"working\":[]}"
   },
   {
+   "name": "plan first, then bypass",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":true},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":true},\"working\":[]}"
+  },
+  {
+   "name": "plan first, then bypass, with an advisor",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"bypass\",\"plan\":true,\"advisor\":\"opus\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"bypass\",\"plan\":true,\"advisor\":\"opus\"},\"working\":[]}"
+  },
+  {
    "name": "a folder of 1,024 code points",
    "op": "state-read",
    "text": "{\"folder\":\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
@@ -989,6 +1001,42 @@
    "name": "an advisor of 129 code points",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "plan beside the mode plan",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"plan\",\"plan\":true},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "plan beside the mode normal",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"plan\":true},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "plan false",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":false},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "plan as the number 1",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":1},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "plan as the text true",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":\"true\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "plan as null",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":null},\"working\":[]}",
    "fails": "bad-input"
   },
   {
@@ -1444,6 +1492,39 @@
     "working": []
    },
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"opus\"},\"working\":[]}"
+  },
+  {
+   "name": "a state that plans first, then bypass",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "bypass",
+     "plan": true
+    },
+    "working": []
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\",\"plan\":true},\"working\":[]}"
+  },
+  {
+   "name": "a state with plan beside the mode plan",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "plan",
+     "plan": true
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
   },
   {
    "name": "a state with an empty advisor",

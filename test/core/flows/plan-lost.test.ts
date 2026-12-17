@@ -47,6 +47,7 @@ function reportedMode(world: HoldWorld): string | undefined {
 
 const OFF = named(texts.PLAN_LOST, PLAIN_NAMES);
 const OFF_BYPASS = named(texts.PLAN_LOST_BYPASS, PLAIN_NAMES);
+const OFF_BYPASS_OFF = named(texts.PLAN_LOST_BYPASS_OFF, PLAIN_NAMES);
 const NORMAL = { model: "default", effort: "default", mode: "normal", bypass: false };
 
 /** The lines on a lost plan mode the core told the thread, with the options it gave each. */
@@ -54,7 +55,7 @@ function lost(world: HoldWorld, ref: ThreadRef) {
   return world.chat
     .calls("tell")
     .filter((call) => call.ref?.channel === ref.channel && call.ref.thread === ref.thread)
-    .filter((call) => call.args[0] === OFF || call.args[0] === OFF_BYPASS)
+    .filter((call) => [OFF, OFF_BYPASS, OFF_BYPASS_OFF].includes(call.args[0] as string))
     .map((call) => [call.args[0], call.args[1]]);
 }
 
@@ -63,6 +64,10 @@ const off = (settings: Partial<ThreadSettings> = {}) => [
 ];
 const offBypass = (settings: Partial<ThreadSettings> = {}) => [
   [OFF_BYPASS, { settings: { ...NORMAL, mode: "bypass", bypass: true, ...settings } }],
+];
+// Bypass waited for the plan's approval: it is off with the plan.
+const offBypassOff = (settings: Partial<ThreadSettings> = {}) => [
+  [OFF_BYPASS_OFF, { settings: { ...NORMAL, ...settings } }],
 ];
 
 interface Setup {
@@ -292,28 +297,34 @@ test("a thread in plan whose first message is gone is told nothing", LIMIT, asyn
   assert.deepEqual(lost(world, ref), []);
 });
 
-test("bypass on under the plan: the line says bypass is on", LIMIT, async (t) => {
+test("bypass on before the plan: the line says bypass is off too", LIMIT, async (t) => {
   const { world, ref } = await planThread(t, { bypass: true });
   await idleClose(world);
-  assert.deepEqual(lost(world, ref), offBypass());
+  assert.deepEqual(lost(world, ref), offBypassOff());
+  assert.equal(world.stored(ref)?.bypass, false);
 });
 
 test(
-  "a folder that starts in plan, with the thread's bypass on: the line says bypass",
+  "a folder that starts in plan, with the thread's bypass on: plan stays, the bypass that waited goes",
   LIMIT,
   async (t) => {
     const { world, ref } = await planThread(t, { native: PLAN_MODE, bypass: true });
     await idleClose(world);
-    assert.deepEqual(lost(world, ref), offBypass());
+    assert.deepEqual(lost(world, ref), []);
+    assert.equal(world.stored(ref)?.bypass, false);
   },
 );
 
-test("a folder that starts in bypass, no switch chosen: the line says bypass", LIMIT, async (t) => {
-  const { world, ref } = await planThread(t, { native: BYPASS_MODE });
-  assert.equal(world.stored(ref)?.bypass, null, "precondition: no switch is stored");
-  await idleClose(world);
-  assert.deepEqual(lost(world, ref), offBypass());
-});
+test(
+  "a folder that starts in bypass, no switch chosen: the line says bypass is off too",
+  LIMIT,
+  async (t) => {
+    const { world, ref } = await planThread(t, { native: BYPASS_MODE });
+    assert.equal(world.stored(ref)?.bypass, false, "the folder's bypass waits for the approval");
+    await idleClose(world);
+    assert.deepEqual(lost(world, ref), offBypassOff());
+  },
+);
 
 test(
   "a folder that starts in bypass, with the switch off: the line says normal",
@@ -349,8 +360,14 @@ test(
 test("plan set in the thread carries no `planStays`", LIMIT, async (t) => {
   const { world, ref } = await planThread(t);
   assert.deepEqual(world.session(ref).settings(), { ...NORMAL, mode: "plan" });
+  // Bypass waiting for the approval goes with the process, and plan stays in a folder that plans.
   const { world: other, ref: bypassed } = await planThread(t, { native: PLAN_MODE, bypass: true });
-  assert.deepEqual(other.session(bypassed).settings(), { ...NORMAL, mode: "plan", bypass: true });
+  assert.deepEqual(other.session(bypassed).settings(), {
+    ...NORMAL,
+    mode: "plan",
+    bypass: true,
+    planStays: true,
+  });
 });
 
 test("a start that is undone with plan as its choice is told nothing", LIMIT, async (t) => {
@@ -707,15 +724,33 @@ test("a logged plan of a thread whose stored switch is on is told as bypass", LI
   assert.deepEqual(lost(world, ref), offBypass({ model: "big", effort: "full" }));
 });
 
-test("a logged plan of a thread whose stored switch is off is told as normal", LIMIT, async (t) => {
-  const agent = new ModeAgent({ models: true, live: true, plan: true, words: WORDS });
-  const world = await HoldWorld.make(t, { agent });
-  const ref = await world.opened("hello");
-  await world.settle();
-  world.state.setBypass(ref.channel, ref.thread, false);
-  await world.inbound.planLost?.(ref, { ...LOGGED, bypass: true });
-  assert.deepEqual(lost(world, ref), off({ model: "big", effort: "full" }));
-});
+test(
+  "a logged plan with bypass under a switch stored off: bypass waited, and is off too",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ models: true, live: true, plan: true, words: WORDS });
+    const world = await HoldWorld.make(t, { agent });
+    const ref = await world.opened("hello");
+    await world.settle();
+    world.state.setBypass(ref.channel, ref.thread, false);
+    await world.inbound.planLost?.(ref, { ...LOGGED, bypass: true });
+    assert.deepEqual(lost(world, ref), offBypassOff({ model: "big", effort: "full" }));
+  },
+);
+
+test(
+  "a logged plan without bypass under a switch stored off is told as normal",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ models: true, live: true, plan: true, words: WORDS });
+    const world = await HoldWorld.make(t, { agent });
+    const ref = await world.opened("hello");
+    await world.settle();
+    world.state.setBypass(ref.channel, ref.thread, false);
+    await world.inbound.planLost?.(ref, LOGGED);
+    assert.deepEqual(lost(world, ref), off({ model: "big", effort: "full" }));
+  },
+);
 
 test(
   "a logged plan of a thread whose live session is in plan is told nothing",

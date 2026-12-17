@@ -380,13 +380,17 @@ const defaultsVectors = JSON.parse(
 ) as {
   cases: Array<{
     name: string;
-    content: { markdown: string; defaults?: ChannelDefaults };
+    content: { markdown: string; defaults?: ChannelDefaults & { plan?: true } };
     defaults: ChannelDefaults | null;
   }>;
 };
 
+/** The core's defaults for what the vectors write: plan with bypass is the mode plan with `bypass` there. */
+const asCore = ({ plan, ...wire }: ChannelDefaults & { plan?: true }): ChannelDefaults =>
+  plan ? { ...wire, mode: "plan", bypass: true } : wire;
+
 test(
-  "a channel line writes the defaults of an answer to a channel word in its first piece only, as the shared vectors read (session settings 3.3)",
+  "a channel line writes the defaults of an answer to a channel word in its first piece only, plan with bypass as the mode bypass with plan, as the shared vectors read (session settings 3.3)",
   DARWIN,
   async () => {
     const r = await rig();
@@ -398,7 +402,12 @@ test(
       const channel = provider(r, b).channel(message.ref.channel);
       const written = defaultsVectors.cases.filter((c) => c.defaults !== null);
       for (const { content } of written)
-        await channel.notice(content.markdown, undefined, undefined, content.defaults);
+        await channel.notice(
+          content.markdown,
+          undefined,
+          undefined,
+          content.defaults && asCore(content.defaults),
+        );
       // Two pieces: the defaults ride the first.
       const long = "a".repeat(65_537);
       const defaults = { model: "opus", effort: "high", mode: "plan" } as const;

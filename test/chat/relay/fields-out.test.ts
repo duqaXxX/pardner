@@ -228,6 +228,29 @@ test("the line of a lost plan mode writes the settings field it carries (#514)",
   };
   await planLost(deps as never)(ref, PLAN);
   assert.deepEqual(fields(w.queued).at(-1), ["settings", { settings: NORMAL }]);
+  // The name of a mode the lost process ran says nothing of the next one.
+  await planLost(deps as never)(ref, { ...PLAN, bypass: true, runs: "planning" });
+  assert.deepEqual(fields(w.queued).at(-1), [
+    "settings",
+    { settings: { ...NORMAL, mode: "bypass", bypass: true } },
+  ]);
+});
+
+test("settings that changed with no line write the settings field alone, with the name of the mode, and the same again writes nothing", async () => {
+  const w = setup();
+  await w.thread.tell("Plan mode is on.", { settings: { ...PLAN, runs: "planning" } });
+  const before = w.queued.length;
+  await w.thread.settingsChanged?.({ ...NORMAL, runs: "asking" });
+  assert.equal(texts(w.queued).length, 1, "no line");
+  assert.deepEqual(fields(w.queued).at(-1), [
+    "settings",
+    { settings: { ...NORMAL, runs: "asking" } },
+  ]);
+  assert.equal(w.queued.length, before + 1);
+  await w.thread.settingsChanged?.({ ...NORMAL, runs: "asking" });
+  assert.equal(w.queued.length, before + 1, "the same settings write no field");
+  const refused = setup([false]);
+  await assert.doesNotReject(refused.thread.settingsChanged?.(NORMAL) ?? Promise.resolve());
 });
 
 const turnEnd = (over: Partial<TurnEndFields> = {}): TurnEndFields => ({

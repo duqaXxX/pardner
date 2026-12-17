@@ -15,7 +15,7 @@ import { fail, ok, type Result } from "./result.ts";
 export const FIELD_SLOTS = ["title", "settings", "work", "note"] as const;
 export type FieldSlot = (typeof FIELD_SLOTS)[number];
 
-/** What a thread runs with, as a turn-end carries it: `mode` is the one in force, `bypass` the thread's stored switch. */
+/** What a thread runs with, as a turn-end carries it: `mode` is the one in force, `bypass` the thread's switch (in plan, what follows the approval), `runs` the name of the mode in force. */
 export interface FieldSettings {
   model: string;
   effort: string;
@@ -25,6 +25,8 @@ export interface FieldSettings {
   advisor?: string | undefined;
   /** Plan stays in a new process of the agent; written only when true. */
   planStays?: true | undefined;
+  /** The name of the mode in force, 1 to 64 characters (code points); absent from a bot that does not say it. */
+  runs?: string | undefined;
 }
 
 /** The value of one slot: the content of its field message, and the slot. */
@@ -39,6 +41,7 @@ export type FieldValue =
 const KIND_EDIT = 11;
 const MAX_NOTE = 500;
 const MAX_COST = 1_000_000_000;
+const MAX_RUNS = 64;
 const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
 
 /** The name the field message of `slot` in the thread rooted at `root` names as its `re`: a slot outside the four throws. */
@@ -67,13 +70,18 @@ export function fieldSlot(
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const filled = (v: unknown): v is string => typeof v === "string" && v !== "";
+/** A name of the mode in force (`FieldSettings.runs`): 1 to 64 code points. */
+export const isRuns = (v: unknown): v is string =>
+  // A code point is one or two UTF-16 units: a longer string is refused before it is split.
+  filled(v) && v.length <= 2 * MAX_RUNS && [...v].length <= MAX_RUNS;
 
 function readSettings(v: unknown): FieldSettings | undefined {
   if (!record(v)) return undefined;
-  const { model, effort, mode, bypass, advisor, planStays } = v;
+  const { model, effort, mode, bypass, advisor, planStays, runs } = v;
   if (!filled(model) || !filled(effort) || !MODES.includes(mode) || typeof bypass !== "boolean")
     return undefined;
   if (advisor !== undefined && !filled(advisor)) return undefined;
+  if (runs !== undefined && !isRuns(runs)) return undefined;
   return {
     model,
     effort,
@@ -81,6 +89,7 @@ function readSettings(v: unknown): FieldSettings | undefined {
     bypass,
     ...(advisor !== undefined && { advisor }),
     ...(planStays === true && { planStays }), // as the bot reads it: anything but true is no word
+    ...(runs !== undefined && { runs }),
   };
 }
 
@@ -147,6 +156,7 @@ function contentOf(v: FieldValue): string {
           bypass: s.bypass,
           ...(s.advisor !== undefined && { advisor: s.advisor }),
           ...(s.planStays === true && { planStays: true }),
+          ...(s.runs !== undefined && { runs: s.runs }),
         },
       });
     }

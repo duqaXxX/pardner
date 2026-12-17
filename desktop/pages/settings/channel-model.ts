@@ -10,7 +10,12 @@ import type { Hex } from "../shared/reading/ids.ts";
 import type { Bind } from "../shared/reading/message.ts";
 import { botName, isLabel, senderName } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
-import { DEFAULT_WORD, modeTitle, type SessionChoice } from "../shared/reading/session-settings.ts";
+import {
+  DEFAULT_WORD,
+  defaultSwitches,
+  type SessionChoice,
+  switchesTitle,
+} from "../shared/reading/session-settings.ts";
 
 export const EMPTY_LINE = "No bot is set up here. Mention one in the channel to set it up.";
 export const OFFERED_LINE =
@@ -54,7 +59,7 @@ function startsWords(choice: SessionChoice | undefined, bot: Hex, reading: Readi
     choice.advisor === undefined
       ? ""
       : ` · Advisor ${shownInProse(models?.find((m) => m.value === choice.advisor)?.name ?? choice.advisor)}`;
-  return `${model} · Effort ${shownInProse(choice.effort)} · ${modeTitle(choice.mode)}${advisor}`;
+  return `${model} · Effort ${shownInProse(choice.effort)} · ${switchesTitle(defaultSwitches(choice))}${advisor}`;
 }
 
 /**

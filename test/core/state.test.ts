@@ -1633,6 +1633,43 @@ test("a default advisor that is no text, or is empty, is read as none, the rest 
   }
 });
 
+test("plan with bypass after it is kept by the file as `bypass` beside the mode plan, which an older reader reads as plan", () => {
+  const path = join(scratch(), "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, "/work/app");
+  store.setDefaults(CHANNEL, { ...PLAN_DEFAULTS, bypass: true });
+  assert.deepEqual(read(path).channels[CHANNEL]?.defaults, { ...PLAN_DEFAULTS, bypass: true });
+  assert.deepEqual(new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults, {
+    ...PLAN_DEFAULTS,
+    bypass: true,
+  });
+  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
+  assert.deepEqual(read(path).channels[CHANNEL]?.defaults, PLAN_DEFAULTS, "off writes no key");
+  // Only `true` beside plan is read: any other value, or beside another mode, is dropped alone.
+  for (const [mode, bypass] of [
+    ["plan", false],
+    ["plan", "true"],
+    ["plan", 1],
+    ["bypass", true],
+    ["normal", true],
+  ] as const) {
+    const old = join(scratch(), "state.json");
+    writeFileSync(
+      old,
+      JSON.stringify({
+        version: 3,
+        ...MODULES,
+        channels: { [CHANNEL]: { directory: "/a", defaults: { ...PLAN_DEFAULTS, mode, bypass } } },
+      }),
+    );
+    assert.deepEqual(
+      new StateStore(old, { modules: MODULES }).channel(CHANNEL)?.defaults,
+      { ...PLAN_DEFAULTS, mode },
+      `${mode} with ${String(bypass)}`,
+    );
+  }
+});
+
 test("a bind keeps the channel's defaults (design round 1, finding 5)", () => {
   const path = join(scratch(), "state.json");
   const store = new StateStore(path, { modules: MODULES });

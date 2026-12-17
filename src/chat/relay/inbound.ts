@@ -10,7 +10,7 @@ import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { type FieldSlot, fieldSlot, readField } from "../../protocol/fields.ts";
+import { type FieldSlot, fieldSlot, isRuns, readField } from "../../protocol/fields.ts";
 import { SEAL_OVERHEAD } from "../../protocol/files.ts";
 import {
   answerName,
@@ -187,12 +187,13 @@ function itemOf(
 function settingsOf(value: unknown): ThreadSettings | undefined {
   const given = record(value);
   if (given === undefined) return undefined;
-  const { model, effort, mode, bypass, advisor, planStays } = given;
+  const { model, effort, mode, bypass, advisor, planStays, runs } = given;
   if (typeof model !== "string" || model === "" || typeof effort !== "string" || effort === "")
     return undefined;
   if (mode !== "normal" && mode !== "plan" && mode !== "bypass") return undefined;
   if (typeof bypass !== "boolean") return undefined;
   if (advisor !== undefined && (typeof advisor !== "string" || advisor === "")) return undefined;
+  if (runs !== undefined && !isRuns(runs)) return undefined;
   return {
     model,
     effort,
@@ -200,6 +201,7 @@ function settingsOf(value: unknown): ThreadSettings | undefined {
     bypass,
     ...(advisor !== undefined && { advisor }),
     ...(planStays === true && { planStays }),
+    ...(runs !== undefined && { runs }),
   };
 }
 

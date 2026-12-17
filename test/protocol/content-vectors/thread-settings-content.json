@@ -1,7 +1,7 @@
 {
   "structure": "thread-settings-content",
-  "version": 4,
-  "source": "session settings in the composer design (#72), section 3.5, 2026-11-30; synthetic models. `content` is the JSON of a kind 1 message of the bot's, a line that answers /model, /effort, /bypass or /plan in a thread (`say`: tell) or a work's end (`say` `turn-end`, the word the bot writes since version 3, 2026-12-14, and `footer`, the one an older bot wrote for it: the `footer` cases are reader cases, the bot writes none); `settings` is what a reader takes from it, null when it skips the field and draws the text alone. The four fields are read together: one that does not read leaves the others unread. `mode` is what is in force (plan hides bypass); `bypass` is the thread's stored switch. `advisor` (#420, 2026-12-14) is optional beside them: absent is off, a model name is read with the rest, a value that is no text or is empty leaves the whole `settings` unread. `planStays` (#514, version 4, 2026-12-16) is optional beside them, true and only with plan: a new process of the agent runs in plan too. The bot reads it back from its own messages at a start; a reader that does not know it, as the app, skips the key and takes the rest",
+  "version": 5,
+  "source": "session settings in the composer design (#72), section 3.5, 2026-11-30; synthetic models. `content` is the JSON of a kind 1 message of the bot's, a line that answers /model, /effort, /bypass or /plan in a thread (`say`: tell) or a work's end (`say` `turn-end`, the word the bot writes since version 3, 2026-12-14, and `footer`, the one an older bot wrote for it: the `footer` cases are reader cases, the bot writes none); `settings` is what a reader takes from it, null when it skips the field and draws the text alone. The four fields are read together: one that does not read leaves the others unread. `mode` is what is in force (plan hides bypass); `bypass` is the thread's stored switch. `advisor` (#420, 2026-12-14) is optional beside them: absent is off, a model name is read with the rest, a value that is no text or is empty leaves the whole `settings` unread. `planStays` (#514, version 4, 2026-12-16) is optional beside them, true and only with plan: a new process of the agent runs in plan too. The bot reads it back from its own messages at a start; a reader that does not know it, as the app, skips the key and takes the rest. `runs` (version 5, 2026-12-17) is optional beside them: the name of the mode in force, 1 to 64 characters (code points), written by a bot on every settings while it plans; a value that is no text, is empty or is longer leaves the whole `settings` unread",
   "cases": [
     {
       "name": "a line after /model",
@@ -153,6 +153,114 @@
         "say": "tell",
         "markdown": "x",
         "settings": { "model": "opus", "effort": "high", "mode": "normal", "bypass": false, "advisor": "" }
+      },
+      "settings": null
+    },
+    {
+      "name": "plan with bypass after it, and the name of the mode in force",
+      "content": {
+        "say": "tell",
+        "markdown": "Plan mode is on, with bypass after it.",
+        "settings": {
+          "model": "default",
+          "effort": "default",
+          "mode": "plan",
+          "bypass": true,
+          "runs": "plan"
+        }
+      },
+      "settings": {
+        "model": "default",
+        "effort": "default",
+        "mode": "plan",
+        "bypass": true,
+        "runs": "plan"
+      }
+    },
+    {
+      "name": "a turn-end message that names the mode in force",
+      "content": {
+        "say": "turn-end",
+        "markdown": "12s",
+        "settings": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "bypass": false,
+          "runs": "auto"
+        }
+      },
+      "settings": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal",
+        "bypass": false,
+        "runs": "auto"
+      }
+    },
+    {
+      "name": "a name of the mode of 64 characters",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "bypass": false,
+          "runs": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+        }
+      },
+      "settings": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal",
+        "bypass": false,
+        "runs": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+      }
+    },
+    {
+      "name": "a name of the mode of 65 characters",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "bypass": false,
+          "runs": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+        }
+      },
+      "settings": null
+    },
+    {
+      "name": "an empty name of the mode",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "bypass": false,
+          "runs": ""
+        }
+      },
+      "settings": null
+    },
+    {
+      "name": "a name of the mode that is no text",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "bypass": false,
+          "runs": true
+        }
       },
       "settings": null
     }

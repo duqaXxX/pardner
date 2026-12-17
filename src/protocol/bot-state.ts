@@ -35,8 +35,32 @@ export interface StateDefaults {
   model: string;
   effort: string;
   mode: "normal" | "plan" | "bypass";
+  /** Only beside the mode bypass: new threads plan first, and run in bypass once the plan is approved. Written only when true; a reader that does not know the key shows bypass. */
+  plan?: true | undefined;
   /** The agent's model name for the advisor; absent for off. A reader that does not know the key shows none. */
   advisor?: string | undefined;
+}
+
+/**
+ * The defaults as the bot keeps them, plan and bypass two switches (`mode` plan with `bypass`), in the shape the kind 8 and the
+ * answer to a channel's word carry: plan with bypass is the mode bypass with `plan`, so that a reader that does not know `plan`
+ * shows bypass.
+ */
+export function wireDefaults(d: {
+  model: string;
+  effort: string;
+  mode: "normal" | "plan" | "bypass";
+  bypass?: true | undefined;
+  advisor?: string | undefined;
+}): StateDefaults {
+  const both = d.mode === "plan" && d.bypass === true;
+  return {
+    model: d.model,
+    effort: d.effort,
+    mode: both ? "bypass" : d.mode,
+    ...(both && { plan: true }),
+    ...(d.advisor !== undefined && { advisor: d.advisor }),
+  };
 }
 
 /** A thread's root, by its sender (64 lowercase hex digits) and name (32). */
@@ -126,17 +150,19 @@ export class Usages extends Latest<Usage> {
   }
 }
 
-// An optional text: absent is off, a key of another type or length refuses the whole item (crypto.md 9).
+// `plan` is true beside bypass or absent; an optional text: absent is off, a key of another type or length refuses the whole item (crypto.md 9).
 const readDefaults = (v: unknown): StateDefaults | undefined =>
   record(v) &&
   text(v.model, 1, 128) &&
   text(v.effort, 1, 32) &&
   MODES.includes(v.mode) &&
+  (v.plan === undefined || (v.plan === true && v.mode === "bypass")) &&
   (v.advisor === undefined || text(v.advisor, 1, 128))
     ? {
         model: v.model,
         effort: v.effort,
         mode: v.mode as StateDefaults["mode"],
+        ...(v.plan === true && { plan: true }),
         ...(v.advisor !== undefined && { advisor: v.advisor }),
       }
     : undefined;
@@ -194,6 +220,7 @@ export function encodeState(s: ChannelState): string {
       model: d.model,
       effort: d.effort,
       mode: d.mode,
+      ...(d.plan === true && { plan: true }),
       ...(d.advisor !== undefined && { advisor: d.advisor }),
     },
     working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),

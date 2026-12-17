@@ -80,11 +80,14 @@ The functions of this page:
 |---|---|---|
 | Title | The session's title | The session's title |
 | Subtitle | What it asks, the bot and the channel, as `Needs approval · <bot> · #<channel>` | The bot and the channel |
-| Body | The tool and its command or file, the command, the first question, or the session that holds the folder | `Done`, with how long the turn took when the bot says when it began |
+| Body | The tool and its command or file, the command, the first question, or the session that holds the folder | `Done`, with the time from the turn's start to the bot's last reply when the bot says when the turn began |
 | Buttons | `Allow` and `Deny`, `Run` and `Don’t run`, or `Send anyway` and `Don’t send`; none for the other requests | None |
 
 - A request is notified when it reaches the app while the app runs. What is already there at a start or after a new
   connection raises nothing.
+- `Work done` comes at the answer. When a background task outlives the turn, it waits for the message with which the bot
+  closes the work after the task's report, and none comes if the bot never writes that message
+  (see [the thread](desktop-thread.md)).
 - A request's notification is removed once the request no longer waits, and when the Mac stops being paired. `Work
   done` stays until you clear it or the app quits.
 - A press on the notification brings the app forward on the thread.

@@ -4,11 +4,14 @@
  * leaves no row but a failed one. The send is the page's `channels:send` with no draft: there is nothing for the store to hold.
  */
 import type { Outgoing } from "../../../composer-rules.ts";
+import { shownInProse } from "../../shared/markdown/marks.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
+import { botName, isLabel } from "../../shared/reading/naming.ts";
 import {
-  type SessionMode,
   SessionWord,
+  type Switches,
   type ThreadSettings,
+  threadSwitches,
 } from "../../shared/reading/session-settings.ts";
 import { availabilityOf, sessionBot, type Where } from "./availability.ts";
 
@@ -72,13 +75,46 @@ export function chooseEffort(world: Where, value: string): Outgoing | undefined 
   return controlPrompt(world, SessionWord.effort(value));
 }
 
-/** The mode's word; a thread that has reported nothing gets the word that reaches the mode whatever it runs, and one that has gets none for the mode in force. */
-export function chooseMode(world: Where, value: SessionMode): Outgoing | undefined {
+/**
+ * Why Bypass cannot be turned on now, none when it can. A bot from before the two switches takes a `/bypass` word as leaving plan, into bypass
+ * for `/bypass on`; such a bot names no mode in force (`runs`), and its version says nothing, since a build of the new bot has the old one's.
+ */
+export function bypassGate(world: Where): string | undefined {
   const reported = threadSettings(world);
-  const word = reported
-    ? SessionWord.change(value, reported.choice.mode, reported.bypass)
-    : SessionWord.mode(value);
-  return word === undefined ? undefined : controlPrompt(world, word);
+  const bot = sessionBot(world);
+  if (!bot || reported?.choice.mode !== "plan" || reported.runs !== undefined) return undefined;
+  const name = botName(bot.id, world.reading, bot.label);
+  const shown = isLabel(bot.id, world.reading, bot.label) ? `\u201c${name}\u201d` : name;
+  return `Update ${shownInProse(shown)} to combine Plan and Bypass`;
+}
+
+/**
+ * The word of a press on Mode or on Bypass, which moves that switch alone: none for the position the bot reported or for an On that
+ * cannot be pressed. A press of Plan or of Bypass Off, the two that narrow what the session may do, always has its word: the opposite press
+ * before it may not have been reported yet. A thread that has reported nothing gets the word of the press, whatever it runs.
+ */
+export function chooseSwitch(
+  world: Where,
+  which: keyof Switches,
+  on: boolean,
+): Outgoing | undefined {
+  if (which === "bypass" && on && bypassGate(world) !== undefined) return undefined;
+  const reported = threadSettings(world);
+  const narrows = which === "plan" ? on : !on;
+  if (!narrows && reported && threadSwitches(reported)[which] === on) return undefined;
+  return controlPrompt(world, SessionWord[which](on));
+}
+
+/**
+ * What a press on Mode or on Bypass sends, in order. Before a report, Normal turns bypass off first: the thread may plan with bypass after
+ * it, and `/plan off` alone would put bypass in force.
+ */
+export function pressSwitch(world: Where, which: keyof Switches, on: boolean): Outgoing[] {
+  const first =
+    which === "plan" && !on && !threadSettings(world)
+      ? chooseSwitch(world, "bypass", false)
+      : undefined;
+  return [first, chooseSwitch(world, which, on)].filter((word) => word !== undefined);
 }
 
 const valuesAreOff = (world: Where) => threadSettings(world) === undefined;

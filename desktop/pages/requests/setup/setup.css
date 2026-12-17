@@ -205,6 +205,13 @@
   color: var(--color-muted);
 }
 
+/* Under the help line, at the block's own gap. */
+.pd-setup .pd-setup-note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}
+
 /* The bot's own words: their lines as written, and a selection can copy them. */
 .pd-setup .pd-form-problem {
   white-space: pre-wrap;

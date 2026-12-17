@@ -15,7 +15,7 @@ The sections of this page:
 | `@anthropic-ai/claude-agent-sdk` | `McpSdkServerConfigWithInstance` | type | daemon-tools.ts: daemonServer | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `HookCallback` | type | session.ts: ClaudeSession.#hook | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `Options` | type | session.ts: QueryFunction, ClaudeSession.#options | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `PermissionMode` | type | session.ts: QueryHandle, modeOf | reference | none |
+| `@anthropic-ai/claude-agent-sdk` | `PermissionMode` | type | requests.ts: permissionResult; session.ts: QueryHandle, modeOf | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `PermissionResult` | type | requests.ts: permissionResult, questionResult | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `SDKSessionInfo` | type | info.ts: listedSession | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `SDKUserMessage` | type | prompt.ts: Content, userMessage; session.ts: QueryFunction, ClaudeSession | reference | none |
@@ -74,6 +74,10 @@ The sections of this page:
 | `PermissionResult` | `behavior` | option | requests.ts: permissionResult, questionResult | reference | none |
 | `PermissionResult` | `message` | option | requests.ts: permissionResult, questionResult | reference | none |
 | `PermissionResult` | `updatedInput` | option | requests.ts: permissionResult, questionResult | reference | none |
+| `PermissionResult` | `updatedPermissions` | option | requests.ts: permissionResult | reference | none |
+| `PermissionUpdate` | `type` | option | requests.ts: permissionResult | reference | none |
+| `PermissionUpdate` | `mode` | option | requests.ts: permissionResult | reference | none |
+| `PermissionUpdate` | `destination` | option | requests.ts: permissionResult | reference | none |
 | `Settings` | `effortLevel` | option | session.ts: ClaudeSession.setEffort | package | none |
 | `ResolvedSettings` | `effective` | field | advisor.ts: advisorAvailable | reference | none |
 | `Settings` | `advisorModel` | option | session.ts: ClaudeSession.setAdvisor | package | none |
@@ -204,14 +208,16 @@ The sections of this page:
 | `HookEvent` | `"PostModelSwitch"` | value | session.ts: ClaudeSession.#options | reference | P26 |
 | `HookEvent` | `"PostToolUse"` | value | session.ts: ClaudeSession.#options | reference | none |
 | `HookEvent` | `"Stop"` | value | session.ts: ClaudeSession.#options | reference | none |
-| `PermissionMode` | `"acceptEdits"` | value | session.ts: PERMISSION_MODES | reference | none |
+| `PermissionMode` | `"acceptEdits"` | value | capabilities.ts: CAPABILITIES; session.ts: PERMISSION_MODES | reference | none |
 | `PermissionMode` | `"auto"` | value | capabilities.ts: CAPABILITIES; session.ts: PERMISSION_MODES | reference | none |
 | `PermissionMode` | `"bypassPermissions"` | value | capabilities.ts: CAPABILITIES; session.ts: PERMISSION_MODES | reference | none |
 | `PermissionMode` | `"default"` | value | capabilities.ts: CAPABILITIES; session.ts: PERMISSION_MODES | reference | none |
-| `PermissionMode` | `"dontAsk"` | value | session.ts: PERMISSION_MODES | reference | none |
+| `PermissionMode` | `"dontAsk"` | value | capabilities.ts: CAPABILITIES; session.ts: PERMISSION_MODES | reference | none |
 | `PermissionMode` | `"plan"` | value | capabilities.ts: CAPABILITIES; session.ts: PERMISSION_MODES | reference | none |
 | `PermissionResult.behavior` | `"allow"` | value | requests.ts: permissionResult, questionResult | reference | none |
 | `PermissionResult.behavior` | `"deny"` | value | requests.ts: permissionResult, questionResult | reference | none |
+| `PermissionUpdate.type` | `"setMode"` | value | requests.ts: permissionResult | reference | none |
+| `PermissionUpdate.destination` | `"session"` | value | requests.ts: permissionResult | reference | none |
 | `SDKAssistantMessageError` | `"authentication_failed"` | value | translate.ts: AUTHENTICATION_FAILED, assistant | package | none |
 | `SDKMessageOrigin.kind` | `"human"` | value | translate.ts: result | reference | none |
 | `SDKMessageOrigin.kind` | `"peer"` | value | translate.ts: user | reference | none |

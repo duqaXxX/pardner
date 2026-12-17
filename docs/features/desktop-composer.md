@@ -200,9 +200,17 @@ The functions of this page:
 
 ### Details
 
-- In a session's thread the card has a `Session settings` button that opens a popover with the model, the effort and
-  the mode. A pick sends the matching word to the session's bot as a prompt; the pickers show what the bot reported,
-  never the value just sent.
+- In a session's thread the card has a `Session settings` button that opens a popover with the model, the effort, `Mode`
+  (`Normal` or `Plan`) and `Bypass` (`Off` or `On`). A pick sends the matching word to the session's bot as a prompt; the
+  pickers show what the bot reported, never the value just sent.
+- `Mode` sends `/plan on` or `/plan off` and `Bypass` sends `/bypass on` or `/bypass off`: each pick moves its own switch.
+  `Off` sends its word also while the bot's last report already says off, so that it undoes an `On` the bot has not
+  answered yet. A press on `Plan` does the same: it sends `/plan on` whatever the last report says. Before the bot has reported the thread's settings, `Normal` sends `/bypass off` and then `/plan off`.
+  With `Plan` and `On`, the thread runs in bypass once you approve its plan, or at once when you pick `Normal`. A line
+  under the two says what the reported pair does, and while the thread plans a second one says what can still run.
+- While the thread plans and its bot's settings do not name the mode in force, `On` under `Bypass` cannot be picked and
+  says `Update <bot> to combine Plan and Bypass`: such a bot is from before the two switches and takes `/bypass on` as
+  leaving plan for bypass. `Off` stays available.
 - The model and the effort are off until the bot has reported the thread's settings, with its first reply.
 - `Stop` on the thread's activity row and on the sessions board sends `/stop` to the session's bot once for a press,
   and is off while the thread cannot take commands. A `/stop` that fails leaves a row with `Not sent.` and `Dismiss`

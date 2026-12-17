@@ -65,7 +65,7 @@ export function requestNote(
   };
 }
 
-/** Work that ended: the session's title over the bot and the channel, and `Done`, then how long the turn took when the bot said its start. */
+/** Work that ended: the session's title over the bot and the channel, and `Done`, then the time from the turn's start to the thread's last reply (a task's report included) when the bot said the start. */
 export function doneNote(
   reading: ReadingState,
   place: Place,

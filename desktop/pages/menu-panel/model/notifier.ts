@@ -14,7 +14,7 @@ import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { buttonsOf, doneNote, readNoteId, requestNote, requestNoteId } from "./notes.ts";
-import { type Change, changes, newest, type Place, threadAt } from "./plan.ts";
+import { type Change, changes, type Held, newest, type Place, threadAt } from "./plan.ts";
 
 export type NotifyPrefs = Pick<Prefs, "notifications" | "notifyWaiting" | "notifyDone">;
 
@@ -58,6 +58,8 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
   let gate = false;
   let generation = 0;
   let seen: ReadonlyMap<Hex, number> = new Map();
+  // The `Work done`s that wait for the report of a background task: of this connection and this pairing, in memory only.
+  let held: Held = new Map();
   let old: ReadingState | undefined;
   let wasPaired = false;
 
@@ -136,6 +138,7 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
     raised.clear();
     settling.clear();
     places.clear();
+    held = new Map();
     delivered((ids) => {
       // Paired again meanwhile: what is shown then is judged by the next adoption.
       if (!paired()) remove(ids.filter((id) => readNoteId(id)?.request !== undefined));
@@ -190,6 +193,7 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
     if (now.generation !== generation) {
       generation = now.generation;
       seen = new Map();
+      held = new Map();
       gate = false;
     }
     if (!gate && !history.loaded) return;
@@ -201,9 +205,10 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
     }
     settle();
     if (opening) adopt();
-    const found = changes(opening ? now : before, now, { seen, raised, again: again() });
+    const found = changes(opening ? now : before, now, { seen, raised, again: again(), held });
+    held = found.held;
     seen = newest(now);
-    for (const change of found) apply(change);
+    for (const change of found.changes) apply(change);
   }
 
   function answer(place: Place, key: string, button: Events["notify:press"]["button"]): boolean {

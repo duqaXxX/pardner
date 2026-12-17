@@ -158,12 +158,15 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
   if (!isRecord(list) || !Array.isArray(list.rows)) return reading;
   const apps = new Set<Hex>();
   const bots = new Set<Hex>();
+  const gone = new Set<Hex>();
   for (const row of list.rows) {
     if (!isRecord(row)) continue;
     const id = readHex(row.id, 32);
     if (id === undefined) continue;
-    if (row.kind === "bot") bots.add(id);
-    else if (row.kind === "app" && row.active === true) apps.add(id);
+    if (row.kind === "bot") {
+      bots.add(id);
+      if (row.active === false) gone.add(id);
+    } else if (row.kind === "app" && row.active === true) apps.add(id);
   }
   const names = byDevice(list.notes, (note) =>
     isRecord(note) && typeof note.name === "string" ? note.name : undefined,
@@ -171,7 +174,7 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
   const avatars = byDevice(list.avatars, (bytes) =>
     bytes instanceof Uint8Array ? bytes : undefined,
   );
-  return setBotAvatars(setBotNames(setOwn(reading, apps, bots), names), avatars);
+  return setBotAvatars(setBotNames(setOwn(reading, apps, bots, gone), names), avatars);
 }
 
 /** Calls each listener that `skip` lets through, also after one threw, so that none is left holding the reading; then throws the first error. */
@@ -256,8 +259,15 @@ export function startReading(
         break;
       case "reset": {
         // The list and the readings are two streams: a new connection's list can come before its reset, so what it said stays.
-        const { generation, ownApps, ownBots, botNames, botAvatars } = reading;
-        const kept = { generation: generation + 1, ownApps, ownBots, botNames, botAvatars };
+        const { generation, ownApps, ownBots, goneBots, botNames, botAvatars } = reading;
+        const kept = {
+          generation: generation + 1,
+          ownApps,
+          ownBots,
+          goneBots,
+          botNames,
+          botAvatars,
+        };
         put({ ...emptyReading(), ...kept }, START);
         pages?.reset();
         break;

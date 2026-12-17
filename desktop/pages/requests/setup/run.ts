@@ -1,6 +1,7 @@
 /**
  * What the person does in a set-up window and the run of its button (plan P6, section 4): each
- * word goes as a control prompt after the bot answered the one before, a refusal stops there and what was taken stays. The composing windows
+ * word goes as a control prompt after the bot answered the one before, a refusal stops there and what was taken stays; Plan with bypass that
+ * the bot did not take as both ends with plan on and the run failed. The composing windows
  * hold the message of a first set-up: `started` is where the message was taken, `done` where it sent it, `failed` where it put it back,
  * and a window closed halfway is told by the main process.
  */
@@ -8,7 +9,14 @@ import type { HostApi, Sent } from "../../../host-interface.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import { type SessionChoice, settleChoice } from "../../shared/reading/session-settings.ts";
+import {
+  defaultSwitches,
+  type SessionChoice,
+  SessionWord,
+  type Switches,
+  settleChoice,
+  withSwitches,
+} from "../../shared/reading/session-settings.ts";
 import { notSentWords, SEND_FAILED } from "../cards/not-sent.ts";
 import {
   NEW_SETUP,
@@ -106,12 +114,25 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
     return answer;
   }
 
-  async function run(words: readonly string[]): Promise<void> {
+  async function run(words: readonly string[], { plan, bypass }: Switches): Promise<void> {
+    let last: Message | undefined;
     for (const word of words) {
       const answer = await ask(word);
       if (!answer) return;
       const refusal = refusalOf(word, answer, view().name);
       if (refusal !== undefined) return fail(refusal);
+      last = answer;
+    }
+    // The words of the two switches go last. A bot from before them takes `/bypass on` as leaving plan: plan goes back on.
+    const got = last?.defaults && defaultSwitches(last.defaults);
+    if (
+      plan &&
+      bypass &&
+      /^\/(plan|bypass) /.test(words.at(-1) ?? "") &&
+      !(got?.plan && got.bypass)
+    ) {
+      if (!(await ask(SessionWord.plan(true)))) return;
+      return fail(`Update ${view().name} to combine Plan and Bypass`);
     }
     // The form stays off: the window closes, and the step is said before the main process says `closed`.
     await step("done");
@@ -141,14 +162,20 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
       const models = world.get().reading.profiles.get(bot)?.models ?? [];
       put({ draft: change.model === undefined ? next : settleChoice(models, next) });
     },
+    /** A pick of Mode or of Bypass: the other switch stays as it is. */
+    flip(change: Partial<Switches>) {
+      const { editing, pickersOff, choice, switches } = view();
+      if (!editing || pickersOff !== undefined) return;
+      put({ draft: withSwitches(choice, { ...switches, ...change }) });
+    },
     /** The button: the run, or nothing while the button is off. */
     submit(): Promise<void> | undefined {
-      const { canSubmit, sends } = view();
+      const { canSubmit, sends, switches } = view();
       if (stopped || !canSubmit) return undefined;
       const start = kept() ?? { folder: "", unbound: false };
       put({ progress: "waiting", problem: undefined, start });
       void step("started");
-      return run(sends);
+      return run(sends, switches);
     },
     /** The window closes: nothing more is sent, and what was sent stays in force. */
     stop() {

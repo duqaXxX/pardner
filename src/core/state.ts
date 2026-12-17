@@ -157,7 +157,7 @@ export interface ChannelRecord {
   readonly directory: string | null;
   /** The folder the channel has, or had when `/unbind` removed it: written to disk and told in the kind 8. */
   readonly last: string;
-  /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass`, `/plan` at its top); null when none was set. */
+  /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass`, `/plan` at its top); null when none was set. On disk plan and bypass both on are `mode: "plan"` with `bypass: true`, which an older bot reads as plan. */
   readonly defaults: Choice | null;
   readonly threads: ReadonlyMap<string, ThreadState>;
 }
@@ -364,12 +364,14 @@ const MODES: ReadonlySet<unknown> = new Set(["normal", "plan", "bypass"]);
 /** A channel's `defaults`; one that is not whole is read as none. */
 function parseDefaults(value: unknown): Choice | null {
   if (!isRaw(value)) return null;
-  const { model, effort, mode, advisor } = value;
+  const { model, effort, mode, bypass, advisor } = value;
   return typeof model === "string" && typeof effort === "string" && MODES.has(mode)
     ? {
         model,
         effort,
         mode: mode as Choice["mode"],
+        // Plan with bypass after the approval; never bypass alone, whatever else the key holds.
+        ...(mode === "plan" && bypass === true && { bypass }),
         ...(typeof advisor === "string" && advisor !== "" && { advisor }),
       }
     : null;
@@ -1055,6 +1057,7 @@ export class StateStore {
                 model: c.defaults.model,
                 effort: c.defaults.effort,
                 mode: c.defaults.mode,
+                ...(c.defaults.bypass === true && { bypass: true }),
                 ...(c.defaults.advisor !== undefined && { advisor: c.defaults.advisor }),
               },
             }),

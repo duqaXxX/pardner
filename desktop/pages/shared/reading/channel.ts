@@ -218,14 +218,14 @@ export class ChannelDraft {
   }
 
   /** The thread a message of a channel belongs to, once read, or none: the message stands in the channel's list. */
-  #route(m: Message): string | undefined {
+  #route(m: Message, ctx: FoldContext): string | undefined {
     const { threadOf } = this.#d.now;
     const re = m.re && refKey(m.re);
     switch (m.body.is) {
       case "prompt":
       case "text":
         if (m.thread !== undefined) return m.thread;
-        this.#ensure(m.key).setRoot(m);
+        this.#ensure(m.key).setRoot(m, ctx);
         // A state of the bot can name the thread before its root is held.
         this.#aside(m.key);
         this.#d.push("timeline", m.position);
@@ -283,8 +283,10 @@ export class ChannelDraft {
         d.put("github", m.sender, state.github);
         // Only the threads this state or the one before it names can change.
         const before = d.now.working.get(m.sender) ?? noSet<string>();
-        d.put("working", m.sender, state.working);
-        for (const key of new Set([...before, ...state.working])) this.#aside(key);
+        // A removed bot writes no state that would end what its last one names.
+        const working = ctx.goneBots.has(m.sender) ? noSet<string>() : state.working;
+        d.put("working", m.sender, working);
+        for (const key of new Set([...before, ...working])) this.#aside(key);
       }
       return;
     }
@@ -410,7 +412,7 @@ export class ChannelDraft {
         return;
       }
     }
-    const key = this.#route(m);
+    const key = this.#route(m, ctx);
     if (key === undefined) return;
     d.put("threadOf", m.key, key);
     const thread = this.#ensure(key);

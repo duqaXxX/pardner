@@ -395,7 +395,7 @@ test("a restart rebuilds a stored thread with its bypass", async (t) => {
   await restarted.close();
 });
 
-test("plan mode is session only: a reconnect does not reapply it, and a bypass word ends it", async (t) => {
+test("plan mode is session only: a reconnect does not reapply it, and setting bypass on the session ends it", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] }, {});
   const session = h.session();
   await (await session.submit("list the files")).done.wait(); // the thread's start is behind it
@@ -405,7 +405,7 @@ test("plan mode is session only: a reconnect does not reapply it, and a bypass w
   assert.ok((await session.status()).includes("Mode: `plan`"));
   // Nothing is stored about it.
   assert.equal(thread(h).bypass, null);
-  // A bypass word sets a mode of its own, which replaces plan.
+  // `setBypass` sets a mode of its own, which replaces plan; the owner's `/bypass` word does not call it while planning.
   await session.setBypass(true);
   assert.ok(!session.planning);
   assert.deepEqual(h.clients[0]?.modes, ["plan", "bypassPermissions"]);

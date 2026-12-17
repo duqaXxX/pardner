@@ -626,6 +626,47 @@ test(
 );
 
 test(
+  "a state writes defaults that plan with bypass after it as the mode bypass with plan, which an older reader shows as bypass",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const other = await r.open(8);
+    const { o, source } = fakeSource();
+    const b = botOn(r, { botState: true });
+    try {
+      o.channels.set(hex(r.talk.channel), {
+        ...STATE,
+        defaults: { ...STATE.defaults, mode: "plan", bypass: true, advisor: "opus" },
+      });
+      o.channels.set(hex(other.channel), {
+        ...STATE,
+        defaults: { ...STATE.defaults, mode: "plan" },
+      });
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(
+        async () => (await states(r)).length === 1 && (await states(r, other.channel)).length === 1,
+      );
+      assert.deepEqual(stateBody((await states(r))[0]).defaults, {
+        model: "default",
+        effort: "default",
+        mode: "bypass",
+        plan: true,
+        advisor: "opus",
+      });
+      assert.deepEqual(stateBody((await states(r, other.channel))[0]).defaults, {
+        model: "default",
+        effort: "default",
+        mode: "plan",
+      });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
   "a usage with a cost is written with it, as the turn-end message carries it",
   DARWIN,
   async () => {

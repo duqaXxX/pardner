@@ -15,6 +15,16 @@ export const CAPABILITIES: Capabilities = Object.freeze({
     auto: "auto",
     bypass: "bypassPermissions",
     plan: "plan",
+    // The owner's words for each `PermissionMode`, which the app shows as `Normal (auto)`: short,
+    // lower case, in the terminal's own sense of each mode.
+    names: Object.freeze({
+      default: "ask first",
+      acceptEdits: "accept edits",
+      auto: "auto",
+      dontAsk: "don't ask",
+      plan: "plan",
+      bypassPermissions: "bypass",
+    }),
   }),
   subagents: true,
   backgroundTasks: true,

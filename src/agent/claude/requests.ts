@@ -7,7 +7,7 @@
  * updated input (code.claude.com/docs/en/agent-sdk/user-input): this is the permission protocol,
  * not rendering.
  */
-import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, PermissionMode, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../values.ts";
 import type {
   PermissionAnswer,
@@ -108,10 +108,23 @@ export function toRequest(
   };
 }
 
-/** The owner's answer to a permission request for a call that had `input`. */
+/**
+ * The owner's answer to a permission request for a call that had `input`. A mode goes as a
+ * session-only `setMode` update: on the approval of a plan it sets the mode that follows, over the
+ * one Claude Code would restore (measured, SDK 0.3.350, 2026-12-17: one `system:status` with the
+ * answer's mode before the call's result, no settings file written).
+ */
 export function permissionResult(answer: PermissionAnswer, input: Input): PermissionResult {
   if (!answer.allow) return { behavior: "deny", message: answer.message };
-  return { behavior: "allow", updatedInput: { ...input } };
+  if (answer.mode === undefined) return { behavior: "allow", updatedInput: { ...input } };
+  return {
+    behavior: "allow",
+    updatedInput: { ...input },
+    // The core sends only a mode this agent declared or reported (`permissionModes`, `info`).
+    updatedPermissions: [
+      { type: "setMode", mode: answer.mode as PermissionMode, destination: "session" },
+    ],
+  };
 }
 
 /** What `annotations` holds for one question: the notes and the preview of the option picked. */

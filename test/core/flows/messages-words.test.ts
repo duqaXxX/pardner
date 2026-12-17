@@ -252,14 +252,16 @@ test("/plan off with bypass on returns to bypass, and /status shows plan meanwhi
   assert.ok(world.shown(ref).at(-1)?.includes("Mode: `unrestricted`"));
 });
 
-test("/bypass on during plan mode ends plan mode", async (t) => {
+test("/bypass on during plan mode keeps plan mode and sends the agent nothing", async (t) => {
   const agent = new WithPlan();
   const world = await MessagesWorld.make(t, { agent });
   const ref = await world.opened();
   await world.says("/plan", ref.thread);
   await world.says("/bypass on", ref.thread);
+  assert.equal(world.shown(ref).at(-1), named(texts.BYPASS_ON_PLANNING, PLAIN_NAMES));
   await world.says("/status", ref.thread);
-  assert.ok(world.shown(ref).at(-1)?.includes("Mode: `unrestricted`"));
+  assert.ok(world.shown(ref).at(-1)?.includes("Mode: `planning`"));
+  assert.deepEqual(agent.modes, ["planning"]);
 });
 
 test("/plan before the setup is started changes nothing", async (t) => {

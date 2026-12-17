@@ -122,6 +122,8 @@ export interface FieldPlaces {
 export interface FoldContext {
   readonly own: ReadonlySet<Hex>;
   readonly ownBots: ReadonlySet<Hex>;
+  /** The own bots the person removed: what they left running, and what their last state says they work on, counts for nothing. */
+  readonly goneBots: ReadonlySet<Hex>;
 }
 
 export interface Thread {
@@ -133,6 +135,8 @@ export interface Thread {
   readonly bot?: Hex;
   /** The session's bot names the thread as one it works on with no prompt of the owner open, in its newest state of the channel. */
   readonly aside?: true;
+  /** The session's bot is one of the person's that was removed: it writes no end of what it left running. */
+  readonly gone?: true;
   readonly items: readonly Item[];
   readonly prompts: ReadonlyMap<string, PromptStatus>;
   /** When the bot started each prompt it did, by the time of its start (the bot's clock). A cut or an answer keeps it. */
@@ -330,9 +334,12 @@ export class ThreadDraft {
   }
 
   /** The opening message of the thread, which the channel places before it reads it. */
-  setRoot(root: Message): void {
+  setRoot(root: Message, ctx: FoldContext): void {
+    const bot = root.kind === 2 ? root.to : undefined;
     this.#set("root", root);
-    this.#set("bot", root.kind === 2 ? root.to : undefined);
+    this.#set("bot", bot);
+    // A removal reads every channel again, so this is the one place it is set.
+    this.#set("gone", (bot !== undefined && ctx.goneBots.has(bot)) || undefined);
   }
 
   /** Whether the session's bot says it works on the thread aside, which the channel reads from the bot's state. */
@@ -648,9 +655,9 @@ export class ThreadDraft {
         this.#set("sessionTitle", value.title === "" ? undefined : value.title);
         break;
       case "settings": {
-        const { model, effort, mode, advisor, bypass } = value.settings;
+        const { model, effort, mode, advisor, bypass, runs } = value.settings;
         const choice = { model, effort, mode, ...(advisor !== undefined && { advisor }) };
-        this.#set("settings", { choice, bypass });
+        this.#set("settings", { choice, bypass, ...(runs !== undefined && { runs }) });
         break;
       }
       case "work":
@@ -843,9 +850,10 @@ export function turnState(thread: Thread): SessionState {
   return "idle";
 }
 
-/** The state the screens show: `turnState`, and running also while the bot works on the thread aside, unless its newest prompt waits for the bot. */
+/** The state the screens show: `turnState`, and running also while the bot works on the thread aside, unless its newest prompt waits for the bot. Nothing runs for a removed bot. */
 export function threadState(thread: Thread): SessionState {
   const state = turnState(thread);
+  if (state === "running" && thread.gone) return "idle";
   if (state !== "idle" || !thread.aside) return state;
   // Only the session's bot takes a prompt of its own: one to another bot says nothing of this work.
   const prompt = newestPrompt(thread, thread.bot);

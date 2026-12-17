@@ -25,7 +25,7 @@ import { answerNameOf } from "./parity/reading-fold.ts";
 
 const ALICE = 2;
 const BOT = 3;
-const NONE: FoldContext = { own: new Set(), ownBots: new Set() };
+const NONE: FoldContext = { own: new Set(), ownBots: new Set(), goneBots: new Set() };
 const ROOT: [number, number] = [ALICE, 10];
 
 const message = (options: ViewOptions): Message => {
@@ -47,7 +47,7 @@ function started(): Thread {
     position: 1,
   });
   const draft = new ThreadDraft(newThread(root.key));
-  draft.setRoot(root);
+  draft.setRoot(root, NONE);
   draft.take(root, NONE);
   draft.take(message({ kind: 3, text: {}, sender: BOT, name: 11, re: ROOT, position: 2 }), NONE);
   return draft.thread();
@@ -155,13 +155,10 @@ test("a thread keeps no copy of the person's devices: the sets are read when a f
     position: 4,
   });
   assert.equal(trusts(asked, reply.sender, NONE), false);
-  assert.equal(
-    trusts(asked, reply.sender, { own: new Set([hexOf(6, 32)]), ownBots: new Set() }),
-    true,
-  );
+  assert.equal(trusts(asked, reply.sender, { ...NONE, own: new Set([hexOf(6, 32)]) }), true);
   // The same thread, folded with the sets that name the device: its reply counts, and the first fold did not keep the sets.
   const again = new ThreadDraft(asked);
-  again.take(reply, { own: new Set([hexOf(6, 32)]), ownBots: new Set() });
+  again.take(reply, { ...NONE, own: new Set([hexOf(6, 32)]) });
   assert.equal(again.thread().requests.get(refKey(refOf(req)))?.is, "replied");
   assert.equal(
     asked.requests.get(refKey(refOf(req)))?.is,
@@ -299,7 +296,7 @@ test("a text between people has no bot, and its thread is idle", () => {
     position: 1,
   });
   const draft = new ThreadDraft(newThread(hello.key));
-  draft.setRoot(hello);
+  draft.setRoot(hello, NONE);
   draft.take(hello, NONE);
   const thread = draft.thread();
   assert.equal(thread.bot, undefined);
@@ -383,7 +380,7 @@ test("a prompt delivered again, with the name of its answer, changes nothing", (
   });
   assert.ok(root.answerName, "the prompt carries the name of its answer");
   const first = new ThreadDraft(newThread(root.key));
-  first.setRoot(root);
+  first.setRoot(root, NONE);
   first.take(root, NONE);
   const once = first.thread();
   assert.deepEqual(once.answered.get(root.answerName), refOf(root));

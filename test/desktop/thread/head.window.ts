@@ -269,6 +269,32 @@ test("the mode mark is the one of the thread's newest settings, whatever the ses
   assert.deepEqual(await problems(page), []);
 });
 
+test("the head names the mode in force of a Normal thread and both marks of a plan with bypass after it (#328)", async () => {
+  const settings = (mode: string, bypass: boolean, runs?: string) => ({
+    model: "opus",
+    effort: "low",
+    mode,
+    bypass,
+    ...(runs !== undefined && { runs }),
+  });
+  const talk = new Talk();
+  turnEnd(talk, "Opus 5.5 · effort low", undefined, settings("normal", false, "auto"));
+  await show(page, talk, { panel: 700 });
+  const facts = () => all(page, ".pd-session > *", "el.textContent");
+  assert.deepEqual(await facts(), ["Normal (auto)", "Opus 5.5", "effort low"]);
+  const tells = async (said: object, done: string) => {
+    const from = talk.views.length;
+    talk.put(1, BOT, { say: "tell", markdown: "ok", settings: said }, { inThread: true });
+    await more(page, talk, from, done);
+  };
+  const first = "document.querySelector('.pd-session > :first-child')?.textContent";
+  await tells(settings("plan", true, "plan"), `${first} === '⏸ plan, then ⚡ bypass'`);
+  assert.deepEqual(await facts(), ["⏸ plan, then ⚡ bypass", "Opus 5.5", "effort low"]);
+  await tells(settings("normal", false), `${first} === 'Opus 5.5'`);
+  assert.deepEqual(await facts(), ["Opus 5.5", "effort low"], "a bot that names none draws none");
+  assert.deepEqual(await problems(page), []);
+});
+
 test("a work's end newer than the thread's settings draws its own line's mode mark (#514)", async () => {
   const settings = { model: "opus", effort: "low", mode: "normal", bypass: false };
   const tells = (talk: Talk, mode: string) =>

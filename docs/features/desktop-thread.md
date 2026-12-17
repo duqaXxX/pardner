@@ -61,9 +61,13 @@ The functions of this page:
   removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
   its line is in neither, since the channel's header names it; a line with no context, no tokens and no git part is
   shown whole, as its last part cannot be told from the model or the branch.
-- The mode mark of the data (`⏸ plan`, `⚡ bypass`) comes from the thread's `settings` while they are newer than
-  the session line, so it moves when the bot says plan mode was lost; after a turn's end has written a newer line,
-  it is the one that line holds.
+- The mode mark of the data (`⏸ plan`, `⏸ plan, then ⚡ bypass`, `⚡ bypass`) comes from the thread's `settings` while they
+  are newer than the session line, so it moves when the bot says plan mode was lost; after a turn's end has written a
+  newer line, it is the one that line holds.
+- A thread in Normal shows the mode in force in the same place, as `Normal (auto)`, when its bot's `settings` name it
+  (`runs`), and nothing when they do not. The Claude bot names Claude Code's modes `ask first` (`default`), `accept
+  edits`, `auto` and `don't ask`, and writes the settings again each time Claude Code reports another mode. It stays under a newer line that has no mark of its own, since a bot writes its
+  settings only when they change.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
 - `advisor <model>` follows the model while the thread runs with an advisor. It is read from the thread's `settings` and
   shown once, by the name in the bot's model list. A thread set to
@@ -198,10 +202,17 @@ The functions of this page:
   `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that sends
   `/stop` to the session's bot (see [the composer](desktop-composer.md)).
 - A session runs while a prompt of the thread runs, while a line of its work is open, and while its bot's newest state
-  of the channel names the thread as one it works on with no prompt open (a background task between two lines, a turn
-  the agent started itself). The last does not count while the newest prompt to that bot waits for the bot to take it. The
-  same state is the one of the thread's summary, its row on the [sessions board](desktop-requests.md) and the menu bar
-  icon. A `Work done` notification is for a prompt's turn and does not wait for work the bot does aside.
+  of the channel names the thread as one it works on with no prompt open (a background task between two lines, a task
+  that ended and waits for the turn that reports it, a turn the agent started itself). The last does not count while the
+  newest prompt to that bot waits for the bot to take it. None of the three counts once the session's bot is removed in
+  Devices; a request it left open keeps the thread `Waiting for you`. The same state is the one of the thread's summary,
+  its row on the [sessions board](desktop-requests.md) and the menu bar icon.
+- A `Work done` notification comes at the prompt's answer, except when a background task outlives that turn: then it
+  comes once, at the message the bot writes to close the work after the turn that reports the task. If the bot never
+  writes that message, no notification comes for that work, also when the report is in the thread. None comes either if
+  the work is stopped (with `Stop`, or with `/stop` typed in the thread or at the top of the channel) or the bot is
+  removed in Devices meanwhile, or if the app restarts or reconnects from scratch while it waits. A new prompt the bot
+  takes meanwhile gets the notification of its own turn instead.
 - With tasks, a click on those words lists each open task with its name and `Running · 12s`, counted each second.
   A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
   list alone.
