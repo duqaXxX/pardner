@@ -200,26 +200,21 @@ const REVIEWS: Readonly<Record<string, string>> = {
 
 const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** `Labels: a, b · Assignees: x · Milestone: v2`, with a dash for what is empty. */
-function fieldsLine({ labels, assignees, milestone }: ItemDetail): ItemLine {
+/** The labels as the list's pills on a line of their own, then `Assignees: x · Milestone: v2`, which no label cuts, with a dash for what is empty. */
+function fieldsLines({ labels, assignees, milestone }: ItemDetail): ItemLine[] {
   const field = (name: string, values: readonly string[]) =>
     `${name}: ${values.length > 0 ? values.map(shown).join(", ") : "—"}`;
-  return {
-    pills: [],
-    text: joined([
-      field(
-        "Labels",
-        labels.map((one) => one.name),
-      ),
-      field("Assignees", assignees),
-      field("Milestone", milestone === "" ? [] : [milestone]),
-    ]),
-  };
+  const text = joined([
+    field("Assignees", assignees),
+    field("Milestone", milestone === "" ? [] : [milestone]),
+  ]);
+  const fields = { pills: [], text };
+  return labels.length > 0 ? [{ pills: labels.map(labelPill), text: "" }, fields] : [fields];
 }
 
-/** The header's lines after the title, from the bot's answer: an issue's two, a pull request's four. */
+/** The header's lines after the title, from the bot's answer: an issue's two, a pull request's four, one more with labels. */
 function detailLines(detail: ItemDetail, region: Region): ItemLine[] {
-  if (detail.item !== "pull") return [issueLine(detail, region), fieldsLine(detail)];
+  if (detail.item !== "pull") return [issueLine(detail, region), ...fieldsLines(detail)];
   const open = isOpen(detail.state);
   const merged = detail.mergedAt || undefined;
   const pills: GithubPill[] = [
@@ -257,7 +252,7 @@ function detailLines(detail: ItemDetail, region: Region): ItemLine[] {
         `+${detail.additions ?? 0} −${detail.deletions ?? 0} in ${counted(detail.changedFiles ?? 0, "file")}`,
       ]),
     },
-    fieldsLine(detail),
+    ...fieldsLines(detail),
   ];
 }
 

@@ -291,23 +291,25 @@ export function SessionRow({
               <bdi>{row.title}</bdi>
             </button>
             <div className="pd-board-meta">
-              {look.path.length > 0 && (
-                <span className="pd-board-path">
-                  <bdi>{look.path.map((name) => `${name} › `).join("")}</bdi>
+              <span className="pd-board-where">
+                {look.path.length > 0 && (
+                  <span className="pd-board-path">
+                    <bdi>{look.path.map((name) => `${name} › `).join("")}</bdi>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="pd-board-channel"
+                  title={`Go to ${look.channel}`}
+                  aria-description="Open the channel at this session"
+                  onClick={onChannel}
+                >
+                  <bdi>{look.channel}</bdi>
+                </button>
+                <span className="pd-board-bot">
+                  <span aria-hidden="true">{" · "}</span>
+                  <bdi>{look.bot}</bdi>
                 </span>
-              )}
-              <button
-                type="button"
-                className="pd-board-channel"
-                title={`Go to ${look.channel}`}
-                aria-description="Open the channel at this session"
-                onClick={onChannel}
-              >
-                <bdi>{look.channel}</bdi>
-              </button>
-              <span className="pd-board-bot">
-                <span aria-hidden="true">{" · "}</span>
-                <bdi>{look.bot}</bdi>
               </span>
               {words &&
                 (approval && request ? (

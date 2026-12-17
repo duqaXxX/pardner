@@ -93,7 +93,8 @@ The functions of this page:
   was updated, and an issue's text, or `This issue has no description.`. It says `Waiting for <bot>…` until the bot
   answers.
 - With the answer an issue shows `Open`, `Closed`, `Closed as not planned` or `Closed as duplicate`, `In progress` while it is open and that is its status on GitHub, the
-  dates, then `Labels`, `Assignees` and `Milestone`. A pull request shows `Merged`, `Open` or `Closed`, `Draft`, its
+  dates, then its labels on a line of their own, tinted as in the list, and `Assignees` and `Milestone` on the next. A pull request's labels
+  are shown the same way. A pull request shows `Merged`, `Open` or `Closed`, `Draft`, its
   branches, the dates, `Checks`, `Review` and the lines added and removed.
 - Below, a pull request's `Checks` (a mark, the name, which asks to open the check's page, the workflow and the time, or
   `running` or `queued`), `Closed by:` or `Closes:` with the items named, the text or `No description.`, a pull

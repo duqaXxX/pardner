@@ -176,6 +176,11 @@
   line-height: 17px;
 }
 
+/* The sections, the channel and the bot: parts of the meta line here, a line of their own in the menu bar panel. */
+.pd-board-where {
+  display: contents;
+}
+
 /* In a narrow row the detail gives way first, then the sections, the bot and the channel: the larger the factor, the sooner. */
 .pd-board-path {
   flex: 0 100 auto;
