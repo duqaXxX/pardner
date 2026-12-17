@@ -12,6 +12,7 @@ import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
+import type { ThreadSettings } from "../shared/reading/session-settings.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
@@ -66,15 +67,15 @@ function Part({ part, right }: { part: Fact; right: true | undefined }) {
 function SessionRow({
   line,
   advisor,
-  mode,
+  settings,
   current,
 }: {
   line: string | undefined;
   advisor: string | undefined;
-  mode: "normal" | "plan" | "bypass" | undefined;
+  settings: ThreadSettings | undefined;
   current: boolean;
 }) {
-  const { parts, text, firstRight } = sessionFacts(line, advisor, mode, current);
+  const { parts, text, firstRight } = sessionFacts(line, advisor, settings, current);
   // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
   if (parts.length === 0) return null;
   return (
@@ -194,10 +195,16 @@ export function ThreadHead({
       )}
     </>
   );
-  const mode = thread.settings?.choice.mode;
-  const marked = mode === "plan" || mode === "bypass";
+  const { settings } = thread;
+  const marked =
+    settings !== undefined && (settings.choice.mode !== "normal" || settings.runs !== undefined);
   const data = (line !== undefined || advisor !== undefined || marked) && (
-    <SessionRow line={line} advisor={advisor} mode={mode} current={!thread.settingsBehind} />
+    <SessionRow
+      line={line}
+      advisor={advisor}
+      settings={settings}
+      current={!thread.settingsBehind}
+    />
   );
   if (selector !== undefined)
     return (

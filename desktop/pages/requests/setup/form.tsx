@@ -2,20 +2,36 @@
  * The set-up window of a bot in a channel: the folder the bot works in, what its new threads start with, and the
  * button, which Return presses. It draws what `setupView` says and decides nothing.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { FormWindow } from "../../form/form-window.tsx";
 import { host } from "../../form/host.ts";
 import type { Form } from "../../form/types.ts";
 import { Avatar } from "../../shared/avatar.tsx";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { botPictures } from "../../shared/reading/naming.ts";
-import { ADVISOR_OFF, modeTitle, type SessionMode } from "../../shared/reading/session-settings.ts";
+import { ADVISOR_OFF, type Switches } from "../../shared/reading/session-settings.ts";
 import { ADVISOR_HINT, FILTER_PROMPT, setupView } from "./model.ts";
 import { botSetup } from "./run.ts";
 import { openWorld } from "./world.ts";
 import "./setup.css";
 
-const MODES: readonly SessionMode[] = ["normal", "plan", "bypass"];
+/** The two controls: each a pair of segments, off first. */
+const SWITCHES = [
+  { key: "plan", label: "Mode", segments: ["Normal", "Plan"] },
+  { key: "bypass", label: "Bypass", segments: ["Off", "On"] },
+] as const satisfies readonly {
+  key: keyof Switches;
+  label: string;
+  segments: readonly [off: string, on: string];
+}[];
 
 /** A path on one line, its start cut off when it does not fit: the end of it is what tells folders apart. */
 function Path({ children }: { children: string }) {
@@ -42,7 +58,8 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
     effort: useId(),
     advisor: useId(),
     advisorHint: useId(),
-    mode: useId(),
+    plan: useId(),
+    bypass: useId(),
   };
   const valuesOff = view.pickersOff !== undefined || !view.editing;
 
@@ -192,24 +209,29 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
           <p id={ids.advisorHint} className="pd-setup-hint">
             {ADVISOR_HINT}
           </p>
-          <span id={ids.mode}>Mode</span>
-          <div className="pd-setup-modes" role="radiogroup" aria-labelledby={ids.mode}>
-            {MODES.map((mode) => (
-              <label key={mode} title={view.pickersOff}>
-                <input
-                  type="radio"
-                  name="mode"
-                  value={mode}
-                  checked={view.choice.mode === mode}
-                  disabled={valuesOff}
-                  onChange={() => setup.choose({ mode })}
-                />
-                <span>{modeTitle(mode)}</span>
-              </label>
-            ))}
-          </div>
+          {SWITCHES.map(({ key, label, segments }) => (
+            <Fragment key={key}>
+              <span id={ids[key]}>{label}</span>
+              <div className="pd-setup-modes" role="radiogroup" aria-labelledby={ids[key]}>
+                {segments.map((segment, at) => (
+                  <label key={segment} title={view.pickersOff}>
+                    <input
+                      type="radio"
+                      name={key}
+                      value={segment.toLowerCase()}
+                      checked={view.switches[key] === (at === 1)}
+                      disabled={valuesOff}
+                      onChange={() => setup.flip({ [key]: at === 1 })}
+                    />
+                    <span>{segment}</span>
+                  </label>
+                ))}
+              </div>
+            </Fragment>
+          ))}
         </div>
         <p className="pd-setup-help">{view.pickersOff ?? view.modeHelp}</p>
+        {view.planNote !== undefined && <p className="pd-setup-note">{view.planNote}</p>}
       </div>
     </FormWindow>
   );

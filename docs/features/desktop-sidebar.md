@@ -115,8 +115,9 @@ their place (`docs/features/desktop-requests.md`).
 the app's one form window, so while another form is open that one comes forward instead.
 
 - A card for each bot that has a folder in the channel, in the order of their names: `Folder` (the full path, a hidden
-  character shown as its number) and `Starts` (the model, the effort and the mode new threads start with, followed by `Advisor` and its
-  model while one is set; `not known yet` until the bot has said).
+  character shown as its number) and `Starts` (the model, the effort and the mode new threads start with, as `Normal`,
+  `Plan`, `Bypass` or `Plan, then bypass`, followed by `Advisor` and its model while one is set; `not known yet` until the
+  bot has said).
 - A red line under them says why the bot cannot use the folder, or `No folder` once the bot removed it.
 - `Change…` opens the bot's set-up window in this window's place. It is off for a bot removed from your devices, whose
   card stays, in a channel the link stopped sending in, and until the device list is read.
@@ -125,12 +126,20 @@ the app's one form window, so while another form is open that one comes forward 
   button and no message to send; a bot sends its set-up from there as it does after a first mention, and the window
   closes when it is done. It is off in a channel the link stopped sending in and until the device list is read. A bot
   of an older release has no folder list to choose from and is not offered.
-- The set-up window's pickers under `New threads start with` are `Model`, `Effort`, `Advisor` and `Mode`. `Advisor` offers
+- The set-up window's pickers under `New threads start with` are `Model`, `Effort`, `Advisor`, `Mode` and `Bypass`. `Advisor` offers
   `Off` and the bot's models without the list's `default` entry, and shows `Off` when the bot's defaults name none. A line
   under it says that each consultation is billed at the advisor model's rates and reads the whole conversation again, and
   that an advisor that ranks below the session's model is not attached. The button sends `/advisor <model>` or
   `/advisor off` when the advisor differs from the defaults the bot reported, so a change of a set-up can turn it off;
   while the bot has reported no defaults it sends `/advisor <model>` for a picked model and nothing for `Off`.
+- `Mode` (`Normal` or `Plan`) and `Bypass` (`Off` or `On`) are picked separately. `Plan` with `On` starts new threads in
+  plan mode, and a thread runs in bypass once you approve its plan. A line under the two says what the pair does, and
+  while `Plan` is picked a second one says what can still run during the plan. For `Plan` with `On` the button sends
+  `/plan on` before `/bypass on`, so a set-up that stops between the two leaves no default of bypass without plan; if the
+  bot's answer does not hold both, the button sends `/plan on` again and the window says
+  `Update <bot> to combine Plan and Bypass`. For the other choices it sends the `/bypass` word before the `/plan` word, and
+  repeats `/plan on` after a `/bypass` word when `Plan` is picked, because a bot from before the two switches takes a
+  `/bypass` word as a choice of the whole mode. While the bot has reported no defaults it sends both words.
 - `Bots in this channel` heads the cards and is not drawn when there is none.
 - With no card and no row the window says `No bot is set up here. Mention one in the channel to set it up.`; with a row
   and no card, `No bot is set up here yet. Set one up from the list, or mention it in the channel.`

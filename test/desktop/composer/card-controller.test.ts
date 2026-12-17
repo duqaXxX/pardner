@@ -1314,3 +1314,34 @@ test("a marker taken out of the draft goes with its U+FFFC, and the main process
   await settle();
   assert.deepEqual(r.called("setDraft").at(-1).markers, ["m2"]);
 });
+
+test("two words of one press go one after the other, and the second stays when the first was not queued", async () => {
+  const word = (text: string) => ({
+    is: "prompt" as const,
+    channel: CHANNEL_ID,
+    bot: id(MINI),
+    text,
+    files: [],
+    control: true,
+  });
+  const queued = { is: "queued" as const, name: "ab".repeat(16) };
+  for (const first of [queued, { is: "ended" as const }, new Error("gone")]) {
+    const r = rig();
+    const controller = await r.of(OWN_THREAD);
+    let answer = () => {};
+    r.answers.send = () =>
+      r.called("send").length > 1
+        ? queued
+        : new Promise((resolve, reject) => {
+            answer = () => (first instanceof Error ? reject(first) : resolve(first));
+          });
+    const texts = () => r.called("send").map((call) => call.message.text);
+    const done = controller.command(word("/bypass off"), word("/plan off"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(texts(), ["/bypass off"], "nothing overtakes the first word");
+    answer();
+    await done;
+    assert.deepEqual(texts(), first === queued ? ["/bypass off", "/plan off"] : ["/bypass off"]);
+    assert.equal(controller.get().local.length, first === queued ? 0 : 1);
+  }
+});

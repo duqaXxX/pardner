@@ -166,7 +166,7 @@ export interface Controller {
   /** A file main holds for the draft (a pick, or an attach that was answered): its chip. */
   took(file: DraftFile): void;
   /** A word of the daemon: sent as it is, with no draft; a failure leaves a failed row. */
-  command(message: Outgoing): Promise<void>;
+  command(...messages: Outgoing[]): Promise<void>;
   emoji(): Promise<void>;
   close(): void;
 }
@@ -681,24 +681,29 @@ export function createController(deps: ControllerDeps): Controller {
       const next = await host.draft({ place }).catch(() => undefined);
       if (next !== undefined && !closed) put({ files: next.files });
     },
-    async command(message) {
-      let line: string | undefined;
-      try {
-        line = failureLine(await host.send({ message }));
-      } catch {
-        line = SENT_THREW;
+    async command(...messages) {
+      for (const message of messages) {
+        let line: string | undefined;
+        try {
+          line = failureLine(await host.send({ message }));
+        } catch {
+          line = SENT_THREW;
+        }
+        if (line === undefined) continue;
+        if (closed) return;
+        local += 1;
+        const failed: Entry = {
+          id: `local-${local}`,
+          text: message.is === "reply" ? "" : message.text,
+          ...(message.is === "prompt" && { label: message.bot }),
+          phase: "failed",
+          line,
+          control: true,
+        };
+        put({ local: [...state.local, failed] });
+        // The words after one that was not queued stay: each counts on the one before it.
+        return;
       }
-      if (line === undefined || closed) return;
-      local += 1;
-      const failed: Entry = {
-        id: `local-${local}`,
-        text: message.is === "reply" ? "" : message.text,
-        ...(message.is === "prompt" && { label: message.bot }),
-        phase: "failed",
-        line,
-        control: true,
-      };
-      put({ local: [...state.local, failed] });
     },
     emoji: async () => {
       await host.showEmoji().catch(() => {});

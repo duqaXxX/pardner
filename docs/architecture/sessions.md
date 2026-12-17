@@ -171,7 +171,13 @@ closed when the start returns (`ThreadSession.connect`).
   `ThreadSession.switchBypass`). The mode `normal` applies and stores nothing, so the owner's own
   Claude Code settings decide, a folder that starts in bypass included; `bypass` is stored and
   applied as `/bypass on` does; `plan` goes through `applyMode` before the first turn and is not
-  stored (measured: "Plan set before the first prompt"). The thread's stored advisor goes into
+  stored (measured: "Plan set before the first prompt"). A channel's plan with bypass after it
+  (`Choice.bypass`, only beside `plan`) stores the switch explicit off and sets `afterPlan` to the
+  owner's word before plan is asked, so bypass is never set at the start; an answer that is not
+  plan drops what waited, leaves the switch stored off, moves a session that is in bypass to the
+  normal mode (the start fails if it stays in bypass) and tells the thread `PLAN_START_NOT_SET`.
+  `startChoice` keeps it only for an
+  agent that has both modes: with no plan it is `normal`, with no bypass plan alone. The thread's stored advisor goes into
   `StartOptions.advisor` on every start and resume (a resume does not keep what was set live), and
   a new thread's channel default is applied after the connect with `AgentSession.setAdvisor` and
   stored. An effort the live session does not run at is

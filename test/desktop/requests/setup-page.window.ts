@@ -169,6 +169,10 @@ const labels = () =>
   );
 const row = (n: number) => `.pd-setup-list button:nth-of-type(${n})`;
 const text = (selector: string) => page.text(selector);
+const texts = (selector: string) =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(selector)})].map((e) => e.textContent)`,
+  );
 const says = (selector: string, words: string | null) =>
   page.until(
     `(document.querySelector(${literal(selector)})?.textContent ?? null) === ${literal(words)}`,
@@ -209,13 +213,16 @@ test("a window opened late asks the link again, and draws the folder, the list a
   assert.equal(await text(".pd-setup-selected"), `Selected: ${API}`);
   assert.equal(await value(0), "Opus 5.5");
   assert.equal(await value(1), "high");
-  assert.equal(
-    await page.eval("document.querySelector('input[type=radio]:checked').value"),
-    "normal",
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('input[type=radio]:checked')].map((e) => e.value)",
+    ),
+    ["normal", "off"],
+    "a choice in each of the two controls",
   );
   assert.equal(
     await text(".pd-setup-help"),
-    "Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.",
+    "The bot uses the permission mode your Claude Code settings give on its Mac. In auto mode, most actions run without asking.",
   );
   assert.equal(await text(".pd-form-note"), "Your message to mini is sent once it is set up.");
   assert.equal(await text(button), "Set up and send");
@@ -264,14 +271,18 @@ test("real keys filter the list, a click picks a folder, and Return sends it and
   await page.set(queued(0x13));
   await answer(0x12, "/effort default", took());
   await sends(4);
-  assert.deepEqual(await asked("closeWindow"), []);
+  await page.set(queued(0x14));
   await answer(0x13, "/bypass off", took());
+  await sends(5);
+  assert.deepEqual(await asked("closeWindow"), []);
+  await answer(0x14, "/plan off", took());
   await waitFor("the window to close", async () => (await asked("closeWindow")).length === 1);
   assert.deepEqual(await sent(), [
     `/bind ${API}`,
     "/model default",
     "/effort default",
     "/bypass off",
+    "/plan off",
   ]);
   assert.deepEqual(await asked("setupStep"), [{ step: "started" }, { step: "done" }]);
   const order = (await page.calls())
@@ -279,7 +290,7 @@ test("real keys filter the list, a click picks a folder, and Return sends it and
     .filter((method) => ["setupStep", "send", "closeWindow"].includes(method));
   assert.deepEqual(
     order,
-    ["setupStep", "send", "send", "send", "send", "setupStep", "closeWindow"],
+    ["setupStep", "send", "send", "send", "send", "send", "setupStep", "closeWindow"],
     "the composer takes the message before the first word, and hears `done` before the window goes",
   );
   assert.deepEqual(await problems(page), []);
@@ -310,7 +321,10 @@ test("a click on a mode keeps Return on the button, and a held Return sends once
   assert.equal(await text(".pd-form-note"), "Threads already open keep what they use.");
   assert.equal(await off(), true, "nothing changed");
   await page.click(".pd-setup-modes label:nth-of-type(2)");
-  await says(".pd-setup-help", "Plan: new threads start by writing a plan and wait for your go.");
+  await says(
+    ".pd-setup-help",
+    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+  );
   await page.keys([
     { type: "keyDown", keyCode: "Return" },
     { type: "char", keyCode: "\r" },
@@ -321,6 +335,50 @@ test("a click on a mode keeps Return on the button, and a held Return sends once
   await sends(1);
   assert.deepEqual(await sent(), ["/plan on"]);
   assert.deepEqual(await asked("setupStep"), [], "a change holds no message");
+});
+
+test("Mode and Bypass are picked each on its own: Plan with On says so, with the note under Plan, and Save sends the plan word", async () => {
+  await open({ folder: API, mode: "change" });
+  const mode = 'input[name="plan"]';
+  const bypass = 'input[name="bypass"]';
+  const picked = () =>
+    page.eval("[...document.querySelectorAll('input[type=radio]:checked')].map((e) => e.value)");
+  assert.deepEqual(await texts(".pd-setup-pickers > span"), ["Mode", "Bypass"]);
+  assert.deepEqual(await texts(".pd-setup-modes span"), ["Normal", "Plan", "Off", "On"]);
+  assert.deepEqual(await texts(".pd-setup-note"), [], "no note under Normal");
+  assert.equal(await page.style(`${bypass}[value=on]`, "cursor"), "pointer", "the pointing hand");
+  await page.click(`${mode}[value=plan]`);
+  await page.click(`${bypass}[value=on]`);
+  await says(
+    ".pd-setup-help",
+    "The bot proposes a plan first. Once you approve it, it works without asking.",
+  );
+  assert.deepEqual(await picked(), ["plan", "on"]);
+  assert.equal(
+    await text(".pd-setup-note"),
+    "While it plans, shell commands can run without asking when auto mode is available, and an edit you approve is written.",
+  );
+  const [help, note, foot] = [
+    await rect(page, ".pd-setup-help"),
+    await rect(page, ".pd-setup-note"),
+    await rect(page, ".pd-form-note"),
+  ];
+  assert.ok(help.bottom <= note.top, "the note is under the help line");
+  assert.ok(
+    note.bottom <= foot.top,
+    `the note ends at ${note.bottom}, the foot starts at ${foot.top}`,
+  );
+  await page.click(`${mode}[value=normal]`);
+  await says(".pd-setup-help", "The bot acts without asking. Use only in folders you trust.");
+  assert.deepEqual(await picked(), ["normal", "on"], "Bypass stays as it was");
+  await page.click(`${mode}[value=plan]`);
+  await page.click(button);
+  await sends(1);
+  await page.set(queued(0x11));
+  await answer(0x10, "/plan on", took());
+  await sends(2);
+  assert.deepEqual(await sent(), ["/plan on", "/bypass on"]);
+  assert.deepEqual(await problems(page), []);
 });
 
 test("the menus change the values, and a model with no level says so", async () => {
@@ -434,8 +492,11 @@ test("the advisor's hint takes the form's width, and each mode segment is half a
     1,
     `the menus share a column: ${JSON.stringify(rows)}`,
   );
-  // The line under the mode segments has room between it and them.
-  const [modes, help] = [await rect(page, ".pd-setup-modes"), await rect(page, ".pd-setup-help")];
+  // The line under the two controls has room between it and the lower one.
+  const [modes, help] = [
+    await rect(page, ".pd-setup-modes:last-of-type"),
+    await rect(page, ".pd-setup-help"),
+  ];
   assert.ok(help.top - modes.bottom >= 16, `${help.top - modes.bottom} points under the segments`);
   // The Normal line, the longest of the three, wraps inside the form: nothing of it is cut and it ends above the foot.
   const room = await page.eval<{ wide: number; tall: number }>(
@@ -449,7 +510,7 @@ test("the advisor's hint takes the form's width, and each mode segment is half a
     help.bottom <= foot.top,
     `the line ends at ${help.bottom}, the foot starts at ${foot.top}`,
   );
-  assert.equal(widths.length, 3);
+  assert.equal(widths.length, 4);
   for (const { own, asked } of widths)
     assert.ok(Math.abs(own - asked * 1.5) <= 1, JSON.stringify(widths));
 });
@@ -460,7 +521,7 @@ test("a bot that told no model has its pickers off, with the reason", async () =
     await page.eval(
       "[...document.querySelectorAll('select, input[type=radio]')].map((e) => e.disabled)",
     ),
-    [true, true, true, true, true, true],
+    [true, true, true, true, true, true, true],
   );
   assert.equal(await text(".pd-setup-help"), "mini has not reported its models yet.");
   assert.equal(

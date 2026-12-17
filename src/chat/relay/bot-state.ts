@@ -16,6 +16,7 @@ import {
   readState,
   readUsage,
   type Usage,
+  wireDefaults,
 } from "../../protocol/bot-state.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { idKey } from "../../protocol/device-log.ts";
@@ -363,11 +364,11 @@ export function usageContent(usage: BotUsage): string | undefined {
 
 /** The channel's content with each field cut to what the codec reads: a root that does not read is left out, a model or an effort that does not is `default`, an advisor that does not is left out (off); `undefined` when the folder does not. */
 function stateContent(state: BotChannelState): string | undefined {
-  const { model, effort, mode, advisor } = state.defaults;
+  const { model, effort, mode, plan, advisor } = wireDefaults(state.defaults);
   const base: ChannelState = {
     folder: "/",
     state: state.state,
-    defaults: { model: "default", effort: "default", mode },
+    defaults: { model: "default", effort: "default", mode, ...(plan && { plan }) },
     working: [],
   };
   if (!fits(encodeState, base, { folder: state.folder })) return undefined;
@@ -380,6 +381,7 @@ function stateContent(state: BotChannelState): string | undefined {
       model: word("model", model),
       effort: word("effort", effort),
       mode,
+      ...(plan && { plan }),
       ...(advisor !== undefined &&
       fits(encodeState, base, { defaults: { ...base.defaults, advisor } })
         ? { advisor }

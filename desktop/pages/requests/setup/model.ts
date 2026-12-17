@@ -10,13 +10,16 @@ import { botName, channelName, isLabel } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import {
   advisorOptions,
+  defaultSwitches,
   effortOptions,
   INITIAL_CHOICE,
+  modeHelp,
   modelOptions,
   type Option,
+  PLAN_NOTE,
   type SessionChoice,
-  type SessionMode,
   SessionWord,
+  type Switches,
 } from "../../shared/reading/session-settings.ts";
 import { trimmed } from "../cards/text.ts";
 
@@ -109,36 +112,30 @@ function folderLine(all: readonly string[] | undefined, rows: number): string | 
     : undefined;
 }
 
-const MODE_HELP: Record<SessionMode, string> = {
-  normal:
-    "Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.",
-  plan: "Plan: new threads start by writing a plan and wait for your go.",
-  bypass: "Bypass: the bot acts without asking. Use only in folders you trust.",
-};
-
 /** What the advisor picker's hint says (design A6): the cost, and the case where Claude Code leaves the advisor out. */
 export const ADVISOR_HINT =
   "Each consultation is billed at the advisor model's rates and reads the whole conversation again; an advisor that ranks below the session's model is not attached.";
 
 /**
- * The words that bring the bot's defaults to `now`, in the order the bot checks them (a level belongs to a model): those that differ from
+ * The words that bring the bot's defaults to `now`, in the order the bot checks them (a level belongs to a model) and, for the two switches,
+ * in the order of `SessionWord.defaults`: those that differ from
  * what the bot said, all of them but the advisor's while it said none. The advisor is off unless a model is picked, so with none said it
  * has a word only for a model; with the defaults said, `off` is a word like any value, so that a set-up can turn it off.
  */
 function wordsFor(now: SessionChoice, known: SessionChoice | undefined): string[] {
+  const modes = SessionWord.defaults(defaultSwitches(now), known && defaultSwitches(known));
   if (!known)
     return [
       SessionWord.model(now.model),
       SessionWord.effort(now.effort),
       ...(now.advisor === undefined ? [] : [SessionWord.advisor(now.advisor)]),
-      SessionWord.mode(now.mode),
+      ...modes,
     ];
-  const mode = SessionWord.change(now.mode, known.mode, false);
   return [
     ...(now.model === known.model ? [] : [SessionWord.model(now.model)]),
     ...(now.effort === known.effort ? [] : [SessionWord.effort(now.effort)]),
     ...(now.advisor === known.advisor ? [] : [SessionWord.advisor(now.advisor)]),
-    ...(mode === undefined ? [] : [mode]),
+    ...modes,
   ];
 }
 
@@ -167,6 +164,8 @@ export interface SetupView {
   readonly selected: string | undefined;
   readonly shownSelected: string | undefined;
   readonly choice: SessionChoice;
+  /** What the choice holds as the two controls. */
+  readonly switches: Switches;
   readonly models: readonly Option[];
   /** None for a model that takes no level. */
   readonly efforts: readonly Option[] | undefined;
@@ -174,6 +173,8 @@ export interface SetupView {
   readonly advisors: readonly Option[];
   readonly pickersOff: string | undefined;
   readonly modeHelp: string;
+  /** What is added under the help line; none while Normal is picked or the pickers are off. */
+  readonly planNote: string | undefined;
   readonly editing: boolean;
   /** The line beside the button while a word waits. */
   readonly waiting: string | undefined;
@@ -230,6 +231,7 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
         ? `Waiting for ${name}'s settings.`
         : undefined;
   const words = pickersOff === undefined && (fresh || state.draft) ? wordsFor(choice, known) : [];
+  const switches = defaultSwitches(choice);
 
   const editing = state.progress === "editing";
   // The composer holds the message of a first set-up while it runs.
@@ -270,11 +272,13 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
     selected,
     shownSelected: selected === undefined ? undefined : shown(selected),
     choice,
+    switches,
     models: modelOptions(models, choice.model),
     efforts: effortOptions(models, choice.model, choice.effort),
     advisors: advisorOptions(models, choice.advisor),
     pickersOff,
-    modeHelp: MODE_HELP[choice.mode],
+    modeHelp: modeHelp(switches),
+    planNote: switches.plan && pickersOff === undefined ? PLAN_NOTE : undefined,
     editing,
     waiting,
     note: holds

@@ -165,6 +165,22 @@ test("the settings slot wins over the settings of the bot's lines and turn-ends,
   });
 });
 
+test("the settings slot carries the name of the mode in force, and a name that is none leaves the slot unread", () => {
+  const talk = new Session();
+  field(talk, "settings", { settings: { ...settingsOf("opus"), runs: "auto" } });
+  assert.deepEqual(threadNow(talk).settings, {
+    choice: { model: "opus", effort: "low", mode: "normal" },
+    bypass: false,
+    runs: "auto",
+  });
+  for (const runs of ["", "x".repeat(65), 1, null]) {
+    const content = JSON.stringify({ settings: { ...settingsOf("haiku"), runs } });
+    assert.equal(readFieldContent("settings", content), undefined, JSON.stringify(runs));
+  }
+  field(talk, "settings", { settings: settingsOf("opus") });
+  assert.equal(threadNow(talk).settings?.runs, undefined, "a slot is whole: no name is none");
+});
+
 test("the work slot is the session line and the cost, whole: what it lacks is none, whatever a turn-end says", () => {
   const talk = new Session();
   turnEnd(talk, "Line one", { usage: { at: 1, cost: 1 } });

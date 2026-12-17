@@ -17,6 +17,7 @@ import {
   readState,
   readUsage,
   Usages,
+  wireDefaults,
 } from "../../src/protocol/bot-state.ts";
 import { KIND_STATE, KIND_USAGE } from "../../src/protocol/messages.ts";
 import { readableFolder } from "../../src/protocol/profile.ts";
@@ -341,4 +342,26 @@ test("encodeState writes the roots sorted and once, cut to the first 64, so one 
     () => encodeState({ ...STATE, defaults: { ...STATE.defaults, model: "" } }),
     RangeError,
   );
+});
+
+test("wireDefaults writes plan with bypass as the mode bypass with plan, and every other pair as its mode alone", () => {
+  const base = { model: "m", effort: "e" };
+  assert.deepEqual(wireDefaults({ ...base, mode: "plan", bypass: true, advisor: "a" }), {
+    ...base,
+    mode: "bypass",
+    plan: true,
+    advisor: "a",
+  });
+  for (const mode of ["normal", "plan", "bypass"] as const)
+    assert.deepEqual(wireDefaults({ ...base, mode }), { ...base, mode });
+  // A bypass flag beside another mode than plan says nothing more than the mode.
+  assert.deepEqual(wireDefaults({ ...base, mode: "normal", bypass: true }), {
+    ...base,
+    mode: "normal",
+  });
+  const both = readState(
+    encodeState({ ...STATE, defaults: wireDefaults({ ...base, mode: "plan", bypass: true }) }),
+  );
+  assert.ok(both.ok);
+  assert.deepEqual(both.value.defaults, { ...base, mode: "bypass", plan: true });
 });

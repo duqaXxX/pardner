@@ -58,7 +58,7 @@ const channelOf = (state: ReadingState, id = CHANNEL_HEX): Channel => {
 
 /** Every channel of `state` read again from its own messages with the sets it holds: what a fold from scratch makes. */
 function assertReadFromScratch(state: ReadingState, why: string): void {
-  const ctx = { own: state.ownApps, ownBots: state.ownBots };
+  const ctx = { own: state.ownApps, ownBots: state.ownBots, goneBots: state.goneBots };
   for (const [id, channel] of state.channels)
     assert.deepStrictEqual(channel, readChannel(id, channel.messages, ctx), `${why}: ${id}`);
 }
@@ -528,7 +528,10 @@ test("the names of the channels leave out a deleted channel and the Panels chann
 test("a message is found by its position in a channel held in position order", () => {
   const w = world();
   assert.equal(
-    messageAt(readChannel(CHANNEL_HEX, [], { own: new Set(), ownBots: new Set() }), 1),
+    messageAt(
+      readChannel(CHANNEL_HEX, [], { own: new Set(), ownBots: new Set(), goneBots: new Set() }),
+      1,
+    ),
     undefined,
   );
   for (const at of [10, 20, 30, 40])
@@ -559,7 +562,7 @@ test("a channel holds only panel messages when every message is a panel request 
   const about = { channel: "ab".repeat(32) };
   const none = (c: Channel, late?: ReadonlySet<string>) => holdsOnlyPanelMessages(c, late);
   assert.equal(
-    none(readChannel(CHANNEL_HEX, [], { own: new Set(), ownBots: new Set() })),
+    none(readChannel(CHANNEL_HEX, [], { own: new Set(), ownBots: new Set(), goneBots: new Set() })),
     true,
     "a channel with none",
   );

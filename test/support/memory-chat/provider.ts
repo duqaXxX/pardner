@@ -41,6 +41,7 @@ import {
   type ThreadChat,
   type ThreadList,
   type ThreadRef,
+  type ThreadSettings,
   type TurnEndFields,
 } from "../../../src/chat/seam.ts";
 import { DAEMON, type MessageKind, type Placed, type Room, type StoredMessage } from "./room.ts";
@@ -628,6 +629,11 @@ class MemoryThread implements ThreadChat {
 
   async withdrawableNotice(text: string): Promise<MessageId | null> {
     return this.#post(text, "notice").catch(() => null);
+  }
+
+  // Recorded alone: this chat keeps no settings beside a thread.
+  async settingsChanged(settings: ThreadSettings): Promise<void> {
+    this.#room.record(this.#ref, "settingsChanged", [settings]);
   }
 
   async ask(requestId: string, request: OwnerRequest, title: string): Promise<MessageId> {

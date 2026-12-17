@@ -442,6 +442,75 @@ test("a request that waits again with Waiting for you off is not raised when it 
   assert.deepEqual(r.ids(), [found.id, last.id]);
 });
 
+/** A prompt answered with a background task whose line has closed, delivered: its `Work done` is held. `end` delivers the turn-end message. */
+async function held(r: Rig) {
+  const root = r.deck.prompt("wait, then tell a story", ONE, 700);
+  r.deck.start(root, ONE, 701);
+  const fields = { title: "Wait", task: true };
+  const line = r.deck.send(
+    1,
+    ONE,
+    BOT,
+    { say: "task", task: { ...fields, status: "in_progress" } },
+    702,
+    { re: root, thread: root },
+  );
+  r.deck.answer(root, root, ONE, 705);
+  await r.feed();
+  r.deck.send(11, ONE, BOT, { task: { ...fields, status: "complete" } }, 790, {
+    re: line,
+    thread: root,
+  });
+  await r.feed();
+  assert.deepEqual(r.added, [], "held at the line's close");
+  return async () => {
+    r.deck.send(1, ONE, BOT, { say: "turn-end", markdown: "90s" }, 800, { thread: root });
+    await r.feed();
+  };
+}
+
+test("a held Work done is kept between passes and raised once, at the turn-end message", async () => {
+  const r = await open();
+  const end = await held(r);
+  await r.gate("paired");
+  assert.equal(r.added.length, 0);
+  await end();
+  assert.equal(r.added.length, 1);
+  assert.equal(r.added[0]?.body, "Done · 1m 39s", "from the turn's start to the end of the report");
+  await r.gate("paired");
+  assert.equal(r.added.length, 1);
+});
+
+test("a reset drops a held Work done", async () => {
+  const r = await open();
+  const end = await held(r);
+  await r.reset();
+  await r.again(r.deck.views);
+  await r.load();
+  await end();
+  assert.deepEqual(r.added, []);
+});
+
+test("the end of the pairing drops a held Work done", async () => {
+  const r = await open();
+  const end = await held(r);
+  await r.gate("not-ready");
+  await r.gate("paired");
+  await end();
+  assert.deepEqual(r.added, []);
+});
+
+test("Work done turned off while it is held raises nothing at the release", async () => {
+  const r = await open();
+  const end = await held(r);
+  r.prefs.notifyDone = false;
+  await end();
+  assert.deepEqual(r.added, []);
+  r.prefs.notifyDone = true;
+  await r.gate("paired");
+  assert.deepEqual(r.added, [], "and nothing is left to raise");
+});
+
 test("the settings are read at each raise", async () => {
   const r = await open();
   /** A session that starts and then ends: the end of its work. */

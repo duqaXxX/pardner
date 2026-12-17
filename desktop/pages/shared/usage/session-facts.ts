@@ -4,6 +4,7 @@
  * so that the row draws the model, the branch, the context and the tokens each in its own way; a part it does not know is `plain`.
  */
 import { shown, shownInProse } from "../markdown/marks.ts";
+import { type ThreadSettings, threadSwitches } from "../reading/session-settings.ts";
 import { type SessionUsage, usageLine } from "../reading/session-text.ts";
 
 export type Fact =
@@ -59,32 +60,45 @@ function changes(part: string) {
 const ASIDES = ["⚡ ", "⏸ ", "effort "];
 const MARKS = ["⚡ ", "⏸ "];
 const ADVISOR = "advisor ";
-const MODE_MARK = { normal: undefined, plan: "⏸ plan", bypass: "⚡ bypass" };
+
+/** The mark of what `settings` report: the two switches, and for Normal the name of the mode in force when the bot says one (#328). */
+function modeMark(settings: ThreadSettings): string | undefined {
+  const { plan, bypass } = threadSwitches(settings);
+  if (plan) return bypass ? "⏸ plan, then ⚡ bypass" : "⏸ plan";
+  if (bypass) return "⚡ bypass";
+  return settings.runs === undefined ? undefined : shownInProse(`Normal (${settings.runs})`);
+}
 
 /**
  * `line` by its parts, and the thread's `advisor` as a fact of its own. Each is marked as it is drawn (#298): the branch, which is monospace,
  * as code, the others as prose. The first part that is no mode mark or effort is the model: the turn-end message writes it right after the mark. The
  * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the turn-end message wrote it: an
  * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none. The mode mark comes
- * from the settings' `mode` instead while those are `current`, not older than the line: a plan mode can end with no turn-end message to
- * write a new line, and a session that cannot name its model writes a new line with no settings.
+ * from the `settings` instead while those are `current`, not older than the line: a plan mode can end with no turn-end message to
+ * write a new line, and a session that cannot name its model writes a new line with no settings. The mode in force of a Normal thread is in no
+ * line, and its bot writes settings only when they change: it is drawn from older settings too, under a line with no mark of its own.
  */
 export function sessionFacts(
   line: string | undefined,
   advisor?: string,
-  mode?: keyof typeof MODE_MARK,
+  settings?: ThreadSettings,
   current = false,
 ): SessionFacts {
   const parts: Fact[] = [];
   const written: string[] = [];
-  const marking = current ? mode : undefined;
-  const mark = marking && MODE_MARK[marking];
+  const marking = current ? settings : undefined;
+  const split = line === undefined ? [] : line.split(SEPARATOR);
+  const unmarked =
+    settings?.choice.mode === "normal" &&
+    !split.some((part) => MARKS.some((m) => part.startsWith(m)));
+  const drawn = marking ?? (unmarked ? settings : undefined);
+  const mark = drawn && modeMark(drawn);
   if (mark) {
     parts.push({ is: "plain", text: mark });
     written.push(mark);
   }
   let named = false;
-  for (const part of line === undefined ? [] : line.split(SEPARATOR)) {
+  for (const part of split) {
     if (part.startsWith(ADVISOR)) continue;
     if (marking !== undefined && MARKS.some((m) => part.startsWith(m))) continue;
     const found = changes(part);
@@ -112,7 +126,9 @@ export function sessionFacts(
   if (advisor !== undefined) {
     const text = shownInProse(`${ADVISOR}${advisor}`);
     const model = parts.findIndex((part) => part.is === "model");
-    const marks = written.findIndex((part) => !MARKS.some((mark) => part.startsWith(mark)));
+    const marks = written.findIndex(
+      (part) => part !== mark && !MARKS.some((m) => part.startsWith(m)),
+    );
     const at = model >= 0 ? model + 1 : marks < 0 ? written.length : marks;
     parts.splice(at, 0, { is: "advisor", text });
     written.splice(at, 0, text);

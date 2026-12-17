@@ -1,18 +1,16 @@
 /**
  * The session settings of a thread's composer: the `Session settings` button and its popover with the model,
- * the effort and the mode. The pickers show what the bot reported, never the value just sent; a pick is one control prompt to the bot. The
- * bot's names are drawn as text.
+ * the effort, the mode and bypass. The pickers show what the bot reported, never the value just sent; a pick is one control prompt to the bot.
+ * The bot's names are drawn as text.
  */
-import { useId } from "react";
-import { modeTitle, type SessionMode } from "../../shared/reading/session-settings.ts";
+import { Fragment, useId } from "react";
+import type { Switches } from "../../shared/reading/session-settings.ts";
 import type { Where } from "../model/availability.ts";
-import { chooseEffort, chooseMode, chooseModel } from "../model/control.ts";
+import { chooseEffort, chooseModel, pressSwitch } from "../model/control.ts";
 import { type SettingsView, settingsView } from "../model/settings.ts";
 import type { Controller } from "./controller.ts";
 import { Sparkles } from "./icons.tsx";
 import { Tool } from "./tool.tsx";
-
-const MODES: readonly SessionMode[] = ["normal", "plan", "bypass"];
 
 function Pickers({
   view,
@@ -23,11 +21,16 @@ function Pickers({
   where: Where;
   controller: Controller;
 }) {
-  const ids = { model: useId(), effort: useId(), mode: useId() };
-  const send = (prompt: ReturnType<typeof chooseMode>) => {
-    if (prompt) void controller.command(prompt);
+  const ids = { model: useId(), effort: useId(), plan: useId(), bypass: useId() };
+  const send = (...prompts: (ReturnType<typeof chooseModel> | undefined)[]) => {
+    const words = prompts.filter((prompt) => prompt !== undefined);
+    if (words.length > 0) void controller.command(...words);
   };
-  const { model, effort, mode } = view;
+  const { model, effort, mode, bypass } = view;
+  const switches: readonly [keyof Switches, string, typeof mode | typeof bypass][] = [
+    ["plan", "Mode", mode],
+    ["bypass", "Bypass", bypass],
+  ];
   return (
     <div className="pd-settings-pickers">
       <label htmlFor={ids.model}>Model</label>
@@ -58,22 +61,29 @@ function Pickers({
           </option>
         )) ?? <option value={effort.value ?? ""}>{effort.notForModel}</option>}
       </select>
-      <span id={ids.mode}>Mode</span>
       {/* Toggle buttons, not radios: a radio's arrow keys move the choice, and a move here would be a mode change sent to the bot. A pick is a click, Enter or Space. */}
-      <fieldset className="pd-settings-modes" aria-labelledby={ids.mode}>
-        {MODES.map((one) => (
-          <button
-            key={one}
-            type="button"
-            aria-pressed={mode.value === one}
-            title={mode.off || undefined}
-            disabled={mode.off !== undefined}
-            onClick={() => send(chooseMode(where, one))}
-          >
-            {modeTitle(one)}
-          </button>
-        ))}
-      </fieldset>
+      {switches.map(([which, label, control]) => (
+        <Fragment key={which}>
+          <span id={ids[which]}>{label}</span>
+          <fieldset className="pd-settings-modes" aria-labelledby={ids[which]}>
+            {control.options.map((option, at) => {
+              const off = control.off ?? ("off" in option ? option.off : undefined);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={control.value === option.value}
+                  title={off || undefined}
+                  disabled={off !== undefined}
+                  onClick={() => send(...pressSwitch(where, which, at === 1))}
+                >
+                  {option.name}
+                </button>
+              );
+            })}
+          </fieldset>
+        </Fragment>
+      ))}
     </div>
   );
 }
@@ -90,7 +100,10 @@ export function SessionSettings({ where, controller }: { where: Where; controlle
       <div id={id} popover="auto" className="pd-settings">
         <h2 className="pd-settings-heading">{view.heading}</h2>
         <Pickers view={view} where={where} controller={controller} />
+        {view.help !== undefined && <p className="pd-settings-help">{view.help}</p>}
+        {view.planNote !== undefined && <p className="pd-settings-plan">{view.planNote}</p>}
         {view.model.off ? <p className="pd-settings-note">{view.model.off}</p> : null}
+        {view.bypass.note !== undefined && <p className="pd-settings-note">{view.bypass.note}</p>}
         <hr />
         <p className="pd-settings-foot">{view.footnote}</p>
       </div>

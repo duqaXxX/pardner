@@ -234,28 +234,78 @@ test("a stored effort is kept while no list is known to judge it", LIMIT, async 
   assert.deepEqual(stored(world), { model: "small", effort: "full", mode: "normal" });
 });
 
-test("/bypass and /plan set the mode, and off leaves another mode alone", LIMIT, async (t) => {
-  const world = await worldOf(t);
-  const mode = () => stored(world)?.mode;
-  await world.says("/bypass on");
-  assert.equal(mode(), "bypass");
-  assert.equal(
-    last(world),
-    "New threads here start with the default model · effort default · bypass.",
-  );
-  await world.says("/plan on");
-  assert.equal(mode(), "plan", "plan replaces bypass: one mode");
-  await world.says("/bypass off");
-  assert.equal(mode(), "plan", "off ends the mode it names only");
-  assert.equal(sent(world).length, 3, "and it answers with the defaults as they stand");
-  await world.says("/plan off");
-  assert.equal(mode(), "normal");
-  await world.says("/bypass on");
-  await world.says("/bypass off");
-  assert.equal(mode(), "normal");
-  await world.says("/plan off");
-  assert.equal(mode(), "normal", "off with nothing to end stays normal");
-});
+test(
+  "/bypass and /plan each move their own switch, and off leaves the other alone",
+  LIMIT,
+  async (t) => {
+    const world = await worldOf(t);
+    const switches = () => {
+      const defaults = stored(world);
+      return { mode: defaults?.mode, bypass: defaults?.bypass };
+    };
+    await world.says("/bypass on");
+    assert.deepEqual(switches(), { mode: "bypass", bypass: undefined });
+    assert.equal(
+      last(world),
+      "New threads here start with the default model · effort default · bypass.",
+    );
+    await world.says("/plan on");
+    assert.deepEqual(switches(), { mode: "plan", bypass: true }, "plan first, bypass after it");
+    assert.equal(
+      last(world),
+      "New threads here start with the default model · effort default · plan, then bypass.",
+    );
+    assert.deepEqual(sent(world).at(-1)?.[1], {
+      model: "default",
+      effort: "default",
+      mode: "plan",
+      bypass: true,
+    });
+    await world.says("/bypass on");
+    assert.deepEqual(switches(), { mode: "plan", bypass: true }, "on again changes nothing");
+    await world.says("/bypass off");
+    assert.deepEqual(switches(), { mode: "plan", bypass: undefined }, "off ends bypass only");
+    await world.says("/bypass on");
+    assert.deepEqual(switches(), { mode: "plan", bypass: true }, "bypass on over plan");
+    await world.says("/plan off");
+    assert.deepEqual(switches(), { mode: "bypass", bypass: undefined }, "off ends plan only");
+    assert.equal(sent(world).length, 6, "and it answers with the defaults as they stand");
+    await world.says("/bypass off");
+    assert.deepEqual(switches(), { mode: "normal", bypass: undefined });
+    await world.says("/plan on");
+    await world.says("/plan off");
+    assert.deepEqual(switches(), { mode: "normal", bypass: undefined });
+    await world.says("/bypass off");
+    await world.says("/plan off");
+    assert.deepEqual(switches(), { mode: "normal", bypass: undefined }, "off with nothing to end");
+    // On disk as the two switches: an older bot reads plan alone.
+    await world.says("/plan on");
+    await world.says("/bypass on");
+    assert.deepEqual(world.state.channel(world.channel)?.defaults, {
+      model: "default",
+      effort: "default",
+      mode: "plan",
+      bypass: true,
+    });
+  },
+);
+
+test(
+  "an agent with no bypass refuses /bypass over a plan default, which stays plan alone",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ models: true, plan: true, words: WORDS });
+    (agent as { capabilities: AgentBackend["capabilities"] }).capabilities = {
+      ...agent.capabilities,
+      permissionModes: { ...agent.capabilities.permissionModes, bypass: null },
+    };
+    const world = await worldOf(t, agent);
+    await world.says("/plan on");
+    await world.says("/bypass on");
+    assert.equal(last(world), named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES));
+    assert.deepEqual(stored(world), { model: "default", effort: "default", mode: "plan" });
+  },
+);
 
 test("a mode keeps the model and the effort the channel had", LIMIT, async (t) => {
   const world = await worldOf(t);

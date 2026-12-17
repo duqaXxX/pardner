@@ -79,6 +79,8 @@ export interface ReadingState {
   readonly ownApps: ReadonlySet<Hex>;
   /** The person's own bots, as the device log names them. */
   readonly ownBots: ReadonlySet<Hex>;
+  /** The person's own bots the device log names as removed: each is in `ownBots` too. */
+  readonly goneBots: ReadonlySet<Hex>;
 }
 
 const NO_MAP: ReadonlyMap<unknown, unknown> = new Map();
@@ -107,6 +109,7 @@ export const emptyReading = (): ReadingState => ({
   erased: noSet(),
   ownApps: noSet(),
   ownBots: noSet(),
+  goneBots: noSet(),
 });
 
 // MARK: the door
@@ -142,7 +145,7 @@ class Fold {
 
   constructor(state: ReadingState) {
     this.#d = new Draft(state);
-    this.#ctx = { own: state.ownApps, ownBots: state.ownBots };
+    this.#ctx = { own: state.ownApps, ownBots: state.ownBots, goneBots: state.goneBots };
   }
 
   /** The channel as the fold holds it now, which a whole read of the channel starts from. */
@@ -230,10 +233,11 @@ class Fold {
   }
 
   /** Every channel read again with the sets of the moment. */
-  readAgain(own: ReadonlySet<Hex>, bots: ReadonlySet<Hex>): void {
+  readAgain(own: ReadonlySet<Hex>, bots: ReadonlySet<Hex>, gone: ReadonlySet<Hex>): void {
     this.#d.set("ownApps", own);
     this.#d.set("ownBots", bots);
-    const ctx = { own, ownBots: bots };
+    this.#d.set("goneBots", gone);
+    const ctx = { own, ownBots: bots, goneBots: gone };
     for (const [id, channel] of this.#d.now.channels)
       this.#put(id, reuse(channel, readChannel(id, channel.messages, ctx)));
   }
@@ -282,15 +286,21 @@ export function takeDropped(state: ReadingState, event: unknown): ReadingState {
 const sameSet = (a: ReadonlySet<Hex>, b: ReadonlySet<Hex>) =>
   a.size === b.size && [...a].every((id) => b.has(id));
 
-/** The person's own devices and bots, from one device list: the channels are read again once, and not at all when neither changed. */
+/** The person's own devices and bots, and which of the bots are removed, from one device list: the channels are read again once, and not at all when none changed. */
 export function setOwn(
   state: ReadingState,
   devices: ReadonlySet<Hex>,
   bots: ReadonlySet<Hex>,
+  gone: ReadonlySet<Hex> = noSet(),
 ): ReadingState {
-  if (sameSet(devices, state.ownApps) && sameSet(bots, state.ownBots)) return state;
+  if (
+    sameSet(devices, state.ownApps) &&
+    sameSet(bots, state.ownBots) &&
+    sameSet(gone, state.goneBots)
+  )
+    return state;
   const fold = new Fold(state);
-  fold.readAgain(new Set(devices), new Set(bots));
+  fold.readAgain(new Set(devices), new Set(bots), new Set(gone));
   return fold.result();
 }
 

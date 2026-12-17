@@ -11,7 +11,13 @@ import { helpText, type Shell, WORD, type Word, wordHelpLine } from "../commands
 import { guideText } from "../guide.ts";
 import { memoryText, skillsText } from "../loaded.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
-import { BypassUnavailable, PlanNotSet, PlanUnavailable } from "../sessions/errors.ts";
+import {
+  BypassUnavailable,
+  BypassWaitsForPlan,
+  PlanJustApproved,
+  PlanNotSet,
+  PlanUnavailable,
+} from "../sessions/errors.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import { shareFile } from "../sessions/share.ts";
 import * as texts from "../texts.ts";
@@ -344,14 +350,30 @@ export function wordFlow(
         try {
           switched = await session.switchBypass(command.on);
         } catch (error) {
-          if (!(error instanceof BypassUnavailable)) throw error;
-          await talk.tell(ref, named(texts.BYPASS_UNAVAILABLE, names), { answers: message });
+          const refusal =
+            error instanceof BypassUnavailable
+              ? named(texts.BYPASS_UNAVAILABLE, names)
+              : error instanceof BypassWaitsForPlan
+                ? texts.BYPASS_WAITS_FOR_PLAN
+                : error instanceof PlanJustApproved
+                  ? texts.PLAN_JUST_APPROVED
+                  : null;
+          if (refusal === null) throw error;
+          await talk.tell(ref, refusal, { answers: message });
           return;
         }
         if (!switched) {
           // The start writes its own choice over the switch (`applyChoice`): one flipped before
           // it would not hold, so the word changed nothing.
           await talk.tell(ref, texts.BYPASS_BEFORE_START, { answers: message });
+        } else if (session.planning) {
+          // The word said what follows the plan's approval: plan stays on.
+          await talk.acknowledge(ref, message);
+          await talk.tell(
+            ref,
+            named(command.on ? texts.BYPASS_ON_PLANNING : texts.BYPASS_OFF_PLANNING, names),
+            { settings: session.knownSettings(), answers: message },
+          );
         } else if (session.bypassInForce !== command.on) {
           // The choice is stored, but the agent answered another mode: no mark, since nothing
           // took effect, and the line names the mode the session is in.
@@ -388,23 +410,38 @@ export function wordFlow(
         } catch (error) {
           const refusal =
             error instanceof PlanUnavailable
-              ? texts.PLAN_UNAVAILABLE
+              ? named(texts.PLAN_UNAVAILABLE, names)
               : error instanceof PlanNotSet
-                ? texts.PLAN_ON_LOST
-                : null;
+                ? named(texts.PLAN_ON_LOST, names)
+                : error instanceof PlanJustApproved
+                  ? texts.PLAN_JUST_APPROVED
+                  : null;
           if (refusal === null) throw error;
-          await talk.tell(ref, named(refusal, names), { answers: message });
+          await talk.tell(ref, refusal, { answers: message });
           return;
         }
         if (!switched) {
           await talk.tell(ref, texts.PLAN_BEFORE_START, { answers: message });
+        } else if (command.on && !session.planning) {
+          // The agent answered another mode: plan is not on, and the switch is as it was.
+          await talk.tell(ref, fill(named(texts.PLAN_KEPT_MODE, names), { mode: session.mode }), {
+            settings: session.knownSettings(),
+            answers: message,
+          });
         } else {
           await talk.acknowledge(ref, message);
-          await talk.tell(
-            ref,
-            command.on ? named(texts.PLAN_ON_THREAD, names) : texts.PLAN_OFF_THREAD,
-            { settings: session.knownSettings(), answers: message },
-          );
+          const line = command.on
+            ? named(
+                session.bypassAfterPlan ? texts.PLAN_ON_THREAD_BYPASS : texts.PLAN_ON_THREAD,
+                names,
+              )
+            : session.bypassInForce
+              ? named(texts.PLAN_OFF_TO_BYPASS, names)
+              : texts.PLAN_OFF_THREAD;
+          await talk.tell(ref, line, {
+            settings: session.knownSettings(),
+            answers: message,
+          });
         }
         return;
       }

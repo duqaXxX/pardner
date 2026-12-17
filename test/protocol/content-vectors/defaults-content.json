@@ -1,7 +1,7 @@
 {
   "structure": "defaults-content",
-  "version": 1,
-  "source": "session settings in the composer design (#72), section 3.3, 2026-11-30; synthetic models. `content` is the JSON of a kind 1 message; `defaults` is what a reader takes from it, null when it skips the field and draws the text alone. The three fields are read together: one that does not read leaves the others unread. `advisor` (#420, 2026-12-14) is an optional fourth: absent is off, a model name is read with the rest, a value that is no text or is empty leaves the whole `defaults` unread",
+  "version": 2,
+  "source": "session settings in the composer design (#72), section 3.3, 2026-11-30; synthetic models. `content` is the JSON of a kind 1 message; `defaults` is what a reader takes from it, null when it skips the field and draws the text alone. The three fields are read together: one that does not read leaves the others unread. `advisor` (#420, 2026-12-14) is an optional fourth: absent is off, a model name is read with the rest, a value that is no text or is empty leaves the whole `defaults` unread. `plan` (version 2, 2026-12-17) is optional, `true` and only beside the mode bypass: new threads plan first and run in bypass once the plan is approved; a reader that does not know it shows bypass. Any other value, or `true` beside another mode, leaves the whole `defaults` unread",
   "cases": [
     {
       "name": "model, effort and plan",
@@ -94,6 +94,102 @@
         "say": "notice",
         "markdown": "x",
         "defaults": { "model": "opus", "effort": "high", "mode": "plan", "advisor": "" }
+      },
+      "defaults": null
+    },
+    {
+      "name": "plan first, then bypass",
+      "content": {
+        "say": "notice",
+        "markdown": "New threads here start with Opus 5.5 · effort high · plan, then bypass.",
+        "defaults": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "bypass",
+          "plan": true
+        }
+      },
+      "defaults": {
+        "model": "opus",
+        "effort": "high",
+        "mode": "bypass",
+        "plan": true
+      }
+    },
+    {
+      "name": "plan first, then bypass, with an advisor",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "bypass",
+          "plan": true,
+          "advisor": "opus"
+        }
+      },
+      "defaults": {
+        "model": "opus",
+        "effort": "high",
+        "mode": "bypass",
+        "plan": true,
+        "advisor": "opus"
+      }
+    },
+    {
+      "name": "plan beside the mode plan",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "plan",
+          "plan": true
+        }
+      },
+      "defaults": null
+    },
+    {
+      "name": "plan beside the mode normal",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "plan": true
+        }
+      },
+      "defaults": null
+    },
+    {
+      "name": "plan false",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "bypass",
+          "plan": false
+        }
+      },
+      "defaults": null
+    },
+    {
+      "name": "plan as the text true",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "bypass",
+          "plan": "true"
+        }
       },
       "defaults": null
     }

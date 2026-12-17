@@ -222,13 +222,33 @@ test("a device list that changes the own devices and bots reads the channels onc
   const held = store.snapshot();
   before = told();
   link.devices(list);
-  link.devices(devices({ rows: [row(ALICE, "app"), row(BOT, "bot", false)] }));
-  assert.equal(store.snapshot(), held, "a bot the list keeps as removed is still an own bot");
+  assert.equal(store.snapshot(), held);
   assert.equal(told(), before);
+  link.devices(devices({ rows: [row(ALICE, "app"), row(BOT, "bot", false)] }));
+  assert.equal(told(), before + 1, "a removal reads the channels again");
+  assert.deepEqual(
+    [...store.snapshot().reading.ownBots],
+    [hexOf(BOT, 32)],
+    "a bot the list keeps as removed is still an own bot",
+  );
+  assert.deepEqual([...store.snapshot().reading.goneBots], [hexOf(BOT, 32)]);
   link.devices(devices({ rows: [row(ALICE, "app", false)] }));
   assert.equal(store.snapshot().reading.ownApps.size, 0, "a removed app is not own");
   assert.equal(store.snapshot().reading.ownBots.size, 0);
-  assert.equal(told(), before + 1);
+  assert.equal(store.snapshot().reading.goneBots.size, 0);
+  assert.equal(told(), before + 2);
+});
+
+test("a bot is gone only by a row that says it is not active, and stays so over a reset", () => {
+  const { link, store } = started();
+  const { active: _, ...silent } = row(MAC, "bot");
+  link.devices(devices({ rows: [silent, row(BOT, "bot", false)] as DevicesState["rows"] }));
+  const gone = () => [...store.snapshot().reading.goneBots];
+  assert.deepEqual(gone(), [hexOf(BOT, 32)], "a row with no `active` is not gone");
+  link.reading({ is: "reset" });
+  assert.deepEqual(gone(), [hexOf(BOT, 32)], "it does not come with a connection");
+  link.devices(devices({ rows: [row(BOT, "bot")] }));
+  assert.deepEqual(gone(), [], "added again");
 });
 
 test("the person's own devices outlive a reset: the reply of a Mac that never prompted counts", async () => {

@@ -177,6 +177,15 @@ test("an approval allows the call with the input it had", () => {
   });
 });
 
+test("an approval that names a mode sets it for the session, as M1 measured (SDK 0.3.350)", () => {
+  // The plan's approval: the mode the session goes on in, never left to Claude Code's restore.
+  assert.deepEqual(permissionResult({ allow: true, mode: "bypassPermissions" }, BASH), {
+    behavior: "allow",
+    updatedInput: BASH,
+    updatedPermissions: [{ type: "setMode", mode: "bypassPermissions", destination: "session" }],
+  });
+});
+
 test("a denial tells the agent why", () => {
   const message = "The owner denied this.";
   assert.deepEqual(permissionResult({ allow: false, message }, BASH), {

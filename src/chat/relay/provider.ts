@@ -11,6 +11,7 @@
  */
 
 import { getLogger } from "../../log.ts";
+import { wireDefaults } from "../../protocol/bot-state.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { type FieldValue, fieldDraft } from "../../protocol/fields.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
@@ -213,7 +214,7 @@ export class RelayProvider implements ChatProvider {
         say,
         markdown: piece,
         ...(bind && index === 0 ? { bind } : {}),
-        ...(defaults && index === 0 ? { defaults } : {}),
+        ...(defaults && index === 0 ? { defaults: wireDefaults(defaults) } : {}),
         ...(settings && index === 0 ? { settings } : {}),
         ...(answers && index === 0 ? { answers } : {}),
       });
@@ -656,6 +657,10 @@ export class RelayProvider implements ChatProvider {
         await notice(markdown);
       },
       withdrawableNotice: notice,
+      // The settings slot alone: no line, so nothing of the thread's rows moves.
+      settingsChanged: async (settings) => {
+        await this.#field(ref, { slot: "settings", settings });
+      },
       say: (markdown) => text("say")(markdown),
       // `say` rejects when the chat refused; `tell` and the notices never do.
       tell: (markdown, options) =>

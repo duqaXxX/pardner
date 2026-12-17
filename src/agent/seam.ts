@@ -56,6 +56,12 @@ export interface PermissionModes {
   readonly bypass: PermissionMode | null;
   /** The mode that plans before it acts: the agent proposes, the owner approves. */
   readonly plan: PermissionMode | null;
+  /**
+   * The owner's words for the modes the agent can run in, each 1 to 64 characters, which a thread's
+   * settings carry as the mode in force (`ThreadSettings.runs`); one that is not listed is named by
+   * none. Absent: no mode is named.
+   */
+  readonly names?: Readonly<Record<PermissionMode, string>>;
 }
 
 /** What an agent says it is doing (`state_changed`), for one that declares `declaredState`. */
@@ -1054,8 +1060,14 @@ export interface PermissionRequest {
   readonly verb?: string;
 }
 
+/**
+ * The owner's answer. An allow with `mode` also sets the session's permission mode, with the call:
+ * the core sends one on the approval of a plan (`ToolVocabulary.plan`), the mode the session goes
+ * on in.
+ */
 export type PermissionAnswer =
-  { readonly allow: true } | { readonly allow: false; readonly message: string };
+  | { readonly allow: true; readonly mode?: PermissionMode }
+  | { readonly allow: false; readonly message: string };
 
 export interface QuestionOption {
   readonly label: string;

@@ -8,7 +8,7 @@
  * `off`, which no list is looked up for.
  */
 import type { AgentBackend } from "../../agent/seam.ts";
-import type { MessageId } from "../../chat/seam.ts";
+import type { MessageId, ThreadSettings } from "../../chat/seam.ts";
 import { bareArgument, COMMAND_PREFIX, type Passthrough } from "../commands.ts";
 import { settingName } from "../models.ts";
 import { type Choice, DEFAULT, DEFAULT_CHOICE, effortLevels, modelEntry } from "../setup.ts";
@@ -132,17 +132,28 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
     return fill(texts.DEFAULTS_UNKNOWN_EFFORT, { effort: typed, levels, kept });
   }
 
-  /** The defaults with a mode word applied: `off` ends the mode it names and leaves another. */
+  /**
+   * The defaults with a mode word applied: plan and bypass are two switches, each word moves its
+   * own and leaves the other. Both on is plan with bypass after the approval.
+   */
   function moded(current: Choice, kind: "bypass" | "plan", on: boolean): Choice | string {
     const have = agent.capabilities.permissionModes[kind];
     if (have === null) {
       return named(kind === "bypass" ? texts.BYPASS_UNAVAILABLE : texts.PLAN_UNAVAILABLE, names);
     }
-    return { ...current, mode: on ? kind : current.mode === kind ? "normal" : current.mode };
+    const plan = kind === "plan" ? on : current.mode === "plan";
+    const bypass = kind === "bypass" ? on : current.mode === "bypass" || current.bypass === true;
+    const { bypass: _was, ...rest } = current;
+    if (plan) return { ...rest, mode: "plan", ...(bypass && { bypass: true as const }) };
+    return { ...rest, mode: bypass ? "bypass" : "normal" };
   }
 
+  /** The mode as a line says it: plan with bypass after it in one phrase. */
+  const modeWord = (mode: Choice["mode"], bypassAfter: boolean): string =>
+    mode === "plan" && bypassAfter ? texts.DEFAULTS_PLAN_THEN_BYPASS : mode;
+
   /** The advisor by its display name when the list holds it, or `off`: the word that says none. */
-  const advisorName = (choice: Choice): string =>
+  const advisorName = (choice: Pick<Choice, "advisor">): string =>
     choice.advisor === undefined
       ? texts.ADVISOR_OFF
       : inNotice(settingName(sessions.models, choice.advisor));
@@ -153,7 +164,13 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
    * advisor, `advised` the one that names it. The advisor is named when one is set, and always
    * when the word answered is the advisor's own (`asked`), so `/advisor off` shows what it did.
    */
-  function summary(choice: Choice, plain: string, advised: string, asked: boolean): string {
+  function summary(
+    choice: Pick<Choice, "model" | "effort" | "advisor">,
+    mode: string,
+    plain: string,
+    advised: string,
+    asked: boolean,
+  ): string {
     const model =
       choice.model === DEFAULT
         ? texts.DEFAULTS_MODEL_DEFAULT
@@ -163,15 +180,27 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
       {
         model: inNotice(model),
         effort: inNotice(choice.effort),
-        mode: choice.mode,
+        mode,
         advisor: advisorName(choice),
       },
     );
   }
   const channelSummary = (choice: Choice, asked: boolean) =>
-    summary(choice, texts.DEFAULTS_SET, texts.DEFAULTS_SET_ADVISOR, asked);
-  const threadSummary = (choice: Choice, asked: boolean) =>
-    summary(choice, texts.THREAD_SET, texts.THREAD_SET_ADVISOR, asked);
+    summary(
+      choice,
+      modeWord(choice.mode, choice.bypass === true),
+      texts.DEFAULTS_SET,
+      texts.DEFAULTS_SET_ADVISOR,
+      asked,
+    );
+  const threadSummary = (settings: ThreadSettings, asked: boolean) =>
+    summary(
+      settings,
+      modeWord(settings.mode, settings.bypass),
+      texts.THREAD_SET,
+      texts.THREAD_SET_ADVISOR,
+      asked,
+    );
 
   return {
     async set(channel, change, answers?: MessageId) {
@@ -225,7 +254,7 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
                 : texts.THREAD_SET_NO_MODEL,
               {
                 effort: inNotice(now.effort),
-                mode: now.mode,
+                mode: modeWord(now.mode, now.bypass),
                 advisor: advisorName(now),
               },
             )

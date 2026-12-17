@@ -127,6 +127,15 @@ test("Starts reads not known yet until the bot has said, Default for default, an
   );
 });
 
+test("Starts names plan with bypass after it as one mode", () => {
+  const both = word(MINI, "/plan on", {
+    say: "notice",
+    markdown: "x",
+    defaults: { model: "opus", effort: "high", mode: "bypass", plan: true },
+  });
+  assert.equal(first(bind(MINI, A), both).starts, "Opus 5.5 · Effort high · Plan, then bypass");
+});
+
 test("Starts names the advisor only while one is set, by the bot's name for it or by its value", () => {
   assert.equal(
     first(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")).starts,

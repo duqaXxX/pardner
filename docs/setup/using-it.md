@@ -163,8 +163,8 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/bind` | Lists the folders you can bind | Refused |
 | `/bind <folder>` | Binds the channel to a folder under `ALLOWED_ROOT` | Refused |
 | `/unbind` | Removes the channel's folder; threads keep theirs, a new thread waits for `/bind` | Refused |
-| `/bypass on` / `off` | Sets the mode new threads of the channel start in (bypass, or back to normal) | Switches that session's bypass |
-| `/plan` / `/plan off` | Sets the mode new threads of the channel start in (plan, or back to normal) | Switches that session to plan mode and back |
+| `/bypass on` / `off` | Turns bypass on or off for new threads of the channel; plan stays as it is | Switches that session's bypass |
+| `/plan` / `/plan off` | Turns plan on or off for new threads of the channel; bypass stays as it is, and with both on a new thread plans first and runs in bypass once you approve the plan | Switches that session to plan mode and back |
 | `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
 | `/advisor <model>`, `/advisor off` | Set the advisor new threads of the channel start with, for an agent that has one: `off` (none, the default) or a model of the newest model list, the one `/model` takes, without its `default` entry. The answer always names the advisor (`advisor off` too), and the word with no value answers the current defaults; a model the list does not hold is refused with the list | Sets that thread's advisor alone, once the session is idle, and answers with the thread's settings; with no value it answers what the thread runs with. Neither writes a settings file or touches another session, unlike the `/advisor` of a terminal, which is global |
 | `/status` | The channel's directory and its threads that hold a session | That session's details |
@@ -204,6 +204,9 @@ channel, each `default`, `off` or `normal` until you set it), and a client that 
 app's composer does, overrides each field it names. The mode `normal` is the one your Claude Code
 settings give; `bypass` is kept for the thread like `/bypass on`; `plan` lasts for the running
 session only, so a restart of pardner or an idle close returns the thread to its normal mode.
+With plan and bypass both on, the thread starts in plan with bypass kept for after the approval,
+as `/bypass on` followed by `/plan` does, and the switch stays off until then; when plan does not
+turn on, the thread says so and runs in your normal mode, with bypass off.
 After a stop or a Cancel on the same-folder question before the first turn, the thread's next
 message starts it again with the same choice, also after an idle close of the session; a restart
 of pardner in between loses it, and the thread starts from the channel's defaults. A model or
@@ -243,10 +246,18 @@ lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay c
   pardner of an earlier release that reads the file takes the channel as bound to it.
 - `/bypass on` / `off`: switches that session to `bypassPermissions` and back, kept in
   `state.json` per thread: an idle close and a restart of pardner keep it, `/resume` starts a
-  session with it off. At the top level it sets what new threads of the channel start with.
+  session with it off. During plan mode it leaves plan on and says what follows the plan's
+  approval: with `on`, the approval goes on in `bypassPermissions`, and the switch is stored off
+  until then; `/bypass on` is refused while a plan waits for your approval. At the top level it
+  turns bypass on or off for what new threads of the channel start with, and leaves plan as it is.
 - `/plan` / `/plan off`: `/plan` switches that session to Claude Code's plan mode, where it
-  plans first and asks you to approve the plan before it acts; `/plan off` returns to the mode
-  the thread would otherwise have. At the top level it sets what new threads of the channel start with.
+  proposes a plan and asks you to approve it. While it plans, shell commands can still run
+  without asking when auto mode is available (an `rm` included), and an edit you approve is
+  written ([limits](../limits/sdk-conversation-and-commands.md#plan-first)). With bypass in force,
+  `/plan` keeps it for after the approval and Claude Code plans without it. The approval, or
+  `/plan off`, returns to the mode the thread would otherwise have: bypass when it was on. A plan
+  lost with Claude Code's process before the approval takes the waiting bypass with it. At the
+  top level it sets what new threads of the channel start with.
 - `/status`: at the top level, the channel's directory and the threads that hold a session; in a
   thread, that session's directory, session id, the command that continues it in the terminal,
   its title when Claude Code has one, its mode, then the session's values one per line.

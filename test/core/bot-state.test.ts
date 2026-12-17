@@ -12,6 +12,7 @@ import { type TestContext, test } from "node:test";
 import type { BotChannelState } from "../../src/chat/seam.ts";
 import { botStateSource } from "../../src/core/bot-state.ts";
 import { hasGithubRemote } from "../../src/core/flows/github-panel.ts";
+import { INJECTED_TURN_WAIT } from "../../src/core/sessions/constants.ts";
 import { DirectoryMissing, DirectoryUnavailable } from "../../src/core/sessions/errors.ts";
 import { type Usage, UsageCache } from "../../src/core/turn-end.ts";
 import { getLogger, setWriter } from "../../src/log.ts";
@@ -468,6 +469,12 @@ test("a thread with a background task and no prompt open is working; one with a 
     foldNamed: false,
   });
   await settledTurn();
+  assert.deepEqual(
+    (await stateOf(source, w.channel, false))?.working,
+    [ref.thread],
+    "the task is over, the turn that reports it is still to come",
+  );
+  await w.clock.advance(INJECTED_TURN_WAIT);
   await until(() => !session.workingAside);
   assert.deepEqual((await stateOf(source, w.channel, false))?.working, []);
 });

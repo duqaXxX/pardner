@@ -376,7 +376,7 @@ test("with no models the pickers are off with their reason, and come on when the
   assert.equal(w.view.pickersOff, "mini has not reported its models yet.");
   w.miniProfile(true);
   assert.equal(w.view.pickersOff, undefined);
-  w.setup.choose({ mode: "bypass" });
+  w.setup.flip({ bypass: true });
   assert.equal(w.view.choice.mode, "bypass");
 });
 
@@ -402,7 +402,7 @@ test("a pick made while a word waits changes nothing, nor does a click on a row"
   const w = rig();
   w.setup.type(API);
   const { flow } = await w.submit();
-  w.setup.choose({ mode: "plan" });
+  w.setup.flip({ plan: true });
   w.setup.pick(under("work/zeta"));
   assert.equal(w.view.choice.mode, "normal");
   assert.equal(w.view.folder, API);
@@ -445,7 +445,7 @@ test("opened from Channel Settings the window sets the bot up with no message to
   w.setup.type(API);
   assert.equal(w.view.canSubmit, true);
   assert.equal(w.view.sends[0], `/bind ${API}`);
-  assert.equal(w.view.sends.length, 4, "the folder, then each of the three words");
+  assert.equal(w.view.sends.length, 5, "the folder, the model, the effort and the two switches");
 });
 
 test("the advisor's word goes whenever it differs from the defaults the bot said, off included", () => {
@@ -469,7 +469,7 @@ test("the advisor's word goes whenever it differs from the defaults the bot said
   const all = change({ bound: [API, "usable", true], defaults: { ...KNOWN, advisor: "opus" } });
   all.setup.choose({ model: "haiku" });
   all.setup.choose({ advisor: "haiku" });
-  all.setup.choose({ mode: "plan" });
+  all.setup.flip({ plan: true });
   assert.deepEqual(
     all.view.sends,
     ["/model haiku", "/effort default", "/advisor haiku", "/plan on"],
@@ -480,7 +480,7 @@ test("the advisor's word goes whenever it differs from the defaults the bot said
 test("with no defaults said the advisor's word goes only for a picked model, off being the default", () => {
   const w = rig({ mode: "settings" });
   w.setup.type(API);
-  assert.equal(w.view.sends.length, 4, "the bind and the three words, none for the advisor");
+  assert.equal(w.view.sends.length, 5, "the bind and the four words, none for the advisor");
   w.setup.choose({ advisor: "haiku" });
   assert.deepEqual(w.view.sends, [
     `/bind ${API}`,
@@ -488,9 +488,10 @@ test("with no defaults said the advisor's word goes only for a picked model, off
     "/effort default",
     "/advisor haiku",
     "/bypass off",
+    "/plan off",
   ]);
   w.setup.choose({ advisor: undefined });
-  assert.equal(w.view.sends.length, 4, "off picked again is the same as none picked");
+  assert.equal(w.view.sends.length, 5, "off picked again is the same as none picked");
   assert.ok(!w.view.sends.some((word) => word.startsWith("/advisor")));
 });
 
@@ -510,17 +511,76 @@ test("a bot named by its pairing label is drawn in quotes, its initial taken wit
   assert.equal(w.view.markName, "mini-dev");
 });
 
-test("the mode has its help line for each of the three", () => {
+test("Mode and Bypass move on their own, and each pair has its help line", () => {
   const w = rig();
+  assert.deepEqual(w.view.switches, { plan: false, bypass: false });
   assert.equal(
     w.view.modeHelp,
-    "Normal: the bot uses the permission mode set in Claude Code on its Mac. In auto mode, most actions run without asking.",
+    "The bot uses the permission mode your Claude Code settings give on its Mac. In auto mode, most actions run without asking.",
   );
-  w.setup.choose({ mode: "plan" });
-  assert.equal(w.view.modeHelp, "Plan: new threads start by writing a plan and wait for your go.");
-  w.setup.choose({ mode: "bypass" });
+  w.setup.flip({ plan: true });
+  assert.deepEqual(w.view.switches, { plan: true, bypass: false });
   assert.equal(
     w.view.modeHelp,
-    "Bypass: the bot acts without asking. Use only in folders you trust.",
+    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
   );
+  w.setup.flip({ bypass: true });
+  assert.deepEqual(w.view.switches, { plan: true, bypass: true }, "Bypass leaves Mode as it is");
+  assert.equal(w.view.choice.mode, "bypass");
+  assert.equal(w.view.choice.plan, true);
+  assert.equal(
+    w.view.modeHelp,
+    "The bot proposes a plan first. Once you approve it, it works without asking.",
+  );
+  w.setup.flip({ plan: false });
+  assert.deepEqual(w.view.switches, { plan: false, bypass: true }, "Mode leaves Bypass as it is");
+  assert.equal("plan" in w.view.choice, false);
+  assert.equal(w.view.modeHelp, "The bot acts without asking. Use only in folders you trust.");
+});
+
+test("the note on what plan allows shows while Plan is picked, with bypass or without", () => {
+  const note =
+    "While it plans, shell commands can run without asking when auto mode is available, and an edit you approve is written.";
+  const w = rig();
+  assert.equal(w.view.planNote, undefined);
+  w.setup.flip({ plan: true });
+  assert.equal(w.view.planNote, note);
+  w.setup.flip({ bypass: true });
+  assert.equal(w.view.planNote, note);
+  w.setup.flip({ plan: false });
+  assert.equal(w.view.planNote, undefined);
+  assert.equal(rig({ models: false }).view.planNote, undefined, "the pickers say why they are off");
+});
+
+test("a change sends the switches' words from what the bot said: every pair of the four states", () => {
+  const states = {
+    N: { mode: "normal", switches: { plan: false, bypass: false } },
+    B: { mode: "bypass", switches: { plan: false, bypass: true } },
+    P: { mode: "plan", switches: { plan: true, bypass: false } },
+    PB: { mode: "bypass", plan: true, switches: { plan: true, bypass: true } },
+  } as const;
+  const words: Record<keyof typeof states, Record<keyof typeof states, string[]>> = {
+    N: { N: [], B: ["/bypass on"], P: ["/plan on"], PB: ["/plan on", "/bypass on"] },
+    B: { N: ["/bypass off"], B: [], P: ["/bypass off", "/plan on"], PB: ["/plan on"] },
+    P: { N: ["/plan off"], B: ["/bypass on", "/plan off"], P: [], PB: ["/plan on", "/bypass on"] },
+    PB: {
+      N: ["/bypass off", "/plan off"],
+      B: ["/plan off"],
+      P: ["/bypass off", "/plan on"],
+      PB: [],
+    },
+  };
+  for (const [from, { switches: _held, ...said }] of Object.entries(states)) {
+    for (const [to, { switches }] of Object.entries(states)) {
+      const w = rig({
+        mode: "change",
+        bound: [API, "usable", true],
+        defaults: { ...KNOWN, ...said },
+      });
+      w.setup.flip(switches);
+      const expected = words[from as keyof typeof states][to as keyof typeof states];
+      assert.deepEqual(w.view.sends, expected, `${from} to ${to}`);
+      assert.equal(w.view.canSubmit, expected.length > 0, `${from} to ${to}`);
+    }
+  }
 });

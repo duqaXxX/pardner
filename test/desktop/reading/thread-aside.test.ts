@@ -206,7 +206,8 @@ test("a channel read again from its messages gives the same state", () => {
   deck.working([], ONE, 40, OTHER);
   const channel = deck.reading.channels.get(ONE_ID);
   assert.ok(channel);
-  const ctx = { own: deck.reading.ownApps, ownBots: deck.reading.ownBots };
+  const { ownApps: own, ownBots, goneBots } = deck.reading;
+  const ctx = { own, ownBots, goneBots };
   assert.deepStrictEqual(channel.threads, readChannel(ONE_ID, channel.messages, ctx).threads);
 });
 
@@ -251,4 +252,138 @@ test("the own bots changing reads the states again", () => {
   assert.equal(stateOf(deck, root), "idle", "not known as an own bot yet");
   deck.reading = setOwn(deck.reading, new Set([hexOf(ALICE, 32)]), new Set([hexOf(BOT, 32)]));
   assert.equal(stateOf(deck, root), "running");
+});
+
+/** The deck's reading after a device list that keeps `BOT` as an own bot, removed or not. */
+function listed(deck: Deck, removed: boolean): void {
+  const bot = hexOf(BOT, 32);
+  deck.reading = setOwn(
+    deck.reading,
+    new Set([hexOf(ALICE, 32)]),
+    new Set([bot]),
+    new Set(removed ? [bot] : []),
+  );
+}
+
+test("a removed bot's last state names nothing, and names again once the bot is added back", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch", ONE, 0, 5);
+  deck.working([root], ONE, 10);
+  listed(deck, true);
+  assert.equal(stateOf(deck, root), "idle");
+  assert.equal(deck.thread(root, ONE).aside, undefined);
+  listed(deck, false);
+  assert.equal(stateOf(deck, root), "running");
+});
+
+test("a state of a removed bot that comes after the removal names nothing", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch", ONE, 0, 5);
+  listed(deck, true);
+  deck.working([root], ONE, 10);
+  assert.equal(stateOf(deck, root), "idle");
+});
+
+test("the removal of one bot leaves the other's threads running", () => {
+  const { deck, mine, theirs } = twoBots();
+  deck.working([mine], ONE, 20);
+  deck.working([theirs], ONE, 30, OTHER);
+  deck.reading = setOwn(
+    deck.reading,
+    new Set([hexOf(ALICE, 32)]),
+    new Set([hexOf(BOT, 32), hexOf(OTHER, 32)]),
+    new Set([hexOf(BOT, 32)]),
+  );
+  assert.equal(stateOf(deck, mine), "idle");
+  assert.equal(stateOf(deck, theirs), "running");
+});
+
+test("a page of older history that comes after the removal does not set the thread running again", () => {
+  const deck = new Deck();
+  // Messages of another channel, so that the page's places are free below this one's.
+  for (let i = 0; i < 4; i++) deck.floor(TWO, i);
+  const root = deck.ended("watch", ONE, 10, 15);
+  deck.working([root], ONE, 20);
+  listed(deck, true);
+  const older = messageView({
+    kind: 1,
+    sender: ALICE,
+    name: 0x79,
+    position: 2,
+    text: { markdown: "earlier" },
+  });
+  deck.reading = takeViews(deck.reading, [{ ...older, channel: filled(ONE, 32) }]);
+  assert.equal(deck.reading.channels.get(ONE_ID)?.messages[0]?.position, 2, "the page is read");
+  assert.equal(stateOf(deck, root), "idle");
+});
+
+test("a channel read again from its messages gives the same state for a removed bot", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch", ONE, 0, 5);
+  listed(deck, true);
+  deck.working([root], ONE, 10);
+  const channel = deck.reading.channels.get(ONE_ID);
+  assert.ok(channel);
+  const { ownApps: own, ownBots, goneBots } = deck.reading;
+  const again = readChannel(ONE_ID, channel.messages, { own, ownBots, goneBots });
+  assert.deepStrictEqual(channel.threads, again.threads);
+  assert.equal(again.working.get(hexOf(BOT, 32))?.size, 0);
+});
+
+test("a line a removed bot left open does not keep its thread running, and does again once the bot is added back", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch", ONE, 0, 5);
+  deck.line({ id: "t1", title: "Watch", status: "in_progress", task: true }, root, ONE, 6);
+  assert.equal(stateOf(deck, root), "running");
+  listed(deck, true);
+  assert.equal(stateOf(deck, root), "idle");
+  listed(deck, false);
+  assert.equal(stateOf(deck, root), "running");
+});
+
+test("a prompt a removed bot left running does not keep its thread running", () => {
+  const deck = new Deck();
+  const root = deck.prompt("watch", ONE, 0);
+  deck.start(root, ONE, 1);
+  assert.equal(stateOf(deck, root), "running");
+  listed(deck, true);
+  assert.equal(stateOf(deck, root), "idle");
+  const channel = deck.reading.channels.get(ONE_ID);
+  assert.ok(channel);
+  assert.notEqual(sessionOf(deck.thread(root, ONE), channel)?.chip, "Running");
+});
+
+test("a request a removed bot left open keeps its thread waiting", () => {
+  const deck = new Deck();
+  const root = deck.waiting("deploy", bash("npm run deploy"), ONE, 0, 5);
+  listed(deck, true);
+  assert.equal(stateOf(deck, root), "waiting");
+});
+
+test("a thread of a removed bot first read after the removal is not running, as when the channel is read again", () => {
+  const deck = new Deck();
+  listed(deck, true);
+  const root = deck.prompt("watch", ONE, 0);
+  deck.start(root, ONE, 1);
+  assert.equal(stateOf(deck, root), "idle");
+  const channel = deck.reading.channels.get(ONE_ID);
+  assert.ok(channel);
+  const { ownApps: own, ownBots, goneBots } = deck.reading;
+  assert.deepStrictEqual(
+    channel.threads,
+    readChannel(ONE_ID, channel.messages, { own, ownBots, goneBots }).threads,
+  );
+});
+
+test("the removal of one bot leaves a prompt the other runs", () => {
+  const { deck, theirs } = twoBots();
+  const next = deck.send(2, ONE, ALICE, { text: "again" }, 20, { to: OTHER, thread: theirs });
+  deck.send(3, ONE, OTHER, {}, 21, { re: next });
+  deck.reading = setOwn(
+    deck.reading,
+    new Set([hexOf(ALICE, 32)]),
+    new Set([hexOf(BOT, 32), hexOf(OTHER, 32)]),
+    new Set([hexOf(BOT, 32)]),
+  );
+  assert.equal(stateOf(deck, theirs), "running");
 });

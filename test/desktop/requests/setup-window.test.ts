@@ -104,7 +104,7 @@ test("every word the set-up's pickers write is one its window may send", () => {
     SessionWord.effort("high"),
     SessionWord.advisor("opus"),
     SessionWord.advisor(undefined),
-    ...(["normal", "plan", "bypass"] as const).map(SessionWord.mode),
+    ...[true, false].flatMap((on) => [SessionWord.plan(on), SessionWord.bypass(on)]),
   ];
   for (const text of words) assert.equal(may(message(text)), true, text);
 });

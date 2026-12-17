@@ -476,6 +476,12 @@ export interface ThreadChat {
    */
   withdrawableNotice(text: string): Promise<MessageId | null>;
   /**
+   * What the thread runs with changed with no line to carry it (the agent reported another mode,
+   * after a plan's approval for one): a chat that keeps the settings beside the thread writes
+   * them, and nothing else. Never rejects. A chat that keeps them only with lines has none.
+   */
+  settingsChanged?(settings: ThreadSettings): Promise<void>;
+  /**
    * Puts a request to the owner: a tool's permission, the agent's questions, the same-folder
    * hold or the confirmation of a shell command. `requestId` is what the owner's answer comes back with
    * (`ChatInbound.answer`); `title` is the request in one line. Resolves with the message that
@@ -637,22 +643,26 @@ export interface ChannelDefaults {
   readonly model: string;
   readonly effort: string;
   readonly mode: SessionMode;
+  /** Only with `mode` plan: bypass follows the plan's approval. Absent otherwise. */
+  readonly bypass?: true;
   /** The agent's model name for the advisor; absent for none. */
   readonly advisor?: string;
 }
 
 /**
  * What a thread runs with, as the app selects by it (session settings design 3.5): the model and
- * the effort by value (`default` or the agent's own), the mode in force, and the thread's stored
- * bypass switch, which `mode` hides while plan runs.
+ * the effort by value (`default` or the agent's own), the mode in force, and the thread's bypass
+ * switch, which `mode` hides while plan runs (there, true where bypass follows the approval).
  */
-export interface ThreadSettings extends ChannelDefaults {
+export interface ThreadSettings extends Omit<ChannelDefaults, "bypass"> {
   readonly bypass: boolean;
   /**
    * Only with `mode` plan: a new process of the agent would run in plan too, so plan does not end
    * with the one that runs now. Absent otherwise.
    */
   readonly planStays?: true;
+  /** The name the agent module gives the mode in force, 1 to 64 characters; absent when none is known. */
+  readonly runs?: string;
 }
 
 /** The same-folder hold: another session works in the folder this message would wake one in. */
@@ -929,7 +939,7 @@ export interface BotChannelState {
   readonly github: boolean;
   /** What the channel's next thread starts with. */
   readonly defaults: ChannelDefaults;
-  /** The threads (`ThreadRef.thread`) the agent works in with no prompt of the owner open: a background task or a scheduled run goes on. */
+  /** The threads (`ThreadRef.thread`) the agent works in with no prompt of the owner open: a background task or a scheduled run goes on, or a task's end waits for the turn that reports it. */
   readonly working: readonly string[];
 }
 

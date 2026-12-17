@@ -1150,9 +1150,12 @@ export function agentConformance(name: string, harness: AgentHarness): void {
       LIMIT,
       async (world, t) => {
         const { session } = await open(t, world);
-        for (const mode of Object.values(caps.permissionModes)) {
+        const { names, ...roles } = caps.permissionModes;
+        for (const mode of Object.values(roles)) {
           if (mode !== null) await session.setPermissionMode(mode);
         }
+        // Every mode the back end names is one it takes.
+        for (const mode of Object.keys(names ?? {})) await session.setPermissionMode(mode);
         await assert.rejects(session.setPermissionMode("no-such-mode"));
       },
     );

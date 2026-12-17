@@ -5,14 +5,20 @@ import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";
 import {
   advisorOptions,
   DEFAULT_WORD,
+  defaultSwitches,
   effortOptions,
+  modeHelp,
   modelOptions,
   type ProfileModel,
   readProfileModel,
   type SessionChoice,
   SessionWord,
+  type Switches,
   settleChoice,
+  switchesTitle,
   type ThreadSettings,
+  threadSwitches,
+  withSwitches,
 } from "../../../desktop/pages/shared/reading/session-settings.ts";
 import { fixture, messageView } from "./fixtures.ts";
 
@@ -45,9 +51,11 @@ test("every case of the shared thread settings fixture reads as it says", () => 
       mode: string;
       bypass: boolean;
       advisor?: string;
+      runs?: string;
     } | null;
   }>("content-vectors", "thread-settings-content");
   assert.ok(cases.length >= 9);
+  assert.ok(cases.some((c) => c.settings?.runs !== undefined));
   for (const c of cases) {
     const expected = c.settings && {
       choice: {
@@ -57,6 +65,7 @@ test("every case of the shared thread settings fixture reads as it says", () => 
         ...(c.settings.advisor !== undefined && { advisor: c.settings.advisor }),
       },
       bypass: c.settings.bypass,
+      ...(c.settings.runs !== undefined && { runs: c.settings.runs }),
     };
     assert.deepEqual(message(c.content).settings, expected ?? undefined, c.name);
   }
@@ -223,24 +232,181 @@ test("an effort the new model does not take goes back to default", () => {
   assert.equal(DEFAULT_WORD, "default");
 });
 
-test("the word that leaves a mode ends that mode and only that one", () => {
-  const word = (to: SessionChoice["mode"], from: SessionChoice["mode"], stored = false) =>
-    SessionWord.change(to, from, stored);
-  assert.equal(word("plan", "normal"), "/plan on");
-  assert.equal(word("bypass", "plan", true), "/bypass on");
-  assert.equal(word("normal", "bypass", true), "/bypass off");
-  assert.equal(word("normal", "plan"), "/plan off");
+// Mode and Bypass are two switches: the four states, as the two controls show them.
+const N: Switches = { plan: false, bypass: false };
+const B: Switches = { plan: false, bypass: true };
+const P: Switches = { plan: true, bypass: false };
+const PB: Switches = { plan: true, bypass: true };
+
+test("a channel's defaults carry plan with bypass as `plan` beside the bypass mode, and no other `plan` reads", () => {
+  const defaults = (value: unknown) => message({ markdown: "x", defaults: value }).defaults;
+  const base = { model: "m", effort: "e" };
+  assert.deepEqual(defaults({ ...base, mode: "bypass", plan: true }), {
+    ...base,
+    mode: "bypass",
+    plan: true,
+  });
+  assert.deepEqual(defaults({ ...base, mode: "bypass", plan: true, advisor: "opus" }), {
+    ...base,
+    mode: "bypass",
+    plan: true,
+    advisor: "opus",
+  });
+  assert.equal("plan" in (defaults({ ...base, mode: "bypass" }) ?? {}), false);
+  for (const bad of [false, null, 1, "true", {}])
+    assert.equal(defaults({ ...base, mode: "bypass", plan: bad }), undefined, JSON.stringify(bad));
+  for (const mode of ["normal", "plan"])
+    assert.equal(defaults({ ...base, mode, plan: true }), undefined, `plan beside ${mode}`);
+});
+
+test("a thread's settings have no `plan` key: one is skipped like any key the app does not know", () => {
+  const settings = (value: unknown) => message({ markdown: "x", settings: value }).settings;
+  const base = { model: "m", effort: "e", mode: "normal", bypass: false };
+  for (const plan of [true, "x"])
+    assert.deepEqual(settings({ ...base, plan }), {
+      choice: { model: "m", effort: "e", mode: "normal" },
+      bypass: false,
+    });
+});
+
+test("a thread's settings may name the mode in force as `runs`, 1 to 64 characters; any other value leaves them unread", () => {
+  const settings = (value: unknown) => message({ markdown: "x", settings: value }).settings;
+  const base = { model: "m", effort: "e", mode: "normal", bypass: false };
+  const choice = { model: "m", effort: "e", mode: "normal" };
+  assert.deepEqual(settings(base), { choice, bypass: false }, "no key is added");
+  for (const runs of ["a", "auto", "accept edits", "x".repeat(64), "\u{1F642}".repeat(64)])
+    assert.deepEqual(settings({ ...base, runs }), { choice, bypass: false, runs }, runs);
+  for (const runs of ["", "x".repeat(65), "\u{1F642}".repeat(65), null, 1, true, ["auto"], {}])
+    assert.equal(settings({ ...base, runs }), undefined, JSON.stringify(runs));
   assert.equal(
-    word("normal", "plan", true),
-    "/bypass off",
-    "`/plan off` alone would return to the stored bypass",
+    message({ markdown: "x", defaults: { model: "m", effort: "e", mode: "normal", runs: "" } })
+      .defaults?.mode,
+    "normal",
+    "defaults have no such key",
   );
-  assert.equal(word("plan", "plan"), undefined);
+});
+
+test("a channel's defaults read as the two switches, and the two switches write as defaults", () => {
+  const rows: [Switches, Partial<SessionChoice>][] = [
+    [N, { mode: "normal" }],
+    [B, { mode: "bypass" }],
+    [P, { mode: "plan" }],
+    [PB, { mode: "bypass", plan: true }],
+  ];
+  const base = { model: "opus", effort: "high", advisor: "haiku" };
+  for (const [switches, wire] of rows) {
+    assert.deepEqual(defaultSwitches({ ...base, ...wire } as SessionChoice), switches);
+    for (const [, from] of rows)
+      assert.deepEqual(
+        withSwitches({ ...base, ...from } as SessionChoice, switches),
+        { ...base, ...wire },
+        `from ${JSON.stringify(from)}`,
+      );
+  }
+});
+
+test("a thread's settings read as the two switches: bypass is the mode in force, or what follows the plan", () => {
+  const read = (mode: SessionChoice["mode"], bypass: boolean) =>
+    threadSwitches({ choice: choice("opus", "high", mode), bypass });
+  assert.deepEqual(read("normal", false), N);
+  assert.deepEqual(read("normal", true), N, "stored on while another mode runs: not in force");
+  assert.deepEqual(read("bypass", true), B);
+  assert.deepEqual(read("bypass", false), B, "a folder whose own settings start in bypass");
+  assert.deepEqual(read("plan", false), P);
+  assert.deepEqual(read("plan", true), PB);
+});
+
+test("each pair of switches has its help line and its name", () => {
+  assert.equal(
+    modeHelp(N),
+    "The bot uses the permission mode your Claude Code settings give on its Mac. In auto mode, most actions run without asking.",
+  );
+  assert.equal(modeHelp(B), "The bot acts without asking. Use only in folders you trust.");
+  assert.equal(
+    modeHelp(P),
+    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+  );
+  assert.equal(
+    modeHelp(PB),
+    "The bot proposes a plan first. Once you approve it, it works without asking.",
+  );
+  assert.deepEqual([N, B, P, PB].map(switchesTitle), [
+    "Normal",
+    "Bypass",
+    "Plan",
+    "Plan, then bypass",
+  ]);
+});
+
+test("a set-up's words from any defaults to any other: /plan first for Plan with On, /bypass first for the rest", () => {
+  const off = "/bypass off";
+  const on = "/bypass on";
+  const pairs: [Switches | undefined, Switches, string[]][] = [
+    [N, N, []],
+    [N, B, [on]],
+    [N, P, ["/plan on"]],
+    [N, PB, ["/plan on", on]],
+    [B, N, [off]],
+    [B, B, []],
+    [B, P, [off, "/plan on"]],
+    [B, PB, ["/plan on"]],
+    [P, N, ["/plan off"]],
+    [P, B, [on, "/plan off"]],
+    [P, P, []],
+    // The plan word goes also where plan is already on: nothing before `/bypass on` says the bot still plans.
+    [P, PB, ["/plan on", on]],
+    [PB, N, [off, "/plan off"]],
+    [PB, B, ["/plan off"]],
+    [PB, P, [off, "/plan on"]],
+    [PB, PB, []],
+    // Nothing said yet: both switches are set, whatever the bot holds.
+    [undefined, N, [off, "/plan off"]],
+    [undefined, B, [on, "/plan off"]],
+    [undefined, P, [off, "/plan on"]],
+    [undefined, PB, ["/plan on", on]],
+  ];
+  for (const [from, to, words] of pairs)
+    assert.deepEqual(
+      SessionWord.defaults(to, from),
+      words,
+      `${from ? switchesTitle(from) : "unknown"} to ${switchesTitle(to)}`,
+    );
+});
+
+test("the defaults are never bypass without plan between two words, unless the old or the chosen default is Bypass", () => {
+  const all: Switches[] = [
+    { plan: false, bypass: false },
+    { plan: false, bypass: true },
+    { plan: true, bypass: false },
+    { plan: true, bypass: true },
+  ];
+  const alone = ({ plan, bypass }: Switches) => bypass && !plan;
+  const safe = all.filter((one) => !alone(one));
+  // The words from what the bot said, and the words for a bot that has said nothing and holds `from`.
+  for (const to of safe)
+    for (const from of safe)
+      for (const known of [from, undefined]) {
+        let now = from;
+        for (const word of SessionWord.defaults(to, known)) {
+          now = word.startsWith("/plan")
+            ? { ...now, plan: word === "/plan on" }
+            : { ...now, bypass: word === "/bypass on" };
+          assert.ok(
+            !alone(now),
+            `${switchesTitle(from)} to ${switchesTitle(to)}${known ? "" : ", unknown"}: ${word}`,
+          );
+        }
+        assert.deepEqual(now, to);
+      }
+});
+
+test("the words of the switches and of the values", () => {
+  assert.equal(SessionWord.plan(true), "/plan on");
+  assert.equal(SessionWord.plan(false), "/plan off");
+  assert.equal(SessionWord.bypass(true), "/bypass on");
+  assert.equal(SessionWord.bypass(false), "/bypass off");
   assert.equal(SessionWord.model("opus"), "/model opus");
   assert.equal(SessionWord.effort("default"), "/effort default");
-  assert.equal(SessionWord.mode("plan"), "/plan on");
-  assert.equal(SessionWord.mode("bypass"), "/bypass on");
-  assert.equal(SessionWord.mode("normal"), "/bypass off");
   assert.equal(SessionWord.advisor("opus"), "/advisor opus");
   assert.equal(SessionWord.advisor(undefined), "/advisor off");
 });
@@ -287,6 +453,19 @@ test("the words are confirmed by what the line reports", () => {
     false,
     "normal over a stored bypass is not off",
   );
+  const planning = (bypass: boolean): ThreadSettings => ({
+    ...settings("opus", "high", "plan", bypass),
+    runs: "plan",
+  });
+  assert.equal(confirms("/bypass on", planning(true)), true, "on for after the plan");
+  assert.equal(confirms("/bypass on", planning(false)), false);
+  assert.equal(
+    confirms("/bypass on", settings("opus", "high", "plan", true)),
+    false,
+    "a bot from before the two switches leaves plan on this word: still planning is no success",
+  );
+  assert.equal(confirms("/bypass off", planning(false)), true, "off, and plan stays");
+  assert.equal(confirms("/bypass off", planning(true)), false);
   assert.equal(confirms("/plan on", settings("opus", "high", "plan")), true);
   assert.equal(confirms("/plan on", settings()), false);
   assert.equal(confirms("/plan off", settings("opus", "high", "bypass", true)), true);
