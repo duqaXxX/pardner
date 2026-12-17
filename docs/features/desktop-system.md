@@ -52,10 +52,11 @@ The functions of this page:
 
 - A click on the item opens the panel under it; a second click, Escape with no card focused, a click elsewhere, or a
   press that opens a window closes it.
-- Its head says `Pardner` and how many sessions wait and run. Under it are the rows of the
-  [sessions board](desktop-requests.md) in `Waiting for you` and `Running`, in the board's compact form, and the usage
-  boxes. The list scrolls past 440 points.
-- A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`. Every row has `Stop`. A press on a command shows
+- The panel is 290 points wide. Its head says `Pardner` and, on a line under it, how many sessions wait and run. Under
+  the head are the rows of the [sessions board](desktop-requests.md) in `Waiting for you` and `Running`, in the board's
+  compact form, and the usage boxes. The list scrolls past 440 points.
+- A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a line under the row's words.
+  Every row has `Stop`. A press on a command shows
   the whole card in the row. A press on the row opens its thread in the main window.
 - A press on the channel's name in a row also leaves the sessions board and scrolls the channel to the message that
   started the session. A window that has not read that message yet scrolls when it has, unless you press a key, click

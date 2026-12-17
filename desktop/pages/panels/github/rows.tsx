@@ -63,8 +63,13 @@ export function Row({
             <span className="pd-github-title">{heading}</span>
           )}
           {pills.map((pill, at) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the pills of a row have no state, and two labels may be of one name
-            <Pill key={at} tone={pill.tone} {...(pill.spoken && { spoken: pill.spoken })}>
+            <Pill
+              // biome-ignore lint/suspicious/noArrayIndexKey: the pills of a row have no state, and two labels may be of one name
+              key={at}
+              tone={pill.tone}
+              {...(pill.spoken && { spoken: pill.spoken })}
+              {...(pill.color && { color: pill.color })}
+            >
               {pill.text}
             </Pill>
           ))}

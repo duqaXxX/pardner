@@ -555,22 +555,45 @@ test("a key step writes the width, and a double click writes the default as a nu
   assert.equal(await width(), 248, "the default stays after the echo");
 });
 
-test("a fold is this Mac's: read from the settings and written whole", async () => {
-  const other = sectionId(0xb2);
-  await three({ prefs: { ...PREFS, folded: [other] } });
-  await tell(
-    page,
-    arrangement([
-      { id: WORK, name: "Work", channels: [TWO], parent: null },
-      { id: other, name: "Home", channels: [THREE], parent: null },
-    ]),
-  );
-  await page.until(`document.querySelectorAll(".pd-side-fold").length === 2`);
-  assert.deepEqual(await rows(page), ["two", "one"], "Home is folded as it was left");
-  await page.click(`[data-section="${WORK}"] .pd-side-fold`);
-  await waitFor("the write", async () => (await calls(page, "setPrefs")).length === 1);
-  assert.deepEqual(await calls(page, "setPrefs"), [{ folded: [WORK, other] }]);
-  assert.deepEqual(await rows(page), ["one"]);
+test("every section is closed when the window opens, nested ones too, and what is opened is kept for this window alone", async () => {
+  const home = sectionId(0xb2);
+  const sections = arrangement([
+    { id: WORK, name: "Work", channels: [TWO], parent: null },
+    { id: home, name: "Home", channels: [THREE], parent: WORK },
+  ]);
+  const fold = (id: string) => `[data-section="${id}"] .pd-side-fold`;
+  const reads = (id: string, label: string) =>
+    page.until(`document.querySelector('${fold(id)}')?.ariaLabel === "${label}"`);
+  async function launch() {
+    await three();
+    // Every header drawn open from here on, also for less than a frame: the sections come after the channels, as at a launch.
+    await page.eval(
+      `void (globalThis.__opened = [], new MutationObserver(() => {
+        for (const header of document.querySelectorAll('.pd-side-fold[aria-label^="Fold "]'))
+          globalThis.__opened.push(header.ariaLabel);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true }))`,
+    );
+    await tell(page, sections);
+    await reads(WORK, "Unfold Work");
+    await frames(page);
+    assert.deepEqual(await page.eval("globalThis.__opened"), [], "no section was seen open");
+    assert.deepEqual(await rows(page), ["one"]);
+  }
+  await launch();
+  await page.click(fold(WORK));
+  await reads(WORK, "Fold Work");
+  assert.deepEqual(await rows(page), ["two", "one"], "Home is still closed under Work");
+  await reads(home, "Unfold Home");
+  await page.click(fold(home));
+  await reads(home, "Fold Home");
+  assert.deepEqual(await rows(page), ["two", "three", "one"]);
+  await page.click(fold(WORK));
+  await reads(WORK, "Unfold Work");
+  await page.click(fold(WORK));
+  await reads(home, "Fold Home");
+  await frames(page);
+  assert.deepEqual(await calls(page, "setPrefs"), [], "nothing is written");
+  await launch();
 });
 
 test("with no title bar, the window is moved by the gate, the cover, the bar and the header", async () => {

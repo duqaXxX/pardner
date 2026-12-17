@@ -14,8 +14,8 @@
   margin-right: var(--space-gap);
   padding: 0 6px;
   border-radius: var(--radius-control);
-  background: var(--color-brand-soft);
-  color: var(--color-brand-text);
+  background: var(--color-mention-bg);
+  color: var(--color-mention-text);
   font-weight: 600;
   line-height: 20px;
   /* The click goes through to the field. */

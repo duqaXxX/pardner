@@ -1,6 +1,6 @@
-/* The menu bar panel: 410 wide, the rows 440 high at most, the usage on the sidebar's ground. */
+/* The menu bar panel: 290 wide, the rows 440 high at most, the usage on the sidebar's ground. */
 .pd-panel {
-  width: 410px;
+  width: 290px;
 }
 
 .pd-panel-header,
@@ -10,9 +10,8 @@
 
 .pd-panel-header {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  white-space: nowrap;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .pd-panel h1 {
@@ -23,12 +22,8 @@
 }
 
 .pd-panel-header span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
   color: var(--color-muted);
   font-size: 13px;
-  text-overflow: ellipsis;
 }
 
 .pd-panel-status p {
@@ -45,6 +40,22 @@
 /* The first group stands right under the header. */
 .pd-panel-list .pd-board-group:first-child .pd-board-heading {
   padding-top: 0;
+}
+
+/* The board's rows at this width: the time takes its words alone, and a row with answers has its buttons on a line of their own. */
+.pd-panel .pd-board-time {
+  min-width: 0;
+}
+
+.pd-panel .pd-board-line:has(.pd-board-buttons > :nth-child(2)) {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.pd-panel .pd-board-line:has(.pd-board-buttons > :nth-child(2)) .pd-board-buttons {
+  order: 1;
+  flex-basis: 100%;
+  padding-left: 24px;
 }
 
 .pd-panel-usage {

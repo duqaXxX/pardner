@@ -21,6 +21,7 @@ import {
   githubDate,
   holding,
   type IssueFilter,
+  labelPill,
   optional,
   parsed,
   pullPills,
@@ -270,10 +271,7 @@ export function headerLines(
   if (issue) {
     const { pills, text } = issueLine(issue, region);
     const comments = issue.comments === 0 ? undefined : counted(issue.comments, "comment");
-    const labels = issue.labels.map(
-      ({ name }) => ({ text: shown(name), tone: "neutral" }) as const,
-    );
-    return [{ pills: [...pills, ...labels], text: joined([text, comments]) }];
+    return [{ pills: [...pills, ...issue.labels.map(labelPill)], text: joined([text, comments]) }];
   }
   if (!pull) return [];
   const { author, headRefName: head, baseRefName: base } = pull;

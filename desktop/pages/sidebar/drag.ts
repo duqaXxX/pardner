@@ -28,12 +28,12 @@ const PILL = { x: 12, y: 8 };
 /** What the drag reads of the sidebar, as it is drawn now. */
 export interface DragReading {
   readonly tree: Tree;
-  readonly folded: readonly string[];
+  readonly open: readonly string[];
   readonly current: boolean;
 }
 
 /** The drop zone at a point of the list: `box` is measured, with its indent, and `line` takes the mark, past the indent. */
-function zoneAt(list: Element, x: number, y: number, folded: readonly string[]) {
+function zoneAt(list: Element, x: number, y: number, open: readonly string[]) {
   const under = document.elementFromPoint(x, y);
   if (!under || !list.contains(under)) return undefined;
   // "Channels" is one place: its header, its rows and its lines.
@@ -47,7 +47,7 @@ function zoneAt(list: Element, x: number, y: number, folded: readonly string[]) 
     channel !== undefined
       ? { is: "row", channel }
       : section !== undefined
-        ? { is: "header", section, folded: folded.includes(section) }
+        ? { is: "header", section, folded: !open.includes(section) }
         : { is: "empty", section: empty };
   return { zone, box, line };
 }
@@ -93,9 +93,9 @@ function rowDrag(
   /** What a release now would do, and where it shows. */
   function aimed() {
     if (press?.state !== "dragging" || !list.current) return undefined;
-    const { tree, folded, current } = read();
+    const { tree, open, current } = read();
     const { x, y } = press.at;
-    const hit = zoneAt(list.current, x, y, folded);
+    const hit = zoneAt(list.current, x, y, open);
     if (!hit) return undefined;
     const box = hit.box.getBoundingClientRect();
     const place = placeOf(hit.zone, press.item, y - box.top, box.height);

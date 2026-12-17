@@ -1,7 +1,6 @@
-/** The tree the sidebar draws, its folds, rows, counts and lines. */
+/** The tree the sidebar draws, its open sections, rows, counts and lines. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
 import {
   channelOrder,
   channelsSpaced,
@@ -15,7 +14,7 @@ import {
   sectionsLine,
   showsEmptyRow,
   subtreeOf,
-  toggleFold,
+  toggleOpen,
   treeOf,
   visibleSections,
   waitingSum,
@@ -104,28 +103,26 @@ test("a section nested to the protocol's limit of 64 is walked whole", () => {
   assert.equal(tree.sections[63]?.depth, 63);
 });
 
-test("a folded section hides everything under it", () => {
+test("a section that is not open hides everything under it", () => {
   const tree = nest();
-  let folded: string[] = [];
-  const shown = () => ids(visibleSections(tree, folded));
+  let open: string[] = [];
+  const shown = () => ids(visibleSections(tree, open));
+  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1), "with none open, the top level alone");
+  open = toggleOpen(open, section(0xa1));
+  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1, 0xa3, 0xa2), "E is under C, which is closed");
+  open = toggleOpen(open, section(0xa2));
   assert.deepEqual(shown(), ids(tree.sections));
-  folded = toggleFold(folded, section(0xa2));
-  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1, 0xa3, 0xa2), "E is under the folded C");
-  folded = toggleFold(folded, section(0xa1));
-  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1), "a folded parent hides a folded child too");
-  folded = toggleFold(folded, section(0xa5));
-  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1), "folded with nothing under it hides nothing");
-  folded = toggleFold(folded, section(0xa1));
-  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1, 0xa3, 0xa2), "the fold of C is kept under W");
+  open = toggleOpen(open, section(0xa1));
+  assert.deepEqual(shown(), sectionsOf(0xa5, 0xa1), "a closed parent hides an open child");
+  open = toggleOpen(open, section(0xa1));
+  assert.deepEqual(shown(), ids(tree.sections), "C is still open under W");
 });
 
-test("a fold is kept as a sorted list the prefs take, and a second toggle takes it out", () => {
-  const first = toggleFold(toggleFold(toggleFold([], section(2)), section(1)), section(3));
-  assert.deepEqual(first, sectionsOf(1, 2, 3));
-  assert.deepEqual(toggleFold(first, section(2)), sectionsOf(1, 3));
-  assert.deepEqual(first, sectionsOf(1, 2, 3), "the list given is not written");
-  assert.equal(REQUESTS["prefs:set"].arg.is({ folded: first }), true);
-  assert.deepEqual(toggleFold([section(9)], section(1)), sectionsOf(1, 9), "a removed one stays");
+test("a second toggle closes the section, and the list given is not written", () => {
+  const first = toggleOpen(toggleOpen([], section(2)), section(1));
+  assert.deepEqual(first, sectionsOf(2, 1));
+  assert.deepEqual(toggleOpen(first, section(2)), sectionsOf(1));
+  assert.deepEqual(first, sectionsOf(2, 1));
 });
 
 test("the order of rows is the sections' channels as drawn, then Channels", () => {

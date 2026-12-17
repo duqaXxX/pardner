@@ -217,12 +217,11 @@ test("an event reaches the listeners of its method until they unsubscribe", () =
     notifyWaiting: true,
     notifyDone: false,
     notifyUpdates: true,
-    folded: [],
     columns: {},
   } as const;
-  fake.emit("prefs:changed", { ...prefs, folded: [] });
+  fake.emit("prefs:changed", { ...prefs });
   assert.equal(stop(), undefined);
-  fake.emit("prefs:changed", { ...prefs, folded: [] });
+  fake.emit("prefs:changed", { ...prefs });
   assert.deepEqual(heard, [
     ["a", "Dark"],
     ["b", "Dark"],

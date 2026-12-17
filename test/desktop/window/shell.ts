@@ -17,7 +17,6 @@ export const PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  folded: [],
   columns: {},
 };
 
@@ -112,6 +111,22 @@ export const answered = (channel: Hex): Reading => ({
   is: "page",
   value: { do: "page", channel: fromHex(channel), done: true },
 });
+
+/** Opens every section of the sidebar by its header, subsections included, once some section is drawn: a window opens with all of them closed. */
+export async function openSections(page: Page): Promise<void> {
+  await page.until(`document.querySelector(".pd-side-fold") !== null`);
+  await page.eval(`new Promise((resolve, reject) => {
+    let left = 2000;
+    const step = () => {
+      const closed = document.querySelector('.pd-side-fold[aria-label^="Unfold "]');
+      if (!closed) return resolve(true);
+      if (--left === 0) return reject(new Error("a section does not open: " + closed.ariaLabel));
+      closed.click();
+      setTimeout(step);
+    };
+    step();
+  })`);
+}
 
 /** The text of each channel row, in the order drawn. */
 export const rows = (page: Page): Promise<string[]> =>

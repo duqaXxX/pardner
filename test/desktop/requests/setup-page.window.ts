@@ -38,7 +38,6 @@ const PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  folded: [],
   columns: {},
 };
 const API = under("work/api");

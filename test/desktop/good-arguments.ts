@@ -171,7 +171,6 @@ export const GOOD: Record<string, unknown[]> = {
       notifyWaiting: true,
       notifyDone: false,
       notifyUpdates: true,
-      folded: [SECTION],
       columns: { sidebar: 240, panel: 360 },
       lastChannel: ID,
       read: { floor: 1_795_000_000_000, marks: { [MARKED]: 1_795_000_000_001 } },

@@ -526,3 +526,60 @@ for (const theme of ["light", "dark"] as const) {
     assert.equal(await page.style(FIELD, "cursor"), "text");
   });
 }
+
+/** New Section… from the `+` on a window whose sections are all closed, the name typed and sent. */
+async function makeClosed(name: string) {
+  await show(page, FILLED, { open: [] });
+  await page.set({ popMenu: "new-section" });
+  await page.click('[aria-label="New channel or section"]');
+  await open();
+  await page.set({ popMenu: null });
+  await page.type(name);
+  await page.type("\r");
+}
+
+const reads = (section: string, label: string) =>
+  page.until(
+    `document.querySelector('${headerOf(section)} .pd-side-fold')?.ariaLabel === "${label}"`,
+  );
+
+test("a section made here is open as it arrives, one from another device is closed, and so is an older one of the same name", async () => {
+  const [made, theirs] = [sectionId(0xa3), sectionId(0xa4)];
+  await makeClosed("Work");
+  await gone();
+  await reads(W, "Unfold Work");
+  const office = { id: theirs, name: "Office", channels: [] };
+  await give(page, { sections: [...FILLED.sections, office] });
+  await reads(theirs, "Unfold Office");
+  await give(page, {
+    sections: [...FILLED.sections, office, { id: made, name: "Work", channels: [TWO] }],
+  });
+  await reads(made, "Fold Work");
+  assert.equal(await count(page, rowOf(TWO)), 1, "its channel is drawn");
+  await reads(W, "Unfold Work");
+  await reads(theirs, "Unfold Office");
+  // Closed again by the person, it stays closed: it is opened once.
+  await page.click(`${headerOf(made)} .pd-side-fold`);
+  await reads(made, "Unfold Work");
+  await give(page, {
+    sections: [...FILLED.sections, { id: made, name: "Work", channels: [TWO] }],
+  });
+  await reads(made, "Unfold Work");
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a section that was not made opens nothing: a later one of that name is closed", async () => {
+  const theirs = sectionId(0xa4);
+  await show(page, FILLED, { open: [] });
+  await page.set({ arrange: { is: "not-saved" }, popMenu: "new-section" });
+  await page.click('[aria-label="New channel or section"]');
+  await open();
+  await page.set({ popMenu: null });
+  await page.type("Home\r");
+  await page.until(`document.body.innerText.includes("Pardner could not save the change.")`);
+  await give(page, {
+    sections: [...FILLED.sections, { id: theirs, name: "Home", channels: [] }],
+  });
+  await reads(theirs, "Unfold Home");
+  assert.deepEqual(await problems(page), []);
+});

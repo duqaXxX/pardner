@@ -119,8 +119,14 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const listed = useSyncExternalStore(results.subscribe, results.snapshot);
   const threadSearch = useSyncExternalStore(search.thread.subscribe, search.thread.snapshot);
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
-  const { folded, columns, githubPanel, lastChannel, githubRepositories, openUsage } =
-    useSyncExternalStore(layout.subscribe, layout.get);
+  const {
+    open: openSections,
+    columns,
+    githubPanel,
+    lastChannel,
+    githubRepositories,
+    openUsage,
+  } = useSyncExternalStore(layout.subscribe, layout.get);
   // A picked repository goes with its channel once that is deleted, and every one with the pairing.
   const erased = useSyncExternalStore(reading.subscribe, () => reading.snapshot().reading.erased);
   const unpaired = link.phase.is === "unpaired" || link.phase.is === "removed";
@@ -528,8 +534,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               host={host}
               ready={ready}
               {...(link.channels && { channels: link.channels })}
-              folded={folded}
-              onFold={layout.fold}
+              open={openSections}
+              onOpen={layout.openSections}
               {...(shown !== undefined && !onBoard && { chosen: shown })}
               board={
                 <SessionsEntry

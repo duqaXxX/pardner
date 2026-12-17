@@ -578,7 +578,7 @@ test("the selector stands whole under the channel's header, in the same place in
   await page.resize(1400, 900);
 });
 
-test("under the selector the thread's title and data are two muted lines, 16 px each and 14 apart", async () => {
+test("under the selector the thread's title and data are two muted lines, 16 px each and 12 apart, in a head as high as Files'", async () => {
   const talk = new Talk();
   talk.say("title", "Fix the turn-end message");
   talk.put(
@@ -596,9 +596,17 @@ test("under the selector the thread's title and data are two muted lines, 16 px 
   ];
   assert.deepEqual([title.left, data.left], [selector.left, selector.left]);
   assert.deepEqual([title.height, data.height], [16, 16]);
-  assert.equal(data.top - title.bottom, 14);
-  assert.equal(await page.style(`${CELL} .pd-thread-head`, "padding-bottom"), "6px");
+  assert.equal(data.top - title.bottom, 12);
+  assert.equal(await page.style(`${CELL} .pd-thread-head`, "padding-bottom"), "4px");
   assert.equal(await page.style(`${CELL} .pd-thread-title`, "font-size"), "13px");
+  // What the three heads hold under the selector with two lines of 16 px: 6 + 6 + 40 + 6 + 8.
+  const head = await rect(page, `${CELL} .pd-thread-head`);
+  const border = parseFloat(await page.style(`${CELL} .pd-thread-head`, "border-bottom-width"));
+  assert.ok(Math.abs(head.bottom - border - selector.bottom - 66) < 0.6);
+  await pick("Files");
+  await showing("files");
+  assert.equal(await page.style(`${CELL} .pd-panel-meta`, "margin-top"), "6px");
+  assert.equal(await page.style(`${CELL} .pd-panel-head`, "padding-bottom"), "8px");
 });
 
 test("at the least width the board's Go to is cut before the head's buttons", async () => {

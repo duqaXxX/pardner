@@ -215,6 +215,8 @@ export interface GithubPill {
   readonly text: string;
   readonly tone: "good" | "bad" | "waiting" | "neutral";
   readonly spoken?: string;
+  /** A label's colour on GitHub, six hex digits without `#`. */
+  readonly color?: string;
 }
 
 const DIGITS = /^[0-9]+$/;
@@ -262,12 +264,21 @@ export function pullPills({ checks, reviewDecision, isDraft }: GithubPull): Gith
   return pills;
 }
 
+const HEX_COLOUR = /^[0-9a-fA-F]{6}$/;
+
+/** A label's pill. Its colour is another device's text and reaches a style: anything but six hex digits leaves the pill neutral. */
+export const labelPill = ({ name, color }: { name: string; color: string }): GithubPill => ({
+  text: shown(name),
+  tone: "neutral",
+  ...(HEX_COLOUR.test(color) && { color }),
+});
+
 /** The pills of an issue: the `In progress` status of an open one, then the labels. */
 export const issuePills = ({ state, status, labels }: GithubIssue): GithubPill[] => [
   ...(status === "In progress" && state.toUpperCase() === "OPEN"
     ? [{ text: "In progress", tone: "waiting" } as const]
     : []),
-  ...labels.map(({ name }) => ({ text: shown(name), tone: "neutral" }) as const),
+  ...labels.map(labelPill),
 ];
 
 const joined = (parts: readonly (string | false | undefined)[]) =>

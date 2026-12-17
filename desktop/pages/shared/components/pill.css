@@ -30,6 +30,12 @@
   color: var(--color-muted);
 }
 
+/* A label in its own colour. A quarter of it in the text's colour is as much as keeps black readable in the dark theme and white in the light one. */
+.pd-pill-label {
+  background: color-mix(in srgb, var(--pd-label-color) 20%, transparent);
+  color: color-mix(in srgb, var(--pd-label-color) 25%, var(--color-text));
+}
+
 .pd-badge {
   display: inline-block;
   min-width: var(--badge-size);

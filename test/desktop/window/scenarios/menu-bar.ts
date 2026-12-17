@@ -145,7 +145,7 @@ export default async function (running: Running) {
     return panel.isVisible();
   };
   const opened = click();
-  const place = { at: panel.getPosition(), expected: [icon.x + 15 - 205, area.y] };
+  const place = { at: panel.getPosition(), expected: [icon.x + 15 - 145, area.y] };
   const clickedAgain = click();
   click();
   panel.emit("blur");

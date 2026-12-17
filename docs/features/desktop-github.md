@@ -37,8 +37,8 @@ The functions of this page:
 - The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
   issues. A count of zero is not shown, and where the row does not fit no count is.
 - A pull request shows its title, the pills of its checks, review and draft state, and the line
-  `#n · opened by <login> · updated <age> · <head> into <base>`. An issue shows its labels, and an open one shows `In progress` before them when that is its status on
-  GitHub. A commit shows its subject over its short hash, author and day.
+  `#n · opened by <login> · updated <age> · <head> into <base>`. An issue shows its labels, each tinted with its colour on GitHub, and an open one shows `In progress` before them
+  when that is its status on GitHub. A commit shows its subject over its short hash, author and day.
 - The Issues tab has `Open`, `In progress` and `Closed` at the left of `New issue`, and starts on `Open` each time the
   panel appears and on another channel or bot. `In progress` lists the open issues with that status on GitHub. `Closed`
   lists up to 50 closed issues, the last closed first, each line saying `closed <age>` where an open issue's says

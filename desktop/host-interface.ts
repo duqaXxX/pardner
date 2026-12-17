@@ -576,7 +576,6 @@ export const REQUESTS = {
       notifyWaiting: maybe(flag),
       notifyDone: maybe(flag),
       notifyUpdates: maybe(flag),
-      folded: maybe(list(section, 1024)),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
       read: maybe(read), // replaced whole
@@ -721,7 +720,6 @@ export interface Prefs {
   notifyUpdates: boolean;
   /** The newer versions the last update notification named, as the main process wrote them: none until one was sent. */
   updateNotified?: string;
-  folded: string[];
   columns: { sidebar?: number; panel?: number };
   /** The channel the main window last had on screen, which the next launch opens on while the pairing holds it: absent until one is chosen. */
   lastChannel?: string;
@@ -1231,7 +1229,7 @@ export const WINDOWS = {
     hears: names<keyof Events>(`setup:changed composer:changed window:edit ${LIVE}`),
   },
   "menu-panel": {
-    ...kind("app://menu-panel", "menu-panel", { width: 410, height: 480 }, true),
+    ...kind("app://menu-panel", "menu-panel", { width: 290, height: 480 }, true),
     may: names<Channel>(
       "panel:state notify:show notify:remove notify:delivered",
       `channels:send window:open window:show-main window:fit ${SYNC} ${SYSTEM}`,

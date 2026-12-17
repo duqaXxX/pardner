@@ -276,12 +276,11 @@ test("a section is named by its own id of 16 bytes, everywhere a section is name
       { is: "panels", channel },
     ] as const;
   for (const act of acts(SECTION, ID)) assert.equal(arrange.is({ act }), true, inspect(act));
-  assert.equal(prefs.is({ folded: [SECTION] }), true);
+  assert.equal(prefs.is({ folded: [SECTION] }), false, "no section's fold is a setting");
   // Section ids that are the wrong size are refused in each field, and so are channel ids of 16 bytes.
   for (const bad of [long, SECTION.slice(2), `${SECTION}00`, SECTION.toUpperCase(), ""]) {
     for (const act of acts(bad, ID).filter((a) => a.is !== "panels"))
       assert.equal(arrange.is({ act }), false, `${bad.length} ${inspect(act)}`);
-    assert.equal(prefs.is({ folded: [bad] }), false, `folded ${bad.length}`);
   }
   for (const act of acts(SECTION, SECTION))
     assert.equal(
@@ -298,8 +297,6 @@ test("a section is named by its own id of 16 bytes, everywhere a section is name
   assert.equal(field({ is: "move-channel", channel: ID, section: SECTION }), true);
   assert.equal(field({ is: "move-channel", channel: SECTION, section: SECTION }), false);
   assert.equal(field({ is: "move-channel", channel: ID, before: SECTION }), false);
-  assert.equal(prefs.is({ folded: Array(1024).fill(SECTION) }), true);
-  assert.equal(prefs.is({ folded: Array(1025).fill(SECTION) }), false);
   // The channel last on screen is a channel's id: 32 bytes of lowercase hex, never a section's.
   assert.equal(prefs.is({ lastChannel: ID }), true);
   for (const bad of [SECTION, `${ID}00`, ID.toUpperCase(), "", 7])

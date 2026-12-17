@@ -271,8 +271,13 @@ export function ItemCard({
                 // biome-ignore lint/suspicious/noArrayIndexKey: a header's lines keep their places
                 <p key={at} className="pd-github-card-line">
                   {pills.map((pill, n) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: as the rows' pills
-                    <Pill key={n} tone={pill.tone} {...(pill.spoken && { spoken: pill.spoken })}>
+                    <Pill
+                      // biome-ignore lint/suspicious/noArrayIndexKey: as the rows' pills
+                      key={n}
+                      tone={pill.tone}
+                      {...(pill.spoken && { spoken: pill.spoken })}
+                      {...(pill.color && { color: pill.color })}
+                    >
                       {pill.text}
                     </Pill>
                   ))}

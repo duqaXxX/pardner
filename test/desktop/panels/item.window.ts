@@ -636,6 +636,18 @@ const outside = () =>
 const oneRow = (rows: { height: number; tops: number[] }[]) =>
   rows.every(({ height, tops }) => height <= 24 && Math.max(...tops) - Math.min(...tops) < 8);
 
+test("a label's pill in the list's copy of the header is tinted with its colour, the state's is not", async () => {
+  const labels = [{ name: "bug", color: "d73a4a" }];
+  await listed(2, { ...LIST, issues: [{ ...LIST.issues[0], labels }] });
+  await open();
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll(${literal(PILLS)})]
+      .filter((e) => e.classList.contains("pd-pill-label"))
+      .map((e) => [e.textContent, e.style.getPropertyValue("--pd-label-color")])`),
+    [["bug", "#d73a4a"]],
+  );
+});
+
 test("the header's lines are one row each, cut short, and nothing leaves the card", async () => {
   await page.resize(900, 640);
   const labels = Array.from({ length: 40 }, (_, n) => ({

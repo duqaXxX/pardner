@@ -19,7 +19,10 @@ export interface Data {
 export interface Shell {
   ready?: boolean;
   chosen?: string;
+  /** The sections drawn closed, every other one open: what most tests need. */
   folded?: string[];
+  /** The sections open, as the shell holds them, in place of `folded`: a section not named is closed. */
+  open?: string[];
   channels?: Pick<ChannelsState, "creating" | "refusal" | "faulted">;
   width?: number;
   board?: boolean;

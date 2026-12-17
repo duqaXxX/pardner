@@ -1,6 +1,6 @@
 /**
  * What the sidebar draws (sidebar sections design 7, nested sections design 5):
- * the tree of sections over the held channels, the folds, the rows' names and counts, and the lines.
+ * the tree of sections over the held channels, the open sections, the rows' names and counts, and the lines.
  */
 import type { ChannelsState } from "../../../host-interface.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -55,21 +55,31 @@ export function subtreeOf(tree: Tree, id: string): readonly Group[] {
   return tree.sections.slice(start, end);
 }
 
-/** The sections the sidebar draws: those with no folded section above them. */
-export function visibleSections(tree: Tree, folded: readonly string[]): readonly Group[] {
+/** The sections the sidebar draws: those with every section above them open. A section not in `open` is closed, also one that has just arrived. */
+export function visibleSections(tree: Tree, open: readonly string[]): readonly Group[] {
   let hiddenBelow: number | undefined;
   return tree.sections.filter((group) => {
     if (hiddenBelow !== undefined && group.depth > hiddenBelow) return false;
-    hiddenBelow = folded.includes(group.id) ? group.depth : undefined;
+    hiddenBelow = open.includes(group.id) ? undefined : group.depth;
     return true;
   });
 }
 
-/** The folds after `section` is folded or unfolded, as `prefs:set` keeps them. The id of a removed section stays. */
-export function toggleFold(folded: readonly string[], section: string): string[] {
-  return folded.includes(section)
-    ? folded.filter((id) => id !== section)
-    : [...folded, section].sort();
+/** The section `id` and every section above it: those that are open for a row in it to be drawn. */
+export function withAbove(tree: Tree, id: string): string[] {
+  const ids: string[] = [];
+  let group = tree.sections.find((one) => one.id === id);
+  while (group) {
+    ids.push(group.id);
+    const { parent } = group;
+    group = tree.sections.find((above) => above.id === parent);
+  }
+  return ids;
+}
+
+/** The open sections after `section` is opened or closed. */
+export function toggleOpen(open: readonly string[], section: string): string[] {
+  return open.includes(section) ? open.filter((id) => id !== section) : [...open, section];
 }
 
 /** The channels in the order the sidebar draws them, those of folded sections included. */

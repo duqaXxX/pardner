@@ -25,12 +25,12 @@ test("the scenario ran to its end", () => {
   assert.doesNotMatch(outcome.exit.stderr, /Uncaught|Object has been destroyed/);
 });
 
-test("the panel is made at the start, hidden, a window of 410 by 480 that is not moved or sized", () => {
+test("the panel is made at the start, hidden, a window of 290 by 480 that is not moved or sized", () => {
   assert.deepEqual(live.start, {
     made: 1,
     same: true,
     visible: false,
-    size: [410, 480],
+    size: [290, 480],
     resizable: false,
     movable: false,
     items: 1,
@@ -95,7 +95,7 @@ test("a click opens the panel under the icon; a second, a blur and its close hid
     blurred: false,
     closed: { destroyed: false, visible: false },
     pageClosed: { destroyed: false, visible: false },
-    fitted: { size: [410, 300], top: true },
+    fitted: { size: [290, 300], top: true },
   });
 });
 

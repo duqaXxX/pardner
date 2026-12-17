@@ -259,7 +259,9 @@ test("the app's head writes the thread's note through channels:send and shows it
   });
   await frames(page);
   await page.click(`${PANEL} [aria-label="Note"]`);
-  await page.until(`document.querySelector("${PANEL} .pd-note-field")?.value === "Why it exists"`);
+  await page.until(
+    `document.querySelector("${PANEL} .pd-note-field")?.textContent === "Why it exists"`,
+  );
   await page.press("Escape");
   await page.until(
     `document.querySelector("${PANEL} .pd-note-popover").matches(":popover-open") === false`,

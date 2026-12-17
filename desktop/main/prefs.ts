@@ -12,7 +12,6 @@ export const DEFAULT_PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  folded: [],
   columns: {},
 };
 
@@ -52,8 +51,9 @@ export function createPrefs(file: string): PrefsStore {
       const stored: unknown = JSON.parse(await readFile(file, "utf8"));
       if (typeof stored !== "object" || stored === null || Array.isArray(stored))
         return DEFAULT_PREFS;
-      // The page's fields are judged by the contract, the main process's own one by its own.
-      const { updateNotified, ...page } = stored as Record<string, unknown>;
+      // The page's fields are judged by the contract, the main process's own one by its own. An older app kept the folded sections
+      // here (`folded`): no section's fold is a setting now.
+      const { updateNotified, folded: _, ...page } = stored as Record<string, unknown>;
       if (
         !REQUESTS["prefs:set"].arg.is(page) ||
         (updateNotified !== undefined && !notified.is(updateNotified))

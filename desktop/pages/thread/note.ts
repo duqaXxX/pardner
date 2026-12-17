@@ -1,9 +1,13 @@
 /**
  * The thread's note (thread fields design 7) as the head reads and writes it: the note shown, from this device's outbox while a note it saved is
  * not placed, else the fold's; whether one may be written; what leaving its field does; the message a save sends; and where a saved note stands
- * until the relay places or refuses it. No DOM here.
+ * until the relay places or refuses it. A note is Markdown, written by the composer's field: what a save sends is chosen here from the
+ * field's model. No DOM here.
  */
 import { type ArgOf, MAX_NOTE, type OutboxItem, type Sent } from "../../host-interface.ts";
+import { type Block, block, type Doc, doc, lengthOf, run } from "../composer/field/model.ts";
+import { parse } from "../composer/field/parse.ts";
+import { serialize } from "../composer/field/serialize.ts";
 import { readFieldContent } from "../shared/reading/field-content.ts";
 import { type Hex, refKey, refOfKey } from "../shared/reading/ids.ts";
 import type { Thread, ThreadNote } from "../shared/reading/thread.ts";
@@ -20,13 +24,15 @@ export interface NoteView {
  * The note's popover while it is not closed: its field (`edit`, `failed` after a send that did not go), or a note on its way (`saving`, hidden)
  * until the relay places it or refuses it (`edit` again). `shown` is whether the popover is up: a hidden `edit` keeps its text, and one that
  * `waits` is shown again as soon as the head is not under Files or GitHub. `base` is the note the field opened on; `since` the place of the
- * thread's note when it was sent; `name` the outbox item's, once the call answered; `listed` once the outbox named it.
+ * thread's note when it was sent; `name` the outbox item's, once the call answered; `listed` once the outbox named it. `doc` is the field's
+ * model of `text`, none until the field was edited.
  */
 export type NoteOpen =
   | {
       readonly is: "edit";
       readonly base: string;
       readonly text: string;
+      readonly doc?: Doc;
       readonly shown: boolean;
       readonly waits?: true;
       readonly failed?: true;
@@ -44,6 +50,43 @@ export type NoteOpen =
 /** Whether `text` is over what a note holds, counted as code points. */
 export const tooLong = (text: string): boolean => [...text].length > MAX_NOTE;
 
+const readsBack = (text: string): boolean => serialize(parse(text)) === text;
+
+/** `b` without the blanks at its end; a code block's are its own. */
+function trimmed(b: Block): Block {
+  if (b.type === "code") return b;
+  const runs = [...b.runs];
+  for (let last = runs.at(-1); last !== undefined && last.atom === undefined; last = runs.at(-1)) {
+    const text = last.text.trimEnd();
+    if (text !== "") {
+      runs[runs.length - 1] = run(text, last.marks);
+      break;
+    }
+    runs.pop();
+  }
+  return block(b.type, runs);
+}
+
+/**
+ * The text a save of the field `open` sends. The field's own Markdown does not always read back (an empty line between two blocks, an empty
+ * list item or quote line, a Return at the end, a blank after a mark) and would reopen as raw signs, so a formatted one is written again
+ * without its empty blocks and trailing blanks, if that reads back. An empty line inside a code block is its own and stays. The choice is
+ * made from the field's model: a text with no formatting goes as typed, whatever it would read as.
+ */
+export function sentText(open: { readonly text: string; readonly doc?: Doc }): string {
+  const { text, doc: model } = open;
+  if (model === undefined || readsBack(text)) return text;
+  if (
+    model.blocks.every((b) => b.type === "p" && b.runs.every((r) => !Object.keys(r.marks).length))
+  )
+    return text;
+  const blocks = model.blocks.map(trimmed);
+  while (blocks.length > 0 && lengthOf(blocks.at(-1) as Block) === 0) blocks.pop();
+  const kept = blocks.filter((b) => b.type === "code" || lengthOf(b) > 0);
+  const canonical = serialize(doc(kept));
+  return readsBack(canonical) ? canonical : text;
+}
+
 /**
  * What leaving the field `open` does, the note being `now`: close it with nothing sent, keep it up with the line that says why it is not saved,
  * hide a failure the owner has not touched since (only `key`, which is Cmd+Enter or `Keep mine`, sends it again), or send it.
@@ -54,7 +97,9 @@ export function commitOf(
   trigger: "leave" | "key",
 ): "none" | "stay" | "hide" | "send" {
   if (open.text === open.base || open.text === now.text) return "none";
-  if (now.locked || tooLong(open.text) || now.text !== open.base) return "stay";
+  const sent = sentText(open);
+  if (sent === open.base || sent === now.text) return "none";
+  if (now.locked || tooLong(sent) || now.text !== open.base) return "stay";
   if (open.failed && trigger !== "key") return "hide";
   return "send";
 }

@@ -21,6 +21,10 @@ import {
 } from "./icons.tsx";
 import { LinkPopover } from "./link-popover.tsx";
 import { Tool } from "./tool.tsx";
+import "./composer.css";
+
+/** What the row asks of the field under or over it. */
+type RowPart = Pick<FieldPart, "tool" | "focus">;
 
 const ICONS: Partial<Record<ToolId, ReactNode>> = {
   strong: <Bold />,
@@ -35,7 +39,7 @@ const ICONS: Partial<Record<ToolId, ReactNode>> = {
 };
 
 /** The link popover, open at once over its button: the browser closes it for a press outside, its own keys close it for Escape. */
-function LinkPop({ part, on, onClose }: { part: FieldPart; on: boolean; onClose(): void }) {
+function LinkPop({ part, on, onClose }: { part: RowPart; on: boolean; onClose(): void }) {
   const pop = useRef<HTMLDivElement>(null);
   // In a layout effect: the address field of the child focuses itself in a passive effect, which runs after this one and finds the popover shown.
   useLayoutEffect(() => pop.current?.showPopover(), []);
@@ -63,8 +67,8 @@ export function FormattingRow({
   view,
   off,
 }: {
-  part: FieldPart;
-  view: FieldView;
+  part: RowPart;
+  view: Pick<FieldView, "active" | "composing">;
   /** `""` while the composer takes no text. */
   off: "" | undefined;
 }) {
