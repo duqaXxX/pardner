@@ -20,8 +20,9 @@ import {
 export const EMPTY_LINE = "No bot is set up here. Mention one in the channel to set it up.";
 export const OFFERED_LINE =
   "No bot is set up here yet. Set one up from the list, or mention it in the channel.";
-export const FOOTER =
-  "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.";
+export const FOOTER = "Mention another bot in the channel to add it.";
+/** Under the bots' cards, larger and in the brand's colour: a change of what new threads start with is not seen in a thread that is already open. */
+export const OPEN_THREADS_NOTE = "Threads already open keep what they use.";
 
 /** The folder's state in words, only when the bot cannot use it. */
 const STATE_WORDS: Record<Bind["state"], string | undefined> = {
@@ -127,7 +128,7 @@ export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts 
   // The text shows the path below each bot's own root: bots with different roots can read the same folder differently.
   const same = cards.every((card) => whole(card) === whole(first) && card.inRoot === first.inRoot);
   return {
-    text: same ? `${first.inRoot} · ${first.starts}` : `${cards.length} bots`,
+    text: same ? `${first.inRoot} · New threads: ${first.starts}` : `${cards.length} bots`,
     title: cards.map((card) => `${card.shownName}: ${whole(card)}`).join("\n"),
   };
 }

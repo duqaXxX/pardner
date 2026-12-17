@@ -174,9 +174,9 @@ table as it was when opened, and it closes when the Mac's pairing ends.
 ### Details
 
 The header shows `#` and the channel's name on one line, and after the name, in smaller grey text, where the channel's new
-threads start: the bot's folder as a path below the bot's root, then the model, the effort and the mode, then `Advisor` and
-its model while one is set, for example `pardner/demo · Opus 5.5 · Effort high · Normal` for a folder `<root>/pardner/demo`.
-A folder that is the root itself, one outside it, or one of a bot that tells no root shows its last part alone. It reads what `Channel Settings…` lists, so it says `not known
+threads start: the bot's folder as a path below the bot's root, then `New threads:` and the model, the effort and the mode, then `Advisor` and
+its model while one is set, for example `pardner/demo · New threads: Opus 5.5 · Effort high · Normal` for a folder `<root>/pardner/demo`.
+A folder that is the root itself, one outside it, or one of a bot that tells no root shows its last part alone. It reads what `Channel Settings…` lists, so after `New threads:` it says `not known
 yet` in place of the three values until the bot has reported them, and it shows nothing while no bot has a folder in the
 channel. A bot whose folder is gone or cannot be used (not trusted, missing, unreadable) is left out of the line, of the
 count and of the hover; `Channel Settings…` says why. Hovering the line shows each bot's whole folder. A channel with

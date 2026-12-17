@@ -122,7 +122,7 @@ test("the header tells the folder and what new threads start with, the folder wh
   botState(talk, "/srv/code/work/api");
   await app(talk);
   await page.until(`document.querySelector(${literal(FACTS)}).textContent !== ""`);
-  assert.equal(await text(FACTS), "api · opus · Effort high · Normal");
+  assert.equal(await text(FACTS), "api · New threads: opus · Effort high · Normal");
   const title = await page.eval<string>(`document.querySelector(${literal(FACTS)}).title`);
   assert.ok(
     /^[^:\n]+: \/srv\/code\/work\/api · opus · Effort high · Normal$/.test(title),
