@@ -214,6 +214,31 @@ export function renamedBackground(): [first: Item[], notice: Item[], injected: I
   return splitBackground(items);
 }
 
+/**
+ * The recorded background command of `session-state-shell.jsonl` (CLI 2.1.296), split as
+ * `splitBackground` splits its own. Its end comes in the order the SDK promises for the set of
+ * live tasks: the terminal `task_updated`, the `task_notification`, then the set without the task.
+ */
+export function splitShell(
+  items: readonly Item[] = sdkMessages("session-state-shell"),
+): [first: Item[], notice: Item[], injected: Item[]] {
+  return splitBackground(items);
+}
+
+/** The same recording with its task, run and call ids changed, so a second one can run beside it. */
+export function renamedShell(): [first: Item[], notice: Item[], injected: Item[]] {
+  const raw = readFileSync(join(FIXTURES, "sdk", "session-state-shell.jsonl"), "utf8")
+    .replaceAll("barbmqsk1", "bc41other")
+    .replaceAll("0mv7dy8jc-7d4a943c", "0mv7dy8jc-0ther000")
+    .replaceAll("toolu_01EW2531ZDptrHYYHXJxmz55", "toolu_01OTHERxxxxxxxxxxxxxxxxx");
+  const items = raw
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => ({ record: JSON.parse(line) as JsonObject }))
+    .filter((item) => !isRecord(item, "command_lifecycle") && !isRecord(item, "tool_progress"));
+  return splitShell(items);
+}
+
 /** Whether the item is a user message that carries a tool's result. */
 export function isToolResult(item: Item): boolean {
   const record = recordOf(item);

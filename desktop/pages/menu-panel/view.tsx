@@ -7,6 +7,7 @@ import type { HostApi } from "../../host-interface.ts";
 import { rowLooks } from "../requests/board/board.ts";
 import { SessionRow } from "../requests/board/row.tsx";
 import type { Row } from "../requests/board/rows.ts";
+import { activeBotsOf } from "../shared/presence.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import type { Panel } from "./engine.ts";
 import { panelBoard, panelStatus } from "./model/panel.ts";
@@ -52,9 +53,13 @@ function useFit(host: HostApi, page: RefObject<HTMLElement | null>): void {
 function Sessions({ panel }: { panel: Panel }) {
   const { host, answers, stop } = panel;
   const { reading } = useSyncExternalStore(panel.reading.subscribe, panel.reading.snapshot);
-  const { devices } = useSyncExternalStore(panel.link.subscribe, panel.link.get);
+  const { devices, light, present } = useSyncExternalStore(panel.link.subscribe, panel.link.get);
+  const activeBots = useMemo(() => activeBotsOf(devices), [devices]);
   // The waiting and running groups do not depend on the clock; a row's time counts on its own.
-  const board = useMemo(() => panelBoard(reading, Date.now()), [reading]);
+  const board = useMemo(
+    () => panelBoard(reading, Date.now(), light && { light, present, activeBots }),
+    [reading, light, present, activeBots],
+  );
   const look = useMemo(() => rowLooks(reading), [reading]);
   const open = ({ channel, thread }: Row, more?: { inChannel: true }) =>
     away(host, host.showMain({ channel, thread, ...more }));

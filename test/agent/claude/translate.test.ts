@@ -1129,6 +1129,20 @@ test("a compaction on request starts, ends and then says what it saved", () => {
   ]);
 });
 
+test("the set of live background tasks is said whole, without the ambient ones", () => {
+  const translator = new Translator();
+  const one = record("session-state-shell", 17);
+  assert.deepEqual(translator.translate(one), [{ type: "tasks_live", taskIds: ["barbmqsk1"] }]);
+  assert.deepEqual(translator.translate(record("session-state-shell", 32)), [
+    { type: "tasks_live", taskIds: [] },
+  ]);
+  // `ambient` as `SDKBackgroundTasksChangedMessage` declares it (sdk.d.ts 0.3.351).
+  const [task] = one.tasks as JsonObject[];
+  const watched = { ...one, tasks: [task, { ...task, task_id: "bwatcher1", ambient: true }] };
+  assert.deepEqual(translator.translate(watched), [{ type: "tasks_live", taskIds: ["barbmqsk1"] }]);
+  assert.deepEqual(translator.translate({ ...one, tasks: null }), []);
+});
+
 test("an automatic compaction comes before every frame of its turn that shows something", () => {
   const prompt = "8f957d15-1fb5-4203-be70-76ff210b7d09";
   const all = events("auto-compact", [prompt]);
@@ -1148,9 +1162,10 @@ test("an automatic compaction comes before every frame of its turn that shows so
 test("a report turn that compacts first shows the compaction before its words", () => {
   const all = events("auto-compact-report-turn");
   const [, report] = turns(all);
-  assert.deepEqual(types(report ?? []).slice(0, 7), [
+  assert.deepEqual(types(report ?? []).slice(0, 8), [
     "task_updated",
     "task_ended",
+    "tasks_live",
     "session_started",
     "compaction_started",
     "compaction_ended",

@@ -102,7 +102,7 @@ text, since it can quote a message; the daemon logs the states of the connection
   to react to the tasks, and the agent goes on (measured 2026-10-18, CLI 2.1.302).
   `ThreadSession.stop` closes the agent's process instead
   (`dropClientLocked`, the path of an effort change), which ends every task of it (measured: none
-  survives), and draws each task's end itself. It does the same when no task runs but a report turn is owed (`ThreadSession.reporting`, or a notification waiting for its turn): what waited on that report ends as when none comes, and a turn that started while the stop waited for the connect lock is interrupted instead. Before it closes, it starts the read of the context usage
+  survives), and draws each task's end itself. It does the same when no task the core saw runs but the thread is still worked on (`ThreadSession.workingAside`: a task in the agent's live set, a report awaited, a task's end being written): what waited on that report ends as when none comes, and a turn that started while the stop waited for the connect lock is interrupted instead. Before it closes, it starts the read of the context usage
   the turn-end message needs, without waiting for it: the turn-end message names the model and context of that read
   when it answered before the process ended (the SDK rejects a request still pending when the
   query closes, sdk.mjs 0.3.302, and has no timeout for one). Otherwise it names those of the

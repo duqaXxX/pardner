@@ -20,7 +20,7 @@ import { Scroller } from "../shared/column/scroller.tsx";
 import { useToday } from "../shared/column/today.ts";
 import type { FileStore } from "../shared/files/store.ts";
 import { useOpened } from "../shared/markdown/fold.ts";
-import type { Presence } from "../shared/presence.ts";
+import type { BotsPresence } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
 import { queued } from "../shared/reading/derived.ts";
 import { type History, keyOf } from "../shared/reading/history.ts";
@@ -48,7 +48,7 @@ export interface ThreadListProps {
   channel: Hex;
   /** The key of the thread. */
   thread: string;
-  presence: Presence & { readonly activeBots: ReadonlySet<Hex> };
+  presence: BotsPresence;
   files: FileStore;
   /** What opens a file in the viewer, one object until the device list changes; without it no file and no path is clickable. */
   opens?: Openers | undefined;

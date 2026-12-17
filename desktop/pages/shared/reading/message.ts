@@ -268,7 +268,7 @@ export interface ChannelState {
   /** The folder and its state; `applied` is no part of a state. */
   readonly bind: Bind;
   readonly defaults: SessionChoice;
-  /** The threads the bot works on with no prompt of the owner open, by their key. */
+  /** The threads the bot works on beyond a prompt's own turn, by their key. */
   readonly working: ReadonlySet<string>;
   /** The bot removed the channel's folder (`/unbind`): `bind.folder` is the last one it had, and the bot is not set up here until a `/bind`. */
   readonly unbound: boolean;

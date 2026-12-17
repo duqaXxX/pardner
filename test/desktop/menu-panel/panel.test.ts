@@ -18,7 +18,7 @@ import {
   takeArrangement,
 } from "../../../desktop/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
-import { at, BOT, bash, Deck, ONE, ONE_ID, PANELS, TWO, TWO_ID } from "../requests/deck.ts";
+import { at, BOT, BOT_ID, bash, Deck, ONE, ONE_ID, PANELS, TWO, TWO_ID } from "../requests/deck.ts";
 
 type Light = Events["link:light"];
 
@@ -184,4 +184,20 @@ test("a row's line names the sections of its channel, the channel and the bot", 
     { channel: "#11111111", bot, path: ["Work", "Apps"] },
     { channel: `#${TWO_ID.slice(0, 8)}`, bot, path: [] },
   ]);
+});
+
+test("a running row whose bot goes offline says so, and the icon stays running", () => {
+  const deck = new Deck();
+  deck.start(deck.prompt("write the docs", ONE, 0), ONE, 1);
+  const at = (present: string[]) =>
+    panelBoard(deck.reading, NOW, { light: "connected", present, activeBots: new Set([BOT_ID]) });
+  assert.deepEqual(
+    at([]).running.map((row) => row.chip),
+    ["Bot offline"],
+  );
+  assert.deepEqual(
+    at([BOT_ID]).running.map((row) => row.chip),
+    ["Running"],
+  );
+  assert.deepEqual(panelIcon(at([]), "paired", "connected"), { face: "running", waiting: 0 });
 });

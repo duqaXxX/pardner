@@ -2,7 +2,7 @@
  * What a column draws of who sent a message, and the line under a prompt whose bot is away:
  * the conversation's blocks and the thread's rows read the same.
  */
-import { botLight, type Presence } from "../presence.ts";
+import { type BotsPresence, isAway } from "../presence.ts";
 import type { Hex } from "../reading/ids.ts";
 import { type Message, refOf } from "../reading/message.ts";
 import { botName, botPictures, senderName } from "../reading/naming.ts";
@@ -47,11 +47,11 @@ export const OFFLINE_WORDS = "is offline. It gets this message when it is back."
 export function offlineBot(
   prompt: Message,
   thread: Thread | undefined,
-  presence: Presence & { readonly activeBots: ReadonlySet<Hex> },
+  presence: BotsPresence,
   reading: ReadingState,
 ): string | undefined {
   const bot = prompt.to;
   if (!thread || bot === undefined || !awaitsBot(thread, refOf(prompt))) return undefined;
-  if (!presence.activeBots.has(bot) || botLight(bot, presence) !== "offline") return undefined;
+  if (!isAway(bot, presence)) return undefined;
   return botName(bot, reading);
 }

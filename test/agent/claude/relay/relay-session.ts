@@ -44,16 +44,19 @@ export interface Read {
  * The session chat of the relay: made before the harness, since `harnessFor` takes a `ChatSetup`.
  * `connect` starts the bot's connection, `attach` wires the core's flows once the harness exists.
  */
-export async function relayWorld(t: TestContext) {
+export async function relayWorld(t: TestContext, over: Parameters<typeof botOn>[1] = {}) {
   const r = await rig();
-  const b = botOn(r);
+  const b = botOn(r, over);
   const provider = new RelayProvider(
     r.botId,
     b.outbox,
     b.inbound,
     platform,
     b.order,
-    undefined,
+    // With `botState`, what the core says has changed reaches the bot's state writers.
+    b.botState
+      ? ({ start() {}, stop: async () => {}, close() {}, state: b.botState } as never)
+      : undefined,
     undefined,
     b.clock,
   );

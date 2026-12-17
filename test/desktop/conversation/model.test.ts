@@ -11,7 +11,7 @@ import {
   sendersOf,
   spokenSummary,
 } from "../../../desktop/pages/conversation/model.ts";
-import { botLight, type Presence } from "../../../desktop/pages/shared/presence.ts";
+import { botLight, type Presence, runsAway } from "../../../desktop/pages/shared/presence.ts";
 import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
 import { botName } from "../../../desktop/pages/shared/reading/naming.ts";
 import {
@@ -199,4 +199,36 @@ test("the senders of what stands under a typed word are read too, and only there
   const session = sendersOf(talk.message(talk.prompt), talk.thread, talk.state);
   assert.deepEqual([...session.by.keys()], [keyOf(talk.prompt)]);
   assert.equal(session.session?.bot, true);
+});
+
+// MARK: a session whose bot is offline
+
+test("a session runs away from its bot while it runs and its bot, one of the active ones, reads offline", () => {
+  const talk = new Talk();
+  const of = (presence: Presence, active: readonly string[] = [BOT_ID]) =>
+    runsAway(talk.thread, { ...presence, activeBots: new Set(active) });
+  assert.equal(of(away), true);
+  assert.equal(of({ light: "connected", present: [BOT_ID] }), false, "online");
+  assert.equal(of({ light: "connected", present: null }), false, "no set");
+  for (const light of LIGHTS) assert.equal(of({ light, present: [] }), false, light);
+  assert.equal(of(away, []), false, "not an active bot");
+  talk.answer();
+  assert.equal(of(away), false, "a session at rest");
+});
+
+test("a session that waits for the owner is not drawn offline", () => {
+  const talk = new Talk();
+  talk.put(9, BOT, { title: "Allow?", request: { type: "approval" } }, { inThread: true });
+  assert.equal(runsAway(talk.thread, { ...away, activeBots: new Set([BOT_ID]) }), false);
+});
+
+test("the summary speaks Bot offline in place of the state word", () => {
+  const talk = new Talk();
+  const senders = sendersOf(talk.message(talk.prompt), talk.thread, talk.state);
+  const plain = spokenSummary(talk.thread, senders.session?.name);
+  assert.match(plain, /, Running$/);
+  assert.equal(
+    spokenSummary(talk.thread, senders.session?.name, true),
+    plain.replace(/Running$/, "Bot offline"),
+  );
 });

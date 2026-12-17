@@ -30,6 +30,7 @@ test("the Claude back end declares what the core adapts to", () => {
     foldedNotifications: true,
     compaction: true,
     declaredState: true,
+    declaredTasks: true,
     questions: true,
     usageLimits: true,
     models: true,

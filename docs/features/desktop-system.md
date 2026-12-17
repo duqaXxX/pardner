@@ -58,8 +58,8 @@ The functions of this page:
 - A row is up to three lines, in text a point smaller than the board's: the title with the time, the channel and the bot
   with `Stop` at the right, and what the session does or asks across the whole line, left out when there is nothing.
 - A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a fourth line, with `Stop`
-  after them. Every row has `Stop`. A press on a command shows the whole card in the row. A press on the row opens its
-  thread in the main window.
+  after them. Every row has `Stop`, except a running one whose bot is offline, which says `Bot offline` as on the board.
+  A press on a command shows the whole card in the row. A press on the row opens its thread in the main window.
 - A press on the channel's name in a row also leaves the sessions board and scrolls the channel to the message that
   started the session. A window that has not read that message yet scrolls when it has, unless you press a key, click
   or scroll in it first, as you do to load older messages.

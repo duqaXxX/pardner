@@ -31,6 +31,8 @@ export interface BlockProps {
   queued: boolean;
   /** The name of the bot whose offline line stands under the prompt. */
   offline: string | undefined;
+  /** The session under the message runs and its bot is offline. */
+  away: boolean;
   /** The folder the channel is bound to for the thread's bot. */
   folder: string | undefined;
   /** The day and the time zone its times are written in: either changed, they are written again. */
@@ -49,7 +51,7 @@ const sameBlock = (a: BlockProps, b: BlockProps): boolean =>
   );
 
 export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
-  const { channel, message, thread, senders, joins, selected, offline, files, opens } = props;
+  const { channel, message, thread, senders, joins, selected, offline, away, files, opens } = props;
   const sender = senders.by.get(message.key) as Sender;
   const word = thread !== undefined && isWord(thread);
   const session = thread !== undefined && showsSummary(thread, message.kind) ? thread : undefined;
@@ -105,6 +107,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           <div className="pd-block-thread" data-note={note !== undefined || undefined}>
             {note !== undefined && <Note>{note}</Note>}
             <Summary
+              away={away}
               thread={session}
               bot={senders.session}
               open={selected}

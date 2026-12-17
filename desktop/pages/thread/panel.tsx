@@ -89,6 +89,7 @@ export function ThreadPanel({
         store={reading}
         channel={channel}
         thread={thread}
+        presence={list.presence}
         stop={stop}
         onTask={(line) => reveal.to({ channel, root: rowId(line) })}
       />

@@ -575,6 +575,8 @@ export class ThreadSession {
   private compacting = false;
   /** What the agent last said it is doing (`state_changed`); null before it said anything. */
   private agentState: AgentState | null = null;
+  /** The background tasks the agent last said live (`tasks_live`), of this process. */
+  private liveTasks: readonly string[] = [];
   /** A turn that ended under `Working…`, not stopped, whose end, ✅ and turn-end message are being drawn. */
   private turnEnding = false;
   // Armed while idle with nothing pending; any turn, task event, approval or question cancels
@@ -1005,16 +1007,24 @@ export class ThreadSession {
   }
 
   /**
-   * Whether the agent works in this thread with no prompt of the owner's open: a background task
-   * runs, its end waits for the turn that reports it, or a turn the agent started itself (a
-   * scheduled run, the report of a task) does. The chat tells its app of such a thread, whose
-   * lines name no prompt (paged-history design 4.8), and may hold a change for a minute: a
-   * `false` between a task's end and its report would hide the report.
+   * Whether the agent works in this thread beyond what a prompt's own turn says: a background task
+   * lives, whatever prompts come and go, a report of one is awaited or its end is being written,
+   * or a turn the agent started itself (a scheduled run, the report of a task) runs. Nothing is
+   * worked on without a process, whatever flag a path left set. The chat tells its app of such a
+   * thread, and a `false` between a task's end and its report would hide the report. `Stop` and
+   * `/terminal` ask the same, so whatever names the thread they end.
    */
   get workingAside(): boolean {
-    if (this.closedFlag || this.promptOwed()) return false;
-    if (this.injectedExpected || this.reporting || this.endsWriting > 0) return true;
-    return this.runningKindsOf() !== "" || this.active !== null;
+    if (this.closedFlag || this.client === null) return false;
+    // An agent that does not say which tasks live is read from its tasks' own events.
+    const lives = this.deps.agent.capabilities.declaredTasks
+      ? this.liveTasks.length > 0
+      : this.runningKindsOf() !== "" || this.reporting;
+    if (lives) return true;
+    // `unfolded` is not read: a path that does not clear it would name the thread for good.
+    if (this.injectedExpected || this.reportDue) return true;
+    if (this.endsWriting > 0) return true;
+    return this.active !== null && this.active.turn === null;
   }
 
   // The `workingAside` the chat was last told of: the channel's state is poked when it changes.
@@ -1602,6 +1612,7 @@ export class ThreadSession {
       throw error;
     }
     this.client = client;
+    this.liveTasks = [];
     this.resumedAtStart = sessionId !== null;
     this.clientEffort = effort;
     this.clientAdvisor = advisor;
@@ -2505,6 +2516,8 @@ export class ThreadSession {
     this.reader = null;
     const client = this.client;
     this.client = null;
+    // No process is left to work on anything, and nothing promises that an `abandon` follows.
+    this.showThreadStatus();
     if (reader !== null) {
       reader.cancel();
       await reader.settled();
@@ -2613,11 +2626,12 @@ export class ThreadSession {
     const client = this.client;
     if (client === null) return shell ? true : held ? null : false;
     const tasks = this.background ? this.runningTaskIds() : [];
-    // A task that has just ended by itself leaves the agent about to open the turn that reports
-    // it (1.3 to 1.8 s later, measured on Claude Code 2.1.302), and carry on from
-    // there: that is still work to stop.
-    const reportOwed = this.injectedExpected || this.reporting;
-    if (!this.busy && tasks.length === 0 && !reportOwed) {
+    // Tasks the agent says live and the core never saw start.
+    const unseen = this.liveTasks.filter((taskId) => !tasks.includes(taskId));
+    // Whatever names the thread as worked on is work to stop: a task that has just ended by
+    // itself included, which leaves the agent about to open the turn that reports it (1.3 to
+    // 1.8 s later, measured on Claude Code 2.1.302) and carry on from there.
+    if (!this.busy && tasks.length === 0 && !this.workingAside) {
       // A start being applied may be inside the agent's own model command, a turn no reply
       // shows: the interrupt ends it, and the start then fails into `forgetSetup`; the stopped
       // prompt says `Not sent.` itself.
@@ -2673,7 +2687,7 @@ export class ThreadSession {
       // A query already closed refuses the request; the tasks below still stop.
       logger.warning(`could not interrupt ${this.where}: ${errorName(error)}`);
     }
-    for (const taskId of tasks) {
+    for (const taskId of [...tasks, ...unseen]) {
       this.stopped.add(taskId);
       (this.taskReplies.get(taskId) ?? this.active?.renderer)?.cutTask(taskId);
       try {
@@ -2739,7 +2753,9 @@ export class ThreadSession {
     if (!this.busy && !sending) {
       if (client === null) return "idle";
       const tasks = this.background ? this.runningTaskIds() : [];
-      if (tasks.length > 0 && (await this.endWithProcess(client, tasks))) {
+      // Also with no task left to draw the end of: a report still awaited goes with the process.
+      const works = tasks.length > 0 || this.workingAside;
+      if (works && (await this.endWithProcess(client, tasks))) {
         this.react("done", { byOwner: true });
         return "idle";
       }
@@ -3831,6 +3847,8 @@ export class ThreadSession {
           : "foldedNotifications";
       case "state_changed":
         return declared.declaredState ? null : "declaredState";
+      case "tasks_live":
+        return declared.backgroundTasks && declared.declaredTasks ? null : "declaredTasks";
       case "limits_changed":
         return declared.usageLimits ? null : "usageLimits";
       case "next_prompt":
@@ -3905,6 +3923,10 @@ export class ThreadSession {
           this.showThreadStatus();
         }
         if (event.state === "idle") await this.endCutWait(signal);
+        return;
+      case "tasks_live":
+        this.liveTasks = event.taskIds;
+        this.showThreadStatus();
         return;
       case "report_started":
         // Said with no turn running, right before the turn it names. Inside a running turn it
@@ -4686,14 +4708,27 @@ export class ThreadSession {
     if (event.sessionId) {
       this.deps.state.setSession(this.channelId, this.threadId, event.sessionId);
     }
+    // It settles the ends it was opened for, and only when it names none the oldest of those a
+    // turn left unreported: the others still have their report to come, and the wait for it
+    // starts again.
+    const named = [...(this.opening ?? []), ...this.ended].map(([taskId]) => taskId);
+    if (this.reportOf !== null) named.push(this.reportOf);
+    const [oldest] = this.unfolded.keys();
+    for (const taskId of named.length > 0 || oldest === undefined ? named : [oldest]) {
+      this.unfolded.delete(taskId);
+    }
     this.reportOf = null;
     this.injectedExpected = false;
     this.expiry?.cancel();
+    this.expiry = null;
     this.notificationWaits = false;
     // What it reported had no words (`saidNothing`): a command's end its line says.
     this.opening = null;
     this.ended = [];
-    this.settled.set();
+    this.expectUnfoldedReports();
+    // Not while another report is awaited: `set` wakes its waiters even if it is cleared next.
+    if (!this.injectedExpected) this.settled.set();
+    this.showThreadStatus();
     // A reply that waited only for this report has nothing more coming.
     await this.sweepClosedOut(live(signal));
     await this.reactDoneIfIdle(signal);

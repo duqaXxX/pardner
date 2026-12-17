@@ -43,6 +43,7 @@ export type Chip =
   | "Asks to take over"
   | "Waiting for you"
   | "Running"
+  | "Bot offline"
   | "Queued"
   | "Ended"
   | "Interrupted"
@@ -236,6 +237,12 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
     time: { is: "ended", at },
     ...detailed(lastReply(thread)),
   };
+}
+
+/** A running session as its row says it while its bot is offline: nothing of what ran or for how long. */
+export function offlineSession(session: Session): Session {
+  const { detail: _, ...rest } = session;
+  return { ...rest, chip: "Bot offline", time: { is: "turn" } };
 }
 
 const kept = new WeakMap<Thread, { folder: string | undefined; session: Session | undefined }>();

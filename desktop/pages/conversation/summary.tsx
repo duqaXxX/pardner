@@ -6,6 +6,7 @@ import { Avatar } from "../shared/avatar.tsx";
 import { Pill } from "../shared/components/pill.tsx";
 import {
   lastReplyWords,
+  OFFLINE_STATE,
   replies,
   repliesWords,
   shownSessionTitle,
@@ -18,12 +19,15 @@ import { spokenSummary } from "./model.ts";
 export function Summary({
   thread,
   bot,
+  away,
   open,
   onOpen,
 }: {
   thread: Thread;
   /** The session's bot; a thread between people has none, and so no state to write. */
   bot: Sender | undefined;
+  /** The session runs and its bot is offline (`runsAway`). */
+  away: boolean;
   /** The thread is the open one. */
   open: boolean;
   onOpen(): void;
@@ -31,12 +35,12 @@ export function Summary({
   const title = shownSessionTitle(thread);
   const last = lastReplyWords(thread);
   const state = threadState(thread);
-  const word = bot && statePill(state);
+  const word = bot && (away ? OFFLINE_STATE : statePill(state));
   return (
     <button
       type="button"
       className="pd-summary"
-      aria-label={spokenSummary(thread, bot?.name)}
+      aria-label={spokenSummary(thread, bot?.name, away)}
       aria-current={open || undefined}
       onClick={onOpen}
     >
@@ -45,7 +49,7 @@ export function Summary({
       {title !== undefined && <bdi className="pd-summary-title">{title}</bdi>}
       {last !== undefined && <span className="pd-summary-last">{last}</span>}
       {word !== undefined && (
-        <Pill tone={state === "waiting" ? "waiting" : "good"}>
+        <Pill tone={state === "waiting" ? "waiting" : away ? "neutral" : "good"}>
           {state === "waiting" && <span className="pd-summary-dot" />}
           {word}
         </Pill>

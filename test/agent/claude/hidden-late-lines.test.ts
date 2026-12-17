@@ -11,7 +11,7 @@ import { type TestContext, test } from "node:test";
 import { goalChange } from "../../../src/agent/claude/goals.ts";
 import { ClaudeSession, type SessionConfig } from "../../../src/agent/claude/session.ts";
 import { Transcript } from "../../../src/agent/claude/transcript.ts";
-import type { Prompt, RequestHandler } from "../../../src/agent/seam.ts";
+import type { Prompt, RequestHandler, SessionEvent } from "../../../src/agent/seam.ts";
 import { type FakeScript, FakeSdk, written } from "../../support/fake-query.ts";
 import { type JsonObject, sdkJson, sdkRecords } from "../../support/fixtures.ts";
 
@@ -235,5 +235,62 @@ test(
       if (event.type === "turn_ended") break;
     }
     assert.deepEqual(saved, [commandLine.uuid]);
+  },
+);
+
+const SHELL = sdkRecords("session-state-shell");
+const isKind = (subtype: string) => (record: JsonObject) => record.subtype === subtype;
+
+test(
+  "a task that ends during a hidden /model reaches the core, and nothing else of the command does",
+  LIMIT,
+  async (t) => {
+    const sdk = new FakeSdk({});
+    const session = new ClaudeSession(CONFIG, NO_REQUESTS, sdk.query);
+    t.after(() => session.close());
+    await session.ready();
+    const events: SessionEvent[] = [];
+    void (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const eventsUntil = async (what: string, test: () => boolean) => {
+      for (let round = 0; round < 250 && !test(); round += 1) await pause();
+      assert.ok(test(), what);
+    };
+    const said = (state: string) =>
+      events.some((event) => event.type === "state_changed" && event.state === state);
+    // The turn that starts a background command, up to the agent's own `idle`.
+    const idle = SHELL.findIndex(
+      (record) => record.subtype === "session_state_changed" && record.state === "idle",
+    );
+    sdk.only.answer(SHELL.slice(0, idle + 1));
+    await eventsUntil("the first turn was read", () => said("idle"));
+    const from = events.length;
+    events.splice(0, from);
+    // The command's end, as recorded: the update, the notification, then the set without the task.
+    const end = [
+      SHELL.find(isKind("task_updated")),
+      SHELL.find(isKind("task_notification")),
+      SHELL.findLast(isKind("background_tasks_changed")),
+    ] as JsonObject[];
+    const setting = session.setModel("haiku");
+    await pause();
+    const mid = MODEL_COMMAND.findIndex((record) => record.type === "result");
+    // A `running` follows the command's last record: once it is read, all before it was.
+    const running = SHELL.findLast(
+      (record) => record.subtype === "session_state_changed" && record.state === "running",
+    );
+    sdk.only.answer([
+      ...MODEL_COMMAND.slice(0, mid),
+      ...end,
+      ...MODEL_COMMAND.slice(mid),
+      running as JsonObject,
+    ]);
+    await setting;
+    await eventsUntil("the record after the command was read", () => said("working"));
+    assert.deepEqual(
+      events.filter((event) => event.type !== "state_changed").map((event) => event.type),
+      ["task_updated", "task_ended", "tasks_live"],
+    );
   },
 );

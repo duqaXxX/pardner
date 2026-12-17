@@ -15,6 +15,7 @@ import { panelBoard, panelIcon } from "./model/panel.ts";
 export interface PanelLinkState {
   readonly gate?: Events["link:gate"];
   readonly light?: Events["link:light"];
+  readonly present?: Events["link:present"];
   readonly devices?: Events["link:devices"];
   readonly channels?: Events["link:channels"];
 }
@@ -29,6 +30,7 @@ function panelLink(host: HostApi) {
   };
   host.onGate((gate) => put({ gate }));
   host.onLight((light) => put({ light }));
+  host.onPresent((present) => put({ present }));
   host.onDevices((devices) => put({ devices }));
   host.onChannels((channels) => put({ channels }));
   return {

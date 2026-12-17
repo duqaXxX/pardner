@@ -7,6 +7,7 @@ import type { Message } from "../shared/reading/message.ts";
 import {
   lastReplyWords,
   mention,
+  OFFLINE_STATE,
   replies,
   repliesWords,
   shownSessionTitle,
@@ -24,9 +25,10 @@ export const promptQueued = (prompt: Message, thread: Thread | undefined): boole
 
 // MARK: the summary
 
-/** What a summary says to a screen reader: the title when there is one, the bot, the replies, the last reply and the state word. */
-export function spokenSummary(thread: Thread, bot: string | undefined): string {
-  const state = thread.bot === undefined ? undefined : statePill(threadState(thread));
+/** What a summary says to a screen reader: the title when there is one, the bot, the replies, the last reply and the state word. `away` is `runsAway` of the thread. */
+export function spokenSummary(thread: Thread, bot: string | undefined, away = false): string {
+  const state =
+    thread.bot === undefined ? undefined : away ? OFFLINE_STATE : statePill(threadState(thread));
   return [
     shownSessionTitle(thread),
     bot,

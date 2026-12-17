@@ -13,6 +13,7 @@ import "../../../../desktop/pages/shared/base.css";
 import type {
   ChannelsState,
   DevicesState,
+  Events,
   HostApi,
   MenuItem,
 } from "../../../../desktop/host-interface.ts";
@@ -21,6 +22,7 @@ import { createComposers } from "../../../../desktop/pages/composer/view/compose
 import { Frame } from "../../../../desktop/pages/frame.tsx";
 import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
 import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
+import { activeBotsOf } from "../../../../desktop/pages/shared/presence.ts";
 import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
 import type { SessionUsage } from "../../../../desktop/pages/shared/reading/session-text.ts";
 import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
@@ -87,6 +89,9 @@ globalThis.__renders = [];
 
 const store = startReading(window.host, { messages: true, pages: false });
 let devices: DevicesState | undefined;
+// Who is there, as the link tells it.
+let light: Events["link:light"] = "reconnecting";
+let present: Events["link:present"] | undefined;
 // What Stop is judged from: the reading and the device list.
 const heard = new Set<() => void>();
 const composers = createComposers({
@@ -213,6 +218,7 @@ function render(): void {
                 store={store}
                 channel={shown.channel}
                 thread={shown.thread}
+                presence={{ light, present, activeBots: activeBotsOf(devices) }}
                 stop={composers.stop}
                 onTask={(line) => void globalThis.__parts.tasks.push(line.ref.name)}
               />
@@ -227,6 +233,14 @@ function render(): void {
 window.host.onDevices((list) => {
   devices = list;
   for (const listener of [...heard]) listener();
+  render();
+});
+window.host.onLight((told) => {
+  light = told;
+  render();
+});
+window.host.onPresent((told) => {
+  present = told;
   render();
 });
 globalThis.showParts = (shown) => {

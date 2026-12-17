@@ -1,7 +1,7 @@
 /**
  * The bot's own state, given to a chat that tells its app (paged-history design 4.8): the usage the
  * daemon holds, and for each bound channel its folder, the bind check's word, whether the folder has a
- * GitHub remote, its defaults and the threads working with no prompt of the owner open. The core reads; the chat decides what to write
+ * GitHub remote, its defaults and the threads working beyond a prompt's own turn. The core reads; the chat decides what to write
  * and when (`ChatProvider.botState`).
  */
 

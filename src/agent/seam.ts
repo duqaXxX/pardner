@@ -113,6 +113,11 @@ export interface Capabilities {
    */
   readonly declaredState: boolean;
   /**
+   * The agent says which background tasks live (`tasks_live`). Without it the core knows them by
+   * pairing each task's start with its end. Meaningful with `backgroundTasks`.
+   */
+  readonly declaredTasks: boolean;
+  /**
    * The agent asks the owner questions (`RequestHandler.question`). The core offers nothing of
    * its own for a question, so the only thing that reads this is `/guide`, which names the
    * answer form when it is declared.
@@ -882,6 +887,15 @@ export type SessionEvent =
    * `waiting` while a request sits with the owner; `idle` once nothing of its own is left.
    */
   | { readonly type: "state_changed"; readonly state: AgentState }
+  /**
+   * Every background task that lives now and is activity (a task the agent marks as no activity
+   * is left out); it replaces the set said before. For an agent that declares `declaredTasks`.
+   *
+   * The order is a contract: a task leaves the set only after its `task_ended`, when it has one.
+   * A task can leave with none. The set is per process: it starts empty with each one, and is not
+   * said at a start.
+   */
+  | { readonly type: "tasks_live"; readonly taskIds: readonly string[] }
   /** The agent is compacting the conversation. Not repeated while it lasts. */
   | { readonly type: "compaction_started" }
   /** It no longer is. */

@@ -97,6 +97,7 @@ import {
   splitBackground,
   splitNestedBackground,
   splitNestedCommand,
+  splitShell,
   startedOf,
   stoppedEnd,
   systemRecord,
@@ -3966,11 +3967,13 @@ test("a stop between a task's own end and its report turn closes the process", a
 
 test("a stop after a task's own end and before its notification closes the process", async (t) => {
   // The earlier half of the window: the task's end came, its notification not yet.
-  const [first, notice] = splitBackground();
+  // The task is still in the set of live tasks: the SDK takes it out after the notification.
+  const [first, notice] = splitShell();
+  const updated = notice.findIndex((item) => isSystem(item, "task_updated"));
   const h = memoryHarnessFor(t)({ turns: [first] }, { turns: [sdkMessages("tools")] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  h.clients[0]?.inject(notice.filter((item) => !isSystem(item, "task_notification")));
+  h.clients[0]?.inject(notice.slice(0, updated + 1));
   await h.until(() => session.reporting);
   assert.equal(await session.stop(), true);
   assert.equal(h.clients[0]?.connected, false);

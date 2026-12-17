@@ -113,7 +113,8 @@ closed when the start returns (`ThreadSession.connect`).
 
 - Messages are sent to the agent at once when it declares `promptDuringTurn` (it takes them into the running turn or runs them next), else queued and run one at a time; each turn gets its own reply in the thread. A `!command` waits until no turn runs and nothing is sent (`ThreadSession.untilIdle`). `/stop`
   interrupts the running turn, denies its pending approvals and stops the thread's background tasks
-  (`AgentSession.stopTask`); an interrupt or a stop of one task that the agent refuses is logged by
+  (`AgentSession.stopTask`), those the agent says live and the core never saw start included; with
+  no turn running it closes the process whenever the thread is worked on (`ThreadSession.workingAside`); an interrupt or a stop of one task that the agent refuses is logged by
   the error's name and the others go on. It then shows `✅` on the root through `ThreadSession.react`, which clears
   `ThreadSession.errorStanding`: a stop the owner gave is not an error.
 - The same-folder hold: before a message would wake an idle session (`messages.messages`), a
@@ -191,7 +192,8 @@ closed when the start returns (`ThreadSession.connect`).
   though the command stays in the session, so the model sees it and its transcript holds it. Every
   record from the push to the `command_lifecycle` `completed` that names the uuid (the replayed
   command, its states, its output, its `result`, a status, the hooks that fire in it) stays in the
-  back end and no event of it reaches the core; the caller resolves at the `result`, or at that
+  back end and no event of it reaches the core, the records of background tasks excepted: the
+  command runs beside tasks that were there, and a task can end meanwhile; the caller resolves at the `result`, or at that
   `completed` when no result came; a `cancelled` naming the uuid ends it too and rejects the caller
   that had no result. The transcript lines of the command's turn are hidden with its records, which
   each carry the mark taken as they came. When the mark of the command's end is null, or the file
@@ -247,6 +249,15 @@ closed when the start returns (`ThreadSession.connect`).
   session's leftover status never sits next to the new one. A status the chat refuses for good is logged once for the whole process and the provider stops asking for the
   rest of the run. A top-level word (`/status`, `/stop`,
   `/bind`) is not a session and gets no reaction of its own.
+- `ThreadSession.workingAside` says whether the agent works in the thread beyond what a prompt's
+  own turn says, which a chat that keeps the bot's state tells its app (`botState`). It is true
+  while the agent has a process and one of these holds: a background task lives (the last
+  `tasks_live` is not empty; for an agent without `declaredTasks`, a task that outlived its turn
+  runs or ended less than 30 seconds ago with no notification yet), the report of a task is
+  awaited, the line of a task's end is being written, or a turn the agent started itself runs. A
+  prompt's plain turn does not count: its messages say it. `/stop` and `/terminal` ask the same
+  value to decide whether there is work to end. The chat is told at each change, from
+  `ThreadSession.showThreadStatus`.
 - Each `ThreadSession` also has the thread's activity line (`ThreadChat.showActivity`; for a chat
   that declares `activityLine` only), which the provider draws as the chat's line under the thread's last message, saying what
   `ThreadSession.threadActivity` gives in the chat's own words . `Working…`

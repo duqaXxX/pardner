@@ -70,6 +70,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `foldedNotifications` | a task that ends inside a turn counts as reported by that turn; the reply is closed out, with the turn-end message, when the turn ends, and a report turn the agent opens afterwards gets a reply of its own. With it, such a task is owed a report turn until `notification_folded` names it (see "A report turn after the turn a task ended in") |
 | `compaction` | the compaction events are ignored |
 | `declaredState` | a `state_changed` event is ignored, with a warning in the log; the thread's activity line says `Working…` for the owner's prompts alone, so a turn the agent starts by itself shows none |
+| `declaredTasks` | a `tasks_live` event is ignored, with a warning in the log; which background tasks live is known by pairing each task's start with its end, so a task whose end is never said counts until its process goes |
 | `questions` | `/guide` leaves out the sentence about the question form and titles its approvals section "Approvals"; no other code of the core reads it, and the conformance suite runs its question checks only for a back end that declares it |
 | `usageLimits` | `AgentBackend.usageLimits` is absent and the turn-end message shows no limit |
 | `sessionTags` | `AgentBackend.tagSession` is absent and `/tag` and `/untag` change the chat's tag alone; a thread whose session has no id yet is tagged in the chat alone as well. A rejection of `tagSession` leaves the chat's tag and is told to the owner (`texts.TAG_AGENT_FAILED`) |

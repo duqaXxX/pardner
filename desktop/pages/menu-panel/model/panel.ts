@@ -4,6 +4,7 @@
  */
 import type { ArgOf, Events } from "../../../host-interface.ts";
 import { type Board, buildBoard, listedChannels } from "../../requests/board/board.ts";
+import type { BotsPresence } from "../../shared/presence.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 
 export type PanelBoard = Pick<Board, "waiting" | "running" | "summary">;
@@ -12,9 +13,13 @@ export type PanelBoard = Pick<Board, "waiting" | "running" | "summary">;
  * The sessions board's waiting and running groups with the header's words, built with no history and no read marks: the ended groups and
  * their dot are not shown.
  */
-export function panelBoard(reading: ReadingState, now: number): PanelBoard {
+export function panelBoard(
+  reading: ReadingState,
+  now: number,
+  presence?: BotsPresence,
+): PanelBoard {
   const history = { done: new Set(listedChannels(reading)), floors: new Map<string, number>() };
-  return buildBoard({ reading, history, now });
+  return buildBoard({ reading, history, now, presence });
 }
 
 /** What the panel says in place of the rows, none on the paired screen. */

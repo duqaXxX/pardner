@@ -137,6 +137,7 @@ export const PLAIN_CAPABILITIES: Capabilities = Object.freeze({
   foldedNotifications: false,
   compaction: false,
   declaredState: false,
+  declaredTasks: false,
   questions: true,
   usageLimits: false,
   models: false,
