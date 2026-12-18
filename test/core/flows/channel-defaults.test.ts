@@ -1,6 +1,6 @@
 /**
  * The words that set what a channel's next thread starts with (session settings design 3.3):
- * `/model`, `/effort`, `/bypass` and `/plan` typed at the top of a channel, over the memory chat.
+ * `/model`, `/effort`, `/bypass-permissions` and `/plan` typed at the top of a channel, over the memory chat.
  * Each is answered by one notice carrying the defaults as stored, which the memory chat records as
  * `calls("defaults")`; a refusal carries none.
  */
@@ -235,7 +235,7 @@ test("a stored effort is kept while no list is known to judge it", LIMIT, async 
 });
 
 test(
-  "/bypass and /plan each move their own switch, and off leaves the other alone",
+  "/bypass-permissions and /plan each move their own switch, and off leaves the other alone",
   LIMIT,
   async (t) => {
     const world = await worldOf(t);
@@ -243,7 +243,7 @@ test(
       const defaults = stored(world);
       return { mode: defaults?.mode, bypass: defaults?.bypass };
     };
-    await world.says("/bypass on");
+    await world.says("/bypass-permissions on");
     assert.deepEqual(switches(), { mode: "bypass", bypass: undefined });
     assert.equal(
       last(world),
@@ -261,26 +261,26 @@ test(
       mode: "plan",
       bypass: true,
     });
-    await world.says("/bypass on");
+    await world.says("/bypass-permissions on");
     assert.deepEqual(switches(), { mode: "plan", bypass: true }, "on again changes nothing");
-    await world.says("/bypass off");
+    await world.says("/bypass-permissions off");
     assert.deepEqual(switches(), { mode: "plan", bypass: undefined }, "off ends bypass only");
-    await world.says("/bypass on");
+    await world.says("/bypass-permissions on");
     assert.deepEqual(switches(), { mode: "plan", bypass: true }, "bypass on over plan");
     await world.says("/plan off");
     assert.deepEqual(switches(), { mode: "bypass", bypass: undefined }, "off ends plan only");
     assert.equal(sent(world).length, 6, "and it answers with the defaults as they stand");
-    await world.says("/bypass off");
+    await world.says("/bypass-permissions off");
     assert.deepEqual(switches(), { mode: "normal", bypass: undefined });
     await world.says("/plan on");
     await world.says("/plan off");
     assert.deepEqual(switches(), { mode: "normal", bypass: undefined });
-    await world.says("/bypass off");
+    await world.says("/bypass-permissions off");
     await world.says("/plan off");
     assert.deepEqual(switches(), { mode: "normal", bypass: undefined }, "off with nothing to end");
     // On disk as the two switches: an older bot reads plan alone.
     await world.says("/plan on");
-    await world.says("/bypass on");
+    await world.says("/bypass-permissions on");
     assert.deepEqual(world.state.channel(world.channel)?.defaults, {
       model: "default",
       effort: "default",
@@ -291,7 +291,7 @@ test(
 );
 
 test(
-  "an agent with no bypass refuses /bypass over a plan default, which stays plan alone",
+  "an agent with no bypass refuses /bypass-permissions over a plan default, which stays plan alone",
   LIMIT,
   async (t) => {
     const agent = new ModeAgent({ models: true, plan: true, words: WORDS });
@@ -301,7 +301,7 @@ test(
     };
     const world = await worldOf(t, agent);
     await world.says("/plan on");
-    await world.says("/bypass on");
+    await world.says("/bypass-permissions on");
     assert.equal(last(world), named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES));
     assert.deepEqual(stored(world), { model: "default", effort: "default", mode: "plan" });
   },
@@ -317,14 +317,14 @@ test("a mode keeps the model and the effort the channel had", LIMIT, async (t) =
 });
 
 test(
-  "an agent with no plan mode refuses /plan, and one with no bypass refuses /bypass",
+  "an agent with no plan mode refuses /plan, and one with no bypass refuses /bypass-permissions",
   LIMIT,
   async (t) => {
     const world = await worldOf(t, new ModeAgent({ models: true, words: WORDS }));
     await world.says("/plan on");
     assert.equal(last(world), named(texts.PLAN_UNAVAILABLE, PLAIN_NAMES));
     const plain = await worldOf(t, new PlainAgent());
-    await plain.says("/bypass on");
+    await plain.says("/bypass-permissions on");
     assert.equal(last(plain), named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES));
     assert.equal(stored(world), null);
     assert.equal(stored(plain), null);
@@ -334,7 +334,7 @@ test(
 test("a channel with no folder answers UNBOUND, drawn as a refusal", LIMIT, async (t) => {
   const world = await worldOf(t);
   const free = world.chat.openChannel("free");
-  for (const typed of ["/model big", "/effort high", "/bypass on", "/plan on"]) {
+  for (const typed of ["/model big", "/effort high", "/bypass-permissions on", "/plan on"]) {
     await world.chat.as(OWNER).says(free, typed);
   }
   assert.equal(world.state.channel(free), null);

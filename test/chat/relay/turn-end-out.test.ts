@@ -120,7 +120,7 @@ test("a window known writes no usage, and no length known writes none either", (
 
 test("plan mode shows in place of bypass; a default effort carries what it ran at", () => {
   const plan = fields({ planning: true, bypass: true, effort: "auto", effortObserved: "medium" });
-  assert.equal(turnEndContent(plan, NOW, false).session, "⏸ plan · effort auto (medium)");
+  assert.equal(turnEndContent(plan, NOW, false).session, "⏸ plan mode on · effort auto (medium)");
 });
 
 test("a folder of one name, no branch, an untrusted folder and unknown values", () => {

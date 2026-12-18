@@ -84,6 +84,19 @@ test("only the settings form of the channel is replaced by its set-up", () => {
   assert.deepEqual(live.answer, OPENED, "a composer's ask replaces them too");
 });
 
+test("the message window opens beside another form, 720 wide, is raised for its own channel and bot and replaced for another", () => {
+  assert.deepEqual(live.beside, OPENED);
+  assert.equal(live.messageWidth, 720);
+  assert.deepEqual(live.sameAgain, BUSY);
+  assert.deepEqual(live.other, OPENED);
+  assert.deepEqual(live.messages, { count: 2, setupKept: true });
+  assert.deepEqual(
+    live.replacedLoading,
+    [OPENED, OPENED],
+    "one replaced while it loads is no error",
+  );
+});
+
 test("a settings form that is the only window is replaced without ending the app", () => {
   assert.equal(live.left, 1);
 });

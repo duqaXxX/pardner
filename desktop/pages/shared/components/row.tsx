@@ -8,6 +8,8 @@ export interface RowProps {
   chosen?: boolean;
   /** The sessions waiting for the person, shown as a badge; none, or zero, shows nothing. */
   waiting?: number;
+  /** A reply the person has not read, shown as a dot. */
+  unread?: boolean;
   /** A control that shows on the row while the pointer is over it or the keyboard is in it (the `…` menu). */
   action?: ReactNode;
   /**
@@ -18,8 +20,20 @@ export interface RowProps {
   onChoose(): void;
 }
 
-/** A channel's row of the sidebar: `#` and the name, the chosen one raised, the waiting count, and a trailing action on hover and on keyboard focus. */
-export function Row({ id, name, chosen = false, waiting, action, nav, onChoose }: RowProps) {
+/** The dot of a reply not read, on a channel's row and on a folded section's header. */
+export const UnreadDot = () => <span className="pd-row-dot" role="img" aria-label="Unread reply" />;
+
+/** A channel's row of the sidebar: `#` and the name, the chosen one raised, the unread dot, the waiting count, and a trailing action on hover and on keyboard focus. */
+export function Row({
+  id,
+  name,
+  chosen = false,
+  waiting,
+  unread,
+  action,
+  nav,
+  onChoose,
+}: RowProps) {
   const classes = [
     "pd-row",
     chosen && "pd-row-chosen",
@@ -39,6 +53,7 @@ export function Row({ id, name, chosen = false, waiting, action, nav, onChoose }
           #
         </span>
         <bdi className="pd-row-name">{name}</bdi>
+        {unread && <UnreadDot />}
         {waiting !== undefined && waiting > 0 && <Badge count={waiting} />}
       </button>
       {action !== undefined && <div className="pd-row-action">{action}</div>}

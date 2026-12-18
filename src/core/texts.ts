@@ -547,7 +547,7 @@ export const BIND_BUSY =
 // Said for a word typed in a thread that holds no session; at the top of a channel it sets the
 // channel's default.
 export const BYPASS_NO_SESSION =
-  "This thread holds no session, so there is no bypass to switch. In the channel, `/bypass on` " +
+  "This thread holds no session, so there is no bypass to switch. In the channel, `/bypass-permissions on` " +
   "sets what new threads start with.";
 // What a word typed at the top of a channel answers once it set the channel's default.
 export const DEFAULTS_SET = "New threads here start with {model} · effort {effort} · {mode}.";
@@ -594,15 +594,15 @@ export const BYPASS_UNAVAILABLE = naming(
 );
 // Said after a stop, a restart or a hold's Cancel left the thread with no first prompt sent.
 export const BYPASS_BEFORE_START =
-  "This session has not started yet: send a first message to start it, then `/bypass`.";
+  "This session has not started yet: send a first message to start it, then `/bypass-permissions`.";
 export const BYPASS_ON_THREAD =
-  "Bypass is on in this session: every tool runs without asking, until `/bypass off`. " +
+  "Bypass is on in this session: every tool runs without asking, until `/bypass-permissions off`. " +
   "It survives a restart.";
 // Says nothing about what is asked: that is the mode the owner's own settings give.
 export const BYPASS_OFF_THREAD = naming(
   "Bypass is off in this session: {agent} follows your permission settings again.",
 );
-// Said when the agent answers a `/bypass` word with another mode than the one asked for: the choice
+// Said when the agent answers a `/bypass-permissions` word with another mode than the one asked for: the choice
 // is stored and reapplied at the next connect, but the session is not in it now.
 export const BYPASS_KEPT_MODE = naming(
   "{agent} kept this session in `{mode}`. Your bypass choice is saved, but it is not in force.",
@@ -618,7 +618,7 @@ export const PLAN_TAKES_NO_TEXT =
 export const PLAN_UNAVAILABLE = naming("{agent} has no plan mode.");
 export const PLAN_BEFORE_START =
   "This thread has no session yet: send a first message, then `/plan`, then your request.";
-// Plan mode ends with the plan's approval or `/plan off`; a `/bypass` word only says what follows
+// Plan mode ends with the plan's approval or `/plan off`; a `/bypass-permissions` word only says what follows
 // the approval. What plan lets run is the agent's own: the clause on auto mode holds where the
 // agent has one (`permissionModes.auto`) and says "when" for one that does not.
 export const PLAN_ON_THREAD = naming(
@@ -629,7 +629,7 @@ export const PLAN_ON_THREAD = naming(
 // `/plan on` where bypass was in force, or the start of a thread that plans with bypass after it.
 export const PLAN_ON_THREAD_BYPASS = naming(
   "Plan mode is on, with bypass after it: {agent} proposes a plan first, and once you approve " +
-    "it, it works without asking. `/bypass off` keeps the plan and drops bypass.",
+    "it, it works without asking. `/bypass-permissions off` keeps the plan and drops bypass.",
 );
 // Said when the agent answers `/plan on` with another mode: plan is not on, and nothing is stored.
 export const PLAN_KEPT_MODE = naming(
@@ -640,7 +640,7 @@ export const PLAN_OFF_THREAD = "Plan mode is off in this session.";
 // it runs in the normal mode, and bypass, which was to follow the approval, is not on either.
 export const PLAN_START_NOT_SET = naming(
   "Plan mode did not turn on at this thread's start, so bypass is off too. `/plan on` and " +
-    "`/bypass on` turn them on.",
+    "`/bypass-permissions on` turn them on.",
 );
 // Added to a plan card's title where approving the plan puts bypass in force.
 export const PLAN_THEN_BYPASS = " · then bypass";
@@ -648,7 +648,7 @@ export const PLAN_THEN_BYPASS = " · then bypass";
 export const PLAN_OFF_TO_BYPASS = naming(
   "Plan mode is off and bypass is on: {agent} now works without asking.",
 );
-// `/bypass` words typed while the session plans: bypass never runs while it plans.
+// `/bypass-permissions` words typed while the session plans: bypass never runs while it plans.
 export const BYPASS_ON_PLANNING = naming(
   "Bypass is on for after the plan: once you approve it, {agent} works without asking. Plan " +
     "mode stays on until then.",
@@ -659,7 +659,7 @@ export const BYPASS_OFF_PLANNING = naming(
 );
 // A card for the plan waits: bypass turned on now would make the card say less than approving does.
 export const BYPASS_WAITS_FOR_PLAN =
-  "A plan is waiting for your approval: approve or refuse it first, then send `/bypass on`.";
+  "A plan is waiting for your approval: approve or refuse it first, then send `/bypass-permissions on`.";
 // Between the plan's approval and the mode it sets, no word may land in between (design rule 2).
 export const PLAN_JUST_APPROVED = "The plan was just approved. Send it again in a moment.";
 export const PLAN_ON_LOST = naming(
@@ -677,12 +677,12 @@ export const PLAN_LOST_BYPASS = naming(
 // The same where bypass waited for the plan's approval: it is off now, the switch stored off.
 export const PLAN_LOST_BYPASS_OFF = naming(
   "Plan mode ended with {agent}'s process before you approved the plan, so bypass is off too. " +
-    "`/plan on` and `/bypass on` turn them on again.",
+    "`/plan on` and `/bypass-permissions on` turn them on again.",
 );
 // The same in a folder whose own settings start in plan: plan stays, only the waiting bypass went.
 export const PLAN_STAYS_BYPASS_OFF = naming(
   "Bypass is off: {agent}'s process ended before you approved the plan. Plan mode is still on, " +
-    "as your settings start this folder in it; `/bypass on` turns bypass on again for after the plan.",
+    "as your settings start this folder in it; `/bypass-permissions on` turns bypass on again for after the plan.",
 );
 export const STOPPED = "Stopped the current turn.";
 // An answered question, as the terminal keeps it in the transcript.
@@ -990,8 +990,8 @@ export const STATUS_CHANNEL_IDLE = "idle";
 // After `idle`, how long ago the session's last message was written, when that is known.
 export const STATUS_CHANNEL_SINCE = " · {ago}";
 export const STATUS_CHANNEL_SESSION = "Session"; // the link's label for a session with no title yet
-export const STATUS_CHANNEL_BYPASS = " · ⚡ bypass";
-export const STATUS_CHANNEL_PLAN = " · ⏸ plan";
+export const STATUS_CHANNEL_BYPASS = " · ⚡ bypass permissions on";
+export const STATUS_CHANNEL_PLAN = " · ⏸ plan mode on";
 // The channel line of a channel whose folder `/unbind` removed.
 export const STATUS_CHANNEL_NO_FOLDER = "Directory: no folder";
 export const STATUS_CHANNEL_FOLDER = " · folder `{directory}`";
@@ -1030,7 +1030,7 @@ export const HELP_WORDS: readonly Named[] = [
     "relative to the allowed root; in the channel, refused inside a thread",
   "`/unbind` remove this channel's folder: its threads keep working in their own folders and " +
     "a new thread waits for `/bind`; in the channel, refused inside a thread",
-  "`/bypass on|off` run every tool without asking, until `/bypass off`; it survives a " +
+  "`/bypass-permissions on|off` run every tool without asking, until `/bypass-permissions off`; it survives a " +
     "restart; during plan mode it says what follows the plan's approval; in a thread it is that " +
     "session's, in the channel it is what new threads start with",
   "`/plan [off]` plan before acting: {agent} proposes a plan and asks you to approve it, though " +
@@ -1246,10 +1246,10 @@ export const GUIDE_NEXT = naming(
     "starts, or when the session closes.",
 );
 export const GUIDE_BYPASS = naming(
-  "**Bypass**\n" +
-    "`/bypass on`, sent inside a session's thread, lets {agent} run every tool without asking in " +
-    "that session, until `/bypass off`; a restart of pardner keeps it. The thread's header shows ⚡ " +
-    "bypass while it is on. Sent during plan mode, it keeps the plan and turns bypass on for " +
+  "**Bypass permissions**\n" +
+    "`/bypass-permissions on`, sent inside a session's thread, lets {agent} run every tool without asking in " +
+    "that session, until `/bypass-permissions off`; a restart of pardner keeps it. The thread's header shows ⚡ " +
+    "bypass permissions on while it is on. Sent during plan mode, it keeps the plan and turns bypass on for " +
     "after you approve it.",
 );
 export const GUIDE_PLAN = naming(

@@ -32,6 +32,7 @@ async function held(
   t: TestContext,
   updating?: () => Promise<boolean>,
   steps: readonly PlainStep[] = [say("done")],
+  changed?: () => void,
 ) {
   const reads: ((usage: Usage) => void)[] = [];
   const usage = new UsageCache(
@@ -39,6 +40,7 @@ async function held(
       new Promise<Usage>((resolve) => {
         reads.push(resolve);
       }),
+    changed === undefined ? {} : { changed },
   );
   const agent = new PlainAgent({ usageLimits: true });
   const world = await AskingWorld.make(t, {
@@ -91,18 +93,15 @@ test("the read after a turn waits for the turn-start read that is still running"
   reads[1]?.(window(1, RESET));
 });
 
-test("the turn-end message does not wait for the read after the turn", async (t) => {
+test("the turn-end message is drawn without waiting for a usage read in flight", async (t) => {
   const { world, session, reads } = await held(t);
   const turn = await session.submit("hello");
+  await until("the turn's start reads", () => reads.length === 1);
   await turn.done.wait();
-  await quiet();
-  assert.equal(world.chat.calls("showTurnEnd").length, 0, "it waits for the turn-start read");
-  reads[0]?.(window(7, null));
-  await until("a read after the turn's end", () => reads.length === 2);
-  // That read is never answered and the clock never moves: a message that waited for it would not come.
+  // The read is never answered and the clock never moves: a message that waited for it would not come.
   await until("the turn-end message", () => world.chat.calls("showTurnEnd").length === 1);
   const drawn = world.chat.calls("showTurnEnd")[0]?.args[0] as TurnEndFields;
-  assert.equal(drawn.sessionLimit?.percent, 7);
+  assert.equal(drawn.sessionLimit, null, "nothing was read yet");
 });
 
 test("starts blocked while the turn-start read runs: no read after the turn", async (t) => {
@@ -151,6 +150,31 @@ test("a turn that ended in the agent's authentication failure is followed by no 
   await until("a read after the next turn's end", () => reads.length === 3);
   reads[2]?.(window(1, RESET));
   await until("the reset is in the cache", () => usage.current?.session?.resetsAt === RESET);
+});
+
+test("a turn is followed by its read when the read it waited for rejects", async (t) => {
+  let broken = false;
+  const { session, agent, usage, reads } = await held(t, undefined, [hold(), say("done")], () => {
+    // What the cache tells its sink runs outside the read's own `try`, so it rejects the read, once.
+    if (!broken) return;
+    broken = false;
+    throw new Error("the sink failed");
+  });
+  const turn = await session.submit("hello");
+  await until("the turn's start reads", () => reads.length === 1);
+  reads[0]?.(window(0, null));
+  await quiet();
+  // Another session's read, still running when the turn ends.
+  usage.invalidate();
+  usage.refreshIfStale().catch(() => {});
+  await until("another read runs", () => reads.length === 2);
+  agent.sessions[0]?.release();
+  await turn.done.wait();
+  await quiet();
+  broken = true;
+  reads[1]?.(window(0, null));
+  await until("a read after the turn's end", () => reads.length === 3);
+  reads[2]?.(window(1, RESET));
 });
 
 test("a turn that failed for another reason is followed by a read", async (t) => {

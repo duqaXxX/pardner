@@ -12,7 +12,7 @@ import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { HistoryState } from "../../shared/reading/store.ts";
-import { isSession } from "../../shared/reading/thread.ts";
+import { isSession, type Thread } from "../../shared/reading/thread.ts";
 import { sectionPath, treeOf } from "../../sidebar/model/tree.ts";
 import { placeKey, type ReadMarks } from "./read-marks.ts";
 import { offlineSession, type Row, type Session, sessionOf } from "./rows.ts";
@@ -72,6 +72,48 @@ export const waitingTotal = (
     const channel = reading.channels.get(id);
     return total + (channel ? waitingIn(channel) : 0);
   }, 0);
+
+/** Whether the row of a session has a reply the owner has not read: an ended one, not the thread the window draws. */
+const unreadRow = (
+  group: Session["group"],
+  id: Hex,
+  thread: Thread,
+  marks: Pick<ReadMarks, "isUnread"> | undefined,
+  drawn: string | undefined,
+): boolean =>
+  group === "ended" && placeKey(id, thread.key) !== drawn && marks?.isUnread(id, thread) === true;
+
+/**
+ * The listed channels holding a session the board's rows mark unread, those it has not drawn yet included, their ids joined by commas: a
+ * value a subscriber can compare.
+ */
+export const unreadChannels = (
+  reading: ReadingState,
+  marks: Pick<ReadMarks, "isUnread">,
+  drawn?: string,
+): string =>
+  listedChannels(reading)
+    .filter((id) => unreadThreads(reading, id, marks, drawn) !== "")
+    .join(",");
+
+/** The keys of `id`'s threads that hold such a session, joined by commas: what its list marks. */
+export const unreadThreads = (
+  reading: ReadingState,
+  id: Hex,
+  marks: Pick<ReadMarks, "isUnread">,
+  drawn?: string,
+): string => {
+  const channel = reading.channels.get(id);
+  if (!channel) return "";
+  const keys: string[] = [];
+  for (const thread of channel.threads.values()) {
+    // The mark first: a row's words are worked out only for a thread not read.
+    if (!isSession(thread) || !marks.isUnread(id, thread)) continue;
+    const session = sessionOf(thread, channel);
+    if (session && unreadRow(session.group, id, thread, marks, drawn)) keys.push(thread.key);
+  }
+  return keys.join(",");
+};
 
 /** Whether the history reaches back past `now` less six hours in every listed channel, and no thread with no root holds a message since. */
 export function recentIsComplete(
@@ -172,8 +214,7 @@ export function buildBoard(world: BoardWorld): Board {
       if (!held) continue;
       const session = present(held, world.presence);
       const place = placeKey(id, thread.key);
-      const unread =
-        session.group === "ended" && place !== drawn && marks?.isUnread(id, thread) === true;
+      const unread = unreadRow(session.group, id, thread, marks, drawn);
       rows.push({ ...session, channel: id, thread: thread.key, place, unread });
     }
   }

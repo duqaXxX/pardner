@@ -44,6 +44,7 @@ const ANSWERS: Fixtures = {
   sendDraft: { is: "sent", entry: "e1", generation: 2 },
   send: { is: "queued", name: QUEUED },
   askSetup: { is: "opened" },
+  askStart: { is: "opened" },
   settled: undefined,
   dismiss: undefined,
   acknowledgeUndelivered: undefined,
@@ -334,9 +335,9 @@ test("the sparkles button opens the thread's settings; before the bot reported o
     "Model",
     "Effort",
     "Mode",
-    "Bypass",
+    "Bypass permissions",
   ]);
-  assert.deepEqual(await texts(".pd-settings-modes button"), ["Normal", "Plan", "Off", "On"]);
+  assert.deepEqual(await texts(".pd-settings-modes button"), ["Default", "Plan", "Off", "On"]);
   assert.deepEqual(await texts(".pd-settings-help"), [], "no line for switches nobody reported");
   assert.equal(await texts(".pd-settings-foot").then((t) => t[0]), "Applies to this thread only");
   assert.equal(await disabled(".pd-settings select"), true);
@@ -360,7 +361,7 @@ test("the sparkles button opens the thread's settings; before the bot reported o
   );
 });
 
-test("before the bot reported, a press of Normal sends /bypass off and then /plan off", async () => {
+test("before the bot reported, a press of Default sends /bypass off and then /plan off", async () => {
   await show({ thread: true });
   await page.click(tool("Session settings"));
   await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
@@ -393,7 +394,7 @@ const reports = (settings: Json): Talk => {
 };
 const pressed = () => texts('.pd-settings-modes [aria-pressed="true"]');
 
-test("what the bot reported is what the pickers show, and Bypass On waits for a bot that names the mode in force", async () => {
+test("what the bot reported is what the pickers show, and Bypass permissions On waits for a bot that names the mode in force", async () => {
   const talk = reports({ model: "default", effort: "default", mode: "plan", bypass: false });
   await show({ thread: true, talk });
   await page.click(tool("Session settings"));
@@ -405,7 +406,7 @@ test("what the bot reported is what the pickers show, and Bypass On waits for a 
     ".pd-settings-modes:last-of-type button",
   ];
   // This reading holds no profile and no name of the bot, so it is named by its id's start.
-  const gate = `Update ${BOT_ID.slice(0, 8)} to combine Plan and Bypass`;
+  const gate = `Update ${BOT_ID.slice(0, 8)} to combine Plan and Bypass permissions`;
   assert.deepEqual(
     await page.eval(
       `[...document.querySelectorAll(${literal(bypass)})].map((b) => [b.disabled, b.title, getComputedStyle(b).cursor])`,
@@ -771,7 +772,7 @@ const FIELD = ".pd-composer-field .pd-field";
 // The fixture's bot has no profile and no label: the card names it as the short form of its id (`naming.ts`'s `botName`), which is what a typed mention says.
 const BOT_NAME = "03030303";
 
-test("typing in the real field and pressing Return sends the message once, to the bot of the label", async () => {
+test("typing in the real field and pressing Return asks for the message window once, for the bot of the label, and keeps the text", async () => {
   await showReal();
   await page.click(FIELD);
   await page.type(`@${BOT_NAME} `);
@@ -780,10 +781,15 @@ test("typing in the real field and pressing Return sends the message once, to th
   );
   await page.type("fix it");
   await page.press("Enter");
-  const [sent] = (await called("sendDraft")) as { message: { is: string; text: string } }[];
-  assert.deepEqual([sent?.message.is, sent?.message.text], ["prompt", "fix it"]);
-  await page.press("Enter");
-  assert.equal((await calls(page, "sendDraft")).length, 1, "an empty field sends nothing more");
+  const [asked] = (await called("askStart")) as { bot: string }[];
+  assert.equal(asked?.bot, BOT_ID);
+  assert.equal((await calls(page, "sendDraft")).length, 0, "the window's Send sends it");
+  assert.equal(
+    ((await calls(page, "setDraft")).at(-1) as { text: string }).text,
+    "fix it",
+    "main holds the text",
+  );
+  assert.equal(await page.text(FIELD), "fix it", "the text stays in the field");
   assert.deepEqual(await problems(), []);
 });
 

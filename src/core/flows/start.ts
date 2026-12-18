@@ -48,7 +48,7 @@ export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
  * which can be another object than `asked` when that one closed meanwhile. The choice is kept on
  * the session until its first prompt is queued, so a start that is undone (a hold's Cancel, a
  * stop) is applied again by the next message. The whole start holds the session's setup lock, so
- * a `/bypass` or `/plan` typed while it connects waits for it. A `signal` aborted during the
+ * a `/bypass-permissions` or `/plan` typed while it connects waits for it. A `signal` aborted during the
  * connect (the owner's stop) ends the start before anything is applied.
  */
 export async function startSession(

@@ -10,19 +10,13 @@ import type { Hex } from "../shared/reading/ids.ts";
 import type { Bind } from "../shared/reading/message.ts";
 import { botName, isLabel, senderName } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
-import {
-  DEFAULT_WORD,
-  defaultSwitches,
-  type SessionChoice,
-  switchesTitle,
-} from "../shared/reading/session-settings.ts";
+import type { SessionChoice } from "../shared/reading/session-settings.ts";
+import { choiceFacts } from "../shared/usage/session-facts.ts";
 
 export const EMPTY_LINE = "No bot is set up here. Mention one in the channel to set it up.";
 export const OFFERED_LINE =
   "No bot is set up here yet. Set one up from the list, or mention it in the channel.";
 export const FOOTER = "Mention another bot in the channel to add it.";
-/** Under the bots' cards, larger and in the brand's colour: a change of what new threads start with is not seen in a thread that is already open. */
-export const OPEN_THREADS_NOTE = "Threads already open keep what they use.";
 
 /** The folder's state in words, only when the bot cannot use it. */
 const STATE_WORDS: Record<Bind["state"], string | undefined> = {
@@ -32,6 +26,9 @@ const STATE_WORDS: Record<Bind["state"], string | undefined> = {
   missing: "The folder is missing",
   unreadable: "The folder cannot be read",
 };
+
+const NOT_KNOWN = "not known yet";
+const FACTS_JOINER = " · ";
 
 /** One bot's card. */
 export interface BotCard {
@@ -45,22 +42,19 @@ export interface BotCard {
   readonly inRoot: string;
   /** The model, the effort, the mode and, while one is set, the advisor its new threads start with, or `not known yet`. */
   readonly starts: string;
+  /** The facts of `starts` one by one, for drawing each as a value; none while `starts` is `not known yet`. */
+  readonly facts: readonly string[];
   readonly state: string | undefined;
   readonly canChange: boolean;
 }
 
-/** `Opus 5.5 · Effort high · Normal`, then ` · Advisor Haiku 5.5` while an advisor is set; a model the bot's list no longer holds shows as its value. */
-function startsWords(choice: SessionChoice | undefined, bot: Hex, reading: ReadingState): string {
-  if (!choice) return "not known yet";
-  const models = reading.profiles.get(bot)?.models;
-  const listed = models?.find((m) => m.value === choice.model);
-  const model =
-    choice.model === DEFAULT_WORD ? "Default" : shownInProse(listed?.name ?? choice.model);
-  const advisor =
-    choice.advisor === undefined
-      ? ""
-      : ` · Advisor ${shownInProse(models?.find((m) => m.value === choice.advisor)?.name ?? choice.advisor)}`;
-  return `${model} · Effort ${shownInProse(choice.effort)} · ${switchesTitle(defaultSwitches(choice))}${advisor}`;
+/** What new threads start with, in the words of a thread's head (`⏸ plan mode on · Opus 5.5 · advisor Haiku 5.5 · effort high`); a model the bot's list no longer holds shows as its value. */
+function startsFacts(
+  choice: SessionChoice | undefined,
+  bot: Hex,
+  reading: ReadingState,
+): readonly string[] {
+  return choice ? choiceFacts(choice, reading.profiles.get(bot)?.models) : [];
 }
 
 /**
@@ -77,13 +71,15 @@ export function botCards(
   const takes = canBind(devices, { faulted: [...faulted] }, channel);
   const cards = [...read.bound.values()].map(({ bot, bind, unbound }): BotCard => {
     const name = senderName(bot, reading);
+    const facts = startsFacts(read.defaults.get(bot), bot, reading);
     return {
       bot,
       name,
       shownName: shownInProse(name),
       folder: shown(bind.folder),
       inRoot: shown(pathBelow(bind.folder, reading.profiles.get(bot)?.root)),
-      starts: startsWords(read.defaults.get(bot), bot, reading),
+      starts: facts.length === 0 ? NOT_KNOWN : facts.join(FACTS_JOINER),
+      facts,
       state: unbound ? "No folder" : STATE_WORDS[bind.state],
       canChange:
         takes &&
@@ -97,6 +93,9 @@ export function botCards(
 export interface ChannelFacts {
   readonly text: string;
   readonly title: string;
+  /** What stands before the values in `text`, and the values themselves, which the header draws apart; none where `text` is not the line of one folder. */
+  readonly lead: string;
+  readonly values: readonly string[];
 }
 
 /**
@@ -127,8 +126,11 @@ export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts 
   const whole = (card: BotCard) => `${card.folder} · ${card.starts}`;
   // The text shows the path below each bot's own root: bots with different roots can read the same folder differently.
   const same = cards.every((card) => whole(card) === whole(first) && card.inRoot === first.inRoot);
+  const lead = `${first.inRoot} · New threads:`;
   return {
-    text: same ? `${first.inRoot} · New threads: ${first.starts}` : `${cards.length} bots`,
+    text: same ? `${lead} ${first.starts}` : `${cards.length} bots`,
+    lead: same ? lead : "",
+    values: same ? first.facts : [],
     title: cards.map((card) => `${card.shownName}: ${whole(card)}`).join("\n"),
   };
 }

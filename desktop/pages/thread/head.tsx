@@ -12,7 +12,11 @@ import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
-import type { ThreadSettings } from "../shared/reading/session-settings.ts";
+import {
+  DEFAULT_WORD,
+  type ProfileModel,
+  type ThreadSettings,
+} from "../shared/reading/session-settings.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
@@ -23,6 +27,7 @@ import {
   usePopoverNames,
   useThreadNote,
 } from "./note.tsx";
+import "../shared/usage/fact-values.css";
 import "./head.css";
 
 /** What the head's menu needs of the window; the column's menus give the same. */
@@ -36,7 +41,12 @@ export interface HeadMenus {
 
 /** A part of the session's line, each kind drawn its own way; `right` starts the row's right side. */
 function Part({ part, right }: { part: Fact; right: true | undefined }) {
-  const look = { className: `pd-session-${part.is}`, "data-right": right };
+  const value = ["mark", "model", "advisor", "effort"].includes(part.is);
+  // A value is drawn as the channel's header draws its own.
+  const look = {
+    className: `pd-session-${part.is}${value ? " pd-fact-value" : ""}`,
+    "data-right": right,
+  };
   switch (part.is) {
     case "branch":
       return (
@@ -69,13 +79,15 @@ function SessionRow({
   advisor,
   settings,
   current,
+  models,
 }: {
   line: string | undefined;
   advisor: string | undefined;
   settings: ThreadSettings | undefined;
   current: boolean;
+  models: readonly ProfileModel[] | undefined;
 }) {
-  const { parts, text, firstRight } = sessionFacts(line, advisor, settings, current);
+  const { parts, text, firstRight } = sessionFacts(line, advisor, settings, current, models);
   // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
   if (parts.length === 0) return null;
   return (
@@ -197,13 +209,18 @@ export function ThreadHead({
   );
   const { settings } = thread;
   const marked =
-    settings !== undefined && (settings.choice.mode !== "normal" || settings.runs !== undefined);
+    settings !== undefined &&
+    (settings.choice.mode !== "normal" ||
+      settings.runs !== undefined ||
+      settings.choice.model !== DEFAULT_WORD ||
+      settings.choice.effort !== DEFAULT_WORD);
   const data = (line !== undefined || advisor !== undefined || marked) && (
     <SessionRow
       line={line}
       advisor={advisor}
       settings={settings}
       current={!thread.settingsBehind}
+      models={profile?.models}
     />
   );
   if (selector !== undefined)

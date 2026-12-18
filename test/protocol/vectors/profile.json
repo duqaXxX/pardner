@@ -3566,6 +3566,98 @@
    },
    "fails": "throws",
    "error": "RangeError"
+  },
+  {
+   "name": "a start",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":true}",
+   "output": "{\"name\":\"mini\",\"start\":true}"
+  },
+  {
+   "name": "a start written after the version is written back before it",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"0.17.0\",\"start\":true}",
+   "output": "{\"name\":\"mini\",\"start\":true,\"version\":\"0.17.0\"}"
+  },
+  {
+   "name": "a start beside the panels, the models and the folders",
+   "op": "profile-read",
+   "text": "{\"start\":true,\"panels\":[\"files\"],\"folders\":[\"a\"],\"root\":\"/work\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"a\"],\"root\":\"/work\",\"panels\":[\"files\"],\"start\":true}"
+  },
+  {
+   "name": "a profile with no start has none written",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"files\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\"]}"
+  },
+  {
+   "name": "a start that is false",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":false}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a start that is the text true",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":\"true\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a start that is 1",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":1}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a start that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a start that is a list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":[true]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a start that is an object",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"start\":{}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a start",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "start": true
+   },
+   "output": "{\"name\":\"mini\",\"start\":true}"
+  },
+  {
+   "name": "a start after the panels and before the version",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "version": "0.17.0",
+    "start": true,
+    "panels": [
+     "files"
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\"],\"start\":true,\"version\":\"0.17.0\"}"
+  },
+  {
+   "name": "a start that is false throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "start": false
+   },
+   "fails": "throws",
+   "error": "RangeError"
   }
  ]
 }

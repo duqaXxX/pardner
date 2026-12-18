@@ -67,6 +67,7 @@ interface Rig {
     sendDraft: Answer<Results["composer:send"]>;
     send: Answer<Results["channels:send"]>;
     askSetup: Answer<Results["composer:setup"]>;
+    askStart: Answer<Results["composer:start"]>;
     versionsBanner: Answer<Results["versions:banner"]>;
     removeFile: Answer<boolean>;
     settled: Answer<undefined>;
@@ -93,6 +94,7 @@ function rig(options: { settings?: boolean } = {}): Rig {
     sendDraft: { is: "sent", entry: "e1", generation: 2 },
     send: { is: "queued", name: "ab".repeat(16) },
     askSetup: { is: "opened" },
+    askStart: { is: "opened" },
     versionsBanner: undefined,
     removeFile: true,
     settled: undefined,
@@ -101,7 +103,12 @@ function rig(options: { settings?: boolean } = {}): Rig {
   const frames: (() => void)[] = [];
   const heard = new Set<(heard: { place: object; state: DraftState }) => void>();
   const linked = new Set<() => void>();
-  const world: Rig["world"] = { reading: conversation(), devices: devices(), channels: undefined };
+  // The channel is faulted: it takes no message window, so a labelled message goes as a send, which is what these tests are about (the window has its own).
+  const world: Rig["world"] = {
+    reading: conversation(),
+    devices: devices(),
+    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] },
+  };
   const record =
     <A, R>(method: keyof Rig["answers"]) =>
     async (argument?: A): Promise<R> => {
@@ -117,6 +124,7 @@ function rig(options: { settings?: boolean } = {}): Rig {
     sendDraft: record("sendDraft"),
     send: record("send"),
     askSetup: record("askSetup"),
+    askStart: record("askStart"),
     versionsBanner: record("versionsBanner"),
     removeFile: record("removeFile"),
     dismiss: quiet("dismiss"),
@@ -467,6 +475,7 @@ test("a call that throws gives the text back and its words, and frees the gate",
 
 test("a first mention of a bot not set up asks for its window and sends nothing; the answer's words are the notice", async () => {
   const r = rig();
+  r.world.channels = undefined; // a channel that takes its windows
   r.world.reading = withProfile(conversation(), MINI, {
     name: "mini",
     root: "/srv/code",
@@ -503,8 +512,9 @@ test("where the channel takes no set-up window (not read, or faulted) nothing is
   assert.equal(controller.get().sending, false);
 });
 
-test("a bot set up gets its message", async () => {
+test("a bot set up gets the message window, and nothing is sent: the answer's words are the notice", async () => {
   const r = rig();
+  r.world.channels = undefined;
   r.world.reading = withBound(
     withProfile(conversation(), MINI, { name: "mini", root: "/srv/code" }),
     MINI,
@@ -513,7 +523,56 @@ test("a bot set up gets its message", async () => {
   controller.edit(say("fix it", id(MINI)));
   await controller.send();
   assert.equal(r.called("askSetup").length, 0);
-  assert.equal(r.called("sendDraft").length, 1);
+  assert.equal(r.called("sendDraft").length, 0);
+  assert.deepEqual(r.called("askStart"), [{ place: CHANNEL_PLACE, bot: id(MINI) }]);
+  assert.equal(controller.get().notice, undefined, "opened: no words");
+  assert.equal(controller.get().text, "fix it", "the text stays until the window's Send");
+  assert.equal(controller.get().sending, false);
+  r.answers.askStart = { is: "starting" };
+  await controller.send();
+  assert.equal(controller.get().notice, undefined, "the open window is raised: nothing is said");
+  assert.equal(r.called("askStart").length, 2);
+  assert.equal(r.called("sendDraft").length, 0);
+});
+
+test("the draft is flushed to main before the message window is asked for", async () => {
+  const r = rig();
+  r.world.channels = undefined;
+  const controller = await r.of();
+  controller.edit(say("fix it", id(MINI)));
+  await controller.send();
+  const order = r.calls.map((c) => c.method).filter((m) => m === "setDraft" || m === "askStart");
+  assert.deepEqual(order, ["setDraft", "askStart"]);
+  assert.equal(r.called("setDraft").at(-1)?.text, "fix it");
+  assert.equal(r.called("setDraft").at(-1)?.label, id(MINI));
+});
+
+test("a word or a shell command to a bot set up and a text with no mention open no window", async () => {
+  const r = rig();
+  r.world.channels = undefined;
+  const controller = await r.of();
+  for (const text of ["/model opus", "!ls", " /status", "\n!ls"]) {
+    controller.edit(say(text, id(MINI)));
+    await controller.send();
+  }
+  controller.edit(say("hello people"));
+  await controller.send();
+  assert.equal(r.called("askStart").length, 0);
+  assert.equal(r.called("sendDraft").length, 5);
+});
+
+test("a `/` that is no word, and any message with a file, open the message window, as the bot reads them as prompts", async () => {
+  const r = rig();
+  r.world.channels = undefined;
+  r.answers.draft = state({ files: [{ id: "f1", name: "a.txt", type: "text/plain", size: 5 }] });
+  const controller = await r.of();
+  for (const text of ["/", "/ model opus", "/model opus", "!ls", "!"]) {
+    controller.edit(say(text, id(MINI)));
+    await controller.send();
+  }
+  // The text alone: `/` and `/ model opus` are prompts; the rest, with the file, are prompts as well.
+  assert.equal(r.called("askStart").length, 5);
+  assert.equal(r.called("sendDraft").length, 0);
 });
 
 test("a bare /bind to a bot not set up opens the channel's settings: no set-up window, nothing sent or held, the draft cleared", async () => {
@@ -558,6 +617,7 @@ test("a bare /bind to a bot that is set up opens the channel's settings and send
 
 test("a /bind with a folder is sent as before: to a bot set up it goes, to one not set up it asks for the set-up window", async () => {
   const r = rig({ settings: true });
+  r.world.channels = undefined; // a channel that takes its windows
   r.world.reading = withBound(
     withProfile(conversation(), MINI, { name: "mini", root: "/srv/code", folders: ["demo"] }),
     MINI,
@@ -568,6 +628,7 @@ test("a /bind with a folder is sent as before: to a bot set up it goes, to one n
   assert.equal(r.called("sendDraft").length, 1);
   assert.equal(r.called("openSettings").length, 0);
   const other = rig({ settings: true });
+  other.world.channels = undefined;
   other.world.reading = withProfile(conversation(), MINI, {
     name: "mini",
     root: "/srv/code",

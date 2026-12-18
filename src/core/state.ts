@@ -1,6 +1,6 @@
 /**
  * The daemon's only written file: per channel, its bound directory (kept, with `unbound`, after `/unbind`); per thread within it, the folder it was opened in, its session id, bypass switch,
- * effort level and advisor; at its top, the version of the update the owner was last told of and the message
+ * effort level and advisor, and until its session id is stored the start its first message chose; at its top, the version of the update the owner was last told of and the message
  * a restart asked from the chat leaves to rewrite. A file names the agent and the chat it was
  * written for (version 3), since a session id and a thread's name mean nothing to others.
  */
@@ -83,7 +83,7 @@ export interface ThreadState {
   readonly directory: string;
   readonly sessionId: string | null;
   // The owner's last word on bypass, kept across restarts (a restart is the daemon's doing, not
-  // the owner's): true after `/bypass on`, false after `/bypass off`, null when never chosen,
+  // the owner's): true after `/bypass-permissions on`, false after `/bypass-permissions off`, null when never chosen,
   // which leaves the agent's own mode alone. On disk, `bypass` holds `true` on or `false` not on,
   // and an explicit off adds `bypass_off: true`, written for that alone: `bypass: false` alone is
   // also what "never chosen" writes, so only the extra key tells an explicit off apart on the next
@@ -144,6 +144,13 @@ export interface ThreadState {
   // the title of a thread titled before that only once. A flag, never the title; written only
   // when true (`title_published`), false in a file without it, kept when the session changes.
   readonly titlePublished: boolean;
+  // What this thread starts with when its owner chose it with the message that opened it (the
+  // message window): kept until the first session id is stored, so that a message sent after
+  // a hold's Cancel, a stop or a restart still starts the thread with it. Words and a flag, in
+  // the shape of a channel's `defaults` (plan with bypass is `mode: "plan"` with `bypass: true`),
+  // never content; null for any other thread, and in a file without it; removed when the
+  // thread's session id is stored.
+  readonly start: Choice | null;
 }
 
 /** A rewind's cut waiting for its prompt: the prompt it is at, and the agent's token for it. */
@@ -157,7 +164,7 @@ export interface ChannelRecord {
   readonly directory: string | null;
   /** The folder the channel has, or had when `/unbind` removed it: written to disk and told in the kind 8. */
   readonly last: string;
-  /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass`, `/plan` at its top); null when none was set. On disk plan and bypass both on are `mode: "plan"` with `bypass: true`, which an older bot reads as plan. */
+  /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass-permissions`, `/plan` at its top); null when none was set. On disk plan and bypass both on are `mode: "plan"` with `bypass: true`, which an older bot reads as plan. */
   readonly defaults: Choice | null;
   readonly threads: ReadonlyMap<string, ThreadState>;
 }
@@ -185,6 +192,7 @@ export function threadState(
     pendingCut: null,
     terminalsAllowed: [],
     titlePublished: false,
+    start: null,
     ...fields,
   };
 }
@@ -356,6 +364,7 @@ export function parseThread(raw: Raw): ThreadState {
     pendingCut: parsePendingCut(raw.pending_cut),
     terminalsAllowed: stringList(raw.terminals_allowed),
     titlePublished: raw.title_published === true,
+    start: parseDefaults(raw.start),
   };
 }
 
@@ -375,6 +384,17 @@ function parseDefaults(value: unknown): Choice | null {
         ...(typeof advisor === "string" && advisor !== "" && { advisor }),
       }
     : null;
+}
+
+/** A `Choice` as `parseDefaults` reads it: a channel's `defaults` and a thread's `start`. */
+function dumpChoice(choice: Choice): Record<string, unknown> {
+  return {
+    model: choice.model,
+    effort: choice.effort,
+    mode: choice.mode,
+    ...(choice.bypass === true && { bypass: true }),
+    ...(choice.advisor !== undefined && { advisor: choice.advisor }),
+  };
 }
 
 function parseChannels(raw: Raw): Map<string, ChannelRecord> {
@@ -623,10 +643,15 @@ export class StateStore {
     return created;
   }
 
-  /** Record a thread's session id; a no-op for a thread that does not exist. */
+  /**
+   * Record a thread's session id; a no-op for a thread that does not exist. A session id stored
+   * ends the thread's `start`, which has been used: written only when the key is there.
+   */
   setSession(channelId: string, threadId: string, sessionId: string | null): void {
     const current = this.thread(channelId, threadId);
-    if (current !== null && current.sessionId !== sessionId) {
+    if (current === null) return;
+    const start = sessionId === null ? current.start : null;
+    if (current.sessionId !== sessionId) {
       // The terminals allowed were holders of the old session.
       // A copy's flags belong to the session it was made as: another session is no bare copy.
       this.setThread(channelId, threadId, {
@@ -635,8 +660,17 @@ export class StateStore {
         terminalsAllowed: [],
         forkRan: true,
         forkNamed: true,
+        start,
       });
+    } else if (current.start !== start) {
+      this.setThread(channelId, threadId, { ...current, start });
     }
+  }
+
+  /** Record what a thread starts with, chosen with its first message (`start`); a no-op for a thread that does not exist. */
+  setStart(channelId: string, threadId: string, start: Choice): void {
+    const current = this.thread(channelId, threadId);
+    if (current !== null) this.setThread(channelId, threadId, { ...current, start });
   }
 
   /**
@@ -1052,15 +1086,7 @@ export class StateStore {
           {
             directory: c.last,
             ...(c.directory === null && { unbound: true }),
-            ...(c.defaults !== null && {
-              defaults: {
-                model: c.defaults.model,
-                effort: c.defaults.effort,
-                mode: c.defaults.mode,
-                ...(c.defaults.bypass === true && { bypass: true }),
-                ...(c.defaults.advisor !== undefined && { advisor: c.defaults.advisor }),
-              },
-            }),
+            ...(c.defaults !== null && { defaults: dumpChoice(c.defaults) }),
             threads: Object.fromEntries(
               [...c.threads].map(([threadId, t]) => [
                 threadId,
@@ -1091,6 +1117,7 @@ export class StateStore {
                     terminals_allowed: [...t.terminalsAllowed],
                   }),
                   ...(t.titlePublished && { title_published: true }),
+                  ...(t.start !== null && { start: dumpChoice(t.start) }),
                 },
               ]),
             ),

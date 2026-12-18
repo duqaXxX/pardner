@@ -12,6 +12,7 @@ import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { FactValues } from "../shared/usage/fact-values.tsx";
 import { RESULTS_BACK } from "../shell/search/words.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
 import "./header.css";
@@ -65,8 +66,10 @@ export function ChannelHeader({
     const found = channelFacts(reading.snapshot().reading, channel);
     return found ? JSON.stringify(found) : "";
   });
-  const { text, title } =
-    facts === "" ? { text: "", title: "" } : (JSON.parse(facts) as ChannelFacts);
+  const { text, title, lead, values } =
+    facts === ""
+      ? { text: "", title: "", lead: "", values: [] }
+      : (JSON.parse(facts) as ChannelFacts);
   const actions = async () => {
     const choice = await host.popMenu({ items: headerMenu({ ready, faulted }) });
     if (choice === "delete") onDelete(channel);
@@ -98,7 +101,13 @@ export function ChannelHeader({
         #<bdi>{name}</bdi>
       </h1>
       <span className="pd-channel-facts" title={title}>
-        {text}
+        {values.length === 0 ? (
+          text
+        ) : (
+          <>
+            {lead} <FactValues values={values} />
+          </>
+        )}
       </span>
       {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, glyph }) => (
         <Button

@@ -63,6 +63,15 @@
   white-space: nowrap;
 }
 
+/* A reply not read, as the sessions board marks it, in the sidebar's brand colour. */
+.pd-row-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-side-brand);
+}
+
 /* The action is in the tab order at rest, so that the keyboard reaches it; it shows when it is reached. */
 .pd-row-action {
   --button-icon-size: var(--channel-action-size);

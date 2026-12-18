@@ -124,6 +124,29 @@ export default async function (running: Running) {
   const [second] = forms() as [BrowserWindow];
   const answer = await ask(composer, asking());
 
+  // The message window has a place of its own: the set-up left open does not hold it back, a second ask of its channel and bot raises it,
+  // and one for another bot takes its place.
+  const message = (bot = BOT): Content => ({
+    kind: "form",
+    form: { is: "start", channel: ID, bot },
+  });
+  const [setupOpen] = forms() as [BrowserWindow];
+  const beside = await ask(main, opening(message()));
+  const asked = forms().find((form) => form !== setupOpen) as BrowserWindow;
+  const messageWidth = asked.getContentSize()[0];
+  const sameAgain = await ask(main, opening(message()));
+  const other = await ask(main, opening(message(THIRD)));
+  await waitFor("the other bot's window to take its place", () => asked.isDestroyed());
+  const messages = { count: forms().length, setupKept: !setupOpen.isDestroyed() };
+  // Two asks of different bots at once, by one window: the second takes the place of a window that is still loading.
+  const replacedLoading = await Promise.all([
+    ask(main, opening(message())),
+    ask(main, opening(message(THIRD))),
+  ]);
+  await waitFor("one message window", () => forms().length === 2);
+  for (const form of forms()) if (form !== setupOpen) form.destroy();
+  await waitFor("the message window to close", () => forms().length === 1);
+
   // With the settings' form the only window, its replacement does not end the app.
   await waitFor("the settings to close", () => second.isDestroyed());
   forms()[0]?.destroy();
@@ -160,6 +183,12 @@ export default async function (running: Running) {
     tracked,
     silent,
     answer,
+    beside,
+    messageWidth,
+    sameAgain,
+    other,
+    messages,
+    replacedLoading,
     left,
   };
 }

@@ -144,17 +144,17 @@ the first space or line break, and what follows is sent as you wrote it. To send
 that starts with `/` or `!`, put any character other than a space or a line break before it:
 `\/goal`, `"/goal"`, `\!ls`. A `/` followed by a space is plain text; a `!` followed by one is
 still a shell command (`! ls`). In a chat that reads through formatting, a message that starts
-with a command you only meant to quote runs that command: `/stop` or `/bypass on` alone in inline
+with a command you only meant to quote runs that command: `/stop` or `/bypass-permissions on` alone in inline
 code acts as the word. Inside a quote or a list
 a `/` or `!` is never a command.
 
 An argument that is a name, an id, a path or a keyword (`/tag`, `/resume`, `/open`, `/bind`,
-`/help`, `/bypass`, `/plan`, `/pardner`) is read without inline code marks, so
+`/help`, `/bypass-permissions`, `/plan`, `/pardner`) is read without inline code marks, so
 `` /tag `CVE-0000-00000` `` tags the thread as `/tag CVE-0000-00000` does. Bold, italic and
 strikethrough are not removed there, since their marks may be characters of a name. An argument that is
 text for Claude (the prompt of `/fork`, and any other `/name args` command) is sent as you wrote
 it, code spans included. A word typed with arguments it refuses (a tag that breaks the rule, `/diff
-now`, `/bypass maybe`) answers with its own line of the list and the rule it broke, instead of the
+now`, `/bypass-permissions maybe`) answers with its own line of the list and the rule it broke, instead of the
 whole list; a word that this instance does not offer still gets the whole list.
 
 | Word | At the top level | Inside a session's thread |
@@ -163,7 +163,7 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/bind` | Lists the folders you can bind | Refused |
 | `/bind <folder>` | Binds the channel to a folder under `ALLOWED_ROOT` | Refused |
 | `/unbind` | Removes the channel's folder; threads keep theirs, a new thread waits for `/bind` | Refused |
-| `/bypass on` / `off` | Turns bypass on or off for new threads of the channel; plan stays as it is | Switches that session's bypass |
+| `/bypass-permissions on` / `off` | Turns bypass on or off for new threads of the channel; plan stays as it is | Switches that session's bypass |
 | `/plan` / `/plan off` | Turns plan on or off for new threads of the channel; bypass stays as it is, and with both on a new thread plans first and runs in bypass once you approve the plan | Switches that session to plan mode and back |
 | `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
 | `/advisor <model>`, `/advisor off` | Set the advisor new threads of the channel start with, for an agent that has one: `off` (none, the default) or a model of the newest model list, the one `/model` takes, without its `default` entry. The answer always names the advisor (`advisor off` too), and the word with no value answers the current defaults; a model the list does not hold is refused with the list | Sets that thread's advisor alone, once the session is idle, and answers with the thread's settings; with no value it answers what the thread runs with. Neither writes a settings file or touches another session, unlike the `/advisor` of a terminal, which is global |
@@ -193,31 +193,33 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/login`, `/logout` | Answered with how to do it on the host | Same |
 | any other `/name [args]` | Opens a session (`/model`, `/effort` and `/advisor` are the three above); runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](../limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
 | `/` alone | Opens a session, then sends `/` as written | Shows every command |
-| a message | Opens a session and sends the message, asking nothing first: the session starts with the channel's model, effort and mode; the reply grows in the thread | Continues that session |
+| a message | Opens a session and sends the message, with no question from the bot: the session starts with the channel's model, effort and mode, or with the ones chosen in the app's `Send Message` window when the message mentioned the bot from the app; the reply grows in the thread | Continues that session |
 
 A message you send while a turn runs goes to Claude Code at once, which takes it into the running
 turn or runs it next.
 
-A thread asks nothing before its first message. It starts with its channel's model, effort,
-advisor and mode (`/model`, `/effort`, `/advisor`, `/bypass` and `/plan` typed at the top of the
-channel, each `default`, `off` or `normal` until you set it), and a client that sends its own choice with the message, as the
-app's composer does, overrides each field it names. The mode `normal` is the one your Claude Code
-settings give; `bypass` is kept for the thread like `/bypass on`; `plan` lasts for the running
+The bot asks nothing before a thread's first message. The thread starts with its channel's model,
+effort, advisor and mode (`/model`, `/effort`, `/advisor`, `/bypass-permissions` and `/plan` typed at the
+top of the channel, each `default`, `off` or `normal` until you set it). The values chosen in the app's
+`Send Message` window take the place of all of the channel's defaults for that thread alone, and an advisor
+left out there is off. The mode `normal` is the one your Claude Code
+settings give; `bypass` is kept for the thread like `/bypass-permissions on`; `plan` lasts for the running
 session only, so a restart of pardner or an idle close returns the thread to its normal mode.
 With plan and bypass both on, the thread starts in plan with bypass kept for after the approval,
-as `/bypass on` followed by `/plan` does, and the switch stays off until then; when plan does not
+as `/bypass-permissions on` followed by `/plan` does, and the switch stays off until then; when plan does not
 turn on, the thread says so and runs in your normal mode, with bypass off.
 After a stop or a Cancel on the same-folder question before the first turn, the thread's next
-message starts it again with the same choice, also after an idle close of the session; a restart
-of pardner in between loses it, and the thread starts from the channel's defaults. A model or
-level that Claude Code does not list is read as `default`.
+message starts it again with the same choice, also after an idle close of the session. A choice made
+in the `Send Message` window also survives a restart of pardner, until the session's id is stored. A
+restart loses a choice taken from the channel's defaults, and the thread starts from the defaults as
+they are then. A model or level that Claude Code does not list is read as `default`.
 
 A word that depends on what the agent can do exists when the agent declares that capability, and
 the word's meaning is the agent's mapping. In this release the agent is the Claude Code module:
-`/bypass on` sets its `bypassPermissions` mode, `/plan` sets its plan mode, the word `/effort` is its
+`/bypass-permissions on` sets its `bypassPermissions` mode, `/plan` sets its plan mode, the word `/effort` is its
 command, sent as `/effort`, and `/advisor` sets its advisor for the channel or the thread (the daemon
 answers it and sends the agent nothing). An agent without a mode that
-skips permission requests refuses `/bypass`, one without a plan mode refuses `/plan`, and a
+skips permission requests refuses `/bypass-permissions`, one without a plan mode refuses `/plan`, and a
 command the agent does not list is not offered.
 
 #### Answers and limits of the words
@@ -244,12 +246,13 @@ lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay c
   `This channel has no folder.` for a channel with none. `/status` then says `Directory: no
   folder`. Refused inside a thread. The folder is kept in `state.json` beside `unbound: true`, so a
   pardner of an earlier release that reads the file takes the channel as bound to it.
-- `/bypass on` / `off`: switches that session to `bypassPermissions` and back, kept in
+- `/bypass-permissions on` / `off`: switches that session to `bypassPermissions` and back, kept in
   `state.json` per thread: an idle close and a restart of pardner keep it, `/resume` starts a
   session with it off. During plan mode it leaves plan on and says what follows the plan's
   approval: with `on`, the approval goes on in `bypassPermissions`, and the switch is stored off
-  until then; `/bypass on` is refused while a plan waits for your approval. At the top level it
+  until then; `/bypass-permissions on` is refused while a plan waits for your approval. At the top level it
   turns bypass on or off for what new threads of the channel start with, and leaves plan as it is.
+  `/bypass` is accepted in its place (it is the word the app's buttons send).
 - `/plan` / `/plan off`: `/plan` switches that session to Claude Code's plan mode, where it
   proposes a plan and asks you to approve it. While it plans, shell commands can still run
   without asking when auto mode is available (an `rm` included), and an edit you approve is

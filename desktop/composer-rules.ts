@@ -4,6 +4,8 @@
  * add to it, the contract's own check of an assembled message, and the two joins of a draft with a message that comes back to it. Pure
  * data and functions: no DOM, no Electron, no Node, only the contract's shapes.
  */
+
+import { PY_SPACE } from "../src/text.ts";
 import {
   type ArgOf,
   type PlaceRef,
@@ -49,6 +51,45 @@ export const UNTYPED = "application/octet-stream";
  */
 export const placeKey = ({ channel, thread, panel }: PlaceRef): string =>
   JSON.stringify([channel, thread ?? null, panel === true]);
+
+// What the bot reads as a word or a shell command (`parseCommand` of `src/core/commands.ts`): after the blanks it strips (`PY_SPACE`), `!`
+// with or without a command after it, or `/` followed by a character that is no such blank. `/` alone and `/ text` are prompts, and
+// `` `/model x` `` is none.
+const COMMAND = new RegExp(`^[${PY_SPACE}]*(?:!|/[^${PY_SPACE}])`);
+
+/**
+ * Whether a labelled message of a channel's composer opens a thread, so that the message window is asked for: any message with files
+ * (the bot reads it literally, never as a word, `literal` of `src/chat/relay/inbound.ts`) and a text that is no word and no shell command.
+ * The composer asks it of the message it would send, and the main process again of the draft when the window's Send comes.
+ */
+export const startsThread = (text: string, files: boolean): boolean => files || !COMMAND.test(text);
+
+// The words the bot answers itself, with no turn of the agent: its own (`WORD` of `src/core/commands.ts`, and `bypass`, the alias the
+// app's buttons send) and the settings words. Some are its own only with nothing after them: followed by text they go to the agent.
+const WORDS = (
+  "help guide bind unbind bypass-permissions bypass plan status stop memory skills terminal fork diff rewind next resume open tag untag " +
+  "pin unpin delete-thread clean-channel pardner model effort advisor"
+).split(" ");
+const BARE_ONLY: ReadonlySet<string> = new Set(
+  "guide status stop memory skills terminal".split(" "),
+);
+// The agent's commands that report on the session or compact it (`cost` and `stats` are its other names for `usage`): the owner asked
+// for no work of it, so their end is no news.
+const UPKEEP = "context usage cost stats compact".split(" ");
+const NO_WORK: ReadonlySet<string> = new Set([...WORDS, ...UPKEEP]);
+const WORD_AND_REST = new RegExp(`^[${PY_SPACE}]*/([^${PY_SPACE}]+)[${PY_SPACE}]*([\\s\\S]*)$`);
+
+/**
+ * Whether a thread's prompt ends no work worth a notification: a word the bot answers itself, or one of the agent's upkeep commands. Any
+ * other command of the agent's own (a skill) does, and so does a `!command`, whose output the agent answers. With files the bot reads
+ * any text literally.
+ */
+export function endsNoWork(text: string, files: boolean): boolean {
+  const [, word, rest] = (!files && WORD_AND_REST.exec(text)) || [];
+  if (word === undefined) return false;
+  const name = word.toLowerCase();
+  return NO_WORK.has(name) && (rest === "" || !BARE_ONLY.has(name));
+}
 
 /** A file of a draft as the rules see it: its bytes stay in the main process. */
 export interface Piece {

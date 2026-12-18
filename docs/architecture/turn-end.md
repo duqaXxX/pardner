@@ -19,7 +19,7 @@ and the turn-end message, `ThreadSession.sessionEnded`: nobody to answer, no unl
 `ThreadSession.quiet`, so a condition added to it reaches both. An error does not hold the turn-end message
 back as it holds the checkmark. The turn-end message goes under the reply the session's latest work wrote
 into (`ThreadSession.turnEndOwedTo`: a turn that started, a report, a standalone update), through
-`Reply.showTurnEnd`, and stays owed until the chat says it landed there. The relay chat draws it as a text of its own below the reply (`say` `turn-end`; the app reads `footer` for it too, the word a bot of an earlier release wrote): the work's length, then the session's line (the fields below in the turn-end message's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan` in place of `⚡ bypass`, the folder's last two names), written by `turn-end.turnEndFields` and `turn-end.valueWithDetail` as `/status` writes them, and, in a channel of the owner's alone, `TurnEndFields.sessionCost` (never the 5-hour and weekly limits, which the app reads from the bot's usage, kind 18): the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `turnEndFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the turn-end message
+`Reply.showTurnEnd`, and stays owed until the chat says it landed there. The relay chat draws it as a text of its own below the reply (`say` `turn-end`; the app reads `footer` for it too, the word a bot of an earlier release wrote): the work's length, then the session's line (the fields below in the turn-end message's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan mode on` in place of `⚡ bypass permissions on`, the folder's last two names), written by `turn-end.turnEndFields` and `turn-end.valueWithDetail` as `/status` writes them, and, in a channel of the owner's alone, `TurnEndFields.sessionCost` (never the 5-hour and weekly limits, which the app reads from the bot's usage, kind 18): the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `turnEndFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the turn-end message
 is read owes its own, on its own reply, and the read is dropped. It goes on a reply and never on a
 line of the daemon's own: after `/stop` it stays on the reply the stop ended, with the line that
 says the stop below it. A prompt that could not start wrote no work and is never named, so it
@@ -34,7 +34,7 @@ it, or the first turn of a report when no prompt did, to the moment the session 
 background reports included, written as the terminal writes a turn's length
 (`turn-end.formatWorkDuration`) and `done` with the end time (a chat may draw it as a date, which each reader's
 client shows in its own time zone); the start is kept in memory only, so a daemon restart
-begins a new count at the next prompt or turn, and `/status` never has it. Then `⚡ bypass` when bypass is on, the model from `AgentSession.contextUsage`
+begins a new count at the next prompt or turn, and `/status` never has it. Then `⚡ bypass permissions on` when bypass is on, the model from `AgentSession.contextUsage`
 (the SDK's `getContextUsage()`, named by the display name of the agent's model list, `core/models.ts`;
 after a model switch, the id of the latest `model_changed` until a turn that went to the model ends
 or the usage names that id, `ThreadSession.modelSwitched`; a switch inside a turn waits for the next one), the advisor the session runs with (`AgentSession.advisor`, with the `advisor` capability; read at every turn-end message and `/status`: the thread's own value, none while the agent's tool cannot run, and never the settings files' `advisorModel`), the effort level, the name of the folder this thread was opened in,
@@ -112,17 +112,16 @@ The core caches them for five minutes (`turn-end.UsageCache`, `turn-end.USAGE_TT
 the back end makes of the SDK's rate-limit record, invalidates the cache. A turn starts a read in the
 background, and a turn's end starts another (`UsageCache.readAfterTurn`, within the five minutes too) once a read
 has given limits and they hold no reset to come for the 5-hour window, since the message that opens a window comes after the read
-of its turn's start. It waits for the turn-start read first, and a turn-end message due at the turn's end does not
-wait for it; one still owed because background work outlives the turn waits for it as for any read on its way. An
+of its turn's start. It waits for the turn-start read first. An
 after-turn read that failed, or answered a window with still no reset to come, keeps the turns' ends from reading
 for the cache's five minutes, and one that answered no 5-hour window for 30. A turn in which a request failed to
 authenticate is followed by none, since a read that names an account clears the signed-out mark, and neither is
 a session closed meanwhile. A read the owner asks for from the app (`UsageCache.readNow`) passes the five minutes
 and both holds, sets neither, and starts at most one process in 15 seconds; a request inside those seconds is answered
 as read once any read has given limits since that one started. An asked read that failed or named no account does not
-start the five minutes, so the next turn's start reads again, on a new login if the owner made one. When the session has ended and a read is still on its way, the turn-end message waits for it in a
-task of its own (`turnEndWaiting` marks it, `turnEndWaits` holds it, up to `constants.USAGE_WAIT`, 10 seconds) while the reader goes on, then
-draws the turn-end message owed at that moment; `/status` waits the same way inline. The cache dates the limits
+start the five minutes, so the next turn's start reads again, on a new login if the owner made one. The turn-end message
+waits for no read and takes what the cache holds; `/status` waits for a read on its way, up to `constants.USAGE_WAIT`
+(10 seconds). The cache dates the limits
 (`readAt`), which the bot's usage (kind 18) carries as `at`, and an
 `invalidate` during a read leaves the cache stale. A probe with no answer
 within `usage.USAGE_TIMEOUT` gives up and closes its session. The limit fields exist only with a

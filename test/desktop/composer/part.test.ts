@@ -170,6 +170,7 @@ function rig(options: { sends?: boolean; expand?: boolean } = {}) {
     sendDraft: record("sendDraft", () => ({ is: "sent", entry: "e1", generation: 2 })),
     send: record("send", () => ({ is: "queued", name: "ab".repeat(16) })),
     askSetup: record("askSetup", () => ({ is: "opened" })),
+    askStart: record("askStart", () => ({ is: "opened" })),
     removeFile: record("removeFile", () => true),
     dismiss: record("dismiss", () => undefined),
     settled: record("settled", () => undefined),

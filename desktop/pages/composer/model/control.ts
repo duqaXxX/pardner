@@ -85,7 +85,7 @@ export function bypassGate(world: Where): string | undefined {
   if (!bot || reported?.choice.mode !== "plan" || reported.runs !== undefined) return undefined;
   const name = botName(bot.id, world.reading, bot.label);
   const shown = isLabel(bot.id, world.reading, bot.label) ? `\u201c${name}\u201d` : name;
-  return `Update ${shownInProse(shown)} to combine Plan and Bypass`;
+  return `Update ${shownInProse(shown)} to combine Plan and Bypass permissions`;
 }
 
 /**
@@ -106,7 +106,7 @@ export function chooseSwitch(
 }
 
 /**
- * What a press on Mode or on Bypass sends, in order. Before a report, Normal turns bypass off first: the thread may plan with bypass after
+ * What a press on Mode or on Bypass sends, in order. Before a report, Default turns bypass off first: the thread may plan with bypass after
  * it, and `/plan off` alone would put bypass in force.
  */
 export function pressSwitch(world: Where, which: keyof Switches, on: boolean): Outgoing[] {

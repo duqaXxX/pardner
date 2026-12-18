@@ -13,6 +13,7 @@ import {
 import { checkedLink, safeName } from "./checks.ts";
 import type { Drafts } from "./composer-drafts.ts";
 import type { Setups } from "./composer-setup.ts";
+import type { Starts } from "./composer-start.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
 import type { AppMenu } from "./os/app-menu.ts";
 import type { MenuBar } from "./os/menu-bar.ts";
@@ -44,6 +45,8 @@ export interface Windows {
   close(id: number): void;
   /** The id of the open window that is the first set-up of `bot` in `channel`; none when there is none (a change, another bot, a closed window). */
   setupWindow(channel: string, bot: string): number | undefined;
+  /** The id of the open window that is the message window of `bot` in `channel`; none when there is none. */
+  startWindow(channel: string, bot: string): number | undefined;
   /** Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. */
   showMain(target?: MainTarget): Promise<unknown>;
 }
@@ -128,6 +131,8 @@ export function createMainHandlers(deps: {
   drafts: Drafts;
   /** The first mention of a bot not set up: the flow that holds the composer's message while its set-up works. */
   setups: Setups;
+  /** The message window: the flow that follows it and sends the held message with its choice. */
+  starts: Starts;
   /** The menu bar item and its panel's window. */
   menuBar: Pick<MenuBar, "state" | "shown" | "hidePanel">;
   /** The application menu, whose `New Channel…` follows the panel's state. */
@@ -139,7 +144,7 @@ export function createMainHandlers(deps: {
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
 }): Omit<MainHandlers, "appInfo"> {
-  const { windows, system, previews, pictures, prefs, router, drafts, setups } = deps;
+  const { windows, system, previews, pictures, prefs, router, drafts, setups, starts } = deps;
   const { menuBar, appMenu, notifications, versions } = deps;
   const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
@@ -314,5 +319,7 @@ export function createMainHandlers(deps: {
     tickDraft: (from, argument) => drafts.tick(from, argument),
     addressDraft: (from, argument) => drafts.address(from, argument),
     askSetup: (from, argument) => setups.ask(from, argument),
+    askStart: (from, argument) => starts.ask(from, argument),
+    sendStart: (from, argument) => starts.send(from, argument),
   };
 }

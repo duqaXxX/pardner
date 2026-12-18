@@ -27,7 +27,7 @@ The functions of this page:
 
 ## The Electron app's sidebar lists the channels, with the threads waiting in each and the person's row
 
-- Test suite: `test/desktop/sidebar/tree.test.ts`, `test/desktop/sidebar/selection.test.ts`, `test/desktop/sidebar/choice.test.ts`, `test/desktop/window/sidebar.window.ts`, `test/desktop/window/sidebar-keys.window.ts`, `test/desktop/window/sidebar-avatar.window.ts`, `test/desktop/window/sidebar-hostile.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/sidebar/scenes/scenes.window.ts`
+- Test suite: `test/desktop/sidebar/tree.test.ts`, `test/desktop/sidebar/selection.test.ts`, `test/desktop/sidebar/choice.test.ts`, `test/desktop/window/sidebar.window.ts`, `test/desktop/window/sidebar-keys.window.ts`, `test/desktop/window/sidebar-avatar.window.ts`, `test/desktop/window/sidebar-hostile.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/sidebar/scenes/scenes.window.ts`, `test/desktop/requests/board.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -36,6 +36,9 @@ The functions of this page:
 
 - A channel no section holds stands under `CHANNELS`. A row shows the channel's name, else the first 8 hex digits
   of its id, and a count when threads in it wait for the person.
+- A dot stands on a channel that holds a session with a reply you have not read, and on a closed section that hides
+  such a channel. It counts what the [sessions board](desktop-requests.md) marks unread, a session its list has yet to
+  show included: an ended session, on this Mac, until you open its thread. A reply of a session still running or waiting lights no dot.
 - The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
   choice to the one above; a reconnection does not move it.
 - A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar
@@ -72,7 +75,7 @@ says `No channels yet` until the new connection has read the channels again.
 
 ## The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag
 
-- Test suite: `test/desktop/sidebar/acts.test.ts`, `test/desktop/sidebar/menus.test.ts`, `test/desktop/sidebar/drag-rules.test.ts`, `test/desktop/window/sidebar-menus.window.ts`, `test/desktop/window/sidebar-field.window.ts`, `test/desktop/window/sidebar-drag.window.ts`, `test/desktop/sidebar/scenes/scenes.window.ts`
+- Test suite: `test/desktop/sidebar/acts.test.ts`, `test/desktop/sidebar/menus.test.ts`, `test/desktop/sidebar/drag-rules.test.ts`, `test/desktop/window/sidebar-menus.window.ts`, `test/desktop/window/sidebar-field.window.ts`, `test/desktop/window/sidebar-drag.window.ts`, `test/desktop/sidebar/scenes/scenes.window.ts`, `test/desktop/window/sidebar.window.ts`, `test/desktop/window/shell.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: a drag of a channel over a list longer than the window, which scrolls at its edges
@@ -83,7 +86,10 @@ Every section is closed when the app's window opens, subsections included, with 
 inside it on its header. A section you open stays open until the window is closed or reloaded, and the next window
 starts with all of them closed. A section you make opens as it appears; one made on another Mac appears closed. A
 channel you move into a closed section, from its menu or by a drop on the section's header, opens that section and
-the closed sections above it; a move made on another Mac opens nothing.
+the closed sections above it. The channel on screen does the same: when you reach it from the sessions board, `Go to…`,
+a search result, a notification or the menu bar panel, or when it changes section, the sections above its row open and
+the row scrolls into view. A section you close by hand under that channel stays closed, and a section opened this way
+stays open. A move of any other channel made on another Mac opens nothing.
 
 ## The Electron app makes and renames a channel in a window of its own
 
@@ -112,16 +118,18 @@ their place (`docs/features/desktop-requests.md`).
 ### Details
 
 `Channel Settings…`, in the menu of a channel's row or of the channel's header, opens a window 680 points wide. It is
-the app's one form window, so while another form is open that one comes forward instead.
+the app's one form window, so while another form is open that one comes forward instead. The `Send Message` window has
+a place of its own.
 
 - A card for each bot that has a folder in the channel, in the order of their names: `Folder` (the full path, a hidden
-  character shown as its number) and `New threads` (the model, the effort and the mode new threads start with, as `Normal`,
-  `Plan`, `Bypass` or `Plan, then bypass`, followed by `Advisor` and its model while one is set; `not known yet` until the
-  bot has said).
+  character shown as its number) and `New threads` (what new threads start with in the words and the order of a thread's data: the mode mark, which is
+  `⏸ plan mode on`, `⚡ bypass permissions on` or `⏸ plan mode on, then ⚡ bypass permissions on` and is left out for the default mode, then the model, `advisor` and its
+  model while one is set, and `effort` with its level, for example `⏸ plan mode on · Opus 5.5 · effort high`, each in bold as the model of a thread's data is; `not known yet` until the bot has said).
 - A red line under them says why the bot cannot use the folder, or `No folder` once the bot removed it.
 - Under the cards, one line in the brand's colour, two points larger than the foot's: `Threads already open keep what they
   use.` A change of what new threads start with does not reach a thread that is already open, whose own header keeps what it
   started with. The foot below says only `Mention another bot in the channel to add it.`
+- The same sentence ends the bot's `Change…` window beside its `Save` button, in the same size and colour; the other notes there stay in small grey.
 - `Change…` opens the bot's set-up window in this window's place. It is off for a bot removed from your devices, whose
   card stays, in a channel the link stopped sending in, and until the device list is read.
 - A row under `Not set up here` for each of your active bots of this release that has no folder in the channel, in the
@@ -129,18 +137,18 @@ the app's one form window, so while another form is open that one comes forward 
   button and no message to send; a bot sends its set-up from there as it does after a first mention, and the window
   closes when it is done. It is off in a channel the link stopped sending in and until the device list is read. A bot
   of an older release has no folder list to choose from and is not offered.
-- The set-up window's pickers under `New threads start with` are `Model`, `Effort`, `Advisor`, `Mode` and `Bypass`. `Advisor` offers
+- The set-up window's pickers under `New threads start with` are `Model`, `Effort`, `Advisor`, `Mode` and `Bypass permissions`. `Advisor` offers
   `Off` and the bot's models without the list's `default` entry, and shows `Off` when the bot's defaults name none. A line
   under it says that each consultation is billed at the advisor model's rates and reads the whole conversation again, and
   that an advisor that ranks below the session's model is not attached. The button sends `/advisor <model>` or
   `/advisor off` when the advisor differs from the defaults the bot reported, so a change of a set-up can turn it off;
   while the bot has reported no defaults it sends `/advisor <model>` for a picked model and nothing for `Off`.
-- `Mode` (`Normal` or `Plan`) and `Bypass` (`Off` or `On`) are picked separately. `Plan` with `On` starts new threads in
+- `Mode` (`Default` or `Plan`) and `Bypass permissions` (`Off` or `On`) are picked separately. `Plan` with `On` starts new threads in
   plan mode, and a thread runs in bypass once you approve its plan. A line under the two says what the pair does, and
   while `Plan` is picked a second one says what can still run during the plan. For `Plan` with `On` the button sends
   `/plan on` before `/bypass on`, so a set-up that stops between the two leaves no default of bypass without plan; if the
   bot's answer does not hold both, the button sends `/plan on` again and the window says
-  `Update <bot> to combine Plan and Bypass`. For the other choices it sends the `/bypass` word before the `/plan` word, and
+  `Update <bot> to combine Plan and Bypass permissions`. For the other choices it sends the `/bypass` word before the `/plan` word, and
   repeats `/plan on` after a `/bypass` word when `Plan` is picked, because a bot from before the two switches takes a
   `/bypass` word as a choice of the whole mode. While the bot has reported no defaults it sends both words.
 - `Bots in this channel` heads the cards and is not drawn when there is none.

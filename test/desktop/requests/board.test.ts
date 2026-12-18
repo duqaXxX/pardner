@@ -13,6 +13,8 @@ import {
   recentIsComplete,
   regrouped,
   showMoreWords,
+  unreadChannels,
+  unreadThreads,
   visible,
   waitingTotal,
 } from "../../../desktop/pages/requests/board/board.ts";
@@ -1099,6 +1101,21 @@ test("the title is bold while a session waits or runs, and for an ended one not 
   assert.deepEqual([...board.waiting, ...board.running].map(isBold), [true, true]);
   assert.deepEqual(titles(board.ended), ["zeta", "epsilon"]);
   assert.deepEqual(board.ended.map(isBold), [true, false]);
+});
+
+test("the channels the sidebar marks unread are those with a row the board marks", async () => {
+  const deck = new Deck();
+  const read = deck.ended("epsilon", ONE, 6, 30);
+  const other = deck.ended("zeta", TWO, 8, 40);
+  deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10);
+  const marks = await loadedMarks(marksHost(), () => 1000);
+  assert.equal(unreadChannels(deck.reading, marks), [ONE_ID, TWO_ID].join(","));
+  assert.equal(unreadThreads(deck.reading, ONE_ID, marks), deck.thread(read, ONE).key);
+  marks.markRead(ONE_ID, deck.thread(read, ONE));
+  assert.equal(unreadThreads(deck.reading, ONE_ID, marks), "");
+  assert.equal(unreadChannels(deck.reading, marks), TWO_ID, "a waiting session is no unread one");
+  const drawn = `${TWO_ID}/${deck.thread(other, TWO).key}`;
+  assert.equal(unreadChannels(deck.reading, marks, drawn), "", "the thread on screen is read");
 });
 
 // MARK: the keyboard's selection

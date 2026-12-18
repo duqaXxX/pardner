@@ -126,7 +126,7 @@ test("Plan with On on a bot that answers anything else puts plan back and says t
     await w.answer(3, took("default", "default", "plan"));
     await flow;
     assert.equal(w.sent.length, 4, mode);
-    assert.equal(w.view.problem, "Update mini to combine Plan and Bypass", mode);
+    assert.equal(w.view.problem, "Update mini to combine Plan and Bypass permissions", mode);
     assert.equal(w.view.editing, true, mode);
     assert.deepEqual(w.steps, ["started", "failed"], mode);
     assert.equal(w.closed, 0, mode);
@@ -144,7 +144,7 @@ test("Plan with On from Bypass sends the plan word alone, and its answer is the 
   assert.equal(w.texts()[2], "/plan on", "the older bot left bypass");
   await w.answer(2, took("default", "default", "plan"));
   await flow;
-  assert.equal(w.view.problem, "Update mini to combine Plan and Bypass");
+  assert.equal(w.view.problem, "Update mini to combine Plan and Bypass permissions");
   assert.equal(w.sent.length, 3);
 });
 

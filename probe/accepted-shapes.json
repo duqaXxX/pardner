@@ -38,7 +38,9 @@
       "wire_tool_inputs.*.path:string": "2.1.323",
       "api_error_type:string": "2.1.327",
       "api_error:string": "2.1.334",
-      "local_command_run.form:string": "2.1.334"
+      "local_command_run.form:string": "2.1.334",
+      "api_error_params.server_message:string": "2.1.352",
+      "api_error_params:object": "2.1.352"
     },
     "rate_limit_event": {
       "rate_limit_info.unifiedWindows.five_hour.status:string": "2.1.310",
@@ -177,7 +179,14 @@
       "tool_result_meta[].file_refusal:object": "2.1.334",
       "tool_use_result.backgroundOutputPath:string": "2.1.334",
       "tool_result_meta[].call_ended:string": "2.1.341",
-      "tool_use_result.sections[].source:string": "2.1.350"
+      "tool_use_result.sections[].source:string": "2.1.350",
+      "hook_feedback.event:string": "2.1.352",
+      "hook_feedback.text_at:number": "2.1.352",
+      "hook_feedback:object": "2.1.352",
+      "tool_result_meta[].parts:array": "2.1.352",
+      "tool_result_meta[].parts[].kind:string": "2.1.352",
+      "tool_result_meta[].parts[].length:number": "2.1.352",
+      "tool_result_meta[].write_kind:string": "2.1.352"
     },
     "stream_event/message_start": {
       "event.message.input_transformations[].path:string": "2.1.318",

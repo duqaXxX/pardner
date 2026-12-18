@@ -83,7 +83,7 @@ The functions of this page:
 
 ## The Electron app's composer hands a task to a bot you mention
 
-- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`
+- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`, `test/desktop/composer/start-flow.test.ts`, `test/desktop/composer/setup.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/requests/start-page.window.ts`, `test/desktop/requests/start-window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -102,6 +102,34 @@ The functions of this page:
 - A send with a label for a bot that is not set up asks for its set-up first and holds the message until it is done.
   While it is held the composer says `Your message will be sent when the set-up is done.`; the message goes when the
   set-up is done, and comes back into the field if the set-up fails or its window is closed first.
+- A message that mentions a bot already set up in the channel, and so opens a thread, is not sent at once. A window
+  opens first, `Send Message`, titled `Send to mini`, with `Send with` over the same controls as the set-up window:
+  Model, Effort, Advisor, Mode (`Default` or `Plan`) and Bypass permissions (`Off` or `On`). They open on the channel's
+  defaults for that bot, read once when the window opens: a change of the defaults while the window is open is not
+  followed. What they say holds for the thread the message opens. `The channel's defaults stay.` stands beside the
+  buttons, and nothing the window changes touches the channel's defaults.
+- `Send` sends the message with the five values, whether or not one was changed, and ends the window and the composer's
+  own window. Return presses `Send` wherever the focus is, on a button, a radio or a picker as well, except in a picker's
+  open menu, which keeps its own; a Return held down in the composer, whose repeats reach the new window, sends nothing. `Cancel`, Escape and the window's
+  red button close it and send nothing: the text, its formatting, its files and its pictures stay in the composer.
+- The window opens for any message the bot reads as a prompt. A text that starts with `/` followed by a character, or
+  with `!` (after any blanks), is a word or a shell command and goes as it did; `/` alone and `/` followed by a blank,
+  as in `/ fix it`, are prompts, and so is any message with files, whatever its text, since the bot never reads such a
+  message as a word. The window does not open for a text with no mention or for a message in a thread. A bot that
+  needs its first set-up gets the set-up window alone. The window has a place of its own: a set-up or a channel's
+  settings left open does not hold it back. A second send of the same channel and bot raises the open window, and its
+  `Send` is from then on that composer's; a send for another channel or bot opens its window in place of the open one,
+  whose message stays in its field. The Files and GitHub panels' composer, sending
+  to `New thread`, gets the window too.
+- A bot of an older release, which does not read a thread's start, shows the controls off with `Update mini to choose
+  these settings.`, and `Send` sends no start: the thread starts with the channel's defaults.
+- A bot that has not reported the channel's defaults shows the controls off with `mini has not reported this channel's
+  defaults yet: the message is sent with them.`, and `Send` sends no start. A bot that is offline shows `mini is offline:
+  the message is sent when it is back.` and `Send` stays on. If the draft no longer mentions the bot, or holds nothing to
+  send, when `Send` is pressed, the window stays and says `The message no longer mentions mini.` or `There is no message to send.`
+  The second line also follows a message that the send's own checks refuse: it goes back to the draft. If the
+  draft was edited into a word or a shell command while the window was open, nothing is sent and the window says `The
+  message is now a command: send it from the composer.`, since a word would change the channel and not this thread.
 - `@mini /bind` with no folder is not sent to the bot, whether or not the bot is set up in the channel. The composer opens
   `Channel Settings…`, the window the sidebar opens, where the bot's `Set up…` or `Change…` shows the folder list, and the
   field is emptied. When that window is open already it is raised. A composer that has its own window cannot open
@@ -201,15 +229,15 @@ The functions of this page:
 ### Details
 
 - In a session's thread the card has a `Session settings` button that opens a popover with the model, the effort, `Mode`
-  (`Normal` or `Plan`) and `Bypass` (`Off` or `On`). A pick sends the matching word to the session's bot as a prompt; the
+  (`Default` or `Plan`) and `Bypass permissions` (`Off` or `On`). A pick sends the matching word to the session's bot as a prompt; the
   pickers show what the bot reported, never the value just sent.
-- `Mode` sends `/plan on` or `/plan off` and `Bypass` sends `/bypass on` or `/bypass off`: each pick moves its own switch.
+- `Mode` sends `/plan on` or `/plan off` and `Bypass permissions` sends `/bypass on` or `/bypass off`: each pick moves its own switch.
   `Off` sends its word also while the bot's last report already says off, so that it undoes an `On` the bot has not
-  answered yet. A press on `Plan` does the same: it sends `/plan on` whatever the last report says. Before the bot has reported the thread's settings, `Normal` sends `/bypass off` and then `/plan off`.
-  With `Plan` and `On`, the thread runs in bypass once you approve its plan, or at once when you pick `Normal`. A line
+  answered yet. A press on `Plan` does the same: it sends `/plan on` whatever the last report says. Before the bot has reported the thread's settings, `Default` sends `/bypass off` and then `/plan off`.
+  With `Plan` and `On`, the thread runs in bypass once you approve its plan, or at once when you pick `Default`. A line
   under the two says what the reported pair does, and while the thread plans a second one says what can still run.
-- While the thread plans and its bot's settings do not name the mode in force, `On` under `Bypass` cannot be picked and
-  says `Update <bot> to combine Plan and Bypass`: such a bot is from before the two switches and takes `/bypass on` as
+- While the thread plans and its bot's settings do not name the mode in force, `On` under `Bypass permissions` cannot be picked and
+  says `Update <bot> to combine Plan and Bypass permissions`: such a bot is from before the two switches and takes `/bypass on` as
   leaving plan for bypass. `Off` stays available.
 - The model and the effort are off until the bot has reported the thread's settings, with its first reply.
 - `Stop` on the thread's activity row and on the sessions board sends `/stop` to the session's bot once for a press,

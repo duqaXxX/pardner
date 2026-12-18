@@ -212,7 +212,7 @@ test(
 test("the settings name the mode in force by the agent's words, in plan too", LIMIT, async (t) => {
   const w = await thread(t, { names: true });
   assert.equal(settings(w).runs, MODE_NAMES[DEFAULT_MODE]);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   assert.equal(settings(w).runs, MODE_NAMES[BYPASS_MODE]);
   await word(w, "/plan on");
   assert.deepEqual(settings(w), {
@@ -247,7 +247,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t, { names: true });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w);
     await approve(w, open.requestId);
@@ -280,7 +280,7 @@ test("the plan card says when approving it leads to bypass, and only then", LIMI
   assert.ok(!plain.title.endsWith(texts.PLAN_THEN_BYPASS));
   await w.world.chat.as(OWNER).answers(plain.requestId, { type: "permission", allow: false });
   await w.world.settle();
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   const both = await card(w);
   assert.ok(both.title.endsWith(texts.PLAN_THEN_BYPASS), both.title);
   assert.equal(both.title, `${plain.title}${texts.PLAN_THEN_BYPASS}`);
@@ -289,7 +289,7 @@ test("the plan card says when approving it leads to bypass, and only then", LIMI
 test("a thread's line says plan with bypass after it in one phrase", LIMIT, async (t) => {
   const w = await thread(t);
   await word(w, "/plan on");
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   await word(w, "/model big");
   const line = w.world.shown(w.ref).find((text) => text.startsWith("This thread runs")) ?? "";
   assert.ok(line.endsWith(`· ${texts.DEFAULTS_PLAN_THEN_BYPASS}.`), line);

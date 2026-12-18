@@ -106,8 +106,13 @@ test("the window's words, a card's values, and the name of the channel", async (
     "Folder",
     API,
     "New threads",
-    "Opus 5.5 · Effort high · Normal",
+    "Opus 5.5 · effort high",
   ]);
+  assert.deepEqual(await texts(page, ".pd-channel-value .pd-fact-value"), [
+    "Opus 5.5",
+    "effort high",
+  ]);
+  assert.equal(await page.style(".pd-channel-value .pd-fact-value", "font-weight"), "600");
   assert.deepEqual(await texts(page, "button"), ["Change…"]);
   assert.deepEqual(await texts(page, ".pd-channel-foot"), [FOOTER]);
   assert.deepEqual(await texts(page, ".pd-channel-open"), [OPEN_THREADS]);

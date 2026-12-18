@@ -1,11 +1,10 @@
 /**
  * The signed manifest of an app release (self-update design, section 5): what the release script signs and the app verifies
  * before it reads a field. Bytes are laid out by hand, label first and length first (crypto checklist 2 and 3), and a signature is
- * ECDSA P-256 over SHA-256 as `r || s` (checklist 4). Both the app's main process and `desktop/build/` import this file, so it
- * imports nothing of the repository: the main process compiles with `desktop/` as its root.
+ * ECDSA P-256 over SHA-256 as `r || s` (checklist 4). Both the app's main process and `desktop/build/` import this file.
  *
- * The version rule is plain `x.y.z`, stricter than `src/semver.ts` (the main process cannot import it, and a release this
- * script publishes is never a pre-release: `release.yml` refuses one).
+ * The version rule is plain `x.y.z`, stricter than `src/semver.ts`: a release the release script publishes is never a
+ * pre-release, and `release.yml` refuses one.
  */
 import { createHash, createPublicKey, type KeyObject, sign, verify } from "node:crypto";
 

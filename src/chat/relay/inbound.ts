@@ -8,6 +8,7 @@
 import type { ImageLimits, PromptContent } from "../../agent/seam.ts";
 import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
+import { defaultsOf, startOf } from "../../protocol/bot-state.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { type FieldSlot, fieldSlot, isRuns, readField } from "../../protocol/fields.ts";
@@ -762,6 +763,14 @@ export class Inbound {
       void this.#openFile(run, channel, text, thread);
       return;
     }
+    // The thread's start chosen with the message that opens it: one that is there and does not read is never run with other settings.
+    const wire =
+      thread === undefined && body.start !== undefined ? defaultsOf(body.start) : undefined;
+    if (thread === undefined && body.start !== undefined && !wire) {
+      this.#o.log("relay: a prompt was not handed on");
+      void this.#finish(run, channel, id, "The bot did not run this prompt.", undefined, false);
+      return;
+    }
     this.#latest.set(`${toHex(channel)}/${thread ?? id}`, run.ref);
     let built: Promise<PromptContent | null> | undefined; // the files are taken once
     const message: InboundMessage = {
@@ -772,6 +781,7 @@ export class Inbound {
       plain: text,
       bare: text,
       literal: held.length > 0,
+      ...(wire && { start: startOf(wire) }),
       content: () =>
         (built ??= this.#content(run, channel, thread, text, held.splice(0), body.images)),
       // The core is done with the prompt: its replies are written, and the answer closes it. Not once

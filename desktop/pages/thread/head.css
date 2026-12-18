@@ -104,7 +104,6 @@
   margin-left: auto;
 }
 
-.pd-session-model,
 .pd-session-tokens {
   color: var(--color-text);
   font-weight: 600;

@@ -22,6 +22,7 @@ import {
   type Phase,
   REQUESTS,
   senderMayCall,
+  setupOf,
   WINDOWS,
   type WindowKind,
 } from "../../desktop/host-interface.ts";
@@ -591,7 +592,8 @@ test("a window opened with a channel and a bot is bound to them", () => {
   for (const arg of GOOD["window:open"] ?? []) {
     const { content } = arg as { content: Parameters<typeof bindingOf>[0] };
     // A set-up's and a channel's settings form are bound too (`requests/setup-window.test.ts`).
-    const bound = content.kind === "form" && ["setup", "settings"].includes(content.form.is);
+    const bound =
+      content.kind === "form" && ["setup", "settings", "start"].includes(content.form.is);
     if (!BOUND.includes(content.kind as never) && !bound)
       assert.equal(bindingOf(content), null, content.kind);
   }
@@ -1069,6 +1071,7 @@ const COMPOSER = [
   "composer:dismiss",
   "composer:settled",
   "composer:setup",
+  "composer:start",
 ] as const;
 
 test("the composer's messages are the main process's, sent by the main and composer windows and by no other, and its event is not a state", () => {
@@ -1285,4 +1288,105 @@ test("a page's `Found` is the protocol's `FoundEffect`, in both directions", () 
   // Checked by the compiler: a variant added to or changed in one and not the other stops `tsc`.
   const same = (effect: FoundEffect, found: Found): [Found, FoundEffect] => [effect, found];
   assert.equal(typeof same, "function");
+});
+
+// A new thread's start, as a prompt carries it (new thread window design, section 4).
+const START = { model: "opus", effort: "high", mode: "normal" as const };
+const PROMPT = { is: "prompt", channel: ID, bot: ID, text: "t" };
+const startOk = (start: unknown) => REQUESTS["composer:send"].arg.is(sent(start));
+const sent = (start: unknown) => ({
+  place: COMPOSER_PLACE,
+  generation: 0,
+  message: { ...PROMPT, start },
+  files: [],
+});
+
+test("a prompt's start is the five values of a channel's defaults, validated as kind 8 reads them", () => {
+  for (const good of [
+    START,
+    { ...START, mode: "plan" },
+    { ...START, mode: "bypass" },
+    { ...START, mode: "bypass", plan: true },
+    { ...START, advisor: "sonnet" },
+    { model: "m".repeat(128), effort: "e".repeat(32), mode: "normal", advisor: "a".repeat(128) },
+  ])
+    assert.equal(startOk(good), true, inspect(good));
+  assert.equal(startOk(undefined), true, "a prompt with no start");
+  for (const bad of [
+    { ...START, model: "" },
+    { ...START, model: "m".repeat(129) },
+    { ...START, effort: "" },
+    { ...START, effort: "e".repeat(33) },
+    { ...START, mode: "auto" },
+    { ...START, mode: "bypass", plan: false },
+    { ...START, mode: "normal", plan: true },
+    { ...START, mode: "plan", plan: true },
+    { ...START, advisor: "" },
+    { ...START, advisor: "a".repeat(129) },
+    { ...START, extra: 1 },
+    { model: "opus", effort: "high" },
+    "opus",
+    null,
+  ])
+    assert.equal(startOk(bad), false, inspect(bad));
+});
+
+test("the message window is a form bound to its channel alone, which no set-up reads as its own", () => {
+  const content = { kind: "form", form: { is: "start", channel: ID, bot: OTHER } } as const;
+  assert.equal(REQUESTS["window:open"].arg.is({ content }), true);
+  assert.equal(
+    REQUESTS["window:open"].arg.is({ content: { ...content, form: { is: "start" } } }),
+    false,
+  );
+  const binding = bindingOf(content);
+  assert.deepEqual(binding, { channel: ID });
+  assert.equal(setupOf("form", binding), undefined);
+});
+
+test("start:send is the form kind's, bound or not to a bot, and taken only from a bound form that is no set-up", () => {
+  const kinds = Object.keys(WINDOWS) as WindowKind[];
+  const send = { choice: START };
+  assert.deepEqual(
+    kinds.filter((kind) => (WINDOWS[kind].may as readonly string[]).includes("start:send")),
+    ["form"],
+  );
+  assert.equal(REQUESTS["start:send"].to, "main");
+  assert.equal(senderMayCall("form", { channel: ID }, "start:send", send), true);
+  assert.equal(senderMayCall("form", { channel: ID }, "start:send", {}), true);
+  // The create and rename forms have no binding, and a set-up's binding names its bot: neither sends it.
+  assert.equal(senderMayCall("form", null, "start:send", send), false);
+  assert.equal(senderMayCall("form", { channel: ID, bot: OTHER }, "start:send", send), false);
+  for (const kind of kinds.filter((kind) => kind !== "form"))
+    assert.equal(senderMayCall(kind, { channel: ID }, "start:send", send), false, kind);
+  for (const bad of [
+    { choice: { ...START, mode: "bypass", plan: false } },
+    { choice: null },
+    { x: 1 },
+  ])
+    assert.equal(REQUESTS["start:send"].arg.is(bad), false, inspect(bad));
+});
+
+test("composer:start is the main and composer windows' alone, as composer:setup is", () => {
+  const kinds = Object.keys(WINDOWS) as WindowKind[];
+  const argument = { place: COMPOSER_PLACE, bot: ID };
+  assert.deepEqual(
+    kinds.filter((kind) => senderMayCall(kind, null, "composer:start", argument)).sort(),
+    ["composer", "main"],
+  );
+  for (const bad of [{ place: COMPOSER_PLACE }, { bot: ID }, { place: COMPOSER_PLACE, bot: "x" }])
+    assert.equal(REQUESTS["composer:start"].arg.is(bad), false, inspect(bad));
+});
+
+test("no page's send carries a start: it goes by start:send alone, from the window the main process follows", () => {
+  const message = { ...PROMPT, files: [], start: START };
+  for (const kind of Object.keys(WINDOWS) as WindowKind[]) {
+    assert.equal(senderMayCall(kind, OWN, "channels:send", { message }), false, kind);
+    assert.equal(senderMayCall(kind, null, "composer:send", sent(START)), false, kind);
+  }
+  // The same prompt with no start is what it was.
+  assert.equal(
+    senderMayCall("main", null, "channels:send", { message: { ...PROMPT, files: [] } }),
+    true,
+  );
+  assert.equal(senderMayCall("composer", null, "composer:send", sent(undefined)), true);
 });

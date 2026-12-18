@@ -102,7 +102,7 @@ function Sessions({ panel }: { panel: Panel }) {
           {group("Running", board.running)}
         </div>
       )}
-      <div className="pd-panel-usage" data-ground="side">
+      <div className="pd-panel-usage">
         <UsageBoxes store={panel.reading} devices={devices} />
       </div>
     </>
@@ -117,7 +117,7 @@ export function PanelView({ panel }: { panel: Panel }) {
   useFit(host, page);
   const status = panelStatus(gate);
   return (
-    <div ref={page} className="pd-panel">
+    <div ref={page} className="pd-panel" data-ground="side">
       {status === undefined ? (
         <Sessions panel={panel} />
       ) : (

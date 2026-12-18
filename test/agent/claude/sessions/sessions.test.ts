@@ -343,7 +343,7 @@ test("a turn that races a plain close while its sink is made gets session closed
 });
 
 test("a direct sessiongone call leaves no idle timer task", async (t) => {
-  // `/status` (or `/bypass`) can hit SessionGone with no worker ever created: the idle-close
+  // `/status` (or `/bypass-permissions`) can hit SessionGone with no worker ever created: the idle-close
   // timer armed when the session was handed out must not be left running past the close.
   const h = memoryHarnessFor(t)({ startError: gone() });
   const session = h.session(); // touched on hand-out: its idle-close timer is armed already
@@ -406,7 +406,7 @@ test("plan mode is session only: a reconnect does not reapply it, and setting by
   assert.ok((await session.status()).includes("Mode: `plan`"));
   // Nothing is stored about it.
   assert.equal(thread(h).bypass, null);
-  // `setBypass` sets a mode of its own, which replaces plan; the owner's `/bypass` word does not call it while planning.
+  // `setBypass` sets a mode of its own, which replaces plan; the owner's `/bypass-permissions` word does not call it while planning.
   await session.setBypass(true);
   assert.ok(!session.planning);
   assert.deepEqual(h.clients[0]?.modes, ["plan", "bypassPermissions"]);
@@ -4519,7 +4519,7 @@ test("submit on a closed session raises session closed", async (t) => {
 });
 
 test("ensure connected arms the idle close too", async (t) => {
-  // A daemon word (`/status`, `/help`, `/bypass`) connects with no turn ever submitted.
+  // A daemon word (`/status`, `/help`, `/bypass-permissions`) connects with no turn ever submitted.
   const h = memoryHarnessFor(t)({});
   const session = h.session();
   await session.ensureConnected();

@@ -54,7 +54,7 @@ The functions of this page:
   press that opens a window closes it.
 - The panel is 290 points wide. Its head says `Pardner` and, on a line under it, how many sessions wait and run. Under
   the head are the rows of the [sessions board](desktop-requests.md) in `Waiting for you` and `Running`, and the usage
-  boxes. The list scrolls past 440 points.
+  boxes, all in the colours of the app's sidebar. The list scrolls past 440 points.
 - A row is up to three lines, in text a point smaller than the board's: the title with the time, the channel and the bot
   with `Stop` at the right, and what the session does or asks across the whole line, left out when there is nothing.
 - A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a fourth line, with `Stop`
@@ -85,6 +85,11 @@ The functions of this page:
 
 - A request is notified when it reaches the app while the app runs. What is already there at a start or after a new
   connection raises nothing.
+- A word of the bot (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass-permissions`, `/status` and the rest)
+  notifies no `Work done`: no work of the agent ends with its answer. Neither do `/context`, `/usage` (also as
+  `/cost` or `/stats`) and `/compact`, which report on the session or compact it. Any other command of the agent's
+  own, a skill among them, does, and so does a `!command` you run, whose output the agent answers. One you decline
+  with `Don’t run` notifies none.
 - `Work done` comes at the answer. When a background task outlives the turn, it waits for the message with which the bot
   closes the work after the task's report, and none comes if the bot never writes that message
   (see [the thread](desktop-thread.md)).

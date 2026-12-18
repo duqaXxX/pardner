@@ -1,0 +1,556 @@
+{
+  "structure": "prompt-start-content",
+  "version": 1,
+  "source": "a new thread's settings chosen in a window before its first message (new thread settings window design, 2026-12-18), section 5. `content` is the JSON of a kind 2 prompt; `start` is what the bot takes from it: the settings the prompt's thread starts with, in the core's shape (plan with bypass is the mode `plan` with `bypass: true`), or null when the prompt carries none. The five fields are the channel's defaults' own (`defaults-content.json`): `model` 1 to 128 and `effort` 1 to 32 code points, `mode` one of normal, plan and bypass, `plan` true and only beside the mode bypass (plan with bypass, written so that a reader that does not know it shows bypass), `advisor` optional, 1 to 128 code points. They are read together. A `start` that does not read (`refused`) is never run with other settings: the bot does not run the prompt and answers `The bot did not run this prompt.`. The bot reads the key only in a prompt that opens a thread, never in one inside a thread or in a reply; a key it does not know beside it, or inside it, is skipped. Every readable `start` is written back to the same JSON by `wireDefaults`",
+  "cases": [
+    {
+      "name": "normal",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "plan",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "plan"
+        }
+      },
+      "start": {
+        "model": "opus",
+        "effort": "high",
+        "mode": "plan"
+      }
+    },
+    {
+      "name": "bypass",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "bypass"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "bypass"
+      }
+    },
+    {
+      "name": "plan with bypass is written as the mode bypass with plan, and read as plan with bypass",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "bypass",
+          "plan": true
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "plan",
+        "bypass": true
+      }
+    },
+    {
+      "name": "an advisor",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "advisor": "opus"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal",
+        "advisor": "opus"
+      }
+    },
+    {
+      "name": "plan with bypass and an advisor",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "bypass",
+          "plan": true,
+          "advisor": "opus"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "plan",
+        "bypass": true,
+        "advisor": "opus"
+      }
+    },
+    {
+      "name": "a model of 128 code points",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": {
+        "model": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "effort": "default",
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "a model of 128 code points outside the BMP",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": {
+        "model": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "effort": "default",
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "an effort of 32 code points",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "mode": "normal"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "an advisor of 128 code points",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "advisor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal",
+        "advisor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "a prompt with no start",
+      "content": {
+        "text": "ship it"
+      },
+      "start": null
+    },
+    {
+      "name": "a key this version does not know beside the start is skipped",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "plan"
+        },
+        "settings": {
+          "model": "x"
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "plan"
+      }
+    },
+    {
+      "name": "a key of the start this version does not know is skipped",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "later": 1
+        }
+      },
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "a mode outside the three",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "auto"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a mode in capitals",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "Plan"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "no mode",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "no model",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "no effort",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "plan beside the mode normal",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "plan": true
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "plan beside the mode plan",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "plan",
+          "plan": true
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "plan false beside bypass",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "bypass",
+          "plan": false
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "plan that is the text true",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "bypass",
+          "plan": "true"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "plan that is 1",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "bypass",
+          "plan": 1
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an empty advisor",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "advisor": ""
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an advisor that is a number",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "advisor": 5
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an advisor that is null",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "advisor": null
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an empty model",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a model of 129 code points",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a model of 129 code points outside the BMP",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a model that is a number",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": 5,
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an empty effort",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an effort of 33 code points",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an effort that is a list",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": [
+            "high"
+          ],
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "an advisor of 129 code points",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "default",
+          "effort": "default",
+          "mode": "normal",
+          "advisor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a model with a line feed",
+      "content": {
+        "text": "ship it",
+        "start": {
+          "model": "o\npus",
+          "effort": "default",
+          "mode": "normal"
+        }
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a start that is a text",
+      "content": {
+        "text": "ship it",
+        "start": "plan"
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a start that is null",
+      "content": {
+        "text": "ship it",
+        "start": null
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a start that is a list",
+      "content": {
+        "text": "ship it",
+        "start": [
+          {
+            "model": "default",
+            "effort": "default",
+            "mode": "normal"
+          }
+        ]
+      },
+      "start": null,
+      "refused": true
+    },
+    {
+      "name": "a start that is an empty object",
+      "content": {
+        "text": "ship it",
+        "start": {}
+      },
+      "start": null,
+      "refused": true
+    }
+  ]
+}

@@ -56,6 +56,8 @@ export interface Profile {
    * for a panel only when its name is here. A name this version does not know reads and is carried.
    */
   panels?: string[] | undefined;
+  /** The bot reads a thread's start from the prompt that opens it (`start` of the prompt's body): the app lets its owner choose a new thread's settings only then. Written only when true; a bot older than this field has none. */
+  start?: true | undefined;
   /** The version of pardner the bot runs: `0.17.0` or `1.0.0-rc.1`, at most 64 characters. A bot older than this field has none. */
   version?: string | undefined;
   /** The short commit a package was packed from (`npm pack` in a checkout), 7 to 40 lowercase hex digits. A released package has none. */
@@ -339,6 +341,11 @@ export function readProfile(content: string): Result<Profile> {
       return fail("bad-input");
     profile.panels = list;
   }
+  if ("start" in json) {
+    // An optional `true`: `false`, `1`, a text and `null` refuse the whole profile (crypto.md 9).
+    if (json.start !== true) return fail("bad-input");
+    profile.start = true;
+  }
   if ("version" in json) {
     if (!readableVersion(json.version)) return fail("bad-input");
     profile.version = json.version;
@@ -374,6 +381,7 @@ export function encodeProfile(p: Profile): string {
     ...(p.folders && { folders: p.folders }),
     ...(p.root !== undefined && { root: p.root }),
     ...(p.panels && { panels: p.panels }),
+    ...(p.start !== undefined && { start: p.start }),
     ...(p.version !== undefined && { version: p.version }),
     ...(p.build !== undefined && { build: p.build }),
   });

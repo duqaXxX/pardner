@@ -2,7 +2,7 @@
  * The first mention of a bot not set up, followed by the main process (P7 plan 5.6).
  * A composer asks for the set-up window, the window's steps arrive, and the message of the composer that asked is held while
  * the set-up works, sent when it is done, and put back when it fails or the window closes first. The held message is main's, so a page that is
- * gone changes nothing. Only one first set-up window is open at a time (the one form window), so one ask is followed at a time, and what is
+ * gone changes nothing. Only one first set-up window is open at a time (it is a form window), so one ask is followed at a time, and what is
  * followed is that window: a step or a closing of any other window (a later set-up that changes the bot) is not the flow's.
  */
 import type { PlaceRef, Results } from "../host-interface.ts";

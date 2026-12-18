@@ -75,8 +75,7 @@ export function cancellable<T>(promise: Promise<T>, signal?: AbortSignal): Promi
 /**
  * A task. The function starts on the next turn of the event loop, never inside the call that
  * made the task, and the sessions set state right after creating one. A task cancelled before
- * it started never runs. With `immediate`, the function has started running when the task is
- * made, which is the rule of the chat provider's passes (the header of `sinks.ts`).
+ * it started never runs.
  * `cancel` aborts the task's signal with `Cancelled`; the function decides which of its waits
  * take it. A task that fails rejects `result()` and never surfaces as an unhandled rejection.
  * When nobody has asked for its result, the failure is logged by its name and by where it was
@@ -88,23 +87,18 @@ export class Task<T = void> {
   private finished = false;
   private retrieved = false;
 
-  constructor(
-    run: (signal: AbortSignal) => Promise<T>,
-    options: { readonly immediate?: boolean } = {},
-  ) {
-    this.promise = this.start(run, options.immediate === true);
+  constructor(run: (signal: AbortSignal) => Promise<T>) {
+    this.promise = this.start(run);
     this.promise.catch((error: unknown) => {
       if (this.retrieved || error instanceof Cancelled) return;
       logger.error(`a task failed: ${errorName(error)}${thrownAt(error)}`);
     });
   }
 
-  private async start(run: (signal: AbortSignal) => Promise<T>, immediate: boolean): Promise<T> {
+  private async start(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
     try {
-      if (!immediate) {
-        await nextTurn();
-        this.controller.signal.throwIfAborted();
-      }
+      await nextTurn();
+      this.controller.signal.throwIfAborted();
       return await run(this.controller.signal);
     } finally {
       this.finished = true;

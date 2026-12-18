@@ -63,6 +63,28 @@ export function wireDefaults(d: {
   };
 }
 
+/** What a thread starts with, in the bot's own shape, plan and bypass two switches: `wireDefaults`'s input and `startOf`'s output. */
+export interface ThreadStart {
+  model: string;
+  effort: string;
+  mode: "normal" | "plan" | "bypass";
+  /** Only with `mode` plan: bypass follows the plan's approval. */
+  bypass?: true;
+  advisor?: string;
+}
+
+/** The inverse of `wireDefaults`: mode `bypass` with `plan` is mode `plan` with `bypass`; every other mode stays as it is. */
+export function startOf(d: StateDefaults): ThreadStart {
+  const both = d.mode === "bypass" && d.plan === true;
+  return {
+    model: d.model,
+    effort: d.effort,
+    mode: both ? "plan" : d.mode,
+    ...(both && { bypass: true as const }),
+    ...(d.advisor !== undefined && { advisor: d.advisor }),
+  };
+}
+
 /** A thread's root, by its sender (64 lowercase hex digits) and name (32). */
 export interface WorkingRoot {
   sender: string;
@@ -150,8 +172,11 @@ export class Usages extends Latest<Usage> {
   }
 }
 
-// `plan` is true beside bypass or absent; an optional text: absent is off, a key of another type or length refuses the whole item (crypto.md 9).
-const readDefaults = (v: unknown): StateDefaults | undefined =>
+/**
+ * The defaults of a kind 8 or the start of a prompt (one shape): `plan` is true beside bypass or absent; an optional text: absent is
+ * off, a key of another type or length refuses the whole value (crypto.md 9); `undefined` when it does not read.
+ */
+export const defaultsOf = (v: unknown): StateDefaults | undefined =>
   record(v) &&
   text(v.model, 1, 128) &&
   text(v.effort, 1, 32) &&
@@ -190,7 +215,7 @@ export function readableWorking(working: readonly WorkingRoot[]): WorkingRoot[] 
 export function readState(content: string): Result<ChannelState> {
   const json = parse(content);
   if (!json || !folderText(json.folder)) return fail("bad-input");
-  const defaults = readDefaults(json.defaults);
+  const defaults = defaultsOf(json.defaults);
   const word = BIND_STATES.find((s) => s === json.state);
   const list = json.working;
   if (!defaults || !word || !Array.isArray(list) || list.length > MAX_WORKING)

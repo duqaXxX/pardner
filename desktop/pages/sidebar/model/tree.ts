@@ -124,6 +124,10 @@ export function waitingSum(
   return sum > 0 ? sum : undefined;
 }
 
+/** Whether the section or one under it holds a channel with a reply not read: what its folded header marks. */
+export const holdsUnread = (tree: Tree, section: string, unread: ReadonlySet<Hex>): boolean =>
+  subtreeOf(tree, section).some((group) => group.channels.some((channel) => unread.has(channel)));
+
 /** A channel's name on its row, without the `#`. */
 export const rowName = (names: ReadonlyMap<Hex, string>, channel: Hex): string =>
   bareChannelName(channel, { names: { channels: names } });

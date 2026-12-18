@@ -159,7 +159,7 @@ export interface SessionConfig extends StartOptions {
   readonly chrome: boolean;
   /**
    * A session the daemon starts for itself (the usage and model probes), not for a thread: it is not given
-   * the permission to bypass that a thread's `/bypass on` needs, and it keeps the SDK's own
+   * the permission to bypass that a thread's `/bypass-permissions on` needs, and it keeps the SDK's own
    * defaults.
    */
   readonly bare?: boolean;

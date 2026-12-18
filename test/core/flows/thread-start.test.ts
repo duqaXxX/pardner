@@ -549,7 +549,7 @@ test("bypass typed while the start is applied waits for it, then wins", LIMIT, a
   agent.gates.setModel = gate;
   const { ref, sending } = starting(world, "hello", { model: "big" });
   await world.settle();
-  const typing = world.says("/bypass on", ref.thread);
+  const typing = world.says("/bypass-permissions on", ref.thread);
   await world.settle();
   assert.ok(!world.shown(ref).includes(texts.BYPASS_ON_THREAD)); // nothing is said before it holds
   gate.set();
@@ -575,7 +575,7 @@ test(
     agent.gates.start = gate; // the connect is held: the start has not applied anything yet
     const { ref, sending } = starting(world, "hello", { model: "big" });
     await world.settle();
-    const typing = world.says("/bypass on", ref.thread);
+    const typing = world.says("/bypass-permissions on", ref.thread);
     await world.settle();
     gate.set();
     await typing;

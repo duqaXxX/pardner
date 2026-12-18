@@ -58,14 +58,20 @@ export const threadSwitches = ({ choice, bypass }: ThreadSettings): Switches =>
 
 /** The two switches as one name, for a line that says what new threads start with. */
 export const switchesTitle = ({ plan, bypass }: Switches): string =>
-  plan ? (bypass ? "Plan, then bypass" : "Plan") : bypass ? "Bypass" : "Normal";
+  plan
+    ? bypass
+      ? "Plan, then bypass permissions"
+      : "Plan"
+    : bypass
+      ? "Bypass permissions"
+      : "Default";
 
 /** What a pair of switches does, under the two controls. */
 export function modeHelp({ plan, bypass }: Switches): string {
   if (plan)
     return bypass
       ? "The bot proposes a plan first. Once you approve it, it works without asking."
-      : "The bot proposes a plan first. Once you approve it, it works in your normal mode.";
+      : "The bot proposes a plan first. Once you approve it, it works in your default mode.";
   return bypass
     ? "The bot acts without asking. Use only in folders you trust."
     : "The bot uses the permission mode your Claude Code settings give on its Mac. In auto mode, most actions run without asking.";
@@ -74,6 +80,9 @@ export function modeHelp({ plan, bypass }: Switches): string {
 /** What is added under the help line while Plan is picked: what plan does not hold back. */
 export const PLAN_NOTE =
   "While it plans, shell commands can run without asking when auto mode is available, and an edit you approve is written.";
+
+/** Said under the bots' cards of Channel Settings and in the `Change...` window, larger and in the brand's colour: a change of what new threads start with is not seen in a thread that is already open. */
+export const OPEN_THREADS_NOTE = "Threads already open keep what they use.";
 
 /** The fields a bot's `defaults` and its `settings` share; a value that is no text, or is empty, leaves the whole choice unread. */
 function readValues(value: unknown): SessionChoice | undefined {

@@ -48,6 +48,7 @@ export type ComposerHost = Pick<
   | "dismiss"
   | "settled"
   | "askSetup"
+  | "askStart"
   | "versionsBanner"
   | "acknowledgeUndelivered"
   | "showEmoji"
@@ -435,6 +436,7 @@ export function createController(deps: ControllerDeps): Controller {
         channel: place.channel,
         bot: message.bot,
         text: planned.text,
+        files: planned.pieces.length > 0,
         canBind: canBind(devices, channels, place.channel),
       });
       if (first.is === "wait") return;
@@ -444,6 +446,12 @@ export function createController(deps: ControllerDeps): Controller {
         const answer = await host.askSetup({ place, bot: first.bot });
         const words = setupNotice(answer, senderName(first.bot, reading));
         if (words !== undefined) notify(words);
+        return;
+      }
+      if (first.is === "start") {
+        // As for the set-up: main holds its own copy of the draft, and the window's Send takes the message from it.
+        flush();
+        await host.askStart({ place, bot: first.bot });
         return;
       }
     }

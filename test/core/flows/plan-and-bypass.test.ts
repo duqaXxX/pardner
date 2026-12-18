@@ -117,8 +117,8 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 type Step =
   | "/plan on"
   | "/plan off"
-  | "/bypass on"
-  | "/bypass off"
+  | "/bypass-permissions on"
+  | "/bypass-permissions off"
   | "card"
   | "approve"
   | "refuse"
@@ -137,28 +137,48 @@ interface Sequence {
 }
 
 const SEQUENCES: readonly Sequence[] = [
-  { steps: ["/bypass on", "/plan on", "card", "approve"], allowed: [3] },
-  { steps: ["/plan on", "/bypass on", "card", "approve"], allowed: [3] },
-  { steps: ["/bypass on", "/plan on", "/bypass off", "card", "approve"], allowed: [] },
-  { steps: ["/plan on", "card", "/bypass on", "approve"], allowed: [] },
-  { steps: ["/bypass on", "/plan on", "/plan off"], allowed: [2] },
-  { steps: ["/bypass on", "/plan on", "card", "/plan off", "approve"], allowed: [3] },
-  { steps: ["/bypass on", "enter", "card", "approve"], allowed: [3] },
+  { steps: ["/bypass-permissions on", "/plan on", "card", "approve"], allowed: [3] },
+  { steps: ["/plan on", "/bypass-permissions on", "card", "approve"], allowed: [3] },
   {
-    steps: ["/bypass on", "/plan on", "card", "refuse", "/bypass off", "card", "approve"],
+    steps: ["/bypass-permissions on", "/plan on", "/bypass-permissions off", "card", "approve"],
+    allowed: [],
+  },
+  { steps: ["/plan on", "card", "/bypass-permissions on", "approve"], allowed: [] },
+  { steps: ["/bypass-permissions on", "/plan on", "/plan off"], allowed: [2] },
+  { steps: ["/bypass-permissions on", "/plan on", "card", "/plan off", "approve"], allowed: [3] },
+  { steps: ["/bypass-permissions on", "enter", "card", "approve"], allowed: [3] },
+  {
+    steps: [
+      "/bypass-permissions on",
+      "/plan on",
+      "card",
+      "refuse",
+      "/bypass-permissions off",
+      "card",
+      "approve",
+    ],
     allowed: [],
   },
   {
-    steps: ["/bypass on", "/plan on", "idle", "prompt", "/plan on", "card", "approve"],
+    steps: ["/bypass-permissions on", "/plan on", "idle", "prompt", "/plan on", "card", "approve"],
     allowed: [],
   },
-  { steps: ["/bypass on", "/plan on", "crash", "prompt"], allowed: [] },
-  { steps: ["/plan on", "/bypass on", "/plan on", "card", "approve"], allowed: [4] },
-  { steps: ["enter", "/bypass on", "card", "approve"], allowed: [3], native: BYPASS_MODE },
+  { steps: ["/bypass-permissions on", "/plan on", "crash", "prompt"], allowed: [] },
+  { steps: ["/plan on", "/bypass-permissions on", "/plan on", "card", "approve"], allowed: [4] },
+  {
+    steps: ["enter", "/bypass-permissions on", "card", "approve"],
+    allowed: [3],
+    native: BYPASS_MODE,
+  },
   { steps: ["/plan on", "card", "approve"], allowed: [2], native: BYPASS_MODE },
   { steps: ["/plan on", "card", "approve"], allowed: [], native: PLAN_MODE },
   { steps: ["card", "approve"], allowed: [1], native: BYPASS_MODE, starts: "plan" },
-  { steps: ["/bypass off", "card", "approve"], allowed: [], native: BYPASS_MODE, starts: "plan" },
+  {
+    steps: ["/bypass-permissions off", "card", "approve"],
+    allowed: [],
+    native: BYPASS_MODE,
+    starts: "plan",
+  },
 ];
 
 for (const sequence of SEQUENCES) {
@@ -224,7 +244,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     assert.equal(stored(w), true, "precondition: the switch is on");
     assert.equal(await word(w, "/plan on"), say_(texts.PLAN_ON_THREAD_BYPASS));
     assert.deepEqual(w.agent.recorded.at(-1)?.modes, [BYPASS_MODE, PLAN_MODE]);
@@ -239,7 +259,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     w.agent.answers.set(PLAN_MODE, BYPASS_MODE);
     assert.equal(
       await word(w, "/plan on"),
@@ -253,7 +273,7 @@ test(
 
 test("B, /plan on whose call fails: the switch is back on", LIMIT, async (t) => {
   const w = await thread(t);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   w.agent.modeFails.set(PLAN_MODE, new Error("refused"));
   await w.world.says("/plan on", w.ref.thread).catch(() => {});
   await w.world.settle();
@@ -266,7 +286,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     const gate = new AsyncEvent();
     w.agent.gates.setPermissionMode = gate;
     const sent = w.world.says("/plan on", w.ref.thread);
@@ -281,75 +301,87 @@ test(
   },
 );
 
-test("P, /bypass on: PB with no call to the agent", LIMIT, async (t) => {
+test("P, /bypass-permissions on: PB with no call to the agent", LIMIT, async (t) => {
   const w = await thread(t);
   await word(w, "/plan on");
   const calls = w.agent.recorded.at(-1)?.modes.length;
-  assert.equal(await word(w, "/bypass on"), say_(texts.BYPASS_ON_PLANNING));
+  assert.equal(await word(w, "/bypass-permissions on"), say_(texts.BYPASS_ON_PLANNING));
   assert.equal(w.agent.recorded.at(-1)?.modes.length, calls);
   assert.equal(stored(w), false);
   assert.deepEqual(settings(w), { ...NORMAL, mode: "plan", bypass: true });
 });
 
-test("P, /bypass on while a plan card waits: refused, nothing changes", LIMIT, async (t) => {
-  const w = await thread(t);
-  await word(w, "/plan on");
-  const open = await card(w);
-  assert.equal(await word(w, "/bypass on"), texts.BYPASS_WAITS_FOR_PLAN);
-  assert.equal(stored(w), null);
-  assert.deepEqual(settings(w), { ...NORMAL, mode: "plan" });
-  w.agent.onAnswer = (mode) => assert.equal(mode, DEFAULT_MODE);
-  await answer(w, open.requestId, true);
-  assert.deepEqual(
-    moves(w.agent).filter((move) => move.by === "answer"),
-    [{ by: "answer", mode: DEFAULT_MODE, from: PLAN_MODE }],
-  );
-});
+test(
+  "P, /bypass-permissions on while a plan card waits: refused, nothing changes",
+  LIMIT,
+  async (t) => {
+    const w = await thread(t);
+    await word(w, "/plan on");
+    const open = await card(w);
+    assert.equal(await word(w, "/bypass-permissions on"), texts.BYPASS_WAITS_FOR_PLAN);
+    assert.equal(stored(w), null);
+    assert.deepEqual(settings(w), { ...NORMAL, mode: "plan" });
+    w.agent.onAnswer = (mode) => assert.equal(mode, DEFAULT_MODE);
+    await answer(w, open.requestId, true);
+    assert.deepEqual(
+      moves(w.agent).filter((move) => move.by === "answer"),
+      [{ by: "answer", mode: DEFAULT_MODE, from: PLAN_MODE }],
+    );
+  },
+);
 
-test("N after /plan off, /bypass on while the plan card still waits: refused", LIMIT, async (t) => {
-  const w = await thread(t);
-  await word(w, "/plan on");
-  await card(w);
-  await word(w, "/plan off");
-  assert.equal(await word(w, "/bypass on"), texts.BYPASS_WAITS_FOR_PLAN);
-  assert.equal(stored(w), null);
-});
+test(
+  "N after /plan off, /bypass-permissions on while the plan card still waits: refused",
+  LIMIT,
+  async (t) => {
+    const w = await thread(t);
+    await word(w, "/plan on");
+    await card(w);
+    await word(w, "/plan off");
+    assert.equal(await word(w, "/bypass-permissions on"), texts.BYPASS_WAITS_FOR_PLAN);
+    assert.equal(stored(w), null);
+  },
+);
 
-test("P, /bypass off: stays P, the switch stored off, no call", LIMIT, async (t) => {
+test("P, /bypass-permissions off: stays P, the switch stored off, no call", LIMIT, async (t) => {
   const w = await thread(t);
   await word(w, "/plan on");
   const calls = w.agent.recorded.at(-1)?.modes.length;
-  assert.equal(await word(w, "/bypass off"), say_(texts.BYPASS_OFF_PLANNING));
+  assert.equal(await word(w, "/bypass-permissions off"), say_(texts.BYPASS_OFF_PLANNING));
   assert.equal(w.agent.recorded.at(-1)?.modes.length, calls);
   assert.equal(stored(w), false);
   assert.equal(w.world.session(w.ref).planning, true);
 });
 
 test(
-  "PB, /bypass on: nothing to do, the line says it is on for after the plan",
+  "PB, /bypass-permissions on: nothing to do, the line says it is on for after the plan",
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const calls = w.agent.recorded.at(-1)?.modes.length;
-    assert.equal(await word(w, "/bypass on"), say_(texts.BYPASS_ON_PLANNING));
+    assert.equal(await word(w, "/bypass-permissions on"), say_(texts.BYPASS_ON_PLANNING));
     assert.equal(w.agent.recorded.at(-1)?.modes.length, calls);
     assert.equal(stored(w), false);
   },
 );
 
-test("PB, /bypass off: P, and the approval lands in the normal mode", LIMIT, async (t) => {
-  const w = await thread(t);
-  await word(w, "/bypass on");
-  await word(w, "/plan on");
-  assert.equal(await word(w, "/bypass off"), say_(texts.BYPASS_OFF_PLANNING));
-  assert.deepEqual(settings(w), { ...NORMAL, mode: "plan" });
-  const open = await card(w);
-  await answer(w, open.requestId, true);
-  assert.equal(stored(w), false);
-  assert.equal(w.agent.recorded.at(-1)?.current, DEFAULT_MODE);
-});
+test(
+  "PB, /bypass-permissions off: P, and the approval lands in the normal mode",
+  LIMIT,
+  async (t) => {
+    const w = await thread(t);
+    await word(w, "/bypass-permissions on");
+    await word(w, "/plan on");
+    assert.equal(await word(w, "/bypass-permissions off"), say_(texts.BYPASS_OFF_PLANNING));
+    assert.deepEqual(settings(w), { ...NORMAL, mode: "plan" });
+    const open = await card(w);
+    await answer(w, open.requestId, true);
+    assert.equal(stored(w), false);
+    assert.equal(w.agent.recorded.at(-1)?.current, DEFAULT_MODE);
+  },
+);
 
 test("P, /plan off: back to the normal mode", LIMIT, async (t) => {
   const w = await thread(t);
@@ -360,7 +392,7 @@ test("P, /plan off: back to the normal mode", LIMIT, async (t) => {
 
 test("PB, /plan off: the owner's word, bypass now and the switch on", LIMIT, async (t) => {
   const w = await thread(t);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   await word(w, "/plan on");
   assert.equal(await word(w, "/plan off"), say_(texts.PLAN_OFF_TO_BYPASS));
   assert.deepEqual(w.agent.recorded.at(-1)?.modes, [BYPASS_MODE, PLAN_MODE, BYPASS_MODE]);
@@ -370,7 +402,7 @@ test("PB, /plan off: the owner's word, bypass now and the switch on", LIMIT, asy
 
 test("PB, /plan off whose call fails: still PB, the switch still off", LIMIT, async (t) => {
   const w = await thread(t);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   await word(w, "/plan on");
   w.agent.modeFails.set(BYPASS_MODE, new Error("refused"));
   await w.world.says("/plan off", w.ref.thread).catch(() => {});
@@ -384,7 +416,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w);
     const seen: (boolean | null | undefined)[] = [];
@@ -432,7 +464,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t, { reports: false });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w, [hold()]);
     await word(w, "/plan off");
@@ -441,7 +473,7 @@ test(
       moves(w.agent).filter((move) => move.by === "answer"),
       [{ by: "answer", mode: BYPASS_MODE, from: BYPASS_MODE }],
     );
-    assert.equal(await word(w, "/bypass off"), say_(texts.BYPASS_OFF_THREAD));
+    assert.equal(await word(w, "/bypass-permissions off"), say_(texts.BYPASS_OFF_THREAD));
   },
 );
 
@@ -470,7 +502,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w);
     const allow = await approveDuringWord(w, open.requestId, "/plan off", BYPASS_MODE);
@@ -481,18 +513,23 @@ test(
 );
 
 test(
-  "B with a card, approved while /bypass off is being set: the allow does not put bypass back",
+  "B with a card, approved while /bypass-permissions off is being set: the allow does not put bypass back",
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w);
     await word(w, "/plan off");
     assert.equal(w.world.session(w.ref).planning, false, "precondition: B, the card still waits");
-    const allow = await approveDuringWord(w, open.requestId, "/bypass off", DEFAULT_MODE);
+    const allow = await approveDuringWord(
+      w,
+      open.requestId,
+      "/bypass-permissions off",
+      DEFAULT_MODE,
+    );
     assert.equal(allow?.mode, DEFAULT_MODE);
-    assert.equal(stored(w), false, "the owner's /bypass off is stored");
+    assert.equal(stored(w), false, "the owner's /bypass-permissions off is stored");
     assert.equal(w.agent.recorded.at(-1)?.current, DEFAULT_MODE);
   },
 );
@@ -519,7 +556,7 @@ test(
   async (t) => {
     // Accepted: a report never turns bypass on, so the bypass that waited is lost.
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const sent = moves(w.agent).length;
     w.agent.movesItself(BYPASS_MODE);
@@ -546,13 +583,13 @@ test(
 );
 
 test(
-  "P, then /bypass on, left into the normal mode by the owner's own rule: the switch stays off, nothing sent",
+  "P, then /bypass-permissions on, left into the normal mode by the owner's own rule: the switch stays off, nothing sent",
   LIMIT,
   async (t) => {
     // Accepted: a report never turns bypass on, so the owner's word that waited is lost.
     const w = await thread(t);
     await word(w, "/plan on");
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     assert.equal(w.world.session(w.ref).bypassAfterPlan, true, "precondition: PB");
     const sent = moves(w.agent).length;
     w.agent.movesItself(DEFAULT_MODE);
@@ -575,7 +612,7 @@ test(
   async (t) => {
     const w = await thread(t);
     await word(w, "/plan on");
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     staleReport(w.agent, DEFAULT_MODE);
     await w.world.settle();
     assert.equal(w.agent.recorded.at(-1)?.current, PLAN_MODE, "precondition: the agent plans");
@@ -590,7 +627,7 @@ for (const native of [DEFAULT_MODE, AUTO_MODE]) {
     LIMIT,
     async (t) => {
       const w = await thread(t, { native, auto: true });
-      await word(w, "/bypass on");
+      await word(w, "/bypass-permissions on");
       await word(w, "/plan on");
       const record = w.agent.recorded.at(-1);
       assert.equal(record?.current, PLAN_MODE, "precondition: the agent plans");
@@ -604,14 +641,14 @@ for (const native of [DEFAULT_MODE, AUTO_MODE]) {
 }
 
 test(
-  "P after /bypass off with a card, a report of bypass read late, then approved: the allow does not carry bypass",
+  "P after /bypass-permissions off with a card, a report of bypass read late, then approved: the allow does not carry bypass",
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w, [hold()]);
-    await word(w, "/bypass off");
+    await word(w, "/bypass-permissions off");
     staleReport(w.agent, BYPASS_MODE);
     await w.world.settle();
     await answer(w, open.requestId, true);
@@ -624,11 +661,11 @@ test(
 );
 
 test(
-  "a folder that starts in bypass, /bypass off, a report of bypass read late, /plan on, approved: the allow does not carry bypass",
+  "a folder that starts in bypass, /bypass-permissions off, a report of bypass read late, /plan on, approved: the allow does not carry bypass",
   LIMIT,
   async (t) => {
     const w = await thread(t, { native: BYPASS_MODE });
-    await word(w, "/bypass off");
+    await word(w, "/bypass-permissions off");
     assert.equal(stored(w), false, "precondition: explicit off");
     staleReport(w.agent, BYPASS_MODE);
     await w.world.settle();
@@ -651,7 +688,7 @@ test(
   async (t) => {
     const w = await thread(t);
     w.agent.answers.set(BYPASS_MODE, DEFAULT_MODE);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     assert.equal(stored(w), true, "precondition: the switch is stored on");
     w.agent.answers.delete(BYPASS_MODE);
     await word(w, "/plan on");
@@ -663,13 +700,13 @@ test(
 );
 
 test(
-  "P after /bypass off, the reports of bypass and of plan read late: no bypass waits, the approval does not carry it",
+  "P after /bypass-permissions off, the reports of bypass and of plan read late: no bypass waits, the approval does not carry it",
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
-    await word(w, "/bypass off");
+    await word(w, "/bypass-permissions off");
     staleReport(w.agent, BYPASS_MODE);
     staleReport(w.agent, PLAN_MODE);
     await w.world.settle();
@@ -690,7 +727,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const sent = moves(w.agent).length;
     staleReport(w.agent, BYPASS_MODE);
@@ -706,14 +743,14 @@ test(
 );
 
 test(
-  "P after /bypass off, left into bypass by the owner's own rule: the switch stays off, nothing sent",
+  "P after /bypass-permissions off, left into bypass by the owner's own rule: the switch stays off, nothing sent",
   LIMIT,
   async (t) => {
     // Accepted: the bypass the agent goes back to stays, against the owner's last word.
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
-    await word(w, "/bypass off");
+    await word(w, "/bypass-permissions off");
     const sent = moves(w.agent).length;
     w.agent.movesItself(BYPASS_MODE);
     await w.world.settle();
@@ -723,14 +760,14 @@ test(
 );
 
 test(
-  "P after /bypass off, approved, the agent goes back to bypass anyway: the switch stays off, nothing sent",
+  "P after /bypass-permissions off, approved, the agent goes back to bypass anyway: the switch stays off, nothing sent",
   LIMIT,
   async (t) => {
     // No report of the allow's mode: the agent did not take it (a mode the model refuses).
     const w = await thread(t, { reports: false });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
-    await word(w, "/bypass off");
+    await word(w, "/bypass-permissions off");
     const open = await card(w, [hold()]);
     await answer(w, open.requestId, true);
     const sent = moves(w.agent).length;
@@ -744,21 +781,21 @@ test(
 // --- Rule 2: between the approval and the mode it sets, the words wait.
 
 test(
-  "after an approval in plan, /bypass and /plan are refused until the agent says the mode",
+  "after an approval in plan, /bypass-permissions and /plan are refused until the agent says the mode",
   LIMIT,
   async (t) => {
     const w = await thread(t, { reports: false });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w, [hold()]);
     await answer(w, open.requestId, true);
     assert.equal(stored(w), true, "the choice is stored with the answer");
-    assert.equal(await word(w, "/bypass off"), texts.PLAN_JUST_APPROVED);
+    assert.equal(await word(w, "/bypass-permissions off"), texts.PLAN_JUST_APPROVED);
     assert.equal(await word(w, "/plan on"), texts.PLAN_JUST_APPROVED);
     assert.equal(stored(w), true);
     w.agent.movesItself(BYPASS_MODE);
     await w.world.settle();
-    assert.equal(await word(w, "/bypass off"), say_(texts.BYPASS_OFF_THREAD));
+    assert.equal(await word(w, "/bypass-permissions off"), say_(texts.BYPASS_OFF_THREAD));
     assert.equal(stored(w), false);
   },
 );
@@ -768,14 +805,14 @@ test("the wait after an approval ends with the turn", LIMIT, async (t) => {
   await word(w, "/plan on");
   const open = await card(w);
   await answer(w, open.requestId, true);
-  assert.equal(await word(w, "/bypass on"), say_(texts.BYPASS_ON_PLANNING));
+  assert.equal(await word(w, "/bypass-permissions on"), say_(texts.BYPASS_ON_PLANNING));
 });
 
 // --- The model's own entry into plan.
 
 test("B, the model enters plan: PB, the switch off, the owner's choice kept", LIMIT, async (t) => {
   const w = await thread(t);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   w.agent.movesItself(PLAN_MODE);
   await w.world.settle();
   assert.equal(stored(w), false);
@@ -905,13 +942,13 @@ test(
 );
 
 test(
-  "a folder that starts in bypass, the model enters plan, then /bypass on: the owner's word is stored at the approval",
+  "a folder that starts in bypass, the model enters plan, then /bypass-permissions on: the owner's word is stored at the approval",
   LIMIT,
   async (t) => {
     const w = await thread(t, { native: BYPASS_MODE });
     w.agent.movesItself(PLAN_MODE);
     await w.world.settle();
-    assert.equal(await word(w, "/bypass on"), say_(texts.BYPASS_ON_PLANNING));
+    assert.equal(await word(w, "/bypass-permissions on"), say_(texts.BYPASS_ON_PLANNING));
     const open = await card(w);
     await answer(w, open.requestId, true);
     assert.equal(stored(w), true);
@@ -936,7 +973,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t);
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     await idleClose(w.world, w.ref);
     assert.ok(w.world.shown(w.ref).includes(OFF_BYPASS));
@@ -951,7 +988,7 @@ test(
 test("PB, the process dies, the session stays: pending bypass dropped", LIMIT, async (t) => {
   const w = await thread(t);
   await word(w, "/plan on");
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   w.world.process().kill();
   await until("the line", () => w.world.shown(w.ref).includes(OFF_BYPASS));
   assert.deepEqual(settings(w), NORMAL);
@@ -960,7 +997,7 @@ test("PB, the process dies, the session stays: pending bypass dropped", LIMIT, a
 
 test("PB at a stop: the line says bypass is off too", LIMIT, async (t) => {
   const w = await thread(t);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   await word(w, "/plan on");
   assert.equal(await w.world.sessions.tellPlanLosses(), true);
   assert.ok(w.world.shown(w.ref).includes(OFF_BYPASS));
@@ -971,7 +1008,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t, { native: PLAN_MODE });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     assert.deepEqual(settings(w), { ...NORMAL, mode: "plan", bypass: true, planStays: true });
     await idleClose(w.world, w.ref);
     await w.world.says("next", w.ref.thread);
@@ -988,7 +1025,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t, { native: PLAN_MODE });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     const session = w.world.session(w.ref);
     w.world.process().kill();
     await w.world.settle(60);
@@ -1009,7 +1046,7 @@ test(
   LIMIT,
   async (t) => {
     const w = await thread(t, { native: PLAN_MODE });
-    await word(w, "/bypass on");
+    await word(w, "/bypass-permissions on");
     assert.equal(await w.world.sessions.tellPlanLosses(), true);
     assert.ok(w.world.shown(w.ref).includes(STAYS_BYPASS_OFF));
   },
@@ -1024,7 +1061,7 @@ test("P in a folder that starts in plan, at a stop: no line", LIMIT, async (t) =
 
 test("a /model word in PB sends the agent no bypass", LIMIT, async (t) => {
   const w = await thread(t);
-  await word(w, "/bypass on");
+  await word(w, "/bypass-permissions on");
   await word(w, "/plan on");
   await word(w, "/model small");
   assert.deepEqual(w.agent.recorded.at(-1)?.modes, [BYPASS_MODE, PLAN_MODE]);
@@ -1043,6 +1080,6 @@ test("the new lines name the agent and say what each switch does", () => {
   assert.equal(
     say_(texts.PLAN_LOST_BYPASS_OFF),
     "Plan mode ended with Plain's process before you approved the plan, so bypass is off too. " +
-      "`/plan on` and `/bypass on` turn them on again.",
+      "`/plan on` and `/bypass-permissions on` turn them on again.",
   );
 });

@@ -22,6 +22,7 @@ import {
   show,
   texts,
 } from "./sidebar.ts";
+import { waitFor } from "./wait.ts";
 
 let page: Page;
 before(async () => {
@@ -160,6 +161,69 @@ test("a folded section shows what it and its subsections hide, and an open one d
   await change(page, { folded: [W, Z] });
   assert.equal(await page.text(`${headerOf(W)} .pd-badge`), "3");
   assert.equal(await count(page, `${headerOf(Z)} .pd-badge`), 0, "nothing waits in it");
+});
+
+test("an unread channel has a dot, and so does a folded section that hides it", async () => {
+  await show(page, FILLED, { unread: [ONE] });
+  const dots = () => count(page, ".pd-row-dot");
+  assert.equal(await count(page, `${rowOf(ONE)} .pd-row-dot`), 1);
+  assert.equal(await dots(), 1, "no other row, and no open section");
+  await change(page, { folded: [C] });
+  assert.equal(await count(page, `${headerOf(C)} .pd-row-dot`), 1);
+  assert.equal(await dots(), 1, "the section above is open");
+  await change(page, { folded: [W] });
+  assert.equal(await count(page, `${headerOf(W)} .pd-row-dot`), 1, "a subsection's channel");
+  await change(page, { unread: [] });
+  assert.equal(await dots(), 0);
+});
+
+test("the sections of the channel on screen open when it comes on screen", async () => {
+  await show(page, FILLED, { open: [] });
+  assert.equal(await count(page, rowOf(ONE)), 0);
+  await change(page, { picked: ONE });
+  await waitFor("the row to show", async () => (await count(page, rowOf(ONE))) === 1);
+  // Folded by hand while on screen: it stays folded, whatever else is drawn.
+  await change(page, { open: [W] });
+  await give(page, {
+    channels: [
+      [ONE, 3],
+      [TWO, 1],
+      [THREE, 0],
+    ],
+  });
+  assert.equal(await count(page, rowOf(ONE)), 0);
+  // The board takes the centre and the channel comes back.
+  await page.eval("side.props({ picked: undefined })");
+  await change(page, { picked: ONE });
+  await waitFor("the row to show again", async () => (await count(page, rowOf(ONE))) === 1);
+});
+
+test("the sections open for a channel chosen before they arrive, and its row is brought into view", async () => {
+  const many = Array.from({ length: 40 }, (_, i) => channel(0x10 + i));
+  const last = channel(0x40);
+  await show(page, {}, { open: [], picked: last });
+  await give(page, {
+    channels: [...many, last].map((id) => [id, 0] as [string, number]),
+    sections: [{ id: Z, name: "Zoo", channels: [...many, last] }],
+  });
+  await waitFor("the row to be in view", async () => {
+    if ((await count(page, rowOf(last))) === 0) return false;
+    const list = await box(".pd-side-list");
+    const row = await box(rowOf(last));
+    return row.top >= list.top && row.bottom <= list.bottom + 1;
+  });
+});
+
+test("a link that starts over reopens no section of the channel on screen", async () => {
+  await show(page, FILLED, { open: [], picked: ONE });
+  await waitFor("the row to show", async () => (await count(page, rowOf(ONE))) === 1);
+  await change(page, { open: [] });
+  // The list empties, the channels come back before the sections are read, and the sections after them.
+  await give(page, { channels: [], sections: [], current: false });
+  await give(page, { channels: FILLED.channels });
+  await give(page, { sections: FILLED.sections, current: true });
+  assert.equal(await count(page, rowOf(ONE)), 0);
+  assert.equal(await count(page, headerOf(C)), 0, "Work stays closed");
 });
 
 test("No channels stands only under a section that holds neither a channel nor a section", async () => {

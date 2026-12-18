@@ -4,12 +4,19 @@
  * which are the start set or a page of older history is the caller's `seen`, one position for each channel, and the ends that wait for a
  * report between two readings are the caller's `held`.
  */
+import { endsNoWork } from "../../../composer-rules.ts";
 import { listedChannels } from "../../requests/board/board.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import { isSession, isTurnEnd, type Thread, turnState } from "../../shared/reading/thread.ts";
+import {
+  answersOf,
+  isSession,
+  isTurnEnd,
+  type Thread,
+  turnState,
+} from "../../shared/reading/thread.ts";
 
 /** A thread of a channel, by the channel's id and the thread's key. */
 export interface Place {
@@ -34,18 +41,65 @@ export const threadAt = (reading: ReadingState, place: Place): Thread | undefine
   reading.channels.get(place.channel)?.threads.get(place.thread);
 
 /**
- * The newest prompt of the thread the bot started (any status but `sent`), when it was answered: an interrupted or unread one ends no work,
- * and a word typed during a turn (`/model sonnet`, a `!command`), which stays `sent` for good, is passed over.
+ * The prompts whose shell command the owner declined, by key: nothing ran. A request names the thread's latest message as of its writing,
+ * not always the command, so the command is found by its text: the newest `!` prompt before the request that reads as it.
  */
-function answeredPrompt(thread: Thread): Message | undefined {
+function declined(thread: Thread): ReadonlySet<string> {
+  const found = new Set<string>();
+  const answers = answersOf(thread);
+  const shells = new Map<string, string>();
+  for (const item of [thread.root, ...thread.items]) {
+    if (item?.item !== "message") continue;
+    const { body } = item;
+    if (body.is === "prompt") {
+      const text = body.text.trim();
+      if (text.startsWith("!") && item.files.length === 0)
+        shells.set(text.slice(1).trim(), item.key);
+      continue;
+    }
+    const reply = body.is === "request" && body.type === "shell" && answers.get(item.key);
+    if (!reply || body.is !== "request" || JSON.parse(reply).answer.run !== false) continue;
+    const prompt = shells.get(JSON.parse(body.json).request.command);
+    if (prompt !== undefined) found.add(prompt);
+  }
+  return found;
+}
+
+/**
+ * The thread's prompts whose end is no news, by key, the opening one included: words of the bot, the agent's upkeep commands and declined
+ * shell commands. Neither their status nor their lines count.
+ */
+function words(thread: Thread): ReadonlySet<string> {
+  const found = new Set(declined(thread));
+  for (const item of [thread.root, ...thread.items])
+    if (
+      item?.item === "message" &&
+      item.body.is === "prompt" &&
+      endsNoWork(item.body.text, item.files.length > 0)
+    )
+      found.add(item.key);
+  return found;
+}
+
+/** `turnState` with those prompts left out: one the bot took and has not answered yet is no work that runs. */
+const workState = (thread: Thread, skip = words(thread)) =>
+  turnState(thread, (key) => !skip.has(key));
+
+/**
+ * The newest prompt of the thread the bot started (any status but `sent`), when it was answered: an interrupted or unread one ends no work,
+ * and one of `skip` (`/model sonnet`) is passed over.
+ */
+function answeredPrompt(thread: Thread, skip: ReadonlySet<string>): Message | undefined {
   for (let i = thread.items.length - 1; i >= 0; i--) {
     const item = thread.items[i];
-    if (item?.item !== "message") continue;
+    if (item?.item !== "message" || skip.has(item.key)) continue;
     const status = thread.prompts.get(item.key);
     if (status && status !== "sent") return status === "answered" ? item : undefined;
   }
   const { root } = thread;
-  return root && thread.prompts.get(root.key) === "answered" ? root : undefined;
+  return root && !skip.has(root.key) && thread.prompts.get(root.key) === "answered"
+    ? root
+    : undefined;
 }
 
 /** Whether `message` stops the thread's work: the owner's `/stop` to its bot, in the thread or at the top of the channel, typed or sent by `Stop`. The word is read as the bot reads it. */
@@ -82,11 +136,14 @@ function since(
   return { ended, stopped };
 }
 
-/** The prompts of the thread placed after `position`, by their status. */
-const promptsAfter = (thread: Thread, position: number) =>
+/** The prompts of the thread placed after `position`, but for those of `skip`, by their status. */
+const promptsAfter = (thread: Thread, position: number, skip: ReadonlySet<string>) =>
   thread.items.flatMap((item) => {
     const status =
-      item.item === "message" && item.position > position && thread.prompts.get(item.key);
+      item.item === "message" &&
+      item.position > position &&
+      !skip.has(item.key) &&
+      thread.prompts.get(item.key);
     return status ? [status] : [];
   });
 
@@ -109,19 +166,20 @@ function endOf(
 ): { readonly done?: Message; readonly hold?: Message } {
   const { before, hold, floor, own } = at;
   // Without what the bot says it works on aside: that alone is no prompt's work.
-  const idle = turnState(thread) === "idle";
+  const skip = words(thread);
+  const idle = workState(thread, skip) === "idle";
   if (hold) {
-    if (promptsAfter(thread, hold.position).every((status) => status === "sent")) {
+    if (promptsAfter(thread, hold.position, skip).every((status) => status === "sent")) {
       const { ended, stopped } = since(channel, thread, hold, floor, own);
       if (stopped || at.gone) return {};
       // Only the end of work the bot writes releases it: what it says it works on can be cleared before the report's last line.
       return idle && ended ? { done: hold } : { hold };
     }
-  } else if (!before || turnState(before) !== "running") return {};
+  } else if (!before || workState(before) !== "running") return {};
   // A message of the thread itself is live: the answer that ends a turn joins the parts already shown and adds no item, and a page
   // of older history that fills in the thread brings none above `floor`.
   if (!idle || !at.live) return {};
-  const prompt = answeredPrompt(thread);
+  const prompt = answeredPrompt(thread, skip);
   if (!prompt) return {};
   const { ended, stopped } = since(channel, thread, prompt, floor, own);
   if (stopped) return {};

@@ -721,7 +721,7 @@ test("clear repair keeps what an unlanded answer still needs", () => {
 });
 
 test("an explicit off is kept apart from never chosen", () => {
-  // `bypass` keeps its old meaning (`true` on, `false` not on); an explicit off (`/bypass off`
+  // `bypass` keeps its old meaning (`true` on, `false` not on); an explicit off (`/bypass-permissions off`
   // or an unticked Start) adds `bypass_off: true`, which must survive a restart. The two keys are
   // never both set, and clearing to unset removes `bypass_off`.
   const dir = scratch();
@@ -1571,6 +1571,94 @@ test("a title published round trips, is written only once true, survives a new s
   const old = join(dir, "old.json");
   writeThreadFile(old, dir, { directory: dir, session_id: SESSION });
   assert.equal(mustThread(new StateStore(old, { modules: MODULES })).titlePublished, false);
+});
+
+// A thread's start chosen with its first message (new thread settings window design, 5): kept until the session id is stored.
+test("a thread's start is written in the shape the channel's defaults have, read back, removed when its first session id is stored, and left alone by a write that changes nothing", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD);
+  assert.equal(mustThread(store).start, null);
+  assert.equal("start" in written(path), false, "no key for a thread with none");
+  const plan = {
+    model: "big",
+    effort: "full",
+    mode: "plan",
+    bypass: true,
+    advisor: "small",
+  } as const;
+  store.setStart(CHANNEL, THREAD, plan);
+  assert.deepEqual(written(path).start, plan);
+  assert.deepEqual(mustThread(new StateStore(path, { modules: MODULES })).start, plan);
+  store.setSession(CHANNEL, THREAD, null); // a session cleared is no first session id
+  assert.deepEqual(mustThread(store).start, plan);
+  store.setSession(CHANNEL, THREAD, SESSION);
+  assert.equal(mustThread(store).start, null);
+  assert.equal("start" in written(path), false, "gone from the file with the first session id");
+  assert.equal(mustThread(store).sessionId, SESSION);
+  store.setStart(CHANNEL, "thread-unknown", plan); // unknown: a no-op
+  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
+});
+
+test("a thread's start with a session id already stored is dropped by the next setSession of the same id, and no write follows a setSession of a thread with none", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD, SESSION);
+  store.setStart(CHANNEL, THREAD, { model: "m", effort: "e", mode: "normal" });
+  store.setSession(CHANNEL, THREAD, SESSION);
+  assert.equal(mustThread(store).start, null);
+  const before = readFileSync(path, "utf8");
+  store.setSession(CHANNEL, THREAD, SESSION);
+  assert.equal(readFileSync(path, "utf8"), before, "the write is done only when the key is there");
+});
+
+test("a thread's start that is not whole reads as none, and a file without it reads none", () => {
+  const dir = scratch();
+  for (const start of [
+    "plan",
+    null,
+    [],
+    {},
+    { model: "m", effort: "e" },
+    { model: "m", effort: "e", mode: "auto" },
+    { model: 1, effort: "e", mode: "normal" },
+  ]) {
+    const odd = join(dir, "odd.json");
+    writeThreadFile(odd, dir, { directory: dir, session_id: null, start });
+    assert.equal(mustThread(new StateStore(odd, { modules: MODULES })).start, null);
+  }
+  const old = join(dir, "old.json");
+  writeThreadFile(old, dir, { directory: dir, session_id: null });
+  assert.equal(mustThread(new StateStore(old, { modules: MODULES })).start, null);
+  // Bypass beside a mode other than plan says nothing, as for a channel's defaults.
+  const bypass = join(dir, "bypass.json");
+  writeThreadFile(bypass, dir, {
+    directory: dir,
+    session_id: null,
+    start: { model: "m", effort: "e", mode: "normal", bypass: true },
+  });
+  assert.deepEqual(mustThread(new StateStore(bypass, { modules: MODULES })).start, {
+    model: "m",
+    effort: "e",
+    mode: "normal",
+  });
+});
+
+test("a thread pruned takes its start with it, and the channel's defaults never hold it", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD);
+  store.setStart(CHANNEL, THREAD, { model: "m", effort: "e", mode: "plan" });
+  assert.equal(read(path).channels[CHANNEL]?.defaults, undefined);
+  store.prune(opened, ROOT_TIME + 86_401);
+  assert.equal(store.thread(CHANNEL, THREAD), null);
+  assert.ok(!JSON.stringify(read(path)).includes('"start"'));
 });
 
 // A channel's defaults (session settings design 3.2): what its next thread starts with.

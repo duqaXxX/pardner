@@ -284,13 +284,13 @@ test("with a settings or a work slot, the settings are behind exactly when the n
   const talk = new Session();
   field(talk, "settings", { settings: settingsOf("opus", "plan") });
   assert.equal(talk.thread.settingsBehind, undefined);
-  turnEnd(talk, "⚡ bypass · Opus");
+  turnEnd(talk, "⚡ bypass permissions on · Opus");
   assert.equal(
     talk.thread.settingsBehind,
     undefined,
     "a turn-end with no slot of its own moves nothing",
   );
-  field(talk, "work", { session: "⚡ bypass · Opus" });
+  field(talk, "work", { session: "⚡ bypass permissions on · Opus" });
   assert.equal(talk.thread.settingsBehind, true);
   talk.put(
     1,
@@ -316,7 +316,7 @@ test("a work slot with no settings slot puts the settings of the ordinary messag
 test("a title slot leaves the mode mark of the ordinary messages as it is", () => {
   const talk = new Session();
   turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan") });
-  turnEnd(talk, "⚡ bypass · Opus");
+  turnEnd(talk, "⚡ bypass permissions on · Opus");
   assert.equal(talk.thread.settingsBehind, true, "a work's end with no settings came after them");
   field(talk, "title", { title: "Fix the login" });
   assert.equal(talk.thread.settingsBehind, true, "no work or settings slot: today's derivation");

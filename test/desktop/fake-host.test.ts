@@ -147,9 +147,12 @@ test("every request of the contract is answered, with a good argument, by some k
     kind: "form",
     form: { is: "setup", channel: ID, bot: ID, mode: "first" },
   };
+  // The message window sends its Send as a form bound to its channel.
+  const starting: Content = { kind: "form", form: { is: "start", channel: ID, bot: ID } };
   const windows = [
     ...KINDS.map((kind) => ({ kind, content: CONTENT[kind] })),
     { kind: "form" as const, content: setUp },
+    { kind: "form" as const, content: starting },
   ];
   for (const window of windows) {
     const fake = fakeHost(

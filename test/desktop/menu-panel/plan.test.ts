@@ -20,7 +20,7 @@ import {
   takeViews,
 } from "../../../desktop/pages/shared/reading/reading.ts";
 import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
-import { filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import {
   ALICE,
   BOT,
@@ -33,6 +33,7 @@ import {
   PANELS,
   question,
   type Ref,
+  shell,
   TWO,
   TWO_ID,
 } from "../requests/deck.ts";
@@ -916,4 +917,186 @@ test("a page of older history with an older turn-end message releases nothing", 
   assert.deepEqual(pass(), []);
   turnEnd(deck, root, ONE, 100);
   assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+// MARK: a word of the bot is no work
+
+/** A word typed in the thread of an ended session, as the bot takes it: its start, what it says and its answer. */
+function word(deck: Deck, root: Ref, text: string, seconds: number): Ref {
+  const typed = deck.prompt(text, ONE, seconds, root);
+  deck.start(typed, ONE, seconds + 1);
+  return typed;
+}
+
+/** An ended session of `ONE`, with the passes from there. */
+function ended() {
+  const deck = new Deck();
+  const root = deck.prompt("fix it", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.answer(root, root, ONE, 5);
+  return { deck, root, pass: passes(deck) };
+}
+
+for (const text of [
+  "/bypass-permissions on",
+  "/bypass off",
+  "/Plan off",
+  "/model opus",
+  "  /status",
+]) {
+  test(`${JSON.stringify(text)}, taken and answered between two passes, raises nothing`, () => {
+    const { deck, root, pass } = ended();
+    const typed = word(deck, root, text, 20);
+    assert.deepEqual(pass(), []);
+    deck.answer(typed, root, ONE, 22);
+    assert.deepEqual(pass(), []);
+  });
+}
+
+// A command of the agent's own, one of the bot's words followed by text it does not take, and a shell command whose output is answered.
+for (const text of ["/review", "/memory usage is too high", "!npm test"]) {
+  test(`${JSON.stringify(text)}, which runs a turn of the agent, raises done`, () => {
+    const { deck, root, pass } = ended();
+    const typed = word(deck, root, text, 20);
+    assert.deepEqual(pass(), []);
+    deck.answer(typed, root, ONE, 90);
+    const prompt = message(deck, typed, ONE);
+    assert.deepEqual(pass(), [{ is: "done", place: place(ONE, root), prompt }]);
+  });
+}
+
+test("a word answered during the turn raises nothing, and the work's end is still told", () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix it", ONE, 0);
+  deck.start(root, ONE, 1);
+  const pass = passes(deck);
+  const typed = word(deck, root, "/model sonnet", 5);
+  deck.answer(typed, root, ONE, 7);
+  assert.deepEqual(pass(), []);
+  deck.answer(root, root, ONE, 30);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+test("a word answered while the report of a background task is awaited leaves the wait in place", () => {
+  const { deck, root, pass } = held();
+  const typed = word(deck, root, "/plan on", 100);
+  assert.deepEqual(pass(), []);
+  deck.answer(typed, root, ONE, 102);
+  assert.deepEqual(pass(), []);
+  turnEnd(deck, root, ONE, 120);
+  assert.deepEqual(pass(), [done(deck, ONE, root)]);
+});
+
+/** A `!command` typed in the thread of an ended session, its confirmation raised and answered with `run`, then the bot's answer. */
+function confirmed(run: boolean) {
+  const { deck, root, pass } = ended();
+  const typed = word(deck, root, "!rm -rf build", 20);
+  const asked = { request: shell("rm -rf build"), title: "Run?" };
+  const request = deck.send(9, ONE, BOT, asked, 22, { re: typed, thread: root });
+  pass();
+  deck.send(10, ONE, ALICE, { answer: { type: "shell", run } }, 30, { re: request, thread: root });
+  pass();
+  deck.send(5, ONE, BOT, { markdown: "" }, 30, { re: request, thread: root });
+  deck.answer(typed, root, ONE, 31);
+  return { deck, root, typed, told: pass() };
+}
+
+test("a !command the owner declines ran no turn and raises nothing", () => {
+  assert.deepEqual(confirmed(false).told, []);
+});
+
+test("a !command the owner runs raises done at its answer", () => {
+  const { deck, root, typed, told } = confirmed(true);
+  const prompt = message(deck, typed, ONE);
+  assert.deepEqual(told, [{ is: "done", place: place(ONE, root), prompt }]);
+});
+
+// The bot writes a request as of the thread's latest message, which is not the command when something was typed while it waited.
+test("a declined !command is told apart from a message typed while its confirmation waited", () => {
+  const { deck, root, pass } = ended();
+  const typed = word(deck, root, "!rm -rf build", 20);
+  const later = deck.prompt("and then run the tests", ONE, 21, root);
+  const asked = { request: { type: "shell", command: "rm -rf build" }, title: "Run?" };
+  const request = deck.send(9, ONE, BOT, asked, 22, { re: later, thread: root });
+  pass();
+  deck.send(10, ONE, ALICE, { answer: { type: "shell", run: false } }, 30, {
+    re: request,
+    thread: root,
+  });
+  pass();
+  deck.send(5, ONE, BOT, { markdown: "" }, 30, { re: request, thread: root });
+  deck.answer(typed, root, ONE, 31);
+  assert.deepEqual(pass(), [], "nothing ran");
+  deck.start(later, ONE, 32);
+  assert.deepEqual(pass(), []);
+  deck.answer(later, root, ONE, 60);
+  const prompt = message(deck, later, ONE);
+  assert.deepEqual(pass(), [{ is: "done", place: place(ONE, root), prompt }]);
+});
+
+// A message with files is read as a prompt, whatever its text begins with: it is never the shell command.
+test("a declined !command is not a later message with files that reads as it", () => {
+  const { deck, root, pass } = ended();
+  const typed = word(deck, root, "!rm -rf build", 20);
+  const later = deck.send(2, ONE, ALICE, { text: "!rm -rf build" }, 21, {
+    to: BOT,
+    thread: root,
+    files: [fileView(7, "shot.png")],
+  });
+  const asked = { request: { type: "shell", command: "rm -rf build" }, title: "Run?" };
+  const request = deck.send(9, ONE, BOT, asked, 22, { re: later, thread: root });
+  pass();
+  deck.send(10, ONE, ALICE, { answer: { type: "shell", run: false } }, 30, {
+    re: request,
+    thread: root,
+  });
+  pass();
+  deck.send(5, ONE, BOT, { markdown: "" }, 30, { re: request, thread: root });
+  deck.answer(typed, root, ONE, 31);
+  pass();
+  deck.start(later, ONE, 32);
+  pass();
+  deck.answer(later, root, ONE, 60);
+  const prompt = message(deck, later, ONE);
+  assert.deepEqual(pass(), [{ is: "done", place: place(ONE, root), prompt }]);
+});
+
+// A command sent from the channel's composer opens a thread: it is the thread's root, which the items do not hold.
+for (const text of ["/usage", "/context", "/compact"]) {
+  test(`a session opened with ${text} raises no done`, () => {
+    const deck = new Deck();
+    const pass = passes(deck);
+    const root = deck.prompt(text, ONE, 0);
+    deck.start(root, ONE, 1);
+    assert.deepEqual(pass(), []);
+    deck.answer(root, root, ONE, 5);
+    assert.deepEqual(pass(), []);
+  });
+}
+
+// The compaction's line names the /compact prompt, and counts as little as it.
+test("a /compact queued behind a prompt raises no second done for that prompt", () => {
+  const { deck, root, pass } = ended();
+  const first = word(deck, root, "do it", 20);
+  const compact = word(deck, root, "/compact", 22);
+  pass();
+  deck.answer(first, root, ONE, 30);
+  const prompt = message(deck, first, ONE);
+  assert.deepEqual(pass(), [{ is: "done", place: place(ONE, root), prompt }]);
+  const line = deck.send(
+    1,
+    ONE,
+    BOT,
+    { say: "task", task: task("Compacting", { status: "in_progress" }) },
+    31,
+    {
+      re: compact,
+      thread: root,
+    },
+  );
+  assert.deepEqual(pass(), []);
+  deck.send(11, ONE, BOT, { task: task("Compacted") }, 35, { re: line, thread: root });
+  deck.answer(compact, root, ONE, 36);
+  turnEnd(deck, root, ONE, 37);
+  assert.deepEqual(pass(), []);
 });

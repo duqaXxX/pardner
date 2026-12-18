@@ -56,7 +56,7 @@ The steps from the package to a paired daemon are in [docs/setup.md](docs/setup.
 | `/terminal` | Moves a thread's session to a terminal on your Mac, a running turn with it |
 | `/fork [prompt]` | Copies a thread's session into a new thread, as the terminal's `/fork` does |
 | `/resume` | Lists the folder's sessions, the terminal's included, to resume one |
-| `/bypass on` / `off` | Switches a session to `bypassPermissions` and back |
+| `/bypass-permissions on` / `off` | Switches a session to `bypassPermissions` and back |
 | `/plan` / `/plan off` | Switches a session to plan mode and back |
 | `/open` | Shares a file of the session's folder into the thread |
 | `/diff` | Lists the files the session's git repository changed since HEAD |

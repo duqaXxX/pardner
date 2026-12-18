@@ -242,7 +242,7 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      const { message } = await prompted(r, b, "/bypass on");
+      const { message } = await prompted(r, b, "/bypass-permissions on");
       const channel = provider(r, b).channel(message.ref.channel);
       await channel.notice("Bypass applies inside a session.", message.id);
       await channel.say("A reference.", message.id);

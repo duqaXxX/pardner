@@ -241,7 +241,7 @@ test(
   async (t) => {
     const { world } = await worldOf(t);
     const ref = await world.opened("hello");
-    await world.says("/bypass on", ref.thread);
+    await world.says("/bypass-permissions on", ref.thread);
     await world.settle();
     assert.deepEqual(told(world, ref), {
       text: texts.BYPASS_ON_THREAD,
@@ -253,7 +253,7 @@ test(
     await world.says("/plan off", ref.thread);
     await world.settle();
     assert.deepEqual(told(world, ref).settings, { ...NORMAL, mode: "bypass", bypass: true });
-    await world.says("/bypass off", ref.thread);
+    await world.says("/bypass-permissions off", ref.thread);
     await world.settle();
     assert.deepEqual(told(world, ref), {
       text: named(texts.BYPASS_OFF_THREAD, PLAIN_NAMES),

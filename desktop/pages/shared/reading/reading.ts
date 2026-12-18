@@ -33,6 +33,8 @@ export interface BotProfile {
   readonly panels?: readonly string[];
   /** The version of pardner the bot runs; absent from a bot older than the field. */
   readonly version?: string;
+  /** The bot reads a thread's start from the prompt that opens it; absent from a bot older than the field, whose new threads take no window's settings. */
+  readonly start?: true;
   /** The commit of the development pack the bot runs from; absent for a release. */
   readonly build?: string;
 }
@@ -455,6 +457,7 @@ export function takeProfile(state: ReadingState, effect: unknown): ReadingState 
       ...(folders && root !== undefined && { root }),
       ...(Array.isArray(p.panels) && { panels: p.panels.filter((x) => typeof x === "string") }),
       ...(typeof p.version === "string" && { version: p.version }),
+      ...(p.start === true && { start: true as const }),
       ...(typeof p.build === "string" && { build: p.build }),
     };
   }

@@ -425,12 +425,14 @@ test("the title names the bot and the channel, and a change drops the set-up wor
   );
   assert.equal(first.view.button, "Set up and send");
   assert.equal(first.view.note, "Your message to mini is sent once it is set up.");
+  assert.equal(first.view.noteOpen, false);
   assert.equal(first.view.place, "on mini's Mac");
   const change = rig({ mode: "change" });
   change.names("demo");
   assert.equal(change.view.title, "mini in #demo");
   assert.equal(change.view.subtitle, undefined);
   assert.equal(change.view.note, "Threads already open keep what they use.");
+  assert.equal(change.view.noteOpen, true);
   assert.equal(FILTER_PROMPT, "Filter, or type a full path");
 });
 
@@ -441,6 +443,7 @@ test("opened from Channel Settings the window sets the bot up with no message to
   assert.equal(w.view.subtitle, "Choose the folder it works in and how its new threads start.");
   assert.equal(w.view.button, "Set up");
   assert.equal(w.view.note, "You can change this later in Channel Settings.");
+  assert.equal(w.view.noteOpen, false);
   assert.equal(w.view.pickersOff, undefined, "a bot with no defaults yet takes the pickers");
   w.setup.type(API);
   assert.equal(w.view.canSubmit, true);
@@ -522,7 +525,7 @@ test("Mode and Bypass move on their own, and each pair has its help line", () =>
   assert.deepEqual(w.view.switches, { plan: true, bypass: false });
   assert.equal(
     w.view.modeHelp,
-    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+    "The bot proposes a plan first. Once you approve it, it works in your default mode.",
   );
   w.setup.flip({ bypass: true });
   assert.deepEqual(w.view.switches, { plan: true, bypass: true }, "Bypass leaves Mode as it is");

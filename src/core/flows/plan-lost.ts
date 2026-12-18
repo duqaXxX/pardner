@@ -1,7 +1,7 @@
 /**
  * A thread an earlier run of the daemon left shown in plan mode, whose process is gone
  * (`ChatInbound.planLost`): plan ended with that process, however it ended, so the thread is told
- * the mode its next prompt runs in. A stored bypass switch decides it, since a `/bypass` word can
+ * the mode its next prompt runs in. A stored bypass switch decides it, since a `/bypass-permissions` word can
  * store one and write no settings; while none was chosen, the logged `settings.bypass` does: it is
  * what a connect would run, the folder's own bypass included. A switch stored off under a logged
  * bypass is a bypass that waited for the plan's approval, which the loss turned off.

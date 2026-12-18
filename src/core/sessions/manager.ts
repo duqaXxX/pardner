@@ -203,7 +203,8 @@ export class SessionManager {
       });
       built.draining = this.draining;
       built.goal = goal;
-      built.startChoice = startChoice;
+      // What the thread's first message chose, kept in its entry until its session id is stored: it outlives a restart.
+      built.startChoice = startChoice ?? this.deps.state.thread(channelId, threadId)?.start ?? null;
       built.saved = saved;
       if (rewinds !== null) built.rewinds = rewinds;
       else {

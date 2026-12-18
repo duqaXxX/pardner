@@ -58,7 +58,7 @@ function recordedCommands(): CommandInfo[] {
 function invalidOf(word: string): Command {
   const rules: Record<string, string> = {
     tag: texts.RULE_TAG,
-    bypass: texts.RULE_BYPASS,
+    "bypass-permissions": texts.RULE_BYPASS,
     pardner: texts.RULE_PARDNER,
   };
   return { kind: "invalid", word, rule: rules[word] ?? texts.RULE_NO_ARGUMENT };
@@ -70,8 +70,11 @@ const parseCases: [string, Command | null][] = [
   ["/bind ~/code/app", { kind: "bind", path: "~/code/app" }],
   ["/bind  /a b", { kind: "bind", path: "/a b" }],
   ["/bind", { kind: "bind", path: "" }], // alone: the folders a session can start in
+  ["/bypass-permissions on", { kind: "bypass", on: true }],
+  ["/bypass-permissions OFF", { kind: "bypass", on: false }],
+  // The word the app's buttons send, and the one every earlier release took.
   ["/bypass on", { kind: "bypass", on: true }],
-  ["/bypass OFF", { kind: "bypass", on: false }],
+  ["/BYPASS off", { kind: "bypass", on: false }],
   ["/plan", { kind: "plan", on: true }],
   ["/plan on", { kind: "plan", on: true }],
   ["/PLAN off", { kind: "plan", on: false }],
@@ -113,8 +116,9 @@ const parseCases: [string, Command | null][] = [
   ["/CLEAN-CHANNEL ", { kind: "clean-channel" }],
   ["/clean-channel now", invalidOf("clean-channel")],
   ["/delete", { kind: "passthrough", text: "delete" }],
-  ["/bypass", invalidOf("bypass")],
-  ["/bypass maybe", invalidOf("bypass")],
+  ["/bypass-permissions", invalidOf("bypass-permissions")],
+  ["/bypass-permissions maybe", invalidOf("bypass-permissions")],
+  ["/bypass maybe", invalidOf("bypass-permissions")],
   ["/plan maybe", { kind: "plan", on: null }], // a request after the word is not taken
   ["/plan\nPrepare a plan", { kind: "plan", on: null }],
   ["/status", { kind: "status" }],
@@ -151,7 +155,7 @@ for (const [text, expected] of parseCases) {
 test("help lists the daemon words and every session command", () => {
   const commands = recordedCommands();
   const text = helpOf(commands);
-  for (const word of ["/help", "/status", "/stop", "/bind", "/bypass", "/open"]) {
+  for (const word of ["/help", "/status", "/stop", "/bind", "/bypass-permissions", "/open"]) {
     assert.ok(text.includes(`\`${word}`), word);
   }
   assert.ok(commands.every((c) => text.includes(`\`/${c.name}`)));
@@ -159,12 +163,21 @@ test("help lists the daemon words and every session command", () => {
 
 test("help leaves out the words the agent or the chat cannot serve", () => {
   const all = helpText(null, "", (text) => text, PLAIN_NAMES);
-  const fewer = helpText(null, "", (text) => text, PLAIN_NAMES, true, new Set(["bypass", "open"]));
-  assert.ok(all.includes("`/bypass on|off`") && all.includes("`/open [file]`"));
-  assert.ok(!fewer.includes("`/bypass on|off`") && !fewer.includes("`/open [file]`"));
+  const fewer = helpText(
+    null,
+    "",
+    (text) => text,
+    PLAIN_NAMES,
+    true,
+    new Set([WORD.bypass, "open"]),
+  );
+  assert.ok(all.includes("`/bypass-permissions on|off`") && all.includes("`/open [file]`"));
+  assert.ok(!fewer.includes("`/bypass-permissions on|off`") && !fewer.includes("`/open [file]`"));
   // Every other line is there, as written.
   assert.deepEqual(
-    all.split("\n").filter((line) => !line.startsWith("`/bypass") && !line.startsWith("`/open")),
+    all
+      .split("\n")
+      .filter((line) => !line.startsWith("`/bypass-permissions") && !line.startsWith("`/open")),
     fewer.split("\n"),
   );
 });
@@ -247,7 +260,7 @@ test("the guide and the help explain every word of the daemon", () => {
     "guide",
     "bind",
     "unbind",
-    "bypass",
+    "bypass-permissions",
     "plan",
     "status",
     "stop",
@@ -499,9 +512,9 @@ test("a candidate carries its usage, one line of description and the text a pick
   assert.equal(model?.usage, "/model [name]");
   assert.equal(model?.description, "Switch the model");
   assert.equal(model?.text, "/model opus");
-  const bypass = pool.find((c) => c.name === "bypass");
-  assert.equal(bypass?.usage, "/bypass on|off");
-  assert.equal(bypass?.text, "/bypass opus");
+  const bypass = pool.find((c) => c.name === "bypass-permissions");
+  assert.equal(bypass?.usage, "/bypass-permissions on|off");
+  assert.equal(bypass?.text, "/bypass-permissions opus");
   assert.ok(!bypass?.description.includes(";"));
   assert.equal(poolOf(OFFERED).find((c) => c.name === "goal")?.text, "/goal");
 });
@@ -589,7 +602,10 @@ test("a name, an id or a path is read from the bare text", () => {
     target: "src/a.ts",
   });
   assert.deepEqual(parseCommand("/bind `sub`", "/bind sub"), { kind: "bind", path: "sub" });
-  assert.deepEqual(parseCommand("/bypass `on`", "/bypass on"), { kind: "bypass", on: true });
+  assert.deepEqual(parseCommand("/bypass-permissions `on`", "/bypass-permissions on"), {
+    kind: "bypass",
+    on: true,
+  });
   assert.deepEqual(parseCommand("/help `tag`", "/help tag"), { kind: "help", query: "tag" });
 });
 

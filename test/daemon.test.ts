@@ -2245,7 +2245,7 @@ function storedThread(d: Daemon): void {
 
 for (const [text, signal] of [
   ["/help", "SIGTERM"],
-  ["/bypass on", "SIGTERM"],
+  ["/bypass-permissions on", "SIGTERM"],
   ["/status", "SIGTERM"],
   ["hello", "SIGINT"],
 ] as const) {

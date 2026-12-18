@@ -29,7 +29,7 @@ function Pickers({
   const { model, effort, mode, bypass } = view;
   const switches: readonly [keyof Switches, string, typeof mode | typeof bypass][] = [
     ["plan", "Mode", mode],
-    ["bypass", "Bypass", bypass],
+    ["bypass", "Bypass permissions", bypass],
   ];
   return (
     <div className="pd-settings-pickers">

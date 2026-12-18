@@ -175,7 +175,10 @@ test("a turn-end message is a line under the reply and no reply", () => {
 
 test("a turn-end message from a member's device is a plain text", () => {
   const s = new Session();
-  s.say("turn-end", "4m 12s", BOB, { session: "⚡ bypass", usage: windowUsage(5, 9) });
+  s.say("turn-end", "4m 12s", BOB, {
+    session: "⚡ bypass permissions on",
+    usage: windowUsage(5, 9),
+  });
   assert.equal(replies(s.thread), 1);
   assert.equal(isTurnEnd(s.thread, s.lastMessage), false);
   assert.equal(s.thread.session, undefined);
@@ -185,9 +188,9 @@ test("a turn-end message from a member's device is a plain text", () => {
 test("the header's line is the newest end's, and an end without one leaves it", () => {
   const s = new Session();
   s.say("turn-end", "1s", BOT, { session: "Opus 5.5" });
-  s.say("turn-end", "2s", BOT, { session: "⚡ bypass · Opus 5.5 · ctx 34%" });
+  s.say("turn-end", "2s", BOT, { session: "⚡ bypass permissions on · Opus 5.5 · ctx 34%" });
   s.say("turn-end", "3s");
-  assert.equal(s.thread.session, "⚡ bypass · Opus 5.5 · ctx 34%");
+  assert.equal(s.thread.session, "⚡ bypass permissions on · Opus 5.5 · ctx 34%");
 });
 
 test("the replies count one answer once, a run of unreadable messages once and no line", () => {

@@ -141,7 +141,7 @@ test("bypass typed after start while held switches the session", LIMIT, async (t
   // Start was applied, then the hold asks: the setup's box is gone, so the word works as in a
   // session that ran, and holds after Continue.
   const { ref, sending } = await world.held();
-  const word = await world.says("/bypass on", ref.thread);
+  const word = await world.says("/bypass-permissions on", ref.thread);
   assert.ok(world.shown(ref).includes(texts.BYPASS_ON_THREAD));
   assert.deepEqual(
     world.chat.calls("acknowledge").map((call) => call.args[0]),

@@ -555,6 +555,20 @@ test("a key step writes the width, and a double click writes the default as a nu
   assert.equal(await width(), 248, "the default stays after the echo");
 });
 
+test("the last channel on screen opens no section under the start cover", async () => {
+  const sections = arrangement([{ id: WORK, name: "Work", channels: [TWO], parent: null }]);
+  await three({ prefs: { ...PREFS, lastChannel: TWO } }, async () => {
+    await tell(page, sections);
+    await page.until(`document.querySelector('[data-section="${WORK}"] .pd-side-fold') !== null`);
+    await frames(page);
+  });
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector('[data-section="${WORK}"] .pd-side-fold').ariaLabel`),
+    "Unfold Work",
+  );
+});
+
 test("every section is closed when the window opens, nested ones too, and what is opened is kept for this window alone", async () => {
   const home = sectionId(0xb2);
   const sections = arrangement([

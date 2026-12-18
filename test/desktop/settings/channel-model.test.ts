@@ -10,7 +10,6 @@ import {
   channelFacts,
   EMPTY_LINE,
   FOOTER,
-  OPEN_THREADS_NOTE,
 } from "../../../desktop/pages/settings/channel-model.ts";
 import {
   emptyReading,
@@ -18,6 +17,7 @@ import {
   takeProfile,
   takeViews,
 } from "../../../desktop/pages/shared/reading/reading.ts";
+import { OPEN_THREADS_NOTE } from "../../../desktop/pages/shared/reading/session-settings.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import {
   ALICE,
@@ -109,7 +109,8 @@ test("each bot set up here is a card with its folder and what its new threads st
       shownName: "mini",
       folder: A,
       inRoot: "api",
-      starts: "Opus 5.5 · Effort high · Normal",
+      starts: "Opus 5.5 · effort high",
+      facts: ["Opus 5.5", "effort high"],
       state: undefined,
       canChange: true,
     },
@@ -120,11 +121,11 @@ test("Starts reads not known yet until the bot has said, Default for default, an
   assert.equal(first(bind(MINI, A)).starts, "not known yet");
   assert.equal(
     first(bind(MINI, A), started(MINI, "default", "default", "plan")).starts,
-    "Default · Effort default · Plan",
+    "⏸ plan mode on · Default · effort default",
   );
   assert.equal(
     first(bind(MINI, A), started(MINI, "retired-model", "max", "bypass")).starts,
-    "retired-model · Effort max · Bypass",
+    "⚡ bypass permissions on · retired-model · effort max",
   );
 });
 
@@ -134,21 +135,24 @@ test("Starts names plan with bypass after it as one mode", () => {
     markdown: "x",
     defaults: { model: "opus", effort: "high", mode: "bypass", plan: true },
   });
-  assert.equal(first(bind(MINI, A), both).starts, "Opus 5.5 · Effort high · Plan, then bypass");
+  assert.equal(
+    first(bind(MINI, A), both).starts,
+    "⏸ plan mode on, then ⚡ bypass permissions on · Opus 5.5 · effort high",
+  );
 });
 
 test("Starts names the advisor only while one is set, by the bot's name for it or by its value", () => {
   assert.equal(
     first(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")).starts,
-    "Opus 5.5 · Effort high · Normal · Advisor Opus 5.5",
+    "Opus 5.5 · advisor Opus 5.5 · effort high",
   );
   assert.equal(
     first(bind(MINI, A), started(MINI, "opus", "high", "normal", "retired-advisor")).starts,
-    "Opus 5.5 · Effort high · Normal · Advisor retired-advisor",
+    "Opus 5.5 · advisor retired-advisor · effort high",
   );
   assert.equal(
     first(bind(MINI, A), started(MINI, "opus", "high", "normal")).starts,
-    "Opus 5.5 · Effort high · Normal",
+    "Opus 5.5 · effort high",
   );
 });
 
@@ -160,7 +164,7 @@ test("the name, the folder, the model and the effort are marked, the folder as m
     started(MINI, `retired${stacked}`, `high${stacked}`, "normal"),
   );
   assert.equal(card.folder, `/srv/e${written}/a[U+200B]b[U+202E]c`);
-  assert.equal(card.starts, `retired${written} · Effort high${written} · Normal`);
+  assert.equal(card.starts, `retired${written} · effort high${written}`);
 
   const named = world(bind(MINI, A));
   named.reading = takeProfile(named.reading, {
@@ -195,7 +199,7 @@ test("two bots are two cards by name, whatever its case, and each has its own fo
     list.map((card) => [card.name, card.folder, card.starts]),
     [
       ["mini", A, "not known yet"],
-      ["pico", "/srv/code/web", "Opus 5.5 · Effort low · Plan"],
+      ["pico", "/srv/code/web", "⏸ plan mode on · Opus 5.5 · effort low"],
     ],
   );
 
@@ -243,7 +247,7 @@ test("a bot whose folder was removed keeps its card with No folder, until it is 
   const removed = first(bind(MINI, A), stated(MINI, A, true));
   assert.deepEqual(
     [removed.folder, removed.starts, removed.state],
-    [A, "Opus 5.5 · Effort high · Normal", "No folder"],
+    [A, "Opus 5.5 · effort high", "No folder"],
   );
   assert.equal(first(bind(MINI, A), stated(MINI, A, true), stated(MINI, A)).state, undefined);
   assert.equal(first(stated(MINI, A, true), bind(MINI, A)).state, undefined, "a later answer");
@@ -327,10 +331,13 @@ const facts = (...steps: Step[]) => channelFacts(reading(...steps), CHANNEL_ID);
 
 test("the header says the folder and what new threads start with, the whole folder in the tooltip", () => {
   assert.deepEqual(facts(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")), {
-    text: "api · New threads: Opus 5.5 · Effort high · Normal · Advisor Opus 5.5",
-    title: `mini: ${A} · Opus 5.5 · Effort high · Normal · Advisor Opus 5.5`,
+    text: "api · New threads: Opus 5.5 · advisor Opus 5.5 · effort high",
+    title: `mini: ${A} · Opus 5.5 · advisor Opus 5.5 · effort high`,
+    lead: "api · New threads:",
+    values: ["Opus 5.5", "advisor Opus 5.5", "effort high"],
   });
   assert.equal(facts(bind(MINI, A))?.text, "api · New threads: not known yet");
+  assert.deepEqual(facts(bind(MINI, A))?.values, [], "nothing to draw as a value");
 });
 
 /** The channel's facts with both bots' profiles carrying `root`, as a bot of this release's do; no `root` is an older bot's. */
@@ -440,7 +447,7 @@ test("two bots that start alike give one line, and bots that differ give their c
     started(MINI, "opus", "low", "plan"),
     started(PICO, "opus", "low", "plan"),
   );
-  assert.equal(alike?.text, "api · New threads: Opus 5.5 · Effort low · Plan");
+  assert.equal(alike?.text, "api · New threads: ⏸ plan mode on · Opus 5.5 · effort low");
   const apart = facts(
     bind(MINI, A),
     bind(PICO, "/srv/code/web"),
@@ -449,7 +456,7 @@ test("two bots that start alike give one line, and bots that differ give their c
   assert.equal(apart?.text, "2 bots");
   assert.equal(
     apart?.title,
-    `mini: ${A} · not known yet\npico: /srv/code/web · Opus 5.5 · Effort low · Plan`,
+    `mini: ${A} · not known yet\npico: /srv/code/web · ⏸ plan mode on · Opus 5.5 · effort low`,
   );
 });
 

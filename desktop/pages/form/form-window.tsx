@@ -60,7 +60,10 @@ function useFit(page: RefObject<HTMLElement | null>): void {
   }, [page]);
 }
 
-/** A form's whole window: its title, `children` as the fields, `problem` and the button, if any, that calls `onSubmit`. */
+/**
+ * A form's whole window: its title, `children` as the fields, `problem` and the button, if any, that calls `onSubmit`. With `cancel`, a
+ * plain `Cancel` button stands left of it and does what Escape does.
+ */
 export function FormWindow(props: {
   /** The window's own title, and the one the page draws. */
   windowTitle: string;
@@ -72,14 +75,23 @@ export function FormWindow(props: {
   problem?: string | undefined;
   /** A line beside the button. */
   note?: string;
+  /** Added to the note's own class. */
+  noteClassName?: string;
   className?: string;
   onSubmit?(): void;
-  /** Called when Escape closes the window, before it does. */
+  /**
+   * The button's own click, for a form whose Return is its own (a document handler that takes it): the button is no submit button, so
+   * the form's native submit, which no repeat filter guards, never reaches `onSubmit`.
+   */
+  onPress?(): void;
+  /** A secondary `Cancel` button, left of the button: it calls `onClose` and closes the window, as Escape does. */
+  cancel?: boolean;
+  /** Called when Escape or `Cancel` closes the window, before it does. */
   onClose?(): void;
   children: ReactNode;
 }) {
   const { windowTitle, title, button, buttonLabel, disabled, problem, onSubmit, children } = props;
-  const { note, className, onClose } = props;
+  const { note, noteClassName, className, onClose, onPress, cancel } = props;
   const page = useRef<HTMLFormElement>(null);
   useFit(page);
   useEffect(() => {
@@ -109,8 +121,32 @@ export function FormWindow(props: {
       {problem !== undefined && <p className="pd-form-problem">{problem}</p>}
       {button !== undefined && (
         <div className="pd-form-actions">
-          {note !== undefined && <p className="pd-form-note">{note}</p>}
-          <Button type="submit" kind="prominent" aria-label={buttonLabel} disabled={disabled}>
+          {note !== undefined && (
+            <p
+              className={
+                noteClassName === undefined ? "pd-form-note" : `pd-form-note ${noteClassName}`
+              }
+            >
+              {note}
+            </p>
+          )}
+          {cancel === true && (
+            <Button
+              onClick={() => {
+                onClose?.();
+                close();
+              }}
+            >
+              Cancel
+            </Button>
+          )}
+          <Button
+            type={onPress === undefined ? "submit" : "button"}
+            kind="prominent"
+            aria-label={buttonLabel}
+            disabled={disabled}
+            onClick={onPress}
+          >
             {button}
           </Button>
         </div>

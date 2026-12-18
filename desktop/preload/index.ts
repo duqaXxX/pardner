@@ -95,6 +95,8 @@ const host: HostApi = {
   dismiss: (argument) => ipcRenderer.invoke("composer:dismiss", argument),
   settled: (argument) => ipcRenderer.invoke("composer:settled", argument),
   askSetup: (argument) => ipcRenderer.invoke("composer:setup", argument),
+  askStart: (argument) => ipcRenderer.invoke("composer:start", argument),
+  sendStart: (argument) => ipcRenderer.invoke("start:send", argument),
   onPhase: (listener) => {
     const heard = hearing(listener);
     ipcRenderer.on("link:phase", heard);

@@ -114,6 +114,7 @@ export const GOOD: Record<string, unknown[]> = {
     { content: { kind: "form", form: { is: "setup", channel: ID, bot: ID, mode: "first" } } },
     { content: { kind: "form", form: { is: "rename", what: "device", current: "Mac" } } },
     { content: { kind: "form", form: { is: "settings", channel: ID } } },
+    { content: { kind: "form", form: { is: "start", channel: ID, bot: ID } } },
     { content: { kind: "form", form: { is: "edit-bot", bot: ID } } },
     {
       content: {
@@ -318,6 +319,12 @@ export const GOOD: Record<string, unknown[]> = {
   ],
   "composer:settled": [{ place: COMPOSER_PLACE, entries: ["e1", "e2"] }],
   "composer:setup": [{ place: COMPOSER_PLACE, bot: ID }],
+  "composer:start": [{ place: COMPOSER_PLACE, bot: ID }],
+  "start:send": [
+    {},
+    { choice: { model: "default", effort: "default", mode: "normal" } },
+    { choice: { model: "opus", effort: "high", mode: "bypass", plan: true, advisor: "sonnet" } },
+  ],
 };
 
 /** What a shape never takes at any node: no kind of value of the shapes in use. */

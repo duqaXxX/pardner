@@ -15,15 +15,15 @@ export const CAPABILITIES: Capabilities = Object.freeze({
     auto: "auto",
     bypass: "bypassPermissions",
     plan: "plan",
-    // The owner's words for each `PermissionMode`, which the app shows as `Normal (auto)`: short,
-    // lower case, in the terminal's own sense of each mode.
+    // The words of the terminal's status bar for each `PermissionMode` (Claude Code's permission
+    // modes page, read 2026-12-17), which the app shows as they are. `default` has none: the
+    // terminal's `manual mode on` is the plain case, so a thread in it carries nothing.
     names: Object.freeze({
-      default: "ask first",
-      acceptEdits: "accept edits",
-      auto: "auto",
-      dontAsk: "don't ask",
-      plan: "plan",
-      bypassPermissions: "bypass",
+      acceptEdits: "accept edits on",
+      auto: "auto mode on",
+      dontAsk: "don't ask on",
+      plan: "plan mode on",
+      bypassPermissions: "bypass permissions on",
     }),
   }),
   subagents: true,

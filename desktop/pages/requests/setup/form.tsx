@@ -2,36 +2,17 @@
  * The set-up window of a bot in a channel: the folder the bot works in, what its new threads start with, and the
  * button, which Return presses. It draws what `setupView` says and decides nothing.
  */
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormWindow } from "../../form/form-window.tsx";
 import { host } from "../../form/host.ts";
 import type { Form } from "../../form/types.ts";
 import { Avatar } from "../../shared/avatar.tsx";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { botPictures } from "../../shared/reading/naming.ts";
-import { ADVISOR_OFF, type Switches } from "../../shared/reading/session-settings.ts";
-import { ADVISOR_HINT, FILTER_PROMPT, setupView } from "./model.ts";
+import { FILTER_PROMPT, setupView } from "./model.ts";
+import { StartPickers } from "./pickers.tsx";
 import { botSetup } from "./run.ts";
 import { openWorld } from "./world.ts";
 import "./setup.css";
-
-/** The two controls: each a pair of segments, off first. */
-const SWITCHES = [
-  { key: "plan", label: "Mode", segments: ["Normal", "Plan"] },
-  { key: "bypass", label: "Bypass", segments: ["Off", "On"] },
-] as const satisfies readonly {
-  key: keyof Switches;
-  label: string;
-  segments: readonly [off: string, on: string];
-}[];
 
 /** A path on one line, its start cut off when it does not fit: the end of it is what tells folders apart. */
 function Path({ children }: { children: string }) {
@@ -52,15 +33,7 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
   const seen = useSyncExternalStore(world.subscribe, world.get);
   const view = setupView(form, seen, state);
   const field = useRef<HTMLInputElement>(null);
-  const ids = {
-    folder: useId(),
-    model: useId(),
-    effort: useId(),
-    advisor: useId(),
-    advisorHint: useId(),
-    plan: useId(),
-    bypass: useId(),
-  };
+  const ids = { folder: useId() };
   const valuesOff = view.pickersOff !== undefined || !view.editing;
 
   useEffect(() => field.current?.focus(), []);
@@ -105,6 +78,7 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
       disabled={!view.canSubmit}
       problem={view.problem}
       note={view.waiting ?? view.note}
+      noteClassName={view.waiting === undefined && view.noteOpen ? "pd-form-note-open" : undefined}
       onSubmit={() => void setup.submit()}
       onClose={setup.stop}
     >
@@ -156,83 +130,13 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
           </p>
         )}
       </div>
-      <div className="pd-setup-block">
-        <p className="pd-setup-title">New threads start with</p>
-        <div className="pd-setup-pickers">
-          <label htmlFor={ids.model}>Model</label>
-          <select
-            id={ids.model}
-            value={view.choice.model}
-            disabled={valuesOff}
-            title={view.pickersOff}
-            onChange={(event) => setup.choose({ model: event.target.value })}
-          >
-            {view.models.map((option) => (
-              <option key={option.value} value={option.value}>
-                {shownInProse(option.name)}
-              </option>
-            ))}
-          </select>
-          <label htmlFor={ids.effort}>Effort</label>
-          <select
-            id={ids.effort}
-            value={view.choice.effort}
-            disabled={valuesOff || view.efforts === undefined}
-            title={view.pickersOff}
-            onChange={(event) => setup.choose({ effort: event.target.value })}
-          >
-            {view.efforts?.map((option) => (
-              <option key={option.value} value={option.value}>
-                {shownInProse(option.name)}
-              </option>
-            )) ?? <option value={view.choice.effort}>Not for this model</option>}
-          </select>
-          <label htmlFor={ids.advisor}>Advisor</label>
-          <select
-            id={ids.advisor}
-            aria-describedby={ids.advisorHint}
-            value={view.choice.advisor ?? ADVISOR_OFF}
-            disabled={valuesOff}
-            title={view.pickersOff}
-            onChange={(event) =>
-              setup.choose({
-                advisor: event.target.value === ADVISOR_OFF ? undefined : event.target.value,
-              })
-            }
-          >
-            {view.advisors.map((option) => (
-              <option key={option.value} value={option.value}>
-                {shownInProse(option.name)}
-              </option>
-            ))}
-          </select>
-          <p id={ids.advisorHint} className="pd-setup-hint">
-            {ADVISOR_HINT}
-          </p>
-          {SWITCHES.map(({ key, label, segments }) => (
-            <Fragment key={key}>
-              <span id={ids[key]}>{label}</span>
-              <div className="pd-setup-modes" role="radiogroup" aria-labelledby={ids[key]}>
-                {segments.map((segment, at) => (
-                  <label key={segment} title={view.pickersOff}>
-                    <input
-                      type="radio"
-                      name={key}
-                      value={segment.toLowerCase()}
-                      checked={view.switches[key] === (at === 1)}
-                      disabled={valuesOff}
-                      onChange={() => setup.flip({ [key]: at === 1 })}
-                    />
-                    <span>{segment}</span>
-                  </label>
-                ))}
-              </div>
-            </Fragment>
-          ))}
-        </div>
-        <p className="pd-setup-help">{view.pickersOff ?? view.modeHelp}</p>
-        {view.planNote !== undefined && <p className="pd-setup-note">{view.planNote}</p>}
-      </div>
+      <StartPickers
+        title="New threads start with"
+        view={view}
+        off={valuesOff}
+        onChoose={setup.choose}
+        onFlip={setup.flip}
+      />
     </FormWindow>
   );
 }

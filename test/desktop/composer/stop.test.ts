@@ -295,10 +295,10 @@ test("while a thread plans on a bot that names no mode in force, Bypass On is of
       view.bypass.options.map((option) => [option.value, option.off]),
       [
         ["off", undefined],
-        ["on", "Update mini to combine Plan and Bypass"],
+        ["on", "Update mini to combine Plan and Bypass permissions"],
       ],
     );
-    assert.equal(view.bypass.note, "Update mini to combine Plan and Bypass");
+    assert.equal(view.bypass.note, "Update mini to combine Plan and Bypass permissions");
     assert.equal(view.bypass.value, bypass ? "on" : "off");
     assert.equal(view.mode.off, undefined);
   }
@@ -324,7 +324,7 @@ test("the gate names the bot as the person knows it, a pairing label in quotes",
     withNames(withSettings(conversation(), settings), [[MINI, "Stu\u202Edio"]]),
     threadPlace(MINE),
   );
-  assert.equal(onOff(named), "Update Stu[U+202E]dio to combine Plan and Bypass");
+  assert.equal(onOff(named), "Update Stu[U+202E]dio to combine Plan and Bypass permissions");
   const list = withLabelled(devices(), 0x7a, "zeta");
   const labelled = {
     ...list,
@@ -333,7 +333,7 @@ test("the gate names the bot as the person knows it, a pairing label in quotes",
       .map((row) => (row.label === "zeta" ? { ...row, id: id(MINI) } : row)),
   };
   const byLabel = where(withSettings(conversation(), settings), threadPlace(MINE), labelled);
-  assert.equal(onOff(byLabel), "Update \u201czeta\u201d to combine Plan and Bypass");
+  assert.equal(onOff(byLabel), "Update \u201czeta\u201d to combine Plan and Bypass permissions");
 });
 
 test("the two switches show what the bot reported, with the help line of the pair and the note under Plan", () => {
@@ -358,7 +358,7 @@ test("the two switches show what the bot reported, with the help line of the pai
   assert.deepEqual(shows("P"), [
     "plan",
     "off",
-    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+    "The bot proposes a plan first. Once you approve it, it works in your default mode.",
     note,
   ]);
   assert.deepEqual(shows("PB"), [
@@ -402,7 +402,7 @@ test("the settings words: This thread uses, Model, Effort, Mode, Default first, 
   );
   assert.equal(view.effort.value, "high");
   assert.deepEqual(view.mode.options, [
-    { value: "normal", name: "Normal" },
+    { value: "normal", name: "Default" },
     { value: "plan", name: "Plan" },
   ]);
   assert.deepEqual(view.bypass.options, [

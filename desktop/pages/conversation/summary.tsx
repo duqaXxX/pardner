@@ -1,5 +1,5 @@
 /**
- * A thread's summary under the message that opened it: one button of the bot's mark, the replies, the session's
+ * A thread's summary under the message that opened it: one button of the bot's mark, the dot of an unread reply, the replies, the session's
  * title, the last reply and the state word. The title is the bot's text, drawn as `shownSessionTitle` marks it.
  */
 import { Avatar } from "../shared/avatar.tsx";
@@ -21,6 +21,7 @@ export function Summary({
   bot,
   away,
   open,
+  unread,
   onOpen,
 }: {
   thread: Thread;
@@ -30,6 +31,8 @@ export function Summary({
   away: boolean;
   /** The thread is the open one. */
   open: boolean;
+  /** The session has a reply not read. */
+  unread: boolean;
   onOpen(): void;
 }) {
   const title = shownSessionTitle(thread);
@@ -40,11 +43,12 @@ export function Summary({
     <button
       type="button"
       className="pd-summary"
-      aria-label={spokenSummary(thread, bot?.name, away)}
+      aria-label={spokenSummary(thread, bot?.name, away, unread)}
       aria-current={open || undefined}
       onClick={onOpen}
     >
       {bot && <Avatar name={bot.name} pictures={bot.pictures} bot size={18} />}
+      {unread && <span className="pd-summary-unread" />}
       <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
       {title !== undefined && <bdi className="pd-summary-title">{title}</bdi>}
       {last !== undefined && <span className="pd-summary-last">{last}</span>}

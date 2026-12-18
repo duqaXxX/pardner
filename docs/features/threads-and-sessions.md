@@ -40,7 +40,7 @@ The functions of this page:
 - Test suite: `test/scenario/word-or-session.test.ts`, `test/core/flows/messages-word-or-session.test.ts`, `test/chat/relay/replies-out.test.ts`
 - Probe: n/a: relay chat
 - Rests on:
-- By hand: Send `/bypass on` at the top of a channel: the bot's line follows it in the channel's log, with `re` the prompt
+- By hand: Send `/bypass-permissions on` at the top of a channel: the bot's line follows it in the channel's log, with `re` the prompt
 
 ## `/bind` and the folder list: only folders Claude Code trusts; refused inside a session's thread; the old-folder notice when an existing thread keeps another folder; the repositories below that still need their own trust
 
@@ -58,10 +58,10 @@ The functions of this page:
 
 ## A thread's start: a top-level message that opens a session asks nothing and starts with the channel's defaults, else `default` and `normal`, field by field
 
-- Test suite: `test/core/flows/thread-start.test.ts`, `test/core/flows/setup-bypass.test.ts`, `test/core/setup.test.ts`, `test/agent/claude/session.test.ts` (`a model is set with Claude Code's own command, and its turn shows nothing`), `test/conformance/agent.ts` (`a model change shows nothing, and the next turn runs after it`, `interrupting a model change rejects it and closes the session`)
+- Test suite: `test/core/flows/thread-start.test.ts`, `test/core/flows/thread-start-first-message.test.ts`, `test/scenario/step-15-first-message-start.test.ts`, `test/core/state.test.ts`, `test/protocol/bot-state.test.ts`, `test/core/flows/setup-bypass.test.ts`, `test/core/setup.test.ts`, `test/agent/claude/session.test.ts` (`a model is set with Claude Code's own command, and its turn shows nothing`), `test/conformance/agent.ts` (`a model change shows nothing, and the next turn runs after it`, `interrupting a model change rejects it and closes the session`)
 - Probe: P17, P18, P27, P28
 - Rests on: `Query.setModel`, `Query.setPermissionMode`
-- By hand: Not run yet on the relay chat. `normal` leaves the mode to your Claude Code settings, `bypass` is stored as `/bypass on` is, `plan` is applied before the first turn and not stored, and a stop or a hold's Cancel before the first turn keeps the choice for the thread's next message, whatever the channel's defaults are by then. A prompt's `settings` (an older app's composer) are ignored. Send `/plan on` in a bound channel, then a message: the thread's first turn is a plan (an `ExitPlanMode` approval comes, and `/status` says `Mode: plan`); `/plan off` then a message starts in your own mode; a restart or an idle close returns the thread to its normal mode
+- By hand: Not run yet on the relay chat. `normal` leaves the mode to your Claude Code settings, `bypass` is stored as `/bypass-permissions on` is, `plan` is applied before the first turn and not stored, and a stop or a hold's Cancel before the first turn keeps the choice for the thread's next message, whatever the channel's defaults are by then. A prompt's `settings` (an older app's composer) are ignored. A top-level prompt's `start`, which the app's `Send Message` window writes (see [Desktop composer](desktop-composer.md)), takes the place of the channel's defaults for that thread alone. The bot keeps it in the thread's entry of `state.json` until the session's id is stored there, so a restart before the first turn still starts with it. Send `/plan on` in a bound channel, then a message: the thread's first turn is a plan (an `ExitPlanMode` approval comes, and `/status` says `Mode: plan`); `/plan off` then a message starts in your own mode; a restart or an idle close returns the thread to its normal mode
 
 ## Same-folder hold: a message to an idle session asks `Send anyway?` while another live session in the same folder is working; `/stop` and a restart cancel the wait
 

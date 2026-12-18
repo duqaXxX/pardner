@@ -19,6 +19,10 @@ export interface Data {
 export interface Shell {
   ready?: boolean;
   chosen?: string;
+  /** The channel the person put on screen. */
+  picked?: string;
+  /** The channels with a reply not read. */
+  unread?: string[];
   /** The sections drawn closed, every other one open: what most tests need. */
   folded?: string[];
   /** The sections open, as the shell holds them, in place of `folded`: a section not named is closed. */

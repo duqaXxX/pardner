@@ -133,7 +133,7 @@ test("a busy session and one that waits for the owner are told apart", async (t)
 test("a row says bypass, and the folder of a thread the channel left behind", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   const ref = await world.opened("one");
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   const docs = join(world.folder, "docs");
   mkdirSync(docs);
   world.state.bind(world.channel, docs);
@@ -152,7 +152,7 @@ test("a row says bypass, and the folder of a thread the channel left behind", as
 test("a row says plan in place of bypass while the session plans", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithPlan() });
   const ref = await world.opened("one");
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   await world.says("/plan", ref.thread);
   await world.says("/status");
   const row = world.inChannel().at(-1)?.split("\n")[1] ?? "";

@@ -169,7 +169,7 @@ Terms used throughout:
 | turn | One prompt sent to the agent, and what it does until its result arrives |
 | reply | What the daemon writes in the thread for a turn |
 | report turn | A turn the agent starts by itself to report a finished background task |
-| bypass | The permission mode that skips permission requests (`bypassPermissions` in Claude Code), kept per thread and set with `/bypass` |
+| bypass | The permission mode that skips permission requests (`bypassPermissions` in Claude Code), kept per thread and set with `/bypass-permissions` |
 | root status | The session's state as the chat shows it on the thread's root message: working, waiting for the owner, ended, error, or a restart waiting for it. |
 | drain | The wait at shutdown for the turns already sent to finish |
 | record | One object of the SDK's stream, as Claude Code wrote it |

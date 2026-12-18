@@ -73,7 +73,7 @@ const offBypassOff = (settings: Partial<ThreadSettings> = {}) => [
 interface Setup {
   /** The mode the folder's own settings start the agent in. */
   readonly native?: string;
-  /** `/bypass on` before `/plan on`. */
+  /** `/bypass-permissions on` before `/plan on`. */
   readonly bypass?: boolean;
   readonly options?: ModeAgentOptions;
   readonly capabilities?: Partial<Capabilities>;
@@ -99,7 +99,7 @@ async function planThread(t: TestContext, setup: Setup = {}) {
   const ref = await world.opened("hello");
   await world.settle();
   if (setup.bypass === true) {
-    await world.says("/bypass on", ref.thread);
+    await world.says("/bypass-permissions on", ref.thread);
     await world.settle();
   }
   await world.says("/plan on", ref.thread);
@@ -334,7 +334,7 @@ test(
     agent.native = BYPASS_MODE;
     const world = await HoldWorld.make(t, { agent });
     const ref = await world.opened("hello");
-    await world.says("/bypass off", ref.thread);
+    await world.says("/bypass-permissions off", ref.thread);
     await world.says("/plan on", ref.thread);
     await world.settle();
     await idleClose(world);
