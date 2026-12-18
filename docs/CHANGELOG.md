@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- In the desktop app, a page's WebRTC remote candidate named `….local` no longer sends a multicast DNS query to the local network. The app's resolver rule read `MAP * ~NOTFOUND`, which Chromium 156 takes as an ordinary name to look up, so the name went out over mDNS; it now reads `MAP * ^NOTFOUND`, the value that fails every name before any resolver. No page of the app uses WebRTC: the window test that adds such a candidate caught it.
 - In the desktop app, the thread a mention opens comes up beside the conversation by itself once your message is sent, so you no longer click its replies. It stays closed when the send fails, when you have moved to another channel or are using the right column, and when the Files or GitHub panel is open (issue #550). An app change only: no bot or protocol change.
 
 ## [0.23.0] - 2026-12-18
