@@ -221,3 +221,69 @@ test("a first mention held for its set-up says so, and the line goes when the me
   });
   await page.until(`document.querySelector("#pd-conversation .pd-composer-line") === null`);
 });
+
+/** The channel's composer tells of one send of a mention: its start, then the name it was queued under. */
+async function sendMention(name: string, meanwhile?: () => Promise<unknown>) {
+  const entry = { id: "e1", text: "again", label: hexOf(2, 32) };
+  const changed = (more: { phase: "calling" | "queued"; name?: string }) =>
+    page.emit("composer:changed", {
+      place: { channel: CHANNEL_ID },
+      state: { ...DRAFT, entries: [{ ...entry, ...more }] },
+    });
+  await changed({ phase: "calling" });
+  await frames(page);
+  await meanwhile?.();
+  await changed({ phase: "queued", name });
+  await frames(page);
+}
+
+/** Two threads in the channel; the name of the second one's opening message. */
+function twoThreads(): { talk: Talk; second: string } {
+  const talk = new Talk();
+  talk.answer();
+  const [, name] = talk.prompted("the second one");
+  return { talk, second: hexOf(name, 16) };
+}
+
+const threadText = () =>
+  page.eval<string>(`document.querySelector("#pd-panel")?.textContent ?? ""`);
+
+test("a mention sent in the channel opens its thread", async () => {
+  const { talk, second } = twoThreads();
+  await app(talk);
+  assert.equal(await exists("#pd-panel .pd-composer-card"), false);
+  await sendMention(second);
+  await page.until(`document.querySelector("#pd-panel .pd-composer-card") !== null`);
+  assert.ok((await threadText()).includes("the second one"));
+});
+
+test("a press in the thread on screen while the mention is on its way keeps that thread", async () => {
+  const { talk, second } = twoThreads();
+  await app(talk);
+  await openThread();
+  await sendMention(second, () => page.click("#pd-panel .pd-composer-card"));
+  assert.ok(!(await threadText()).includes("the second one"));
+});
+
+test("a mention sent with the Files panel drawn keeps the panel", async () => {
+  const { talk, second } = twoThreads();
+  await app(talk);
+  await page.click('.pd-channel-header [aria-label="Files on the bot machine"]');
+  await page.until(`document.querySelector("#pd-panel .pd-files") !== null`);
+  await sendMention(second);
+  assert.equal(await exists("#pd-panel .pd-files"), true);
+  assert.equal(await exists("#pd-panel .pd-composer-card .pd-settings"), false);
+  assert.ok(!(await threadText()).includes("the second one"));
+});
+
+test("a drop on the thread on screen while the mention is on its way keeps that thread", async () => {
+  const { talk, second } = twoThreads();
+  await app(talk);
+  await openThread();
+  await sendMention(second, () =>
+    page.eval(
+      `document.querySelector("#pd-panel .pd-composer-card").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }))`,
+    ),
+  );
+  assert.ok(!(await threadText()).includes("the second one"));
+});

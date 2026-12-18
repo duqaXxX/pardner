@@ -53,6 +53,7 @@ export function SideColumn({
   channel,
   thread,
   panel,
+  onUse,
 }: {
   shown: Side;
   channel: Hex;
@@ -60,9 +61,18 @@ export function SideColumn({
   thread: ReactNode;
   /** The content of `shown` when it is not the thread. */
   panel: ReactNode;
+  /** A press, a key, a wheel or a drop of something dragged, anywhere in the column. */
+  onUse?: () => void;
 }) {
   return (
-    <div className="pd-side-column">
+    // Its handlers only hear that the column is used, on the way to what is used.
+    <div
+      className="pd-side-column"
+      onPointerDownCapture={onUse}
+      onKeyDownCapture={onUse}
+      onWheelCapture={onUse}
+      onDropCapture={onUse}
+    >
       {thread !== undefined && (
         <Cell side="thread" hidden={shown !== "thread"}>
           {thread}

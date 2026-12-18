@@ -3,7 +3,7 @@
  * first asked and told what the main process says of their place. What a panel's composer queued is told to the channel's others, which
  * then draw none of it. `stop` is the one function the activity row and a board row call (plan 5.8).
  */
-import { placeKey } from "../../../composer-rules.ts";
+import { opensThread, placeKey } from "../../../composer-rules.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../model/control.ts";
 import type { Place } from "../model/place.ts";
@@ -24,6 +24,11 @@ export interface ComposersDeps {
   expand?: (place: Place) => void;
   /** Opens a channel's settings window, for a bare `/bind`; a window that may not open one has none and shows a notice. */
   openSettings?: (channel: string) => void;
+  /**
+   * Hears a send of a channel's own composer that opens a thread, when it starts; what it gives back is told once how it ended: the
+   * message's name, or nothing when it was not queued.
+   */
+  sending?: (channel: string) => (name: string | undefined) => void;
 }
 
 /** The Stop of a session: whether it can be pressed, and its press. */
@@ -45,6 +50,33 @@ export interface Composers {
   readonly expand: ((place: Place) => void) | undefined;
   /** The pairing ended: every controller is closed and forgotten; the registry stays for the next. */
   drop(): void;
+}
+
+/** Follows each send of `controller` from its `calling` entry to the answer; an entry first seen later is none of this page's sends. */
+function followSends(controller: Controller, sending: NonNullable<ComposersDeps["sending"]>) {
+  const { channel } = controller.place;
+  const seen = new Set<string>();
+  const calls = new Map<string, (name: string | undefined) => void>();
+  return () => {
+    const { entries } = controller.get();
+    for (const entry of entries) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      // Judged now: the entry's files are emptied once the call has answered.
+      if (
+        entry.phase === "calling" &&
+        entry.label !== undefined &&
+        opensThread(entry.text, (entry.files?.length ?? 0) > 0)
+      )
+        calls.set(entry.id, sending(channel));
+    }
+    for (const [id, answer] of calls) {
+      const entry = entries.find((one) => one.id === id);
+      if (entry?.phase === "calling") continue;
+      calls.delete(id);
+      answer(entry?.phase === "queued" ? entry.name : undefined);
+    }
+  };
 }
 
 /**
@@ -106,6 +138,8 @@ export function createComposers(deps: ComposersDeps): Composers {
       else {
         const claimed = told.get(channel);
         if (claimed) controller.claim(claimed.claims);
+        if (place.thread === undefined && deps.sending)
+          controller.subscribe(followSends(controller, deps.sending));
       }
     }
     return controller;

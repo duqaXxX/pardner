@@ -9,13 +9,25 @@ import { test } from "node:test";
 import type { DraftState, Events, HostApi, Sent } from "../../../desktop/host-interface.ts";
 import { createDrafts } from "../../../desktop/main/composer-drafts.ts";
 import type { Sender } from "../../../desktop/main/router.ts";
+import type { Place } from "../../../desktop/pages/composer/model/place.ts";
 import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import { CHANNEL_ID, CHANNEL_PLACE, conversation, devices, id, MINI } from "./rig.ts";
+import {
+  CHANNEL_ID,
+  CHANNEL_PLACE,
+  conversation,
+  devices,
+  id,
+  MINE,
+  MINI,
+  threadPlace,
+} from "./rig.ts";
 
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
 function system() {
+  /** What the registry told of a channel's sends: the channel at the start, then the name the call ended with. */
+  const followed: [string, (string | undefined)?][] = [];
   const toPage: (() => void)[] = [];
   const toMain: (() => void)[] = [];
   const heard = new Set<(e: { place: object; state: DraftState }) => void>();
@@ -74,6 +86,10 @@ function system() {
   } as unknown as HostApi;
   const composers = createComposers({
     host,
+    sending: (channel) => {
+      followed.push([channel]);
+      return (name) => followed.push([channel, name]);
+    },
     // The channel is faulted: it takes no message window, so a labelled message goes as a send.
     world: () => ({
       reading: conversation(),
@@ -89,12 +105,95 @@ function system() {
   const frame = () => {
     for (const run of frames.splice(0)) run();
   };
-  return { store, composers, pump, frame, linkCalls, host };
+  return { store, composers, pump, frame, linkCalls, host, followed };
 }
 
 const say = (text: string) => ({
   read: () => ({ text, markers: [], label: id(MINI) }),
   empty: text === "",
+});
+
+async function send(s: ReturnType<typeof system>, text: string, place: Place = CHANNEL_PLACE) {
+  const c = s.composers.of(place);
+  void c.load();
+  await s.pump();
+  c.edit(say(text));
+  s.frame();
+  await s.pump();
+  const sent = c.send();
+  await s.pump();
+  await sent;
+}
+
+test("a channel's send is followed from its start to the name it was queued under", async () => {
+  const s = system();
+  await send(s, "/review the branch");
+  assert.deepEqual(s.followed, [[CHANNEL_ID]]);
+  s.linkCalls[0]?.answer({ is: "queued", name: "cd".repeat(16) });
+  await s.pump();
+  assert.deepEqual(s.followed, [[CHANNEL_ID], [CHANNEL_ID, "cd".repeat(16)]]);
+});
+
+test("a send that fails is told with no name", async () => {
+  const s = system();
+  await send(s, "hello");
+  s.linkCalls[0]?.answer({ is: "not-saved" });
+  await s.pump();
+  assert.deepEqual(s.followed, [[CHANNEL_ID], [CHANNEL_ID, undefined]]);
+});
+
+test("a message with a file is followed, also one that starts like a word", async () => {
+  const s = system();
+  const c = s.composers.of(CHANNEL_PLACE);
+  void c.load();
+  await s.pump();
+  const added = s.store.attach(MAIN, {
+    place: CHANNEL_PLACE,
+    name: "log.txt",
+    type: "text/plain",
+    bytes: new Uint8Array([1]),
+  });
+  assert.equal(added.is, "attached");
+  await send(s, "/status is in this log");
+  s.linkCalls[0]?.answer({ is: "queued", name: "cd".repeat(16) });
+  await s.pump();
+  assert.deepEqual(s.followed, [[CHANNEL_ID], [CHANNEL_ID, "cd".repeat(16)]]);
+});
+
+test("a word of the bot, a text for people, a thread's send and a panel's send are not followed", async () => {
+  const word = system();
+  await send(word, "/status");
+  const thread = system();
+  await send(thread, "go on", threadPlace(MINE));
+  const people = system();
+  const c = people.composers.of(CHANNEL_PLACE);
+  void c.load();
+  await people.pump();
+  c.edit({ read: () => ({ text: "hello all", markers: [], label: undefined }), empty: false });
+  people.frame();
+  await people.pump();
+  const said = c.send();
+  await people.pump();
+  await said;
+  const panel = system();
+  const place = { channel: CHANNEL_ID, panel: true };
+  // A panel's draft goes to the bot its panel addresses it to.
+  panel.store.address(MAIN, { place, source: { bot: id(MINI), folder: "/w" }, label: id(MINI) });
+  await send(panel, "hello", place);
+  for (const s of [word, people, thread, panel]) {
+    assert.equal(s.linkCalls.length, 1, "the message was sent");
+    assert.deepEqual(s.followed, []);
+  }
+});
+
+test("a send this page did not see start is not followed", async () => {
+  const s = system();
+  const c = s.composers.of(CHANNEL_PLACE);
+  c.changed({
+    ...s.store.draft(MAIN, { place: CHANNEL_PLACE }),
+    entries: [{ id: "e9", text: "hi", label: id(MINI), phase: "queued", name: "cd".repeat(16) }],
+  });
+  assert.deepEqual(s.followed, []);
 });
 
 test("T1 normal: type, send, link queued", async () => {

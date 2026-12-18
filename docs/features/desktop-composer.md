@@ -83,7 +83,7 @@ The functions of this page:
 
 ## The Electron app's composer hands a task to a bot you mention
 
-- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`, `test/desktop/composer/start-flow.test.ts`, `test/desktop/composer/setup.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/requests/start-page.window.ts`, `test/desktop/requests/start-window.window.ts`
+- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`, `test/desktop/composer/start-flow.test.ts`, `test/desktop/composer/pipe.test.ts`, `test/desktop/sidebar/open-sent.test.ts`, `test/desktop/composer/shell.window.ts`, `test/desktop/composer/setup.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/requests/start-page.window.ts`, `test/desktop/requests/start-window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -130,6 +130,14 @@ The functions of this page:
   The second line also follows a message that the send's own checks refuse: it goes back to the draft. If the
   draft was edited into a word or a shell command while the window was open, nothing is sent and the window says `The
   message is now a command: send it from the composer.`, since a word would change the channel and not this thread.
+- The thread a mention opens comes up beside the conversation by itself, once your message is sent and read back, and
+  takes the place of the thread that was open. The caret stays where it was. It also comes up after the bot's first
+  set-up, and with the bot offline it shows your message waiting. A command of the agent's own, a skill and a
+  `!command` open one too; a word the bot answers itself does not. Nothing opens when the send fails, when you have
+  moved to another channel or to the sessions board, when the Files or GitHub panel is open, or when, while the message
+  is on its way, you open or close a thread yourself or press, type, scroll or drop something in the right column. A send
+  to `New thread` from those panels opens nothing.
+  No setting turns this off.
 - `@mini /bind` with no folder is not sent to the bot, whether or not the bot is set up in the channel. The composer opens
   `Channel Settings…`, the window the sidebar opens, where the bot's `Set up…` or `Change…` shows the folder list, and the
   field is emptied. When that window is open already it is raised. A composer that has its own window cannot open

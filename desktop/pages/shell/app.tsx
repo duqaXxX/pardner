@@ -83,6 +83,7 @@ import { ThreadSearchRow } from "./bar/thread-row.tsx";
 import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
 import { StartCover } from "./cover.tsx";
+import { createOpenSent } from "./open-sent.ts";
 import { useOpening } from "./opening.ts";
 import { OtherKeyBar } from "./other-key.tsx";
 import { ResultsHeader } from "./results/header.tsx";
@@ -200,6 +201,9 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   }, [pages, paired, onBoard, reading]);
 
   useEffect(() => (onBoard ? undefined : thread.follow(choice)), [thread, choice, onBoard]);
+  // The thread a mention opens comes up by itself, unless the person goes elsewhere first.
+  const [openSent] = useState(() => createOpenSent({ reading, thread }));
+  useEffect(() => openSent.screen(onBoard ? undefined : shown), [openSent, shown, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
   useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal });
   useOpening({
@@ -317,6 +321,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     thread.show(left ? undefined : { is: panel.is, channel: at });
   }, [thread, panel, at, left]);
   const column = left ? undefined : drawnSide(panel?.is ?? "thread", open !== undefined, offered);
+  useEffect(() => openSent.panel(column !== undefined && column !== "thread"), [openSent, column]);
   // Files and GitHub cover the thread: a thread nobody sees is no scope to search.
   const inColumn =
     column === "thread" && at !== undefined && open !== undefined
@@ -398,6 +403,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const [composers] = useState(() =>
     createComposers({
       host,
+      sending: openSent.sending,
       frame: inFrame,
       field: webField,
       // Control-G, the window button and the stub's `Show`: the place's window of its own.
@@ -456,9 +462,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     files.drop();
     answers.drop();
     composers.drop();
+    openSent.cancel();
     // A panel is of a channel of the pairing that ended.
     thread.show(undefined);
-  }, [files, answers, composers, thread, paired]);
+  }, [files, answers, composers, openSent, thread, paired]);
 
   const activeBots = useMemo(() => activeBotsOf(link.devices), [link.devices]);
   // One object while nothing it holds changes: the board is built again when it is another.
@@ -600,6 +607,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
           panel={
             column === undefined || at === undefined ? undefined : (
               <SideColumn
+                onUse={openSent.cancel}
                 shown={column}
                 channel={at}
                 thread={
