@@ -10,6 +10,7 @@ import {
   fitsAsPicture,
   isSendable,
   LIMITS,
+  opensThread,
   type Piece,
   putBack,
   refusal,
@@ -276,4 +277,22 @@ test("a prompt ends no work exactly where the bot reads a word of its own in it,
   ])
     assert.equal(endsNoWork(text, false), false, JSON.stringify(text));
   assert.equal(endsNoWork("/status", true), false, "with files the bot reads the text literally");
+});
+
+test("a mention opens a thread unless the bot answers it as its own word", () => {
+  const opens = [
+    "fix it",
+    "/review",
+    "/compact",
+    "/context",
+    "!ls",
+    "/ fix it",
+    "/",
+    "/status now",
+    "/modelx",
+  ];
+  for (const text of opens) assert.equal(opensThread(text, false), true, JSON.stringify(text));
+  const words = ["/status", " /Model opus", "/plan on", "/bind demo", "/status ", "!", " ! "];
+  for (const text of words) assert.equal(opensThread(text, false), false, JSON.stringify(text));
+  for (const text of words) assert.equal(opensThread(text, true), true, "a file makes it a prompt");
 });

@@ -58,8 +58,8 @@ export const placeKey = ({ channel, thread, panel }: PlaceRef): string =>
 const COMMAND = new RegExp(`^[${PY_SPACE}]*(?:!|/[^${PY_SPACE}])`);
 
 /**
- * Whether a labelled message of a channel's composer opens a thread, so that the message window is asked for: any message with files
- * (the bot reads it literally, never as a word, `literal` of `src/chat/relay/inbound.ts`) and a text that is no word and no shell command.
+ * Whether the message window is asked for a labelled message of a channel's composer: for any message with files (the bot reads it
+ * literally, never as a word, `literal` of `src/chat/relay/inbound.ts`) and for a text that is no word and no shell command.
  * The composer asks it of the message it would send, and the main process again of the draft when the window's Send comes.
  */
 export const startsThread = (text: string, files: boolean): boolean => files || !COMMAND.test(text);
@@ -79,17 +79,32 @@ const UPKEEP = "context usage cost stats compact".split(" ");
 const NO_WORK: ReadonlySet<string> = new Set([...WORDS, ...UPKEEP]);
 const WORD_AND_REST = new RegExp(`^[${PY_SPACE}]*/([^${PY_SPACE}]+)[${PY_SPACE}]*([\\s\\S]*)$`);
 
+/** Whether `text` is one of `words`, typed as the bot reads a word; some words are one only with nothing after them. */
+function isWordOf(words: ReadonlySet<string>, text: string): boolean {
+  const [, word, rest] = WORD_AND_REST.exec(text) || [];
+  if (word === undefined) return false;
+  const name = word.toLowerCase();
+  return words.has(name) && (rest === "" || !BARE_ONLY.has(name));
+}
+
 /**
  * Whether a thread's prompt ends no work worth a notification: a word the bot answers itself, or one of the agent's upkeep commands. Any
  * other command of the agent's own (a skill) does, and so does a `!command`, whose output the agent answers. With files the bot reads
  * any text literally.
  */
 export function endsNoWork(text: string, files: boolean): boolean {
-  const [, word, rest] = (!files && WORD_AND_REST.exec(text)) || [];
-  if (word === undefined) return false;
-  const name = word.toLowerCase();
-  return NO_WORK.has(name) && (rest === "" || !BARE_ONLY.has(name));
+  return !files && isWordOf(NO_WORK, text);
 }
+
+const OWN: ReadonlySet<string> = new Set(WORDS);
+const BARE_SHELL = new RegExp(`^[${PY_SPACE}]*![${PY_SPACE}]*$`);
+
+/**
+ * Whether a labelled message of a channel opens a thread the window shows by itself: any message with files, and any text that is no
+ * word the bot answers itself. The agent's own commands and a `!command` open one; `startsThread` is the message window's question.
+ */
+export const opensThread = (text: string, files: boolean): boolean =>
+  files || (!isWordOf(OWN, text) && !BARE_SHELL.test(text));
 
 /** A file of a draft as the rules see it: its bytes stay in the main process. */
 export interface Piece {
