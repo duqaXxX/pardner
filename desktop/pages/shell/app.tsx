@@ -50,7 +50,7 @@ import { useCardHoldsThread, ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer, homeOf } from "../panels/viewer/model.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { opensReply } from "../reply/open.ts";
-import { boardInputs } from "../requests/board/board.ts";
+import { boardInputs, unreadChannels, unreadThreads } from "../requests/board/board.ts";
 import { SessionsEntry } from "../requests/board/entry.tsx";
 import type { ReadMarks } from "../requests/board/read-marks.ts";
 import { placeKey } from "../requests/board/read-marks.ts";
@@ -355,6 +355,30 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const covered = viewed !== undefined || committing || itemShown || Boolean(slots?.card);
   const onScreen = drawsThread(column, covered);
   const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
+  // The channels the sidebar marks unread and the threads the shown channel's list marks, by the same reading of the marks as the
+  // board's rows. Each is read as one string, so that a delivery that changes neither renders nothing.
+  const readOrDelivered = useCallback(
+    (listener: () => void) => {
+      const offReading = reading.subscribe(listener);
+      const offMarks = shell.marks.subscribe(listener);
+      return () => {
+        offReading();
+        offMarks();
+      };
+    },
+    [reading, shell.marks],
+  );
+  const drawnPlace = onScreen ? placed : undefined;
+  const unreadIds = useSyncExternalStore(readOrDelivered, () =>
+    unreadChannels(reading.snapshot().reading, shell.marks, drawnPlace),
+  );
+  const unreadKeys = useSyncExternalStore(readOrDelivered, () =>
+    shown === undefined
+      ? ""
+      : unreadThreads(reading.snapshot().reading, shown, shell.marks, drawnPlace),
+  );
+  const unread = useMemo(() => new Set(unreadIds.split(",") as Hex[]), [unreadIds]);
+  const unreadInList = useMemo(() => new Set(unreadKeys.split(",")), [unreadKeys]);
 
   // What the owner chose and answered on the cards: above the panel, which unmounts when it is closed.
   const [answers] = useState(() => createAnswers({ host, reading, link: shell.link }));
@@ -536,6 +560,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               open={openSections}
               onOpen={layout.openSections}
               {...(shown !== undefined && !onBoard && { chosen: shown })}
+              {...(choice !== undefined && !onBoard && uncovered && { picked: choice })}
+              unread={unread}
               board={
                 <SessionsEntry
                   store={reading}
@@ -703,6 +729,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               reading={reading}
               channel={shown}
               open={open}
+              unread={unreadInList}
               presence={presence}
               faulted={faulted}
               files={files}

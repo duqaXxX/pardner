@@ -1,4 +1,26 @@
-/* The menu bar panel: 290 wide, the rows 440 high at most, the usage on the sidebar's ground. */
+/* The menu bar panel: 290 wide, the rows 440 high at most, the whole of it on the sidebar's ground. */
+
+/* The sidebar's colours stand for the page's, so that the rows of the board and the foot are drawn with them. */
+body {
+  --color-bg: var(--color-side);
+  --color-text: var(--color-side-text);
+  --color-muted: var(--color-side-muted);
+  --color-surface: var(--color-side-surface);
+  --color-raised: var(--color-side-raised);
+  --color-hover: var(--color-side-surface);
+  --color-line: var(--color-side-line);
+  --color-composer-line: var(--color-side-line);
+  --color-brand: var(--color-side-brand);
+  --color-brand-ink: var(--color-side);
+  --color-brand-soft: var(--color-side-brand-soft);
+  --color-brand-text: var(--color-side-brand);
+  --color-agent-soft: var(--color-side-surface);
+  --color-agent-text: var(--color-side-light-wait);
+  --color-ok-text: var(--color-side-light-on);
+  --color-del-bg: var(--color-side-raised);
+  --color-del-text: var(--color-side-del-text);
+}
+
 .pd-panel {
   width: 290px;
 }
@@ -146,8 +168,6 @@
   flex-direction: column;
   gap: calc(var(--space-gap) * 1.5);
   padding: 8px;
-  background: var(--color-side);
-  color: var(--color-side-text);
 }
 
 /* No box, no strip. */

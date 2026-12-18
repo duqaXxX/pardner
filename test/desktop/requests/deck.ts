@@ -10,7 +10,7 @@ import {
   setOwn,
   takeViews,
 } from "../../../desktop/pages/shared/reading/reading.ts";
-import type { MessageView } from "../../../src/protocol/index.ts";
+import type { FileView, MessageView } from "../../../src/protocol/index.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 2;
@@ -48,6 +48,7 @@ interface SendOptions {
   re?: Ref;
   thread?: Ref;
   name?: number;
+  files?: FileView[];
   /** The link's tag of a field message. */
   field?: MessageView["field"];
 }
@@ -86,6 +87,7 @@ export class Deck {
       ...(options.re && { re: options.re }),
       ...(options.thread && { thread: options.thread }),
       ...(options.field && { field: options.field }),
+      ...(options.files && { files: options.files }),
     });
     const placed = { ...view, channel: filled(channel, 32) };
     this.views.push(placed);

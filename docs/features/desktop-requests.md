@@ -35,7 +35,7 @@ The functions of this page:
 | A shell command | `Run this command?` | The whole command and `in <folder>` | `Run`, `Don’t run` |
 | A held message | `Send anyway?` | `Another session is working in this folder`, with that session's title when it is known | `Send anyway`, `Don’t send` |
 | A terminal's session | The bot's title | | `Go`, `Cancel`; `Cancel` alone while the terminal is busy |
-| A setup, from an older bot | `Set up this session` | `Model`, `Effort` and, when the bot offers it, `Bypass` | `Start` |
+| A setup, from an older bot | `Set up this session` | `Model`, `Effort` and, when the bot offers it, `Bypass permissions` | `Start` |
 
 - The words of a request are drawn as text, never as Markdown, with hidden and direction-changing characters
   written as `[U+XXXX]`.
@@ -77,7 +77,7 @@ The functions of this page:
 - A card takes the keyboard only when you click it or move to it with Tab, and shows a ring while it has it. A
   right click, a Control-click, and a drag, double click or triple click that selects text do not give it the
   keyboard; a card that already had it keeps it.
-- A right click in `Other`, on a picker or on the `Bypass` switch opens no menu.
+- A right click in `Other`, on a picker or on the `Bypass permissions` switch opens no menu.
 - Return presses the first button and Escape the second. A focused button acts on its own; Return on a focused
   option of a question presses `Answer` and leaves the option as it is (Space picks it).
 - On a busy terminal's card Return does nothing, also on `Cancel`, and Escape cancels.

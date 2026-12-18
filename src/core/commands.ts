@@ -196,7 +196,7 @@ export const WORD = {
   guide: "guide",
   bind: "bind",
   unbind: "unbind",
-  bypass: "bypass",
+  bypass: "bypass-permissions",
   plan: "plan",
   status: "status",
   stop: "stop",
@@ -275,6 +275,8 @@ export function parseCommand(text: string, bare: string = text): Command | null 
       return { kind: "bind", path: named }; // alone, it lists the folders a session can start in
     case "unbind":
       return rest === "" ? { kind: "unbind" } : invalid(word);
+    // `bypass` is the word the app's buttons send and every earlier release took: it stays as an alias.
+    case "bypass-permissions":
     case "bypass":
       switch (named.toLowerCase()) {
         case "on":
@@ -282,7 +284,7 @@ export function parseCommand(text: string, bare: string = text): Command | null 
         case "off":
           return { kind: "bypass", on: false };
         default:
-          return invalid(word, texts.RULE_BYPASS);
+          return invalid(WORD.bypass, texts.RULE_BYPASS);
       }
     case "plan":
       switch (named.toLowerCase()) {

@@ -746,7 +746,14 @@ test("a box for each account on the sidebar's ground, and no strip with none", a
     0,
     "the panel's box is open and has no chevron",
   );
-  assert.equal(await page.eval("document.querySelector('.pd-panel-usage').dataset.ground"), "side");
+  assert.equal(await page.eval("document.querySelector('.pd-panel').dataset.ground"), "side");
+  // The whole panel is on the sidebar's ground, the header and the foot as the boxes, and its words are the sidebar's.
+  assert.deepEqual(
+    await page.eval(
+      "[getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.pd-panel h1')).color]",
+    ),
+    ["rgb(31, 51, 87)", "rgb(244, 246, 250)"],
+  );
 });
 
 test("the panel's box names a bot with no valid login", async () => {

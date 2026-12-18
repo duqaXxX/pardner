@@ -61,13 +61,16 @@ The functions of this page:
   removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
   its line is in neither, since the channel's header names it; a line with no context, no tokens and no git part is
   shown whole, as its last part cannot be told from the model or the branch.
-- The mode mark of the data (`⏸ plan`, `⏸ plan, then ⚡ bypass`, `⚡ bypass`) comes from the thread's `settings` while they
+- The mode mark of the data (`⏸ plan mode on`, `⏸ plan mode on, then ⚡ bypass permissions on`, `⚡ bypass permissions on`) comes from the thread's `settings` while they
   are newer than the session line, so it moves when the bot says plan mode was lost; after a turn's end has written a
   newer line, it is the one that line holds.
-- A thread in Normal shows the mode in force in the same place, as `Normal (auto)`, when its bot's `settings` name it
-  (`runs`), and nothing when they do not. The Claude bot names Claude Code's modes `ask first` (`default`), `accept
-  edits`, `auto` and `don't ask`, and writes the settings again each time Claude Code reports another mode. It stays under a newer line that has no mark of its own, since a bot writes its
-  settings only when they change.
+- A thread whose bypass is off shows the mode in force in the same place, in the words of the terminal's status bar (`auto mode on`), when its bot's `settings` name it
+  (`runs`), and nothing when they do not. The Claude bot names Claude Code's modes `accept edits on`, `auto mode on` and `don't ask on`, and nothing for the plain `default` (the terminal's `manual mode on`), and writes the settings again each time Claude Code reports another mode. It stays under a newer line that has no mark of its own, since a bot writes its
+  settings only when they change. A bot of an earlier release names its modes `ask first`, `accept edits`, `auto` and `don't ask`, and the app shows them as the bot wrote them.
+- The model and the effort are drawn from the thread's `settings` too while those are newer than the session line, so a new thread shows
+  them before its first turn ends and `/model` or `/effort` show at once, by the name in the bot's model list (a model the list
+  does not hold keeps the name the last line gave, and shows as its value where there is none). A model or an effort that the settings leave at `default` is the line's, which names what ran. Once a
+  turn's end has written a newer line, it is the one that line holds. The context, the tokens and the branch come only from the line. The mode mark, the model, the advisor, the effort and the tokens are in bold, and the rest of the line in the muted colour, apart from the branch's added and removed counts.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
 - `advisor <model>` follows the model while the thread runs with an advisor. It is read from the thread's `settings` and
   shown once, by the name in the bot's model list. A thread set to
@@ -210,7 +213,8 @@ The functions of this page:
 - While a session runs and the relay says its bot is not connected, the row at the foot says `Bot offline`, with no task
   list and no `Stop`; the summary says `Bot offline` in a grey pill. Nothing changes while the app does not know who is
   connected, and a session that waits for you keeps its words.
-- A `Work done` notification comes at the prompt's answer, except when a background task outlives that turn: then it
+- A `Work done` notification comes at the answer of a prompt that is work
+  ([which prompts are not](desktop-system.md)), except when a background task outlives that turn: then it
   comes once, at the message the bot writes to close the work after the turn that reports the task. If the bot never
   writes that message, no notification comes for that work, also when the report is in the thread. None comes either if
   the work is stopped (with `Stop`, or with `/stop` typed in the thread or at the top of the channel) or the bot is

@@ -217,7 +217,7 @@ test("a window opened late asks the link again, and draws the folder, the list a
     await page.eval(
       "[...document.querySelectorAll('input[type=radio]:checked')].map((e) => e.value)",
     ),
-    ["normal", "off"],
+    ["default", "off"],
     "a choice in each of the two controls",
   );
   assert.equal(
@@ -225,6 +225,11 @@ test("a window opened late asks the link again, and draws the folder, the list a
     "The bot uses the permission mode your Claude Code settings give on its Mac. In auto mode, most actions run without asking.",
   );
   assert.equal(await text(".pd-form-note"), "Your message to mini is sent once it is set up.");
+  assert.equal(
+    await page.style(".pd-form-note", "font-size"),
+    "12px",
+    "the other notes stay fine print",
+  );
   assert.equal(await text(button), "Set up and send");
   assert.equal(await off(), false);
   await waitFor("the window to follow the page", async () => (await asked("fitWindow")).length > 0);
@@ -319,11 +324,17 @@ test("a click on a mode keeps Return on the button, and a held Return sends once
   assert.equal(await text("h1 > span:last-child"), "mini in #01010101");
   assert.equal(await text(button), "Save");
   assert.equal(await text(".pd-form-note"), "Threads already open keep what they use.");
+  // Two points larger than the fine print and in the brand's colour, as under the cards of Channel Settings.
+  assert.equal(await page.style(".pd-form-note", "font-size"), "14px");
+  assert.equal(
+    await page.style(".pd-form-note", "color"),
+    await computed(page, "color", "var(--color-brand-text)"),
+  );
   assert.equal(await off(), true, "nothing changed");
   await page.click(".pd-setup-modes label:nth-of-type(2)");
   await says(
     ".pd-setup-help",
-    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+    "The bot proposes a plan first. Once you approve it, it works in your default mode.",
   );
   await page.keys([
     { type: "keyDown", keyCode: "Return" },
@@ -343,9 +354,9 @@ test("Mode and Bypass are picked each on its own: Plan with On says so, with the
   const bypass = 'input[name="bypass"]';
   const picked = () =>
     page.eval("[...document.querySelectorAll('input[type=radio]:checked')].map((e) => e.value)");
-  assert.deepEqual(await texts(".pd-setup-pickers > span"), ["Mode", "Bypass"]);
-  assert.deepEqual(await texts(".pd-setup-modes span"), ["Normal", "Plan", "Off", "On"]);
-  assert.deepEqual(await texts(".pd-setup-note"), [], "no note under Normal");
+  assert.deepEqual(await texts(".pd-setup-pickers > span"), ["Mode", "Bypass permissions"]);
+  assert.deepEqual(await texts(".pd-setup-modes span"), ["Default", "Plan", "Off", "On"]);
+  assert.deepEqual(await texts(".pd-setup-note"), [], "no note under Default");
   assert.equal(await page.style(`${bypass}[value=on]`, "cursor"), "pointer", "the pointing hand");
   await page.click(`${mode}[value=plan]`);
   await page.click(`${bypass}[value=on]`);
@@ -368,9 +379,9 @@ test("Mode and Bypass are picked each on its own: Plan with On says so, with the
     note.bottom <= foot.top,
     `the note ends at ${note.bottom}, the foot starts at ${foot.top}`,
   );
-  await page.click(`${mode}[value=normal]`);
+  await page.click(`${mode}[value=default]`);
   await says(".pd-setup-help", "The bot acts without asking. Use only in folders you trust.");
-  assert.deepEqual(await picked(), ["normal", "on"], "Bypass stays as it was");
+  assert.deepEqual(await picked(), ["default", "on"], "Bypass stays as it was");
   await page.click(`${mode}[value=plan]`);
   await page.click(button);
   await sends(1);
@@ -498,7 +509,7 @@ test("the advisor's hint takes the form's width, and each mode segment is half a
     await rect(page, ".pd-setup-help"),
   ];
   assert.ok(help.top - modes.bottom >= 16, `${help.top - modes.bottom} points under the segments`);
-  // The Normal line, the longest of the three, wraps inside the form: nothing of it is cut and it ends above the foot.
+  // The Default line, the longest of the three, wraps inside the form: nothing of it is cut and it ends above the foot.
   const room = await page.eval<{ wide: number; tall: number }>(
     `(() => { const p = document.querySelector(".pd-setup-help");
       return { wide: p.scrollWidth - p.clientWidth, tall: p.scrollHeight - p.clientHeight }; })()`,
@@ -513,6 +524,19 @@ test("the advisor's hint takes the form's width, and each mode segment is half a
   assert.equal(widths.length, 4);
   for (const { own, asked } of widths)
     assert.ok(Math.abs(own - asked * 1.5) <= 1, JSON.stringify(widths));
+});
+
+test("the list shows five rows, and every label of the values stays on one line", async () => {
+  await open({ folder: API });
+  const list = await rect(page, ".pd-setup-list");
+  assert.equal(list.bottom - list.top, 160, "five rows of 30 points, the padding and the border");
+  const labels = await page.eval<number[]>(
+    `[...document.querySelectorAll('.pd-setup-pickers > label, .pd-setup-pickers > span')].map((e) => e.getBoundingClientRect().height)`,
+  );
+  assert.equal(labels.length, 5, "Model, Effort, Advisor, Mode and Bypass permissions");
+  for (const height of labels) assert.ok(height <= 26, `a label is ${height} points tall`);
+  const widest = await rect(page, ".pd-setup-pickers > span:last-of-type");
+  assert.ok(widest.right <= 600, "inside the window");
 });
 
 test("a bot that told no model has its pickers off, with the reason", async () => {

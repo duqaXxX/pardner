@@ -8,7 +8,7 @@
       "content": {
         "say": "footer",
         "markdown": "4m 12s",
-        "session": "⚡ bypass · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
+        "session": "⚡ bypass permissions on · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
         "usage": {
           "at": 1763999820000,
           "session": {
@@ -24,7 +24,7 @@
       "reads": {
         "kind": "turn-end",
         "duration": "4m 12s",
-        "session": "⚡ bypass · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
+        "session": "⚡ bypass permissions on · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
         "usage": {
           "at": 1763999820000,
           "session": {
@@ -43,12 +43,12 @@
       "content": {
         "say": "footer",
         "markdown": "12s",
-        "session": "⏸ plan · Opus 5.5"
+        "session": "⏸ plan mode on · Opus 5.5"
       },
       "reads": {
         "kind": "turn-end",
         "duration": "12s",
-        "session": "⏸ plan · Opus 5.5",
+        "session": "⏸ plan mode on · Opus 5.5",
         "usage": null
       }
     },
@@ -175,7 +175,7 @@
       "content": {
         "say": "turn-end",
         "markdown": "4m 12s",
-        "session": "⚡ bypass · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
+        "session": "⚡ bypass permissions on · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
         "usage": {
           "at": 1763999820000,
           "cost": 1.84
@@ -184,7 +184,7 @@
       "reads": {
         "kind": "turn-end",
         "duration": "4m 12s",
-        "session": "⚡ bypass · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
+        "session": "⚡ bypass permissions on · Opus 5.5 · advisor Opus · effort high · main (+12,-3) · ctx 34% · 182.0k tokens · demo/project",
         "usage": {
           "at": 1763999820000,
           "cost": 1.84
@@ -196,12 +196,12 @@
       "content": {
         "say": "turn-end",
         "markdown": "12s",
-        "session": "⏸ plan · Opus 5.5"
+        "session": "⏸ plan mode on · Opus 5.5"
       },
       "reads": {
         "kind": "turn-end",
         "duration": "12s",
-        "session": "⏸ plan · Opus 5.5",
+        "session": "⏸ plan mode on · Opus 5.5",
         "usage": null
       }
     },

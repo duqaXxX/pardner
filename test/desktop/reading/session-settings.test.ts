@@ -324,17 +324,17 @@ test("each pair of switches has its help line and its name", () => {
   assert.equal(modeHelp(B), "The bot acts without asking. Use only in folders you trust.");
   assert.equal(
     modeHelp(P),
-    "The bot proposes a plan first. Once you approve it, it works in your normal mode.",
+    "The bot proposes a plan first. Once you approve it, it works in your default mode.",
   );
   assert.equal(
     modeHelp(PB),
     "The bot proposes a plan first. Once you approve it, it works without asking.",
   );
   assert.deepEqual([N, B, P, PB].map(switchesTitle), [
-    "Normal",
-    "Bypass",
+    "Default",
+    "Bypass permissions",
     "Plan",
-    "Plan, then bypass",
+    "Plan, then bypass permissions",
   ]);
 });
 

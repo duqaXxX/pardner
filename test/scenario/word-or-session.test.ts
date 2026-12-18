@@ -24,7 +24,9 @@ test("a word with a channel line: the line names the prompt, and the answer says
   const world = World.make(t);
   await world.start();
   const seen = watch(world);
-  const sent = await world.owner.says(world.channel, "/bypass on", { handled: seen.handled });
+  const sent = await world.owner.says(world.channel, "/bypass-permissions on", {
+    handled: seen.handled,
+  });
   await world.settle();
   assert.deepEqual(seen.verdicts, [false]);
   assert.deepEqual(seen.answers(), [["notice", named(texts.BYPASS_UNAVAILABLE, NAMES), sent.id]]);

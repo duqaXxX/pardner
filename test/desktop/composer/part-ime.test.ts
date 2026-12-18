@@ -116,6 +116,7 @@ function rig(slowRead = 0) {
     sendDraft: rec("sendDraft", () => ({ is: "sent", entry: "e1", generation: 2 })),
     send: rec("send", () => ({ is: "queued", name: "ab".repeat(16) })),
     askSetup: rec("askSetup", () => ({ is: "opened" })),
+    askStart: rec("askStart", () => ({ is: "opened" })),
     removeFile: rec("removeFile", () => true),
     dismiss: rec("dismiss", () => undefined),
     settled: rec("settled", () => undefined),

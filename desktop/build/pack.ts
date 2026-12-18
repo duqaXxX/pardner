@@ -120,28 +120,36 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
   rmSync(join(resources, "electron.icns"));
   cpSync(join(DESKTOP, "build", "icon.icns"), join(resources, "icon.icns"));
   const files = join(resources, "app");
-  mkdirSync(join(files, "out"), { recursive: true });
+  // The compiled main process holds `desktop/` and `src/` side by side, as its imports ask.
+  const packed = join(files, "desktop");
+  mkdirSync(join(packed, "out"), { recursive: true });
   // The whole compiled folder: `main/` imports the contract (`host-interface.js`, `shape.js`) from beside it.
   cpSync(join(stage, "main-js"), files, { recursive: true });
-  // Apart from it: the link's output holds `desktop/` and `src/` side by side, as its imports ask.
-  cpSync(join(stage, "link-js"), join(files, "link"), { recursive: true });
-  cpSync(join(stage, "pages"), join(files, "out", "pages"), { recursive: true });
-  cpSync(join(stage, "preload"), join(files, "out", "preload"), { recursive: true });
+  // Apart from it: the link is compiled by its own project, `desktop/` and `src/` side by side too.
+  cpSync(join(stage, "link-js"), join(packed, "link"), { recursive: true });
+  cpSync(join(stage, "pages"), join(packed, "out", "pages"), { recursive: true });
+  cpSync(join(stage, "preload"), join(packed, "out", "preload"), { recursive: true });
   // The menu bar item's images are committed, not built: where `main/os/menu-bar.js` looks for them.
-  cpSync(join(DESKTOP, "build", "menu-bar"), join(files, "build", "menu-bar"), { recursive: true });
+  cpSync(join(DESKTOP, "build", "menu-bar"), join(packed, "build", "menu-bar"), {
+    recursive: true,
+  });
   const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string;
   // A development app tells the commit it was packed from, as a bot's dev pack does (`build.json`); a release carries none.
   const commit = set === "dev" ? checkoutCommit(ROOT) : null;
   const manifest = {
     ...JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8")),
     // The packed app starts the compiled entry; the development manifest names the `.ts` one.
-    main: "main/index.js",
+    main: "desktop/main/index.js",
     productName: name,
     version,
     identifier,
     ...(commit !== null && { build: commit }),
   };
-  writeFileSync(join(files, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  // Twice: Electron reads the one at the app's root, and `main/app.js` imports the one beside `main/`, which
+  // `tsc` copies there as the development manifest holds it.
+  for (const folder of [files, packed]) {
+    writeFileSync(join(folder, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  }
 
   const plist = join(app, "Contents", "Info.plist");
   const set_ = (key: string, value: string) => `Set :${key} ${value}`;

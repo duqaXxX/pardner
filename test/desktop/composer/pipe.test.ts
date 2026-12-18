@@ -10,7 +10,7 @@ import type { DraftState, Events, HostApi, Sent } from "../../../desktop/host-in
 import { createDrafts } from "../../../desktop/main/composer-drafts.ts";
 import type { Sender } from "../../../desktop/main/router.ts";
 import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import { CHANNEL_PLACE, conversation, devices, id, MINI } from "./rig.ts";
+import { CHANNEL_ID, CHANNEL_PLACE, conversation, devices, id, MINI } from "./rig.ts";
 
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const settle = () => new Promise<void>((done) => setImmediate(done));
@@ -64,6 +64,7 @@ function system() {
     settled: (a: never) => invoke(() => store.settled(MAIN, a)),
     send: async () => ({ is: "queued", name: "ab".repeat(16) }),
     askSetup: async () => ({ is: "opened" }),
+    askStart: async () => ({ is: "opened" }),
     acknowledgeUndelivered: async () => {},
     showEmoji: async () => {},
     onComposerChanged: (l: never) => {
@@ -73,7 +74,12 @@ function system() {
   } as unknown as HostApi;
   const composers = createComposers({
     host,
-    world: () => ({ reading: conversation(), devices: devices(), channels: undefined }),
+    // The channel is faulted: it takes no message window, so a labelled message goes as a send.
+    world: () => ({
+      reading: conversation(),
+      devices: devices(),
+      channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] },
+    }),
     changes: () => () => {},
     frame: (run) => {
       frames.push(run);

@@ -335,6 +335,8 @@ export class ProfileWriter {
     const named = {
       ...configured,
       panels: PROFILE_PANELS,
+      // The bot reads a prompt's `start`: the app lets its owner choose a new thread's settings only for a bot that says so.
+      start: true as const,
       ...marks,
       ...(models?.length ? { models } : {}),
       ...(folders ? { folders, ...(root === undefined ? {} : { root }) } : {}),

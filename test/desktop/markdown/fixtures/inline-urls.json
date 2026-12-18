@@ -1709,7 +1709,9 @@
 ["http://h℀c.com/","http://ha/cc.com/"],
 ["http://h⁇c.com/","http://h??c.com/"],
 ["http://h﹟c.com/","http://h#c.com/"],
-["http://h¨c.com/","http://xn--h c-eec.com/"],
+["http://h¨c.com/","http://xn--h c-eec.com/"]
+],
+"runtime": [
 ["http://h؝c.com/",null],
 ["http://hࡰc.com/",null]
 ]

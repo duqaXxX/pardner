@@ -17,12 +17,11 @@ test("the Claude back end declares what the core adapts to", () => {
       bypass: "bypassPermissions",
       plan: "plan",
       names: {
-        default: "ask first",
-        acceptEdits: "accept edits",
-        auto: "auto",
-        dontAsk: "don't ask",
-        plan: "plan",
-        bypassPermissions: "bypass",
+        acceptEdits: "accept edits on",
+        auto: "auto mode on",
+        dontAsk: "don't ask on",
+        plan: "plan mode on",
+        bypassPermissions: "bypass permissions on",
       },
     },
     subagents: true,
@@ -71,9 +70,9 @@ test("the declared capabilities cannot be changed by who reads them", () => {
   assert.ok(Object.isFrozen(CAPABILITIES.images?.types));
 });
 
-test("every mode the SDK names has the owner's word, of 1 to 64 characters", () => {
-  // `PermissionMode` of `sdk.d.ts`, SDK 0.3.350.
-  const modes = ["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"];
+test("every mode the SDK names but the plain one has the owner's word, of 1 to 64 characters", () => {
+  // `PermissionMode` of `sdk.d.ts`, SDK 0.3.351; `default` has none: the terminal's `manual mode on` is the plain case.
+  const modes = ["acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"];
   const names = CAPABILITIES.permissionModes.names ?? {};
   assert.deepEqual(Object.keys(names).sort(), [...modes].sort());
   for (const name of Object.values(names))

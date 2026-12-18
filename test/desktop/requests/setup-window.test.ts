@@ -236,10 +236,10 @@ test("the other forms stay as they were: no word is refused them, and none of th
       for (const argument of goods("window:open"))
         assert.equal(senderMayCall("form", binding, "window:open", argument), false, what);
   }
-  // The form kind gained those two requests with the set-up, then a bot's picture to convert (P9), and no other.
+  // The form kind gained those two requests with the set-up, then a bot's picture to convert (P9), then the message window's Send, and no other.
   assert.deepEqual(
     [...WINDOWS.form.may].sort(),
-    [...FORM_REQUESTS, "setup:step", "window:open", "picture:convert"].sort(),
+    [...FORM_REQUESTS, "setup:step", "window:open", "picture:convert", "start:send"].sort(),
   );
 });
 

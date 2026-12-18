@@ -29,6 +29,7 @@ import {
   type Shape,
   text,
   union,
+  visibleCodePoints,
   word,
 } from "./shape.ts";
 
@@ -116,6 +117,23 @@ const textMessage = {
   thread: maybe(ref),
   text: text(MAX_TEXT),
 };
+/**
+ * What a new thread starts with, chosen in its window (new thread window design, section 4): the five values of a channel's defaults, in
+ * the wire shape of kind 8 (`SessionChoice`): plan with bypass is mode `bypass` with `plan: true`, and `plan` is `true` beside `bypass` alone.
+ * The three texts are counted in code points and refuse the hidden ones, as the bot's reader of a start does (`defaultsOf`).
+ */
+const startFields = object({
+  model: visibleCodePoints(128, 1),
+  effort: visibleCodePoints(32, 1),
+  mode: word("normal", "plan", "bypass"),
+  plan: maybe(flag),
+  advisor: maybe(visibleCodePoints(128, 1)),
+});
+export type StartChoice = Of<typeof startFields>;
+const startChoice: Shape<StartChoice> = {
+  is: (v): v is StartChoice =>
+    startFields.is(v) && (v.plan === undefined || (v.plan === true && v.mode === "bypass")),
+};
 const promptMessage = {
   is: word("prompt"),
   channel: id,
@@ -126,6 +144,7 @@ const promptMessage = {
   control: maybe(flag), // a word of the channel, such as `/bind`
   open: maybe(flag),
   panel: maybe(text(64)), // a panel's request, through the Panels channel
+  start: maybe(startChoice), // a new thread's own start: the main process writes it (`start:send`), no page's send carries one
   about,
 };
 
@@ -248,6 +267,7 @@ const plainContent = union(
       }),
       object({ is: word("settings"), channel: id }),
       object({ is: word("edit-bot"), bot: id }),
+      object({ is: word("start"), channel: id, bot: id }),
     ),
   }),
   object({
@@ -676,6 +696,12 @@ export const REQUESTS = {
   // The first mention of a bot not set up (plan 5.6): the main process opens the set-up and holds the message while it works. This is the
   // composer's only way to a set-up window, so that no ask goes unrecorded.
   "composer:setup": toMain("askSetup", object({ place, bot: id })),
+  // A labelled message that would open a thread (new thread window design, section 4): the main process opens the message window and
+  // follows it. The message stays in its draft until the window's Send.
+  "composer:start": toMain("askStart", object({ place, bot: id })),
+  // The message window's Send: what the thread starts with. Only the window the main process follows may send it.
+  // No `choice` when the window's pickers were off (the bot reports no defaults, or does not read a start): the thread starts as the channel's defaults say.
+  "start:send": toMain("sendStart", object({ choice: maybe(startChoice) })),
 } as const;
 
 export type Channel = keyof typeof REQUESTS;
@@ -853,6 +879,11 @@ export interface Results {
   "composer:dismiss": undefined;
   "composer:settled": undefined;
   "composer:setup": Results["window:open"];
+  // `starting`: the message window of this composer's channel and bot was already open (raised, nothing said).
+  "composer:start": { is: "opened" | "starting" } | undefined;
+  // `no-mention`: the draft no longer carries the bot's label; `now-command`: it is now a word or a shell command, which opens no thread;
+  // `no-message`: the draft holds nothing that can be sent, or the send refused it. Nothing went.
+  "start:send": { is: "sent" | "no-mention" | "now-command" | "no-message" };
 }
 /**
  * One file of a pick with a place, as a page hears it: stored in the draft as a chip, a picture whose bytes come once for the page to make
@@ -1128,7 +1159,7 @@ const names = <T extends string>(...lines: string[]) =>
 const SYSTEM = "window:content window:close menu:pop clipboard:write link:open prefs:get";
 const MESSAGES = "channels:send channels:delete-messages channels:acknowledge";
 const DRAFTS =
-  "composer:draft composer:set composer:attach composer:remove composer:send composer:tick composer:address composer:dismiss composer:settled composer:setup";
+  "composer:draft composer:set composer:attach composer:remove composer:send composer:tick composer:address composer:dismiss composer:settled composer:setup composer:start";
 const LIVE =
   "link:light link:present link:relay link:devices link:channels link:reading prefs:changed";
 // A window that hears LIVE can ask for the state it missed (`link:sync`): the main process keeps none of the text events.
@@ -1188,10 +1219,10 @@ export const WINDOWS = {
   },
   form: {
     ...kind("app://form", "form", { width: 480, height: 400 }, true),
-    // `setup:step` is a set-up's alone, and `window:open` a channel's settings form's (`senderMayCall`)
+    // `setup:step` is a set-up's alone, `start:send` the message window's, and `window:open` a channel's settings form's (`senderMayCall`)
     may: names<Channel>(
       "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
-      `dialog:open picture:convert window:fit setup:step window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
+      `dialog:open picture:convert window:fit setup:step start:send window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
     ),
     // `versions:changed` is for the Edit bot form, which shows the bot's version.
     hears: names<keyof Events>(`versions:changed ${LIVE}`),
@@ -1245,7 +1276,7 @@ export type WindowKind = keyof typeof WINDOWS;
 /** The channel and the bot a window was opened with, and the subject its content names (`about`), if any. */
 export interface Binding {
   channel: string;
-  /** Absent for one window: a channel's settings form, bound to its channel alone. */
+  /** Absent for two windows: a channel's settings form and a message window, bound to their channel alone. */
   bot?: string;
   about?: { channel: string; thread?: string; repository?: string };
 }
@@ -1253,13 +1284,14 @@ export interface Binding {
  * The binding of a window opened with `content`: the main process keeps it with the window. `null`
  * for a window that has none. An issue's window sends to the Panels channel (`channel`) and names
  * the channel the issue is for in `about`. A file's window sends nothing that names a channel. Of
- * the forms, a set-up is bound to its channel and bot and a channel's settings to its channel.
+ * the forms, a set-up is bound to its channel and bot, a channel's settings and a message window to their channel.
  */
 export const bindingOf = (content: Content): Binding | null => {
   if (content.kind === "form") {
     const { form } = content;
     if (form.is === "setup") return { channel: form.channel, bot: form.bot };
-    return form.is === "settings" ? { channel: form.channel } : null;
+    // A message window has no bot in its binding: `setupOf` reads a binding with a bot as a set-up, whose sends it must not have.
+    return form.is === "settings" || form.is === "start" ? { channel: form.channel } : null;
   }
   if (content.kind !== "issue") return null;
   const { channel, bot, about } = content;
@@ -1297,6 +1329,7 @@ function maySetUp(bound: { channel: string; bot: string }, argument: unknown): b
     m.thread === undefined &&
     m.panel === undefined &&
     m.about === undefined &&
+    m.start === undefined &&
     (m.files as unknown[]).length === 0 &&
     ((m.images as unknown[] | undefined) ?? []).length === 0
   );
@@ -1348,6 +1381,7 @@ function mayAskIssue(argument: unknown): boolean {
     m.open === true &&
     !m.control &&
     m.thread === undefined &&
+    m.start === undefined &&
     (m.files as unknown[]).length === 0 &&
     ((m.images as unknown[] | undefined) ?? []).length === 0 &&
     PANEL_FIELDS.every((field) => m[field] === undefined || fields.includes(field))
@@ -1359,6 +1393,10 @@ const asksPanel = (argument: unknown): boolean => {
   const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
   return PANEL_FIELDS.some((field) => m[field] !== undefined);
 };
+
+/** Whether a message to send carries a new thread's start: only the main process writes one, from `start:send`. */
+const carriesStart = (argument: unknown): boolean =>
+  (argument as { message?: { start?: unknown } } | undefined)?.message?.start !== undefined;
 
 /** Whether a message to send is a thread's note. */
 const isNote = (argument: unknown): boolean =>
@@ -1380,7 +1418,8 @@ const opensFile = (argument: unknown): boolean => {
  * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
  * other form tells a set-up's step. The composer's window opens no window (its set-up goes through
- * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel.
+ * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel. `start:send` is a bound
+ * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start`.
  */
 export function senderMayCall(
   kind: WindowKind,
@@ -1394,10 +1433,15 @@ export function senderMayCall(
     return false;
   // A thread's note is written from the thread's head, which the main window alone draws.
   if (request === "channels:send" && kind !== "main" && isNote(argument)) return false;
+  // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows.
+  if ((request === "channels:send" || request === "composer:send") && carriesStart(argument))
+    return false;
   const setup = setupOf(kind, binding);
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));
   if (request === "setup:step") return false;
+  // The message window is a form bound to its channel; the main process follows one window, so this only keeps the other forms out.
+  if (request === "start:send") return binding !== null;
   // A pick with a place fills a composer's draft: the windows that hold one alone may ask it.
   if (request === "dialog:open" && kind !== "main" && kind !== "composer")
     return (argument as { place?: unknown } | undefined)?.place === undefined;

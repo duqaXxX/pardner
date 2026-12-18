@@ -20,7 +20,7 @@ export const NOT_REPORTED =
 const NOT_FOR_MODEL = "Not for this model";
 /** The segments of the two controls, the one that is off first. */
 const MODES: readonly Option[] = [
-  { value: "normal", name: "Normal" },
+  { value: "normal", name: "Default" },
   { value: "plan", name: "Plan" },
 ];
 const BYPASS: readonly Option[] = [

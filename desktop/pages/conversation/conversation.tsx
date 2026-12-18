@@ -34,6 +34,8 @@ export interface ConversationProps {
   channel: Hex;
   /** The key of the open thread, whose message stands on the selected band. */
   open: string | undefined;
+  /** The keys of the threads with a reply not read, none when absent. */
+  unread?: ReadonlySet<string> | undefined;
   presence: BotsPresence;
   /** The link stopped sending in this channel. */
   faulted: boolean;
@@ -55,6 +57,7 @@ function Messages({
   channel,
   reading,
   open,
+  unread,
   presence,
   files,
   opens,
@@ -108,6 +111,7 @@ function Messages({
               joins={joins.has(message.position)}
               selected={opensThread(message, channel, open)}
               queued={promptQueued(message, thread)}
+              unread={unread?.has(message.key) ?? false}
               offline={offlineBot(message, thread, presence, reading)}
               away={thread !== undefined && runsAway(thread, presence)}
               folder={bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder}

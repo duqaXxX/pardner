@@ -42,7 +42,7 @@ function sessionLine(turnEnd: TurnEndFields, now: number): string | undefined {
   const context = value("context");
   const tokens = value("tokens");
   const parts = [
-    turnEnd.planning ? "⏸ plan" : turnEnd.bypass ? "⚡ bypass" : undefined,
+    turnEnd.planning ? "⏸ plan mode on" : turnEnd.bypass ? "⚡ bypass permissions on" : undefined,
     value("model"),
     advisor && `advisor ${advisor}`,
     effort && `effort ${effort}`,

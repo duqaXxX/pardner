@@ -1,7 +1,7 @@
 {
   "structure": "thread-answers-content",
   "version": 1,
-  "source": "session settings in the composer design (#72), section 3.5, 2026-12-01 (app unit U3, review round 1, row 4); synthetic ids. `content` is the JSON of a kind 1 message of the bot's, a line that answers /model, /effort, /bypass or /plan in a thread (`say`: tell); `answers` is the id of the owner's message that held the word, as a reader takes it: the sender's 64 lowercase hex digits and then the name's, at least one byte; null when it skips the field and draws the line as any other. The field is optional and independent of `settings`: a bot older than the field writes none, and the app then draws the line",
+  "source": "session settings in the composer design (#72), section 3.5, 2026-12-01 (app unit U3, review round 1, row 4); synthetic ids. `content` is the JSON of a kind 1 message of the bot's, a line that answers /model, /effort, /bypass-permissions or /plan in a thread (`say`: tell); `answers` is the id of the owner's message that held the word, as a reader takes it: the sender's 64 lowercase hex digits and then the name's, at least one byte; null when it skips the field and draws the line as any other. The field is optional and independent of `settings`: a bot older than the field writes none, and the app then draws the line",
   "cases": [
     {
       "name": "a confirmation names the word's message",

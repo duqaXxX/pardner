@@ -1,6 +1,6 @@
 /**
  * The words that set what a channel's next thread starts with, typed at the top of the channel:
- * the agent's own `/model`, `/effort` and `/advisor`, and `/bypass` and `/plan`. Each is answered by one
+ * the agent's own `/model`, `/effort` and `/advisor`, and `/bypass-permissions` and `/plan`. Each is answered by one
  * notice carrying the defaults as stored; a refusal carries none. A word with no value answers the
  * defaults as they are. A value is checked against the newest model list the daemon's run knows;
  * while there is none, a model is accepted as typed and an effort is checked against the agent's

@@ -133,10 +133,13 @@ test("the close button says what it does and closes", async () => {
 
 test("the session's data stand in the bot's order without its folder, each in its own way, the context and the tokens at the right", async () => {
   const talk = new Talk();
-  turnEnd(talk, "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo");
+  turnEnd(
+    talk,
+    "⚡ bypass permissions on · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo",
+  );
   await show(page, talk, { panel: 700 });
   assert.deepEqual(await all(page, ".pd-session > *", "el.textContent"), [
-    "⚡ bypass",
+    "⚡ bypass permissions on",
     "Opus 5.5",
     "main +12 −3",
     "Context 50%",
@@ -160,7 +163,7 @@ test("the session's data stand in the bot's order without its folder, each in it
   assert.equal((await rect(page, ".pd-session-fill")).width, 24);
   assert.equal(
     await page.eval("document.querySelector('.pd-session').title"),
-    "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens",
+    "⚡ bypass permissions on · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens",
     "the folder the bot wrote last is in no part and not in the tooltip",
   );
   const row = await rect(page, ".pd-session");
@@ -223,6 +226,11 @@ test("the advisor of the thread's settings is drawn once after the model, and no
   );
   assert.deepEqual(await facts(), ["Opus 5.5", "advisor Haiku 5.5", "effort low", "Context 7%"]);
   assert.equal(
+    await page.style(".pd-session-advisor", "font-weight"),
+    "600",
+    "the advisor is a value",
+  );
+  assert.equal(
     await page.eval("document.querySelector('.pd-session').title"),
     "Opus 5.5 · advisor Haiku 5.5 · effort low · ctx 7%",
   );
@@ -242,10 +250,13 @@ test("the mode mark is the one of the thread's newest settings, whatever the ses
     bypass: mode === "bypass",
   });
   const talk = new Talk();
-  turnEnd(talk, "⏸ plan · Opus 5.5 · effort low", undefined, settings("plan"));
+  turnEnd(talk, "⏸ plan mode on · Opus 5.5 · effort low", undefined, settings("plan"));
   await show(page, talk, { panel: 700 });
   const facts = () => all(page, ".pd-session > *", "el.textContent");
-  assert.deepEqual(await facts(), ["⏸ plan", "Opus 5.5", "effort low"]);
+  assert.deepEqual(await facts(), ["⏸ plan mode on", "Opus 5.5", "effort low"]);
+  // The values stand out as the model does, the mark and the effort too.
+  for (const value of [".pd-session-mark", ".pd-session-model", ".pd-session-effort"])
+    assert.equal(await page.style(value, "font-weight"), "600", value);
   // The line on a plan mode that ended carries settings and no session line: the last turn's line stays.
   const tells = async (mode: string, done: string) => {
     const from = talk.views.length;
@@ -264,12 +275,12 @@ test("the mode mark is the one of the thread's newest settings, whatever the ses
     await page.eval("document.querySelector('.pd-session').title"),
     "Opus 5.5 · effort low",
   );
-  await tells("bypass", `${first} === '⚡ bypass'`);
-  assert.deepEqual(await facts(), ["⚡ bypass", "Opus 5.5", "effort low"]);
+  await tells("bypass", `${first} === '⚡ bypass permissions on'`);
+  assert.deepEqual(await facts(), ["⚡ bypass permissions on", "Opus 5.5", "effort low"]);
   assert.deepEqual(await problems(page), []);
 });
 
-test("the head names the mode in force of a Normal thread and both marks of a plan with bypass after it (#328)", async () => {
+test("the head names the mode in force of a Default thread and both marks of a plan with bypass after it (#328)", async () => {
   const settings = (mode: string, bypass: boolean, runs?: string) => ({
     model: "opus",
     effort: "low",
@@ -278,18 +289,25 @@ test("the head names the mode in force of a Normal thread and both marks of a pl
     ...(runs !== undefined && { runs }),
   });
   const talk = new Talk();
-  turnEnd(talk, "Opus 5.5 · effort low", undefined, settings("normal", false, "auto"));
+  turnEnd(talk, "Opus 5.5 · effort low", undefined, settings("normal", false, "auto mode on"));
   await show(page, talk, { panel: 700 });
   const facts = () => all(page, ".pd-session > *", "el.textContent");
-  assert.deepEqual(await facts(), ["Normal (auto)", "Opus 5.5", "effort low"]);
+  assert.deepEqual(await facts(), ["auto mode on", "Opus 5.5", "effort low"]);
   const tells = async (said: object, done: string) => {
     const from = talk.views.length;
     talk.put(1, BOT, { say: "tell", markdown: "ok", settings: said }, { inThread: true });
     await more(page, talk, from, done);
   };
   const first = "document.querySelector('.pd-session > :first-child')?.textContent";
-  await tells(settings("plan", true, "plan"), `${first} === '⏸ plan, then ⚡ bypass'`);
-  assert.deepEqual(await facts(), ["⏸ plan, then ⚡ bypass", "Opus 5.5", "effort low"]);
+  await tells(
+    settings("plan", true, "plan"),
+    `${first} === '⏸ plan mode on, then ⚡ bypass permissions on'`,
+  );
+  assert.deepEqual(await facts(), [
+    "⏸ plan mode on, then ⚡ bypass permissions on",
+    "Opus 5.5",
+    "effort low",
+  ]);
   await tells(settings("normal", false), `${first} === 'Opus 5.5'`);
   assert.deepEqual(await facts(), ["Opus 5.5", "effort low"], "a bot that names none draws none");
   assert.deepEqual(await problems(page), []);
@@ -309,7 +327,7 @@ test("a work's end newer than the thread's settings draws its own line's mode ma
       { inThread: true },
     );
   const talk = new Talk();
-  turnEnd(talk, "⏸ plan · Opus 5.5 · effort low", undefined, { ...settings, mode: "plan" });
+  turnEnd(talk, "⏸ plan mode on · Opus 5.5 · effort low", undefined, { ...settings, mode: "plan" });
   tells(talk, "normal");
   await show(page, talk, { panel: 700 });
   const facts = () => all(page, ".pd-session > *", "el.textContent");
@@ -317,17 +335,18 @@ test("a work's end newer than the thread's settings draws its own line's mode ma
   assert.deepEqual(await facts(), ["Opus 5.5", "effort low"]);
   // A session that cannot name its model writes its line and no settings.
   let from = talk.views.length;
-  turnEnd(talk, "⚡ bypass · effort high");
-  await more(page, talk, from, `${first} === '⚡ bypass'`);
-  assert.deepEqual(await facts(), ["⚡ bypass", "effort high"]);
+  turnEnd(talk, "⚡ bypass permissions on · effort high");
+  await more(page, talk, from, `${first} === '⚡ bypass permissions on'`);
+  assert.deepEqual(await facts(), ["⚡ bypass permissions on", "effort high"]);
   from = talk.views.length;
   tells(talk, "plan");
-  await more(page, talk, from, `${first} === '⏸ plan'`);
-  assert.deepEqual(await facts(), ["⏸ plan", "effort high"]);
+  await more(page, talk, from, `${first} === '⏸ plan mode on'`);
+  // Settings newer than the line say the model and the effort too: those are the ones in force now.
+  assert.deepEqual(await facts(), ["⏸ plan mode on", "opus", "effort low"]);
   assert.deepEqual(await problems(page), []);
 });
 
-test("a thread in plan mode with no session line yet draws the mark alone", async () => {
+test("a thread in plan mode with no session line yet draws the mark, and the model and effort of its settings", async () => {
   const talk = new Talk();
   talk.put(
     1,
@@ -340,7 +359,11 @@ test("a thread in plan mode with no session line yet draws the mark alone", asyn
     { inThread: true },
   );
   await show(page, talk, { panel: 700 });
-  assert.deepEqual(await all(page, ".pd-session > *", "el.textContent"), ["⏸ plan"]);
+  assert.deepEqual(await all(page, ".pd-session > *", "el.textContent"), [
+    "⏸ plan mode on",
+    "opus",
+    "effort low",
+  ]);
 });
 
 test("a narrow panel cuts the branch first, on one line", async () => {
@@ -420,7 +443,7 @@ const field = (talk: Talk, slot: "title" | "settings" | "work", content: object)
 test("the head draws the thread's slots over the bot's messages, and the mode mark of the newer of its work and settings slots", async () => {
   const talk = new Talk();
   talk.say("title", "From the text");
-  turnEnd(talk, "⏸ plan · Haiku 5.5 · effort low", 0.5, {
+  turnEnd(talk, "⏸ plan mode on · Haiku 5.5 · effort low", 0.5, {
     model: "haiku",
     effort: "low",
     mode: "plan",
@@ -448,7 +471,7 @@ test("the head draws the thread's slots over the bot's messages, and the mode ma
   const facts = () => all<string>(page, ".pd-session > *", "el.textContent");
   assert.deepEqual(await texts(page, ".pd-thread-title"), ["From the field"]);
   assert.deepEqual(await facts(), [
-    "⚡ bypass",
+    "⚡ bypass permissions on",
     "Opus 5.5",
     "advisor haiku",
     "effort high",
@@ -459,9 +482,9 @@ test("the head draws the thread's slots over the bot's messages, and the mode ma
   // A newer work slot: its line is newer than the settings, so its own mark stands, and the slot is whole: no cost.
   const first = "document.querySelector('.pd-session > :first-child')?.textContent";
   let from = talk.views.length;
-  field(talk, "work", { session: "⏸ plan · Opus 5.5 · effort high" });
-  await more(page, talk, from, `${first} === '⏸ plan'`);
-  assert.deepEqual(await facts(), ["⏸ plan", "Opus 5.5", "advisor haiku", "effort high"]);
+  field(talk, "work", { session: "⏸ plan mode on · Opus 5.5 · effort high" });
+  await more(page, talk, from, `${first} === '⏸ plan mode on'`);
+  assert.deepEqual(await facts(), ["⏸ plan mode on", "Opus 5.5", "advisor haiku", "effort high"]);
   // A newer settings slot: its mode is the mark again.
   from = talk.views.length;
   field(talk, "settings", {

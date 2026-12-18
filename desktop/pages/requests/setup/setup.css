@@ -67,8 +67,9 @@
   border-color: var(--color-brand);
 }
 
+/* Five rows of 30 points, the 4 points of padding on each side and the border. */
 .pd-setup-list {
-  height: 280px;
+  height: 160px;
   padding: 4px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
@@ -121,15 +122,16 @@
 
 .pd-setup-pickers {
   display: grid;
-  grid-template-columns: 72px minmax(0, 240px) minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 240px) minmax(0, 1fr);
   align-items: center;
-  gap: 14px 8px;
+  gap: 14px 24px;
 }
 
 /* The labels stand in the first column and the menus in the second: the third holds only what spans past them. */
 .pd-setup-pickers > label,
 .pd-setup-pickers > span {
   grid-column: 1;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-muted);

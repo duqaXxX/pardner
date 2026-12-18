@@ -132,7 +132,7 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
       !(got?.plan && got.bypass)
     ) {
       if (!(await ask(SessionWord.plan(true)))) return;
-      return fail(`Update ${view().name} to combine Plan and Bypass`);
+      return fail(`Update ${view().name} to combine Plan and Bypass permissions`);
     }
     // The form stays off: the window closes, and the step is said before the main process says `closed`.
     await step("done");

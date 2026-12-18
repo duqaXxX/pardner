@@ -8,6 +8,7 @@ import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
 import "../shared/base.css";
 import { BotSetup } from "../requests/setup/form.tsx";
+import { NewThread } from "../requests/start/form.tsx";
 import { EditBot } from "../settings/bot-form.tsx";
 import { ChannelSettings } from "../settings/channel-panel.tsx";
 import { host } from "./host.ts";
@@ -22,6 +23,7 @@ const FORMS: { [Is in Form["is"]]?: (form: Extract<Form, { is: Is }>) => ReactNo
   setup: (form) => <BotSetup form={form} />,
   "edit-bot": (form) => <EditBot form={form} />,
   settings: (form) => <ChannelSettings form={form} />,
+  start: (form) => <NewThread form={form} />,
 };
 
 // The app's appearance. The answer and the events come in the order the main process sends them.

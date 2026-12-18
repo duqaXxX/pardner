@@ -51,6 +51,24 @@ test("a message of a channel's composer has no thread, whatever its kind", () =>
   assert.equal(written({ is: "prompt", channel, bot, text: "hi", files: [] }).thread, undefined);
 });
 
+test("a prompt's start is written as a sorted key, in the shape of the channel's defaults on the wire", () => {
+  const start = (choice: object) =>
+    written({ is: "prompt", channel, bot, text: "go", files: [], start: choice as never }).content;
+  assert.equal(
+    start({ model: "opus", effort: "high", mode: "plan", advisor: "sonnet" }),
+    '{"start":{"advisor":"sonnet","effort":"high","mode":"plan","model":"opus"},"text":"go"}',
+  );
+  // Plan with bypass is mode `bypass` with `plan: true`, as `wireDefaults` writes it.
+  assert.equal(
+    start({ plan: true, mode: "bypass", model: "default", effort: "default" }),
+    '{"start":{"effort":"default","mode":"bypass","model":"default","plan":true},"text":"go"}',
+  );
+  assert.equal(
+    written({ is: "prompt", channel, bot, text: "go", files: [] }).content,
+    '{"text":"go"}',
+  );
+});
+
 test("a prompt is kind 2 to the bot, its content {text} alone when it asks nothing more", () => {
   const draft = written({
     is: "prompt",

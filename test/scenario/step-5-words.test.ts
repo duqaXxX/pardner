@@ -113,14 +113,14 @@ test("/stop ends the turn that runs, in a thread or in the channel, and says so 
 });
 
 // The words of the daemon this pair can serve: no bypass mode, no file upload, no thread tags or pins,
-// so `/bypass`, `/open`, `/tag`, `/untag`, `/pin` and `/unpin` are refused when typed and the help does not offer
+// so `/bypass-permissions`, `/open`, `/tag`, `/untag`, `/pin` and `/unpin` are refused when typed and the help does not offer
 // them. The daemon always has a way
 // to update itself, so `/pardner` is offered. It keeps no record of trust: the `/bind` line is the
 // one that speaks of none.
 const OFFERED_WORDS = texts.HELP_WORDS_ANY.map((line) => named(line, NAMES)).filter(
   (line) =>
     ![
-      "`/bypass",
+      "`/bypass-permissions",
       "`/plan",
       "`/memory",
       "`/skills",
@@ -181,17 +181,17 @@ test("an agent command typed with ! reaches the agent as the command it names", 
   await world.finish();
 });
 
-test("/bypass is refused by an agent with one permission mode, and /open by a chat that shares no file", async (t) => {
+test("/bypass-permissions is refused by an agent with one permission mode, and /open by a chat that shares no file", async (t) => {
   const world = World.make(t);
   await world.start();
   const thread = await session(world);
 
-  await world.owner.says(world.channel, "/bypass on", { thread });
-  await world.owner.says(world.channel, "/bypass off", { thread });
+  await world.owner.says(world.channel, "/bypass-permissions on", { thread });
+  await world.owner.says(world.channel, "/bypass-permissions off", { thread });
   assert.deepEqual(world.kinds(thread).slice(2), [
-    ["message", "/bypass on"],
+    ["message", "/bypass-permissions on"],
     ["notice", named(texts.BYPASS_UNAVAILABLE, NAMES)],
-    ["message", "/bypass off"],
+    ["message", "/bypass-permissions off"],
     ["notice", named(texts.BYPASS_UNAVAILABLE, NAMES)],
   ]);
   assert.equal(
@@ -209,10 +209,10 @@ test("/bypass is refused by an agent with one permission mode, and /open by a ch
   );
 
   // Typed in the channel, each says where it belongs.
-  await world.owner.says(world.channel, "/bypass on");
+  await world.owner.says(world.channel, "/bypass-permissions on");
   await world.owner.says(world.channel, "/open");
   assert.deepEqual(channelLines(world).slice(-4), [
-    ["message", "/bypass on"],
+    ["message", "/bypass-permissions on"],
     ["notice", named(texts.BYPASS_UNAVAILABLE, NAMES)],
     ["message", "/open"],
     ["notice", texts.OPEN_TOP_LEVEL],

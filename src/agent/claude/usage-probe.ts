@@ -24,8 +24,8 @@ import { type StructuredUsage, StructuredUsageMissingError } from "./usage-struc
 
 const logger = getLogger("pardner.agent.claude.usage-probe");
 
-// As long as the turn-end message waits for the limits (`USAGE_WAIT`): past it the text is asked
-// inside the read's own minute. The `/usage` run after good limits waits as long, and then gives
+// As long as `/status` waits for the limits (`USAGE_WAIT`): past it the text is asked inside the
+// read's own minute. The `/usage` run after good limits waits as long, and then gives
 // the limits with no date.
 const STRUCTURED_WAIT = 10_000;
 

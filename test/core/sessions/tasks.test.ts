@@ -49,23 +49,18 @@ async function logged(work: () => void | Promise<void>): Promise<string[]> {
 
 test("a task that fails with nobody asking for its result is logged by name and place, not words", async () => {
   // A promise nobody awaits fails in silence, so the task logs its failure itself.
-  for (const immediate of [false, true]) {
-    const lines = await logged(async () => {
-      const task = new Task(
-        async () => {
-          throw new TypeError("the words of the failure");
-        },
-        { immediate },
-      );
-      await task.settled();
+  const lines = await logged(async () => {
+    const task = new Task(async () => {
+      throw new TypeError("the words of the failure");
     });
-    assert.equal(lines.length, 1, String(immediate));
-    assert.match(
-      lines[0] as string,
-      / ERROR pardner\.core\.sessions\.tasks: a task failed: TypeError \(at /,
-    );
-    assert.doesNotMatch(lines[0] as string, /the words of the failure/);
-  }
+    await task.settled();
+  });
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0] as string,
+    / ERROR pardner\.core\.sessions\.tasks: a task failed: TypeError \(at /,
+  );
+  assert.doesNotMatch(lines[0] as string, /the words of the failure/);
 });
 
 test("the words of a failure never pass for the place it was thrown", async () => {
@@ -105,22 +100,6 @@ test("a task whose result was asked for, and a task that was cancelled, are not 
     await cancelled.settled();
   });
   assert.deepEqual(lines, []);
-});
-
-test("a task made to start at once has started when it is made, and another on the next turn", async () => {
-  const order: string[] = [];
-  const now = new Task(
-    async () => {
-      order.push("at once");
-    },
-    { immediate: true },
-  );
-  const later = new Task(async () => {
-    order.push("next turn");
-  });
-  order.push("made");
-  await Promise.all([now.settled(), later.settled()]);
-  assert.deepEqual(order, ["at once", "made", "next turn"]);
 });
 
 test("a semaphore lets its limit of holders in and the next one in when a place is given back", async () => {

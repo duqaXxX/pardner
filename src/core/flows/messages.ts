@@ -842,6 +842,13 @@ export function messages(
       await talk.unbound(channel, answering(message));
       return;
     }
+    // What the owner chose for this thread with its first message (the app's message window), kept
+    // beside the thread's entry until its session id is stored: a Cancel, a stop or a restart
+    // before the first turn leaves it for his next message. The channel's defaults are not touched.
+    if (message.start !== undefined && opened.neverRan && opened.startChoice === null) {
+      opened.startChoice = message.start;
+      state.setStart(channel, thread, message.start);
+    }
     await submitToSession(
       message,
       opened,

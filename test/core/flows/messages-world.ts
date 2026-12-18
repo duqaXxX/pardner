@@ -20,6 +20,7 @@ import type {
   StartOptions,
 } from "../../../src/agent/seam.ts";
 import {
+  type ChannelDefaults,
   type ChatCapabilities,
   ChatError,
   type ChatInbound,
@@ -532,6 +533,8 @@ export interface Own {
   readonly plain?: string;
   readonly bare?: string;
   readonly literal?: boolean;
+  /** What the thread this top-level message opens starts with, as the owner chose it with the message. */
+  readonly start?: ChannelDefaults;
   readonly content?: () => Promise<PromptContent | null>;
 }
 
@@ -756,6 +759,7 @@ export class MessagesWorld {
       plain: own.plain ?? own.text,
       bare: own.bare ?? own.text,
       literal: own.literal ?? false,
+      ...(own.start !== undefined && { start: own.start }),
       content: own.content ?? (async () => own.text),
     } satisfies InboundMessage);
   }

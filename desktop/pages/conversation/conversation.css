@@ -98,6 +98,15 @@
   text-align: left;
 }
 
+/* A reply not read, as the sidebar and the sessions board mark it. */
+.pd-summary-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+
 .pd-summary-replies {
   color: var(--color-brand-text);
   font-size: 13px;

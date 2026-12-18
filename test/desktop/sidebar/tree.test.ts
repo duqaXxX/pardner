@@ -7,6 +7,7 @@ import {
   countsOf,
   creatingLine,
   emptyHint,
+  holdsUnread,
   homeOf,
   refusalLine,
   rowName,
@@ -177,6 +178,18 @@ test("a folded section counts the sessions waiting in its channels and its subse
   assert.equal(waitingSum(tree, section(0xa3), counts), undefined, "the next one is no subsection");
   assert.equal(waitingSum(tree, section(0xa4), counts), 1);
   assert.equal(waitingSum(tree, "gone", counts), undefined);
+});
+
+test("a section holds an unread channel of its own or of a subsection", () => {
+  const tree = treeOf(
+    held(1, 2),
+    layout([0xa1, "Both", []], [0xa2, "Inside", [1], 0xa1], [0xa3, "Quiet", [2]]),
+  );
+  const unread = new Set([channel(1)]);
+  assert.equal(holdsUnread(tree, section(0xa1), unread), true, "the subsection's");
+  assert.equal(holdsUnread(tree, section(0xa2), unread), true);
+  assert.equal(holdsUnread(tree, section(0xa3), unread), false);
+  assert.equal(holdsUnread(tree, "gone", unread), false);
 });
 
 test("a channel is named by its name, else by the first 4 bytes of its id", () => {

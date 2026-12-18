@@ -23,6 +23,7 @@ import {
   names,
   open,
   openedOn,
+  PREFS,
   paired,
   rightClick,
   tell,
@@ -122,13 +123,23 @@ test("the header tells the folder and what new threads start with, the folder wh
   botState(talk, "/srv/code/work/api");
   await app(talk);
   await page.until(`document.querySelector(${literal(FACTS)}).textContent !== ""`);
-  assert.equal(await text(FACTS), "api · New threads: opus · Effort high · Normal");
+  assert.equal(await text(FACTS), "api · New threads: opus · effort high");
   const title = await page.eval<string>(`document.querySelector(${literal(FACTS)}).title`);
   assert.ok(
-    /^[^:\n]+: \/srv\/code\/work\/api · opus · Effort high · Normal$/.test(title),
+    /^[^:\n]+: \/srv\/code\/work\/api · opus · effort high$/.test(title),
     `the tooltip says ${title}`,
   );
   assert.equal((await rect(page, "#pd-header")).height, 54);
+  // The values stand out as a thread's model does; the folder and `New threads:` stay in the muted colour.
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(${literal(`${FACTS} .pd-fact-value`)})].map((el) => [el.textContent, getComputedStyle(el).fontWeight])`,
+    ),
+    [
+      ["opus", "600"],
+      ["effort high", "600"],
+    ],
+  );
 });
 
 test("a name that fills the header takes the facts' room, and a short one leaves it", async () => {
@@ -247,6 +258,19 @@ test("a summary's click opens its thread: the band, and the history asks its pag
   await page.until(has(`${block(talk.prompt)}[data-selected]`));
   await waitFor("the thread's page", async () => (await asked()).length === 1);
   assert.equal((await asked())[0], keyOf(talk.prompt).slice(64));
+});
+
+test("an unread reply is marked in the sidebar and on its thread until the thread is opened", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk, { prefs: { ...PREFS, read: { floor: 0, marks: {} } } });
+  await page.until(has(".pd-summary-unread"));
+  await page.until(has(".pd-side .pd-row-dot"));
+  const label = await page.eval<string>(`document.querySelector(".pd-summary").ariaLabel`);
+  assert.match(label, /, Unread reply$/);
+  await page.click(".pd-summary");
+  await page.until(gone(".pd-summary-unread"));
+  await page.until(gone(".pd-side .pd-row-dot"));
 });
 
 test("another channel chosen lets the thread go, and it does not come back", async () => {

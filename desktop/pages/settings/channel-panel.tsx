@@ -11,14 +11,9 @@ import { openWorld } from "../requests/setup/world.ts";
 import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { bareChannelName, botPictures } from "../shared/reading/naming.ts";
-import {
-  botCards,
-  botsToSetUp,
-  EMPTY_LINE,
-  FOOTER,
-  OFFERED_LINE,
-  OPEN_THREADS_NOTE,
-} from "./channel-model.ts";
+import { OPEN_THREADS_NOTE } from "../shared/reading/session-settings.ts";
+import { FactValues } from "../shared/usage/fact-values.tsx";
+import { botCards, botsToSetUp, EMPTY_LINE, FOOTER, OFFERED_LINE } from "./channel-model.ts";
 import "./channel-panel.css";
 
 export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings" }> }) {
@@ -71,7 +66,9 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
                 <bdi dir="ltr">{card.folder}</bdi>
               </dd>
               <dt>New threads</dt>
-              <dd className="pd-channel-value">{card.starts}</dd>
+              <dd className="pd-channel-value">
+                {card.facts.length === 0 ? card.starts : <FactValues values={card.facts} />}
+              </dd>
               {card.state !== undefined && <dd className="pd-channel-state">{card.state}</dd>}
             </dl>
           </section>

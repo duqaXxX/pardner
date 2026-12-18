@@ -106,6 +106,7 @@ function rig({ late = false } = {}) {
       drafts.hold(arg.place, arg.bot);
       return { is: "opened" as const };
     },
+    askStart: async () => ({ is: "opened" as const }),
     dismiss: async (arg: Parameters<HostApi["dismiss"]>[0]) => drafts.dismiss(MAIN, clone(arg)),
     settled: async (arg: Parameters<HostApi["settled"]>[0]) => drafts.settled(MAIN, clone(arg)),
     removeFile: async (arg: Parameters<HostApi["removeFile"]>[0]) => drafts.remove(MAIN, arg),
@@ -122,7 +123,12 @@ function rig({ late = false } = {}) {
     reading: ReadingState;
     devices: DevicesState | undefined;
     channels: ChannelsState | undefined;
-  } = { reading: conversation(), devices: devices(), channels: undefined };
+  } = {
+    reading: conversation(),
+    devices: devices(),
+    // The channel is faulted: it takes no message window, so a labelled message goes as a send, which is what these tests are about.
+    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] },
+  };
   const linked = new Set<() => void>();
   const composers = createComposers({
     host,
@@ -158,7 +164,7 @@ function rig({ late = false } = {}) {
       world.channels = {
         outboxes: { [CHANNEL_ID]: items },
         undelivered: { [CHANNEL_ID]: refused },
-        faulted: [],
+        faulted: [CHANNEL_ID],
       } as unknown as ChannelsState;
       for (const listener of [...linked]) listener();
     },
@@ -518,6 +524,7 @@ test("a channel's refused send does not write over the same bot named again: onl
 
 test("a first mention from the panel is held, with its lines", async () => {
   const r = rig();
+  r.world.channels = undefined; // a channel that takes its windows
   r.world.reading = withProfile(r.world.reading, MINI, { name: "mini", folders: [], root: "/srv" });
   const c = await r.of(PANEL);
   c.address(mini);
@@ -541,6 +548,7 @@ test("a send addresses the panel's composer again, so a later first mention is h
   await r.tick(c, path("/w/a.ts"));
   await r.send(c);
   assert.equal(r.calls.length, 1, "the bot was ready");
+  r.world.channels = undefined; // a channel that takes its windows
   r.world.reading = withProfile(r.world.reading, MINI, { name: "mini", folders: [], root: "/srv" });
   await r.tick(c, path("/w/b.ts"));
   await r.send(c);
@@ -549,6 +557,7 @@ test("a send addresses the panel's composer again, so a later first mention is h
 
 test("a first mention of ticks alone is held: the label the panel addressed is in main, and a message put back brings its lines", async () => {
   const r = rig();
+  r.world.channels = undefined; // a channel that takes its windows
   r.world.reading = withProfile(r.world.reading, MINI, { name: "mini", folders: [], root: "/srv" });
   const c = await r.of(PANEL);
   c.address(mini);

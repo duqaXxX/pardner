@@ -42,7 +42,8 @@ The functions of this page:
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the session's title, the time of the last reply, and `Running`
   or `Waiting for you`, or `Bot offline` while the session runs and its bot is not connected. A thread between people has
-  no avatar and no state.
+  no avatar and no state. A dot stands before the replies of a session that has ended with a reply you have not
+  read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
 - A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an
@@ -174,10 +175,11 @@ table as it was when opened, and it closes when the Mac's pairing ends.
 ### Details
 
 The header shows `#` and the channel's name on one line, and after the name, in smaller grey text, where the channel's new
-threads start: the bot's folder as a path below the bot's root, then `New threads:` and the model, the effort and the mode, then `Advisor` and
-its model while one is set, for example `pardner/demo · New threads: Opus 5.5 · Effort high · Normal` for a folder `<root>/pardner/demo`.
+threads start: the bot's folder as a path below the bot's root, then `New threads:` and what they start with in the words and the order of a thread's data (the
+mode mark, nothing for the default mode, then the model, `advisor` and its model while one is set, and `effort` with its level), for example
+`pardner/demo · New threads: Opus 5.5 · effort high` for a folder `<root>/pardner/demo`. The folder and `New threads:` are in the muted colour and each value is in bold, as the model of a thread's data is.
 A folder that is the root itself, one outside it, or one of a bot that tells no root shows its last part alone. It reads what `Channel Settings…` lists, so after `New threads:` it says `not known
-yet` in place of the three values until the bot has reported them, and it shows nothing while no bot has a folder in the
+yet` in place of those values until the bot has reported them, and it shows nothing while no bot has a folder in the
 channel. A bot whose folder is gone or cannot be used (not trusted, missing, unreadable) is left out of the line, of the
 count and of the hover; `Channel Settings…` says why. Hovering the line shows each bot's whole folder. A channel with
 several bots shows one line when they have the same folder and the same values, and `N bots` (the count) when they differ;

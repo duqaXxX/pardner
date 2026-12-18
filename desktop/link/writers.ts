@@ -46,6 +46,7 @@ function prompt(platform: Pick<Platform, "sha256">, message: Extract<Outgoing, {
     open: message.open || undefined,
     panel: message.panel,
     about: message.about,
+    start: message.start,
     // A panel's own fields, as the bot reads them (`#panel` of the relay chat): an empty text is kept
     sha: message.sha,
     item: message.item,

@@ -29,6 +29,8 @@ export interface BlockProps {
   /** The message's thread is the open one. */
   selected: boolean;
   queued: boolean;
+  /** The session under the message has a reply not read. */
+  unread: boolean;
   /** The name of the bot whose offline line stands under the prompt. */
   offline: string | undefined;
   /** The session under the message runs and its bot is offline. */
@@ -111,6 +113,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
               thread={session}
               bot={senders.session}
               open={selected}
+              unread={props.unread}
               onOpen={() => props.onOpenThread({ channel, root: session.key })}
             />
           </div>

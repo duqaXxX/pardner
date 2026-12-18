@@ -19,7 +19,7 @@ a thread that holds no session, where a word reads as being about that thread: `
 and `/bind` with a folder act on the whole channel, so there they change nothing and say where to
 send them, for the owner alone (`texts.STOP_OUTSIDE_SESSION`, `texts.WORD_IN_THREAD`). A word typed
 inside a session's thread is answered by `Talk.tell` or by `Talk.say`, a line for the owner alone
-under the owner's message, which a chat may drop on reload; `/bypass` adds `Talk.acknowledge` (a
+under the owner's message, which a chat may drop on reload; `/bypass-permissions` adds `Talk.acknowledge` (a
 chat with `acknowledgement`: a mark on the word, which stays); `/stop` there is answered by a post in
 the thread, which stays: `texts.STOPPED_THREAD` when it stopped something,
 `texts.NOTHING_TO_STOP_THREAD` when nothing runs; `/open` posts its button in the thread.

@@ -101,10 +101,10 @@ test("a word that connects ends on the refusal and the thread stays", async (t) 
   assert.equal(world.state.threads().length, 1, "no thread was opened for a copy");
 });
 
-test("/bypass on a refused session says session gone, starts no new session and keeps the entry", async (t) => {
+test("/bypass-permissions on a refused session says session gone, starts no new session and keeps the entry", async (t) => {
   const { world, ref, id } = await refused(t, new WithBypass());
   const started = (world.agent as PlainAgent).starts.length;
-  await say(world, "/bypass on", ref);
+  await say(world, "/bypass-permissions on", ref);
   assert.equal(world.shown(ref).at(-1), GONE);
   assert.equal(kept(world, ref), id);
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass === true, false);

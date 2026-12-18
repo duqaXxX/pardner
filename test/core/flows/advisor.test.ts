@@ -189,7 +189,7 @@ test(
     assert.equal(lastInChannel(world), plain, "no advisor: no tail, as for an agent with none");
     await world.says("/effort default");
     assert.equal(lastInChannel(world), plain);
-    await world.says("/bypass off");
+    await world.says("/bypass-permissions off");
     assert.equal(lastInChannel(world), plain);
     await world.says("/plan off");
     assert.equal(lastInChannel(world), plain);

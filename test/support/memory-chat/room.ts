@@ -12,6 +12,7 @@
 import {
   type AgentAccount,
   type BotStateSource,
+  type ChannelDefaults,
   ChatError,
   type ChatInbound,
   type CommandSuggestion,
@@ -159,6 +160,8 @@ export interface SaysOptions {
   readonly literal?: boolean;
   /** Called by the core once it is done with the message (`InboundMessage.handled`). */
   readonly handled?: (session: boolean) => void;
+  /** What the thread a top-level message opens starts with (`InboundMessage.start`). */
+  readonly start?: ChannelDefaults;
 }
 
 /** The people of the room. */
@@ -861,6 +864,7 @@ export class Room {
         literal,
         content: async () => text,
         ...(options.handled && { handled: options.handled }),
+        ...(options.start && { start: options.start }),
       });
     }
     return sent;

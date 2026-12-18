@@ -38,14 +38,14 @@ const FULL_GUIDE = [
   "**Next prompt**",
   "`/next`, sent inside a session's thread, shows the prompt Plain suggests after a turn, with **Send** and **Cancel**: **Send** sends those words as your own prompt. The suggestion is forgotten when you send a prompt, a `!command` or a command for Plain, when a turn starts, or when the session closes.",
   "",
-  "**Bypass**",
-  "`/bypass on`, sent inside a session's thread, lets Plain run every tool without asking in that session, until `/bypass off`; a restart of pardner keeps it. The thread's header shows ⚡ bypass while it is on. Sent during plan mode, it keeps the plan and turns bypass on for after you approve it.",
+  "**Bypass permissions**",
+  "`/bypass-permissions on`, sent inside a session's thread, lets Plain run every tool without asking in that session, until `/bypass-permissions off`; a restart of pardner keeps it. The thread's header shows ⚡ bypass permissions on while it is on. Sent during plan mode, it keeps the plan and turns bypass on for after you approve it.",
   "",
   "**Plan mode**",
   "`/plan`, sent inside a session's thread, makes Plain plan before it acts: it proposes a plan and asks you to approve it. While it plans, shell commands can still run without asking when auto mode is available, and an edit you approve is written. Approving the plan or `/plan off` leaves plan mode; with bypass on, the work after the approval runs without asking. It belongs to the running session: a restart of pardner or an idle close puts the session back in its normal mode.",
   "",
   "**What new threads start with**",
-  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/advisor <name>|off`, `/bypass on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
+  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/advisor <name>|off`, `/bypass-permissions on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
   "",
   "**Tags**",
   "`/tag <name>`, sent inside a session's thread, marks it: Memory chat shows `[name]` at the start of the thread's first message, and where Plain can tag a session it gets the same tag. The name is 1 to 40 letters, digits, `.`, `_` or `-`; a new `/tag` replaces the old one. `/untag` takes the tag away. A thread whose session has not started yet is marked in Memory chat alone.",
@@ -100,12 +100,12 @@ const FILES = ["**Files**", line("`/open`, sent inside")];
 const CHANGES = ["**Changes**", line("`/diff`, sent inside")];
 const REWIND = ["**Going back**", line("`/rewind`, sent inside")];
 const NEXT = ["**Next prompt**", line("`/next`, sent inside")];
-const BYPASS = ["**Bypass**", line("`/bypass on`")];
+const BYPASS = ["**Bypass permissions**", line("`/bypass-permissions on`")];
 const PLAN = ["**Plan mode**", line("`/plan`, sent inside")];
 const DEFAULTS_HEAD = "Typed in the channel, outside a thread, ";
 const DEFAULTS_TAIL =
   " set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.";
-const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
+const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
 const TAGS = ["**Tags**", line("`/tag <name>`, sent inside")];
 const PINS = ["**Pins**", line("`/pin`, sent inside")];
 const DELETE = ["**Deleting a thread**", line("`/delete-thread`, sent inside")];
@@ -150,7 +150,7 @@ test("without plan the Plan mode section is gone", () => {
   const { removed, added } = difference(linesOf({ plan: false }));
   assert.deepEqual(removed, [...PLAN, DEFAULTS_ALL]);
   assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\` and \`/bypass on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\` and \`/bypass-permissions on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -158,11 +158,11 @@ test("without a word for the model or the effort the section names the others", 
   const model = difference(linesOf({ modelWord: null }));
   assert.deepEqual(model.removed, [DEFAULTS_ALL]);
   assert.deepEqual(model.added, [
-    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
   const effort = difference(linesOf({ effortWord: null }));
   assert.deepEqual(effort.added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/advisor <name>|off\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -170,7 +170,7 @@ test("without a word for the advisor the section names the others", () => {
   const { removed, added } = difference(linesOf({ advisorWord: null }));
   assert.deepEqual(removed, [DEFAULTS_ALL]);
   assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 

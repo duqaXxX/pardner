@@ -25,8 +25,13 @@ export const promptQueued = (prompt: Message, thread: Thread | undefined): boole
 
 // MARK: the summary
 
-/** What a summary says to a screen reader: the title when there is one, the bot, the replies, the last reply and the state word. `away` is `runsAway` of the thread. */
-export function spokenSummary(thread: Thread, bot: string | undefined, away = false): string {
+/** What a summary says to a screen reader: the title when there is one, the bot, the replies, the last reply, the state word and whether a reply is unread. `away` is `runsAway` of the thread. */
+export function spokenSummary(
+  thread: Thread,
+  bot: string | undefined,
+  away = false,
+  unread = false,
+): string {
   const state =
     thread.bot === undefined ? undefined : away ? OFFLINE_STATE : statePill(threadState(thread));
   return [
@@ -35,6 +40,7 @@ export function spokenSummary(thread: Thread, bot: string | undefined, away = fa
     repliesWords(replies(thread)),
     lastReplyWords(thread),
     state,
+    unread ? "Unread reply" : undefined,
   ]
     .filter((words) => words !== undefined)
     .join(", ");

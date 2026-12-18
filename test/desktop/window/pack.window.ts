@@ -123,27 +123,35 @@ for (const set of Object.keys(SETS) as SetName[]) {
     const manifest = JSON.parse(readFileSync(join(files, "package.json"), "utf8"));
     assert.equal(manifest.identifier, identifier);
     assert.equal(manifest.productName, name);
+    // The one `main/app.js` imports: the same manifest, not the development copy `tsc` leaves there.
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(files, "desktop", "package.json"), "utf8")),
+      manifest,
+    );
     // The packed app holds JavaScript compiled by `tsc` (design 3.3), whose entry the manifest names.
-    assert.equal(manifest.main, "main/index.js");
+    assert.equal(manifest.main, "desktop/main/index.js");
     for (const file of [
-      "main/index.js",
-      "main/app.js",
-      "out/pages/index.html",
-      "out/preload/index.cjs",
+      "desktop/main/index.js",
+      "desktop/main/app.js",
+      // What the main process takes from `src/`, beside it.
+      "src/protocol/name-rule.js",
+      "src/text.js",
+      "desktop/out/pages/index.html",
+      "desktop/out/preload/index.cjs",
       // The link as `tsc` lays it out, `desktop/` beside `src/`, with the key store's addon.
-      "link/desktop/link/main.js",
-      "link/desktop/out/native/keystore.node",
-      "link/src/protocol/index.js",
+      "desktop/link/desktop/link/main.js",
+      "desktop/link/desktop/out/native/keystore.node",
+      "desktop/link/src/protocol/index.js",
       // The menu bar's panel and the item's committed images, where the compiled main looks for them.
-      "out/pages/menu-panel/index.html",
-      "build/menu-bar/idleTemplate.png",
-      "build/menu-bar/waiting-dark@2x.png",
+      "desktop/out/pages/menu-panel/index.html",
+      "desktop/build/menu-bar/idleTemplate.png",
+      "desktop/build/menu-bar/waiting-dark@2x.png",
     ]) {
       assert.ok(existsSync(join(files, file)), file);
     }
     assert.deepEqual(typeScriptFiles(files), [], "no TypeScript file is in the app");
     // The compiled imports name the compiled files.
-    const appJs = readFileSync(join(files, "main", "app.js"), "utf8");
+    const appJs = readFileSync(join(files, "desktop", "main", "app.js"), "utf8");
     assert.match(appJs, /from "\.\/lockdown\.js"/);
     assert.ok(!/from "\.\/[\w-]+\.ts"/.test(appJs));
     // The fuses as the file holds them after the signature: four off, the rest as Electron ships.

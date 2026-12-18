@@ -1075,6 +1075,8 @@ export interface InboundMessage {
   readonly bare: string;
   /** It carries files, or was spoken: never read as a word or a command. */
   readonly literal: boolean;
+  /** What the thread this top-level message opens starts with, when the owner chose it with the message; absent otherwise and for any message inside a thread. */
+  readonly start?: ChannelDefaults;
   /**
    * The prompt it makes, files included, read when its turn among the thread's messages comes.
    * Null when a file could not be taken: the provider told the owner, and nothing is sent.

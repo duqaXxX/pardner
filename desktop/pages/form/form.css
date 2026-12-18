@@ -108,3 +108,10 @@
   line-height: 16px;
   color: var(--color-muted);
 }
+
+/* The sentence about threads already open: two points larger and in the brand's colour, as in Channel Settings. */
+.pd-form-note.pd-form-note-open {
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--color-brand-text);
+}

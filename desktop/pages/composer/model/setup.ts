@@ -1,8 +1,9 @@
 /**
- * The composer's side of the first mention of a bot not set up:
- * when a message waits for the set-up window, where the page may ask for it, and the words
+ * The composer's side of the first mention of a bot not set up, and of the one that opens a thread:
+ * when a message waits for the set-up window or for the message window, where the page may ask for it, and the words
  * of the answers. The hold, put back and send of the held message are the main process's (plan 5.6).
  */
+import { startsThread } from "../../../composer-rules.ts";
 import type { ChannelsState, DevicesState } from "../../../host-interface.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -38,35 +39,42 @@ const startsWithSlash = (text: string): boolean =>
   text.startsWith("/") &&
   segments.segment(text.slice(0, 64))[Symbol.iterator]().next().value?.segment === "/";
 
-/** What a send of a channel's labelled message does about the set-up. */
+/** What a send of a channel's labelled message does about the set-up and the message window. */
 export type FirstMention =
   /** The bot is ready (or an older one): the message goes. */
   | { readonly is: "send" }
   /** Nothing goes: the page asks `composer:setup` for the bot's window, and the text stays. */
   | { readonly is: "ask"; readonly bot: Hex }
   /** Nothing goes and nothing is asked: the channel takes no set-up window (not read, or faulted). The text stays. */
-  | { readonly is: "wait" };
+  | { readonly is: "wait" }
+  /** Nothing goes: the bot is set up and the message would open a thread, so the page asks `composer:start` for the message window, and the text stays. */
+  | { readonly is: "start"; readonly bot: Hex };
 
 /**
  * What a send of `text` to `bot` from a channel's composer does: it holds for the set-up when the bot's first set-up window is open (`settingUp`),
  * or when it needs one and the text is not a word of the daemon to a bot whose folder was removed (it answers `/status` and `/bind` itself). Only
  * a channel's composer asks; a thread's has no label. While the window is open the answer is `ask` whatever `canBind` says:
  * `settingUp` is checked first: the page gets the notice. Otherwise a page asks only where `canBind` holds.
+ * A bot that is set up gets the message window for any message the bot reads as a prompt (`startsThread`): a word or a shell command
+ * goes as it did, a message with `files` never is one, and so does a message of a channel that takes no window.
  */
 export function firstMention(world: {
   reading: ReadingState;
   channel: Hex;
   bot: Hex;
   text: string;
+  /** Whether the message carries files. */
+  files: boolean;
   canBind: boolean;
   settingUp?: boolean;
 }): FirstMention {
-  const { reading, channel, bot, text } = world;
+  const { reading, channel, bot, text, files } = world;
   if (world.settingUp === true) return { is: "ask", bot };
   const holds =
     needsSetup(reading, channel, bot) &&
-    !(startsWithSlash(text) && removedFolder(reading, channel, bot));
-  if (!holds) return { is: "send" };
+    !(startsWithSlash(text) && !startsThread(text, files) && removedFolder(reading, channel, bot));
+  if (!holds)
+    return world.canBind && startsThread(text, files) ? { is: "start", bot } : { is: "send" };
   return world.canBind ? { is: "ask", bot } : { is: "wait" };
 }
 

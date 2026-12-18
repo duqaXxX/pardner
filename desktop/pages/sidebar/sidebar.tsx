@@ -1,6 +1,6 @@
 /**
  * The main window's sidebar: the sections and the
- * channels with their waiting counts, and the foot. It reads the reading model through a `SidebarSource` and takes the rest from its
+ * channels with their waiting counts and unread dots, and the foot. It reads the reading model through a `SidebarSource` and takes the rest from its
  * owner: the link's states, the open sections and the chosen channel are the shell's, and what the person asks goes back to it or to the host.
  * The open name field, the pending removal, the acts in flight and a drag (`drag.ts`) are its own, and go with it. Every name reaches the page as a React child or an attribute's value, isolated from the direction of its neighbours.
  */
@@ -31,6 +31,7 @@ import {
   channelsSpaced,
   countsOf,
   creatingLine,
+  holdsUnread,
   homeOf,
   refusalLine,
   rowName,
@@ -58,6 +59,13 @@ export interface SidebarProps {
   /** The channel on screen, none while the board is. */
   chosen?: Hex;
   onChoose(channel: Hex): void;
+  /**
+   * The channel the person, or what opened the window, put on screen: its row is brought into view. None on the board, under the start
+   * cover, and for the channel that stands in while none is picked.
+   */
+  picked?: Hex;
+  /** The channels with a reply not read, none when absent. */
+  unread?: ReadonlySet<Hex>;
   /** `Delete Channel…`: the owner asks before anything is deleted. */
   onDelete(channel: Hex): void;
   /** The `Sessions` entry, above the sections. */
@@ -70,7 +78,8 @@ export interface SidebarProps {
 
 /** The sidebar, as high and as wide as what holds it. */
 export function Sidebar(props: SidebarProps) {
-  const { source, host, ready, channels, open, chosen, board, foot, version } = props;
+  const { source, host, ready, channels, open, chosen, picked, unread, board, foot, version } =
+    props;
   // Called on the source, never detached: a class source reads `this`.
   const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
   const snapshot = useSyncExternalStore(subscribe, () => source.get());
@@ -84,6 +93,16 @@ export function Sidebar(props: SidebarProps) {
   const line = sectionsLine(arrangement);
   const creating = creatingLine(channels?.creating, snapshot.channels);
   const refusal = refusalLine(channels?.refusal);
+  const home = picked === undefined ? undefined : homeOf(tree, picked)?.id;
+  // The picked channel and the section it sits in: what is opened and scrolled to once. None while that cannot be told (the channel is
+  // not held, as after a link that starts over, or is in no section while the sections are still to be read), so that it is not taken
+  // for a channel coming on screen when it can be told again.
+  const place =
+    picked !== undefined &&
+    snapshot.channels.some((channel) => channel.id === picked) &&
+    (home !== undefined || arrangement.current)
+      ? `${picked}/${home ?? ""}`
+      : undefined;
 
   // What the handlers read: the props and the readings of the last render, behind objects that never change. `view` is written while
   // rendering, since a field that goes asks it before the commit's effects run.
@@ -101,6 +120,8 @@ export function Sidebar(props: SidebarProps) {
   const moved = useRef<{ channel: Hex; section: string }[]>([]);
   // A section was asked open for what has just arrived, which is drawn in the render after this one.
   const opening = useRef(false);
+  const openedFor = useRef<string>(undefined);
+  const scrolledTo = useRef<string>(undefined);
   const [queue] = useState(() =>
     actQueue({
       arrange: async (argument) => {
@@ -141,9 +162,12 @@ export function Sidebar(props: SidebarProps) {
   );
   const problem = useSyncExternalStore(queue.subscribe, queue.problem);
   // A section made here opens as it arrives, and so does the section a channel was moved into here, with those above it: before the frame
-  // that would draw it closed.
+  // that would draw it closed. So do the sections of the channel on screen, however it was chosen, when it comes on screen or changes
+  // section; one folded by hand after that stays folded. One effect, so that no opening is computed over another not yet drawn.
   useLayoutEffect(() => {
-    if (asked.current.length === 0 && moved.current.length === 0) return;
+    const comesOn = place !== undefined && openedFor.current !== place;
+    if (picked === undefined || comesOn) openedFor.current = place;
+    if (!comesOn && asked.current.length === 0 && moved.current.length === 0) return;
     const arrived: string[] = [];
     asked.current = asked.current.filter((made) => {
       const found = tree.sections.find(
@@ -159,11 +183,12 @@ export function Sidebar(props: SidebarProps) {
       for (const id of withAbove(tree, move.section)) wanted.add(id);
       return false;
     });
+    if (comesOn && home !== undefined) for (const id of withAbove(tree, home)) wanted.add(id);
     const closed = [...wanted].filter((id) => !latest.current.open.includes(id));
     if (closed.length === 0) return;
     opening.current = true;
     latest.current.onOpen([...latest.current.open, ...closed]);
-  }, [tree]);
+  }, [tree, home, place, picked]);
 
   const [edit, setEditState] = useState<SectionEdit>();
   const editRef = useRef<SectionEdit>(undefined);
@@ -186,6 +211,15 @@ export function Sidebar(props: SidebarProps) {
     }),
   );
   const keys = useListKeys(actions);
+  // The row of the channel on screen is brought into view once, in the first render that draws it.
+  useLayoutEffect(() => {
+    if (picked === undefined) scrolledTo.current = undefined;
+    if (place === undefined || scrolledTo.current === place) return;
+    const row = keys.ref.current?.querySelector(`[data-channel="${picked}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    scrolledTo.current = place;
+  });
   const drag = useRowDrag(
     keys.ref,
     () => ({
@@ -261,6 +295,7 @@ export function Sidebar(props: SidebarProps) {
       name={rowName(names.channels, id)}
       chosen={chosen === id}
       waiting={counts.get(id) ?? 0}
+      unread={unread?.has(id) ?? false}
       depth={depth}
       actions={actions}
     />
@@ -297,6 +332,7 @@ export function Sidebar(props: SidebarProps) {
                   depth={group.depth}
                   folded={isFolded}
                   waiting={isFolded ? waitingSum(tree, group.id, counts) : undefined}
+                  unread={isFolded && unread !== undefined && holdsUnread(tree, group.id, unread)}
                   actions={actions}
                 />
               )}

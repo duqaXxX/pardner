@@ -366,7 +366,7 @@ export class ThreadSession {
   private afterPlan: { readonly choice: true | null } | undefined;
   /**
    * From the moment an approval of the plan is read in plan until the agent says the mode it set,
-   * the turn ends or the client goes: a `/plan` or `/bypass` word landing in between would race
+   * the turn ends or the client goes: a `/plan` or `/bypass-permissions` word landing in between would race
    * the mode the answer sets, so it is refused (`PlanJustApproved`).
    */
   private planApproving = false;
@@ -376,7 +376,7 @@ export class ThreadSession {
    * read meanwhile goes by it, not by the mode the session still shows.
    */
   private modeSetting: string | null = null;
-  /** The open requests to approve a plan (by approval id): `/bypass on` waits for them. */
+  /** The open requests to approve a plan (by approval id): `/bypass-permissions on` waits for them. */
   private readonly plansAsked = new Set<string>();
   /** Set once close starts: no client starts after it, and no word stores a setting. */
   private closedFlag = false;
@@ -403,14 +403,6 @@ export class ThreadSession {
   // What the session only starts and never waits on (a usage refresh, the root's status) is not kept:
   // a usage refresh shares one probe across every session, and is never cancelled.
   private readonly expiring = new Set<Task>();
-  // The turn-end messages waiting for a usage read, or drawing after it (`showTurnEndIfEnded`); cancelled with
-  // the session's tasks. At most one waits (`turnEndWaiting`); one past its wait may still draw.
-  private readonly turnEndWaits = new Set<Task>();
-  // Whether a turn-end message is waiting for a usage read: an end in the meantime is served by it.
-  private turnEndWaiting = false;
-  // A turn's end under `Working…` whose turn-end message waits: the line stays until it is drawn, as
-  // `turnEnding` keeps it while a turn-end message is read inline.
-  private turnEndKeepsWorking = false;
   // The newest usage refresh this session started (`refreshUsage`), never cancelled.
   private usageRefresh: Task | null = null;
   // Approval ids open right now, waiting on the owner's decision (`waitingForOwner`); a hold
@@ -598,8 +590,8 @@ export class ThreadSession {
   /** `applyChoice` changed something that `forgetSetup` has not undone. */
   private setupApplied = false;
   /**
-   * What the thread starts with, resolved from the channel's defaults when its first prompt
-   * arrives. Kept until that prompt is queued: a hold's Cancel or a stop before it drops the
+   * What the thread starts with, taken from its first prompt's `start`, else from the channel's
+   * defaults when that prompt arrives. Kept until that prompt is queued: a hold's Cancel or a stop before it drops the
    * client (`forgetSetup`) but not the choice, which the next message applies again.
    */
   startChoice: Choice | null = null;
@@ -617,7 +609,7 @@ export class ThreadSession {
   private modelLearned = false;
   /** The `/model` and `/effort` words waiting for the session to be idle: a stop drops them. */
   private readonly settingWaits = new Set<AbortController>();
-  /** Held while the thread's start connects and applies, so a `/bypass` typed meanwhile acts after it. */
+  /** Held while the thread's start connects and applies, so a `/bypass-permissions` typed meanwhile acts after it. */
   private readonly setupLock = new Mutex();
   /** `applyChoice` is running: a model command may be in flight in the agent. */
   private applying = false;
@@ -626,7 +618,7 @@ export class ThreadSession {
   // What the live client was started with or switched to: the effort, and whether the mode the
   // agent answered is the bypass one (the switch, or the folder's own settings starting it so).
   // `applyChoice` compares the owner's choice with these, not with what was stored, which a
-  // restart or a `/bypass on` can have moved.
+  // restart or a `/bypass-permissions on` can have moved.
   private clientEffort: string | null = null;
   // The advisor the live client was started with or switched to, as `clientEffort` is.
   private clientAdvisor: string | null = null;
@@ -1056,8 +1048,7 @@ export class ThreadSession {
   private threadActivity(): Activity | null {
     if (this.closedFlag || this.waitingForOwner || this.interrupting) return null;
     if (this.compacting && (this.busy || this.promptOwed())) return { kind: "compacting" };
-    if (this.promptOwed() || this.turnEnding || this.turnEndKeepsWorking)
-      return { kind: "working" };
+    if (this.promptOwed() || this.turnEnding) return { kind: "working" };
     const held = this.draining ? this.runningKindsOf({ awaitedOnly: true }) : "";
     if (held) {
       // A stop that only background tasks hold: said here whatever the list shows, since
@@ -1541,7 +1532,7 @@ export class ThreadSession {
       this.idleTimerCheck(); // cancels any armed timer; closed now, so none rearms
       const worker = this.worker;
       if (worker !== null && worker.signal !== signal) {
-        // Called directly (`/status`, `/bypass`), not from this session's own worker: an
+        // Called directly (`/status`, `/bypass-permissions`), not from this session's own worker: an
         // idle worker left blocked on the queue (most likely on this very connect lock,
         // still held here) would never learn to stop otherwise. It is cancelled and awaited
         // first, and its taken turn (if any) rescued only once it is confirmed stopped:
@@ -1958,7 +1949,7 @@ export class ThreadSession {
   }
 
   /**
-   * `/bypass on` or `off` typed in the thread: switch and store it, true; or false, changing
+   * `/bypass-permissions on` or `off` typed in the thread: switch and store it, true; or false, changing
    * nothing, before the thread's start (`beforeStart`). A start under way is waited for, so the
    * word, typed after the first prompt, is what holds; one that failed has undone itself by then,
    * and the word is refused.
@@ -2069,7 +2060,7 @@ export class ThreadSession {
     kind: "model" | "effort" | "advisor",
     decide: (current: Choice, known: boolean) => Choice | string,
   ): Promise<"done" | "stopped" | "before-start" | { readonly refused: string }> {
-    // The start of the thread, if one is under way, finishes first, as for `/bypass`.
+    // The start of the thread, if one is under way, finishes first, as for `/bypass-permissions`.
     const setup = await this.setupLock.acquire();
     const early = this.beforeStart;
     setup();
@@ -2182,7 +2173,7 @@ export class ThreadSession {
 
   /**
    * A thread's start: `prepare` (what comes before the choice: the connect, the choice itself),
-   * then the choice applied, all under the setup lock, so a `/bypass` or `/plan` typed while the
+   * then the choice applied, all under the setup lock, so a `/bypass-permissions` or `/plan` typed while the
    * session connects waits for the start as it does while the choice is applied. An aborted
    * `signal` (the owner stopped the prompt) applies nothing and rejects with its reason, the
    * choice kept for the next prompt. The agent's own failure leaves the choice the thread had
@@ -3153,7 +3144,7 @@ export class ThreadSession {
     const usage = this.usage;
     // The probe starts an agent process of its own.
     if (usage === null || this.startsBlocked) return;
-    // Kept so a turn-end message knows a read is on its way before the task reaches the cache: it ends once
+    // Kept so `/status` knows a read is on its way before the task reaches the cache: it ends once
     // a read this turn can use has settled, its own or one another session started first.
     this.usageRefresh = new Task(async () => {
       if (await this.updatingElsewhere()) return;
@@ -3164,9 +3155,8 @@ export class ThreadSession {
 
   /**
    * Read the usage limits again once the turn that just ended can show in them
-   * (`UsageCache.readAfterTurn`). A task of its own, never `usageRefresh`: a turn-end message due
-   * now does not wait for it, one still owed for background work waits as for any read running
-   * (`usagePending`). Never cancelled, as `refreshUsage`'s.
+   * (`UsageCache.readAfterTurn`). A task of its own, never `usageRefresh`, which it waits for
+   * first. Never cancelled, as `refreshUsage`'s.
    */
   private refreshUsageAfterTurn(): void {
     const usage = this.usage;
@@ -3174,7 +3164,8 @@ export class ThreadSession {
     new Task(async () => {
       // The turn-start read's answer is older than the turn.
       await this.usageRefresh?.settled();
-      await usage.inFlight;
+      // A read can reject (what the cache tells its sink threw): this turn's read is owed all the same.
+      await usage.inFlight?.catch(() => {});
       if (await this.updatingElsewhere()) return;
       // After the waits, with no `await` before the read starts: an update may have begun in them,
       // and a session closed in them has left the manager, so `blockStarts` no longer reaches it.
@@ -3183,7 +3174,7 @@ export class ThreadSession {
     });
   }
 
-  /** The usage read a turn-end message would wait for, or null when none is on its way. */
+  /** The usage read `/status` would wait for, or null when none is on its way. */
   private usagePending(): Promise<void> | null {
     const own = this.usageRefresh;
     if (own !== null && !own.done) return own.settled();
@@ -3192,20 +3183,17 @@ export class ThreadSession {
 
   /**
    * Waits for a usage read already running, at most `USAGE_WAIT`, so what follows takes the limits
-   * read in this turn; returns at once when none runs, and when `signal` aborts.
+   * read in this turn; returns at once when none runs.
    */
-  private async usageSettled(signal?: AbortSignal): Promise<void> {
+  private async usageSettled(): Promise<void> {
     const flight = this.usagePending();
-    if (flight === null || signal?.aborted) return;
+    if (flight === null) return;
     const limit = new AbortController();
-    const stop = () => limit.abort();
-    signal?.addEventListener("abort", stop, { once: true });
     try {
       await Promise.race([flight, this.deps.clock.sleep(USAGE_WAIT, limit.signal)]);
     } catch {
-      // the time ran out early: the caller's abort
+      // the read failed: what follows takes the limits in memory
     } finally {
-      signal?.removeEventListener("abort", stop);
       limit.abort();
     }
   }
@@ -3361,14 +3349,9 @@ export class ThreadSession {
     // stops could still end a turn and record its session after a rebind. `expiring`'s own
     // timers go too: none should outlive the session, and a stray one firing after would try
     // to post a closing through one that is already gone.
-    const tasks = [
-      this.worker,
-      this.reader,
-      this.expiry,
-      this.idleExpiry,
-      ...this.turnEndWaits,
-      ...this.expiring,
-    ].filter((task): task is Task => task !== null);
+    const tasks = [this.worker, this.reader, this.expiry, this.idleExpiry, ...this.expiring].filter(
+      (task): task is Task => task !== null,
+    );
     for (const task of tasks) task.cancel();
     for (const task of tasks) await task.settled();
   }
@@ -4019,7 +4002,7 @@ export class ThreadSession {
         if (plan !== null && event.mode === plan) {
           // The agent went into plan by itself (a model's own call) from bypass: bypass waits for
           // the approval. The report that follows `/plan on` finds `afterPlan` already set. Only
-          // the switch's bypass waits: one a late report shows after `/bypass off` does not.
+          // the switch's bypass waits: one a late report shows after `/bypass-permissions off` does not.
           if (this.afterPlan === undefined && this.isBypassMode(this.mode) && this.bypass) {
             this.pendBypass();
           }
@@ -4980,7 +4963,7 @@ export class ThreadSession {
    */
   private async showTurnEndIfEnded(
     signal?: AbortSignal,
-    options: { readonly live?: boolean; readonly waited?: boolean } = {},
+    options: { readonly live?: boolean } = {},
   ): Promise<void> {
     const reply = this.turnEndOwedTo;
     if (reply === null) {
@@ -4996,41 +4979,6 @@ export class ThreadSession {
     // Taken before the turn-end message is read: work that starts during the read gets its own start.
     const work = this.takeWork();
     const live = options.live ?? true;
-    if (live && options.waited !== true && this.usagePending() !== null) {
-      // A usage read is running (a short turn ends before it answers): the turn-end message waits for it in a
-      // task of its own, so the reader goes on. The waiter draws whatever turn-end message is owed when it
-      // wakes, on the state of that moment; one pending waiter serves every end in the meantime.
-      this.turnEndKeepsWorking ||= this.turnEnding;
-      // Served only while it waits: an end after its wait, while it draws the turn-end message owed then,
-      // starts a waiter of its own or draws inline.
-      if (!this.turnEndWaiting) {
-        this.turnEndWaiting = true;
-        const waiter: Task = new Task(
-          async (waiting) => {
-            try {
-              try {
-                await this.usageSettled(waiting);
-              } finally {
-                this.turnEndWaiting = false;
-              }
-              // A close cancelled it: the forced end draws its own turn-end message where it draws one.
-              waiting.throwIfAborted();
-              await this.showTurnEndIfEnded(waiting, { waited: true });
-            } finally {
-              this.turnEndWaits.delete(waiter);
-              // A waiter still waiting or drawing keeps the line for its own turn-end message: the last clears it.
-              if (this.turnEndWaits.size === 0) {
-                this.turnEndKeepsWorking = false;
-                if (!this.closedFlag) this.showThreadStatus();
-              }
-            }
-          },
-          { immediate: true },
-        );
-        this.turnEndWaits.add(waiter);
-      }
-      return;
-    }
     const turnEnd = await this.readTurnEnd(signal, live, work);
     if (turnEnd === null || this.turnEndOwedTo !== reply || !this.sessionEnded()) return;
     if (await reply.showTurnEnd(turnEnd, signal)) {

@@ -1,14 +1,25 @@
 /**
  * The session's data line as the thread's head draws it. The bot writes one line
- * (`⚡ bypass · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`), read here by its parts, in the order it wrote them,
+ * (`⚡ bypass permissions on · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`), read here by its parts, in the order it wrote them,
  * so that the row draws the model, the branch, the context and the tokens each in its own way; a part it does not know is `plain`.
  */
 import { shown, shownInProse } from "../markdown/marks.ts";
-import { type ThreadSettings, threadSwitches } from "../reading/session-settings.ts";
+import {
+  DEFAULT_WORD,
+  defaultSwitches,
+  type ProfileModel,
+  type SessionChoice,
+  type Switches,
+  type ThreadSettings,
+  threadSwitches,
+} from "../reading/session-settings.ts";
 import { type SessionUsage, usageLine } from "../reading/session-text.ts";
 
 export type Fact =
-  | { readonly is: "plain" | "model" | "tokens" | "advisor"; readonly text: string }
+  | {
+      readonly is: "plain" | "mark" | "model" | "tokens" | "advisor" | "effort";
+      readonly text: string;
+    }
   | {
       readonly is: "branch";
       readonly name: string;
@@ -61,28 +72,49 @@ const ASIDES = ["⚡ ", "⏸ ", "effort "];
 const MARKS = ["⚡ ", "⏸ "];
 const ADVISOR = "advisor ";
 
-/** The mark of what `settings` report: the two switches, and for Normal the name of the mode in force when the bot says one (#328). */
-function modeMark(settings: ThreadSettings): string | undefined {
-  const { plan, bypass } = threadSwitches(settings);
-  if (plan) return bypass ? "⏸ plan, then ⚡ bypass" : "⏸ plan";
-  if (bypass) return "⚡ bypass";
-  return settings.runs === undefined ? undefined : shownInProse(`Normal (${settings.runs})`);
+/** The mark of `switches`, and for the default mode the name of the mode in force when the bot says one (#328), as the terminal's status bar words it. */
+function modeMark({ plan, bypass }: Switches, runs?: string): string | undefined {
+  if (plan) return bypass ? "⏸ plan mode on, then ⚡ bypass permissions on" : "⏸ plan mode on";
+  if (bypass) return "⚡ bypass permissions on";
+  return runs === undefined ? undefined : shownInProse(runs);
+}
+
+/**
+ * What a choice says in the words and the order of the head: the mode mark, the model, the advisor and the effort. A channel's header and its
+ * cards say what new threads start with by it, so that a channel and a thread read the same.
+ */
+export function choiceFacts(
+  choice: SessionChoice,
+  models: readonly ProfileModel[] | undefined,
+): string[] {
+  const named = (value: string) =>
+    shownInProse(models?.find((m) => m.value === value)?.name ?? value);
+  return [
+    modeMark(defaultSwitches(choice)),
+    choice.model === DEFAULT_WORD ? "Default" : named(choice.model),
+    choice.advisor === undefined ? undefined : `${ADVISOR}${named(choice.advisor)}`,
+    `effort ${shownInProse(choice.effort)}`,
+  ].filter((fact) => fact !== undefined);
 }
 
 /**
  * `line` by its parts, and the thread's `advisor` as a fact of its own. Each is marked as it is drawn (#298): the branch, which is monospace,
- * as code, the others as prose. The first part that is no mode mark or effort is the model: the turn-end message writes it right after the mark. The
+ * as code, the others as prose. The first part that is no mode mark, effort or `git` warning is the model: the turn-end message writes it right after the mark. The
  * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the turn-end message wrote it: an
  * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none. The mode mark comes
  * from the `settings` instead while those are `current`, not older than the line: a plan mode can end with no turn-end message to
- * write a new line, and a session that cannot name its model writes a new line with no settings. The mode in force of a Normal thread is in no
+ * write a new line, and a session that cannot name its model writes a new line with no settings. The mode in force of a Default thread is in no
  * line, and its bot writes settings only when they change: it is drawn from older settings too, under a line with no mark of its own.
+ * While the settings are `current` they also say the model and the effort, which replace the line's, or come after the mark when the line has
+ * none: the model by the name in `models`, and by its value only where the line names none, since a line's name is better than a value. The order
+ * is the one `choiceFacts` writes (mark, model, advisor, effort): a channel and a thread read the same.
  */
 export function sessionFacts(
   line: string | undefined,
   advisor?: string,
   settings?: ThreadSettings,
   current = false,
+  models?: readonly ProfileModel[],
 ): SessionFacts {
   const parts: Fact[] = [];
   const written: string[] = [];
@@ -92,9 +124,23 @@ export function sessionFacts(
     settings?.choice.mode === "normal" &&
     !split.some((part) => MARKS.some((m) => part.startsWith(m)));
   const drawn = marking ?? (unmarked ? settings : undefined);
-  const mark = drawn && modeMark(drawn);
+  const mark = drawn && modeMark(threadSwitches(drawn), drawn.runs);
+  // What current settings pin of the model and the effort is drawn in place of the line's, which the last turn wrote. A model the bot's list does
+  // not hold keeps the line's own name, and is drawn as its value only where the line has none.
+  const pinnedValue =
+    marking && marking.choice.model !== DEFAULT_WORD ? marking.choice.model : undefined;
+  const listed = models?.find((m) => m.value === pinnedValue)?.name;
+  const pinned = marking && {
+    model: listed === undefined ? undefined : shownInProse(listed),
+    fallback: pinnedValue === undefined ? undefined : shownInProse(listed ?? pinnedValue),
+    effort:
+      marking.choice.effort === DEFAULT_WORD
+        ? undefined
+        : `effort ${shownInProse(marking.choice.effort)}`,
+  };
+  let efforted = false;
   if (mark) {
-    parts.push({ is: "plain", text: mark });
+    parts.push({ is: "mark", text: mark });
     written.push(mark);
   }
   let named = false;
@@ -115,13 +161,38 @@ export function sessionFacts(
       written.push(part);
       continue;
     }
-    const text = shownInProse(part);
+    let text = shownInProse(part);
     if (part.endsWith(" tokens")) parts.push({ is: "tokens", text });
-    else if (!named && !ASIDES.some((aside) => part.startsWith(aside))) {
+    else if (
+      !named &&
+      !ASIDES.some((aside) => part.startsWith(aside)) &&
+      !part.startsWith("git ")
+    ) {
       named = true;
+      text = pinned?.model ?? text;
       parts.push({ is: "model", text });
-    } else parts.push({ is: "plain", text });
+    } else {
+      const effort = part.startsWith("effort ");
+      if (effort) {
+        efforted = true;
+        text = pinned?.effort ?? text;
+      }
+      const marked = MARKS.some((m) => part.startsWith(m));
+      parts.push({ is: effort ? "effort" : marked ? "mark" : "plain", text });
+    }
     written.push(text);
+  }
+  // A thread's first turn has written no line yet, and a line may name no model or effort: the settings' own come after the mark.
+  const afterMark = mark ? 1 : 0;
+  if (pinned?.fallback && !named) {
+    parts.splice(afterMark, 0, { is: "model", text: pinned.fallback });
+    written.splice(afterMark, 0, pinned.fallback);
+  }
+  if (pinned?.effort && !efforted) {
+    const model = parts.findIndex((part) => part.is === "model");
+    const at = model < 0 ? afterMark : model + 1;
+    parts.splice(at, 0, { is: "effort", text: pinned.effort });
+    written.splice(at, 0, pinned.effort);
   }
   if (advisor !== undefined) {
     const text = shownInProse(`${ADVISOR}${advisor}`);

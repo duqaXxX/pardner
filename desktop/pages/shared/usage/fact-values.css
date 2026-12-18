@@ -1,0 +1,5 @@
+/* A value of a channel's header or card, bold like the model of a thread's data. */
+.pd-fact-value {
+  color: var(--color-text);
+  font-weight: 600;
+}

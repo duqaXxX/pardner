@@ -28,6 +28,7 @@ import {
 } from "../../desktop/host-interface.ts";
 import type { Drafts } from "../../desktop/main/composer-drafts.ts";
 import type { Setups } from "../../desktop/main/composer-setup.ts";
+import type { Starts } from "../../desktop/main/composer-start.ts";
 import {
   createMainHandlers,
   type LoginItem,
@@ -77,6 +78,7 @@ function harness(stageName?: () => string) {
     fit: (id, height) => void calls.push(["fit", id, height]),
     close: (id) => void calls.push(["close", id]),
     setupWindow: () => undefined,
+    startWindow: () => undefined,
     showMain: async (target) => void calls.push(["showMain", target]),
   };
   const system: System = {
@@ -156,6 +158,18 @@ function harness(stageName?: () => string) {
     opened: (sender, channel, bot) => void calls.push(["setups.opened", sender, channel, bot]),
     step: (window, step) => void calls.push(["setups.step", window, step]),
   };
+  // The message window's flow records what the handlers tell it.
+  const starts: Starts = {
+    ask: async (sender, argument) => {
+      calls.push(["starts.ask", sender, argument]);
+      return { is: "opened" };
+    },
+    send: (sender, argument) => {
+      calls.push(["starts.send", sender, argument]);
+      return { is: "sent" };
+    },
+    closed: (id) => void calls.push(["starts.closed", id]),
+  };
   const previews = {
     show: async (id: number, name: string, bytes: Uint8Array) =>
       void calls.push(["previews.show", id, name, bytes]),
@@ -193,6 +207,7 @@ function harness(stageName?: () => string) {
     router,
     drafts,
     setups,
+    starts,
     menuBar,
     appMenu,
     notifications,
@@ -861,6 +876,19 @@ test("a set-up's step is told to the flow of the held message with the id of its
     ["started", "failed", "done"].map((step) => ["setups.step", 9, step]),
   );
   assert.equal(delivered.length, 3);
+});
+
+test("composer:start and start:send are the start flow's, answered whole, with the sender the router checked", async () => {
+  const { handlers, calls } = harness();
+  const ask = { place: { channel: ID }, bot: "cd".repeat(32) };
+  assert.deepEqual(await handlers.askStart(from, ask), { is: "opened" });
+  const window: Sender = { id: 9, kind: "form", binding: { channel: ID } };
+  const choice = { model: "opus", effort: "high", mode: "plan" as const };
+  assert.deepEqual(handlers.sendStart(window, { choice }), { is: "sent" });
+  assert.deepEqual(calls, [
+    ["starts.ask", from, ask],
+    ["starts.send", window, { choice }],
+  ]);
 });
 
 test("composer:setup is the flow's ask, answered whole, and a first set-up opened by a window is noted with its asker", async () => {

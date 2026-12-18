@@ -43,7 +43,7 @@ export class DirectoryUnreadable extends DirectoryUnavailable {
 
 /**
  * The session closed (the daemon stopping, or the idle close, most likely) while something was
- * using it: a daemon word (`/status`, `/bypass`), or `submit` queuing an owner's prompt (the
+ * using it: a daemon word (`/status`, `/bypass-permissions`), or `submit` queuing an owner's prompt (the
  * caller retries once, against a freshly looked-up session).
  */
 export class SessionClosed extends Error {
@@ -65,7 +65,7 @@ export class SessionGone extends Error {
 }
 
 /**
- * `/bypass` was asked of an agent with no mode that skips permission requests: nothing was
+ * `/bypass-permissions` was asked of an agent with no mode that skips permission requests: nothing was
  * switched or stored.
  */
 export class BypassUnavailable extends Error {
@@ -97,7 +97,7 @@ export class PlanNotSet extends Error {
 }
 
 /**
- * A `/plan` or `/bypass` word came between the plan's approval and the mode the agent said it set:
+ * A `/plan` or `/bypass-permissions` word came between the plan's approval and the mode the agent said it set:
  * refused, nothing changed.
  */
 export class PlanJustApproved extends Error {
@@ -107,7 +107,7 @@ export class PlanJustApproved extends Error {
   }
 }
 
-/** `/bypass on` while a request to approve a plan waits: refused, nothing changed. */
+/** `/bypass-permissions on` while a request to approve a plan waits: refused, nothing changed. */
 export class BypassWaitsForPlan extends Error {
   constructor() {
     super("a plan waits for its approval");

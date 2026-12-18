@@ -15,6 +15,7 @@ import {
   INITIAL_CHOICE,
   modeHelp,
   modelOptions,
+  OPEN_THREADS_NOTE,
   type Option,
   PLAN_NOTE,
   type SessionChoice,
@@ -139,6 +140,23 @@ function wordsFor(now: SessionChoice, known: SessionChoice | undefined): string[
   ];
 }
 
+/** What the pickers draw: the same fields of the set-up's view and of the message window's. */
+export interface PickersView {
+  readonly choice: SessionChoice;
+  /** What the choice holds as the two controls. */
+  readonly switches: Switches;
+  readonly models: readonly Option[];
+  /** None for a model that takes no level. */
+  readonly efforts: readonly Option[] | undefined;
+  /** Off, then the bot's models without its default entry. */
+  readonly advisors: readonly Option[];
+  /** Why the values cannot be changed; also the pickers' tooltip. */
+  readonly pickersOff: string | undefined;
+  readonly modeHelp: string;
+  /** What is added under the help line; none while Default is picked or the pickers are off. */
+  readonly planNote: string | undefined;
+}
+
 /** One folder of the list. */
 export interface FolderRow {
   readonly path: string;
@@ -148,7 +166,7 @@ export interface FolderRow {
 }
 
 /** All the window draws, and what its button sends. */
-export interface SetupView {
+export interface SetupView extends PickersView {
   readonly title: string;
   readonly subtitle: string | undefined;
   /** The bot's name as the window words it, and the one its initial is taken from. */
@@ -163,22 +181,12 @@ export interface SetupView {
   /** The folder the field names, as `/bind` takes it; none while the text only filters. */
   readonly selected: string | undefined;
   readonly shownSelected: string | undefined;
-  readonly choice: SessionChoice;
-  /** What the choice holds as the two controls. */
-  readonly switches: Switches;
-  readonly models: readonly Option[];
-  /** None for a model that takes no level. */
-  readonly efforts: readonly Option[] | undefined;
-  /** Off, then the bot's models without its default entry. */
-  readonly advisors: readonly Option[];
-  readonly pickersOff: string | undefined;
-  readonly modeHelp: string;
-  /** What is added under the help line; none while Normal is picked or the pickers are off. */
-  readonly planNote: string | undefined;
   readonly editing: boolean;
   /** The line beside the button while a word waits. */
   readonly waiting: string | undefined;
   readonly note: string;
+  /** The line beside the button is the one about threads already open: drawn larger, in the brand's colour. */
+  readonly noteOpen: boolean;
   readonly button: string;
   readonly canSubmit: boolean;
   /** The words the button sends, one after the answer of the one before. */
@@ -285,7 +293,8 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
       ? `Your message to ${name} is sent once it is set up.`
       : fresh
         ? "You can change this later in Channel Settings."
-        : "Threads already open keep what they use.",
+        : OPEN_THREADS_NOTE,
+    noteOpen: !holds && !fresh,
     button: holds ? "Set up and send" : fresh ? "Set up" : "Save",
     canSubmit:
       editing &&

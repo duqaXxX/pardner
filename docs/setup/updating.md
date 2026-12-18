@@ -138,7 +138,7 @@ A release says, in the `pardner` field of its `package.json`, the oldest version
 the bot talk through). A key that is missing is no minimum, so `{}` for a part means it needs nothing. The field is always present, even
 as `{ "requires": {} }`, because the published package keeps it (`.github/scripts/npm-package.mjs`) and refuses a
 `package.json` that has none. A minimum that is not an exact version, or is above the release's own version, does not read, so a
-typo cannot make a release that nothing can satisfy: the declaration is then `unknown`. The declaration in `package.json` of release 0.22.0 asks one minimum: the bot of that release needs the app at 0.22.0 or later (it writes
+typo cannot make a release that nothing can satisfy: the declaration is then `unknown`. The declaration in `package.json` of releases 0.22.0 and 0.23.0 asks one minimum: the bot of those releases needs the app at 0.22.0 or later (it writes
 a thread's title, settings and session line as field messages, and an older app downloads each titled thread whole as they arrive); every other
 part asks nothing, which is the honest answer for an exchange that did not change or gained only optional fields.
 

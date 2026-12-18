@@ -1,5 +1,5 @@
 /**
- * Every line the bot tells in a thread in answer to `/model`, `/effort`, `/bypass` or `/plan` names
+ * Every line the bot tells in a thread in answer to `/model`, `/effort`, `/bypass-permissions` or `/plan` names
  * the message that held the word in `answers` (session settings design 3.5, round 1 of the app
  * unit), a confirmation, a refusal and a line that says nothing took effect alike, so the app
  * hides the line that confirms the word it sent and no other. A line told for anything else names
@@ -54,10 +54,10 @@ test("a confirmation of a word names the word's message", LIMIT, async (t) => {
   for (const word of [
     "/model big",
     "/effort full",
-    "/bypass on",
+    "/bypass-permissions on",
     "/plan on",
     "/plan off",
-    "/bypass off",
+    "/bypass-permissions off",
   ]) {
     const { id, lines } = await typed(world, ref, word);
     assert.equal(lines.length, 1, word);
@@ -123,7 +123,7 @@ test("a word before the session started names the word's message", LIMIT, async 
   await world.chat.as(OWNER).answers(question.requestId, { type: "hold", send: false });
   await sending;
   await world.settle();
-  for (const word of ["/model big", "/bypass on", "/plan on"]) {
+  for (const word of ["/model big", "/bypass-permissions on", "/plan on"]) {
     const { id, lines } = await typed(world, ref, word);
     assert.equal(lines.at(-1)?.answers, id, word);
   }
@@ -141,7 +141,7 @@ test("a bypass the agent answers with another mode names the word's message", LI
   const { world, agent } = await worldOf(t);
   agent.answers.set(BYPASS_MODE, DEFAULT_MODE);
   const ref = await world.opened("hello");
-  const { id, lines } = await typed(world, ref, "/bypass on");
+  const { id, lines } = await typed(world, ref, "/bypass-permissions on");
   assert.equal(lines.length, 1);
   assert.equal(lines[0]?.answers, id);
 });
@@ -167,7 +167,7 @@ test("a bypass the agent does not offer is refused naming the word's message", L
     permissionModes: { default: DEFAULT_MODE, auto: null, bypass: null, plan: PLAN_MODE },
   });
   const ref = await world.opened("hello");
-  for (const word of ["/bypass on", "/bypass off"]) {
+  for (const word of ["/bypass-permissions on", "/bypass-permissions off"]) {
     const { id, lines } = await typed(world, ref, word);
     assert.equal(lines.at(-1)?.text, named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES), word);
     assert.equal(lines.at(-1)?.answers, id, word);

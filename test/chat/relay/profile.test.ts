@@ -21,6 +21,7 @@ const ACCOUNT = { name: "alice@example.com", plan: "Max" };
 interface Body {
   name: string;
   panels?: string[];
+  start?: boolean;
   models?: { value: string }[];
   folders?: string[];
   version?: string;
@@ -78,7 +79,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual(
         (await profiles(r))[0]?.body,
-        { name: "mini", panels: PANELS },
+        { name: "mini", panels: PANELS, start: true },
         "no account known yet",
       );
       b.profile?.account(ACCOUNT);
@@ -93,6 +94,7 @@ test(
       assert.deepEqual((await profiles(r))[1]?.body, {
         name: "mini",
         panels: PANELS,
+        start: true,
         account: ACCOUNT,
       });
       b.profile?.account(BOB); // another login within the run: written, a minute after the last
@@ -118,7 +120,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2]?.body,
-        { name: "studio", panels: PANELS, account: ACCOUNT },
+        { name: "studio", panels: PANELS, start: true, account: ACCOUNT },
         "the account of its newest profile, while this run does not know it",
       );
       assert.deepEqual(
@@ -146,7 +148,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual(
         (await profiles(r))[0]?.body,
-        { name: "mini", panels: PANELS },
+        { name: "mini", panels: PANELS, start: true },
         "no session connected yet",
       );
       b.profile?.models(LIST);
@@ -155,6 +157,7 @@ test(
       assert.deepEqual((await profiles(r))[1]?.body, {
         name: "mini",
         panels: PANELS,
+        start: true,
         models: WIRE,
       });
       b.profile?.models(LIST.map((m) => ({ ...m }))); // another session connecting: the same list
@@ -167,6 +170,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual((await profiles(r))[2]?.body, {
         panels: PANELS,
+        start: true,
         name: "mini",
         models: [...WIRE, { value: "opus", name: "OPUS" }],
       });
@@ -185,6 +189,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 4);
       assert.deepEqual((await profiles(r))[3]?.body, {
         panels: PANELS,
+        start: true,
         name: "studio",
         models: [...WIRE, { value: "opus", name: "OPUS" }],
       });
@@ -259,6 +264,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 2);
       assert.deepEqual((await profiles(r))[1]?.body, {
         panels: PANELS,
+        start: true,
         name: "mini",
         models: [{ value: "a", name: "A" }],
       });
@@ -341,7 +347,7 @@ test(
       assert.notEqual(first?.epoch, second?.epoch);
       assert.deepEqual(
         second?.body,
-        { name: "mini", panels: PANELS },
+        { name: "mini", panels: PANELS, start: true },
         "an agent that reports no account",
       );
 
@@ -524,8 +530,8 @@ test(
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
         [
-          { name: "mini", panels: PANELS },
-          { name: "mini", panels: PANELS, account: ACCOUNT },
+          { name: "mini", panels: PANELS, start: true },
+          { name: "mini", panels: PANELS, start: true, account: ACCOUNT },
         ],
         "once, not twice",
       );
@@ -563,7 +569,7 @@ test(
       await waiting();
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
-        [{ name: "studio", panels: PANELS }],
+        [{ name: "studio", panels: PANELS, start: true }],
         "the earlier run's name never lands",
       );
     } finally {
@@ -599,6 +605,7 @@ test(
       await waitFor(async () => (await profiles(r)).length === 1);
       assert.deepEqual((await profiles(r))[0]?.body, {
         panels: PANELS,
+        start: true,
         name: "wired",
         account: ACCOUNT,
         models: WIRE,
@@ -658,6 +665,7 @@ test(
       assert.deepEqual((await profiles(r))[2]?.body, {
         name: "studio",
         panels: PANELS,
+        start: true,
         models: WIRE,
       });
     } finally {
@@ -684,6 +692,7 @@ test(
       assert.deepEqual((await profiles(r))[1]?.body, {
         name: "mini",
         panels: PANELS,
+        start: true,
         models: WIRE,
       });
     } finally {
@@ -816,6 +825,7 @@ for (const order of ["account first", "models first"] as const) {
         assert.deepEqual(held[1]?.body, {
           name: "mini",
           panels: PANELS,
+          start: true,
           account: ACCOUNT,
           models: WIRE,
         });
@@ -844,6 +854,7 @@ test(
       assert.deepEqual((await profiles(r))[0]?.body, {
         name: "mini",
         panels: PANELS,
+        start: true,
         version: "0.17.0",
         build: "abcdef0",
       });
@@ -865,7 +876,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 2);
       assert.deepEqual(
         (await profiles(r))[1]?.body,
-        { name: "mini", panels: PANELS, version: "0.18.0" },
+        { name: "mini", panels: PANELS, start: true, version: "0.18.0" },
         "a release carries no build",
       );
     } finally {
@@ -896,6 +907,7 @@ test(
         assert.equal(body.version, undefined);
         assert.equal(body.build, undefined);
         assert.deepEqual(body.panels, PANELS, "the panels went");
+        assert.equal(body.start, true, "the bot says it reads a thread's start");
       }
       assert.deepEqual(
         (await profiles(r)).at(-1)?.body.models,

@@ -20,7 +20,7 @@ type Form = Extract<Content, { kind: "form" }>["form"];
 
 /**
  * The kinds that have one window, which takes what it is opened again with: it is raised and told its
- * new content. The one form window takes none (`showForm`), and the menu bar's panel is only made
+ * new content. The form and message windows take none (`showForm`), and the menu bar's panel is only made
  * (`panel`).
  */
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
@@ -77,6 +77,8 @@ export interface Watch {
   composer(place: PlaceRef): void;
   /** A set-up's window `id` ended, by any means. */
   setupClosed(id: number): void;
+  /** A message window `id` ended, by any means. */
+  startClosed(id: number): void;
   /** The window `id` is closing, or has ended by any means: told twice for a close that goes through. */
   ended(id: number): void;
   /** Whether Settings opens, told at each phase: what the menu's items for it follow. */
@@ -85,7 +87,7 @@ export interface Watch {
 
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
- * whatever its form, one New issue window, one of a reply, a table or a file for each
+ * whatever its form and beside it one message window (the form `start`), one New issue window, one of a reply, a table or a file for each
  * value it shows (`digestOf`), one of a composer for each place (centred over the main window).
  * The others open on the main window's screen (`placeOnScreen`). Each is made by `createWindow`, so
  * each has the same page process, lock-down and router registration. `showMain` also answers the
@@ -136,6 +138,8 @@ export function createWindows(options: {
   let quit = false;
   let holding: ReturnType<typeof holds>;
   let formWindow: { window: BrowserWindow; form: Form } | undefined;
+  // The message window has a place of its own: a set-up or a channel's settings left open never holds a message back.
+  let messageWindow: { window: BrowserWindow; channel: string; bot: string } | undefined;
   let issueWindow: { window: BrowserWindow; place: string } | undefined;
   const contents = createContentStore();
   const helds = createContentStore<Held>();
@@ -150,7 +154,14 @@ export function createWindows(options: {
     if (!("share" in size)) {
       // The forms of another width than the others: the name alone, the set-up and the channel's settings.
       const form = content?.kind === "form" ? content.form.is : undefined;
-      const widths = { create: undefined, rename: 420, "edit-bot": 420, setup: 720, settings: 680 };
+      const widths = {
+        create: undefined,
+        rename: 420,
+        "edit-bot": 420,
+        setup: 720,
+        settings: 680,
+        start: 720,
+      };
       const width = form && widths[form];
       return width === undefined ? size : { ...size, width };
     }
@@ -275,7 +286,11 @@ export function createWindows(options: {
     }
     if (issue !== undefined) issueWindow = { window, place: issue };
     if (held !== undefined) helds.keep(id, held);
-    if (content?.kind === "form") formWindow = { window, form: content.form };
+    if (content?.kind === "form") {
+      const { form } = content;
+      if (form.is === "start") messageWindow = { window, channel: form.channel, bot: form.bot };
+      else formWindow = { window, form };
+    }
     if (content !== undefined) contents.keep(id, content);
     if (place !== undefined && placeId !== undefined) {
       composers.set(placeId, window);
@@ -304,11 +319,13 @@ export function createWindows(options: {
       if (value !== undefined && values.get(value) === window) values.delete(value);
       if (issueWindow?.window === window) issueWindow = undefined;
       if (formWindow?.window === window) formWindow = undefined;
+      if (messageWindow?.window === window) messageWindow = undefined;
       if (place !== undefined && placeId !== undefined && composers.get(placeId) === window) {
         composers.delete(placeId);
         watch?.composer(place);
       }
       if (content?.kind === "form" && content.form.is === "setup") watch?.setupClosed(id);
+      if (content?.kind === "form" && content.form.is === "start") watch?.startClosed(id);
     });
     try {
       await loaded;
@@ -321,14 +338,37 @@ export function createWindows(options: {
   }
 
   /**
-   * A form asked while one is open raises it and is dropped. The one exception: the
-   * set-up of the channel whose settings are open takes their place, the new window made before
-   * the old one is closed.
+   * The message window asked for the channel and bot of the open one raises it and is `busy`; for another it takes its place, made
+   * before the old one is closed: the old one's message is still in its composer's draft.
+   */
+  async function showMessage(channel: string, bot: string, content: Content) {
+    const open = messageWindow;
+    if (open?.channel === channel && open.bot === bot) {
+      raise(open.window);
+      return { is: "busy" } as const;
+    }
+    const shown = show("form", content);
+    const made = messageWindow?.window;
+    open?.window.close();
+    try {
+      await shown;
+    } catch (error) {
+      // A later ask took its place while it loaded, which ends its load with an error: that is no failure of this one.
+      if (messageWindow === undefined || messageWindow.window === made) throw error;
+    }
+    return { is: "opened" } as const;
+  }
+
+  /**
+   * A form asked while one is open raises it and is dropped. Two exceptions: the message
+   * window opens beside it (`showMessage`), and the set-up of the channel whose settings are
+   * open takes their place, the new window made before the old one is closed.
    */
   async function showForm(
     content: Extract<Content, { kind: "form" }>,
   ): ReturnType<Windows["open"]> {
     const asked = content.form;
+    if (asked.is === "start") return showMessage(asked.channel, asked.bot, content);
     const open = formWindow;
     const replaces =
       asked.is === "setup" && open?.form.is === "settings" && open.form.channel === asked.channel;
@@ -409,6 +449,15 @@ export function createWindows(options: {
         window.setPosition(bounds.x, Math.max(area.y, area.y + area.height - bounds.height));
     },
     close: (id) => byId.get(id)?.close(),
+    startWindow: (channel, bot) => {
+      const open = messageWindow;
+      return open !== undefined &&
+        !open.window.isDestroyed() &&
+        open.channel === channel &&
+        open.bot === bot
+        ? open.window.webContents.id
+        : undefined;
+    },
     setupWindow: (channel, bot) => {
       const { window, form } = formWindow ?? {};
       return window !== undefined &&

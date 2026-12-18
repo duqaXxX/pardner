@@ -27,11 +27,11 @@ const identity = (text: string): string => text;
 
 // --- /help and /guide
 
-// The plain agent has no bypass mode and the memory chat no file upload: `/bypass` and `/open`
+// The plain agent has no bypass mode and the memory chat no file upload: `/bypass-permissions` and `/open`
 // are refused when typed, and the help does not list them; nor `/memory` and `/skills`, since
 // the plain agent lists nothing a session loaded.
 const UNSERVED = new Set([
-  "bypass",
+  "bypass-permissions",
   "plan",
   "memory",
   "skills",
@@ -90,7 +90,7 @@ test("/help for an agent with no commands lists none", async (t) => {
 
 test("a mistyped word gets the full list", async (t) => {
   const world = await MessagesWorld.make(t);
-  await world.says("/bypass maybe");
+  await world.says("/bypass-permissions maybe");
   assert.deepEqual(world.inChannel().slice(1), [
     helpText(null, "", identity, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
   ]);
@@ -138,7 +138,7 @@ test("the references typed in a session's thread are written for the owner alone
   const session = world.sessions.get(ref.channel, ref.thread);
   assert.ok(session !== null);
   const say = t.mock.method(session.threadChat, "say");
-  const words = ["/help", "/help compact", "/guide", "/status", "/bypass maybe"];
+  const words = ["/help", "/help compact", "/guide", "/status", "/bypass-permissions maybe"];
   for (const word of words) await world.says(word, ref.thread);
   assert.equal(say.mock.calls.length, words.length);
   for (const call of say.mock.calls) assert.deepEqual(call.arguments[1], { ownerOnly: true });
@@ -242,7 +242,7 @@ test("/plan off with bypass on returns to bypass, and /status shows plan meanwhi
   const agent = new WithPlan();
   const world = await MessagesWorld.make(t, { agent });
   const ref = await world.opened();
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   await world.says("/plan", ref.thread);
   await world.says("/status", ref.thread);
   assert.ok(world.shown(ref).at(-1)?.includes("Mode: `planning`"));
@@ -252,12 +252,12 @@ test("/plan off with bypass on returns to bypass, and /status shows plan meanwhi
   assert.ok(world.shown(ref).at(-1)?.includes("Mode: `unrestricted`"));
 });
 
-test("/bypass on during plan mode keeps plan mode and sends the agent nothing", async (t) => {
+test("/bypass-permissions on during plan mode keeps plan mode and sends the agent nothing", async (t) => {
   const agent = new WithPlan();
   const world = await MessagesWorld.make(t, { agent });
   const ref = await world.opened();
   await world.says("/plan", ref.thread);
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   assert.equal(world.shown(ref).at(-1), named(texts.BYPASS_ON_PLANNING, PLAIN_NAMES));
   await world.says("/status", ref.thread);
   assert.ok(world.shown(ref).at(-1)?.includes("Mode: `planning`"));
@@ -354,18 +354,18 @@ test("/resume offers the folder's sessions in the channel and is refused inside 
   assert.equal(world.chat.lists()[0]?.list.type, "sessions");
 });
 
-// --- /bypass
+// --- /bypass-permissions
 
-test("/bypass belongs to a session: at the top of a channel it sets the default, in a thread with no session it says so", async (t) => {
+test("/bypass-permissions belongs to a session: at the top of a channel it sets the default, in a thread with no session it says so", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
-  await world.says("/bypass on");
+  await world.says("/bypass-permissions on");
   assert.equal(
     world.inChannel().at(-1),
     "New threads here start with the default model · effort default · bypass.",
   );
   assert.equal(world.state.channel(world.channel)?.defaults?.mode, "bypass");
   const outside = world.chat.openThread(world.channel);
-  await world.says("/bypass off", outside.thread);
+  await world.says("/bypass-permissions off", outside.thread);
   assert.equal(world.inChannel().at(-1), texts.BYPASS_NO_SESSION);
   assert.ok(
     !texts.BYPASS_NO_SESSION.includes("inside"),
@@ -374,41 +374,45 @@ test("/bypass belongs to a session: at the top of a channel it sets the default,
   assert.equal(world.state.channel(world.channel)?.defaults?.mode, "bypass", "unchanged");
 });
 
-test("/bypass switches a started session and keeps the choice", async (t) => {
+test("/bypass-permissions switches a started session and keeps the choice", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   const ref = await world.opened();
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   assert.equal(world.shown(ref).at(-1), texts.BYPASS_ON_THREAD);
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, true);
-  await world.says("/bypass off", ref.thread);
+  await world.says("/bypass-permissions off", ref.thread);
   assert.equal(world.shown(ref).at(-1), named(texts.BYPASS_OFF_THREAD, PLAIN_NAMES));
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, false);
   assert.deepEqual(world.chat.strayCalls(), [], "no reaction on a chat that has none");
 });
 
-test("/bypass before the setup is started changes nothing", async (t) => {
+test("/bypass-permissions before the setup is started changes nothing", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   const ref = world.chat.openThread(world.channel);
   world.sessions.open(ref.channel, ref.thread);
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   assert.equal(world.shown(ref).at(-1), texts.BYPASS_BEFORE_START);
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, null);
 });
 
-test("/bypass for an agent with no bypass mode says so and stores nothing", async (t) => {
+test("/bypass-permissions for an agent with no bypass mode says so and stores nothing", async (t) => {
   const world = await MessagesWorld.make(t);
   const ref = await world.opened();
   const before = world.state.thread(ref.channel, ref.thread)?.bypass;
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   assert.equal(world.shown(ref).at(-1), named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES));
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, before);
-  await world.says("/bypass off", ref.thread);
+  await world.says("/bypass-permissions off", ref.thread);
+  assert.equal(world.shown(ref).at(-1), named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES));
+  assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, before);
+  // The alias the app's buttons send gets the same answer.
+  await world.says("/bypass on", ref.thread);
   assert.equal(world.shown(ref).at(-1), named(texts.BYPASS_UNAVAILABLE, PLAIN_NAMES));
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, before);
   assert.notEqual(before, true);
 });
 
-test("/bypass in a thread whose folder is gone says so, and stores nothing", async (t) => {
+test("/bypass-permissions in a thread whose folder is gone says so, and stores nothing", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   const ref = await world.opened();
   const session = world.sessions.get(ref.channel, ref.thread);
@@ -417,7 +421,7 @@ test("/bypass in a thread whose folder is gone says so, and stores nothing", asy
   await session.close();
   const before = world.state.thread(ref.channel, ref.thread)?.bypass;
   rmSync(world.folder, { recursive: true });
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   assert.equal(world.shown(ref).at(-1), fill(texts.DIRECTORY_MISSING, { directory: world.folder }));
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, before);
 });
@@ -425,21 +429,21 @@ test("/bypass in a thread whose folder is gone says so, and stores nothing", asy
 test("a word that took effect is marked on the message only where the chat has reactions", async (t) => {
   const plain = await MessagesWorld.make(t, { agent: new WithBypass() });
   const ref = await plain.opened();
-  await plain.says("/bypass on", ref.thread);
+  await plain.says("/bypass-permissions on", ref.thread);
   assert.deepEqual(plain.chat.strayCalls(), []);
 
   const reacting = await MessagesWorld.make(t, { agent: new WithBypass(), reactions: true });
   const there = await reacting.opened();
-  const word = await reacting.says("/bypass on", there.thread);
+  const word = await reacting.says("/bypass-permissions on", there.thread);
   assert.ok(reacting.chat.strayCalls().includes(`acknowledge ${word.id}`));
 });
 
-test("/bypass on and off switch the live session's mode in that order, and say so", async (t) => {
+test("/bypass-permissions on and off switch the live session's mode in that order, and say so", async (t) => {
   const agent = new WithPlan();
   const world = await MessagesWorld.make(t, { agent });
   const ref = await world.opened();
-  await world.says("/bypass on", ref.thread);
-  await world.says("/bypass off", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
+  await world.says("/bypass-permissions off", ref.thread);
   assert.deepEqual(agent.modes, ["unrestricted", "standard"]);
   const on = texts.BYPASS_ON_THREAD;
   const off = named(texts.BYPASS_OFF_THREAD, PLAIN_NAMES);
@@ -455,24 +459,27 @@ test("a bind never touches the bypass of a thread that exists, nor closes its se
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   mkdirSync(join(world.folder, "docs"));
   const ref = await world.opened();
-  await world.says("/bypass on", ref.thread);
+  await world.says("/bypass-permissions on", ref.thread);
   await world.says("/bind docs");
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, true);
   assert.equal(world.agentSession().closed, false);
   assert.equal(world.sessions.get(ref.channel, ref.thread) !== null, true);
 });
 
-test("a malformed /bypass shows its own help line and its rule, at the top level and in a thread", async (t) => {
+test("a malformed /bypass-permissions shows its own help line and its rule, at the top level and in a thread", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   const ref = await world.opened();
   const before = world.state.thread(ref.channel, ref.thread)?.bypass;
-  await world.says("/bypass maybe");
+  await world.says("/bypass-permissions maybe");
   const channel = world.inChannel().at(-1) ?? "";
-  assert.ok(channel.includes("`/bypass") && channel.includes(texts.RULE_BYPASS), channel);
+  assert.ok(
+    channel.includes("`/bypass-permissions") && channel.includes(texts.RULE_BYPASS),
+    channel,
+  );
   assert.ok(!channel.includes("`/guide`") && !channel.includes("`/count"), channel);
-  await world.says("/bypass maybe", ref.thread);
+  await world.says("/bypass-permissions maybe", ref.thread);
   const thread = world.shown(ref).at(-1) ?? "";
-  assert.ok(thread.includes("`/bypass") && thread.includes(texts.RULE_BYPASS), thread);
+  assert.ok(thread.includes("`/bypass-permissions") && thread.includes(texts.RULE_BYPASS), thread);
   assert.ok(!thread.includes("`/guide`") && !thread.includes("`/count"), thread);
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, before);
 });

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  endsNoWork,
   fitsAsPicture,
   isSendable,
   LIMITS,
@@ -13,10 +14,12 @@ import {
   putBack,
   refusal,
   SEAL,
+  startsThread,
   tooLarge,
   uniqueNames,
 } from "../../../desktop/composer-rules.ts";
 import { MAX_FILE } from "../../../desktop/host-interface.ts";
+import { parseCommand, SHELL_PREFIX, WORD } from "../../../src/core/commands.ts";
 import { hexOf } from "../reading/fixtures.ts";
 
 const MIB = 1024 * 1024;
@@ -215,4 +218,62 @@ test("the 257th file is refused with the contract's count", () => {
   const held = Array.from({ length: 256 }, (_, i) => file(`f${i}`, 1));
   assert.equal(refusal(file("one more", 1), held.slice(0, 255)), undefined);
   assert.equal(refusal(file("one more", 1), held), "A message can hold 256 files at most.");
+});
+
+test("a labelled message opens a thread unless the bot reads it as a word or a shell command, and a message with files always does", () => {
+  for (const text of [
+    "fix it",
+    "`/model x`",
+    "a ! b",
+    "Fix\n/model",
+    "/",
+    "/ x",
+    " / x",
+    "/\n",
+    "\ufeff/model",
+  ])
+    assert.equal(startsThread(text, false), true, JSON.stringify(text));
+  for (const text of ["/model x", "!", "!ls", "! ls", "  /status", "\u3000!x", "\n/model\nx"])
+    assert.equal(startsThread(text, false), false, JSON.stringify(text));
+  for (const text of ["/model x", "!", "fix it", ""])
+    assert.equal(startsThread(text, true), true, JSON.stringify(text));
+});
+
+test("a prompt ends no work exactly where the bot reads a word of its own in it, a settings word, or an upkeep command", () => {
+  const own = Object.values(WORD).filter((word) => word !== SHELL_PREFIX);
+  for (const word of [...own, "bypass"])
+    for (const text of [
+      `/${word}`,
+      ` /${word.toUpperCase()}  `,
+      `/${word} on`,
+      `/${word}\nsome text`,
+    ]) {
+      const read = parseCommand(text);
+      assert.equal(endsNoWork(text, false), read?.kind !== "passthrough", JSON.stringify(text));
+    }
+  for (const text of ["/model", "/effort high", "/advisor\nopus"])
+    assert.equal(endsNoWork(text, false), true, JSON.stringify(text));
+  // The agent's commands that report on the session or compact it notify nothing, with or without arguments.
+  for (const text of [
+    "/context",
+    "/context all",
+    "/usage",
+    "/cost",
+    "/stats",
+    "/compact",
+    "/Compact keep the plan",
+  ])
+    assert.equal(endsNoWork(text, false), true, JSON.stringify(text));
+  // A shell command's output is answered by the agent, as is any other command of its own.
+  for (const text of [
+    "!ls",
+    "status",
+    "/review",
+    "/usage-credits",
+    "/ status",
+    "`/status`",
+    "/statusline",
+  ])
+    assert.equal(endsNoWork(text, false), false, JSON.stringify(text));
+  assert.equal(endsNoWork("/status", true), false, "with files the bot reads the text literally");
 });

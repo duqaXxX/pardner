@@ -838,13 +838,20 @@ export function newestPrompt(thread: Thread, bot?: Hex): Message | undefined {
 
 /**
  * The state the thread's own messages make, without what its bot says it works on aside: waiting for the owner while a request is open;
- * running while a prompt runs or a line is open; idle otherwise. What `Work done` is told from.
+ * running while a prompt runs or a line is open; idle otherwise. What `Work done` is told from. A prompt `counts` refuses is left out,
+ * with the lines that name it.
  */
-export function turnState(thread: Thread): SessionState {
+export function turnState(
+  thread: Thread,
+  counts: (prompt: string) => boolean = () => true,
+): SessionState {
   if ([...thread.requests.values()].some((r) => r.is === "open")) return "waiting";
   if (
-    [...thread.prompts.values()].includes("running") ||
-    [...thread.lineIndex.values()].some((at) => isOpen(thread, at))
+    [...thread.prompts].some(([key, status]) => status === "running" && counts(key)) ||
+    [...thread.lineIndex.values()].some((at) => {
+      const line = isOpen(thread, at);
+      return line !== undefined && (!line.prompt || counts(refKey(line.prompt)));
+    })
   )
     return "running";
   return "idle";

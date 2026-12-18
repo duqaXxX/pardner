@@ -58,8 +58,8 @@ export interface PermissionModes {
   readonly plan: PermissionMode | null;
   /**
    * The owner's words for the modes the agent can run in, each 1 to 64 characters, which a thread's
-   * settings carry as the mode in force (`ThreadSettings.runs`); one that is not listed is named by
-   * none. Absent: no mode is named.
+   * settings carry as the mode in force (`ThreadSettings.runs`); one that is not listed, the
+   * plain mode most of all, is named by none and its thread carries nothing. Absent: no mode is named.
    */
   readonly names?: Readonly<Record<PermissionMode, string>>;
 }

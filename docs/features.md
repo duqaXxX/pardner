@@ -22,7 +22,7 @@ how a reply looks there is checked by hand.
 
 A feature that depends on what the agent can do is offered when the agent declares that
 capability (`Capabilities` in `src/agent/seam.ts`), and its section describes the Claude Code module,
-the one agent this release has. The functions concerned, by capability: `/bypass` (`permissionModes.bypass`),
+the one agent this release has. The functions concerned, by capability: `/bypass-permissions` (`permissionModes.bypass`),
 `/plan` (`permissionModes.plan`), `/goal` (`goals`), the advisor (`advisor`), the compaction line
 (`compaction`), scheduled jobs (`scheduledJobs`), `/fork` (`sessionForks`), `/rewind` (`fileRestore` and `conversationRewind`), `/next` (`nextPrompts`), the session's tag
 (`sessionTags`), its title (`sessionTitles`), `!<command>` (`shellCommands`),
@@ -42,7 +42,7 @@ Facts about a feature that neither `setup.md` nor `architecture.md` states, kept
 ## Pages
 
 - [Threads and sessions](features/threads-and-sessions.md): the owner check, how a thread opens and keeps its session (folder, defaults, hold, idle close and resume, effort, title, Chrome), the login, and what a restart or a failed save does (16 functions)
-- [Commands](features/commands.md): the words typed in a thread or a channel (`/bypass`, `/plan`, `/model`, `/stop`, `/goal`, `/status`, `/resume`, `/fork`, `/diff`, `/rewind`, `/next`, `/help`, `!<command>` and the rest), what each does, and the commands passed through to Claude Code (27 functions)
+- [Commands](features/commands.md): the words typed in a thread or a channel (`/bypass-permissions`, `/plan`, `/model`, `/stop`, `/goal`, `/status`, `/resume`, `/fork`, `/diff`, `/rewind`, `/next`, `/help`, `!<command>` and the rest), what each does, and the commands passed through to Claude Code (27 functions)
 - [Replies](features/replies.md): what a reply shows: its text as it grows, tool calls and their cards, edits, approvals and questions, status marks and the turn-end message, compaction, refusals and API errors (18 functions)
 - [Files, images and background work](features/files-images-and-background.md): files and images going into the agent and coming out of it, the suggested next prompt, background tasks and subagent messages, and scheduled runs (12 functions)
 - [Install, update and instances](features/install-and-instances.md): what the bot tells the app at its start (models, account, profile, folders), the install and the update, `pardner setup`, the service and the relay's commands, and instances (24 functions)

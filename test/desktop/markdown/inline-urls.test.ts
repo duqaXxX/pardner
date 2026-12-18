@@ -9,9 +9,9 @@ import { test } from "node:test";
 import { foundationUrl } from "../../../desktop/pages/shared/markdown/foundation-url.ts";
 import { inlines } from "../../../desktop/pages/shared/markdown/inline-parser.ts";
 
-const { cases, gaps } = JSON.parse(
+const { cases, gaps, runtime } = JSON.parse(
   readFileSync(new URL("fixtures/inline-urls.json", import.meta.url), "utf8"),
-) as { cases: [string, string | null][]; gaps: [string, string | null][] };
+) as Record<"cases" | "gaps" | "runtime", [string, string | null][]>;
 
 test("the fixture holds over 1,500 addresses, a third of them no URL", () => {
   assert.ok(cases.length >= 1_500, `${cases.length} cases`);
@@ -27,9 +27,18 @@ test("every address is spelled as Foundation spells it", () => {
 });
 
 test("the gaps are still gaps: a host with a Unicode space or an NFKC-mapped character is not read", () => {
-  assert.ok(gaps.length >= 9);
+  assert.ok(gaps.length >= 7);
   for (const [address, url] of gaps) {
     assert.notEqual(foundationUrl(address), url, address);
+  }
+});
+
+test("an address the runtime's URL parser decides is Foundation's answer or a punycode host", () => {
+  // ada 4.0.0 reads these hosts and 4.1.1 (Node 26.15.1) refuses them, as Foundation does.
+  assert.equal(runtime.length, 2);
+  for (const [address, url] of runtime) {
+    const ours = foundationUrl(address);
+    assert.ok(ours === url || ours?.startsWith("http://xn--"), `${address}: ${ours}`);
   }
 });
 

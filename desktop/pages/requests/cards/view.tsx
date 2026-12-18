@@ -276,12 +276,12 @@ function Body({ answers, world, body }: { answers: Answers; world: CardWorld; bo
               <input
                 type="checkbox"
                 role="switch"
-                aria-label="Bypass"
+                aria-label="Bypass permissions"
                 aria-checked={body.bypass}
                 checked={body.bypass}
                 onChange={({ target: { checked } }) => setup((s) => ({ ...s, bypass: checked }))}
               />
-              <span>Bypass</span>
+              <span>Bypass permissions</span>
             </div>
           )}
         </>

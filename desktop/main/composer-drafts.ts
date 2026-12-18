@@ -43,6 +43,7 @@ import {
   type PlaceRef,
   type Results,
   type Sent,
+  type StartChoice,
   type TickedItem,
 } from "../host-interface.ts";
 import { isPictureType } from "../pages/composer/attachments/kinds.ts";
@@ -135,13 +136,24 @@ export interface Drafts {
   /**
    * Takes the draft out of the place for the bot's first set-up, only if its label is that bot and it can be sent
    * (text beyond blanks, or a file the message carries, and a body within the frame). Nothing is held twice: a message already held stays,
-   * and a thread's composer holds none (a set-up is asked at a channel's top level alone).
+   * and a thread's composer holds none (a set-up is asked at a channel's top level alone). Whether it took the draft's message.
    */
-  hold(place: PlaceRef, bot: string): void;
+  hold(place: PlaceRef, bot: string): boolean;
+  /**
+   * The message the place's draft would hold, as the bot reads it: its text assembled (the ticked items' lines and the pictures' places
+   * in it) and whether it carries files; none when the draft could not be sent.
+   */
+  messageOf(place: PlaceRef): { text: string; files: boolean } | undefined;
   /** The held message returns to the draft, as it was into an empty one, else in front of it; none held, no change. */
   putBack(place: PlaceRef): void;
-  /** The held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. */
-  sendHeld(from: Sender, place: PlaceRef): void;
+  /** The label of the place's draft: the bot a message there is for; none for a place no call made and for a draft with no label. */
+  labelOf(place: PlaceRef): string | undefined;
+  /**
+   * The held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. With `start`
+   * (the message window's choice) the prompt carries it. The composer's own window is not closed here: a first set-up's send leaves it.
+   * Whether it launched the message: a message the send's checks refuse, or none held, goes back to the draft and nothing is sent.
+   */
+  sendHeld(from: Sender, place: PlaceRef, options?: { start?: StartChoice }): boolean;
   /**
    * A pick of the file panel with a place: the files are read one at a time, each judged by its size from `stat` before its read, so a
    * file past a limit is refused unread and the totals stop further reads. The files read join the draft together after the last read,
@@ -393,6 +405,20 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     return kept;
   }
 
+  /**
+   * What `draft` says as a message to its bot: its text with the ticked items' lines as the field has it (`composed`) and assembled
+   * (`text`), and whether it carries files; none for no draft or one that cannot be sent: text beyond blanks or a file the message carries
+   * is needed (the markers of pictures are no text), and a body within the frame.
+   */
+  function readable(draft: Slot | undefined) {
+    if (draft === undefined) return undefined;
+    const text = composedWith(draft.text, draft.refs?.items ?? []);
+    const made = assemble(text, draft.markers, draft.files, true);
+    const blank = /^\p{White_Space}*$/u.test(text.replaceAll("\uFFFC", ""));
+    if (made.is !== "made" || (made.files.length === 0 && blank)) return undefined;
+    return { composed: text, text: made.text, files: made.files.length > 0 };
+  }
+
   /** The held message joins the draft again (`putBack`): the held label wins, a generation says the draft changed. */
   function giveBack(where: Where, held: Withheld) {
     const { draft } = where;
@@ -480,7 +506,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (
         message.channel !== place.channel ||
         thread !== place.thread ||
-        (message.is === "prompt" && message.control)
+        (message.is === "prompt" && (message.control || message.start !== undefined))
       )
         throw new Refusal("composer:send", "wrong shape");
       const refused = (): Results["composer:send"] => ({
@@ -560,17 +586,14 @@ export function createDrafts(deps: DraftsDeps): Drafts {
 
     hold(place, bot) {
       const where = places.get(keyOf(place));
-      if (where === undefined || where.held !== undefined || where.ref.thread !== undefined) return;
+      if (where === undefined || where.held !== undefined || where.ref.thread !== undefined)
+        return false;
       const { draft } = where;
-      if (draft.label !== bot) return;
+      const read = readable(draft);
+      if (draft.label !== bot || read === undefined) return false;
       // The ticked items go with the message as its lines, so a message put back holds them in its text.
-      const text = composedWith(draft.text, draft.refs?.items ?? []);
-      const made = assemble(text, draft.markers, draft.files, true);
-      // As `canSend`: a file the message carries, or text beyond blanks (the markers of pictures are no text).
-      const blank = /^\p{White_Space}*$/u.test(text.replaceAll("\uFFFC", ""));
-      if (made.is !== "made" || (made.files.length === 0 && blank)) return;
       where.held = {
-        text,
+        text: read.composed,
         markers: [...draft.markers],
         label: bot,
         files: draft.files,
@@ -578,6 +601,12 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       where.draft = fresh();
       where.moves++;
       tell(where);
+      return true;
+    },
+
+    messageOf(place) {
+      const read = readable(places.get(keyOf(place))?.draft);
+      return read && { text: read.text, files: read.files };
     },
 
     putBack(place) {
@@ -585,10 +614,14 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (where?.held !== undefined) giveBack(where, where.held);
     },
 
-    sendHeld(from, place) {
+    labelOf(place) {
+      return places.get(keyOf(place))?.draft.label;
+    },
+
+    sendHeld(from, place, options) {
       const where = places.get(keyOf(place));
       const { held } = where ?? {};
-      if (where === undefined || held === undefined) return;
+      if (where === undefined || held === undefined) return false;
       const made = assemble(held.text, held.markers, held.files, true);
       // The held message was checked when it was taken out: a refusal here is a state that moved since, and the message is not lost.
       const files =
@@ -607,10 +640,15 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         ...(made.is === "made" &&
           made.images.length > 0 && { images: made.images.map((image) => ({ ...image })) }),
         files: files.map(({ bytes, type, name }) => ({ bytes, type, name })),
+        ...(options?.start !== undefined && { start: options.start }),
       };
-      if (made.is !== "made" || !isSendable(message)) return giveBack(where, held);
+      if (made.is !== "made" || !isSendable(message)) {
+        giveBack(where, held);
+        return false;
+      }
       delete where.held;
       launch(where, from, message, files);
+      return true;
     },
 
     async pick(from, { place, files }) {

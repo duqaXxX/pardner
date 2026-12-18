@@ -111,7 +111,7 @@ const CONTENT = {
 } as const;
 
 /** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
-const HELD = new Set(["form setup:step", "form window:open"]);
+const HELD = new Set(["form setup:step", "form window:open", "form start:send"]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
   KINDS.filter(
@@ -128,8 +128,8 @@ const refused = (promise: Promise<unknown>, pattern: RegExp) => assert.rejects(p
 
 test("every request of the contract reaches its handler with a good argument, once, and the answer comes back", async () => {
   let tried = 0;
-  // `setup:step` is sent by a set-up's window alone, which is a bound one.
-  for (const channel of CHANNELS.filter((name) => name !== "setup:step")) {
+  // `setup:step` is sent by a set-up's window alone, and `start:send` by the message window: both are bound ones (below).
+  for (const channel of CHANNELS.filter((name) => name !== "setup:step" && name !== "start:send")) {
     const kinds = free(channel);
     assert.ok(kinds.length > 0, `${channel} is sent by some kind with no binding`);
     for (const kind of kinds) {
@@ -151,6 +151,17 @@ test("every request of the contract reaches its handler with a good argument, on
     }
   }
   assert.ok(tried > 150, `${tried} sends tried`);
+});
+
+test("the message window's start:send reaches the handler as the window's own sender, and no unbound form's does", async () => {
+  const h = harness();
+  const content = { kind: "form", form: { is: "start", channel: ID, bot: OTHER } } as const;
+  const from = h.open("form", content);
+  const choice = { choice: { model: "opus", effort: "high", mode: "normal" } };
+  assert.equal(await h.router.route(from, "start:send", [choice]), "answer:sendStart");
+  assert.deepEqual(h.heard[0]?.from, { id: from.id, kind: "form", binding: { channel: ID } });
+  await refused(h.router.route(h.open("form"), "start:send", [choice]), /not allowed/);
+  await refused(h.router.route(from, "start:send", [{ choice: { mode: "x" } }]), /wrong shape/);
 });
 
 test("a request goes to the link or the main process as the contract says", async () => {

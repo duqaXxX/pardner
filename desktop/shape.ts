@@ -4,6 +4,8 @@
  * contract's type is read off it, so the two cannot drift. Ours, in place of a library (the base
  * adds no dependency): a page and an IPC message are plain data, which these few checks cover.
  */
+import { hiddenInName } from "../src/protocol/name-rule.ts";
+
 export interface Shape<T> {
   readonly is: (value: unknown) => value is T;
 }
@@ -30,6 +32,22 @@ export const codePoints = (max: number, min = 0) =>
     if (typeof v !== "string" || v.length > 2 * max) return false;
     const count = [...v].length;
     return count >= min && count <= max;
+  });
+
+/**
+ * A string of `min` to `max` code points with none a person, a device or a bot's name may not hold: the protocol's `text`
+ * (`src/protocol/profile.ts`) whole, which a bot's reader of a thread's start applies to its model, effort and advisor. The code points
+ * are the protocol's own predicate (`hiddenInName`), so that the app and the bot cannot read one value two ways.
+ */
+export const visibleCodePoints = (max: number, min = 0) =>
+  shape((v): v is string => {
+    if (typeof v !== "string" || v.length > 2 * max) return false;
+    const points = [...v];
+    return (
+      points.length >= min &&
+      points.length <= max &&
+      points.every((point) => !hiddenInName(point.codePointAt(0) as number))
+    );
   });
 
 /** A safe integer in `min..max`. */

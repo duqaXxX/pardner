@@ -19,6 +19,7 @@ import manifest from "../package.json" with { type: "json" };
 import { spawnSwap, startAppUpdate } from "./app-swap.ts";
 import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
+import { createStarts } from "./composer-start.ts";
 import { computerNameOnce, userNameOnce } from "./computer-name.ts";
 import { createMainHandlers, prefsWriter, type System } from "./handlers.ts";
 import { createLinkClient } from "./link-client.ts";
@@ -168,6 +169,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     watch: {
       composer: (place) => drafts.refresh(place),
       setupClosed: (id) => setups.step(id, "closed"),
+      startClosed: (id) => starts.closed(id),
       ended: (id) => previews.close(id),
       paired: (on) => appMenu.paired(on),
     },
@@ -180,6 +182,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     closeWindow: (place) => windows.closeComposer(place),
   });
   const setups = createSetups({ windows, drafts });
+  const starts = createStarts({ windows, drafts });
   const menuBar = createMenuBar(options.tray, options.macAppearance);
   const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
   // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9).
@@ -282,6 +285,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       router,
       drafts,
       setups,
+      starts,
       menuBar,
       appMenu,
       notifications,

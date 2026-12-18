@@ -10,12 +10,14 @@ import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import {
   type ChannelState,
+  defaultsOf,
   encodeState,
   encodeUsage,
   MAX_WORKING,
   readableWorking,
   readState,
   readUsage,
+  startOf,
   Usages,
   wireDefaults,
 } from "../../src/protocol/bot-state.ts";
@@ -364,4 +366,65 @@ test("wireDefaults writes plan with bypass as the mode bypass with plan, and eve
   );
   assert.ok(both.ok);
   assert.deepEqual(both.value.defaults, { ...base, mode: "bypass", plan: true });
+});
+
+interface StartCase {
+  name: string;
+  content: { text: string; start?: unknown };
+  start: unknown;
+  refused?: true;
+}
+const startVectors = JSON.parse(
+  readFileSync(join(import.meta.dirname, "content-vectors", "prompt-start-content.json"), "utf8"),
+) as { cases: StartCase[] };
+
+/** What the bot takes of a prompt's `start`, as `Inbound.#handOn` does: nothing, the core's start, or `refused`. */
+const startRead = (content: { start?: unknown }) => {
+  if (content.start === undefined) return null;
+  const wire = defaultsOf(content.start);
+  return wire ? startOf(wire) : "refused";
+};
+
+test("each content of prompt-start-content.json reads as its case says, and a start read is written back to the same JSON", () => {
+  assert.ok(startVectors.cases.length >= 30);
+  assert.ok(startVectors.cases.some((c) => c.refused));
+  for (const c of startVectors.cases) {
+    const read = startRead(c.content);
+    assert.deepEqual(read, c.refused ? "refused" : c.start, c.name);
+    if (c.refused || read === null || read === "refused") continue;
+    // The case's own JSON is the canonical one except for a key the reader skips.
+    const { later: _later, ...canonical } = c.content.start as Record<string, unknown>;
+    assert.deepEqual(wireDefaults(read), canonical, `${c.name}: written back`);
+  }
+});
+
+test("startOf is the inverse of wireDefaults for every pair of mode and bypass", () => {
+  const base = { model: "m", effort: "e" };
+  for (const mode of ["normal", "plan", "bypass"] as const)
+    for (const bypass of [undefined, true] as const)
+      for (const advisor of [undefined, "a"]) {
+        const given = {
+          ...base,
+          mode,
+          ...(bypass && { bypass }),
+          ...(advisor && { advisor }),
+        };
+        const back = startOf(wireDefaults(given));
+        // A bypass flag beside a mode other than plan says nothing more than the mode.
+        const { bypass: _flag, ...plain } = given;
+        assert.deepEqual(back, mode === "plan" && bypass ? given : plain);
+      }
+});
+
+test("defaultsOf reads the defaults of a kind 8 and of a prompt by one rule", () => {
+  assert.equal(defaultsOf(undefined), undefined);
+  assert.deepEqual(defaultsOf({ model: "m", effort: "e", mode: "bypass", plan: true }), {
+    model: "m",
+    effort: "e",
+    mode: "bypass",
+    plan: true,
+  });
+  assert.equal(defaultsOf({ model: "m", effort: "e", mode: "normal", plan: true }), undefined);
+  // The same rule refuses the kind 8 that holds it.
+  assert.ok(!readState(state({ defaults: { model: "m", effort: "e", mode: "x" } })).ok);
 });
