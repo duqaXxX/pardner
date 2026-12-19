@@ -97,7 +97,13 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           files={title === undefined ? drawn() : undefined}
           instead={
             title === undefined ? undefined : (
-              <TitledPrompt title={title} message={message} bot={sender.bot} tinted={selected}>
+              <TitledPrompt
+                title={title}
+                message={message}
+                bot={sender.bot}
+                mention={sender.mention}
+                tinted={selected}
+              >
                 {(close) => (
                   <MessageBody
                     message={message}
