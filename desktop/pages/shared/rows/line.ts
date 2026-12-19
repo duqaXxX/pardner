@@ -249,7 +249,7 @@ export function underHead(fields: LineFields): UnderHead | undefined {
   const reply = replyContent(fields);
   if (reply && lineForm(fields) === "message") return { is: "show", reply };
   return fields.status === "error" && fields.output !== undefined
-    ? { is: "output", text: bounded(fields.output) }
+    ? { is: "output", text: bounded(shownInProse(fields.output)) }
     : undefined;
 }
 

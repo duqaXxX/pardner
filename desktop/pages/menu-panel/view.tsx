@@ -5,6 +5,7 @@
 import { type RefObject, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { HostApi } from "../../host-interface.ts";
 import { rowLooks } from "../requests/board/board.ts";
+import { useHold } from "../requests/board/hold.ts";
 import { SessionRow } from "../requests/board/row.tsx";
 import type { Row } from "../requests/board/rows.ts";
 import { activeBotsOf } from "../shared/presence.ts";
@@ -61,6 +62,7 @@ function Sessions({ panel }: { panel: Panel }) {
     [reading, light, present, activeBots],
   );
   const look = useMemo(() => rowLooks(reading), [reading]);
+  const held = useHold(board.waiting);
   const open = ({ channel, thread }: Row, more?: { inChannel: true }) =>
     away(host, host.showMain({ channel, thread, ...more }));
   const group = (title: string, rows: readonly Row[]) =>
@@ -81,6 +83,7 @@ function Sessions({ panel }: { panel: Panel }) {
               look={look(row)}
               answers={answers}
               stop={stop}
+              held={held}
               onOpen={() => open(row)}
               onChannel={() => open(row, { inChannel: true })}
               // No list holds the keyboard here: a press leaves it nowhere, so that no Return answers a card it was on.

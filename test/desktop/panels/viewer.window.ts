@@ -606,6 +606,21 @@ test("Markdown is rendered; other text, HTML and SVG are drawn as written, and a
   assert.equal(await count(page, `${HEAD} img[src="x"]`), 0);
 });
 
+test("a file's text writes its direction controls and invisible characters, and keeps CR LF line ends", async () => {
+  const { talk } = talkWithFiles();
+  await open(talk, file(bytes("ok\u202e\u2066 no\u200bt ok // x\r\n")));
+  await shows(alone("a.txt"));
+  await page.until(`document.querySelector(".pd-viewer-text") !== null`);
+  assert.equal(await read(".pd-viewer-text"), "ok[U+202E][U+2066] no[U+200B]t ok // x\r\n");
+
+  // A piece is cut at a line feed: the CR left at its end is a line end still, not a lone one.
+  const long = `${"x".repeat(100)}\r\n`.repeat(700);
+  await page.set(file(bytes(long)));
+  await view(alone("b.txt", 0x32));
+  await page.until(`document.querySelectorAll(".pd-viewer-piece").length > 1`);
+  assert.doesNotMatch(await read(".pd-viewer-text"), /U\+000D/);
+});
+
 /** A document of about 100 KB, as a long README is: headings, prose, lists, code and a few tables. */
 const longDocument = () => {
   const section = (n: number) =>

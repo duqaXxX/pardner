@@ -137,3 +137,9 @@ export function wellFormed(st: FieldState): string[] {
 }
 
 export { collapsed };
+
+/** `text` with each `[U+XXXX]` the message view writes in code back as the code point it stands for. No piece of a test holds those words. */
+export const unmarked = (text: string): string =>
+  text.replace(/\[U\+([0-9A-F]{4,6})\]/g, (_, hex) =>
+    String.fromCodePoint(Number.parseInt(hex, 16)),
+  );

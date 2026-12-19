@@ -16,6 +16,7 @@ import {
   characters,
   marked,
   shown,
+  shownCommand,
   shownInProse,
 } from "../../../desktop/pages/shared/markdown/marks.ts";
 import { linear } from "../../support/linear-time.ts";
@@ -352,4 +353,43 @@ test("testTheWordsOfACardWriteAStackAfterThe30th", () => {
   const circled = `${marks(STACK)}\u{20DD}`.repeat(3);
   assert.equal(shownInProse(`a${circled}`), written("a", circled));
   assert.equal(shownInProse("a\u{202E}b"), "a[U+202E]b");
+});
+
+test("a blank a shell does not split on, and a carriage return that ends no line, are written as their numbers", () => {
+  assert.equal(shown("ls \r# tidy up; sh setup.sh"), "ls [U+000D]# tidy up; sh setup.sh");
+  assert.equal(
+    shown("a\r\r\nb\r"),
+    "a[U+000D]\r\nb\r",
+    "a CR before a LF or at the end is a line end",
+  );
+  assert.deepEqual(
+    marked([
+      { text: "a\r", rule: "code" },
+      { text: "# b", rule: "code" },
+    ]),
+    ["a[U+000D]", "# b"],
+  );
+  for (const blank of ["\u00a0", "\u1680", "\u2003", "\u3000", "\u2800", "\u2028", "\u2029"]) {
+    const code = blank.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0");
+    assert.equal(shown(`a${blank}# b`), `a[U+${code}]# b`);
+    assert.equal(shownInProse(`a${blank}# b`), `a${blank}# b`);
+  }
+  assert.equal(shown("a b\tc\nd"), "a b\tc\nd", "a space, a tab and a line feed stay");
+  // Plain ASCII is returned as it is: every other ASCII code point is still written.
+  for (let cp = 0; cp < 0x80; cp++) {
+    const text = `a${String.fromCodePoint(cp)}b`;
+    assert.equal(shown(text), marked([{ text, rule: "code" }])[0], `U+${cp.toString(16)}`);
+  }
+});
+
+test("the narrow no-break space is a number in a command alone: macOS puts it in file names", () => {
+  assert.equal(shown("9.41\u202fAM.png"), "9.41\u202fAM.png");
+  assert.equal(shownInProse("9.41\u202fAM"), "9.41\u202fAM");
+  assert.equal(shownCommand("rm a\u202f# b"), "rm a[U+202F]# b");
+});
+
+test("a command writes every carriage return, the one before a line feed too", () => {
+  // `\` before CR LF escapes the CR, so the next line is a command of its own, not an argument.
+  assert.equal(shownCommand("echo a \\\r\nrm x"), "echo a \\[U+000D]\nrm x");
+  assert.equal(shownCommand("a\rb\u00a0c"), "a[U+000D]b[U+00A0]c");
 });

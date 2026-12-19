@@ -58,9 +58,12 @@ The functions of this page:
   boxes, all in the colours of the app's sidebar. The list scrolls past 440 points.
 - A row is up to three lines, in text a point smaller than the board's: the title with the time, the channel and the bot
   with `Stop` at the right, and what the session does or asks across the whole line, left out when there is nothing.
-- A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a fourth line, with `Stop`
-  after them. Every row has `Stop`, except a running one whose bot is offline, which says `Bot offline` as on the board.
-  A press on a command shows the whole card in the row. A press on the row opens its thread in the main window, or raises the thread's
+- A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a last line, with `Stop`
+  after them; where the row says what it leaves out of a command or a file, those take a line more. Every row has `Stop`, except a running one whose bot is offline, which says `Bot offline` as on the board.
+  A press on a command shows the whole card in the row. As on the board, a row says what of the request it does not
+  show, and its answers are off for half a second after the waiting rows change (see
+  [the sessions board](desktop-requests.md#a-sessions-row-on-the-electron-apps-board-opens-its-thread-and-answers-an-approval)).
+  A press on the row opens its thread in the main window, or raises the thread's
   [own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) when it has one.
 - A press on the channel's name in a row also leaves the sessions board and scrolls the channel to the message that
   started the session. A window that has not read that message yet scrolls when it has, unless you press a key, click
@@ -82,7 +85,7 @@ The functions of this page:
 |---|---|---|
 | Title | The session's title | The session's title |
 | Subtitle | What it asks, the bot and the channel, as `Needs approval · <bot> · #<channel>` | The bot and the channel |
-| Body | The tool and its command or file, the command, the first question, or the session that holds the folder | `Done`, with the time from the turn's start to the bot's last reply when the bot says when the turn began |
+| Body | The tool and its command or file (with what else the request holds said before a command or a file, and after a tool's name that stands alone), the command, the first question, or the session that holds the folder | `Done`, with the time from the turn's start to the bot's last reply when the bot says when the turn began |
 | Buttons | `Allow` and `Deny`, `Run` and `Don’t run`, or `Send anyway` and `Don’t send`; none for the other requests | None |
 
 - A request is notified when it reaches the app while the app runs. What is already there at a start or after a new

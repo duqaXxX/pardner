@@ -54,6 +54,9 @@ function typeOf(b: Read): BlockType {
   return b.bars > 0 ? "quote" : "p";
 }
 
+/** The field holds a code span's own letters: a number written in place of one would not be written back as typed. */
+const asTyped = (text: string): string => text;
+
 /** The lines of one read block, each a model block: a soft or hard break in a paragraph starts the next one. */
 function linesOf(
   type: BlockType,
@@ -97,7 +100,17 @@ export function parse(markdown: string, markers: readonly (string | undefined)[]
       const read =
         b.type === "paragraph" && b.html
           ? htmlInlines(cell)
-          : inlines(cell, definitions, links, false, b.type === "paragraph", false, kept);
+          : inlines(
+              cell,
+              definitions,
+              links,
+              false,
+              b.type === "paragraph",
+              false,
+              kept,
+              undefined,
+              asTyped,
+            );
       if (read.every((x) => x.text === "")) continue;
       out.push(
         ...linesOf(

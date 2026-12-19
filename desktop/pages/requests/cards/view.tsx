@@ -3,7 +3,13 @@
  * what its buttons send is the card model's (`card.ts`, `state.ts`) and what the owner chose is the answer store's; this draws them and passes
  * the keys of a focused card. It takes the focus only when the owner gives it.
  */
-import { type DOMAttributes, type KeyboardEvent, useRef, useSyncExternalStore } from "react";
+import {
+  type DOMAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { selectedText } from "../../shared/column/selection.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Pill } from "../../shared/components/pill.tsx";
@@ -41,6 +47,8 @@ const CONTROL = "button, input, select";
 // The buttons that answer: a press on one gives nothing the focus, so that a press dragged away from
 // `Allow` leaves no button for a Return to press. The card's other buttons (`Show full command`, an option) keep what their press gives.
 const ANSWER = ".pd-card-actions button:enabled";
+// A held one too: its press was for what stood there before, and gives the card no keyboard either.
+const HELD_ANSWER = ".pd-card-actions button";
 
 /** The keys of a focused card (plan 4, "Keys"): Return is the first button and Escape the second. */
 function keyed(
@@ -79,10 +87,9 @@ function keyed(
  * menu or a selection. A primary press focuses the card by itself, and cancelling that would stop a drag's selection: the card lets go of it
  * once the press has done its work, and takes it at the click.
  */
-function useClickFocus(): Pick<
-  DOMAttributes<HTMLDivElement>,
-  "onPointerDown" | "onMouseDown" | "onClick"
-> {
+function useClickFocus(
+  held: boolean | undefined,
+): Pick<DOMAttributes<HTMLDivElement>, "onPointerDown" | "onMouseDown" | "onClick"> {
   // Whether the card itself had the keyboard before the series of presses under way: then it keeps it. A button's, where Return is its own,
   // is not the card's.
   const had = useRef(false);
@@ -97,7 +104,7 @@ function useClickFocus(): Pick<
       if (secondary && !(event.target as Element).matches(".pd-card-other:enabled"))
         event.preventDefault();
       // The click still comes after a cancelled press.
-      else if ((event.target as Element).closest(ANSWER)) {
+      else if ((event.target as Element).closest(held ? HELD_ANSWER : ANSWER)) {
         event.preventDefault();
         // Its `mousedown` does not come: the series of presses it opens starts here.
         had.current = document.activeElement === event.currentTarget;
@@ -121,14 +128,28 @@ function useClickFocus(): Pick<
   };
 }
 
-/** The card that answers `request`. */
-export function RequestCard({ answers, request }: { answers: Answers; request: Message }) {
+/**
+ * The card that answers `request`. `held` is passed where the card may move under the pointer (opened in a row): its answering
+ * buttons are off while it holds, and the second press of a double click answers nothing.
+ */
+export function RequestCard({
+  answers,
+  request,
+  held,
+}: {
+  answers: Answers;
+  request: Message;
+  held?: boolean;
+}) {
   const world = useCardWorld(answers, request);
   const state = cardState(world);
   const ended = state.is === "ended";
   const heading = cardHeading(request, ended);
   const press = (button: Controls["primary"] | undefined) => answers.press(request, button?.answer);
-  const mouse = useClickFocus();
+  const clicked = (button: Controls["primary"] | undefined, { detail }: MouseEvent) => {
+    if (held === undefined || detail < 2) press(button);
+  };
+  const mouse = useClickFocus(held);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of the card's own, which takes the keys; a fieldset would be disabled with its controls.
     <div
@@ -152,13 +173,16 @@ export function RequestCard({ answers, request }: { answers: Answers; request: M
               <div className="pd-card-actions">
                 <Button
                   kind="prominent"
-                  disabled={!state.controls.primary.answer}
-                  onClick={() => press(state.controls?.primary)}
+                  disabled={held || !state.controls.primary.answer}
+                  onClick={(event) => clicked(state.controls?.primary, event)}
                 >
                   {state.controls.primary.title}
                 </Button>
                 {state.controls.secondary && (
-                  <Button onClick={() => press(state.controls?.secondary)}>
+                  <Button
+                    disabled={held}
+                    onClick={(event) => clicked(state.controls?.secondary, event)}
+                  >
                     {state.controls.secondary.title}
                   </Button>
                 )}
@@ -202,7 +226,13 @@ function Ended({
     <div className="pd-card-verdict">
       <Mark mark="call" />
       <bdi className="pd-card-tool">{permission.tool}</bdi>
-      <Cut className="pd-card-subject" text={permission.subject ?? heading} />
+      {/* A command or a path is drawn in the order it is run; the heading that stands in for one is prose. */}
+      <Cut
+        className={
+          permission.subject === undefined ? "pd-card-subject" : "pd-card-subject pd-card-run"
+        }
+        text={permission.subject ?? heading}
+      />
       <Pill tone={permission.allowed ? "good" : "bad"}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d={permission.allowed ? "m3 8.5 3.2 3.2L13 5" : "M4 4l8 8M12 4l-8 8"} />

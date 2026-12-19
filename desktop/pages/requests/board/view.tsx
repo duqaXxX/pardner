@@ -32,6 +32,7 @@ import {
   visible,
 } from "./board.ts";
 import { useClock } from "./clock.ts";
+import { useHold } from "./hold.ts";
 import type { ReadMarks } from "./read-marks.ts";
 import { SessionRow } from "./row.tsx";
 import type { Row } from "./rows.ts";
@@ -167,6 +168,8 @@ export function SessionsBoard({
   const list = useRef<HTMLDivElement>(null);
   const rows = visible(board, showsAll);
   const places = rows.map((row) => row.place);
+  // Empty while the spinner or the empty board stands, as drawn.
+  const held = useHold(loading ? [] : board.waiting);
   // A row the arrows moved to that leaves the screen is no selection: the band goes back to the panel's thread.
   if (picked !== undefined && !places.includes(picked)) setPicked(undefined);
   const selected = picked ?? chosen;
@@ -282,6 +285,7 @@ export function SessionsBoard({
               look={look(row)}
               answers={answers}
               stop={stop}
+              held={held}
               onOpen={() => {
                 takeKeys();
                 setPicked(undefined);

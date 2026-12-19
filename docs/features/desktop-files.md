@@ -70,7 +70,9 @@ The functions of this page:
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) is not shown beside the file, and in that window the card covers the thread.
 - Its close button and Esc close it; `Save…` and Command-S save the file, with no exec bit.
 - PNG, JPEG, GIF and WebP are drawn as images, with zoom; a `.md` or `.markdown` file of up to 256,000 bytes as
-  Markdown; any other text as monospace, HTML and SVG included. A Markdown file of over 5,000 blocks (a table counts
+  Markdown; any other text as monospace, HTML and SVG included, with hidden and direction-changing characters and
+  the blanks a shell does not split words on written as `[U+XXXX]`, the narrow no-break space of macOS file names
+  apart (`Save…` writes the file's own bytes). A Markdown file of over 5,000 blocks (a table counts
   its cells), with a table of over 20 columns, or whose images' addresses, one per image, add up to over 256,000
   characters, is drawn as monospace text too.
 - Any other file shows its name, type and size. For the extensions `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`,

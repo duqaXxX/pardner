@@ -1,10 +1,10 @@
 /**
  * What a request's card shows while it is not ended, and its buttons with the answer each sends.
- * Everything an agent or a bot wrote comes out marked: a tool's name, a command, an input, a plan
- * and a folder by the code rule, other words by the prose one. What an answer carries is as the request wrote it.
+ * Everything an agent or a bot wrote comes out marked: a command by the command rule, a tool's name,
+ * an input, a plan and a folder by the code rule, other words by the prose one. What an answer carries is as the request wrote it.
  */
 import type { ArgOf } from "../../../host-interface.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
+import { shown, shownCommand, shownInProse } from "../../shared/markdown/marks.ts";
 import { memo, ownerRequest } from "../../shared/reading/derived.ts";
 import { parseObject } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
@@ -21,7 +21,7 @@ import {
   setupSelection,
   shownModel,
 } from "./entry.ts";
-import { cutMarked, foldsCommand } from "./text.ts";
+import { cutMarked, foldsCommand, THEN_BYPASS } from "./text.ts";
 
 export type Answer = Extract<ArgOf<"channels:send">["message"], { is: "reply" }>["answer"];
 
@@ -99,8 +99,10 @@ export function cardHeading(request: Message, ended: boolean): string {
   if (owner?.is === "shell") return "Run this command?";
   // The bot's own question names the busy session by the relay's thread id: the line under it names it by its title.
   if (owner?.is === "hold") return "Send anyway?";
-  if (!ended && owner?.is === "permission" && texts(owner).command) return "Allow this command?";
-  return request.body.is === "request" ? shownInProse(request.body.title) : "";
+  const title = request.body.is === "request" ? request.body.title : "";
+  // A title that says bypass follows is kept: the card says what the approval turns on.
+  const asks = !ended && owner?.is === "permission" && !title.endsWith(THEN_BYPASS);
+  return asks && texts(owner).command ? "Allow this command?" : shownInProse(title);
 }
 
 type Permission = Extract<OwnerRequest, { is: "permission" }>;
@@ -120,8 +122,8 @@ type Texts =
     }
   | { readonly input: Marked; readonly command?: undefined; readonly rest?: undefined };
 
-const marked = (text: string): Marked => {
-  const full = shown(text);
+const marked = (text: string, mark = shown): Marked => {
+  const full = mark(text);
   return { full, short: cutMarked(full) };
 };
 
@@ -136,7 +138,7 @@ const texts = memo((p: Permission): Texts => {
   const command = fields?.command;
   if (!fields || typeof command !== "string" || command === "")
     return { input: marked(p.plan ?? p.input) };
-  const text = marked(command);
+  const text = marked(command, shownCommand);
   // `description` leaves the rest only when it is the string the card draws as the request's own.
   const rest = Object.entries(fields).filter(
     ([key, value]) => key !== "command" && !(key === "description" && value === p.description),
@@ -149,7 +151,7 @@ const texts = memo((p: Permission): Texts => {
 
 // The owner confirms all of what runs: never cut.
 const shellTexts = memo((s: Extract<OwnerRequest, { is: "shell" }>) => ({
-  command: shown(s.command),
+  command: shownCommand(s.command),
   folder: `in ${shown(s.folder)}`,
 }));
 

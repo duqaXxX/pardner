@@ -72,7 +72,16 @@
   background: var(--color-surface);
   font: 400 12px/18px var(--font-mono);
   white-space: pre-wrap;
-  unicode-bidi: isolate;
+}
+
+/*
+ * What is approved as exact input is drawn in the order it is run: right to left letters on both sides of an operator would otherwise
+ * draw it reversed. The lines of a command are a block of their own, which an override of the box around them does not reach.
+ */
+.pd-card-mono,
+.pd-card-lines {
+  direction: ltr;
+  unicode-bidi: isolate-override;
 }
 
 /* The two lines of a folded command, in a box of their own so that no third line shows in the padding. */
@@ -190,6 +199,13 @@
   flex: 1 1 0;
   color: var(--color-muted);
   font: 400 12px/18px var(--font-mono);
+}
+
+/* Its letters never turn it around, in either half of a cut one. */
+.pd-card-verdict > .pd-card-run,
+.pd-card-verdict > .pd-card-run * {
+  direction: ltr;
+  unicode-bidi: isolate-override;
 }
 
 .pd-card-verdict > .pd-pill {

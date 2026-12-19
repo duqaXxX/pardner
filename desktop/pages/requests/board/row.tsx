@@ -1,6 +1,7 @@
 /**
  * A session's row of the board: the state's icon, the title with the dot of an unread reply, the line
- * of sections, `#channel`, bot and detail, the pill, the buttons and the time. The whole row opens the thread; the detail of an approval
+ * of sections, `#channel`, bot and detail, the pill, the buttons and the time; with an answer to give, the detail and the buttons
+ * have each a line of their own (`row.css`). The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
  * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
  * a line break in a tool's name cannot take what follows it off the line).
@@ -24,7 +25,7 @@ import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
 import { useClock } from "./clock.ts";
 import "./row.css";
-import { type Chip, isEndedGroup, isPill, type Row, timeWords } from "./rows.ts";
+import { type Chip, detailWords, isEndedGroup, isPill, type Row, timeWords } from "./rows.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
 export interface RowLook {
@@ -50,6 +51,8 @@ export interface RowProps {
   onChannel(): void;
   /** The list takes the keyboard. */
   onKeys(): void;
+  /** The list's rows just changed: its answers are off (`useHold`). */
+  held: boolean;
 }
 
 /** The pill's colours, by the group of colours. */
@@ -108,28 +111,34 @@ function Time({ row }: { row: Row }) {
   return <span className="pd-board-time">{timeWords(row.time, now)}</span>;
 }
 
-/** Allow and Deny (Run and Don’t run) as the card has them, on the card's own state: one press anywhere sends once. */
+/**
+ * Allow and Deny (Run and Don’t run) as the card has them, on the card's own state: one press anywhere sends once. The second press of a
+ * double click answers nothing: the first one may have moved another row under the pointer.
+ */
 function RowAnswers({
   answers,
   request,
+  held,
 }: {
   answers: Answers;
   request: NonNullable<Row["request"]>;
+  held: boolean;
 }) {
   const world = useCardWorld(answers, request);
   const state = cardState(world);
   const controls = state.is === "ended" ? undefined : state.controls;
   if (!controls) return null;
-  const sending = state.is === "sending";
+  const off = held || state.is === "sending";
   return (
     <>
       <button
         type="button"
         className="pd-board-act"
         data-primary
+        data-held={held || undefined}
         title={controls.primary.title}
-        disabled={sending || !controls.primary.answer}
-        onClick={() => answers.press(request, controls.primary.answer)}
+        disabled={off || !controls.primary.answer}
+        onClick={(event) => event.detail < 2 && answers.press(request, controls.primary.answer)}
       >
         {controls.primary.title}
       </button>
@@ -137,9 +146,12 @@ function RowAnswers({
         <button
           type="button"
           className="pd-board-act"
+          data-held={held || undefined}
           title={controls.secondary.title}
-          disabled={sending || !controls.secondary.answer}
-          onClick={() => answers.press(request, controls.secondary?.answer)}
+          disabled={off || !controls.secondary.answer}
+          onClick={(event) =>
+            event.detail < 2 && answers.press(request, controls.secondary?.answer)
+          }
         >
           {controls.secondary.title}
         </button>
@@ -198,10 +210,12 @@ function Whole({
 function Opened({
   answers,
   request,
+  held,
   onClose,
 }: {
   answers: Answers;
   request: NonNullable<Row["request"]>;
+  held: boolean;
   onClose(): void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -215,7 +229,8 @@ function Opened({
   }, [onClose]);
   return (
     <div ref={box} className="pd-board-open">
-      <RequestCard answers={answers} request={request} />
+      {/* It moves with its row, so it takes the row's guards. */}
+      <RequestCard answers={answers} request={request} held={held} />
     </div>
   );
 }
@@ -234,6 +249,7 @@ export function SessionRow({
   onOpen,
   onChannel,
   onKeys,
+  held,
 }: RowProps) {
   const { detail, request, owner } = row;
   const approval = owner?.is === "permission" || owner?.is === "shell";
@@ -249,16 +265,51 @@ export function SessionRow({
     event.preventDefault();
     onKeys();
   };
-  const spoken = detail && [detail.lead, detail.text].filter(Boolean).join(" ");
+  const notice = detail?.notice;
+  const spoken = detail && detailWords(detail).join(" ");
+  // A tool's name that stands alone comes before what is left out; a command or a path after it.
+  const alone = detail?.lead === undefined;
+  const dot = (
+    <span className="pd-board-after" aria-hidden="true">
+      ·
+    </span>
+  );
+  const leftOut = notice && (
+    <>
+      <bdi className="pd-board-notice">
+        {notice.names === undefined ? notice.fixed : `${notice.fixed}:`}
+      </bdi>
+      {notice.names !== undefined && (
+        <bdi
+          className="pd-board-names"
+          dir="ltr"
+          style={{ "--pd-names": `${notice.names.length}ch` } as CSSProperties}
+        >
+          {notice.names}
+        </bdi>
+      )}
+    </>
+  );
+  const subject = detail && (
+    <span
+      className="pd-board-subject"
+      data-mono={detail.monospaced || undefined}
+      data-first={(alone && notice !== undefined) || undefined}
+    >
+      <bdi dir={detail.monospaced ? "ltr" : undefined}>{detail.text}</bdi>
+    </span>
+  );
   const words = detail && (
     <>
       <span className="pd-board-sep" aria-hidden="true">
         {" · "}
       </span>
       {detail.lead !== undefined && <bdi className="pd-board-lead">{`${detail.lead} `}</bdi>}
-      <span className="pd-board-subject" data-mono={detail.monospaced || undefined}>
-        <bdi>{detail.text}</bdi>
-      </span>
+      {alone && subject}
+      {alone && leftOut && dot}
+      {leftOut}
+      {!alone && leftOut && dot}
+      {!alone && subject}
     </>
   );
   return (
@@ -341,7 +392,7 @@ export function SessionRow({
           )}
           <div className="pd-board-buttons">
             {approval && request && (
-              <RowAnswers key={request.key} answers={answers} request={request} />
+              <RowAnswers key={request.key} answers={answers} request={request} held={held} />
             )}
             {!ended && row.chip !== "Bot offline" && (
               <StopButton
@@ -369,7 +420,7 @@ export function SessionRow({
         )}
       </div>
       {inline && whole !== undefined && request && (
-        <Opened answers={answers} request={request} onClose={close} />
+        <Opened answers={answers} request={request} held={held} onClose={close} />
       )}
     </div>
   );

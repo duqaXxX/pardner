@@ -447,15 +447,16 @@ test("a long command is cut in the middle as the card's subject is", () => {
   assert.ok(text.startsWith("aaa") && text.endsWith("bbb") && text.includes("\u2026"));
 });
 
-test("a line break of a command is a visible mark on the row, for every kind of break", () => {
+test("a line break of a command is a visible mark on the row, and only a line feed breaks it", () => {
   const cases: [string, string, string][] = [
     ["LF", "npm run check\nrm -rf x", "npm run check \u21b5 rm -rf x"],
-    ["CR", "npm run check\rrm -rf x", "npm run check \u21b5 rm -rf x"],
-    ["CRLF is one", "npm run check\r\nrm -rf x", "npm run check \u21b5 rm -rf x"],
-    ["LS", "npm run check\u2028rm -rf x", "npm run check \u21b5 rm -rf x"],
-    ["PS", "npm run check\u2029rm -rf x", "npm run check \u21b5 rm -rf x"],
+    // A shell takes a carriage return and the two separators for letters of a word: they are numbers, never a break.
+    ["CR", "npm run check\rrm -rf x", "npm run check[U+000D]rm -rf x"],
+    ["CRLF", "npm run check\r\nrm -rf x", "npm run check[U+000D] \u21b5 rm -rf x"],
+    ["LS", "npm run check\u2028rm -rf x", "npm run check[U+2028]rm -rf x"],
+    ["PS", "npm run check\u2029rm -rf x", "npm run check[U+2029]rm -rf x"],
     ["two in a row", "a\n\nb", "a \u21b5  \u21b5 b"],
-    ["LF then CR is two", "a\n\rb", "a \u21b5  \u21b5 b"],
+    ["LF then CR", "a\n\rb", "a \u21b5 [U+000D]b"],
     ["at the ends", "\nrm x\n", " \u21b5 rm x \u21b5 "],
     ["a hidden character beside a break", "a\u202e\nb", "a[U+202E] \u21b5 b"],
   ];
@@ -463,13 +464,109 @@ test("a line break of a command is a visible mark on the row, for every kind of 
     const deck = new Deck();
     deck.waiting("permission", bash(command), ONE, 0, 10);
     deck.waiting("shell", shell(command), ONE, 1, 11);
-    const file = { type: "permission", toolName: "Edit", input: { file_path: "a\n/etc/passwd" } };
+    const file = { type: "permission", toolName: "Edit", input: { file_path: "a\r\n/etc/passwd" } };
     deck.waiting("file", file, ONE, 2, 12);
     const rows = byTitle(built(deck).waiting);
     assert.equal(rows.get("permission")?.detail?.text, expected, name);
     assert.equal(rows.get("shell")?.detail?.text, expected, name);
     assert.equal(rows.get("file")?.detail?.text, "a \u21b5 /etc/passwd", name);
   }
+});
+
+const permission = (toolName: string, input: object, more: object = {}) => ({
+  type: "permission",
+  toolName,
+  input,
+  ...more,
+});
+
+/** The notice of the one waiting row whose request is `request`, sent under the bot's `title`. */
+function noticeOf(request: object, title = "Ask") {
+  const deck = new Deck();
+  const root = deck.prompt("asks", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.send(9, ONE, BOT, { request, title }, 10, { re: root, thread: root });
+  return built(deck).waiting[0]?.detail?.notice;
+}
+
+test("a permission's row names what of the input it does not draw", () => {
+  const more = (count: number, names: string) => ({ fixed: `+${count} more`, names });
+  const cases: [string, object, object | undefined][] = [
+    ["a command alone", permission("Bash", { command: "ls" }), undefined],
+    [
+      "what a command carries that changes nothing it runs",
+      permission("Bash", { command: "ls", description: "List", timeout: 5 }),
+      undefined,
+    ],
+    [
+      "a field that does, whatever its value",
+      permission("Bash", { command: "ls", dangerouslyDisableSandbox: false }),
+      more(1, "dangerouslyDisableSandbox"),
+    ],
+    ["a file read in part", permission("Read", { file_path: "a", offset: 1, limit: 2 }), undefined],
+    ["a file written", permission("Write", { file_path: "a", content: "x" }), more(1, "content")],
+    [
+      "offset beside a command is not a file's",
+      permission("Bash", { command: "ls", offset: 1 }),
+      more(1, "offset"),
+    ],
+    [
+      "a file beside a command",
+      permission("x", { command: "ls", file_path: "a" }),
+      more(1, "file_path"),
+    ],
+    [
+      "no field is drawn: every one counts, the first three by name",
+      permission("mcp__x__run", { description: "d", a: 1, b: 2, c: 3 }),
+      more(4, "a, b, c, \u2026"),
+    ],
+    [
+      "a command that is no string is not drawn",
+      permission("x", { command: 1 }),
+      more(1, "command"),
+    ],
+    ["no input", permission("mcp__x__run", {}), undefined],
+    [
+      "a plan stands in place of the input",
+      permission("ExitPlanMode", { plan: "p", planFilePath: "/f", other: 1 }, { plan: "p" }),
+      more(1, "plan"),
+    ],
+    [
+      "a name is one line, and what is drawn of it is cut at 40 with no number split",
+      permission("x", { command: "ls", "a\nb\r\u2028": 1, [`${"n".repeat(39)}\u202e-tail`]: 2 }),
+      more(2, `a\u21b5b[U+000D][U+2028], ${"n".repeat(39)}\u2026`),
+    ],
+    [
+      "every character beyond printable ASCII is a number: none passes for the dot between two parts",
+      permission("x", {
+        command: "ls",
+        "a\u00b7\u0387\u2027": 1,
+        "b\u1427\ua78f\u02d1": 2,
+        "c\u{12562} \u0323": 3,
+      }),
+      more(3, "a[U+00B7][U+0387][U+2027], b[U+1427][U+A78F][U+02D1], c[U+12562] [U+0323]"),
+    ],
+    [
+      "a long name of numbers takes no more room than any other",
+      permission("x", { command: "ls", ["\u65e5".repeat(40)]: 1 }),
+      more(1, `${"[U+65E5]".repeat(5)}\u2026`),
+    ],
+  ];
+  for (const [name, request, expected] of cases)
+    assert.deepEqual(noticeOf(request), expected, name);
+});
+
+test("the bot's title says bypass follows: the notice says it first, and the agent's own title says nothing", () => {
+  const plan = permission("ExitPlanMode", { plan: "p" }, { plan: "p" });
+  assert.deepEqual(noticeOf(plan, "Ready? \u00b7 then bypass"), {
+    fixed: "then bypass \u00b7 +1 more",
+    names: "plan",
+  });
+  assert.deepEqual(noticeOf(bash("ls"), "Allow Bash? \u00b7 then bypass"), {
+    fixed: "then bypass",
+  });
+  const forged = permission("Bash", { command: "ls" }, { title: "x \u00b7 then bypass" });
+  assert.equal(noticeOf(forged, "Allow Bash?"), undefined);
 });
 
 test("a long command with line breaks is cut after they are written and keeps its end", () => {
@@ -680,7 +777,8 @@ test("a running row's command is one line with a mark for each line break", () =
   const command = "echo a\nrm -rf x\r\nls\u2028pwd";
   assert.deepEqual(runningWith(line(`Running: ${command}`, `$ ${command}`))?.detail, {
     lead: "Running",
-    text: "echo a \u21b5 rm -rf x \u21b5 ls \u21b5 pwd",
+    // A running call's title comes marked from the thread's line, where U+2028 is a blank and no line end.
+    text: "echo a \u21b5 rm -rf x \u21b5 ls[U+2028]pwd",
     monospaced: true,
   });
 });

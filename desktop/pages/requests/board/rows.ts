@@ -1,12 +1,13 @@
 /**
  * A row of the sessions board (sessions board design 3): a session's title, its state chip, the detail
- * of its second line and its time. Pure over the reading model; which buttons a row offers is the view's, which reads the request. What an
+ * and its time. Pure over the reading model; which buttons a row offers is the view's, which reads the request. What an
  * agent or a bot wrote comes out marked.
  */
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
+import { parseObject } from "../../shared/reading/ids.ts";
 import { type Message, refOf } from "../../shared/reading/message.ts";
 import {
   elapsed,
@@ -25,7 +26,7 @@ import {
   threadState,
 } from "../../shared/reading/thread.ts";
 import * as lines from "../../shared/rows/line.ts";
-import { shownLine, toolSubject } from "../cards/text.ts";
+import { commandLine, shownLine, THEN_BYPASS, toolSubject } from "../cards/text.ts";
 import { preview } from "./preview.ts";
 
 /** `recent` is a session that ended within `RECENT_SPAN` of the board's clock, `ended` one that ended before. */
@@ -53,11 +54,29 @@ export type Chip =
 export const isPill = (chip: Chip): boolean =>
   chip !== "Running" && chip !== "Ended" && chip !== "Waiting for you";
 
-/** The detail of a row's second line: `lead` in the line's own font, then `text`, in monospace when `monospaced`. */
+/** The detail of a row: `lead` in the line's own font, then `text`, in monospace when `monospaced`. */
 export interface Detail {
   readonly lead?: string;
   readonly text: string;
   readonly monospaced: boolean;
+  readonly notice?: Notice;
+}
+
+/** What of a request its row and its notification do not draw: `fixed` is never cut, `names` (an agent's) is. */
+export interface Notice {
+  readonly fixed: string;
+  readonly names?: string;
+}
+
+/**
+ * The words of a detail in the order they are read: what is left out stands before a command or a path, which is cut at its end,
+ * and after a tool's name that stands alone, which the names of its fields must not push out of sight.
+ */
+export function detailWords({ lead, text, notice }: Detail): string[] {
+  const left =
+    notice && (notice.names === undefined ? notice.fixed : `${notice.fixed}: ${notice.names}`);
+  const words = lead === undefined ? [text, left] : [lead, left, text];
+  return words.filter((word): word is string => Boolean(word));
 }
 
 /** The turn's start (none when nothing says when it began), since when it has waited, or when it ended. */
@@ -124,16 +143,68 @@ export function chipOf(owner: OwnerRequest | undefined): Chip {
   }
 }
 
-/** A permission's tool and what it touches, a command, a question's first text in curly quotes; any other request has none. */
-export function requestDetail(owner: OwnerRequest, folder: string | undefined): Detail | undefined {
+/** The most names a notice holds, and the most characters drawn of each. */
+const NAMES = 3;
+const NAME_CHARACTERS = 40;
+const PLAIN = /^[\x20-\x7e]$/;
+
+// A field's name is an identifier: a line feed is `↵` and every other character beyond printable ASCII its number, so that none
+// hides, breaks the line or passes for the dot that joins two parts. Cut as drawn, with no number split.
+function fieldName(name: string): string {
+  let drawn = "";
+  for (const char of name) {
+    const code = () => (char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0");
+    const next = char === "\n" ? "\u21b5" : PLAIN.test(char) ? char : `[U+${code()}]`;
+    if (drawn.length + next.length > NAME_CHARACTERS) return `${drawn}\u2026`;
+    drawn += next;
+  }
+  return drawn;
+}
+
+/** The fields of a permission that its one line leaves out: all but the one `toolSubject` draws and those that change nothing of it. */
+function leftOut(plan: string | undefined, fields: Readonly<Record<string, unknown>>): string[] {
+  // A plan stands in place of the input, which the card does not draw either.
+  if (plan !== undefined) return ["plan"];
+  const unsaid =
+    typeof fields.command === "string"
+      ? ["command", "description", "timeout"]
+      : typeof fields.file_path === "string"
+        ? ["file_path", "offset", "limit"]
+        : [];
+  return Object.keys(fields).filter((key) => !unsaid.includes(key));
+}
+
+function noticeOf(
+  owner: Extract<OwnerRequest, { is: "permission" }>,
+  fields: Readonly<Record<string, unknown>>,
+  title: string,
+): Notice | undefined {
+  const names = leftOut(owner.plan, fields);
+  const bypass = title.endsWith(THEN_BYPASS) ? "then bypass" : undefined;
+  if (names.length === 0) return bypass === undefined ? undefined : { fixed: bypass };
+  const count = `+${names.length} more`;
+  const named = names.slice(0, NAMES).map(fieldName);
+  if (names.length > NAMES) named.push("\u2026");
+  return { fixed: bypass ? `${bypass} \u00b7 ${count}` : count, names: named.join(", ") };
+}
+
+/** A permission's tool, what it touches and what of it is not drawn, a command, a question's first text in curly quotes; any other request has none. `title` is the bot's title of the request. */
+export function requestDetail(
+  owner: OwnerRequest,
+  folder: string | undefined,
+  title: string,
+): Detail | undefined {
   if (owner.is === "permission") {
     const tool = shown(owner.toolName);
     const subject = toolSubject(owner.input, folder);
-    return subject === undefined
-      ? { text: tool, monospaced: false }
-      : { lead: tool, text: oneLine(subject), monospaced: true };
+    const fields = parseObject(owner.input) ?? {};
+    const found = noticeOf(owner, fields, title);
+    const notice = found && { notice: found };
+    if (subject === undefined) return { text: tool, monospaced: false, ...notice };
+    const text = typeof fields.command === "string" ? commandLine(subject) : oneLine(subject);
+    return { lead: tool, text, monospaced: true, ...notice };
   }
-  if (owner.is === "shell") return { text: oneLine(owner.command), monospaced: true };
+  if (owner.is === "shell") return { text: commandLine(owner.command), monospaced: true };
   const first = owner.is === "question" ? owner.questions[0] : undefined;
   return first && { text: `\u201c${shownLine(first.text)}\u201d`, monospaced: false };
 }
@@ -206,13 +277,14 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
         item.item === "message" && thread.requests.get(item.key)?.is === "open",
     );
     const owner = request && ownerRequest(request);
+    const title = request?.body.is === "request" ? request.body.title : "";
     return {
       ...base,
       group: "waiting",
       chip: chipOf(owner),
       time: { is: "waited", at: request?.time ?? at },
       ...(request && { request }),
-      ...(owner && { owner, ...detailed(requestDetail(owner, folder)) }),
+      ...(owner && { owner, ...detailed(requestDetail(owner, folder, title)) }),
     };
   }
   if (state === "running") {

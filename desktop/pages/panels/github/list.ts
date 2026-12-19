@@ -190,9 +190,12 @@ export function filteredIssues(list: GithubList, filter: IssueFilter): readonly 
   return filter === "open" ? open : open.filter((one) => one.status === "In progress");
 }
 
-/** The address a click may open: an `https` one that a link may offer, whatever the bot sent. */
+/**
+ * The address a click may open: an `https` one that a link may offer, whatever the bot sent, in the parsed form the browser is given,
+ * so that the question before it shows the host and path that open.
+ */
 export const address = (url: string): string | undefined =>
-  /^https:\/\//i.test(url) && isKept(url) ? url : undefined;
+  /^https:\/\//i.test(url) && isKept(url) ? new URL(url).href : undefined;
 
 /** The repository's page, built for an `owner/name` of the characters GitHub allows whose name is not dots alone. */
 export function repositoryPage(repository: string | undefined): string | undefined {

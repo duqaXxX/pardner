@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Dialog } from "../components/dialog.tsx";
 import { openAddress } from "./host.ts";
 import { hostOf } from "./links.ts";
+import { shown } from "./marks.ts";
+import "./link-question.css";
 
 const Ask = createContext<(address: string) => void>(() => {});
 
@@ -39,7 +41,7 @@ export function LinkQuestion({ children }: { children: ReactNode }) {
               }}
               onCancel={() => setAsked(undefined)}
             >
-              <div>{asked}</div>
+              <div className="pd-link-address scroll">{shown(asked)}</div>
               <div>Host: {hostOf(asked)}</div>
             </Dialog>
           </div>,

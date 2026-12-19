@@ -3,7 +3,13 @@
  * one line of a command or a file, which the board's rows draw too. Each is linear in the text, which an agent wrote.
  */
 
-import { codePoints, exceedsCharacters, STACK_LIMIT, shown } from "../../shared/markdown/marks.ts";
+import {
+  codePoints,
+  exceedsCharacters,
+  STACK_LIMIT,
+  shown,
+  shownCommand,
+} from "../../shared/markdown/marks.ts";
 import { parseObject } from "../../shared/reading/ids.ts";
 import { relativePath } from "../../shared/rows/tool-title.ts";
 
@@ -14,6 +20,9 @@ export const LIMIT = 4_000;
 const FOLDED = 140;
 const LINE_END = /\r\n|[\n\v\f\r\x85\u2028\u2029]/;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** What the bot ends a request's title with when approving it turns bypass on: `PLAN_THEN_BYPASS` of the bot's texts. */
+export const THEN_BYPASS = " · then bypass";
 
 /** Whether a command, as marked, folds: the marked text counts, since a hidden code point is drawn as eight characters or more. */
 export function foldsCommand(command: string): boolean {
@@ -54,25 +63,29 @@ const before = (text: string, at: number) =>
 /**
  * `text` as one line is drawn, with the code marks: past `LIMIT` scalars its first and last half around `…`, since the end of a command is what
  * the owner must see. It is cut before it is marked, so no marker is split; a Character the cut would split is left out whole, unless it is a
- * stack of more than `STACK_LIMIT` scalars, which is cut on the scalar.
+ * stack of more than `STACK_LIMIT` scalars, which is cut on the scalar. `mark` is `shown`, or `shownCommand` for what a shell runs.
  */
-export function shownLine(text: string): string {
-  if (text.length <= LIMIT) return shown(text);
+export function shownLine(text: string, mark = shown): string {
+  if (text.length <= LIMIT) return mark(text);
   let headCut = 0;
   let tailCut = text.length;
   for (let n = 0; n < LIMIT / 2; n++) {
     headCut = after(text, headCut);
     tailCut = before(text, tailCut);
   }
-  if (headCut >= tailCut) return shown(text);
+  if (headCut >= tailCut) return mark(text);
   const parts = GRAPHEMES.segment(text);
   let headEnd = parts.containing(headCut)?.index ?? headCut;
   const last = parts.containing(tailCut);
   let tailStart = !last || last.index === tailCut ? tailCut : last.index + last.segment.length;
   if (codePoints(text.slice(headEnd, headCut)).length > STACK_LIMIT) headEnd = headCut;
   if (codePoints(text.slice(tailCut, tailStart)).length > STACK_LIMIT) tailStart = tailCut;
-  return `${shown(text.slice(0, headEnd))}…${shown(text.slice(tailStart))}`;
+  return `${mark(text.slice(0, headEnd))}…${mark(text.slice(tailStart))}`;
 }
+
+/** A command as one line: a shell breaks it at a line feed alone, written `↵`, and every other break is written as a number. */
+export const commandLine = (command: string): string =>
+  shownLine(command.replace(/\n/g, " \u21b5 "), shownCommand);
 
 /** What a permission's `input` (its JSON text) runs or touches, unmarked: its command, else its file written from the channel's bound `folder`. */
 export function toolSubject(input: string, folder: string | undefined): string | undefined {

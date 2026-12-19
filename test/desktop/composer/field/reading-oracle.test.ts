@@ -92,8 +92,6 @@ function check(runs: Spec): { checked: boolean; failure: string } {
   const read = got.blocks[0];
   const gotText = got.blocks.map(textOf).join("\n");
   if (gotText !== text || got.blocks.length !== 1 || read === undefined) {
-    // The message view's reader writes a hidden code point of a code span as a number: a display change, not a reading.
-    if (runs.some(([t, m]) => m.code && t.includes("‍"))) return { checked: false, failure: "" };
     return { checked: true, failure: `TEXT ${JSON.stringify(markdown)}` };
   }
   const want = perUnit(model.blocks[0]?.runs ?? []);

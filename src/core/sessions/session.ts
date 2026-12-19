@@ -256,6 +256,14 @@ function isTaskEvent(event: SessionEvent): event is TaskEvent {
   return TASK_EVENTS.has(event.type);
 }
 
+/** `title` with no words at its end that announce bypass: only `askOwner` puts them there. */
+function withoutBypassWords(title: string): string {
+  let bare = title;
+  while (bare.endsWith(texts.PLAN_THEN_BYPASS))
+    bare = bare.slice(0, -texts.PLAN_THEN_BYPASS.length);
+  return bare;
+}
+
 /**
  * The call an event belongs to: the one a subagent's event runs under, or the one that started
  * a task. Either leads to the reply holding that call when a background subagent works on after
@@ -6412,11 +6420,15 @@ export class ThreadSession {
     // shown in a thread whose session is going away, and nothing would ever settle it. It gets
     // the answer the others got.
     if (this.closedFlag) return toAnswer(DENY, questions);
+    // The words that announce bypass are the bot's alone: an app reads them at the end of the title, and
+    // a title holds what the agent wrote, a command's trailing comment included.
     const heading =
-      request.title ||
-      (request.type === "question"
-        ? request.toolName
-        : taskTitle(request.toolName, request.input, request.verb));
+      withoutBypassWords(request.title ?? "") ||
+      withoutBypassWords(
+        request.type === "question"
+          ? request.toolName
+          : taskTitle(request.toolName, request.input, request.verb),
+      );
     // A plan whose approval puts bypass in force says so where the owner reads it first: the card's
     // title, which a notification of the card shows too. As it stands now: a word after it is not told.
     const title =

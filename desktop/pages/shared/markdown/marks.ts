@@ -7,11 +7,15 @@
 /** The most scalars one Character draws after its first (UAX #15, the Stream-Safe Text Format). */
 export const STACK_LIMIT = 30;
 
-export type Rule = "code" | "prose";
+/** `command` is `code` for a text a shell runs: there every carriage return is written, the one before a line feed too, and U+202F. */
+export type Rule = "command" | "code" | "prose";
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const HIDDEN = /^[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]$/u;
 const MARK = /^\p{M}$/u;
+// The blanks a shell does not split words on, so that a `#` after one opens no comment: every space separator, the line and paragraph
+// separators and the empty braille pattern. The space itself is ASCII and never asked about.
+const OTHER_BLANK = /^[\p{Zs}\p{Zl}\p{Zp}\u2800]$/u;
 
 /** `text` as code points; a lone surrogate is one element, as a scalar the walk cannot split. */
 export function codePoints(text: string): number[] {
@@ -47,15 +51,21 @@ function isHidden(cp: number): boolean {
   // every one U+FFFD (`code-spans.test.ts` runs the two together).
   if (cp >= 0xd800 && cp <= 0xdfff) return true;
   if (cp < 0x80) return (cp < 0x20 && cp !== 9 && cp !== 10 && cp !== 13) || cp === 0x7f;
-  return cp === 0x3164 || cp === 0xffa0 || HIDDEN.test(String.fromCodePoint(cp));
+  const character = String.fromCodePoint(cp);
+  return cp === 0x3164 || cp === 0xffa0 || HIDDEN.test(character) || OTHER_BLANK.test(character);
 }
 
 function isDirection(cp: number): boolean {
   return (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
 }
 
-function hides(rule: Rule, cp: number): boolean {
-  return rule === "code" ? isHidden(cp) : isDirection(cp);
+/** `next` is the scalar after `cp`: a carriage return is a line's end before a line feed, or at the end of a text cut at its line feeds. */
+function hides(rule: Rule, cp: number, next?: number): boolean {
+  if (rule === "prose") return isDirection(cp);
+  // macOS puts a narrow no-break space in the names of its own files, before `AM` and `PM`: only a shell is told of it.
+  if (cp === 0x202f) return rule === "command";
+  if (cp === 13) return rule === "command" || (next !== undefined && next !== 10);
+  return isHidden(cp);
 }
 
 function isMark(cp: number): boolean {
@@ -137,7 +147,7 @@ export function marked(pieces: readonly { text: string; rule: Rule }[]): string[
   return all.map((cps, index) => {
     const rule = pieces[index]?.rule ?? "prose";
     const out: string[] = [];
-    for (const cp of cps) {
+    for (const [at, cp] of cps.entries()) {
       while (next < excess.length && (excess[next]?.[1] ?? 0) <= offset) next++;
       const range = excess[next];
       if (offset < runEnd) {
@@ -150,7 +160,10 @@ export function marked(pieces: readonly { text: string; rule: Rule }[]): string[
           if (runEnd - offset > 1) out.push(`[+${runEnd - offset - 1} more]`);
         }
       } else {
-        out.push(write(cp, hides(rule, cp)));
+        // Only a carriage return looks ahead, into the next piece when it ends its own.
+        const after =
+          cp === 13 ? (cps[at + 1] ?? all.slice(index + 1).find((p) => p.length)?.[0]) : 0;
+        out.push(write(cp, hides(rule, cp, after)));
       }
       offset++;
     }
@@ -158,9 +171,19 @@ export function marked(pieces: readonly { text: string; rule: Rule }[]): string[
   });
 }
 
+// What may have something to write: all but printable ASCII, the tab and the line ends.
+const BEYOND_PLAIN = /[^\t\n\r\x20-\x7e]|\r(?!\n|$)/;
+
 /** `code` with the hidden and control code points written as numbers, and the marks past the 30th counted. */
 export function shown(code: string): string {
+  // Most files and commands are plain: a text of megabytes is not taken apart into its code points for nothing.
+  if (!BEYOND_PLAIN.test(code)) return code;
   return marked([{ text: code, rule: "code" }])[0] ?? "";
+}
+
+/** `command` as `shown` writes it, with every carriage return and U+202F written too: a shell takes each for a letter of a word. */
+export function shownCommand(command: string): string {
+  return marked([{ text: command, rule: "command" }])[0] ?? "";
 }
 
 /** `text` with only the direction controls written as numbers, and the marks past the 30th counted. */

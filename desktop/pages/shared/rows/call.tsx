@@ -5,7 +5,7 @@
  */
 import { Fragment, type ReactNode, useEffect, useId, useReducer } from "react";
 import { toggle, useOpen } from "../markdown/fold.ts";
-import { characters } from "../markdown/marks.ts";
+import { characters, shownInProse } from "../markdown/marks.ts";
 import { refKey } from "../reading/ids.ts";
 import { runLine } from "../reading/naming.ts";
 import type { LineState, WorkLine } from "../reading/thread.ts";
@@ -230,7 +230,8 @@ export function LineRow({
   onOpenFile,
 }: LineRowProps) {
   const { fields } = line;
-  if (fields.preview?.record) return <div className="pd-call-record">{fields.preview.body}</div>;
+  if (fields.preview?.record)
+    return <div className="pd-call-record">{shownInProse(fields.preview.body)}</div>;
   const form = lineForm(fields);
   const reply = replyContent(fields);
   const open = reply && onOpenReply ? () => onOpenReply(reply) : undefined;

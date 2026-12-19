@@ -254,6 +254,7 @@ test("Allow on a row answers once on the one store the thread's card uses, and t
   await enter();
   await openRow("fix the build");
   await page.until(has(`${PANEL} .pd-card`));
+  await page.until("document.querySelector('[data-held]') === null");
   await page.click(`.pd-board-row[data-selected] .pd-board-act[data-primary]`);
   await page.until(
     `document.querySelector(${literal(`${PANEL} .pd-card-actions .pd-button-prominent`)})?.matches(":disabled")`,

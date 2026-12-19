@@ -64,7 +64,8 @@ function QuickLook({ host, file, onFail }: { host: ViewerHost; file: Held; onFai
 const FileMarkdown = memo(Markdown);
 
 function Text({ text }: { text: string }) {
-  const chunks = useMemo(() => textChunks(text), [text]);
+  // Marked before it is cut, so that a CR at a piece's end is still the line end it was. Save writes the file's own bytes.
+  const chunks = useMemo(() => textChunks(shown(text)), [text]);
   return (
     <div className="pd-viewer-text scroll">
       {chunks.map((chunk, at) => (

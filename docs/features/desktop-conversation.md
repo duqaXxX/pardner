@@ -110,8 +110,8 @@ The functions of this page:
 - A bot's text, an answer while it is written and a person's message are drawn as Markdown: headings, emphasis,
   lists, quotes, code blocks, tables, rules and code spans. The text takes the width of the row, so it follows the window
   when it is resized and the thread panel when it opens.
-- A click on a link asks `Open this link?` with the address and, on a line of its own, its host. `Open` opens it;
-  `Cancel` and Esc open nothing.
+- A click on a link asks `Open this link?` with the address and, on a line of its own, its host. A long address
+  scrolls by itself, so that the host stays in sight. `Open` opens it; `Cancel` and Esc open nothing.
 
 ## The Electron app heads a code block with its language and folds a long one
 

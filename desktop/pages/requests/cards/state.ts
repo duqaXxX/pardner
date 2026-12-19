@@ -14,7 +14,7 @@ import { reasonOf, type Thread } from "../../shared/reading/thread.ts";
 import { type Answer, type Controls, cardControls } from "./card.ts";
 import type { AnswerEntry } from "./entry.ts";
 import { notSentWords, SEND_FAILED } from "./not-sent.ts";
-import { shownLine, toolSubject } from "./text.ts";
+import { commandLine, shownLine, toolSubject } from "./text.ts";
 
 /** What a card is drawn from: the reading, the request's message (kind 9), the two states of the link, and the card's entry. */
 export interface CardWorld {
@@ -125,7 +125,9 @@ function subjectLine(owner: OwnerRequest & { is: "permission" }, folder: string 
   const held = subjects.get(owner);
   if (held && held.folder === folder) return held.line;
   const subject = toolSubject(owner.input, folder);
-  const line = subject === undefined ? undefined : shownLine(subject);
+  // A command's characters are written as on the card that was answered, and its lines as on its row: the line shows no line feed.
+  const command = typeof parseObject(owner.input)?.command === "string";
+  const line = subject === undefined ? undefined : (command ? commandLine : shownLine)(subject);
   subjects.set(owner, { folder, line });
   return line;
 }

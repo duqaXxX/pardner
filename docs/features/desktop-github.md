@@ -51,7 +51,8 @@ The functions of this page:
   that is no list says `The GitHub lists could not be read.` over the old lists. The bot's refusal takes the place of
   the tabs and lists.
 - The repository's name in the head and the number of a pull request or an issue ask `Open this link?` before they
-  open. An address that is not `https` is drawn as text.
+  open. The question shows the address in the form the browser opens, a host with non-ASCII letters as `xn--…`.
+  An address that is not `https` is drawn as text.
 
 ## The GitHub panel of a folder with its repositories in subfolders
 

@@ -204,6 +204,13 @@ test("testAnEndedPermissionHasItsVerdictAndTheCommandItAsked", () => {
     assert.equal(cardHeading(card.request, true), "Allow Edit?", "the bot's title once more");
     assert.equal(cardHeading(card.request, false), "Allow this command?");
   }
+  const lines = session(bash({ command: "cd build\nrm -rf *" }));
+  lines.verdict(lines.reply({ type: "permission", allow: true }), "");
+  assert.equal(
+    lines.state.is === "ended" && lines.state.permission?.subject,
+    "cd build \u21b5 rm -rf *",
+    "its one line shows where each line of the command starts",
+  );
   const neither = session({ type: "permission", toolName: "T", input: {} });
   neither.verdict(neither.reply(), "");
   assert.deepEqual(neither.state.is === "ended" && neither.state.permission, {
@@ -213,6 +220,15 @@ test("testAnEndedPermissionHasItsVerdictAndTheCommandItAsked", () => {
   const terminal = session({ type: "terminal", state: "open", command: "claude --resume 7" });
   terminal.verdict(terminal.reply({ go: true }), "");
   assert.equal(terminal.state.is === "ended" && terminal.state.permission, undefined);
+});
+
+test("an ended command is written as it was on the card that was answered", () => {
+  const card = session(bash({ command: "ls x\u{202F}#\ry" }));
+  card.verdict(card.reply(), "");
+  assert.equal(
+    card.state.is === "ended" && card.state.permission?.subject,
+    "ls x[U+202F]#[U+000D]y",
+  );
 });
 
 test("an ended permission writes its file from the channel's bound folder", () => {
