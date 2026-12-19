@@ -49,7 +49,7 @@ export async function githubWorld(t: Parameters<typeof MessagesWorld.make>[0], b
   const agent = new WithFolderTrust();
   locatingUp(agent);
   const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: 10_000_000 });
-  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-github-")));
+  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-github-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   const work = join(bound ?? world.folder, "work");
   mkdirSync(work, { recursive: true });
@@ -107,7 +107,7 @@ export function gitReading(
   input: string | Buffer,
   env: Record<string, string> = {},
 ): string {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-stdin-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-stdin-"));
   const file = join(dir, "input");
   writeFileSync(file, input);
   const fd = openSync(file, "r");

@@ -49,7 +49,7 @@ const MARK = "mkmark-secret";
 
 /** Handlers over fakes that record every call, and the answers a test sets. */
 function harness(stageName?: () => string) {
-  const folder = tempDirSync("pardner-handlers-");
+  const folder = tempDirSync("pardner-test-handlers-");
   const calls: [string, ...unknown[]][] = [];
   const delivered: [string, unknown][] = [];
   const answers = {

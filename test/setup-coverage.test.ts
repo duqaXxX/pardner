@@ -56,8 +56,8 @@ for (const { name, declared, setup } of entries()) {
 }
 
 test("the wizard writes every selector and every variable the core requires", async () => {
-  const home = tempDirSync("pardner-coverage-");
-  const projects = tempDirSync("pardner-coverage-root-");
+  const home = tempDirSync("pardner-test-coverage-");
+  const projects = tempDirSync("pardner-test-coverage-root-");
   const { agent } = REGISTRY.defaults;
   // The modules ask nothing of their own here: what is left is the core's part of the file.
   const code = await answerWizard(
@@ -95,7 +95,7 @@ test("the wizard asks each selector as a list of the registry's names, not just 
     REGISTRY,
     { out: () => {}, err: () => {} },
     {
-      home: tempDirSync("pardner-coverage-"),
+      home: tempDirSync("pardner-test-coverage-"),
       interactive: true,
       installService: null,
       prompter: {

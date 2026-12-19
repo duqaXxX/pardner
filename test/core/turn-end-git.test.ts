@@ -28,7 +28,7 @@ let marker = "";
 let app = "";
 
 beforeEach(() => {
-  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-core-turn-end-git-")));
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-test-core-turn-end-git-")));
   // The file a planted filter touches when git runs it.
   marker = join(tmp, "filter-ran");
   app = realpathSync(committed(join(tmp, "code", "app")));

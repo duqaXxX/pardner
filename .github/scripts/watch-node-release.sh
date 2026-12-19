@@ -44,6 +44,7 @@ fi
 
 title="$(printf '%s' "$report" | jq -r .title)"
 body_file="$(mktemp)"
+trap 'rm -f "$body_file"' EXIT
 printf '%s' "$report" | jq -r .body > "$body_file"
 if [ "$(printf '%s' "$report" | jq -r .security)" = "true" ]; then
   priority="$HIGH"; others=("$MEDIUM" "$LOW")

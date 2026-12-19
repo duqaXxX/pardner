@@ -21,7 +21,7 @@ test(
   "against the relay: a bot starts the first epoch, starts the next when its channel is closed, builds again after a moved head, and starts one at 30 days",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key, secret } = await init(dir);
     const s = scene(); // genesis, the bot's add and a channel: no epoch
     const [, ...rest] = s.wire.items;

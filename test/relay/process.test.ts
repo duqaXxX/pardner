@@ -33,7 +33,7 @@ console.log("not reached");
 `;
 
 test("an fsync error exits 75 with nothing answered, and a new process reads the directory", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const relay = makeJournalDir(dir);
   const run = spawnSync(
     process.execPath,

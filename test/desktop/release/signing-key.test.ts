@@ -31,7 +31,7 @@ import { tempDirSync } from "../../support/temp.ts";
 const PASSPHRASE = ["scratch", "passphrase", "of", "the", "test"].join("-");
 
 test("the key is an encrypted PKCS#8 file of mode 600 in a folder of mode 700, and the public line is its own", () => {
-  const folder = join(tempDirSync("pardner-key-"), "release");
+  const folder = join(tempDirSync("pardner-test-key-"), "release");
   const made = makeSigningKey(folder, "current", PASSPHRASE);
   assert.equal(made.path, join(folder, "current.pem"));
   assert.equal(statSync(made.path).mode & 0o777, 0o600);
@@ -46,7 +46,7 @@ test("the key is an encrypted PKCS#8 file of mode 600 in a folder of mode 700, a
 });
 
 test("a wrong passphrase, an empty one and none are refused when the key is read", () => {
-  const made = makeSigningKey(tempDirSync("pardner-key-"), "current", PASSPHRASE);
+  const made = makeSigningKey(tempDirSync("pardner-test-key-"), "current", PASSPHRASE);
   const pem = readFileSync(made.path, "utf8");
   assert.throws(() => loadSigningKey(pem, `${PASSPHRASE}x`));
   assert.throws(() => loadSigningKey(pem, ""));
@@ -54,7 +54,7 @@ test("a wrong passphrase, an empty one and none are refused when the key is read
 });
 
 test("a second run refuses to overwrite a key, whatever its passphrase, and leaves it as it was", () => {
-  const folder = tempDirSync("pardner-key-");
+  const folder = tempDirSync("pardner-test-key-");
   const first = makeSigningKey(folder, "current", PASSPHRASE);
   const before = readFileSync(first.path);
   assert.throws(
@@ -68,7 +68,7 @@ test("a second run refuses to overwrite a key, whatever its passphrase, and leav
 });
 
 test("a link at the path is refused too, and nothing is written through it", () => {
-  const folder = tempDirSync("pardner-key-");
+  const folder = tempDirSync("pardner-test-key-");
   const target = join(folder, "elsewhere.pem");
   symlinkSync(target, join(folder, "current.pem"));
   assert.throws(() => makeSigningKey(folder, "current", PASSPHRASE), /never overwrites/);
@@ -76,7 +76,7 @@ test("a link at the path is refused too, and nothing is written through it", () 
 });
 
 test("an empty passphrase and a name that is not lowercase words are refused before a file is made", () => {
-  const folder = tempDirSync("pardner-key-");
+  const folder = tempDirSync("pardner-test-key-");
   assert.throws(() => makeSigningKey(folder, "current", ""), /empty/);
   for (const name of ["", "../current", "Current", "a/b", ".pem", "current.pem", "x".repeat(33)])
     assert.throws(() => makeSigningKey(folder, name, PASSPHRASE), /lowercase words/, name);
@@ -84,7 +84,7 @@ test("an empty passphrase and a name that is not lowercase words are refused bef
 });
 
 test("a passphrase under 20 characters is refused before a file is made, 20 is not; the message says they are generated", () => {
-  const folder = tempDirSync("pardner-key-");
+  const folder = tempDirSync("pardner-test-key-");
   for (const short of ["x", "a".repeat(19), "é".repeat(19), "😀".repeat(19)])
     assert.throws(
       () => makeSigningKey(folder, "current", short),
@@ -99,7 +99,7 @@ test("a passphrase under 20 characters is refused before a file is made, 20 is n
 
 test("a folder that exists with any group or other permission is refused, and nothing is written", () => {
   for (const mode of [0o750, 0o705, 0o755, 0o770, 0o777, 0o701]) {
-    const folder = join(tempDirSync("pardner-key-"), "release");
+    const folder = join(tempDirSync("pardner-test-key-"), "release");
     mkdirSync(folder, { mode: 0o700 });
     chmodSync(folder, mode);
     assert.throws(
@@ -110,7 +110,7 @@ test("a folder that exists with any group or other permission is refused, and no
     assert.deepEqual(readdirSync(folder), [], mode.toString(8));
   }
   // A folder that is already 700 (or tighter) is fine.
-  const tight = join(tempDirSync("pardner-key-"), "release");
+  const tight = join(tempDirSync("pardner-test-key-"), "release");
   mkdirSync(tight, { mode: 0o700 });
   assert.ok(makeSigningKey(tight, "current", PASSPHRASE).path.startsWith(tight));
 });
@@ -249,7 +249,7 @@ test("exit 36 says the session cannot reach the Keychain and what to do, without
 });
 
 test("the public line of a key made earlier is the one it printed, and a wrong passphrase gives none", () => {
-  const made = makeSigningKey(tempDirSync("pardner-key-"), "shown", PASSPHRASE);
+  const made = makeSigningKey(tempDirSync("pardner-test-key-"), "shown", PASSPHRASE);
   const pem = readFileSync(made.path, "utf8");
   assert.equal(publicLineOf(pem, PASSPHRASE), made.publicKey);
   assert.throws(() => publicLineOf(pem, `${PASSPHRASE}x`));
@@ -257,7 +257,7 @@ test("the public line of a key made earlier is the one it printed, and a wrong p
 
 test("show names a key that does not exist or a name it cannot read, before it asks for any passphrase", () => {
   const script = new URL("../../../desktop/build/app-signing-key.ts", import.meta.url).pathname;
-  const folder = tempDirSync("pardner-key-");
+  const folder = tempDirSync("pardner-test-key-");
   for (const [name, said] of [
     ["nxt", /does not exist/],
     ["../x", /lowercase words/],

@@ -766,9 +766,12 @@ export class Inbound {
     // The thread's start chosen with the message that opens it: one that is there and does not read is never run with other settings.
     const wire =
       thread === undefined && body.start !== undefined ? defaultsOf(body.start) : undefined;
-    if (thread === undefined && body.start !== undefined && !wire) {
+    // `beside` (#575) is `true` or absent, in a thread too: anything else stops the prompt, as such a start does.
+    const badBeside = body.beside !== undefined && body.beside !== true;
+    if (badBeside || (thread === undefined && body.start !== undefined && !wire)) {
       this.#o.log("relay: a prompt was not handed on");
-      void this.#finish(run, channel, id, "The bot did not run this prompt.", undefined, false);
+      const why = "The bot did not run this prompt.";
+      void this.#finish(run, channel, thread ?? id, why, undefined, !!thread);
       return;
     }
     this.#latest.set(`${toHex(channel)}/${thread ?? id}`, run.ref);
@@ -782,6 +785,7 @@ export class Inbound {
       bare: text,
       literal: held.length > 0,
       ...(wire && { start: startOf(wire) }),
+      ...(body.beside === true && { beside: true as const }),
       content: () =>
         (built ??= this.#content(run, channel, thread, text, held.splice(0), body.images)),
       // The core is done with the prompt: its replies are written, and the answer closes it. Not once

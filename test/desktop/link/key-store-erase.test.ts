@@ -24,7 +24,7 @@ test("the agreement the addon returned is erased after an open through the store
       return out;
     },
   };
-  const folder = mkdtempSync(join(tmpdir(), "pardner-erase-"));
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-erase-"));
   const store = new SecureEnclaveKeyStore(join(folder, "keys"), addon);
   try {
     const platform = createNodePlatform(undefined, { keyStore: store });

@@ -123,7 +123,7 @@ interface Stage {
 
 /** A project folder: the main file's place and the folder of its agents' files. */
 async function stage(t: TestContext): Promise<Stage> {
-  const folder = await mkdtemp(join(tmpdir(), "agent-files-"));
+  const folder = await mkdtemp(join(tmpdir(), "pardner-test-agent-files-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   await mkdir(join(folder, SESSION, "subagents"), { recursive: true });
   return {
@@ -490,7 +490,10 @@ test(
   },
 );
 
-test("a hook failure read by the last read of a hidden command is told", LIMIT, async (t) => {
+// Quarantined: it failed once in a whole run and passes alone (issue #578).
+const QUARANTINED = { ...LIMIT, todo: "flaky, issue #578" };
+
+test("a hook failure read by the last read of a hidden command is told", QUARANTINED, async (t) => {
   const place = await stage(t);
   // The file is found only when the command's end arrives: that record has no mark, and the
   // one more read the end takes (`#dropCommandLines`) is the one that holds the failure.

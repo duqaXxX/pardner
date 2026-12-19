@@ -69,7 +69,7 @@ function fakeRun(
 }
 
 function home(t: { after(fn: () => void): void }): string {
-  const path = mkdtempSync(join(tmpdir(), "pardner-home-"));
+  const path = mkdtempSync(join(tmpdir(), "pardner-test-home-"));
   t.after(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

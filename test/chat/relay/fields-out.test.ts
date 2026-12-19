@@ -127,7 +127,7 @@ function deferred<T>() {
  */
 async function backfillBesideATurn(t: TestContext, queued: boolean) {
   t.mock.method(logger, "warning", () => {});
-  const dir = tempDirSync("pardner-title-race-");
+  const dir = tempDirSync("pardner-test-title-race-");
   const state = new StateStore(join(dir, "state.json"), { modules: STATE_MODULES });
   state.bind(ref.channel, dir);
   state.openThread(ref.channel, ref.thread, "session-1");

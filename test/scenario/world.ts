@@ -199,7 +199,7 @@ export class World {
   #started = latch();
 
   private constructor(t: TestContext, options: WorldOptions) {
-    const base = realpathSync(tempDirSync("pardner-scenario-"));
+    const base = realpathSync(tempDirSync("pardner-test-scenario-"));
     this.base = base;
     this.home = options.home ?? join(base, "home");
     this.machine = new FakeMachine(join(base, "machine"), installedVersion());

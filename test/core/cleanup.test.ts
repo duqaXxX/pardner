@@ -62,7 +62,7 @@ let state: StateStore;
 let log: Logged;
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "awd-cleanup-"));
+  directory = mkdtempSync(join(tmpdir(), "pardner-test-cleanup-"));
   made.push(directory);
   state = new StateStore(join(directory, "state.json"), {
     modules: STATE_MODULES,

@@ -1162,7 +1162,7 @@ test("an issue's gh that could not be started says the issue was not created, no
 /** `git` for `PATH`: `log` waits for ever (its pid is not needed: the time limit kills it), anything else is the real git. */
 function slowLog(t: Parameters<typeof fakeGh>[0]): string {
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const dir = mkdtempSync(join(tmpdir(), "pardner-slow-git-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-slow-git-"));
   const marker = join(dir, "log-started");
   writeFileSync(
     join(dir, "git"),
@@ -1259,7 +1259,7 @@ function gatedBranch(t: Parameters<typeof fakeGh>[0]): {
   open(): void;
 } {
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const dir = mkdtempSync(join(tmpdir(), "pardner-gated-git-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-gated-git-"));
   const started = join(dir, "branch-started");
   const logStarted = join(dir, "log-started");
   const gate = join(dir, "gate");

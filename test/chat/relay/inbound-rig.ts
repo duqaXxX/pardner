@@ -89,7 +89,7 @@ export function rig() {
     pumped: 0,
   };
   /** The uploads folder of the rig: made when a test saves a file, removed when the test process ends. */
-  const uploads = join(tempDirSync("pardner-uploads-"), "uploads");
+  const uploads = join(tempDirSync("pardner-test-uploads-"), "uploads");
   /** What the agent reads as images: the attachment rules' figures, until a test sets another agent's. */
   const images = { limits: IMAGE_LIMITS as ImageLimits | undefined };
   /** The members of every channel the module read, which `Owner` is asked: `undefined` is a channel not read yet. */

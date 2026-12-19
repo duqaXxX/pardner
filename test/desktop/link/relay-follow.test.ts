@@ -71,7 +71,7 @@ test("the link's driver follows a relay, submits to it, and reads on after a res
             platform: own as ReturnType<typeof createNodePlatform>,
             signing: keys[0].value,
             receiving: keys[1].value,
-            folder: tempDirSync("pardner-driver-follow-"),
+            folder: tempDirSync("pardner-test-driver-follow-"),
           },
           host: "localhost",
           port: target.port,

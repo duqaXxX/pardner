@@ -20,7 +20,7 @@ const SCRIPTS = new URL("../support/scripted-device/scripts/", import.meta.url);
 
 /** A relay of its own for one script: its target, and a stop that checks the exit. */
 async function relay() {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const { key, secret } = await init(dir);
   const serving = watch(child(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]));
   const target = { port: await portOf(serving), relay: key, secret };

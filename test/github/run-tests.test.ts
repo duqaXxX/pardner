@@ -60,7 +60,7 @@ function start(
 
 /** A scratch suite: a folder with the given files under `test/`. */
 function suite(files: Record<string, string>): string {
-  const root = tempDirSync("pardner-runner-suite-");
+  const root = tempDirSync("pardner-test-runner-suite-");
   mkdirSync(join(root, "test"));
   for (const [name, body] of Object.entries(files)) {
     writeFileSync(join(root, "test", `${name}.test.ts`), body);
@@ -103,7 +103,7 @@ function seen(sync: string): Seen {
 }
 
 test("a run's tests get a temp folder of their own, short, and it is removed at the end", async () => {
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const { code } = await start(suite({ sees: SEES_TMP }), [], { SYNC_DIR: sync }).done;
   assert.equal(code, 0);
   const folder = seen(sync);
@@ -129,7 +129,7 @@ import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 test("keeps setgid", () => {
-  const folder = mkdtempSync(join(tmpdir(), "pardner-setgid-"));
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-setgid-"));
   try {
     chmodSync(folder, 0o2700);
     writeFileSync(join(process.env.SYNC_DIR, "mode"), String(statSync(folder).mode & 0o7777));
@@ -141,7 +141,7 @@ test("keeps setgid", () => {
 
 test("a folder a test makes in the run's temp folder keeps setgid after a chmod", async (t) => {
   if (process.platform === "win32") return t.skip("Windows has no setgid bit");
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const { code } = await start(suite({ setgid: SETGID }), [], { SYNC_DIR: sync }).done;
   assert.equal(code, 0);
   // macOS gives a new folder its parent's group, and /tmp's is `wheel`, which the user is not in.
@@ -159,7 +159,7 @@ async function seenOnceWaiting(sync: string): Promise<Seen> {
 const WAITING = `${SEES_TMP}${WAIT_FOR}\ntest("waits", () => waitFor("never"));\n`;
 
 test("the temp folder is removed when the suite fails", async () => {
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const failing = `${SEES_TMP}\ntest("fails", () => { throw new Error("red"); });\n`;
   const red = await start(suite({ sees: failing }), [], { SYNC_DIR: sync }).done;
   assert.equal(red.code, 1);
@@ -169,7 +169,7 @@ test("the temp folder is removed when the suite fails", async () => {
 test("the temp folder is removed when the run is stopped by a signal", async (t) => {
   if (process.platform === "win32") return t.skip("no POSIX signals");
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGALRM"] as const) {
-    const sync = tempDirSync("pardner-runner-sync-");
+    const sync = tempDirSync("pardner-test-runner-sync-");
     const run = start(suite({ sees: WAITING }), [], { SYNC_DIR: sync });
     const folder = (await seenOnceWaiting(sync)).tmpdir;
     assert.ok(existsSync(folder));
@@ -210,7 +210,7 @@ function alive(pid: number): boolean {
 test("no test process outlives a run stopped by a signal, and the temp folder stays gone", async (t) => {
   if (process.platform === "win32") return t.skip("no POSIX signals");
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGALRM"] as const) {
-    const sync = tempDirSync("pardner-runner-sync-");
+    const sync = tempDirSync("pardner-test-runner-sync-");
     const run = start(suite({ a: keepsRunning("a"), b: keepsRunning("b") }), [], {
       SYNC_DIR: sync,
     });
@@ -237,7 +237,7 @@ test("no test process outlives a run stopped by a signal, and the temp folder st
 
 test("the temp folder is removed when the tests' process dies by a signal the runner does not send", async (t) => {
   if (process.platform === "win32") return t.skip("no POSIX signals");
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   // The test file's parent is the `node --test` process the runner started.
   const killing = `${SEES_TMP}\ntest("kills its runner", () => { process.kill(process.ppid, "SIGKILL"); });\n`;
   const { code } = await start(suite({ sees: killing }), [], { SYNC_DIR: sync }).done;
@@ -247,7 +247,7 @@ test("the temp folder is removed when the tests' process dies by a signal the ru
 
 test("a run says why when it cannot make its temp folder", async (t) => {
   if (process.platform === "win32") return t.skip("the folder comes from os.tmpdir()");
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const preload = join(sync, "no-mkdtemp.cjs");
   writeFileSync(
     preload,
@@ -265,17 +265,17 @@ require("node:module").syncBuiltinESMExports();
 });
 
 test("a test that leaks into its own temp folder fails its run, and the folder is removed", async () => {
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const leaking = `${SEES_TMP}
 import { mkdtempSync } from "node:fs";
-test("leaks", () => { mkdtempSync(join(tmpdir(), "pardner-leaked-")); });
+test("leaks", () => { mkdtempSync(join(tmpdir(), "pardner-test-leaked-")); });
 `;
   const { code, stderr } = await start(suite({ sees: leaking }), [], { SYNC_DIR: sync }).done;
   assert.equal(code, 1);
   const { tmpdir: folder } = seen(sync);
   assert.match(stderr, /The suite left 1 new entries in /);
   assert.ok(stderr.includes(folder), stderr);
-  assert.match(stderr, /^ {2}pardner-leaked-/m);
+  assert.match(stderr, /^ {2}pardner-test-leaked-/m);
   assert.ok(!existsSync(folder), "a leaking run left its temp folder");
 });
 
@@ -283,7 +283,7 @@ test("two runs at the same time do not fail each other with their temp entries",
   // The shared temp folder of the machine, as the runner's own process sees it. Run A waits in it
   // while run B, another session's suite, makes a `pardner-*` entry in its temp folder, and B keeps
   // that entry until A has ended: what A's snapshots of a shared folder would have counted.
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const shared = join(sync, "shared");
   mkdirSync(shared);
   const env = { SYNC_DIR: sync, TMPDIR: shared, TMP: shared, TEMP: shared };
@@ -306,7 +306,7 @@ import { join } from "node:path";
 ${WAIT_FOR}
 test("b keeps an entry until a has ended", async () => {
   await waitFor("a-started");
-  const entry = join(tmpdir(), "pardner-b-working");
+  const entry = join(tmpdir(), "pardner-test-b-working");
   mkdirSync(entry);
   writeFileSync(join(process.env.SYNC_DIR, "b-made"), "");
   await waitFor("a-ended");
@@ -336,7 +336,7 @@ test("second one", () => { writeFileSync(join(process.env.SYNC_DIR, "ran-second"
 
 test("a test flag in the arguments reaches the tests: a skipped test does not run", async () => {
   // The summary cannot show it: it leaves a skipped test out or counts its file as passed, so a mark file is read.
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const skipping = await start(suite({ marks: TWO_MARKS }), ["--test-skip-pattern=^first one$"], {
     SYNC_DIR: sync,
   }).done;
@@ -344,7 +344,7 @@ test("a test flag in the arguments reaches the tests: a skipped test does not ru
   assert.ok(!existsSync(join(sync, "ran-first")), "the skipped test ran");
   assert.ok(existsSync(join(sync, "ran-second")), "the other test did not run");
 
-  const whole = tempDirSync("pardner-runner-sync-");
+  const whole = tempDirSync("pardner-test-runner-sync-");
   assert.equal((await start(suite({ marks: TWO_MARKS }), [], { SYNC_DIR: whole }).done).code, 0);
   assert.ok(existsSync(join(whole, "ran-first")) && existsSync(join(whole, "ran-second")));
 });
@@ -433,7 +433,7 @@ test("no record from a failing run, a leaking one, a dirty tree or a suite that 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-test("leaks", () => { mkdtempSync(join(tmpdir(), "pardner-leaked-")); });
+test("leaks", () => { mkdtempSync(join(tmpdir(), "pardner-test-leaked-")); });
 `,
   });
   assert.equal((await start(leaking).done).code, 1);
@@ -494,7 +494,7 @@ test("no record from a partial run, from CI, from a run NODE_OPTIONS or NODE_TES
 test("a record that cannot be written, or a temp folder a test removed, does not fail a passing run", async () => {
   const unwritable = repository();
   mkdirSync(markerPath(unwritable));
-  const sync = tempDirSync("pardner-runner-sync-");
+  const sync = tempDirSync("pardner-test-runner-sync-");
   const { code, stderr } = await start(unwritable, [], { SYNC_DIR: sync }).done;
   assert.equal(code, 0, stderr);
   assert.match(stderr, /could not record the pass/);

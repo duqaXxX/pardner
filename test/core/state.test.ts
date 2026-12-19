@@ -42,7 +42,7 @@ const MODULES = { agent: "agent-a", chat: "chat-a" };
 const made: string[] = [];
 
 function scratch(): string {
-  const directory = mkdtempSync(join(tmpdir(), "awd-state-"));
+  const directory = mkdtempSync(join(tmpdir(), "pardner-test-state-"));
   made.push(directory);
   return directory;
 }

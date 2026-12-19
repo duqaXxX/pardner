@@ -155,7 +155,7 @@ const manager: RelayManager = {
 
 function setup(t: { after(fn: () => void): void }) {
   calls.length = 0;
-  const home = mkdtempSync(join(tmpdir(), "pardner-cli-relay-"));
+  const home = mkdtempSync(join(tmpdir(), "pardner-test-cli-relay-"));
   const entry = join(home, "main.mjs");
   writeFileSync(
     entry,

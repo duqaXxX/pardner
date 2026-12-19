@@ -81,7 +81,7 @@ test(
   "requests: a device submits and reads; after a restart the same head stands at the same length (9.2 #1)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key, secret } = await init(dir);
     const alice = person();
     let relay = serve(dir);
@@ -108,7 +108,7 @@ test(
   "a head given back: the relay a copy was put back under fails closed; a genuine head and a head under another key change nothing (9.2 #3)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const copy = `${dir}-copy`;
     const { key, secret } = await init(dir);
     const alice = person();
@@ -161,7 +161,7 @@ test(
   "a crash with a torn record: the relay killed after it answered, half a record appended, the start drops it and serves the records before under the same head (9.2 #4)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key, secret } = await init(dir);
     const alice = person();
     let relay = serve(dir);
@@ -188,7 +188,7 @@ test(
   "the directory swapped under a running relay: the next request gets no answer, the connection closes and the process exits 75; the same with a copy written over the journal; started again, a device that read further makes it fail closed (9.2 #5)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key, secret } = await init(dir);
     const alice = person();
     let relay = serve(dir);
@@ -254,7 +254,7 @@ test(
   "a removed device's bound: its served connection is closed at the removal's round, its upload connections are counted with the unproven ones and closed at 10 s, and memory stays under the bound (4.6, 9.2 #8)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key, secret } = await init(dir);
     const alice = person();
     const bob = keyed();
@@ -303,8 +303,8 @@ test(
   "an fsync error over TLS: the submit whose round failed is never answered, every connection closes, the relay exits 75 and no item past the last good round was given; a relay with the real fsync serves what the directory holds (9.3)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
-    const flag = join(tempDirSync("pardner-relay-"), "fail");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
+    const flag = join(tempDirSync("pardner-test-relay-"), "fail");
     const { key, secret } = await init(dir);
     const alice = person();
     let relay = watch(spawnNode(FAILING(dir, flag)));
@@ -338,7 +338,7 @@ test(
   "section 7: the relay logs the counts of refused proofs and dropped connections, once a period and only when not zero, with no address",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key } = await init(dir);
     const script = `
 import { run } from ${JSON.stringify(MAIN)};

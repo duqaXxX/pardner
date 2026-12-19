@@ -49,7 +49,7 @@ The functions of this page:
 
 ## A card of the Electron app shows where its answer stands
 
-- Test suite: `test/desktop/requests/cards.window.ts`, `test/desktop/requests/store.test.ts`, `test/desktop/requests/state.test.ts`
+- Test suite: `test/desktop/requests/cards.window.ts`, `test/desktop/requests/store.test.ts`, `test/desktop/requests/state.test.ts`, `test/desktop/rows/thread-rows.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -62,6 +62,8 @@ The functions of this page:
   and one the bot refused shows the bot's words. The buttons come back.
 - An ended permission is one row: the tool, the command or file it asked for, and `Allowed` or `Denied`. Another
   ended card keeps its heading with what was answered, `Withdrawn`, `Answered` or the words the bot wrote over it.
+- The card of a held message leaves the thread once the bot has taken `Send anyway`. After `Don’t send` it stays with
+  `Not sent`.
 - Picks, `Other` text, the setup's choices and `Show all` stay while the window is open, also with the thread
   closed. Quitting the app, closing the window or unpairing forgets them.
 

@@ -156,7 +156,7 @@ test("a quit ends the app, the panel with it", async () => {
 });
 
 test("a start with the item off makes none and the panel all the same, in the stored theme", async () => {
-  const userData = join(tempDirSync("pardner-no-item-"), "data");
+  const userData = join(tempDirSync("pardner-test-no-item-"), "data");
   mkdirSync(userData);
   writeFileSync(join(userData, "prefs.json"), '{"menuBarItem":false,"appearance":"Dark"}\n');
   const run = await runScenario({

@@ -56,7 +56,7 @@ export function testPages(): string {
 
 /** A pages folder with a small page for every origin of the table, in the folder the table names. */
 export function pagesOfEveryKind(): string {
-  const root = join(tempDirSync("pardner-kind-pages-"), "pages");
+  const root = join(tempDirSync("pardner-test-kind-pages-"), "pages");
   for (const [kind, spec] of Object.entries(WINDOWS)) {
     const folder = join(root, spec.entry);
     mkdirSync(folder, { recursive: true });
@@ -75,8 +75,8 @@ export function pagesOfEveryKind(): string {
  * sets the page's title to the shared module's answer, which proves that it ran. Returns the built folder.
  */
 export async function builtKindPages(): Promise<string> {
-  const site = tempDirSync("pardner-kinds-site-");
-  const out = join(tempDirSync("pardner-kinds-out-"), "pages");
+  const site = tempDirSync("pardner-test-kinds-site-");
+  const out = join(tempDirSync("pardner-test-kinds-out-"), "pages");
   mkdirSync(join(site, "settings"));
   const page = (script: string) =>
     `<!doctype html><title>x</title><script type="module" src="${script}"></script>\n`;

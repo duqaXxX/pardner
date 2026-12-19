@@ -34,7 +34,7 @@ function free(folder: string): boolean {
 test("the app's link answers, is forked again once killed, stops with the app, and leaves no message", {
   timeout: 600_000,
 }, async () => {
-  const stopped = join(tempDirSync("pardner-link-"), "stopped");
+  const stopped = join(tempDirSync("pardner-test-link-"), "stopped");
   const outcome = await runScenario({
     name: "link-session",
     options: { linkPiped: true },
@@ -86,6 +86,13 @@ test("the app's link answers, is forked again once killed, stops with the app, a
     { is: "init", data: outcome.userData, set: "dev", ownName: "string" },
   );
   assert.ok(run.fork.posted.some((message) => message.is === "network-up"));
+  // The page wrote the same prompt twice, then sent one through the composer: the main process added `beside` to each one after the
+  // owner's setting was No (#575).
+  const prompts = run.fork.posted.flatMap((message) => {
+    const { argument } = message as { argument?: { message?: { is?: string; beside?: boolean } } };
+    return argument?.message?.is === "prompt" ? [argument.message.beside ?? false] : [];
+  });
+  assert.deepEqual(prompts, [false, true, true]);
 
   // Written while the app quit: the link was asked to stop and answered before the app ended.
   const quit = JSON.parse(readFileSync(stopped, "utf8"));
@@ -109,7 +116,7 @@ test("the app's link answers, is forked again once killed, stops with the app, a
 test("a quit the system asks for ends the app while no link runs", {
   timeout: 600_000,
 }, async () => {
-  const seen = join(tempDirSync("pardner-link-"), "seen");
+  const seen = join(tempDirSync("pardner-test-link-"), "seen");
   const outcome = await runScenario({ name: "link-quit", params: { seen }, limitMs: 180_000 });
   assert.deepEqual(JSON.parse(readFileSync(seen, "utf8")), { down: true });
   assert.equal(outcome.exit.timedOut, false, "the app was still running 180 s after it started");
@@ -118,7 +125,7 @@ test("a quit the system asks for ends the app while no link runs", {
 
 /** The app held open with its link ready, over `userData`; `end` kills the whole process group. */
 async function held(userData?: string) {
-  const ready = join(tempDirSync("pardner-link-"), "ready");
+  const ready = join(tempDirSync("pardner-test-link-"), "ready");
   const app = spawnScenario({ name: "link-hold", params: { ready }, userData });
   const end = () => {
     try {

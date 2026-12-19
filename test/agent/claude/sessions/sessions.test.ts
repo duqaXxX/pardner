@@ -887,7 +887,7 @@ function resolved(raw: string, root: string): string {
 }
 
 test("resolve directory", POSIX_ONLY, (t) => {
-  const tmpPath = realpathSync(mkdtempSync(join(tmpdir(), "awd-resolve-")));
+  const tmpPath = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-resolve-")));
   t.after(() => rmSync(tmpPath, { recursive: true, force: true }));
   const root = join(tmpPath, "root");
   mkdirSync(join(root, "app"), { recursive: true });
@@ -905,7 +905,7 @@ test("resolve directory", POSIX_ONLY, (t) => {
 test("resolve directory follows a link before the `..` after it", POSIX_ONLY, (t) => {
   // What Python's `(root / raw).resolve()` gives on this layout (run 2026-10-11): the disk goes
   // up from where a link leads, where `path.resolve` folds `link/..` away as text.
-  const tmpPath = realpathSync(mkdtempSync(join(tmpdir(), "awd-resolve-")));
+  const tmpPath = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-resolve-")));
   t.after(() => rmSync(tmpPath, { recursive: true, force: true }));
   const root = join(tmpPath, "root");
   mkdirSync(join(root, "in", "deep"), { recursive: true });

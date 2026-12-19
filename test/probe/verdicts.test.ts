@@ -111,7 +111,7 @@ test("a limit claim that fell is newly supported and asks for the page to change
 });
 
 test("claim ids sort P before L and by number in the observations file", () => {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   try {
     writeObservations(dir, "0.0.1", stored({ L2: {}, P10: {}, L1: {}, P2: {} }));
     const kept = readObservations(dir, "0.0.1");
@@ -236,7 +236,7 @@ test("a report against no stored baseline says so", () => {
 });
 
 test("observations keep the facts of the claims that hold, and read back as written", () => {
-  const dir = tempDirSync("pardner-observations-");
+  const dir = tempDirSync("pardner-test-observations-");
   try {
     const results = [
       holds(GESTURE, { z: 1, a: { y: true, b: ["q"] } }),
@@ -258,7 +258,7 @@ test("observations keep the facts of the claims that hold, and read back as writ
 });
 
 test("a file that is not an observations file is refused", () => {
-  const dir = tempDirSync("pardner-observations-");
+  const dir = tempDirSync("pardner-test-observations-");
   try {
     writeObservations(dir, "1.0.0", stored({}));
     writeObservations(dir, "1.0.1", { cli: "1", date: "d", claims: { P1: 3 as unknown as Facts } });

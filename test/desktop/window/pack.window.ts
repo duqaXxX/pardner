@@ -26,7 +26,7 @@ import { tempDirSync } from "../../support/temp.ts";
 import { quietData } from "./quiet.ts";
 import { finish, launch } from "./run.ts";
 
-const out = realpathSync(tempDirSync("pardner-pack-"));
+const out = realpathSync(tempDirSync("pardner-test-pack-"));
 after(() => rmSync(out, { recursive: true, force: true }));
 
 const plist = (app: string, key: string) =>
@@ -63,7 +63,7 @@ async function startAndEnd(
   env: NodeJS.ProcessEnv = {},
   args: string[] = [],
 ) {
-  const home = realpathSync(tempDirSync("pardner-home-"));
+  const home = realpathSync(tempDirSync("pardner-test-home-"));
   mkdirSync(join(home, "Library"), { recursive: true });
   const folder = join(home, "Library", "Application Support", identifier);
   quietData(folder);
@@ -199,7 +199,7 @@ for (const set of Object.keys(SETS) as SetName[]) {
 }
 
 test("a missing Electron binary is an error of the call, not the end of the process", () => {
-  const empty = tempDirSync("pardner-no-electron-");
+  const empty = tempDirSync("pardner-test-no-electron-");
   assert.throws(() => pack("dev", join(out, "none"), empty), /npm run electron:fetch/);
   assert.ok(!existsSync(join(out, "none")), "nothing was made");
 });

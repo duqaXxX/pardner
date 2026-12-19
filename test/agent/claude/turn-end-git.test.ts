@@ -50,7 +50,7 @@ function newHome(): string {
 }
 
 beforeEach(() => {
-  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-turn-end-git-")));
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-test-turn-end-git-")));
   // The file a planted filter touches when git runs it.
   marker = join(tmp, "filter-ran");
   // A repository the owner trusted, in a folder `code` trusted too.

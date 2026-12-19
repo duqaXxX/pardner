@@ -91,8 +91,8 @@ test(
 );
 
 test("a write by the test marks its own records durable, not the child's written while it ran", () => {
-  const root = tempDirSync("pardner-crash-root-");
-  const file = join(tempDirSync("pardner-crash-record-"), "record");
+  const root = tempDirSync("pardner-test-crash-root-");
+  const file = join(tempDirSync("pardner-test-crash-record-"), "record");
   const rec = new Recording(root, file);
   rec.testWrite(() => {
     // The relay's own record, in the gap between the test's reading and its writing.

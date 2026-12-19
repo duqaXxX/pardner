@@ -22,7 +22,7 @@ test(
   "a relay a test spawned ends when its test process is killed (no child left behind a timeout)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const init = relayChild(["init", "--dir", dir]);
     assert.equal(await new Promise((resolve) => init.on("close", resolve)), 0);
     const parent = spawn(

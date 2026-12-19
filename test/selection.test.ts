@@ -65,7 +65,7 @@ test("the plain agent, named in the configuration, and the memory chat run a ses
 
 /** A configuration directory whose `.env` holds `lines` and `ALLOWED_ROOT` (mode 600). */
 function configDirectory(t: TestContext, ...lines: string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-selection-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-selection-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const env = join(dir, ".env");
   writeFileSync(env, [`ALLOWED_ROOT=${dir}`, ...lines].join("\n"));

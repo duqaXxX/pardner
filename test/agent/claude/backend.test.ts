@@ -39,7 +39,7 @@ let tmp = "";
 let home = "";
 
 beforeEach(async () => {
-  tmp = await realpath(await mkdtemp(join(tmpdir(), "pardner-backend-")));
+  tmp = await realpath(await mkdtemp(join(tmpdir(), "pardner-test-backend-")));
   home = join(tmp, "home");
   await mkdir(home);
   await claudeRecord({});

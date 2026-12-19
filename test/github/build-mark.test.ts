@@ -32,7 +32,7 @@ const IDENTITY = {
 
 /** A folder; `repository`: a repository with one commit made with plumbing, so that no hook of the machine runs. Returns the commit. Git runs without the `GIT_DIR` of an outer hook. */
 function folder(t: { after(fn: () => void): void }, within = ""): string {
-  const root = mkdtempSync(join(tmpdir(), "pardner-mark-"));
+  const root = mkdtempSync(join(tmpdir(), "pardner-test-mark-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return within === "" ? root : join(root, within);
 }

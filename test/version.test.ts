@@ -22,7 +22,7 @@ test("the version is the one package.json holds", () => {
 });
 
 test("a package's version is the version of its package.json, null when it cannot be read", (t) => {
-  const copy = mkdtempSync(join(tmpdir(), "pardner-version-"));
+  const copy = mkdtempSync(join(tmpdir(), "pardner-test-version-"));
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   const manifest = join(copy, "package.json");
   assert.equal(packageVersion(manifest), null);
@@ -35,7 +35,7 @@ test("a package's version is the version of its package.json, null when it canno
 });
 
 test("a package's build is the commit of its build.json, null unless that is 7 to 40 lowercase hex digits", (t) => {
-  const copy = mkdtempSync(join(tmpdir(), "pardner-build-"));
+  const copy = mkdtempSync(join(tmpdir(), "pardner-test-build-"));
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   const mark = join(copy, "build.json");
   assert.equal(packageBuild(mark), null, "no file: a release, or a run from a checkout");

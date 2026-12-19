@@ -26,7 +26,7 @@ const next = (transcript: Transcript): Promise<unknown[]> => transcript.read(tra
 
 /** A projects directory and a folder whose transcripts it holds, removed when the test ends. */
 async function stage(t: TestContext): Promise<{ projects: string; folder: string; file: string }> {
-  const root = await mkdtemp(join(tmpdir(), "transcript-"));
+  const root = await mkdtemp(join(tmpdir(), "pardner-test-transcript-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const folder = join(root, "app");
   const projects = join(root, "projects");
@@ -67,7 +67,7 @@ test("a new session reads nothing before the stream names it, then from the star
 });
 
 test("a folder with no transcripts yet is found once Claude Code makes it", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "transcript-"));
+  const root = await mkdtemp(join(tmpdir(), "pardner-test-transcript-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const folder = join(root, "app");
   await mkdir(folder);

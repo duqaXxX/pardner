@@ -15,7 +15,7 @@ const SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const SHIPPED = "101100011";
 
 function binary(wire: string, version = 1, length = wire.length): string {
-  const file = join(tempDirSync("pardner-fuses-"), "framework");
+  const file = join(tempDirSync("pardner-test-fuses-"), "framework");
   writeFileSync(
     file,
     Buffer.concat([
@@ -73,7 +73,7 @@ test("a second flip changes nothing, and a fuse can be turned back on", () => {
 });
 
 test("a binary with no sentinel, an unknown schema or a short wire is refused untouched", () => {
-  const none = join(tempDirSync("pardner-fuses-"), "framework");
+  const none = join(tempDirSync("pardner-test-fuses-"), "framework");
   writeFileSync(none, "no wire here");
   assert.throws(() => setFuses(none, RELEASE_FUSES), /no fuse sentinel/);
   assert.equal(readFileSync(none, "utf8"), "no wire here");
@@ -95,7 +95,7 @@ test("a byte that is no state is an error when read", () => {
 });
 
 test("every sentinel in the file is flipped", () => {
-  const file = join(tempDirSync("pardner-fuses-"), "framework");
+  const file = join(tempDirSync("pardner-test-fuses-"), "framework");
   const one = Buffer.concat([Buffer.from(SENTINEL), Buffer.from([1, 9]), Buffer.from(SHIPPED)]);
   writeFileSync(file, Buffer.concat([one, Buffer.from("mid"), one]));
   setFuses(file, RELEASE_FUSES);
@@ -106,7 +106,7 @@ test("every sentinel in the file is flipped", () => {
 
 /** A file of two wires, one after the other. */
 function twoWires(first: string, second: string): string {
-  const file = join(tempDirSync("pardner-fuses-"), "framework");
+  const file = join(tempDirSync("pardner-test-fuses-"), "framework");
   const wire = (text: string) =>
     Buffer.concat([Buffer.from(SENTINEL), Buffer.from([1, text.length]), Buffer.from(text)]);
   writeFileSync(file, Buffer.concat([wire(first), Buffer.from("mid"), wire(second)]));

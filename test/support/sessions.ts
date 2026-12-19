@@ -347,7 +347,7 @@ export function harnessFor(
   setup: ChatSetup = memoryChats(),
 ): ((...scripts: Script[]) => Harness) & { readonly tmpPath: string } {
   const made: Harness[] = [];
-  const tmpPath = realpathSync(mkdtempSync(join(tmpdir(), "awd-sessions-")));
+  const tmpPath = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-sessions-")));
   setup.reset();
   // The daemon's log stays out of the test report: a test that reads a line
   // replaces the logger's method (`mock.method`), which this does not touch.

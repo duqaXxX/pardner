@@ -17,6 +17,7 @@ import { WINDOWS } from "../host-interface.ts";
 import { readNoteId } from "../note-id.ts";
 import manifest from "../package.json" with { type: "json" };
 import { spawnSwap, startAppUpdate } from "./app-swap.ts";
+import { markingBeside } from "./beside.ts";
 import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
 import { createStarts } from "./composer-start.ts";
@@ -333,13 +334,14 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       publishPhase: followingPhases(router, drafts, windows, versions),
     },
   });
-  // A channel or a thread the link queued the removal of takes its drafts with it, and a drop of the older history spares the
-  // threads that have their own window.
+  // A channel or a thread the link queued the removal of takes its drafts with it, a drop of the older history spares the
+  // threads that have their own window, and a prompt says when the owner does not want to be asked before writing beside one.
   Object.assign(
     link,
     client.link,
     forgettingRemovals(client.link, drafts),
     keepingDetached(client.link, () => windows.detached()),
+    markingBeside(client.link, prefs),
   );
   powerMonitor.on("resume", () => client.networkUp());
   // The quit waits for the link to give its stores back: the client kills one that does not in 5 s.

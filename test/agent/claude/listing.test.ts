@@ -41,7 +41,7 @@ const NOW = new Date(2026, 8, 25, 12, 0).getTime();
 
 /** A config directory and a project folder of the test, with `CLAUDE_CONFIG_DIR` pointing at it. */
 async function workspace(t: TestContext): Promise<{ config: string; project: string }> {
-  const root = await realpath(await tempDir("pardner-listing-"));
+  const root = await realpath(await tempDir("pardner-test-listing-"));
   const previous = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = join(root, "config");
   t.after(() => {
@@ -322,7 +322,7 @@ const POSIX = {
 const ENTRY = `${JSON.stringify({ type: "user", timestamp: "2026-09-25T10:00:00.000Z" })}\n`;
 
 async function folderOf(t: TestContext): Promise<string> {
-  const root = await realpath(await tempDir("pardner-stamp-"));
+  const root = await realpath(await tempDir("pardner-test-stamp-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }

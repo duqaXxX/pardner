@@ -119,7 +119,7 @@ test("the scan finds a word in an identifier and in a string, and not in a comme
 });
 
 test("the homes and the words come from the module directories, whatever their names", () => {
-  const src = tempDirSync("pardner-vocabulary-");
+  const src = tempDirSync("pardner-test-vocabulary-");
   for (const directory of ["agent/codex", "agent/claude", "chat/discord", "core"]) {
     mkdirSync(join(src, directory), { recursive: true });
   }
@@ -256,7 +256,7 @@ export function importingModules(
 }
 
 test("the scan finds the files that reach an agent module, whatever its name and however far", () => {
-  const root = tempDirSync("pardner-imports-");
+  const root = tempDirSync("pardner-test-imports-");
   for (const directory of [
     "src/agent/codex",
     "src/chat",
@@ -291,7 +291,7 @@ test("the scan finds the files that reach an agent module, whatever its name and
 });
 
 test("the scan follows an import through a source file and finds a bare import", () => {
-  const root = tempDirSync("pardner-imports-");
+  const root = tempDirSync("pardner-test-imports-");
   for (const directory of ["src/agent/codex", "src/chat", "src/core", "tests/core"]) {
     mkdirSync(join(root, directory), { recursive: true });
   }
@@ -341,7 +341,7 @@ test("no scenario reaches an agent module", () => {
 });
 
 test("the scan keeps the two kinds of module apart, whatever their names", () => {
-  const root = tempDirSync("pardner-imports-");
+  const root = tempDirSync("pardner-test-imports-");
   for (const directory of [
     "src/agent/codex",
     "src/chat/discord",
@@ -376,7 +376,7 @@ test("the scan keeps the two kinds of module apart, whatever their names", () =>
 });
 
 test("a file listed as wiring is skipped only through its importers, and a direct import counts", () => {
-  const root = tempDirSync("pardner-imports-");
+  const root = tempDirSync("pardner-test-imports-");
   for (const directory of ["src/agent", "src/chat/discord", "tests/scenario", "tests/core"]) {
     mkdirSync(join(root, directory), { recursive: true });
   }
@@ -690,7 +690,7 @@ const MESSENGER_WORDS: Pick<ModuleWords, "literals" | "patterns"> = {
 };
 
 test("a module's literals and patterns are found in the core, an entry file and the host", () => {
-  const src = tempDirSync("pardner-literals-");
+  const src = tempDirSync("pardner-test-literals-");
   for (const directory of ["agent/codex", "chat/discord", "core", "host"]) {
     mkdirSync(join(src, directory), { recursive: true });
   }
@@ -738,7 +738,7 @@ test("no source outside the modules names a method of a chat's Web API", () => {
   const patterns = [...MESSENGER_WORDS.patterns, ...declaredWords().flatMap((w) => w.patterns)];
   assert.ok(patterns.length > 0);
   // The `agents.` family (`agents.sessions.setStatus`) is a method of a chat's Web API too.
-  const probe = tempDirSync("pardner-agents-");
+  const probe = tempDirSync("pardner-test-agents-");
   for (const directory of ["agent", "chat", "core"]) {
     mkdirSync(join(probe, directory), { recursive: true });
   }
@@ -865,7 +865,7 @@ test("the SDK's names are read from the surface table, minus the seam's own and 
 });
 
 test("an SDK name in the core, the chat or an entry file is found, and an allowed one is not", () => {
-  const src = tempDirSync("pardner-sdk-");
+  const src = tempDirSync("pardner-test-sdk-");
   for (const directory of ["core", "chat/discord", "host", "agent/codex"]) {
     mkdirSync(join(src, directory), { recursive: true });
   }
@@ -923,7 +923,7 @@ test("the core, the chat and the entry files hold no model alias of the agent", 
     (s) => literalsNamed(s, aliases),
   );
   assert.deepEqual(found, []);
-  const src = tempDirSync("pardner-alias-");
+  const src = tempDirSync("pardner-test-alias-");
   mkdirSync(join(src, "core"), { recursive: true });
   writeFileSync(join(src, "core", "m.ts"), 'const model = "opus";\n');
   assert.deepEqual(
@@ -1019,7 +1019,7 @@ test("the strings of an agent's AgentWords are found in the core and the chat", 
     "goal clear",
     "login",
   ]);
-  const src = tempDirSync("pardner-agent-words-");
+  const src = tempDirSync("pardner-test-agent-words-");
   for (const directory of ["core", "chat"]) mkdirSync(join(src, directory), { recursive: true });
   writeFileSync(
     join(src, "core", "c.ts"),
@@ -1061,7 +1061,7 @@ test("the core and the chat hold none of the strings an agent's AgentWords decla
 });
 
 test("the scan reaches an agent module from a scenario, except through the daemon's registry", () => {
-  const root = tempDirSync("pardner-scenario-");
+  const root = tempDirSync("pardner-test-scenario-");
   for (const directory of ["src/agent/codex", "src/chat", "tests/scenario"]) {
     mkdirSync(join(root, directory), { recursive: true });
   }

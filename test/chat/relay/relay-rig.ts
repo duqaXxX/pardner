@@ -79,7 +79,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
   const relay = new RelayProcess();
   const target = await relay.open();
   const alice = person(keyed("app", `${tag}-app`), keyed("app", `${tag}-sheet`));
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   const string = await pair(dir, alice.id, target.relay, "alice");
   const bot = decodePairingString(platform, string);
   assert.ok(bot.ok);
@@ -276,7 +276,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     entry: device,
     /** A second bot of alice's, paired in a folder of its own and added to her log; an epoch after it is sealed to it too. */
     async addBot(): Promise<{ dir: string; id: Bytes }> {
-      const other = tempDirSync("pardner-chat-");
+      const other = tempDirSync("pardner-test-chat-");
       const paired = decodePairingString(
         platform,
         await pair(other, alice.id, target.relay, "alice"),

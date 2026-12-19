@@ -109,7 +109,7 @@ afterEach(() => {
   }
 });
 function folder(): string {
-  const root = mkdtempSync(join(tmpdir(), "pardner-pairing-"));
+  const root = mkdtempSync(join(tmpdir(), "pardner-test-pairing-"));
   roots.push(root);
   return join(root, "pairing");
 }

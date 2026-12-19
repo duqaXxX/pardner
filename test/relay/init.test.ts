@@ -30,7 +30,7 @@ async function run(
 }
 
 test("init makes a whole directory and prints the public key and the secret once", async () => {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const text = await run(dir);
   const { log } = fakeSeam();
   assert.equal(inspect(platform, dir, log).state, "whole");
@@ -62,19 +62,19 @@ test("init makes a whole directory and prints the public key and the secret once
 });
 
 test("the directory is private to its owner, and so is the key", POSIX, async () => {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   await run(dir);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(join(dir, "key.pem")).mode & 0o777, 0o600);
 });
 
 test("two inits print two different secrets and keys", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   assert.notEqual(await run(join(root, "a")), await run(join(root, "b")));
 });
 
 test("the files, the folders and then the parent are synced, in that order (2-C5)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   const synced: string[] = [];
   await run(dir, { sync: (p) => void synced.push(p) });
@@ -93,7 +93,7 @@ test("the files, the folders and then the parent are synced, in that order (2-C5
 });
 
 test("the exclusion is set on the temporary folder, before the rename", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   const seen: string[] = [];
   const exec: Exec = (_file, args) => {
@@ -107,7 +107,7 @@ test("the exclusion is set on the temporary folder, before the rename", async ()
 });
 
 test("a failed exclusion fails init and leaves neither the directory nor a sibling", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   const exec: Exec = async () => {
     throw new Error("tmutil failed");
@@ -120,7 +120,7 @@ test("a failed exclusion fails init and leaves neither the directory nor a sibli
 });
 
 test("the values are printed before the rename, when the directory does not exist yet", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   let atPrint: string[] = [];
   let existedAtPrint = true;
@@ -139,7 +139,7 @@ test("the values are printed before the rename, when the directory does not exis
 });
 
 test("a print that throws leaves no temporary folder with the key in it (2-C4)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   await assert.rejects(
     run(dir, {
@@ -153,7 +153,7 @@ test("a print that throws leaves no temporary folder with the key in it (2-C4)",
 });
 
 test("a rename that fails says the values are void and leaves no sibling (M3)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   mkdirSync(dir);
   let first = true;
@@ -172,7 +172,7 @@ test("a rename that fails says the values are void and leaves no sibling (M3)", 
 });
 
 test("init refuses a directory that is not empty, and changes nothing", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   for (const name of ["notes.txt", "key.pem"]) {
     const dir = join(root, name.replace(".", "-"));
     mkdirSync(dir);
@@ -188,7 +188,7 @@ test("init refuses a directory that is not empty, and changes nothing", async ()
 });
 
 test("init takes an empty directory, and one that holds only what Finder writes", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const empty = join(root, "empty");
   mkdirSync(empty);
   await run(empty);
@@ -202,7 +202,7 @@ test("init takes an empty directory, and one that holds only what Finder writes"
 });
 
 test("any other hidden entry makes the directory not empty, and is never deleted (2-C1)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   for (const hidden of [".git", ".secrets", ".Trashes"]) {
     const dir = join(root, hidden.slice(1));
     mkdirSync(join(dir, hidden), { recursive: true });
@@ -219,7 +219,7 @@ test("any other hidden entry makes the directory not empty, and is never deleted
 });
 
 test("the next init removes the siblings a killed one left, and only those (2-C2)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   const stale = `${dir}.init-0123456789abcdef`;
   mkdirSync(stale);
@@ -239,7 +239,7 @@ test("the next init removes the siblings a killed one left, and only those (2-C2
 });
 
 test("a failure after the rename says the relay is in place and the values hold (2-R2-1)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   const printed: string[] = [];
   await assert.rejects(
@@ -265,7 +265,7 @@ test("a failure after the rename says the relay is in place and the values hold 
 });
 
 test("a failure of the rmdir still says the values are void (2-R2-1)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   mkdirSync(dir);
   writeFileSync(join(dir, ".DS_Store"), "x");

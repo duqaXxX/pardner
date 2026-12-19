@@ -139,7 +139,7 @@ test("a path that is not there cannot be excluded from backup", { skip }, () => 
 test("the build stops with a sentence when the node on PATH ships no Node-API headers, and builds nothing", {
   skip: process.platform === "win32",
 }, () => {
-  const root = tempDirSync("pardner-build-");
+  const root = tempDirSync("pardner-test-build-");
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "node"), "#!/bin/sh\n");
   chmodSync(join(root, "bin", "node"), 0o755);

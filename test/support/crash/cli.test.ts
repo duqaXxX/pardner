@@ -10,7 +10,7 @@ import { main, scriptsUnder } from "./cli.ts";
 import { CONFIGS } from "./replay.ts";
 
 test("a folder gives its scripts, searched down and sorted, and a file gives itself", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-cli-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-cli-"));
   try {
     mkdirSync(join(dir, "relay"));
     for (const f of ["b.jsonl", "a.jsonl", "notes.txt", "relay/c.jsonl"])
@@ -31,7 +31,7 @@ test("an unknown configuration, an unknown option and a missing target are refus
 });
 
 test("a folder with no script is an error, not a clean run", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-cli-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-cli-"));
   try {
     writeFileSync(join(dir, "notes.txt"), "");
     await assert.rejects(main([dir]), /no \.jsonl script/);
@@ -58,7 +58,7 @@ test("a recorded enrolment is judged under every configuration and found clean (
   skip: !process.env.PARDNER_CRASH_FULL && "set PARDNER_CRASH_FULL=1 to run every image",
   timeout: 300_000,
 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-cli-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-cli-"));
   try {
     const file = join(dir, "enrol.jsonl");
     writeFileSync(file, '{"op":"prove","device":"app1","enrol":"s1","expect":"served"}\n');
@@ -72,7 +72,7 @@ test("Ctrl-C ends the run with 130 and leaves no folder of it and no relay (PARD
   skip: !process.env.PARDNER_CRASH_FULL && "set PARDNER_CRASH_FULL=1 to run every image",
   timeout: 120_000,
 }, async () => {
-  const tmp = mkdtempSync(join(tmpdir(), "pardner-cli-tmp-"));
+  const tmp = mkdtempSync(join(tmpdir(), "pardner-test-cli-tmp-"));
   const cli = new URL("./cli.ts", import.meta.url).pathname;
   const child = spawn(process.execPath, [cli, "init", "--parallel", "2"], {
     env: { ...process.env, TMPDIR: tmp },
@@ -83,7 +83,7 @@ test("Ctrl-C ends the run with 130 and leaves no folder of it and no relay (PARD
     // The images' folder exists once the workload is recorded and the checks begin.
     for (
       let t = 0;
-      t < 60_000 && !readdirSync(tmp).some((n) => n.startsWith("pardner-crash-images-"));
+      t < 60_000 && !readdirSync(tmp).some((n) => n.startsWith("pardner-test-crash-images-"));
       t += 50
     )
       await new Promise((resolve) => setTimeout(resolve, 50));

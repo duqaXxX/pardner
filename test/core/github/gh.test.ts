@@ -29,7 +29,7 @@ const until = async (condition: () => boolean, what: string) => {
 
 test("gh is run with the arguments as they are, in the folder given, with no shell", async (t) => {
   const gh = fakeGh(t, { pr: { stdout: "[]" } });
-  const cwd = tempDirSync("pardner-gh-cwd-");
+  const cwd = tempDirSync("pardner-test-gh-cwd-");
   const sneaky = ["--search", "$(touch pwned); `touch pwned` && x", "--json", "a b"];
   const result = await runGh(["pr", "list", ...sneaky], { cwd });
   assert.deepEqual(result, { kind: "ok", stdout: "[]" });
@@ -47,13 +47,13 @@ test("the variables that point gh or git elsewhere are removed and prompts are o
     delete process.env.GH_REPO;
     delete process.env.GIT_DIR;
   });
-  await runGh(["pr", "list"], { cwd: tempDirSync("pardner-gh-cwd-") });
+  await runGh(["pr", "list"], { cwd: tempDirSync("pardner-test-gh-cwd-") });
   assert.deepEqual(gh.calls()[0]?.env, { GH_REPO: null, GIT_DIR: null, GH_PROMPT_DISABLED: "1" });
 });
 
 test("a gh that is not installed is told apart from one that failed", async (t) => {
   withoutGh(t);
-  assert.deepEqual(await runGh(["pr", "list"], { cwd: tempDirSync("pardner-gh-cwd-") }), {
+  assert.deepEqual(await runGh(["pr", "list"], { cwd: tempDirSync("pardner-test-gh-cwd-") }), {
     kind: "missing",
   });
 });
@@ -61,7 +61,7 @@ test("a gh that is not installed is told apart from one that failed", async (t) 
 test("exit 4, or the words of a refused token, is signed out; the line is stderr's first, never stdout", async (t) => {
   const SECRET = "tk-on-stdout-9f3a";
   const gh = fakeGh(t);
-  const cwd = tempDirSync("pardner-gh-cwd-");
+  const cwd = tempDirSync("pardner-test-gh-cwd-");
   for (const [behavior, code] of [
     [{ code: 4, stdout: SECRET, stderr: "To get started, run: gh auth login\nsecond line\n" }, 4],
     [{ code: 1, stdout: SECRET, stderr: "HTTP 401: Bad credentials\nsecond\n" }, 1],
@@ -77,7 +77,7 @@ test("exit 4, or the words of a refused token, is signed out; the line is stderr
 
 test("a repository with no GitHub remote is told, before a mention of `gh auth login` reads as signed out", async (t) => {
   const gh = fakeGh(t);
-  const cwd = tempDirSync("pardner-gh-cwd-");
+  const cwd = tempDirSync("pardner-test-gh-cwd-");
   for (const stderr of [
     "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`\n",
     "no git remotes found\n",
@@ -91,7 +91,7 @@ test("any other failure carries its exit code and one clean line of stderr, cut"
   fakeGh(t, {
     pr: { code: 1, stderr: `boom\u001b[31m${"x".repeat(500)}\nnot this line\n` },
   });
-  const result = await runGh(["pr", "list"], { cwd: tempDirSync("pardner-gh-cwd-") });
+  const result = await runGh(["pr", "list"], { cwd: tempDirSync("pardner-test-gh-cwd-") });
   assert.equal(result.kind, "failed");
   assert.ok("line" in result);
   assert.equal(result.code, 1);
@@ -101,7 +101,7 @@ test("any other failure carries its exit code and one clean line of stderr, cut"
 
 test("stdin reaches gh whole, and a gh that never reads it is no crash", async (t) => {
   const gh = fakeGh(t, { issue: { stdout: "https://example.com/o/r/issues/1\n" } });
-  const cwd = tempDirSync("pardner-gh-cwd-");
+  const cwd = tempDirSync("pardner-test-gh-cwd-");
   const input = "line one\né 中 😀\nlast";
   await runGh(["issue", "create"], { cwd, input });
   assert.equal(gh.calls()[0]?.stdin, input);
@@ -114,7 +114,7 @@ test("the signal kills a gh that never ends and the run rejects", {
   timeout: 20 * SECOND,
 }, async (t) => {
   const gh = fakeGh(t, { pr: { hang: true } });
-  const cwd = tempDirSync("pardner-gh-cwd-");
+  const cwd = tempDirSync("pardner-test-gh-cwd-");
   const run = runGh(["pr", "list"], { cwd, signal: AbortSignal.timeout(500) });
   await assert.rejects(run, { name: "AbortError" });
   const [pid] = gh.pids();
@@ -125,7 +125,7 @@ test("the signal kills a gh that never ends and the run rejects", {
 test("a list of 2 MiB, larger than a default buffer, is read whole", async (t) => {
   const list = JSON.stringify([{ body: "x".repeat(2 * 1024 * 1024) }]);
   fakeGh(t, { issue: { stdout: list } });
-  const result = await runGh(["issue", "list"], { cwd: tempDirSync("pardner-gh-cwd-") });
+  const result = await runGh(["issue", "list"], { cwd: tempDirSync("pardner-test-gh-cwd-") });
   assert.deepEqual(result, { kind: "ok", stdout: list });
 });
 
@@ -133,7 +133,7 @@ for (const stream of ["stdout", "stderr"] as const) {
   test(`a gh that prints without end on ${stream} is killed once it passes the cap`, async (t) => {
     fakeGh(t, { pr: { flood: stream } });
     const result = await runGh(["pr", "list"], {
-      cwd: tempDirSync("pardner-gh-cwd-"),
+      cwd: tempDirSync("pardner-test-gh-cwd-"),
       signal: AbortSignal.timeout(30 * SECOND),
     });
     assert.deepEqual(result, { kind: "too-large" });

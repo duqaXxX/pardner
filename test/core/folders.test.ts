@@ -25,7 +25,7 @@ const NEEDS_PERMISSIONS = {
 const made: string[] = [];
 
 function scratch(): string {
-  const directory = mkdtempSync(join(tmpdir(), "awd-folders-"));
+  const directory = mkdtempSync(join(tmpdir(), "pardner-test-folders-"));
   made.push(directory);
   return directory;
 }

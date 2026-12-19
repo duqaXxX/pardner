@@ -9,7 +9,7 @@ import { tempDirSync } from "../support/temp.ts";
 const message = new Uint8Array([1, 2, 3]);
 
 function folder(): { dir: string; keyFile: string } {
-  const dir = tempDirSync("keyfile-");
+  const dir = tempDirSync("pardner-test-keyfile-");
   return { dir, keyFile: join(dir, "keys.json") };
 }
 

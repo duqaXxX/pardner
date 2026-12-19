@@ -21,7 +21,7 @@ function setup(
   options: { title?: () => Promise<string | null> } = {},
 ) {
   (t.mock.method as (o: object, m: string, f: () => void) => unknown)(logger, "warning", () => {});
-  const dir = tempDirSync("pardner-title-");
+  const dir = tempDirSync("pardner-test-title-");
   const state = new StateStore(join(dir, "state.json"), { modules: STATE_MODULES });
   state.bind(CHANNEL, dir);
   state.openThread(CHANNEL, THREAD, "session-1");
@@ -208,7 +208,7 @@ function backfill(
   } = {},
 ) {
   (t.mock.method as (o: object, m: string, f: () => void) => unknown)(logger, "warning", () => {});
-  const dir = tempDirSync("pardner-title-");
+  const dir = tempDirSync("pardner-test-title-");
   const path = options.path ?? join(dir, "state.json");
   const fresh = options.path === undefined;
   const state = new StateStore(path, { modules: STATE_MODULES });

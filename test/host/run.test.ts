@@ -67,7 +67,7 @@ const NO_SIGNALS = process.platform === "win32" && "Windows ends a process witho
 test("runAsync sends SIGTERM when the signal aborts, and returns once the command has ended", {
   skip: NO_SIGNALS,
 }, async (t) => {
-  const folder = mkdtempSync(join(tmpdir(), "awd-run-"));
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-run-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const listening = join(folder, "listening");
   const abort = new AbortController();

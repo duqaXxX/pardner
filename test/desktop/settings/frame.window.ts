@@ -18,7 +18,7 @@ before(async () => {
 after(() => page.close());
 
 const PANES: [PaneName, string][] = [
-  ["General", "How Pardner looks and what its panels show."],
+  ["General", "How Pardner looks, what its panels show and when it asks before sending."],
   ["Profile", "How you appear on every device of yours."],
   ["Devices", "Every Mac that holds your keys."],
   ["Relay", "The relay this Mac talks to."],

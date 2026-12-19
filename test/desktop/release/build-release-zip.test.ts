@@ -42,9 +42,9 @@ const world = (over: Partial<World> = {}): World => ({
 
 /** Runs `buildReleaseZip` on `w`; returns what was called, what it gave or threw, and the folders it used. */
 async function build(w: World, tag = `v${w.version}`) {
-  const root = tempDirSync("pardner-zip-root-");
+  const root = tempDirSync("pardner-test-zip-root-");
   writeFileSync(join(root, "package.json"), JSON.stringify({ version: w.version }));
-  const out = join(tempDirSync("pardner-zip-out-"), "release");
+  const out = join(tempDirSync("pardner-test-zip-out-"), "release");
   const calls: string[] = [];
   const run: Run = (file, args, cwd) => {
     const line = [file, ...args].join(" ");
@@ -99,10 +99,10 @@ test("a clean tag on an arm64 Mac is packed, verified and zipped with the exact 
 });
 
 test("the output folder is made absolute before the pack and the zip use it", async () => {
-  const root = tempDirSync("pardner-zip-root-");
+  const root = tempDirSync("pardner-test-zip-root-");
   writeFileSync(join(root, "package.json"), JSON.stringify({ version: "0.19.0" }));
   // Below the temp folder, so that the fake pack leaves nothing in the working directory.
-  const absoluteOut = join(tempDirSync("pardner-zip-rel-"), "release");
+  const absoluteOut = join(tempDirSync("pardner-test-zip-rel-"), "release");
   const relativeOut = relative(process.cwd(), absoluteOut);
   const packed: string[] = [];
   const run: Run = (file, args) => {
@@ -186,7 +186,7 @@ test("the summary is one line with the zip's name, size and SHA-256", () => {
 });
 
 test("a root without package.json is refused", async () => {
-  const root = tempDirSync("pardner-zip-empty-");
+  const root = tempDirSync("pardner-test-zip-empty-");
   const calls: string[] = [];
   await assert.rejects(
     buildReleaseZip("v0.19.0", join(root, "out"), {

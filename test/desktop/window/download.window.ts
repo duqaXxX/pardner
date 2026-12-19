@@ -12,7 +12,7 @@ import { testPages } from "./pages.ts";
 import { runScenario } from "./run.ts";
 
 async function download(saveDownloads: boolean) {
-  const downloads = join(tempDirSync("pardner-downloads-"), "files");
+  const downloads = join(tempDirSync("pardner-test-downloads-"), "files");
   mkdirSync(downloads);
   const outcome = await runScenario({
     name: "page",

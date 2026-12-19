@@ -291,7 +291,7 @@ test("a window of another kind runs the script of a real multi-entry build, whic
 });
 
 test("a preview is a private file under the app's own folder, removed by its close, its window's end, the app's start and its quit", async () => {
-  const temp = tempDirSync("pardner-temp-");
+  const temp = tempDirSync("pardner-test-temp-");
   const root = join(temp, `${manifest.identifier}-viewer`);
   mkdirSync(root);
   writeFileSync(join(root, "stale"), "an earlier run's");
@@ -317,7 +317,7 @@ test("a preview is a private file under the app's own folder, removed by its clo
 test("a file's window opened again shows the new copy in the same window", async () => {
   const outcome = await runScenario({
     name: "windows-recopy",
-    options: { temp: tempDirSync("pardner-temp-") },
+    options: { temp: tempDirSync("pardner-test-temp-") },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   // Raised, not made again; its page took the new bytes, so the main process holds none.
@@ -327,7 +327,7 @@ test("a file's window opened again shows the new copy in the same window", async
 test("the end of the pairing closes the windows that hold a copy of their own, New issue, Settings and the form too, and a starting link closes none", async () => {
   const outcome = await runScenario({
     name: "windows-unpair",
-    options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-temp-") },
+    options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-test-temp-") },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   const all = ["composer", "file", "form", "issue", "main", "reply", "settings", "table", "thread"];

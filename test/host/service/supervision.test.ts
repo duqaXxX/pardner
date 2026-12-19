@@ -60,7 +60,7 @@ const BACKENDS: Backend[] = [
 for (const backend of BACKENDS) {
   for (const instance of [null, "dev"]) {
     test(`${backend.name} install writes a definition that restarts the daemon on any exit (${instance ?? "default instance"})`, (t) => {
-      const home = mkdtempSync(join(tmpdir(), "pardner-supervision-"));
+      const home = mkdtempSync(join(tmpdir(), "pardner-test-supervision-"));
       t.after(() => rmSync(home, { recursive: true, force: true }));
       assert.equal(backend.restartsOnAnyExit(backend.install(home, instance)), true);
     });

@@ -30,7 +30,7 @@ test("(b) is reported against a start that keeps a seal whose recipient no log n
   skip: !process.env.PARDNER_CRASH_FULL,
   timeout: 900_000,
 }, async () => {
-  const copy = mkdtempSync(join(tmpdir(), "pardner-seal-mutant-"));
+  const copy = mkdtempSync(join(tmpdir(), "pardner-test-seal-mutant-"));
   try {
     cpSync(new URL("../../src", import.meta.url), join(copy, "src"), { recursive: true });
     const file = join(copy, "src/relay/seals.ts");

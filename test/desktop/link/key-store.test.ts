@@ -94,7 +94,7 @@ for (const engine of engines) {
     const addon = engine.addon();
     const skip = addon === undefined && NO_ENCLAVE;
     const scratch = () => {
-      const root = mkdtempSync(join(tmpdir(), "pardner-keys-"));
+      const root = mkdtempSync(join(tmpdir(), "pardner-test-keys-"));
       roots.push(root);
       return join(root, "keys");
     };

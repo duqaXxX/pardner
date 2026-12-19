@@ -81,7 +81,7 @@ test("npm's README names the commands the package has", () => {
 
 /** A repository with a built `dist`, as `npm run build:npm` leaves it before this script. */
 function repository(t: { after(fn: () => void): void }, built = true): string {
-  const root = mkdtempSync(join(tmpdir(), "pardner-npm-"));
+  const root = mkdtempSync(join(tmpdir(), "pardner-test-npm-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, "package.json"), JSON.stringify(MANIFEST));
   writeFileSync(join(root, "LICENSE"), "MIT");

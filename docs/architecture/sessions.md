@@ -119,7 +119,8 @@ closed when the start returns (`ThreadSession.connect`).
   `ThreadSession.errorStanding`: a stop the owner gave is not an error.
 - The same-folder hold: before a message would wake an idle session (`messages.messages`), a
   live session of any other thread, of any channel, whose resolved folder is the same and is not
-  idle (`SessionManager.workingIn`) makes the daemon ask first:
+  idle (`SessionManager.workingIn`) makes the daemon ask first, unless the message says
+  `InboundMessage.beside` (the owner turned the question off in the app):
   `Another session is working in this folder: <link>. Send anyway?`, with the buttons `Send anyway`
   and `Don't send`; the link is labelled with the busy session's title as the agent lists it
   (`SessionManager.sessionsIn`), `Session` while it has none (`hold.holdFlow`, which puts it to the

@@ -117,7 +117,7 @@ test("each family checks it caused what it exists for", () => {
 });
 
 test("the last full recording is read whole or refused", () => {
-  const folder = tempDirSync("pardner-full-");
+  const folder = tempDirSync("pardner-test-full-");
   const path = join(folder, "full-recording.json");
   assert.equal(lastFull(path), null);
   writeFileSync(path, JSON.stringify(LAST));

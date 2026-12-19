@@ -208,7 +208,7 @@ export class HoldWorld {
 
   /** A world over the memory chat, with the plain agent unless `options.agent` names another. */
   static async make(t: TestContext, options: HoldWorldOptions = {}): Promise<HoldWorld> {
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), "pardner-hold-")));
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-hold-")));
     const chat = memoryChat({
       rootStatus: true,
       acknowledgement: true,

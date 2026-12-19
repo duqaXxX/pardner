@@ -145,7 +145,7 @@ test("a button of a notification the history held goes to the panel like any oth
 });
 
 test("with notifications off the module is not touched until a first raise, which reads the history", async () => {
-  const userData = join(tempDirSync("pardner-quiet-"), "data");
+  const userData = join(tempDirSync("pardner-test-quiet-"), "data");
   mkdirSync(userData);
   writeFileSync(join(userData, "prefs.json"), '{"notifications":false}\n');
   const run = await runScenario({

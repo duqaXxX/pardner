@@ -713,7 +713,7 @@ test("an /unbind that lands during the git run is told with github false", async
 /** `git` for `PATH` that waits for ever on `remote` (the time limit kills it), the real one otherwise; the marker file shows it began. */
 function hangingRemote(t: TestContext): string {
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const dir = mkdtempSync(join(tmpdir(), "pardner-slow-git-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-slow-git-"));
   const marker = join(dir, "remote-started");
   writeFileSync(
     join(dir, "git"),

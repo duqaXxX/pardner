@@ -39,7 +39,7 @@ const result = (id: string, error?: boolean) =>
   });
 
 async function workspace() {
-  const root = await realpath(await tempDir("pardner-changed-by-"));
+  const root = await realpath(await tempDir("pardner-test-changed-by-"));
   const folder = join(root, "folder");
   await mkdir(folder);
   const projects = join(root, "projects");

@@ -183,7 +183,7 @@ export function message(
 
 /** A relay directory with a journal and a `Sequence` over it, as `serve` would build them. */
 export async function rig(held: (blob: Bytes) => boolean = () => true) {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const relay = makeRelayDir(dir);
   const pem = readFileSync(join(dir, "key.pem"));
   const sign = relaySigner(createNodePlatform(), pem);

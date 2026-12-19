@@ -1403,3 +1403,16 @@ test("no page's send carries a start: it goes by start:send alone, from the wind
   );
   assert.equal(senderMayCall("composer", null, "composer:send", sent(undefined)), true);
 });
+
+test("no page's send carries `beside` (#575): the main process alone writes it, by the owner's setting", () => {
+  const argument = (beside: unknown) => ({ message: { ...PROMPT, files: [], beside } });
+  const composed = (beside: unknown) => ({ ...sent(undefined), message: { ...PROMPT, beside } });
+  // The link's own call takes the field, as the main process adds it.
+  assert.equal(REQUESTS["channels:send"].arg.is(argument(true)), true);
+  assert.equal(REQUESTS["channels:send"].arg.is(argument("yes")), false);
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    for (const beside of [true, false]) {
+      assert.equal(senderMayCall(kind, OWN, "channels:send", argument(beside)), false, kind);
+      assert.equal(senderMayCall(kind, null, "composer:send", composed(beside)), false, kind);
+    }
+});

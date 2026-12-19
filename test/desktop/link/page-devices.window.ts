@@ -161,7 +161,7 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
 
   // A bot is a device of the person that a pairing string adds, made as `pardner` makes its own.
   const botString = await pair(
-    tempDirSync("pardner-devices-bot-"),
+    tempDirSync("pardner-test-devices-bot-"),
     Buffer.from(values.person, "hex"),
     target.relay,
     "Helper",

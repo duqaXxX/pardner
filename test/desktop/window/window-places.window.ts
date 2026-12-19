@@ -33,7 +33,7 @@ let live: {
 
 before(async () => {
   const pages = pagesOfEveryKind();
-  const userData = join(tempDirSync("pardner-places-"), "data");
+  const userData = join(tempDirSync("pardner-test-places-"), "data");
   mkdirSync(userData);
   outcome = await runScenario({
     name: "window-places",

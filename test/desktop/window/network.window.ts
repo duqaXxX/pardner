@@ -37,7 +37,7 @@ before(async () => {
 after(() => listeners.close());
 
 async function network(relax: boolean) {
-  const log = join(tempDirSync("pardner-netlog-"), "net.json");
+  const log = join(tempDirSync("pardner-test-netlog-"), "net.json");
   const outcome = await runScenario({
     name: "page",
     options: { pages },

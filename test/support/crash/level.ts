@@ -39,7 +39,7 @@ export function innerImages(recs: Rec[], before: State, configs: string[]) {
 
 /** The start of an image recorded, with the directory it began from; `rebuilt` is whether the record rebuilds what the start left. */
 async function startOf(image: Image, tmp: string) {
-  const folder = mkdtempSync(join(tmp, "start-"));
+  const folder = mkdtempSync(join(tmp, "pardner-test-start-"));
   try {
     build(image.state, join(folder, "live"));
     const before = loadBase(join(folder, "live"));
@@ -61,7 +61,7 @@ async function startOf(image: Image, tmp: string) {
 
 /** Judges the start of each of `outer`, `cap` at a time; a throw in one image is a failure of the run, never a lost finding. */
 export async function levelOne(rec: Recording, platform: Platform, outer: Outer[], cap: number) {
-  const tmp = mkdtempSync(join(tmpdir(), "pardner-crash-level-"));
+  const tmp = mkdtempSync(join(tmpdir(), "pardner-test-crash-level-"));
   roots.add(tmp);
   const findings: Finding[] = [];
   const failures = new Set<string>();
@@ -86,7 +86,7 @@ export async function levelOne(rec: Recording, platform: Platform, outer: Outer[
             starts++;
             for (const { image, configs } of innerImages(start.recs, start.before, job.configs)) {
               images++;
-              const folder = mkdtempSync(join(tmp, "image-"));
+              const folder = mkdtempSync(join(tmp, "pardner-test-image-"));
               build(image.state, join(folder, "live"));
               const must =
                 image.cut > start.listening && start.listening >= 0 ? job.items : undefined;

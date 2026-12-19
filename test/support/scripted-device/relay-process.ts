@@ -99,7 +99,7 @@ export class RelayProcess implements World {
   private readonly flag: string;
   /** The `hold` act's flag file (design 4.1); the recorder in the child reads it, and writes `<hold>.waiting` while a sync waits. */
   private readonly hold: string;
-  private readonly root = tempDirSync("pardner-relay-");
+  private readonly root = tempDirSync("pardner-test-relay-");
   /** The record of the directory's effects, when the run is for the crash images. */
   readonly recording?: Recording;
 

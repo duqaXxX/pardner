@@ -74,7 +74,7 @@ test("the main process reads no variable and no argument, and weakens no layer",
 });
 
 test("the scan reads every folder of the main process, nested ones too", () => {
-  const root = tempDirSync("pardner-main-scan-");
+  const root = tempDirSync("pardner-test-main-scan-");
   for (const [path, text] of [
     ["main/app.ts", "export {};"],
     ["main/os/deep/keys.ts", "export const home = process.env.HOME;"],

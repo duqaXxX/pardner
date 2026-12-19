@@ -59,7 +59,9 @@ const made: string[] = [];
  */
 function scratch(): string {
   const directory =
-    process.platform === "win32" ? mkdtempSync(join(tmpdir(), "awd-")) : mkdtempSync("/tmp/awd-");
+    process.platform === "win32"
+      ? mkdtempSync(join(tmpdir(), "pardner-test-lock-"))
+      : mkdtempSync("/tmp/pt-");
   made.push(directory);
   return directory;
 }

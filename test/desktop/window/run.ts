@@ -144,7 +144,7 @@ export function spawnScenario(scenario: Scenario): {
   /** The file the scenario's return is written to. */
   result: string;
 } {
-  const folder = tempDirSync("pardner-window-");
+  const folder = tempDirSync("pardner-test-window-");
   const userData = scenario.userData ?? join(folder, "data");
   const result = join(folder, "result.json");
   const run = {

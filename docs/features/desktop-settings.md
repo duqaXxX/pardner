@@ -9,7 +9,7 @@ This window opens only on a Mac paired by the Electron app's own link.
 The functions of this page:
 
 - [The Electron app's Settings window lists its seven panes at the left](#the-electron-apps-settings-window-lists-its-seven-panes-at-the-left)
-- [The Electron app's General pane sets how the app looks and whether it starts at login](#the-electron-apps-general-pane-sets-how-the-app-looks-and-whether-it-starts-at-login)
+- [The Electron app's General pane sets how the app looks, whether it starts at login and whether it asks before a send](#the-electron-apps-general-pane-sets-how-the-app-looks-whether-it-starts-at-login-and-whether-it-asks-before-a-send)
 - [The Electron app's Notifications pane keeps which notifications this Mac wants](#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants)
 - [The Electron app's Relay pane shows the relay, changes its address and offers to pair again](#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again)
 - [The Electron app's Profile pane keeps your picture, your name and your id](#the-electron-apps-profile-pane-keeps-your-picture-your-name-and-your-id)
@@ -37,9 +37,9 @@ or zoomed. Escape closes it, unless it ends a composition, answers an open quest
 edit or goes back from an add or remove page of `Devices` or `Bots`. It takes the app's appearance, and it closes
 when the pairing ends.
 
-## The Electron app's General pane sets how the app looks and whether it starts at login
+## The Electron app's General pane sets how the app looks, whether it starts at login and whether it asks before a send
 
-- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/prefs.test.ts`, `test/desktop/handlers.test.ts`
+- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/prefs.test.ts`, `test/desktop/handlers.test.ts`, `test/desktop/beside.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: `Start at login` against macOS, on a packed build; it has not been tried yet
@@ -55,6 +55,7 @@ leaves the choice as it was.
 | `GitHub panel` | `Yes`, `No` | Whether the [GitHub panel](desktop-github.md) is offered |
 | `Menu bar item` | `Yes`, `No` | Shows the menu bar item or removes it |
 | `Start at login` | `No`, `Yes` | Whether macOS starts the app at login |
+| `Ask before sending while another thread is at work in the same folder` | `Yes`, `No` | Whether a bot [holds a message](threads-and-sessions.md#same-folder-hold-a-message-to-an-idle-session-asks-send-anyway-while-another-live-session-in-the-same-folder-is-working-stop-and-a-restart-cancel-the-wait) sent from this Mac and asks first |
 
 With `Appearance` at `System` the app is light or dark as the Mac is, and changes with it while it runs. A Mac that has
 `Light` or `Dark` stored keeps it.

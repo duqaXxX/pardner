@@ -95,7 +95,7 @@ test("an agent with no record of trust never gives a verdict", async () => {
 // name starts or ends with a space as `./<name>` or `<name>/`, since `/bind` strips the spaces around its
 // argument: these are the forms it relies on, and the plain form that shows why it needs them.
 test("/bind takes a folder with a space at an end in the `./` and `/` forms the app sends", (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "bind-spaces-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-bind-spaces-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const name of [" lead", "trail ", " both ", "\u3000wide"]) mkdirSync(join(root, name));
   mkdirSync(join(root, "~", "x"), { recursive: true });

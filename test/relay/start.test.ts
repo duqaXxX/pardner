@@ -35,7 +35,7 @@ function deps(over: Parameters<typeof fakeSeam>[0] = {}, exec: Exec = noExec) {
 
 /** A whole directory whose journal holds `count` real device entries: alice's genesis, then adds. */
 async function whole(count: number) {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const relay = makeRelayDir(dir);
   if (count > 0) {
     const { Journal } = await import("../../src/relay/journal.ts");
@@ -58,7 +58,7 @@ async function whole(count: number) {
 }
 
 test("a path that is none or not whole waits: no lock, nothing written", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const { s, deps: d } = deps();
   const missing = await start(join(root, "missing"), d);
   assert.equal(missing.state, "waiting");

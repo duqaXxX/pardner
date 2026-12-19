@@ -51,7 +51,7 @@ async function wizard(
 const full = (home: string) => ["127.0.0.1:4433", GENERATOR, OWNER, "", "", home]; // the bot's name and icon skipped
 
 test("the wizard pairs the bot after it wrote .env, and prints the string last", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const { code, text } = await wizard(home, full(home));
   const dir = configDirOf(DEFAULT_INSTANCE, home);
   assert.equal(code, 0, text);
@@ -64,7 +64,7 @@ test("the wizard pairs the bot after it wrote .env, and prints the string last",
 });
 
 test("setup prints the name and the short form that the string carries", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const answers = ["127.0.0.1:4433", GENERATOR, OWNER, "Studio Mac", "", home];
   const { code, text } = await wizard(home, answers);
   assert.equal(code, 0, text);
@@ -78,7 +78,7 @@ test("setup prints the name and the short form that the string carries", async (
 });
 
 test("a bot name past 64 bytes is refused at the question, not at the end", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const long = "é".repeat(32); // 32 characters, 64 bytes: the limit
   const tooLong = "漢".repeat(32); // 32 characters, 96 bytes
   const { code, text } = await wizard(home, [
@@ -96,7 +96,7 @@ test("a bot name past 64 bytes is refused at the question, not at the end", asyn
 });
 
 test("a bot name holding the agent's brand is refused at the question, as the start refuses it", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const answers = ["127.0.0.1:4433", GENERATOR, OWNER, "Acme Agent Mac", "Studio Mac", "", home];
   const { code, text } = await wizard(home, answers, relayChat(), ["Acme Agent"]);
   assert.equal(code, 0, text);
@@ -106,7 +106,7 @@ test("a bot name holding the agent's brand is refused at the question, as the st
 });
 
 test("a wizard ended before .env is written leaves no keys and no pairing", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const { code, text } = await wizard(home, ["127.0.0.1:4433", GENERATOR, OWNER, null]);
   const dir = configDirOf(DEFAULT_INSTANCE, home);
   assert.equal(code, 130);
@@ -115,7 +115,7 @@ test("a wizard ended before .env is written leaves no keys and no pairing", asyn
 });
 
 test("C14: setup is refused while the instance lock is held, before .env or any key exists", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const dir = configDirOf(DEFAULT_INSTANCE, home);
   mkdirSync(dir, { recursive: true });
   const held = await singleInstance(dir);
@@ -136,7 +136,7 @@ test("C14: setup is refused while the instance lock is held, before .env or any 
 });
 
 test("C14: the wizard holds the instance lock from before .env through the pairing, and lets it go", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const dir = configDirOf(DEFAULT_INSTANCE, home);
   const inner = relayChat();
   const seen: string[] = [];
@@ -170,7 +170,7 @@ test("C14: the wizard holds the instance lock from before .env through the pairi
 });
 
 test("a failed pairing step says what to do and prints no string", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   const entry = relayChat();
   const failing = {
     ...entry,
@@ -214,7 +214,7 @@ test("setup refuses a wrong shape before anything is asked next", async () => {
 });
 
 test("build refuses a start without the configuration directory, and a variable that differs from the pairing", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   await wizard(home, full(home));
   const entry = relayChat();
   const dir = configDirOf(DEFAULT_INSTANCE, home);
@@ -234,7 +234,7 @@ test("build refuses a start without the configuration directory, and a variable 
 });
 
 test("a configuration directory that cannot be made is reported as a write failure", async () => {
-  const home = tempDirSync("pardner-home-");
+  const home = tempDirSync("pardner-test-home-");
   // A file where the ".config" folder should be.
   writeFileSync(join(home, ".config"), "");
   const { code, text } = await wizard(home, full(home));

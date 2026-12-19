@@ -34,7 +34,7 @@ export function device() {
   const signing = platform.makeKeyPair(SIGN, "sign");
   const receiving = platform.makeKeyPair(RECEIVE, "receive");
   assert.ok(signing.ok && receiving.ok);
-  const folder = join(tempDirSync("pardner-driver-"), "link");
+  const folder = join(tempDirSync("pardner-test-driver-"), "link");
   return { platform, signing: signing.value, receiving: receiving.value, folder };
 }
 export type Device = ReturnType<typeof device>;

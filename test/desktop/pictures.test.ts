@@ -18,7 +18,7 @@ const bytes = new Uint8Array([1, 2, 3]);
 const OUT = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 const mac = process.platform === "darwin";
 
-const rootOf = () => join(tempDirSync("pardner-pictures-"), "id-convert");
+const rootOf = () => join(tempDirSync("pardner-test-pictures-"), "id-convert");
 const left = (root: string) => (existsSync(root) ? readdirSync(root) : []);
 
 /** What `sips -g` prints of a file of this size; `<nil>` is its word for a file it cannot read. */
@@ -156,7 +156,7 @@ test("a sweep removes what a run that ended midway left, and a root that is not 
 
 /** `source` (a PNG) as a file of another format. */
 function as(format: "tiff" | "heic" | "jpeg", source: Uint8Array): Uint8Array {
-  const folder = tempDirSync("pardner-sips-");
+  const folder = tempDirSync("pardner-test-sips-");
   writeFileSync(join(folder, "in.png"), source);
   execFileSync(
     SIPS,

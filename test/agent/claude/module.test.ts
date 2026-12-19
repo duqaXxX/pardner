@@ -35,7 +35,7 @@ let home = "";
 let previous: string | undefined;
 
 beforeEach(async () => {
-  tmp = await realpath(await mkdtemp(join(tmpdir(), "pardner-module-")));
+  tmp = await realpath(await mkdtemp(join(tmpdir(), "pardner-test-module-")));
   home = join(tmp, "home");
   await mkdir(home);
   await writeFile(join(home, ".claude.json"), JSON.stringify({}));

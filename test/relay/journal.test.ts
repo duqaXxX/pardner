@@ -17,7 +17,7 @@ import { tempDirSync } from "../support/temp.ts";
 import { fakeSeam, item, makeJournalDir, openAppending, platform, tick } from "./support.ts";
 
 function setup() {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const relay = makeJournalDir(dir);
   const path = join(dir, "journal");
   return { dir, relay, path, ...fakeSeam() };

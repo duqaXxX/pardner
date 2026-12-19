@@ -28,7 +28,7 @@ async function opening(t: Parameters<typeof MessagesWorld.make>[0]) {
   };
   const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: LIMIT });
   const ref = await world.opened();
-  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-elsewhere-")));
+  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-elsewhere-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   return { world, agent, asked, ref, elsewhere };
 }

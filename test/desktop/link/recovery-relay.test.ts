@@ -20,7 +20,7 @@ import { until } from "./driver-rig.ts";
 
 /** The link as its process makes it, with the real connection. */
 function link() {
-  const data = join(tempDirSync("pardner-recovery-relay-"), "data");
+  const data = join(tempDirSync("pardner-test-recovery-relay-"), "data");
   const said: ToMain[] = [];
   const hub = new Hub((message) => said.push(message));
   const { pairing, table } = createLink({

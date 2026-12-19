@@ -1,6 +1,6 @@
 /**
- * The General pane (`GeneralPane`): how the app looks and what it shows on this Mac, and whether it
- * starts at login.
+ * The General pane (`GeneralPane`): how the app looks and what it shows on this Mac, whether it
+ * starts at login, and whether a message waits for a question while another thread works.
  */
 import { useEffect, useState } from "react";
 import type { Results } from "../../host-interface.ts";
@@ -43,7 +43,10 @@ export function GeneralPane() {
   const prefs = usePrefs();
   const [login, setLogin] = useLoginItem();
   return (
-    <Pane title="General" subtitle="How Pardner looks and what its panels show.">
+    <Pane
+      title="General"
+      subtitle="How Pardner looks, what its panels show and when it asks before sending."
+    >
       <ChoiceRow
         label="Appearance"
         options={APPEARANCES}
@@ -66,6 +69,11 @@ export function GeneralPane() {
         value={login && login !== "not-registered"}
         detail={login === "requires-approval" ? APPROVAL : undefined}
         onChoose={setLogin}
+      />
+      <YesNoRow
+        label="Ask before sending while another thread is at work in the same folder"
+        value={prefs?.askBeside}
+        onChoose={(askBeside) => storePref({ askBeside })}
       />
     </Pane>
   );

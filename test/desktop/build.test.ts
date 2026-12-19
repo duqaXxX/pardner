@@ -28,8 +28,8 @@ test("the config builds into desktop/out/pages, with a relative base and no inli
 });
 
 /** The app's pages built into a folder of the test's own. */
-function appPages(prefix: string): string {
-  const out = tempDirSync(prefix);
+function appPages(name: string): string {
+  const out = tempDirSync(`pardner-test-${name}`);
   // As `npm run build:pages` builds it: a test run sets NODE_ENV, which would select React's
   // development build, so the child gets none.
   const { NODE_ENV: _, ...env } = process.env;
@@ -63,7 +63,7 @@ function builtPage(out: string, path: string): { html: string; script: string } 
 }
 
 test("each page builds: a relative script, no inline script, its own code in the bundle", () => {
-  const out = appPages("pardner-pages-");
+  const out = appPages("pages-");
   const assets = join(out, "assets");
   const bundles = () =>
     readdirSync(assets)
@@ -124,7 +124,7 @@ test("each page builds: a relative script, no inline script, its own code in the
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {
-  const out = appPages("pardner-pages-fonts-");
+  const out = appPages("pages-fonts-");
   const assets = readdirSync(join(out, "assets"));
   const css = assets
     .filter((name) => name.endsWith(".css"))
@@ -154,8 +154,8 @@ test("the pages' stylesheets point at the four font files, built as files and no
 test("an image a page imports is built as a file the scheme serves", async () => {
   // A page of the test's own, built with the app's configuration: Vite would inline a small asset
   // as a `data:` address, which the content policy refuses.
-  const site = tempDirSync("pardner-asset-site-");
-  const out = tempDirSync("pardner-asset-out-");
+  const site = tempDirSync("pardner-test-asset-site-");
+  const out = tempDirSync("pardner-test-asset-out-");
   writeFileSync(join(site, "index.html"), '<script type="module" src="./main.ts"></script>');
   // The import is written from a variable: `test/imports.test.ts` reads source text for imports
   // with no `.ts` extension, and this one is Vite's, for an asset.
@@ -238,7 +238,7 @@ test("a multi-entry build: a kind's page and the chunk it shares are served on i
 
 /** The messages `tsc` prints for a fixture of `desktop/pages/`'s own configuration. */
 function pagesCheck(source: string): string {
-  const folder = tempDirSync("pardner-pages-types-");
+  const folder = tempDirSync("pardner-test-pages-types-");
   writeFileSync(join(folder, "page.tsx"), source);
   writeFileSync(join(folder, "package.json"), '{"type":"module"}');
   // The fixture lives outside the repository, so it finds React's types through a link.
@@ -271,7 +271,7 @@ test("the pages are checked with the DOM's types and with no Node type", () => {
 });
 
 test("the preload builds to one CommonJS file that requires electron and nothing else", () => {
-  const out = tempDirSync("pardner-preload-");
+  const out = tempDirSync("pardner-test-preload-");
   const { NODE_ENV: _, ...env } = process.env;
   const built = spawnSync(
     process.execPath,

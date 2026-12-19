@@ -271,7 +271,7 @@ export async function checkRecording(
 ) {
   rec.verify("the end of the run");
   const recs = rec.records();
-  const tmp = mkdtempSync(join(tmpdir(), "pardner-crash-images-"));
+  const tmp = mkdtempSync(join(tmpdir(), "pardner-test-crash-images-"));
   roots.add(tmp);
   const inside = (cut: number) => rec.synthetic.some(([from, to]) => from < cut && cut < to);
   const failures = new Set<string>();
@@ -297,7 +297,7 @@ export async function checkRecording(
     await Promise.all(
       Array.from({ length: parallel }, async () => {
         for (let job = queue.shift(); job; job = queue.shift()) {
-          const folder = mkdtempSync(join(tmp, "image-"));
+          const folder = mkdtempSync(join(tmp, "pardner-test-image-"));
           build(job.image.state, join(folder, "live"));
           edit(folder);
           const log: Log = { text: "", unprobed: 0 };

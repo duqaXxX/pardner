@@ -34,7 +34,7 @@ export const blobs = (keys: string) =>
 
 /** Starts the app on `userData` (a fresh folder when none is given); `t` ends it if the test does not. */
 export function openApp(t: TestContext, userData?: string) {
-  const printedFile = join(tempDirSync("pardner-link-"), "printed.json");
+  const printedFile = join(tempDirSync("pardner-test-link-"), "printed.json");
   const run = startScenario({
     name: "link-drive",
     options: { linkPiped: true },

@@ -101,7 +101,7 @@ test(
   "the probe's session takes neither the bypass permission nor the Chrome flag",
   LIMIT,
   async (t) => {
-    const home = await mkdtemp(join(tmpdir(), "pardner-probe-"));
+    const home = await mkdtemp(join(tmpdir(), "pardner-test-probe-"));
     t.after(() => rm(home, { recursive: true, force: true }));
     await writeFile(
       join(home, ".claude.json"),

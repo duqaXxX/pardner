@@ -22,7 +22,7 @@ import { DARWIN } from "../relay/process-support.ts";
 
 const made: string[] = [];
 function scratch(): string {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "awd-watch-")));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-watch-")));
   made.push(directory);
   return directory;
 }

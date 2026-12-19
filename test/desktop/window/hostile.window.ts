@@ -27,7 +27,7 @@ async function hostile(
   policy: "full" | "no-trusted-types" | "none",
   noFilter = false,
 ) {
-  const log = join(tempDirSync("pardner-netlog-"), "net.json");
+  const log = join(tempDirSync("pardner-test-netlog-"), "net.json");
   const outcome = await runScenario({
     name: "page",
     options: { pages, policy },

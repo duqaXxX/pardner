@@ -120,6 +120,7 @@ test("a page is held to its window kind: the fake host refuses what the router r
       notifyWaiting: true,
       notifyDone: false,
       notifyUpdates: true,
+      askBeside: true,
       columns: {},
     });
     await page.until("document.body.dataset.appearance === 'Dark'");
@@ -173,7 +174,7 @@ test("a text of characters of several bytes arrives whole, however the output is
 });
 
 test("a run ends itself with code 124 when its own limit passes and its caller has not ended it", async () => {
-  const folder = tempDirSync("pardner-self-end-");
+  const folder = tempDirSync("pardner-test-self-end-");
   const run = {
     options: { userData: join(folder, "data"), hidden: true },
     scenario: join(import.meta.dirname, "scenarios", "hold.ts"),

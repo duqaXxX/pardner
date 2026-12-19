@@ -402,7 +402,7 @@ test("a seal made by sealWith, the RFC vector's entry point, opens through openW
 
 // The vectors of `platform.json` on the joined script, the platform given a store.
 const ROOT = join(import.meta.dirname, "..", "..");
-const folder = tempDirSync("pardner-seam-");
+const folder = tempDirSync("pardner-test-seam-");
 const script = join(folder, "protocol.js");
 type Runner = {
   runVectors(platform: unknown, file: unknown, importKey?: unknown, withSecret?: unknown): string[];

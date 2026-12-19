@@ -12,7 +12,7 @@ import { tempDirSync } from "../support/temp.ts";
 /** A folder with the pages in `pages/` and, outside it, files a path must never reach. */
 function site(): string {
   // The real path: the handler answers with real paths, and macOS's temp folder is a link.
-  const base = realpathSync(tempDirSync("pardner-scheme-"));
+  const base = realpathSync(tempDirSync("pardner-test-scheme-"));
   const root = join(base, "pages");
   mkdirSync(join(root, "assets"), { recursive: true });
   mkdirSync(join(root, "ünï cödé"));

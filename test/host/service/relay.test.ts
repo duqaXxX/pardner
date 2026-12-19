@@ -31,7 +31,7 @@ const DIRECTORY = "/Us" + "ers/alice/.local/share/pardner-relay";
 const COPY = "/Us" + "ers/alice/.local/lib/node_modules/pardner";
 
 function home(t: { after(fn: () => void): void }): string {
-  const path = mkdtempSync(join(tmpdir(), "pardner-relay-service-"));
+  const path = mkdtempSync(join(tmpdir(), "pardner-test-relay-service-"));
   t.after(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

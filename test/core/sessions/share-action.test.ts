@@ -189,7 +189,7 @@ test("an absolute path is titled from the folder, never as an absolute path", as
 
 test("a working folder outside the bound folder shares nothing", async (t) => {
   const { world, agent, ref } = await sharing(t);
-  const outside = mkdtempSync(join(tmpdir(), "pardner-outside-"));
+  const outside = mkdtempSync(join(tmpdir(), "pardner-test-outside-"));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   writeFileSync(join(outside, "o.txt"), "o");
   const session = world.sessions.get(ref.channel, ref.thread);

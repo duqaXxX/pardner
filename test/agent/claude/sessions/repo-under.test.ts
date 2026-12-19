@@ -13,7 +13,7 @@ import { git, gitInit, repoUnder } from "../../../support/git-layouts.ts";
 const REDIRECTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 
 test("repoUnder makes its own repository while a hook's GIT_DIR points at another", (t) => {
-  const tmp = mkdtempSync(join(tmpdir(), "pardner-repo-under-"));
+  const tmp = mkdtempSync(join(tmpdir(), "pardner-test-repo-under-"));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   // The throwaway stands for the repository a hook names: it is never this checkout.
   const outer = gitInit(join(tmp, "outer"));
