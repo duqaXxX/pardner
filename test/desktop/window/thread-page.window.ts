@@ -62,8 +62,9 @@ const FIXTURES: Fixtures = {
 };
 
 const HEAD = ".pd-thread-head";
-/** The head's one button with a word. */
-const ATTACH = ".pd-thread-buttons > .pd-button-plain";
+/** A button of the head with a word in place of an icon: the window has none. */
+const WORDED = ".pd-thread-buttons > .pd-button-plain";
+const ACTIONS = `${HEAD} [aria-label="Thread actions"]`;
 const CARD = ".pd-viewer-card";
 const LIST = ".pd-thread-rows";
 const FOUND = ".pd-found";
@@ -150,23 +151,23 @@ const deletion = (covered: { device: Uint8Array; name: Uint8Array }[], scope = "
     views: [{ do: "deletion", channel: fromHex(CHANNEL_ID), scope, covered }] as never,
   });
 
-test("it draws the thread panel whole, with `Attach` and no close button, under a title of session, channel and bot", async () => {
+test("it draws the thread panel whole, with its actions and no close button, under a title of session, channel and bot", async () => {
   const talk = new Talk();
   talk.answer("Done at last.");
   await open(talk);
   await page.until(`document.title === "go · #one · alpha"`);
-  assert.equal(await read(ATTACH), "Attach");
+  assert.equal(await count(page, WORDED), 0);
   const buttons = await page.eval<string[]>(
     `[...document.querySelectorAll("${HEAD} button")].map((b) => b.ariaLabel ?? b.textContent)`,
   );
   assert.ok(buttons.includes("Thread actions"), JSON.stringify(buttons));
   // Its menu detaches nothing: this window is where a detached thread goes.
-  await page.click(`${HEAD} [aria-label="Thread actions"]`);
+  await page.click(ACTIONS);
   await until("popMenu", 1);
-  const [menu] = (await calls(page, "popMenu")) as { items: { id?: string }[] }[];
+  const [menu] = (await calls(page, "popMenu")) as { items: { id?: string; is: string }[] }[];
   assert.deepEqual(
-    menu?.items.map((item) => item.id),
-    ["delete"],
+    menu?.items.map((item) => item.id ?? item.is),
+    ["attach", "separator", "delete"],
   );
   assert.deepEqual(
     buttons.filter((name) => /Close|Search/.test(name)),
@@ -221,12 +222,43 @@ test("its title writes a direction control of the channel's or the bot's name as
   );
 });
 
-test("`Attach` asks the main process to attach, and does not close the window itself", async () => {
-  await open(new Talk());
-  await page.click(ATTACH);
+test("the menu's `Attach` asks the main process to attach, and does not close the window itself", async () => {
+  await open(new Talk(), { popMenu: "attach" });
+  await page.click(ACTIONS);
   await until("attachThread", 1);
   await frames(page);
   assert.equal(await asked("closeWindow"), 0);
+});
+
+test("asked from the keyboard, the menu opens under its button and not at the pointer", async () => {
+  await open(new Talk());
+  await page.click(ACTIONS);
+  await until("popMenu", 1);
+  // A click the script makes has no `detail`, as Return or Space on a focused button.
+  await page.eval(`document.querySelector(${literal(ACTIONS)}).click()`);
+  await until("popMenu", 2);
+  const [pointed, keyed] = (await calls(page, "popMenu")) as { at?: object }[];
+  assert.equal(pointed?.at, undefined);
+  assert.deepEqual(
+    keyed?.at,
+    await page.eval(
+      `(() => { const box = document.querySelector(${literal(ACTIONS)}).getBoundingClientRect();
+        return { x: Math.round(box.left), y: Math.round(box.bottom) }; })()`,
+    ),
+  );
+});
+
+test("a thread the person cannot delete still has its menu, with `Attach` alone", async () => {
+  await open(new Talk());
+  await page.emit("link:devices", { ...devices(), rows: [] });
+  await frames(page);
+  await page.click(ACTIONS);
+  await until("popMenu", 1);
+  const [menu] = (await calls(page, "popMenu")) as { items: { id?: string; is: string }[] }[];
+  assert.deepEqual(
+    menu?.items.map((item) => item.id ?? item.is),
+    ["attach"],
+  );
 });
 
 test("it pages its own thread, without waiting to hold it, again as the top is reached and after a reconnection", async () => {

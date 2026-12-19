@@ -76,7 +76,7 @@ export default async function (running: Running) {
   router.deliverTo(main.webContents.id, "link:reading", { is: "unreached" });
   await becomes(main, has(COLUMN), true);
   await becomes(main, `document.querySelector(".pd-cover").hasAttribute("data-done")`, true);
-  // The first entry of the menu: `Detach`.
+  // The first entry of the menu: `Detach` in the column, `Attach` in the thread's window.
   running.system.popMenu = async () => 0;
 
   /** Detaches the column's thread by its menu: its window, drawn. */
@@ -98,6 +98,9 @@ export default async function (running: Running) {
     await becomes(window, has(OWN), true);
     return window;
   };
+  /** The window's `Attach`, the first entry of its menu too. */
+  const attach = (window: BrowserWindow) =>
+    page(window, `document.querySelector('[aria-label="Thread actions"]').click()`);
   /** The thread's window ended: the column's field once it holds `text`. */
   const attached = async (window: BrowserWindow, text: string) => {
     await waitFor("the window to end", () => window.isDestroyed());
@@ -107,13 +110,13 @@ export default async function (running: Running) {
   await type(main, COLUMN, "hello");
   const before = await draft("hello");
 
-  // By the button.
+  // By the menu.
   let own = await detach();
   const closed = await becomes(main, has(PANEL), false);
   const inWindow = await becomes(own, textOf(OWN), "hello");
   await type(own, OWN, " world");
   await draft("hello world");
-  await page(own, `document.querySelector(".pd-thread-buttons > .pd-button-plain").click()`);
+  await attach(own);
   const byButton = await attached(own, "hello world");
   await type(main, COLUMN, "!");
   const after = await draft("hello world!");
@@ -133,7 +136,7 @@ export default async function (running: Running) {
   await becomes(main, has(".pd-board"), true);
   await type(own, OWN, " there");
   await draft("hello world! again there");
-  await page(own, `document.querySelector(".pd-thread-buttons > .pd-button-plain").click()`);
+  await attach(own);
   const onBoard = await attached(own, "hello world! again there");
   const board = await page(main, has(".pd-board"));
 

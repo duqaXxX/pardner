@@ -577,7 +577,7 @@ export const REQUESTS = {
 
   // What the system does for a page: panels, pasteboard, menus, the browser
   // With an `at` (a point of the page, which is not zoomed, from its top left) the menu opens there: a menu popped from the keyboard
-  // opens beside the row with the focus. Without one it opens at the pointer.
+  // opens beside the row or the button with the focus. Without one it opens at the pointer.
   "menu:pop": toMain(
     "popMenu",
     object({

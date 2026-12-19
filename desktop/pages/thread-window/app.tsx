@@ -1,6 +1,6 @@
 /**
  * A thread's own window (#115): the right column's thread panel, whole, with its composer, filling the window, the viewer's card over it
- * and the deletion's alerts. The head's button attaches the thread to the main window again. There is no thread search, and no thread
+ * and the deletion's alerts. `Attach` in the head's menu puts the thread back in the main window. There is no thread search, and no thread
  * stands beside a file, which is under the card already.
  */
 import {
@@ -171,8 +171,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             onTaken={take}
             pending={<PlacePending composers={composers} stores={stores} place={place} />}
             composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
-            onClose={() => void host.attachThread().catch(() => {})}
-            closeText="Attach"
+            onAttach={() => void host.attachThread().catch(() => {})}
           />
         )}
       </div>

@@ -50,7 +50,7 @@ export function PanelHead({
   selector: ReactNode;
   /** The panel's own buttons, left of the close button. */
   actions?: ReactNode;
-  onClose(): void;
+  onClose?: (() => void) | undefined;
   className?: string;
   /** The muted lines under the row. */
   children?: ReactNode;
@@ -61,16 +61,18 @@ export function PanelHead({
         {selector}
         <div className="pd-panel-head-actions">
           {actions}
-          <Button
-            kind="icon"
-            aria-label="Close the panel"
-            title="Close the panel"
-            onClick={onClose}
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-            </svg>
-          </Button>
+          {onClose && (
+            <Button
+              kind="icon"
+              aria-label="Close the panel"
+              title="Close the panel"
+              onClick={onClose}
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+            </Button>
+          )}
         </div>
       </div>
       <div className="pd-panel-meta">{children}</div>

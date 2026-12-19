@@ -14,15 +14,15 @@ import { ThreadHead } from "./head.tsx";
 import { ThreadList, type ThreadListProps } from "./list.tsx";
 import type { NoteSources } from "./note.tsx";
 
-/** The thread the window has open, head to composer; `onClose` is the head's button. */
+/** The thread the window has open, head to composer; `onClose` is the head's close button. */
 export function ThreadPanel({
   menus,
   notes,
   onClose,
   closeLabel,
-  closeText,
   goTo,
   onDetach,
+  onAttach,
   selector,
   composer,
   stop,
@@ -34,16 +34,16 @@ export function ThreadPanel({
   menus: Menus;
   /** What the head's note is written through. */
   notes: NoteSources;
-  /** The head's close button. */
-  onClose(): void;
+  /** The head's close button, which a thread's own window has none of. */
+  onClose?: () => void;
   /** Its name, when not `Close the thread`. */
   closeLabel?: string;
-  /** The head's close button as a word in place of the cross (a thread's own window's `Attach`). */
-  closeText?: string;
   /** The head's `Go to #channel`, drawn only on the sessions board. */
   goTo?: { name: string; onGo(): void };
   /** The head menu's `Detach` (#115), given by the main window alone. */
   onDetach?: () => void;
+  /** The head menu's `Attach`, given by a thread's own window alone. */
+  onAttach?: () => void;
   /** The right column's selector, with a panel to switch to: the head is then the panels' own. */
   selector?: ReactNode;
   /** Under the activity row (the composer's, P7). */
@@ -78,9 +78,9 @@ export function ThreadPanel({
         notes={notes}
         onClose={onClose}
         closeLabel={closeLabel}
-        closeText={closeText}
         {...(goTo && { goTo })}
         onDetach={onDetach}
+        onAttach={onAttach}
         selector={selector}
         {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
       />
