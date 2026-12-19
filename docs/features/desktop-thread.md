@@ -50,7 +50,7 @@ The functions of this page:
 - Test suite: `test/desktop/window/thread-windows.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/window/detached.window.ts`, `test/desktop/window/thread-attach.window.ts`, `test/desktop/window/thread-placement.window.ts`, `test/desktop/thread-window-contract.test.ts`, `test/desktop/detached-keep.test.ts`, `test/desktop/conversation/thread-choice.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet: with two displays, detach a thread onto the second one, work in it, then attach it by its button and by the red button
+- By hand: not run yet: with two displays, detach a thread onto the second one, work in it, then attach it from its menu and by the red button
 
 ### Details
 
@@ -59,13 +59,13 @@ The functions of this page:
   made as small as 320 by 400, has a title bar with the session's title, the channel and the bot, and is listed in
   the Window menu. A session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its note, the replies, requests, the activity row with Stop and
-  its tasks, and the composer. Its head has no magnifier, and its `…` menu has no `Detach`: it offers `Delete Thread…`
-  alone, and is there when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
+  its tasks, and the composer. Its head has no magnifier and no close button. Its `…`
+  menu is always there: `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
   window opened from it (a reply, a table, a file, the composer) opens on its screen.
 - Opening a detached thread raises its window: from its summary, its row on the sessions board, a search result,
   which also scrolls the window to the row and marks it, a notification and the menu bar panel. The board's and the
   menu bar panel's `#channel` show the channel in the main window and leave the thread where it is.
-- `Attach` in the window's head puts the thread back in the column and brings the main window forward. The red button
+- `Attach` in the window's `…` menu puts the thread back in the column and brings the main window forward. The red button
   and Command-W do the same while the main window is open or minimised; with the main window closed they only close
   the window. What was typed in the composer is there in the column. The scroll position, the open folds, choices on a
   request that were not sent and a note that was not saved are not carried over.

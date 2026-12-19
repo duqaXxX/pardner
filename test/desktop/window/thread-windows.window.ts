@@ -1,6 +1,6 @@
 /**
  * A thread's own window as the main process keeps it (`desktop/main/windows.ts`, #115): one for each thread, the set of detached
- * threads told to the main window and spared by each drop, the paths that raise it, and every way it ends, of which the Attach button
+ * threads told to the main window and spared by each drop, the paths that raise it, and every way it ends, of which `Attach`
  * and a close of the window alone put the thread back in the main window.
  */
 import assert from "node:assert/strict";
@@ -144,7 +144,7 @@ test("a thread's window hears that it was minimised and restored, also when it w
   assert.deepEqual(live.minimised, [true, false, true]);
 });
 
-test("the Attach button leaves the set, then gives the main window the thread and closes the window", () => {
+test("`Attach` leaves the set, then gives the main window the thread and closes the window", () => {
   attached(live.button, T1, [T2]);
   assert.deepEqual(live.button.keep, [refOf(T2)], "no longer spared");
 });
@@ -185,7 +185,7 @@ test("a main window opened later hears the set", () => {
   for (const one of later) assert.deepEqual(one, ["set", [T1]]);
 });
 
-test("with the main window closed, closing only closes, and the button opens it on the thread", () => {
+test("with the main window closed, closing only closes, and `Attach` opens it on the thread", () => {
   assert.deepEqual(live.closedMain, { mains: 0, set: [] });
   assert.deepEqual(live.reopened, { content: target(T1), set: [] });
 });
