@@ -1,15 +1,15 @@
 /**
  * The hidden Panels channel: one channel of the person's alone, found or made the first time a panel
  * asks for it and named in the arrangement beside the sections, through which the panels' requests and answers travel so that no other
- * member of a channel holds their key. The main window's alone: an issue window is given the resolved channel.
+ * member of a channel holds their key. The main window finds or makes it, and gives an issue window the resolved channel. A thread's window
+ * (#115) holds an exchange too, but never goes through this gate: its files and calls' paths are asked in their own channel, and it has
+ * none of the rights the gate takes.
  */
-import type { HostApi, Results } from "../../../host-interface.ts";
+import { type HostApi, PANELS_NAME, type Results } from "../../../host-interface.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
-
-const NAME = "panels";
 
 /** The sentences a panel shows in place of its content while there is no channel to ask through. */
 export const PANELS_WORDS = {
@@ -113,7 +113,7 @@ export function panelsChannel({
    * make another channel. Of several the lowest id, the same on every Mac.
    */
   async function existing(): Promise<PanelsTarget | undefined> {
-    const found = await host.ownAloneNamed({ name: NAME });
+    const found = await host.ownAloneNamed({ name: PANELS_NAME });
     let unread = false;
     for (const candidate of [...found].sort()) {
       if (!(await alone(candidate))) continue;
@@ -138,7 +138,7 @@ export function panelsChannel({
     for (let attempt = 0; attempt < attempts; attempt++) {
       let made: Results["channels:create"];
       try {
-        made = await host.createChannel({ name: NAME, quiet: true });
+        made = await host.createChannel({ name: PANELS_NAME, quiet: true });
       } catch {
         break;
       }

@@ -34,20 +34,27 @@ export interface Windows {
   /**
    * Opens the window of the content's kind, or raises the one that exists for it (a kind that has
    * only one, a value already shown). A file's content comes with what its window pulls once for each open: a new window, or the raised one.
+   * A new window is placed by `from`'s window when that is a thread's own (#115), else by the main one.
    * The answer is `window:open`'s.
    */
-  open(content: Content, held?: Held): Promise<Results["window:open"]>;
+  open(content: Content, held?: Held, from?: number): Promise<Results["window:open"]>;
   /** The content the window `id` was opened with, once. */
   take(id: number): Content | null;
   /** What the window `id` was opened with beside its content, once. */
   takeHeld(id: number): Held | null;
   fit(id: number, height: number): void;
+  /** The close a page asks of its own window: a thread's window closed this way does not attach. */
   close(id: number): void;
+  /** A thread's window's Attach (#115): the thread goes back to the main window and the window closes. */
+  attach(id: number): void;
   /** The id of the open window that is the first set-up of `bot` in `channel`; none when there is none (a change, another bot, a closed window). */
   setupWindow(channel: string, bot: string): number | undefined;
   /** The id of the open window that is the message window of `bot` in `channel`; none when there is none. */
   startWindow(channel: string, bot: string): number | undefined;
-  /** Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. */
+  /**
+   * Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. A target whose
+   * thread is detached, with no `inChannel`, raises the thread's window instead.
+   */
   showMain(target?: MainTarget): Promise<unknown>;
 }
 
@@ -158,8 +165,9 @@ export function createMainHandlers(deps: {
     openWindow: async (from, asked) => {
       leavePanel(from);
       const { content } = asked;
-      // The main process reads no file of a file's content: its bytes come in `held`, from the main page.
-      const answer = await windows.open(content, "held" in asked ? asked.held : undefined);
+      // The main process reads no file of a file's content: its bytes come in `held`, from the page that shows it.
+      const held = "held" in asked ? asked.held : undefined;
+      const answer = await windows.open(content, held, from.id);
       // A first set-up another window opened holds the channel's own composer's message; a change and a set-up of the channel's settings (`settings`) hold none.
       if (
         content.kind === "form" &&
@@ -184,6 +192,9 @@ export function createMainHandlers(deps: {
     },
     closeWindow: (from) => {
       windows.close(from.id);
+    },
+    attachThread: (from) => {
+      windows.attach(from.id);
     },
     showMain: async (from, { channel, thread, inChannel }) => {
       leavePanel(from);

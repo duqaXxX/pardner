@@ -741,7 +741,10 @@ export function createExchange({
   };
 }
 
-/** The main window's exchange: it asks through the Panels channel it finds or makes, which `gate` gives a New issue window. */
+/**
+ * The exchange of a window that draws a thread, the main one or a thread's own (#115): what needs the Panels channel finds or makes it
+ * through `gate`, which the main window also gives a New issue window. A thread's window asks nothing that needs it.
+ */
 export function mainExchange(
   deps: Omit<ExchangeDeps, "gate" | "host" | "reading"> & {
     host: ExchangeDeps["host"] & Parameters<typeof panelsChannel>[0]["host"];

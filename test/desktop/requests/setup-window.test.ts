@@ -299,7 +299,7 @@ test("setup:changed is heard by the windows that compose, and is no state", () =
   const hearers = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
     (WINDOWS[kind].hears as readonly string[]).includes("setup:changed"),
   );
-  assert.deepEqual(hearers, ["main", "composer"]);
+  assert.deepEqual(hearers, ["main", "composer", "thread"]);
 });
 
 // Through the router
@@ -393,7 +393,7 @@ test("a set-up's window that closes is told to the composing windows, with its c
   for (const other of others) h.close(other.id);
   assert.deepEqual(h.sent, [], "another form that closes says nothing");
   h.close(window.id);
-  const hearers = kinds.filter(({ kind }) => kind === "main" || kind === "composer");
+  const hearers = kinds.filter(({ kind }) => ["main", "composer", "thread"].includes(kind));
   assert.deepEqual(
     h.sent,
     hearers.map(({ id }) => ({

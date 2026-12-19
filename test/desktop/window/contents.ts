@@ -16,6 +16,7 @@ export const CONTENT: Record<string, Content> = {
   },
   table: { kind: "table", text: "| a |", piece: 0, size: 12 },
   composer: { kind: "composer", channel: ID, panel: false },
+  thread: { kind: "thread", channel: ID, thread: `${"0a".repeat(32)}${"0b".repeat(16)}` },
 };
 
 /** What a file's window is opened with beside its content, as a page writes it: bytes do not go through JSON. */

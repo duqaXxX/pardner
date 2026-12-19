@@ -1,6 +1,6 @@
 /**
  * The opening of a result (design 4.4, first design 2.5): the channel's pages load down to the message, its row comes to the top of the
- * list and is marked for 1.4 s. A result of a thread loads the thread whole and opens it in the side column at the row of the hit, which the column's own list brings to its top and marks;
+ * list and is marked for 1.4 s. A result of a thread loads the thread whole and opens it in the side column at the row of the hit, which the column's own list brings to its top and marks, or raises the thread's own window (#115) there;
  * one of a typed word's thread opens in the conversation, at the word's block. A hit the page does not draw opens at the nearest drawn row before it, with no mark. One opening runs at a time; it ends when a newer one starts,
  * when the channel on screen changes, when the search closes (U4 cr3), when the results list is shown again and when the reader scrolls, presses or types before the row lands, and what it asked of the list goes with it. No DOM here: the window gives the rows, the history and
  * the reveal.
@@ -11,7 +11,7 @@ import { messageAt } from "../../shared/reading/derived.ts";
 import { type Hex, type Ref, refOfKey } from "../../shared/reading/ids.ts";
 import type { Clock } from "./clock.ts";
 import type { Opening } from "./results.ts";
-import type { ThreadWay } from "./thread-place.ts";
+import type { ThreadPlace, ThreadWay } from "./thread-place.ts";
 
 /** How long the message stays marked. */
 export const MARK_MS = 1400;
@@ -56,8 +56,16 @@ export interface OpeningDeps {
     load(channel: Hex, root: Ref): Promise<boolean>;
     /** How the thread the reading holds opens the result (`threadWay`); none when it holds no such thread. */
     way(opening: Opening): ThreadWay | undefined;
-    /** Opens the thread in the side column, which takes `request` for its own list. */
-    open(channel: Hex, key: string, request: RevealRequest | undefined): void;
+    /**
+     * Opens the thread in the side column, which takes `request` for its own list. True when the thread's own window took it instead
+     * (#115), at `place`'s row.
+     */
+    open(
+      channel: Hex,
+      key: string,
+      request: RevealRequest | undefined,
+      place: ThreadPlace | undefined,
+    ): boolean | undefined;
     /** Lets `request` go if the column has not taken it. */
     cancel(request: RevealRequest): void;
   };
@@ -98,6 +106,24 @@ function placeOf(
   return near && { key: near.key, exact: false };
 }
 
+/**
+ * Marks `row` as the hit for `MARK_MS`, after which `over` is told. The call it returns takes the mark off at once: a column's opening that
+ * ends, and a thread's window that goes to another row (#115).
+ */
+export function markRow(row: RevealedRow, clock: Clock, over?: () => void): () => void {
+  // The class taken off, put back after a layout, starts the animation again: the same result opened twice within the mark's time.
+  void row.offsetWidth;
+  row.classList.add(MARK_CLASS);
+  const cancel = clock.after(MARK_MS, () => {
+    row.classList.remove(MARK_CLASS);
+    over?.();
+  });
+  return () => {
+    cancel();
+    row.classList.remove(MARK_CLASS);
+  };
+}
+
 /** One opening as it runs: its request to the list and what it marked. */
 interface Run {
   readonly opening: Opening;
@@ -107,7 +133,6 @@ interface Run {
   inColumn?: boolean;
   /** Stops listening to the reader's input. */
   unlisten?: () => void;
-  marked?: RevealedRow;
   unmark?: () => void;
 }
 
@@ -127,15 +152,6 @@ export function createOpening(deps: OpeningDeps): OpeningController {
     run.unlisten?.();
     if (run.request) (run.inColumn ? deps.thread.cancel : deps.reveal.cancel)(run.request);
     run.unmark?.();
-    run.marked?.classList.remove(MARK_CLASS);
-  }
-
-  function mark(run: Run, row: RevealedRow): void {
-    // The class `end` took off, put back after a layout, starts the animation again: the same result opened twice within the mark's time.
-    void row.offsetWidth;
-    row.classList.add(MARK_CLASS);
-    run.marked = row;
-    run.unmark = deps.clock.after(MARK_MS, () => end(run));
   }
 
   /** The request for `place`'s row of a list: told when the row lands, which marks it when it holds the hit itself. */
@@ -151,7 +167,7 @@ export function createOpening(deps: OpeningDeps): OpeningController {
         run.request = undefined;
         run.unlisten?.();
         if (!alive(run)) return end(run);
-        if (place.exact) mark(run, row);
+        if (place.exact) run.unmark = markRow(row, deps.clock, () => end(run));
         else end(run);
       },
     };
@@ -189,8 +205,8 @@ export function createOpening(deps: OpeningDeps): OpeningController {
       });
       run.inColumn = true;
     }
-    deps.thread.open(run.channel, key, run.request);
-    if (!row) end(run);
+    const taken = deps.thread.open(run.channel, key, run.request, row);
+    if (taken || !row) end(run);
   }
 
   return {

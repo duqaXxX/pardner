@@ -1,6 +1,7 @@
 /**
  * The column of one thread (`ThreadPanel`): its head, the list of its replies, the session's activity at the foot and the composer's
- * place, in the right column's cell (`panels/column/column.tsx`), which is a flex column. The window mounts one for the thread it has open,
+ * place, in the right column's cell (`panels/column/column.tsx`), which is a flex column, or filling a thread's own window (#115,
+ * `thread-window/app.tsx`). The main window mounts one for the thread it has open,
  * a new one for each, so that each opens at its end with its task list closed, unless it is given a `target`: a row to bring to the top.
  */
 import { type ReactNode, useLayoutEffect, useState } from "react";
@@ -19,7 +20,9 @@ export function ThreadPanel({
   notes,
   onClose,
   closeLabel,
+  closeText,
   goTo,
+  onDetach,
   selector,
   composer,
   stop,
@@ -35,8 +38,12 @@ export function ThreadPanel({
   onClose(): void;
   /** Its name, when not `Close the thread`. */
   closeLabel?: string;
+  /** The head's close button as a word in place of the cross (a thread's own window's `Attach`). */
+  closeText?: string;
   /** The head's `Go to #channel`, drawn only on the sessions board. */
   goTo?: { name: string; onGo(): void };
+  /** The head menu's `Detach` (#115), given by the main window alone. */
+  onDetach?: () => void;
   /** The right column's selector, with a panel to switch to: the head is then the panels' own. */
   selector?: ReactNode;
   /** Under the activity row (the composer's, P7). */
@@ -71,7 +78,9 @@ export function ThreadPanel({
         notes={notes}
         onClose={onClose}
         closeLabel={closeLabel}
+        closeText={closeText}
         {...(goTo && { goTo })}
+        onDetach={onDetach}
         selector={selector}
         {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
       />

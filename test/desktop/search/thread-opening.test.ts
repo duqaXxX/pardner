@@ -365,3 +365,22 @@ test("W4 fix 5: a result opened from the thread's panel list, then Return before
   assert.deepEqual(world.requests, []);
   assert.equal(world.inputs.size, 0, "nothing listens any more");
 });
+
+test("a thread with a window of its own takes the row the result holds, and the opening ends there (#115)", async () => {
+  const taken: unknown[] = [];
+  const place = { row: "m3", unfold: "m5", exact: true };
+  const rig = make({
+    thread: {
+      load: async () => true,
+      way: () => ({ is: "session", place }),
+      open: (channel, key, request, at) => {
+        taken.push({ channel, key, root: request?.root, at });
+        return true;
+      },
+      cancel: () => {},
+    },
+  });
+  await rig.controller.run(opening(5));
+  assert.deepEqual(taken, [{ channel: A, key: KEY, root: "m5", at: place }]);
+  assert.equal(rig.world.inputs.size, 0, "nothing waits for the reader's input");
+});

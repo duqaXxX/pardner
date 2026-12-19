@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { type ArgOf, type Prefs, REQUESTS } from "../host-interface.ts";
+import { type ArgOf, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
 import { text } from "../shape.ts";
 import { writeAtomic } from "./files.ts";
 
@@ -25,17 +25,34 @@ const notified = text(1024);
 
 export interface PrefsStore {
   get(): Promise<Prefs>;
-  /** Merges the change into the settings (the columns one width at a time, the read marks whole), writes the file and answers the result. */
+  /** Merges the change into the settings (the columns one width at a time, the read marks thread by thread), writes the file and answers the result. */
   set(change: PrefsChange): Promise<Prefs>;
 }
 
 const defined = <T extends object>(value: T | undefined): Partial<T> =>
   Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+type Read = NonNullable<Prefs["read"]>;
+
+/**
+ * The read marks held and those a window writes, since each window writes what it has seen (#115): each thread's later time under the
+ * later floor, without the marks at or under it, and never more than `MAX_MARKS` (a file past it gives the defaults at the next start):
+ * the oldest go and the floor takes their place, so that no dropped thread comes back unread.
+ */
+const mergedRead = (held: Read | undefined, change: Read): Read => {
+  const marks = new Map(Object.entries(held?.marks ?? {}));
+  for (const [place, time] of Object.entries(change.marks))
+    marks.set(place, Math.max(time, marks.get(place) ?? 0));
+  const newestFirst = [...marks].sort((a, b) => b[1] - a[1]);
+  const floor = Math.max(held?.floor ?? 0, change.floor, newestFirst[MAX_MARKS]?.[1] ?? 0);
+  return { floor, marks: Object.fromEntries(newestFirst.filter(([, time]) => time > floor)) };
+};
+
 const merge = (base: Prefs, change: PrefsChange): Prefs => ({
   ...base,
   ...defined(change),
   columns: { ...base.columns, ...defined(change.columns) },
+  ...(change.read && { read: mergedRead(base.read, change.read) }),
 });
 
 /**

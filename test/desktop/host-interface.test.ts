@@ -462,7 +462,7 @@ test("link:sync is a request to the link with no argument, sent by every kind th
       .filter(([, window]) => (window.may as readonly string[]).includes("link:sync"))
       .map(([name]) => name)
       .sort(),
-    ["composer", "form", "issue", "main", "menu-panel", "settings"],
+    ["composer", "form", "issue", "main", "menu-panel", "settings", "thread"],
   );
   // The bound window sends it with no channel or bot to check.
   assert.equal(senderMayCall("issue", OWN, "link:sync", undefined), true);
@@ -503,7 +503,7 @@ test("the events that carry state are marked, the reading, the channels and the 
       .sort(),
     [
       ...["link:devices", "link:gate", "link:light", "link:phase"],
-      ...["link:present", "link:relay", "prefs:changed", "versions:changed"],
+      ...["link:present", "link:relay", "prefs:changed", "threads:detached", "versions:changed"],
     ],
   );
   // Message text is not kept by the main process (design 3.1): the channels' state carries the
@@ -514,8 +514,8 @@ test("the events that carry state are marked, the reading, the channels and the 
 });
 
 test("a window is told its content changed only when its kind takes what it is opened again with, and the thread to show rides in the main window's content", () => {
-  // The kinds with a single window, and a file's, which takes the new copy.
-  const told = ["main", "settings", "menu-panel", "file"];
+  // The kinds with a single window, a file's, which takes the new copy, and a thread's, which takes the row a search result names.
+  const told = ["main", "settings", "menu-panel", "file", "thread"];
   const event = "window:content-changed";
   for (const kind of Object.keys(WINDOWS) as WindowKind[])
     assert.equal(
@@ -547,7 +547,8 @@ test("a window kind has its own origin and folder, and the main window is the on
   }
 });
 
-test("only the main and Settings windows have a least size, and each opens above it", () => {
+test("only the main, Settings and thread windows have a least size, and each opens above it", () => {
+  assert.ok((WINDOWS.thread.size as { width: number }).width >= WINDOWS.thread.least.width);
   for (const kind of ["main", "settings"] as const) {
     const { least } = WINDOWS[kind];
     const size = WINDOWS[kind].size as { width: number; height: number }; // a fixed size
@@ -555,7 +556,7 @@ test("only the main and Settings windows have a least size, and each opens above
     assert.ok(size.width >= least.width && size.height >= least.height, kind);
   }
   for (const [kind, window] of Object.entries(WINDOWS))
-    assert.equal("least" in window, kind === "main" || kind === "settings", kind);
+    assert.equal("least" in window, ["main", "settings", "thread"].includes(kind), kind);
 });
 
 test("a request and an event never share a method or a channel, and a method is named once", () => {
@@ -830,7 +831,7 @@ test("a file window is handed its bytes: it takes them, saves them and asks the 
   for (const channel of WINDOWS.file.may) assert.equal(REQUESTS[channel].to, "main", channel);
 });
 
-test("Quick Look is asked by the main and file windows alone, with a name and bytes", () => {
+test("Quick Look is asked by the main, file and thread windows alone, with a name and bytes", () => {
   const preview = REQUESTS["file:preview"];
   assert.deepEqual([preview.to, preview.as], ["main", "previewFile"]);
   assert.deepEqual(
@@ -847,7 +848,7 @@ test("Quick Look is asked by the main and file windows alone, with a name and by
     for (const channel of ["file:preview", "file:preview-close"] as const)
       assert.equal(
         senderMayCall(kind, OWN, channel, undefined),
-        kind === "main" || kind === "file",
+        kind === "main" || kind === "file" || kind === "thread",
         `${kind} ${channel}`,
       );
 });
@@ -888,12 +889,12 @@ test("window:open of a file takes what the viewer holds beside its content, and 
   assert.equal(held({ read: undefined, note: undefined, avatar: undefined }), true);
 });
 
-test("a file's window is opened by the main window alone, which holds its bytes", () => {
+test("a file's window is opened by the main window and a thread's, which hold its bytes", () => {
   for (const kind of Object.keys(WINDOWS) as WindowKind[])
     for (const argument of FILE_OPEN)
       assert.equal(
         senderMayCall(kind, OWN, "window:open", argument),
-        kind === "main",
+        kind === "main" || kind === "thread",
         `${kind} ${argument.content.source.is}`,
       );
   // A held beside another content is no way round it.
@@ -953,11 +954,12 @@ test("a panel's fields are channels:send's alone, each of its shape: composer:se
     );
 });
 
-test("the main window sends a panel's fields, an issue window those of a new issue, and no other kind any of them", () => {
+test("the main and thread windows send a panel's fields, an issue window those of a new issue, and no other kind any of them", () => {
   const ofAnIssue = ["title", "body", "by", "template", "answers"];
   for (const [field, value] of Object.entries(PANEL_FIELDS)) {
     const argument = { message: { ...FORM.issue, [field]: value } };
-    assert.equal(senderMayCall("main", null, "channels:send", argument), true, `main ${field}`);
+    for (const kind of ["main", "thread"] as const)
+      assert.equal(senderMayCall(kind, null, "channels:send", argument), true, `${kind} ${field}`);
     assert.equal(
       senderMayCall("issue", OWN, "channels:send", argument),
       ofAnIssue.includes(field),
@@ -983,7 +985,7 @@ test("the main window sends a panel's fields, an issue window those of a new iss
   }
 });
 
-test("a thread's note is channels:send's, up to 500 code points, and the main window's alone", () => {
+test("a thread's note is channels:send's, up to 500 code points, and the main and thread windows' alone", () => {
   const send = REQUESTS["channels:send"].arg;
   const note = (text: string, thread: unknown = REF) => ({
     message: { is: "note", channel: ID, thread, text },
@@ -998,7 +1000,7 @@ test("a thread's note is channels:send's, up to 500 code points, and the main wi
   for (const kind of Object.keys(WINDOWS) as WindowKind[])
     assert.equal(
       senderMayCall(kind, OWN, "channels:send", note("why")),
-      kind === "main",
+      kind === "main" || kind === "thread",
       `${kind}`,
     );
 });
@@ -1074,11 +1076,22 @@ const COMPOSER = [
   "composer:start",
 ] as const;
 
-test("the composer's messages are the main process's, sent by the main and composer windows and by no other, and its event is not a state", () => {
+/** A thread's composer makes no first mention and draws no panel's item. */
+const NOT_A_THREADS: readonly string[] = [
+  "composer:tick",
+  "composer:address",
+  "composer:setup",
+  "composer:start",
+];
+
+test("the composer's messages are the main process's, sent by the main and composer windows, by a thread's but for what its composer never sends, and by no other, and its event is not a state", () => {
   for (const channel of COMPOSER) {
     assert.equal(REQUESTS[channel].to, "main", channel);
     for (const kind of Object.keys(WINDOWS) as WindowKind[]) {
-      const sender = kind === "main" || kind === "composer";
+      const sender =
+        kind === "main" ||
+        kind === "composer" ||
+        (kind === "thread" && !NOT_A_THREADS.includes(channel));
       assert.equal(
         (WINDOWS[kind].may as readonly string[]).includes(channel),
         sender,
@@ -1102,7 +1115,7 @@ test("the composer's messages are the main process's, sent by the main and compo
       .filter(([, window]) => (window.hears as readonly string[]).includes("composer:changed"))
       .map(([name]) => name)
       .sort(),
-    ["composer", "main"],
+    ["composer", "main", "thread"],
   );
   assert.equal(EVENT_METHODS["composer:changed"], "onComposerChanged");
 });
@@ -1181,14 +1194,14 @@ test("a composer's send carries the message without its files and no reply: the 
   assert.equal(send.is({ ...good, place: { thread: "t" } }), false);
 });
 
-test("a pick with a place is the main and composer windows' alone: any other kind that may open a panel is refused it, whatever its binding", () => {
+test("a pick with a place is the main, composer and thread windows' alone: any other kind that may open a panel is refused it, whatever its binding", () => {
   const withPlace = { purpose: "attachments", place: { channel: ID } };
   const kinds = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
     (WINDOWS[kind].may as readonly string[]).includes("dialog:open"),
   );
-  assert.deepEqual(kinds.sort(), ["composer", "form", "main", "settings"]);
+  assert.deepEqual(kinds.sort(), ["composer", "form", "main", "settings", "thread"]);
   for (const kind of kinds) {
-    const allowed = kind === "main" || kind === "composer";
+    const allowed = kind === "main" || kind === "composer" || kind === "thread";
     assert.equal(senderMayCall(kind, null, "dialog:open", withPlace), allowed, kind);
     assert.equal(senderMayCall(kind, null, "dialog:open", { purpose: "picture" }), true, kind);
   }
@@ -1230,7 +1243,7 @@ test("the versions have their own windows: the main window tells them, Settings 
     kinds.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes(event));
   assert.deepEqual(may("versions:tell"), ["main"]);
   assert.deepEqual(may("versions:act"), ["settings"]);
-  assert.deepEqual(may("versions:banner"), ["composer"]);
+  assert.deepEqual(may("versions:banner"), ["composer", "thread"]);
   // The main window hears them to know the app's own update, which only the main process holds, for the sidebar's dot.
   assert.deepEqual(hears("versions:changed"), ["main", "settings", "form"]);
   assert.deepEqual(hears("versions:ask"), ["main"]);

@@ -60,7 +60,7 @@ function keyed(
       return;
     }
     const button = controls?.secondary ?? (controls?.wait ? controls.primary : undefined);
-    // Taken only by a button that answers: otherwise the key goes on, and the panel closes.
+    // Taken only by a button that answers: otherwise the key goes on, and the column's panel closes.
     if (state.is !== "open" || !button?.answer) return;
     event.preventDefault();
     press(button);

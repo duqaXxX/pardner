@@ -63,6 +63,7 @@ const host: HostApi = {
   closePreview: () => ipcRenderer.invoke("file:preview-close"),
   fitWindow: (argument) => ipcRenderer.invoke("window:fit", argument),
   closeWindow: () => ipcRenderer.invoke("window:close"),
+  attachThread: () => ipcRenderer.invoke("window:attach"),
   showMain: (argument) => ipcRenderer.invoke("window:show-main", argument),
   printWindow: () => ipcRenderer.invoke("window:print"),
   popMenu: (argument) => ipcRenderer.invoke("menu:pop", argument),
@@ -161,6 +162,16 @@ const host: HostApi = {
     const heard = hearing(listener);
     ipcRenderer.on("notify:press", heard);
     return () => void ipcRenderer.off("notify:press", heard);
+  },
+  onDetached: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("threads:detached", heard);
+    return () => void ipcRenderer.off("threads:detached", heard);
+  },
+  onMinimised: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("window:minimised", heard);
+    return () => void ipcRenderer.off("window:minimised", heard);
   },
   onEdit: (listener) => {
     const heard = hearing(listener);

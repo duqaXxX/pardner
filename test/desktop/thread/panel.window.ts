@@ -217,14 +217,17 @@ test("the head's Delete Thread… follows the device list, beside the note", asy
     const menu = (await calls(page, "popMenu")).at(-1) as { items: { label: string }[] };
     return menu.items.map((item) => item.label);
   };
-  assert.deepEqual(await labels(), ["Delete Thread…"]);
+  // `Detach` is the main window's, with or without a deletion to offer (#115); a separator has no label.
+  const offered = ["Detach", undefined, "Delete Thread…"];
+  assert.deepEqual(await labels(), offered);
   const all = devices();
   await page.emit("link:devices", { ...all, rows: all.rows.filter((r) => r.kind === "bot") });
-  await page.until(gone(actions));
+  await frames(page);
+  assert.deepEqual(await labels(), ["Detach"]);
   assert.equal(await count(page, `${PANEL} [aria-label="Note"]`), 1);
   await page.emit("link:devices", all);
-  await page.until(has(actions));
-  assert.deepEqual(await labels(), ["Delete Thread…"]);
+  await frames(page);
+  assert.deepEqual(await labels(), offered);
 });
 
 test("the app's head writes the thread's note through channels:send and shows it from the link's outbox", async () => {

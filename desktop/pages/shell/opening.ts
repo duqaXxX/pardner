@@ -23,6 +23,19 @@ const LISTEN = { capture: true, passive: true } as const;
 const WHEEL_AND_KEY = ["wheel", "keydown"] as const;
 const FIRST_PRESS = "mousedown";
 
+/** Tells `give` of the reader's wheel, key or press until the returned call: what waits for its row gives up on it. */
+export function onReaderInput(give: () => void): () => void {
+  const pressed = (event: MouseEvent) => {
+    if (event.detail === 1) give();
+  };
+  for (const input of WHEEL_AND_KEY) addEventListener(input, give, LISTEN);
+  addEventListener(FIRST_PRESS, pressed, LISTEN);
+  return () => {
+    for (const input of WHEEL_AND_KEY) removeEventListener(input, give, LISTEN);
+    removeEventListener(FIRST_PRESS, pressed, LISTEN);
+  };
+}
+
 export function useOpening({
   search,
   opening,
@@ -68,17 +81,7 @@ export function useOpening({
         isLatest: results.isLatest,
         isOpen: () => search.search.snapshot().isOpen,
         isListed: () => results.snapshot().isListed,
-        onInput: (give) => {
-          const pressed = (event: MouseEvent) => {
-            if (event.detail === 1) give();
-          };
-          for (const input of WHEEL_AND_KEY) addEventListener(input, give, LISTEN);
-          addEventListener(FIRST_PRESS, pressed, LISTEN);
-          return () => {
-            for (const input of WHEEL_AND_KEY) removeEventListener(input, give, LISTEN);
-            removeEventListener(FIRST_PRESS, pressed, LISTEN);
-          };
-        },
+        onInput: onReaderInput,
         reveal: {
           to: setWanted,
           cancel: (request) => {
@@ -90,7 +93,7 @@ export function useOpening({
           load: async (channel, root) => (pages ? pages.loadThread(channel, root) : false),
           way: (held) =>
             threadWay(reading.snapshot().reading.channels.get(held.result.channel), held),
-          open: (channel, root, request) => thread.choose({ channel, root }, request),
+          open: (channel, root, request, place) => thread.choose({ channel, root }, request, place),
           cancel: thread.drop,
         },
         clock: realClock,

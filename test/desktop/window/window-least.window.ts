@@ -1,7 +1,6 @@
 /**
  * The main window's least size (design 3.1: the columns' least widths): the
  * window manager applies `WINDOWS.main.least`, so no way of resizing leaves a column below its least.
- * The other kinds have none.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

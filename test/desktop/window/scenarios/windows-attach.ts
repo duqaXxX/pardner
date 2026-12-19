@@ -1,0 +1,141 @@
+import { BrowserWindow } from "electron";
+import type { Running } from "../../../../desktop/main/app.ts";
+import { CHANNEL_ID, delivered, Talk } from "../../conversation/data.ts";
+import { keyOf } from "../../rows/session.ts";
+import { pairWindows } from "../app-windows.ts";
+import { devices, names } from "../shell.ts";
+import { waitFor } from "../wait.ts";
+
+/**
+ * A thread detached and attached again by the app's own pages and main process (#115): the column's cached composer must take what was
+ * typed in the thread's window, after `Attach` and after a close of the window, and the column opens again, also on the sessions board.
+ * The link's events are told by hand.
+ */
+export default async function (running: Running) {
+  await pairWindows(running);
+  const { router, windows, window: main } = running;
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  const key = keyOf(talk.prompt);
+  const place = { channel: CHANNEL_ID, thread: key };
+
+  const page = (window: BrowserWindow, script: string) =>
+    window.webContents.executeJavaScript(script).catch((error) => {
+      throw new Error(`${error} in: ${script}`);
+    });
+  const world = (window: BrowserWindow) => {
+    const { id } = window.webContents;
+    router.deliverTo(id, "link:light", "connected");
+    router.deliverTo(id, "link:devices", devices());
+    for (const event of [
+      { is: "reset" },
+      names([[CHANNEL_ID, "one"]]),
+      delivered(talk),
+      { is: "loaded" },
+    ] as const)
+      router.deliverTo(id, "link:reading", event);
+  };
+  /** Waits until `script` is `wanted` in `window`, and gives what it last was: a run that never gets there reports it. */
+  const becomes = async (window: BrowserWindow, script: string, wanted: unknown) => {
+    const end = Date.now() + 20_000;
+    for (;;) {
+      const value = await page(window, script);
+      if (value === wanted || Date.now() > end) return value as unknown;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  const has = (selector: string) => `document.querySelector('${selector}') !== null`;
+
+  const PANEL = "#pd-panel";
+  const COLUMN = `${PANEL} .pd-composer [contenteditable="true"]`;
+  const OWN = `.pd-thread-window .pd-composer [contenteditable="true"]`;
+  const textOf = (selector: string) => `document.querySelector('${selector}')?.textContent ?? null`;
+  /** Types `text` at the field's end, as an input method commits it. */
+  const type = async (window: BrowserWindow, selector: string, text: string) => {
+    window.webContents.focus();
+    await page(
+      window,
+      `(() => { const field = document.querySelector('${selector}'); field.focus();
+        const selection = getSelection(); selection.selectAllChildren(field); selection.collapseToEnd(); })()`,
+    );
+    await window.webContents.insertText(text);
+  };
+  /** The main process's draft of the thread, once it is `text`. */
+  const draft = (text: string) =>
+    becomes(main, `host.draft({ place: ${JSON.stringify(place)} }).then((d) => d.text)`, text);
+
+  main.webContents.setBackgroundThrottling(false);
+  await waitFor(
+    "the end of the link's start-up",
+    () => router.latest("link:devices") !== undefined,
+  );
+  router.publishPhase({ is: "paired" });
+  await windows.showMain({ kind: "main", ...place });
+  await becomes(main, has(".pd-window"), true);
+  world(main);
+  router.deliverTo(main.webContents.id, "link:reading", { is: "unreached" });
+  await becomes(main, has(COLUMN), true);
+  await becomes(main, `document.querySelector(".pd-cover").hasAttribute("data-done")`, true);
+  // The first entry of the menu: `Detach`.
+  running.system.popMenu = async () => 0;
+
+  /** Detaches the column's thread by its menu: its window, drawn. */
+  const detach = async () => {
+    const had = new Set(BrowserWindow.getAllWindows());
+    await page(main, `document.querySelector('${PANEL} [aria-label="Thread actions"]').click()`);
+    const made = () =>
+      BrowserWindow.getAllWindows().find(
+        (window) => !had.has(window) && window.webContents.getURL().startsWith("app://thread/"),
+      );
+    await waitFor(
+      "the thread's window",
+      () => made() !== undefined && !made()?.webContents.isLoading(),
+    );
+    const window = made() as BrowserWindow;
+    window.webContents.setBackgroundThrottling(false);
+    await becomes(window, `document.querySelector("#root") !== null`, true);
+    world(window);
+    await becomes(window, has(OWN), true);
+    return window;
+  };
+  /** The thread's window ended: the column's field once it holds `text`. */
+  const attached = async (window: BrowserWindow, text: string) => {
+    await waitFor("the window to end", () => window.isDestroyed());
+    return becomes(main, textOf(COLUMN), text);
+  };
+
+  await type(main, COLUMN, "hello");
+  const before = await draft("hello");
+
+  // By the button.
+  let own = await detach();
+  const closed = await becomes(main, has(PANEL), false);
+  const inWindow = await becomes(own, textOf(OWN), "hello");
+  await type(own, OWN, " world");
+  await draft("hello world");
+  await page(own, `document.querySelector(".pd-thread-buttons > .pd-button-plain").click()`);
+  const byButton = await attached(own, "hello world");
+  await type(main, COLUMN, "!");
+  const after = await draft("hello world!");
+
+  // By a close of the window, as the red button.
+  own = await detach();
+  await becomes(own, textOf(OWN), "hello world!");
+  await type(own, OWN, " again");
+  await draft("hello world! again");
+  own.close();
+  const byClose = await attached(own, "hello world! again");
+
+  // With the sessions board up: the column opens on it.
+  own = await detach();
+  await becomes(main, has(PANEL), false);
+  await page(main, `document.querySelector('[data-nav="board:"]').click()`);
+  await becomes(main, has(".pd-board"), true);
+  await type(own, OWN, " there");
+  await draft("hello world! again there");
+  await page(own, `document.querySelector(".pd-thread-buttons > .pd-button-plain").click()`);
+  const onBoard = await attached(own, "hello world! again there");
+  const board = await page(main, has(".pd-board"));
+
+  return { before, closed, inWindow, byButton, after, byClose, onBoard, board };
+}

@@ -13,7 +13,7 @@ import { type CardWorld, noteListed, press, replyOf, sendEnded } from "./state.t
 export interface AnswerSources {
   readonly host: Pick<HostApi, "send">;
   readonly reading: Pick<ReadingStore, "subscribe" | "snapshot">;
-  /** The shell's store of the link: its devices and its channels' state. */
+  /** The window's store of the link: its devices and its channels' state. */
   readonly link: {
     get(): {
       readonly devices?: DevicesState | undefined;

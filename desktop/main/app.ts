@@ -21,6 +21,7 @@ import { createDrafts, followingPhases, forgettingRemovals } from "./composer-dr
 import { createSetups } from "./composer-setup.ts";
 import { createStarts } from "./composer-start.ts";
 import { computerNameOnce, userNameOnce } from "./computer-name.ts";
+import { keepingDetached } from "./detached.ts";
 import { createMainHandlers, prefsWriter, type System } from "./handlers.ts";
 import { createLinkClient } from "./link-client.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
@@ -163,13 +164,15 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   const link = unbuilt("link");
   const router = createRouter({ main, link });
   router.install(ipcMain);
-  // The windows tell the drafts when a composer's window starts or ends, and the held message when a set-up's does: both are made below.
+  // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does:
+  // both are made below.
   const windows = createWindows({
     hidden: options.hidden ?? false,
     router,
     secureInput: (on) => system.secureInput(on),
     watch: {
       composer: (place) => drafts.refresh(place),
+      threadEnded: (place) => drafts.rewritten(place),
       setupClosed: (id) => setups.step(id, "closed"),
       startClosed: (id) => starts.closed(id),
       ended: (id) => previews.close(id),
@@ -330,8 +333,14 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       publishPhase: followingPhases(router, drafts, windows, versions),
     },
   });
-  // A channel or a thread the link queued the removal of takes its drafts with it.
-  Object.assign(link, client.link, forgettingRemovals(client.link, drafts));
+  // A channel or a thread the link queued the removal of takes its drafts with it, and a drop of the older history spares the
+  // threads that have their own window.
+  Object.assign(
+    link,
+    client.link,
+    forgettingRemovals(client.link, drafts),
+    keepingDetached(client.link, () => windows.detached()),
+  );
   powerMonitor.on("resume", () => client.networkUp());
   // The quit waits for the link to give its stores back: the client kills one that does not in 5 s.
   let stopped = false;

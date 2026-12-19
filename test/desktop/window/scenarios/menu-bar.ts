@@ -170,7 +170,13 @@ export default async function (running: Running) {
     hidden: true,
     router,
     secureInput: () => {},
-    watch: { composer: () => {}, setupClosed: () => {}, startClosed: () => {}, ended: () => {} },
+    watch: {
+      composer: () => {},
+      threadEnded: () => {},
+      setupClosed: () => {},
+      startClosed: () => {},
+      ended: () => {},
+    },
   });
   await unheard.open({ kind: "settings", pane: "General" });
   const beforeAnyPhase = mains().length;

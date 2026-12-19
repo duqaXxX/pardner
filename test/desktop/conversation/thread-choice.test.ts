@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Content } from "../../../desktop/host-interface.ts";
 import { opensThread } from "../../../desktop/pages/shared/rows/grouping.ts";
+import { createOpenSent } from "../../../desktop/pages/shell/open-sent.ts";
 import { openThread, startShell, threadChoice } from "../../../desktop/pages/shell/state.ts";
 import { fakeHost } from "../fake-host.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
@@ -143,5 +145,112 @@ test("the shell chooses the thread the window is opened with, and hears who is p
   assert.deepEqual(shell.link.get().present, [BOT_ID]);
   fake.emit("link:present", null);
   assert.equal(shell.link.get().present, null);
+  shell.reading.stop();
+});
+
+// MARK: a thread with a window of its own (#115)
+
+const DETACHED = "a1".repeat(48);
+const ELSEWHERE = "b2".repeat(48);
+const set = (...keys: string[]) => keys.map((thread) => ({ channel: CHANNEL_ID, thread }));
+const own = { channel: CHANNEL_ID, root: DETACHED };
+const raised = { content: { kind: "thread", channel: CHANNEL_ID, thread: DETACHED } };
+
+/** The shell on the fake host, with `windowContent` for what the window was opened with, and the windows it asked for. */
+async function started(windowContent: Content | null = null) {
+  const fake = fakeHost({ ...FIXTURES, windowContent, openWindow: undefined });
+  const shell = startShell(fake.host, () => {});
+  await turn();
+  const opened = () =>
+    fake.calls.filter(({ method }) => method === "openWindow").map(({ argument }) => argument);
+  return { fake, shell, opened };
+}
+
+test("a chosen thread with a window of its own raises it, at a search result's row, and leaves the column as it was", async () => {
+  const { fake, shell, opened } = await started();
+  fake.emit("threads:detached", set(DETACHED));
+  const other = { channel: CHANNEL_ID, root: ELSEWHERE };
+  assert.equal(shell.thread.choose(other), false);
+  assert.equal(shell.thread.choose(own), true);
+  const request = { channel: CHANNEL_ID, root: "l12" };
+  shell.thread.choose(own, request, { row: "l9", unfold: "l12", exact: true });
+  shell.thread.choose(own, request, { row: "m5", exact: false });
+  await turn();
+  assert.deepEqual(shell.thread.get(), other);
+  assert.equal(shell.thread.target(), undefined);
+  assert.deepEqual(opened(), [
+    raised,
+    { content: { ...raised.content, row: "l9", unfold: "l12", exact: true } },
+    { content: { ...raised.content, row: "m5", exact: false } },
+  ]);
+  // Attached again: the column takes it.
+  fake.emit("threads:detached", []);
+  assert.equal(shell.thread.choose(own), false);
+  assert.deepEqual(shell.thread.get(), own);
+  shell.reading.stop();
+});
+
+test("a set that names the column's thread closes the column, also with a panel over the thread", async () => {
+  const { fake, shell, opened } = await started();
+  shell.thread.choose(own, { channel: CHANNEL_ID, root: "l12" });
+  fake.emit("threads:detached", set(ELSEWHERE));
+  assert.deepEqual(shell.thread.get(), own, "another thread's window");
+  const panel = { is: "files", channel: CHANNEL_ID } as const;
+  shell.thread.show(panel);
+  fake.emit("threads:detached", set(ELSEWHERE, DETACHED));
+  assert.equal(shell.thread.get(), undefined);
+  assert.equal(shell.thread.target(), undefined);
+  assert.equal(shell.thread.panel(), undefined);
+  await turn();
+  assert.deepEqual(opened(), [], "closing raises nothing");
+  shell.reading.stop();
+});
+
+test("a window opened on a detached thread raises its window, but for its conversation, which opens no column", async () => {
+  const target = { kind: "main", channel: CHANNEL_ID, thread: DETACHED } as const;
+  const { fake, shell, opened } = await started();
+  fake.emit("threads:detached", set(DETACHED));
+  fake.set({ windowContent: { ...target, inChannel: true } });
+  fake.emit("window:content-changed", undefined);
+  await turn();
+  assert.deepEqual(shell.link.get().target, { ...target, inChannel: true });
+  assert.equal(shell.thread.get(), undefined);
+  assert.deepEqual(opened(), []);
+  fake.set({ windowContent: target });
+  fake.emit("window:content-changed", undefined);
+  await turn();
+  assert.equal(shell.thread.get(), undefined);
+  assert.deepEqual(opened(), [raised]);
+  shell.reading.stop();
+});
+
+test("a new window's conversation target that opened the column before the set was heard loses it then", async () => {
+  const target = { kind: "main", channel: CHANNEL_ID, thread: DETACHED, inChannel: true } as const;
+  const { fake, shell, opened } = await started(target);
+  assert.deepEqual(shell.thread.get(), own);
+  fake.emit("threads:detached", set(DETACHED));
+  assert.equal(shell.thread.get(), undefined);
+  assert.deepEqual(opened(), []);
+  shell.reading.stop();
+});
+
+test("the thread a sent mention opens raises its window when it has one", async () => {
+  const { fake, shell, opened } = await started();
+  const talk = new Talk();
+  const root = keyOf(talk.prompt);
+  const name = talk.channel.messages.find((message) => message.key === root)?.name as string;
+  fake.emit("threads:detached", set(root));
+  const openSent = createOpenSent({
+    reading: {
+      subscribe: () => () => {},
+      snapshot: () => ({ reading: talk.state }) as ReturnType<typeof shell.reading.snapshot>,
+    },
+    thread: shell.thread,
+  });
+  openSent.screen(CHANNEL_ID);
+  openSent.sending(CHANNEL_ID)(name);
+  await turn();
+  assert.equal(shell.thread.get(), undefined);
+  assert.deepEqual(opened(), [{ content: { ...raised.content, thread: root } }]);
   shell.reading.stop();
 });

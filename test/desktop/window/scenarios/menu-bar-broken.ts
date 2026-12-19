@@ -20,7 +20,13 @@ export default async function ({ windows, router }: Running) {
     hidden: true,
     router,
     secureInput: () => {},
-    watch: { composer: () => {}, setupClosed: () => {}, startClosed: () => {}, ended: () => {} },
+    watch: {
+      composer: () => {},
+      threadEnded: () => {},
+      setupClosed: () => {},
+      startClosed: () => {},
+      ended: () => {},
+    },
   }).panel();
   await waitFor("the first failure's line", () => said.length === 1);
   const kept = !made.isDestroyed();

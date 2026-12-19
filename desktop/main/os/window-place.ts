@@ -1,7 +1,7 @@
 /**
- * Where a window that is not the main one opens (P10 design 4.10): on the main window's screen,
- * centred, the next of a kind with one per value beside the one
- * before it. On rectangles alone; `windows.ts` reads the screens.
+ * Where a window that is not the main one opens (P10 design 4.10): on the screen of the window it is
+ * placed by (the main one, or the thread's window that asked for it, #115), centred, the next of a
+ * kind with one per value beside the one before it. On rectangles alone; `windows.ts` reads the screens.
  */
 import type { Rectangle } from "electron";
 
@@ -33,6 +33,21 @@ export function placeIn(
       ? area.y + TOP_MARGIN
       : Math.max(area.y, Math.round(area.y + (area.height - height) / 2));
   return { x, y };
+}
+
+/** A window of `size` centred over `over` and kept whole on `area`: moved in, and cut where it is larger than the area. */
+export function centredOver(
+  over: Rectangle,
+  [width, height]: [number, number],
+  area: Rectangle,
+): Rectangle {
+  const fit = (from: number, size: number, start: number, room: number) => {
+    const cut = Math.min(size, room);
+    return [Math.max(start, Math.min(from, start + room - cut)), cut] as const;
+  };
+  const [x, w] = fit(Math.round(over.x + (over.width - width) / 2), width, area.x, area.width);
+  const [y, h] = fit(Math.round(over.y + (over.height - height) / 2), height, area.y, area.height);
+  return { x, y, width: w, height: h };
 }
 
 /** The top left of a window of `size` opened after the one at `prior`, kept on `area`. */

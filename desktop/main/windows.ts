@@ -3,6 +3,7 @@ import { type BrowserWindow, screen } from "electron";
 import { placeKey } from "../composer-rules.ts";
 import {
   type Content,
+  type DetachedThread,
   type Held,
   type Phase,
   type PlaceRef,
@@ -12,7 +13,7 @@ import {
 import { endsPairing } from "./composer-drafts.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
-import { CENTRED_WITHIN, cascadeFrom, heightIn, placeIn } from "./os/window-place.ts";
+import { CENTRED_WITHIN, cascadeFrom, centredOver, heightIn, placeIn } from "./os/window-place.ts";
 import type { Router } from "./router.ts";
 import { createWindow, logNotLoaded } from "./window.ts";
 
@@ -25,11 +26,21 @@ type Form = Extract<Content, { kind: "form" }>["form"];
  */
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
+/** The kinds that take what they are opened again with: those, and a thread's window, told the row a search result names. */
+const TOLD: ReadonlySet<WindowKind> = new Set([...ONE, "thread"]);
+
 /**
- * The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back. New issue
- * holds the templates, the repository's name and the bot's name.
+ * The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back, or a
+ * thread's messages. New issue holds the templates, the repository's name and the bot's name.
  */
-const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply", "form", "issue"]);
+const OF_PAIRING: ReadonlySet<WindowKind> = new Set([
+  "file",
+  "table",
+  "reply",
+  "form",
+  "issue",
+  "thread",
+]);
 
 /**
  * Whether Settings ends at `phase`: at every phase but `paired` and a `starting`, which says nothing
@@ -46,7 +57,7 @@ const holds = (phase: Phase): "sheet" | "entry" | undefined => {
 /**
  * What tells one window from another for the kinds that have one for each value they show:
  * a reply's title and output, a table's text, piece and size,
- * a file's channel, thread, bot, source and subject. A digest, since the main process keeps no
+ * a file's channel, thread, bot, source and subject, a thread's channel and key (not the row it is asked at). A digest, since the main process keeps no
  * reply's or table's text (design 3.1). In JSON, which says where a string ends and keeps apart the
  * halves of a character that UTF-8 would read alike.
  */
@@ -54,6 +65,7 @@ const digestOf = (content?: Content): string | undefined => {
   let value: unknown[];
   if (content?.kind === "reply") value = [content.title, content.output];
   else if (content?.kind === "table") value = [content.text, content.piece, content.size];
+  else if (content?.kind === "thread") value = [content.channel, content.thread];
   else if (content?.kind === "file") {
     const { channel, thread, bot, source, about } = content;
     const from =
@@ -75,6 +87,8 @@ const placeOfIssue = ({ channel, bot, about }: Extract<Content, { kind: "issue" 
 export interface Watch {
   /** The window of a composer's place opened or ended: the pages that show the place are told its state again. */
   composer(place: PlaceRef): void;
+  /** A thread's window ended, by any means: what was typed in it is the draft's of its place, which the other pages do not have. */
+  threadEnded(place: PlaceRef): void;
   /** A set-up's window `id` ended, by any means. */
   setupClosed(id: number): void;
   /** A message window `id` ended, by any means. */
@@ -87,12 +101,17 @@ export interface Watch {
 
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
- * whatever its form and beside it one message window (the form `start`), one New issue window, one of a reply, a table or a file for each
- * value it shows (`digestOf`), one of a composer for each place (centred over the main window).
- * The others open on the main window's screen (`placeOnScreen`). Each is made by `createWindow`, so
+ * whatever its form and beside it one message window (the form `start`), one New issue window, one of a reply, a table, a file or a
+ * thread for each value it shows (`digestOf`), one of a composer for each place (centred over the window it is placed by).
+ * The others open on that window's screen (`placeOnScreen`): the main one, or the thread's window that asked (`anchorOf`). Each is made by `createWindow`, so
  * each has the same page process, lock-down and router registration. `showMain` also answers the
- * main window, which the app's start needs. Leaving the paired screen shows the main window when it
+ * window it raised, the main one (which the app's start needs) unless its target is a detached thread. Leaving the paired screen shows the main window when it
  * is closed or minimised.
+ *
+ * It keeps the set of detached threads, those with a window of their own (#115), and tells it to the main window at each change. An
+ * open of such a thread beside (`main` content with no `inChannel`) raises its window. A thread's window leaves the set as it ends, and
+ * the thread goes back to the main window by `attach` or by a close of the window while the main window is open, never by the page's own
+ * close, a destroy or a quit.
  */
 export function createWindows(options: {
   hidden: boolean;
@@ -102,6 +121,8 @@ export function createWindows(options: {
   secureInput(on: boolean): void;
 }): Omit<Windows, "showMain"> & {
   showMain(target?: MainTarget): Promise<BrowserWindow>;
+  /** The threads that have their own window, in the order detached. */
+  detached(): DetachedThread[];
   /** Whether a composer's window of the place is open. */
   composerOpen(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one. */
@@ -141,6 +162,8 @@ export function createWindows(options: {
   // The message window has a place of its own: a set-up or a channel's settings left open never holds a message back.
   let messageWindow: { window: BrowserWindow; channel: string; bot: string } | undefined;
   let issueWindow: { window: BrowserWindow; place: string } | undefined;
+  // The detached set, by window id in the order detached, each with what `values` keys its window by.
+  const threads = new Map<number, DetachedThread & { window: BrowserWindow; value: string }>();
   const contents = createContentStore();
   const helds = createContentStore<Held>();
 
@@ -181,12 +204,24 @@ export function createWindows(options: {
     secureInput(holding !== undefined && window.isFocused());
   };
 
-  /** The window is placed over the centre of the main window; with none open, the system places it. */
-  const centreOnMain = (window: BrowserWindow) => {
-    const main = one.get("main");
-    if (main === undefined || main.isDestroyed()) return;
-    const over = main.getBounds();
+  /** The window a new one is placed by: the thread's window that asked for it (#115), else the main one. */
+  const anchorOf = (from?: number) =>
+    (from === undefined ? undefined : threads.get(from)?.window) ?? one.get("main");
+
+  /**
+   * The window is placed over the centre of `anchor`; with none open, the system places it.
+   * Over a thread's window, which may be narrower than a composer's, it is kept whole on that window's screen.
+   */
+  const centreOn = (window: BrowserWindow, anchor: BrowserWindow | undefined) => {
+    if (anchor === undefined || anchor.isDestroyed()) return;
+    const over = anchor.getBounds();
     const [width = 0, height = 0] = window.getSize();
+    if (anchor !== one.get("main")) {
+      window.setBounds(
+        centredOver(over, [width, height], screen.getDisplayMatching(over).workArea),
+      );
+      return;
+    }
     window.setPosition(
       Math.round(over.x + (over.width - width) / 2),
       Math.round(over.y + (over.height - height) / 2),
@@ -194,17 +229,20 @@ export function createWindows(options: {
   };
 
   /**
-   * A window opens on the screen the main window is on (P10 design 4.10): centred, New
+   * A window opens on the screen its `anchor` is on (`anchorOf`, P10 design 4.10): centred, New
    * issue under the top, and the next of a reply, a table or a file beside the newest one of its kind
-   * on that screen. With the main window closed or minimised the system places it, unless there is one
+   * on that screen. With no anchor, or a minimised one, the system places it, unless there is one
    * to stand beside.
    */
-  const placeOnScreen = (window: BrowserWindow, kind: WindowKind) => {
-    const main = one.get("main");
+  const placeOnScreen = (
+    window: BrowserWindow,
+    kind: WindowKind,
+    anchor: BrowserWindow | undefined,
+  ) => {
     const on =
-      main === undefined || main.isDestroyed() || main.isMinimized()
+      anchor === undefined || anchor.isDestroyed() || anchor.isMinimized()
         ? undefined
-        : screen.getDisplayMatching(main.getBounds());
+        : screen.getDisplayMatching(anchor.getBounds());
     const size = window.getSize() as [number, number];
     const spec = WINDOWS[kind];
     if (on !== undefined && "least" in spec) {
@@ -230,7 +268,80 @@ export function createWindows(options: {
     window.setPosition(x, y);
   };
 
-  async function show(kind: WindowKind, content?: Content, held?: Held): Promise<BrowserWindow> {
+  const detached = () => [...threads.values()].map(({ channel, thread }) => ({ channel, thread }));
+
+  /**
+   * The window `id`'s thread leaves the set, if it is in it, and no later ask finds that window: one that is closing is raised no more.
+   * Its thread, or undefined when it was out already, so that nothing attaches twice.
+   */
+  const release = (id: number): DetachedThread | undefined => {
+    const held = threads.get(id);
+    if (held === undefined) return undefined;
+    threads.delete(id);
+    cascades.delete(held.window);
+    if (values.get(held.value) === held.window) values.delete(held.value);
+    router.deliver("threads:detached", detached());
+    return held;
+  };
+
+  /**
+   * The main window shows the thread beside, unless the app is quitting. Its thread has left the set and the main window has been told
+   * so, or the open would come back to the window that is going.
+   */
+  const toColumn = ({ channel, thread }: DetachedThread) => {
+    if (quit) return;
+    show("main", { kind: "main", channel, thread }).catch(logNotLoaded("the main window"));
+  };
+
+  /** What a thread's window needs beside any other: its place in the set, its ends and what its page hears of its minimising. */
+  const followThread = (
+    window: BrowserWindow,
+    { channel, thread }: DetachedThread,
+    value: string,
+  ) => {
+    const id = window.webContents.id;
+    threads.set(id, { channel, thread, window, value });
+    router.deliver("threads:detached", detached());
+    // The red button and Command-W, which attach with the main window open or minimised. A `destroy` sends no `close`, and the page's
+    // own close has left the set before this hears it.
+    window.on("close", () => {
+      const held = release(id);
+      const main = one.get("main");
+      if (held !== undefined && main !== undefined && !main.isDestroyed()) toColumn(held);
+    });
+    // A blank window would keep the thread detached.
+    window.webContents.on("render-process-gone", () => {
+      if (!window.isDestroyed()) window.destroy();
+    });
+    const minimised = (on: boolean) => router.deliverTo(id, "window:minimised", on);
+    window.on("minimize", () => minimised(true));
+    window.on("restore", () => minimised(false));
+    // A window minimised while it loaded has a page that was not listening yet.
+    window.webContents.on("did-finish-load", () => {
+      if (window.isMinimized()) minimised(true);
+    });
+    window.once("closed", () => {
+      release(id);
+      // Once the window is gone, no `set` of its page is still to come.
+      watch?.threadEnded({ channel, thread, panel: false });
+    });
+  };
+
+  async function show(
+    kind: WindowKind,
+    content?: Content,
+    held?: Held,
+    from?: number,
+  ): Promise<BrowserWindow> {
+    // A detached thread has no column: an open of it raises its window, but for its conversation (`inChannel`).
+    if (content?.kind === "main" && content.thread !== undefined && !content.inChannel) {
+      const { channel, thread } = content;
+      const own = values.get(digestOf({ kind: "thread", channel, thread }) as string);
+      if (own !== undefined) {
+        raise(own);
+        return own;
+      }
+    }
     const value = digestOf(content);
     const issue = content?.kind === "issue" ? placeOfIssue(content) : undefined;
     const place: PlaceRef | undefined =
@@ -254,10 +365,10 @@ export function createWindows(options: {
             : one.get(kind);
     if (have !== undefined) {
       // Opened again with something new: the page holds the old, so it is told to pull the new. A file's window takes the new copy, its bytes
-      // and header; its content is what made it the same window, so none is kept. Another window of a value, of an issue or of a composer's
-      // place has what it was opened with.
+      // and header; its content is what made it the same window, so none is kept. A thread's window takes the row it is asked at. Another
+      // window of a value, of an issue or of a composer's place has what it was opened with.
       const again = have.webContents.id;
-      const single = content !== undefined && ONE.has(kind);
+      const single = content !== undefined && TOLD.has(kind);
       if (single) contents.keep(again, content);
       if (held !== undefined) helds.keep(again, held);
       if (single || held !== undefined)
@@ -277,14 +388,19 @@ export function createWindows(options: {
     byId.set(id, window);
     if (OF_PAIRING.has(kind)) ofPairing.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
+    // As high as the main window, its title bar counted; `placeOnScreen` keeps it on its screen.
+    const main = one.get("main");
+    if (kind === "thread" && main !== undefined && !main.isDestroyed())
+      window.setSize(window.getSize()[0] ?? 0, main.getSize()[1] ?? 0);
     // Before it is kept as the newest of its kind. The composer's and the main window have places of their own, the panel the item's.
     if (kind !== "main" && kind !== "menu-panel" && kind !== "composer")
-      placeOnScreen(window, kind);
+      placeOnScreen(window, kind, anchorOf(from));
     if (value !== undefined) {
       values.set(value, window);
       cascades.set(window, kind);
     }
     if (issue !== undefined) issueWindow = { window, place: issue };
+    if (content?.kind === "thread") followThread(window, content, value as string);
     if (held !== undefined) helds.keep(id, held);
     if (content?.kind === "form") {
       const { form } = content;
@@ -294,7 +410,7 @@ export function createWindows(options: {
     if (content !== undefined) contents.keep(id, content);
     if (place !== undefined && placeId !== undefined) {
       composers.set(placeId, window);
-      centreOnMain(window);
+      centreOn(window, anchorOf(from));
       // The stub of the small composer starts with the window, not when its page has loaded.
       watch?.composer(place);
     }
@@ -366,6 +482,7 @@ export function createWindows(options: {
    */
   async function showForm(
     content: Extract<Content, { kind: "form" }>,
+    from: number | undefined,
   ): ReturnType<Windows["open"]> {
     const asked = content.form;
     if (asked.is === "start") return showMessage(asked.channel, asked.bot, content);
@@ -383,7 +500,7 @@ export function createWindows(options: {
         open.form.bot === asked.bot;
       return { is: same ? "setting-up" : "busy" };
     }
-    const shown = show("form", content);
+    const shown = show("form", content, undefined, from);
     open?.window.close();
     await shown;
     return asked.is === "setup" ? { is: "opened" } : undefined;
@@ -413,18 +530,25 @@ export function createWindows(options: {
   return {
     mainOnScreen,
     reveal,
+    detached,
+    attach(id) {
+      const held = release(id);
+      if (held === undefined) return;
+      toColumn(held);
+      byId.get(id)?.close();
+    },
     panel() {
       // `show` makes the window and keeps it before its first await.
       if (!one.has("menu-panel")) show("menu-panel").catch(logNotLoaded("the menu bar panel"));
       return one.get("menu-panel") as BrowserWindow;
     },
-    open: async (content, held) => {
+    open: async (content, held, from) => {
       // An ask that a page sent before it heard of the end: nothing of it is shown or kept.
       if (paired === false && OF_PAIRING.has(content.kind)) return undefined;
       if (settingsOver && content.kind === "settings") return undefined;
-      if (content.kind === "form") return showForm(content);
+      if (content.kind === "form") return showForm(content, from);
       if (content.kind === "issue") await showIssue(content);
-      else await show(content.kind, content, held);
+      else await show(content.kind, content, held, from);
       return undefined;
     },
     take: (id) => contents.take(id),
@@ -448,7 +572,11 @@ export function createWindows(options: {
         // The system keeps the top edge, so a taller window can end below the screen, its foot out of reach: it is moved up.
         window.setPosition(bounds.x, Math.max(area.y, area.y + area.height - bounds.height));
     },
-    close: (id) => byId.get(id)?.close(),
+    close: (id) => {
+      // What the page closes never attaches, as for a deleted thread: it is out of the set before the window hears its `close`.
+      release(id);
+      byId.get(id)?.close();
+    },
     startWindow: (channel, bot) => {
       const open = messageWindow;
       return open !== undefined &&

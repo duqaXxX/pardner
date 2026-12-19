@@ -111,7 +111,8 @@ The functions of this page:
 ### Details
 
 - A message under the pointer stands on a band across the column. A click on a summary opens its thread: the
-  message keeps a stronger band and [the thread column](desktop-thread.md) opens beside the conversation.
+  message keeps a stronger band and [the thread column](desktop-thread.md) opens beside the conversation. A thread with
+  [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead.
 - Choosing another channel lets the open thread go. A reconnection that reads the channel again keeps it.
 - Above a summary, `Started` or `Interrupted` stands for a prompt the bot has started, or a run has cut, with no
   reply yet to show for it.

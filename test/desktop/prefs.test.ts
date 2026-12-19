@@ -197,7 +197,7 @@ test("a map of read marks at its cap is written and read back, and the other set
     columns: { sidebar: 240, panel: 360 },
   };
   await prefs.set(others);
-  const read = { floor: 1_795_000_000_000, marks: marks(4096) };
+  const read = { floor: 1_794_999_999_999, marks: marks(4096) };
   assert.equal(REQUESTS["prefs:set"].arg.is({ read }), true);
   await prefs.set({ read });
   const back = await createPrefs(file).get();
@@ -232,19 +232,85 @@ test("a map one mark past the cap is refused, as is a mark that is not a thread'
   assert.equal(takes({ floor: 0, marks: {}, text: "mkmark" }), false, "another field");
 });
 
-test("the read marks are replaced whole, stay through another change and are absent until the page writes them", async () => {
+/** The keys of `count` threads of the channel `channel`, a byte in hex. */
+const threads = (count: number, channel = "ab") =>
+  Array.from(
+    { length: count },
+    (_, i) => `${channel.repeat(32)}/${i.toString(16).padStart(96, "0")}`,
+  );
+
+test("the read marks stay through another change and are absent until a page writes them", async () => {
   const folder = fresh();
   const prefs = createPrefs(join(folder, "prefs.json"));
   assert.equal("read" in (await prefs.get()), false);
   // The floor alone, as at the first use: it is on disk with no mark.
   await prefs.set({ read: { floor: 7, marks: {} } });
   assert.deepEqual(stored(folder).read, { floor: 7, marks: {} });
-  await prefs.set({ read: { floor: 8, marks: marks(2) } });
-  const [, second] = Object.keys(marks(2)) as [string, string];
-  const pruned = { floor: 9, marks: { [second]: 10 } };
-  assert.deepEqual((await prefs.set({ read: pruned })).read, pruned, "a dropped mark is gone");
-  assert.deepEqual((await prefs.set({ appearance: "Dark" })).read, pruned);
-  assert.deepEqual((await prefs.set({ read: undefined })).read, pruned);
+  const read = { floor: 8, marks: marks(2) };
+  await prefs.set({ read });
+  assert.deepEqual((await prefs.set({ appearance: "Dark" })).read, read);
+  assert.deepEqual((await prefs.set({ read: undefined })).read, read);
+});
+
+test("two writers of read marks lose none: each thread keeps its later time and the floor the later one, in either order", async () => {
+  const [one, two, three] = threads(3) as [string, string, string];
+  const first = { floor: 10, marks: { [one]: 20, [two]: 50 } };
+  const second = { floor: 15, marks: { [two]: 40, [three]: 30 } };
+  const both = { floor: 15, marks: { [one]: 20, [two]: 50, [three]: 30 } };
+  for (const order of [
+    [first, second],
+    [second, first],
+  ]) {
+    const file = join(fresh(), "prefs.json");
+    const prefs = createPrefs(file);
+    await Promise.all(order.map((read) => prefs.set({ read })));
+    assert.deepEqual((await prefs.get()).read, both);
+    assert.deepEqual((await createPrefs(file).get()).read, both, "a new start");
+  }
+});
+
+test("a read mark at or under the floor is dropped, whichever writer it or the floor is of", async () => {
+  const [one, two, three] = threads(3) as [string, string, string];
+  const prefs = createPrefs(join(fresh(), "prefs.json"));
+  const own = await prefs.set({ read: { floor: 10, marks: { [one]: 10, [two]: 9, [three]: 11 } } });
+  assert.deepEqual(own.read, { floor: 10, marks: { [three]: 11 } });
+  // A later floor of another writer takes a held mark; an earlier one brings back nothing under ours.
+  await prefs.set({ read: { floor: 11, marks: { [one]: 12 } } });
+  const after = await prefs.set({ read: { floor: 3, marks: { [two]: 11, [three]: 5 } } });
+  assert.deepEqual(after.read, { floor: 11, marks: { [one]: 12 } });
+});
+
+test("two writers past the cap together keep the newest marks under it, the floor over what went, and a new start still reads every setting", async () => {
+  const file = join(fresh(), "prefs.json");
+  const prefs = createPrefs(file);
+  await prefs.set({ appearance: "Dark" });
+  const floor = 1_794_999_999_999;
+  await prefs.set({ read: { floor, marks: marks(4096) } });
+  const others = Object.fromEntries(threads(10, "cd").map((key, i) => [key, floor + 10_000 + i]));
+  const { read } = await prefs.set({ read: { floor, marks: others } });
+  const held = Object.entries(read?.marks ?? {});
+  assert.equal(held.length, 4096);
+  assert.equal(read?.floor, floor + 10, "the newest time dropped");
+  assert.equal(
+    held.every(([, time]) => time > floor + 10),
+    true,
+  );
+  assert.equal(
+    Object.keys(others).every((key) => read?.marks[key] === others[key]),
+    true,
+  );
+  const back = await createPrefs(file).get();
+  assert.equal(back.appearance, "Dark", "the file passes its own check");
+  assert.deepEqual(back.read, read);
+});
+
+test("marks of one time past the cap all go under the floor, so the map never passes it", async () => {
+  const prefs = createPrefs(join(fresh(), "prefs.json"));
+  const same = Object.fromEntries(threads(4096).map((key) => [key, 100]));
+  await prefs.set({ read: { floor: 0, marks: same } });
+  const [newer] = threads(1, "cd") as [string];
+  const after = await prefs.set({ read: { floor: 0, marks: { [newer]: 101 } } });
+  assert.deepEqual(after.read, { floor: 100, marks: { [newer]: 101 } });
 });
 
 test("a file whose read marks are past the cap or of another shape gives the defaults", async () => {

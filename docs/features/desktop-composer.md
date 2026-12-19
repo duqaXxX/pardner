@@ -54,7 +54,7 @@ The functions of this page:
   by the main process after it was typed, so that a very long draft may not be saved. Typed text is not checked at the
   field.
 - The window of a thread whose channel or first message the app no longer has stays off, with `Reading this thread…`, until you close it; the window of a channel that was removed opens normally with an empty draft.
-- In a thread's composer, Escape that dismisses the paragraph menu also closes the thread panel; the draft is kept.
+- In a thread's composer, Escape that dismisses the paragraph menu also closes the thread panel; the draft is kept. A thread's own window stays open.
 - Pasted text is plain text: the formatting of what you copy is dropped. A text with a character that carries more
   than 30 combining marks is not added, and the card says so.
 - A notice above the field says why the last action did not go; the next edit takes it away, and its `Close` button
@@ -72,7 +72,8 @@ The functions of this page:
 ### Details
 
 - `Write in a window` in the tools' row, and Control-G in the field, open the place's composer in a window of its own,
-  60% of the main window's width and height, over its centre. A place has one window: asking again raises it.
+  60% of the main window's width and height, over its centre (over the centre of a thread's own window when asked
+  from one). A place has one window: asking again raises it.
 - The window holds the same draft as the small composer, with its files and its tools. Return makes a new line and
   Command-Return sends (the hint says `⌘Return to send`); there is no window button in it. Its title is `Message` and
   the channel's name, `Message in thread` or `Message from the panel`.
