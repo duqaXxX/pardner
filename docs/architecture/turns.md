@@ -302,7 +302,9 @@ Bypass is never in force while the session plans. Plan entered where bypass was 
 A chat that cannot or need not replace the root gives the thread its title beside it: the relay chat writes the title as a text of its own (`say` `title`) that the app reads as the thread's name and as the thread's [title field](#a-threads-field-messages), which the app reads first. It keeps the last title written per thread in memory so a session object rebuilt after an idle close writes nothing again, and never calls `keep`, so `root_prompt` stays empty and `/status` shows no `Prompt:` line. The rest of this section describes a chat that replaces the root.
 
 At the end of every turn (`ThreadSession` calls `title.ThreadTitle.refresh` after the status is
-shown, and does not await it), at a `/status` that read a title, and once more after an idle close
+shown, and does not await it), at the end of each of the agent's own messages until the agent has
+answered a title or a read or a send has failed (`ThreadTitle.settled`), so the first turn's title does not wait for
+that turn's end, at a `/status` that read a title, and once more after an idle close
 (the agent may write its title a moment after a turn's end, which that turn's read missed), the
 session asks the agent for its title
 (`AgentBackend.sessionTitle`) and, for a new one, has the chat make the root read it and nothing
@@ -326,8 +328,9 @@ leaves the prompt stored and the root untouched. A stored prompt, empty ones inc
 only a file has no words), means the root was replaced already: the core passes no `keep` again, so
 a prompt is never overwritten and a title is never kept as one. A thread titled by a build that did
 not keep the prompt would keep its title as the prompt; that happened on a development workspace
-only. A root that cannot be read stops the replacement for that turn: it is logged and tried again
-at the next one, unless the chat says the refusal is permanent. `root_prompt` is the one piece of
+only. A root that cannot be read stops that replacement: it is logged and tried again at the next
+turn's end (the same turn's, when the read that failed was at a message's end), unless the chat says
+the refusal is permanent. `root_prompt` is the one piece of
 message content `state.json` holds, because the daemon deleted it from the chat; it goes with its
 thread when the thread is removed.
 
@@ -343,9 +346,9 @@ channel's line names the thread by the metadata's title.
 A title that resolves after a stop began (`SessionManager` closed) touches neither the chat nor the
 state. A `ChatError` with `permanent` set (the chat will refuse the same call again) marks the title as
 handled, so it is offered again only when it changes; any other failure is tried again at the next
-turn. A failure of either call is logged as one warning with the error's name and no title or
-text, and the turn goes on: the refresh runs after the turn's reply, status and turn-end message, and
-nothing waits for it.
+turn's end, which is the same turn's for a failure at a message's end. A failure of either call is
+logged as one warning with the error's name and no title or text, and the turn goes on: no refresh is
+waited for, at a message's end or at the turn's.
 
 `/status` in a thread reads the agent's title again (`sessionTitle`, before the check that the
 session was not closed meanwhile, the last await of `ThreadSession.status`) and shows it on a

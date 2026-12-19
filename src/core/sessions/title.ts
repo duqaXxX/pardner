@@ -1,7 +1,7 @@
 /**
- * The session's title on its thread's root: at the end of each turn the agent is asked for the
- * title it shows for the session (generated, or set by the owner), and the chat gives it to the thread as
- * its name. A chat that replaces the root's words has them kept in `state.json` first (`rootPrompt`),
+ * The session's title on its thread's root: the agent is asked for the title it shows for the
+ * session (generated, or set by the owner) at the end of each turn, and until it answers one (or
+ * fails) also at the end of each message, and the chat gives it to the thread as its name. A chat that replaces the root's words has them kept in `state.json` first (`rootPrompt`),
  * for `/status`; one that leaves the root alone never calls `keep`. Both
  * sides are optional capabilities; without either nothing happens. A chat that holds a thread's
  * title apart from its messages (`publishTitle`) is given, once, the title of each thread titled
@@ -25,6 +25,7 @@ export class ThreadTitle {
   // The last title the chat was given, in memory only: after a restart the first turn asks the
   // chat again, which skips an edit that would change nothing.
   #shown: string | null = null;
+  #settled = false;
   // Reads of one thread run one after another, so a slow one cannot land after a newer one.
   #tail: Promise<void> = Promise.resolve();
 
@@ -40,6 +41,14 @@ export class ThreadTitle {
     this.#channel = channel;
     this.#thread = thread;
     this.#directory = directory;
+  }
+
+  /**
+   * Whether this object got a title or a failure: until then a turn asks at each message's end.
+   * After either, the turn's end alone asks, so a failure is not repeated all through a turn.
+   */
+  get settled(): boolean {
+    return this.#settled;
   }
 
   /**
@@ -79,6 +88,7 @@ export class ThreadTitle {
       const id = state.thread(this.#channel, this.#thread)?.sessionId;
       if (id === null || id === undefined) return;
       title = await this.read(id);
+      if (title !== null) this.#settled = true;
       if (title === null || title === this.#shown || this.#stopped()) return;
       const ref = { channel: this.#channel, thread: this.#thread };
       // What the root says is kept before the chat replaces it, so that no crash between the two
@@ -99,6 +109,7 @@ export class ThreadTitle {
       // Such a chat holds the title apart in `titleThread` too: no start has to give it again.
       if (chat.publishTitle !== undefined) state.markTitlePublished(this.#channel, this.#thread);
     } catch (error) {
+      this.#settled = true;
       // A refusal that cannot change is not asked again until the title does. If the words were
       // kept for this edit and the edit is refused for good, the root still holds them.
       if (error instanceof ChatError && error.permanent) {

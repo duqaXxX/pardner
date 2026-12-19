@@ -18,7 +18,7 @@ The functions of this page:
 - [A logged-out Claude Code gets the login instructions](#a-logged-out-claude-code-gets-the-login-instructions)
 - [A session starts as a terminal session does: Claude Code's own system prompt, every subagent in the background, web searches that refill; `BASH_DEFAULT_TIMEOUT_MS` in `.env` reaches Claude Code as written](#a-session-starts-as-a-terminal-session-does-claude-codes-own-system-prompt-every-subagent-in-the-background-web-searches-that-refill-bash_default_timeout_ms-in-env-reaches-claude-code-as-written)
 - [The session's title (generated, or set by `/rename`) as a text of the bot the app reads as the thread's name; the owner's message stays as written](#the-sessions-title-generated-or-set-by-rename-as-a-text-of-the-bot-the-app-reads-as-the-threads-name-the-owners-message-stays-as-written)
-- [On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold, after the tag when there is one; the owner's words leave it at the end of the turn, kept in `state.json` for `/status`](#on-a-chat-that-replaces-the-threads-first-message-none-today-the-relay-chat-keeps-it-once-the-session-has-a-title-that-message-reads-only-the-title-in-bold-after-the-tag-when-there-is-one-the-owners-words-leave-it-at-the-end-of-the-turn-kept-in-statejson-for-status)
+- [On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold, after the tag when there is one; the owner's words leave it then, kept in `state.json` for `/status`](#on-a-chat-that-replaces-the-threads-first-message-none-today-the-relay-chat-keeps-it-once-the-session-has-a-title-that-message-reads-only-the-title-in-bold-after-the-tag-when-there-is-one-the-owners-words-leave-it-then-kept-in-statejson-for-status)
 - [A notice in the thread when the agent could not save the session to disk as its process exited: one text for the conversation, one for its settings, with the cause (disk full, quota, a failed write); none when nothing was lost, any background task still ran, or the daemon stopped](#a-notice-in-the-thread-when-the-agent-could-not-save-the-session-to-disk-as-its-process-exited-one-text-for-the-conversation-one-for-its-settings-with-the-cause-disk-full-quota-a-failed-write-none-when-nothing-was-lost-any-background-task-still-ran-or-the-daemon-stopped)
 
 ## Owner only: a message, button or form from anyone else does nothing
@@ -122,12 +122,18 @@ The functions of this page:
 
 ## The session's title (generated, or set by `/rename`) as a text of the bot the app reads as the thread's name; the owner's message stays as written
 
-- Test suite: `test/chat/relay/turn-end-out.test.ts`, `test/chat/relay/fields-out.test.ts`, `test/core/sessions/title.test.ts`
+- Test suite: `test/chat/relay/turn-end-out.test.ts`, `test/chat/relay/fields-out.test.ts`, `test/core/sessions/title.test.ts`, `test/core/flows/messages-titles.test.ts`
 - Probe: P32
 - Rests on:
 - By hand: Not run on a live relay chat
 
-## On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold, after the tag when there is one; the owner's words leave it at the end of the turn, kept in `state.json` for `/status`
+### Details
+
+- The bot asks for the title at the end of each turn. Until it has one, it also asks at the end of each message
+  of the running turn, so a first turn's title reaches the app while that turn works. After a read or a send
+  that fails, only the turn's end asks.
+
+## On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold, after the tag when there is one; the owner's words leave it then, kept in `state.json` for `/status`
 
 - Test suite: `test/core/flows/messages-titles.test.ts`, `test/core/state.test.ts`, `test/agent/claude/backend.test.ts`, `test/agent/claude/capabilities.test.ts`, `test/conformance/agent.ts`, `test/conformance/chat.ts`
 - Probe: P32

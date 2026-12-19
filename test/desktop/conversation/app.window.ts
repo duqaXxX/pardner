@@ -273,6 +273,38 @@ test("an unread reply is marked in the sidebar and on its thread until the threa
   await page.until(gone(".pd-side .pd-row-dot"));
 });
 
+test("the original message's popover takes its own Escape and leaves the thread open, and a file opened from it closes it", async () => {
+  const talk = new Talk();
+  const prompt = talk.put(
+    2,
+    ALICE,
+    { text: "read the notes" },
+    { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
+  );
+  talk.put(1, BOT, { say: "title", markdown: "Read the notes" }, { thread: prompt });
+  await app(talk);
+  const button = `${block(prompt)} .pd-titled button`;
+  const shown = `${block(prompt)} .pd-original:popover-open`;
+  await page.click(`${block(prompt)} .pd-summary`);
+  await page.until(has(BAND));
+  await page.click(button);
+  await page.until(has(`${shown} .pd-file-card`));
+  await page.press("Escape");
+  await page.until(gone(shown));
+  assert.equal(await count(page, BAND), 1, "the thread stayed open");
+  // A selection leaves the keyboard on the body, outside the popover: its Escape is still the popover's.
+  await page.click(button);
+  await page.until(has(`${shown} .pd-file-card`));
+  await page.eval("void document.activeElement.blur()");
+  await page.press("Escape");
+  await page.until(gone(shown));
+  assert.equal(await count(page, BAND), 1, "the thread stayed open");
+  await page.click(button);
+  await page.until(has(`${shown} .pd-file-card`));
+  await page.click(`${shown} .pd-file-card`);
+  await page.until(gone(shown));
+});
+
 test("another channel chosen lets the thread go, and it does not come back", async () => {
   const talk = new Talk();
   await app(talk);

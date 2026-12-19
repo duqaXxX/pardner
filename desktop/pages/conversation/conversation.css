@@ -117,13 +117,6 @@
   text-decoration: underline;
 }
 
-.pd-summary-title {
-  min-width: 0;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  unicode-bidi: isolate;
-}
-
 .pd-summary-last {
   color: var(--color-muted);
   font-size: 12px;
@@ -142,4 +135,55 @@
   height: 7px;
   border-radius: 50%;
   background: var(--color-agent);
+}
+
+/* A prompt drawn as its session's title (`titled.tsx`): the title, the popover's button on its line and the count of its files. */
+.pd-titled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-gap);
+}
+
+.pd-titled-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.pd-titled .pd-button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.pd-titled-files {
+  color: var(--color-muted);
+  font-size: 12px;
+  user-select: none;
+}
+
+/* The message as it was written, under its button and toward the column's end, flipped where it does not fit; a long one scrolls. */
+.pd-original {
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  inset: auto;
+  box-sizing: border-box;
+  width: 520px;
+  max-width: calc(100vw - 16px);
+  max-height: min(480px, 60vh);
+  margin: 6px 0;
+  padding: var(--space-gap) calc(var(--space-gap) * 1.5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+  outline: none;
+}
+
+.pd-original-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-gap);
 }

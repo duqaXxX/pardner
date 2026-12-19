@@ -416,7 +416,9 @@ export class ClaudeBackend implements AgentBackend {
    * measured on 2026-10-20, SDK 0.3.302, CLI 2.1.302: a generated title is there at the `result`
    * of the turn that wrote it, usually the first, sometimes the third or later). `summary` is not
    * read: it falls back to the first prompt while there is no title. Reads the session's file
-   * through `getSessionInfo` alone, since it runs after every turn.
+   * through `getSessionInfo` alone, since it runs after every turn and, until it answers a title,
+   * after each message. The title can be there long before the turn ends (measured on 2026-12-19,
+   * CLI 2.1.352, Haiku: 1.5 s after the prompt of a 43 s turn, 3 of 3).
    */
   async sessionTitle(folder: string, session: string): Promise<string | null> {
     const info = await this.#getSessionInfo(session, { dir: folder });

@@ -1,6 +1,6 @@
 /**
  * One message of the channel with what stands under it: a word's answer, or the
- * note of an unsettled prompt and the thread's summary. A block is memoised on everything it draws, so that a streamed part renders its own
+ * note of an unsettled prompt and the thread's summary. A prompt whose session has a title is drawn as that title (`titled.tsx`). A block is memoised on everything it draws, so that a streamed part renders its own
  * block alone: R keeps an unchanged message and thread the same object, and the senders, which are the reading's, are compared by value.
  */
 import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
@@ -9,13 +9,15 @@ import { messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { type Message, refOf } from "../shared/reading/message.ts";
+import { shownSessionTitle } from "../shared/reading/naming.ts";
 import { isWord, showsSummary, type Thread, unsettledNote } from "../shared/reading/thread.ts";
 import type { Reply } from "../shared/rows/line.ts";
-import { MessageRow, Note } from "../shared/rows/message.tsx";
+import { MessageBody, MessageRow, Note } from "../shared/rows/message.tsx";
 import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
 import { Answered } from "./answered.tsx";
 import { type Senders, sameSenders } from "./model.ts";
 import { Summary } from "./summary.tsx";
+import { TitledPrompt } from "./titled.tsx";
 
 /** Told of each block that renders, by its message's key. Only React's profiling build calls it, which the app is not built with. */
 export const BlockRenders = createContext<ProfilerOnRenderCallback>(() => {});
@@ -58,6 +60,23 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
   const word = thread !== undefined && isWord(thread);
   const session = thread !== undefined && showsSummary(thread, message.kind) ? thread : undefined;
   const note = session && unsettledNote(session, refOf(message));
+  // A thread has a session's title only when its opening message is a prompt this Mac reads: that message is drawn as it.
+  const title = session && shownSessionTitle(session);
+  const opened = messageOpens(opens, channel, thread?.key, message);
+  // A file opened from the popover closes it first, or it would stay over the viewer.
+  const drawn = (close?: () => void) =>
+    messageFiles(message, sender.bot, {
+      store: files,
+      channel,
+      ...opened,
+      ...(close &&
+        opened.onOpen && {
+          onOpen: (file) => {
+            close();
+            opened.onOpen?.(file);
+          },
+        }),
+    });
   return (
     <Profiler id={message.key} onRender={useContext(BlockRenders)}>
       <div
@@ -75,11 +94,21 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           mention={sender.mention}
           joins={joins}
           tinted={selected}
-          files={messageFiles(message, sender.bot, {
-            store: files,
-            channel,
-            ...messageOpens(opens, channel, thread?.key, message),
-          })}
+          files={title === undefined ? drawn() : undefined}
+          instead={
+            title === undefined ? undefined : (
+              <TitledPrompt title={title} message={message} bot={sender.bot} tinted={selected}>
+                {(close) => (
+                  <MessageBody
+                    message={message}
+                    bot={sender.bot}
+                    mention={sender.mention}
+                    files={drawn(close)}
+                  />
+                )}
+              </TitledPrompt>
+            )
+          }
           note={
             offline !== undefined ? (
               <>

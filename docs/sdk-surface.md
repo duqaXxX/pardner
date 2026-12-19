@@ -236,7 +236,9 @@ no check covers them here.
   record) replaces it. A generated title is there when the turn that wrote it has ended, usually
   the first, sometimes the third or a later one, and does not change afterwards. `summary` is no
   substitute: with no title it answers the session's first prompt, so `ClaudeBackend.sessionTitle`
-  reads `customTitle` alone, through `getSessionInfo` alone since it runs after every turn. A `system` message `session_title_changed` exists in the stream and
+  reads `customTitle` alone, through `getSessionInfo` alone since it runs after every turn and, until
+  it answers a title, after each message. On 2026-12-19 (SDK 0.3.352, Claude Code 2.1.352, Haiku) the
+  title was there 1.5 s after the prompt of a turn of 43 s, in 3 of 3 runs. A `system` message `session_title_changed` exists in the stream and
   in no declaration; the daemon does not read it.
 - `SDKSessionInfo.createdAt` (`sdk.d.ts` 0.3.334, line 6706; the reference table of `getSessionInfo`) is
   "creation time in integer milliseconds since epoch, extracted from the first entry's timestamp".

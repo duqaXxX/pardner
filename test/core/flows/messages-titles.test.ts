@@ -9,7 +9,7 @@ import { forgetGoneThreads } from "../../../src/core/cleanup.ts";
 import { logger as flowsLogger } from "../../../src/core/flows/talk.ts";
 import { SessionClosed } from "../../../src/core/sessions/errors.ts";
 import { logger } from "../../../src/core/sessions/title.ts";
-import { hold, type PlainAgent } from "../../support/plain-agent.ts";
+import { hold, type PlainAgent, say } from "../../support/plain-agent.ts";
 import { MessagesWorld, WithSessionTitle } from "./messages-world.ts";
 
 const stored = (world: MessagesWorld, ref: { channel: string; thread: string }) =>
@@ -162,10 +162,11 @@ test("a title the chat refuses, or the agent cannot read, is logged by name and 
   assert.deepEqual(refused.titleCalls, []);
   assert.match(lines.join("\n"), /could not show the session's title of \S+: ratelimited/);
 
+  assert.equal(lines.length, 2, "the first message's end, then the turn's");
   agent.fails = true;
   const unread = await MessagesWorld.make(t, { agent, titles: true });
   await unread.opened();
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 4);
   // Names only: neither the title nor the error's own words.
   assert.ok(!lines.join("\n").includes("Private words"));
   assert.ok(!lines.join("\n").includes("transcript"));
@@ -190,9 +191,10 @@ test("a refusal that cannot change is not retried at every turn, a transient one
   agent.title = "Fix the turn-end message";
   const transient = await MessagesWorld.make(t, { agent, titles: true, titleFails: true });
   const again = await transient.opened();
+  assert.equal(transient.titleRefusals, 2, "once at the first message's end, once at the turn's");
   await transient.says("again", again.thread);
   await transient.settle();
-  assert.equal(transient.titleRefusals, 2, "a transient refusal is retried at the next turn");
+  assert.equal(transient.titleRefusals, 3, "a transient refusal is retried at the next turn");
 });
 
 // --- /status in a thread
@@ -445,4 +447,44 @@ test("/status shows a title on one line, as the root does", async (t) => {
   await world.says("/status", ref.thread);
   const status = world.shown(ref).at(-1) ?? "";
   assert.match(status, /^Title: Fix the turn-end message$/m);
+});
+
+test("the title is shown when the first message ends, while its turn still runs", async (t) => {
+  const agent = new WithSessionTitle();
+  agent.title = "Fix the turn-end message";
+  const world = await MessagesWorld.make(t, { agent, titles: true });
+  agent.next(say("Reading the code."), hold());
+  const ref = await world.opened();
+  assert.deepEqual(world.titleCalls, [[ref, "Fix the turn-end message"]], "before the turn's end");
+  const reads = agent.reads;
+  world.agentSession().release();
+  await world.settle();
+  assert.equal(world.titleCalls.length, 1, "the turn's end adds no second write");
+  assert.ok(agent.reads > reads, "the turn's end still asks: a rename shows there");
+});
+
+test("a title not yet written is asked again at the next message of the turn", async (t) => {
+  const agent = new WithSessionTitle();
+  const world = await MessagesWorld.make(t, { agent, titles: true });
+  agent.next(say("First."), hold(), say("Second."), hold());
+  const ref = await world.opened();
+  assert.deepEqual(world.titleCalls, []);
+  agent.title = "Late title";
+  world.agentSession().release();
+  await world.settle();
+  assert.deepEqual(world.titleCalls, [[ref, "Late title"]]);
+  const reads = agent.reads;
+  world.agentSession().release();
+  await world.settle();
+  assert.ok(agent.reads <= reads + 1, "once the title is known, only the turn's end asks");
+});
+
+test("a read that fails is not repeated at each message of the turn", async (t) => {
+  t.mock.method(logger, "warning", () => {});
+  const agent = new WithSessionTitle();
+  agent.fails = true;
+  const world = await MessagesWorld.make(t, { agent, titles: true });
+  agent.next(say("First."), say("Second."), say("Third."));
+  await world.opened();
+  assert.equal(agent.reads, 2, "the first message's end and the turn's");
 });
