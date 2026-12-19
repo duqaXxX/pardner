@@ -1,0 +1,14 @@
+/* A thread's own window: the panel's column, on the right column's ground, filling the window. No text of the page's own is selected, so
+   that Select All takes the list's pressed text alone (`shared/column/selection.ts`); a field keeps its own selection. */
+.pd-thread-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--color-panel);
+  user-select: none;
+}
+
+/* This window has a title bar of its own: the viewer's card leaves no strip for a hidden one. */
+.pd-viewer > .pd-viewer-card {
+  top: 8px;
+}

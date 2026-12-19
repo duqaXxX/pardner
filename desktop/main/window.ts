@@ -25,8 +25,8 @@ export const logNotLoaded = (what: string) => (error: unknown) => {
  * the window hidden and awake. `loaded` ends when the page has loaded. The main and Settings windows
  * have no title bar: their page draws from the top edge, with the traffic lights over it.
  * The menu bar's panel is never shown here, and never throttled (P10
- * design 4.1): its page runs while no window shows. The main window comes back where it was left,
- * and it alone is listed in the Window menu (P10 design 4.9, 4.10).
+ * design 4.1): its page runs while no window shows. The main window comes back where it was left
+ * (P10 design 4.10), and it and a thread's window alone are listed in the Window menu (P10 design 4.9, #115).
  */
 export function createWindow(options: {
   kind: WindowKind;
@@ -86,7 +86,7 @@ export function createWindow(options: {
       backgroundThrottling: !hidden && kind !== "menu-panel",
     },
   });
-  if (kind !== "main") window.excludedFromShownWindowsMenu = true;
+  if (kind !== "main" && kind !== "thread") window.excludedFromShownWindowsMenu = true;
   router.add(window.webContents, kind, content);
   if (!hidden && kind !== "menu-panel") window.once("ready-to-show", () => window.show());
   const url = `${WINDOWS[kind].origin}/`;

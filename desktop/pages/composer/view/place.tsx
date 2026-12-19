@@ -1,5 +1,5 @@
 /**
- * The composer's parts of one place, as the shell mounts them: the card under the conversation or the thread, and the rows on their way in
+ * The composer's parts of one place, as the shell and a thread's window mount them: the card under the conversation or the thread, and the rows on their way in
  * the list's own slot. Both are drawn from the place's controller, which the window's registry makes once.
  */
 import { useEffect } from "react";

@@ -6,7 +6,7 @@
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { AppEffect, OutboxView } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import type { ChannelsState, OutboxItem } from "../host-interface.ts";
+import { type ChannelsState, type OutboxItem, PANELS_NAME } from "../host-interface.ts";
 import { hostRef } from "./host-values.ts";
 
 /** The effects the fold reads. */
@@ -14,9 +14,6 @@ export type ChannelsEffect = Extract<
   AppEffect,
   { do: "outbox" | "creating" | "channel-refused" | "channel-fault" | "channel-fault-dropped" }
 >;
-
-/** The name of the app's own channel for the panels' requests (files and GitHub panels design, section 4). */
-const PANELS = "panels";
 
 const empty = (): ChannelsState => ({ outboxes: {}, faulted: [], undelivered: {} });
 
@@ -89,7 +86,7 @@ export class ChannelsBoard {
       this.#change({ creating: undefined });
       return;
     }
-    if (name === PANELS) this.#quiet.add(channel);
+    if (name === PANELS_NAME) this.#quiet.add(channel);
     if (!this.#quiet.has(channel)) this.#change({ creating: channel, refusal: undefined });
   }
 

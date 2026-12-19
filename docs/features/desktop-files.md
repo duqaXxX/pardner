@@ -66,7 +66,8 @@ The functions of this page:
 ### Details
 
 - A click on a file's name asks the bot for the file and shows it in a card over the window. Inside a thread, a
-  window wide enough has the thread on the card's right, with its composer.
+  window wide enough has the thread on the card's right, with its composer. A thread with
+  [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) is not shown beside the file, and in that window the card covers the thread.
 - Its close button and Esc close it; `Save…` and Command-S save the file, with no exec bit.
 - PNG, JPEG, GIF and WebP are drawn as images, with zoom; a `.md` or `.markdown` file of up to 256,000 bytes as
   Markdown; any other text as monospace, HTML and SVG included. A Markdown file of over 5,000 blocks (a table counts

@@ -134,6 +134,11 @@ export interface Drafts {
   /** The place's window opened or closed: the pages that show the place are told its state again. A place no page asked for is no one's. */
   refresh(place: PlaceRef): void;
   /**
+   * A thread's own window ended (#115): what was typed in it is here alone, a `set` telling no one. The draft gets a new generation,
+   * so that each page that holds the place takes its text and refuses its own older one.
+   */
+  rewritten(place: PlaceRef): void;
+  /**
    * Takes the draft out of the place for the bot's first set-up, only if its label is that bot and it can be sent
    * (text beyond blanks, or a file the message carries, and a body within the frame). Nothing is held twice: a message already held stays,
    * and a thread's composer holds none (a set-up is asked at a channel's top level alone). Whether it took the draft's message.
@@ -582,6 +587,13 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     refresh(place) {
       const where = places.get(keyOf(place));
       if (where !== undefined) tell(where);
+    },
+
+    rewritten(place) {
+      const where = places.get(keyOf(place));
+      if (where === undefined) return;
+      where.draft.generation = ++clock;
+      tell(where);
     },
 
     hold(place, bot) {

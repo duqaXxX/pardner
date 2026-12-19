@@ -103,7 +103,8 @@ Opening a result
   than the list opens at its start. Under Reduce Motion the tint holds for the 1.4 s and does not fade.
 - A result inside a thread opens the thread in the side column, loaded whole, with the row brought to the top and
   marked; a call that sits in a fold of finished calls opens its fold. A result in a typed word's thread opens in
-  the conversation, at the word's block. An answer opens at the segment that holds the match.
+  the conversation, at the word's block. An answer opens at the segment that holds the match. A thread with
+  [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised and scrolled to the row, in place of the side column.
 - A message the page draws no row for (the bot's confirmation of a control word, a text a later message withdrew) opens
   at the nearest row drawn before it, and when none comes before it at the first row after it, with no mark.
 - The opening gives up when you scroll, press or type before the row lands, when you open another result, when the

@@ -1499,3 +1499,29 @@ test("a pick whose files were moved away while it read them adds none", async ()
   assert.deepEqual(names(stateOf(drafts, OF_THREAD)), []);
   assert.deepEqual(names(stateOf(drafts, NEW_THREAD)), []);
 });
+
+test("a thread's window that ends leaves its place a new generation, so that a page holding the old draft takes the text", () => {
+  const { raw, told } = rig();
+  const own: Sender = { id: 3, kind: "thread", binding: null };
+  typed(raw, THREAD, "hello");
+  const { generation } = stateOf(raw, THREAD, own);
+  const set = (from: Sender, body: string) =>
+    raw.set(from, { place: THREAD, generation, text: body, markers: [] });
+  set(own, "hello world");
+  assert.equal(told.length, 0, "a set tells nobody");
+  raw.rewritten({ ...THREAD, panel: false });
+  assert.deepEqual(
+    told.map(({ id, event, payload }) => [id, event, payload.state.text]),
+    [
+      [MAIN.id, "composer:changed", "hello world"],
+      [own.id, "composer:changed", "hello world"],
+    ],
+  );
+  assert.ok((told[0]?.payload.state.generation ?? 0) > generation);
+  // The old draft's next frame is refused.
+  assert.equal(set(MAIN, "hello!").kept, false);
+  assert.equal(stateOf(raw, THREAD).text, "hello world");
+  told.length = 0;
+  raw.rewritten({ channel: OTHER });
+  assert.deepEqual(told, [], "a place no page asked for is no one's");
+});

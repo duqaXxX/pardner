@@ -111,7 +111,11 @@ const CONTENT = {
 } as const;
 
 /** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
-const HELD = new Set(["form setup:step", "form window:open", "form start:send"]);
+const HELD = new Set([
+  ...["form setup:step", "form window:open", "form start:send"],
+  // A thread's window sends this with a certain argument alone (`thread-window-contract.test.ts`).
+  "thread prefs:set",
+]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
   KINDS.filter(
@@ -718,8 +722,9 @@ for (const channel of ["panel:state", "notify:show", "notify:remove", "notify:de
 for (const [event, payload, kinds] of [
   ["notify:press", { id: NOTICE, button: "first" }, ["menu-panel"]],
   ["notify:press", { id: DONE, button: "second" }, ["menu-panel"]],
-  ["window:edit", "undo", ["main", "composer"]],
-  ["window:edit", "redo", ["main", "composer"]],
+  ["window:edit", "undo", ["main", "composer", "thread"]],
+  ["window:edit", "redo", ["main", "composer", "thread"]],
+  ["window:minimised", true, ["thread"]],
   ["window:find", undefined, ["main"]],
 ] as const)
   test(`${event} (${JSON.stringify(payload ?? null).slice(0, 20)}) is heard by ${kinds.join(" and ")} alone, and never replayed`, () => {
@@ -735,6 +740,21 @@ for (const [event, payload, kinds] of [
     for (const { id } of windows) h.load(id);
     assert.deepEqual(h.sent, []);
   });
+
+test("the detached set is the main window's, told again to one that loads later", () => {
+  const h = harness();
+  const windows = KINDS.map((kind) => ({ kind, ...h.open(kind) }));
+  const set = [{ channel: ID, thread: "t" }];
+  h.router.deliver("threads:detached", set);
+  const main = windows.find(({ kind }) => kind === "main")?.id;
+  assert.deepEqual(h.sent, [{ id: main, channel: "threads:detached", payload: set }]);
+  h.sent.length = 0;
+  for (const { id } of windows) h.load(id);
+  assert.deepEqual(
+    h.sent.filter((sent) => sent.channel === "threads:detached"),
+    [{ id: main, channel: "threads:detached", payload: set }],
+  );
+});
 
 test("window:show-main takes inChannel from the main window and the menu panel, and so does the main window's content", async () => {
   const h = harness();

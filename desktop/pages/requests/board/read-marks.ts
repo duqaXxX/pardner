@@ -1,7 +1,7 @@
 /**
  * What the owner has read of each session on this Mac (P6 plan 4, "Read marks, on disk"): the `lastReply` seen
- * per thread, under a floor, kept in this Mac's settings and never sent: thread keys and times, no text. The main window's page is the one
- * writer.
+ * per thread, under a floor, kept in this Mac's settings and never sent: thread keys and times, no text. A window writes what it holds, the
+ * main process merges the writes (`main/prefs.ts`), and `prefs:changed` brings a window what the others marked.
  */
 import { type HostApi, MAX_MARKS, type Prefs } from "../../../host-interface.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -20,7 +20,7 @@ const held = (time: number): number =>
   Math.min(Math.max(Math.ceil(time), 0), Number.MAX_SAFE_INTEGER);
 
 export interface ReadMarks {
-  /** Another object once the settings are read and at each mark that rises: what a screen that draws the marks subscribes to. */
+  /** Another object once the settings are read and at each mark or floor that rises: what a screen that draws the marks subscribes to. */
   get(): object;
   subscribe(listener: () => void): () => void;
   /** The thread has a reply later than the floor and than its mark; false until the settings are read. */
@@ -29,9 +29,12 @@ export interface ReadMarks {
   markRead(channel: Hex, thread: Thread): void;
 }
 
-/** Reads the marks from this Mac's settings. Nothing is written before they are read, and never if they cannot be. */
+/**
+ * Reads the marks from this Mac's settings, then takes what is marked elsewhere from their changes. Nothing is written before they are
+ * read, and never if they cannot be.
+ */
 export function startReadMarks(
-  host: Pick<HostApi, "prefs" | "setPrefs">,
+  host: Pick<HostApi, "prefs" | "setPrefs" | "onPrefs">,
   now: () => number = Date.now,
 ): ReadMarks {
   const marks = new Map<string, number>();
@@ -93,11 +96,27 @@ export function startReadMarks(
     for (const listener of listeners) listener();
   };
 
+  /** Takes the stored marks over those held, the later floor and the later times winning; answers whether one rose. */
+  const take = (read: Read | undefined): boolean => {
+    if (read === undefined) return false;
+    let rose = floor === undefined || read.floor > floor;
+    floor = Math.max(read.floor, floor ?? 0);
+    for (const [place, time] of Object.entries(read.marks)) {
+      if (time <= floor || time <= (marks.get(place) ?? -1)) continue;
+      marks.set(place, time);
+      rose = true;
+    }
+    return rose;
+  };
+
+  // Listening before the read, so that no change falls between them. Before the read nothing is drawn, so nobody is told.
+  host.onPrefs(({ read }) => {
+    if (take(read) && loaded) changed();
+  });
   void host
     .prefs()
     .then(({ read }) => {
-      floor = read?.floor;
-      for (const [place, time] of Object.entries(read?.marks ?? {})) marks.set(place, time);
+      take(read);
       loaded = true;
       if (raise(early)) write(resolvedFloor());
       early.clear();

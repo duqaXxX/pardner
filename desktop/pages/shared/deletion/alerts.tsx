@@ -8,7 +8,7 @@ import { Dialog } from "../components/dialog.tsx";
 import { askText, askTitle } from "./ask.ts";
 import { type Deletions, failureText, failureTitle } from "./deletions.ts";
 
-/** The alert the model has to show now, or nothing: the shell mounts it once. */
+/** The alert the model has to show now, or nothing: a window mounts it once. */
 export function DeletionAlerts({ deletions }: { deletions: Deletions }) {
   const { ask, failure } = useSyncExternalStore(deletions.subscribe, deletions.snapshot);
   // A key for each question and one for the failure: an alert closes before the next one opens, which takes the focus

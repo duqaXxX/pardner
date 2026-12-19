@@ -3,7 +3,8 @@
  * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the right column beside it, and the
  * deletion's alerts. The right column draws the open thread's panel, or the Files or the GitHub panel over it (`panels/column/side.ts`);
  * the Files and GitHub panels (P8) are the shell's own, with what each keeps for each pairing, and so are the GitHub panel's cards.
- * The thread's requests are answered by their cards, on the window's answer store. The sessions board takes the conversation's place while
+ * The thread's requests are answered by their cards, on the window's answer store; what a thread's panel needs around it is wired by
+ * `thread/wiring.tsx`, which a thread's own window shares. The sessions board takes the conversation's place while
  * it is on (a flag of the window, never saved, on at a launch with no target): the column is then on the chosen thread of any channel. A part that comes later takes one
  * import and one slot here. The composer's parts (P7) stand in the conversation's and
  * the panel's slots, each drawn from the controller of its place, and Stop is the composer's too. The file viewer's card (P8) is the
@@ -17,11 +18,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { inFrame } from "../composer/view/animation-frame.ts";
-import { createComposers } from "../composer/view/composers.ts";
-import { opensComposer } from "../composer/view/expand.ts";
 import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
-import { webField } from "../composer/view/web-field.ts";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
 import { Frame } from "../frame.tsx";
@@ -48,25 +45,16 @@ import { GithubPanel } from "../panels/github/panel.tsx";
 import { issueOpener } from "../panels/issue/opener.ts";
 import { useCardHoldsThread, ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer, homeOf } from "../panels/viewer/model.ts";
-import type { Openers } from "../panels/viewer/openers.ts";
-import { opensReply } from "../reply/open.ts";
 import { boardInputs, unreadChannels, unreadThreads } from "../requests/board/board.ts";
 import { SessionsEntry } from "../requests/board/entry.tsx";
-import type { ReadMarks } from "../requests/board/read-marks.ts";
 import { placeKey } from "../requests/board/read-marks.ts";
 import { BoardHeader, SessionsBoard } from "../requests/board/view.tsx";
-import { createAnswers } from "../requests/cards/store.ts";
-import { RequestCard } from "../requests/cards/view.tsx";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
-import { channelAsk, personDevices } from "../shared/deletion/offer.ts";
-import { createFileStore } from "../shared/files/files.tsx";
-import { activeBotsOf } from "../shared/presence.ts";
+import { channelAsk } from "../shared/deletion/offer.ts";
 import type { History } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
-import type { Message } from "../shared/reading/message.ts";
 import { channelName } from "../shared/reading/naming.ts";
-import type { ReadingStore } from "../shared/reading/store.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import { EmptyWindow } from "../sidebar/empty.tsx";
 import { asksPairAgain } from "../sidebar/model/light.ts";
@@ -74,6 +62,7 @@ import { shownChannel } from "../sidebar/model/selection.ts";
 import { channelOrder, creatingLine, treeOf } from "../sidebar/model/tree.ts";
 import { Sidebar } from "../sidebar/sidebar.tsx";
 import { ThreadPanel } from "../thread/panel.tsx";
+import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
 import { createUpdates } from "../updates/model.ts";
 import { anyUpdate, appVersionWord, updateBlock } from "../updates/view.ts";
 import { createUsageRefresh } from "../usage/model.ts";
@@ -91,27 +80,6 @@ import { ResultsList } from "./results/list.tsx";
 import { placeOf, sameScope } from "./search/scope.ts";
 import { openThread, type Shell } from "./state.ts";
 import "./shell.css";
-
-/** Marks the thread read while the column draws it and at each new reply of it, whatever centre the window shows (nothing is drawn). */
-function ReadsDrawn({
-  store,
-  marks,
-  channel,
-  thread,
-}: {
-  store: ReadingStore;
-  marks: ReadMarks;
-  channel: Hex;
-  thread: string;
-}) {
-  const held = useSyncExternalStore(store.subscribe, () =>
-    store.snapshot().reading.channels.get(channel)?.threads.get(thread),
-  );
-  useEffect(() => {
-    if (held) marks.markRead(channel, held);
-  }, [marks, channel, held]);
-  return null;
-}
 
 /** `slots`, a test page's, stands in for the shell's own panels, and raises a card in GitHub's place. */
 export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
@@ -205,6 +173,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const [openSent] = useState(() => createOpenSent({ reading, thread }));
   useEffect(() => openSent.screen(onBoard ? undefined : shown), [openSent, shown, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
+  const { threadWindows } = shell;
   useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal });
   useOpening({
     search,
@@ -223,6 +192,26 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;
   const { viewer } = panels;
+  const {
+    answers,
+    card,
+    stores,
+    notes,
+    composers,
+    files,
+    activeBots,
+    presence,
+    opens,
+    openReply,
+    menus,
+  } = useThreadWiring({
+    host,
+    reading,
+    link: shell.link,
+    viewer,
+    deletions,
+    sending: openSent.sending,
+  });
   const versions = useSyncExternalStore(panels.updates.subscribe, panels.updates.get);
   const appWord = appVersionWord(versions);
   // The app's own version, read once a Mac is paired: nothing is read of the Mac before then.
@@ -254,9 +243,14 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
   const holdsThread = useCardHoldsThread();
   const home = viewed && homeOf(viewed.target);
-  // The thread beside the viewer's file: its own, while the reading holds it and the card has the room.
+  const homeDetached = useSyncExternalStore(
+    threadWindows.subscribe,
+    () =>
+      home?.thread !== undefined && threadWindows.has({ channel: home.channel, root: home.thread }),
+  );
+  // The thread beside the viewer's file: its own, while the reading holds it, the card has the room and it has no window of its own.
   const viewedThread = useSyncExternalStore(reading.subscribe, () =>
-    home?.thread === undefined || !holdsThread
+    home?.thread === undefined || !holdsThread || homeDetached
       ? undefined
       : openThread(
           reading.snapshot().reading,
@@ -349,6 +343,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     if (column !== "thread") search.thread.close();
   }, [search, column]);
 
+  const detach = (channel: Hex, root: string) => {
+    // The text typed in the frame that has not come is main's before the window asks for the draft.
+    composers.of({ channel, thread: root }).flush();
+    threadWindows.open({ channel, root });
+  };
   const show = (side: Side) =>
     thread.show(side === "thread" || at === undefined ? undefined : { is: side, channel: at });
   const options = sideOptions(open !== undefined, offered);
@@ -385,49 +384,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const unread = useMemo(() => new Set(unreadIds.split(",") as Hex[]), [unreadIds]);
   const unreadInList = useMemo(() => new Set(unreadKeys.split(",")), [unreadKeys]);
 
-  // What the owner chose and answered on the cards: above the panel, which unmounts when it is closed.
-  const [answers] = useState(() => createAnswers({ host, reading, link: shell.link }));
   const first = useMemo(
     () => channelOrder(treeOf(side.channels, side.arrangement.sections))[0],
     [side.channels, side.arrangement.sections],
   );
-  const card = useCallback(
-    (request: Message) => <RequestCard answers={answers} request={request} />,
-    [answers],
-  );
-
-  // One controller for each place the window has shown, and the stores they read their world from.
-  const stores = useMemo(() => ({ reading, link: shell.link }), [reading, shell.link]);
-  // What a thread's head writes its note through.
-  const notes = useMemo(() => ({ host, link: shell.link }), [host, shell.link]);
-  const [composers] = useState(() =>
-    createComposers({
-      host,
-      sending: openSent.sending,
-      frame: inFrame,
-      field: webField,
-      // Control-G, the window button and the stub's `Show`: the place's window of its own.
-      expand: opensComposer(host),
-      // A bare `/bind` leads to the channel's settings, as the sidebar's `Channel Settings…` does.
-      openSettings: (channel) =>
-        void host
-          .openWindow({ content: { kind: "form", form: { is: "settings", channel } } })
-          .catch(() => {}),
-      world: () => {
-        const { devices, channels } = shell.link.get();
-        return { reading: reading.snapshot().reading, devices, channels };
-      },
-      changes: (listener) => {
-        const offReading = reading.subscribe(listener);
-        const offLink = shell.link.subscribe(listener);
-        return () => {
-          offReading();
-          offLink();
-        };
-      },
-    }),
-  );
-
   const drawn: SideSlots = slots ?? {
     files: (side) => (
       <FilesPanel
@@ -455,7 +415,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   };
 
   // The fetched images of one pairing: they go with it, once its views are gone. So do the cards' entries.
-  const [files] = useState(() => createFileStore(host));
   useEffect(() => {
     // Every end of a pairing takes the frame away (`unpaired`, `removed`, a fault); a link that restarts does not.
     if (paired) return;
@@ -467,21 +426,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     thread.show(undefined);
   }, [files, answers, composers, openSent, thread, paired]);
 
-  const activeBots = useMemo(() => activeBotsOf(link.devices), [link.devices]);
-  // One object while nothing it holds changes: the board is built again when it is another.
-  const presence = useMemo(
-    () => ({ light: link.light, present: link.present, activeBots }),
-    [link.light, link.present, activeBots],
-  );
-  // What a click on a file or on a call's path opens, and whose text files show their first lines.
-  const opens = useMemo<Openers>(
-    () => ({
-      open: viewer.open,
-      bots: activeBots,
-      devices: new Set(link.devices?.rows.flatMap((row) => (row.active ? [row.id] : []))),
-    }),
-    [viewer, activeBots, link.devices],
-  );
   const deleteChannel = useCallback(
     (id: Hex) => {
       const channel = reading.snapshot().reading.channels.get(id);
@@ -489,15 +433,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     },
     [reading, deletions],
   );
-  const openReply = useMemo(() => opensReply(host), [host]);
-  const menus = {
-    host,
-    devices: () => {
-      const list = shell.link.get().devices;
-      return list ? personDevices(list) : new Set<Hex>();
-    },
-    onDelete: deletions.request,
-  };
 
   // The cover goes once, and never comes back in this page's life: not at a reconnection, not at another pairing. As it goes, a launch
   // takes the sessions board, in the same render so that no channel is drawn first: not one opened on a target, and not one with no channel.
@@ -627,6 +562,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                       onOpenReply={openReply}
                       card={card}
                       stop={composers.stop}
+                      onDetach={() => detach(at, open)}
                       selector={selector}
                       target={target}
                       onTaken={thread.take}
@@ -716,7 +652,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               first={first}
               onOpen={(row) => thread.choose({ channel: row.channel, root: row.thread })}
               onChannel={(row) => {
-                thread.choose({ channel: row.channel, root: row.thread });
+                thread.chooseInChannel({ channel: row.channel, root: row.thread });
                 choose(row.channel);
                 setOnBoard(false);
                 shell.reveal.to({ channel: row.channel, root: row.thread });
@@ -779,6 +715,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 onOpenReply={openReply}
                 card={card}
                 stop={composers.stop}
+                onDetach={() => detach(beside.channel, beside.thread)}
                 pending={<PlacePending composers={composers} stores={stores} place={beside} />}
                 composer={<PlaceComposer composers={composers} stores={stores} place={beside} />}
                 onClose={viewer.close}

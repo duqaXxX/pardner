@@ -1,6 +1,7 @@
 /**
  * The thread panel's head: the session's title, the note's `ⓘ` and the
- * `…` menu of the thread, popped through the host, and the session's data under them. With a panel to switch to, the title and the data are
+ * `…` menu of the thread (`Detach` in the main window, the deletion where it is offered), popped through the host, the button that closes it (in a thread's own window a word, `Attach`), and the
+ * session's data under them. With a panel to switch to, the title and the data are
  * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
  * attribute values.
  */
@@ -109,7 +110,9 @@ export function ThreadHead({
   notes,
   onClose,
   closeLabel = "Close the thread",
+  closeText,
   goTo,
+  onDetach,
   selector,
   search,
 }: {
@@ -123,8 +126,12 @@ export function ThreadHead({
   onClose(): void;
   /** The close button's name where it closes more than the thread, as in the viewer's card. */
   closeLabel?: string | undefined;
+  /** The close button as a word in place of the cross: a thread's own window's `Attach`, which `onClose` then is. */
+  closeText?: string | undefined;
   /** The sessions board's panel names the thread's channel, which may not be the one shown: the button leaves the board for it. */
   goTo?: { name: string; onGo(): void };
+  /** The menu's `Detach`, which gives the thread a window of its own (#115): the main window's alone, whose menu then always shows. */
+  onDetach?: (() => void) | undefined;
   /** The right column's selector, with a panel to switch to. */
   selector?: ReactNode;
   /** The thread's own search (design 2.6): its magnifier stands before the other actions of the Thread tab, pressed while the search's row is open. */
@@ -148,9 +155,13 @@ export function ThreadHead({
   // A note is written on a thread whose opening message is held, and never over one that did not read here: a field open when it locks stays.
   const notable = thread.root !== undefined && (!note.view?.locked || note.open?.is === "edit");
   const actions = async () => {
-    if (!offered) return;
-    const items = [{ is: "item" as const, id: "delete", label: offered.title }];
+    const items = [
+      ...(onDetach ? [{ is: "item" as const, id: "detach", label: "Detach" }] : []),
+      ...(onDetach && offered ? [{ is: "separator" as const }] : []),
+      ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
+    ];
     const choice = await menus.host.popMenu({ items }).catch(() => null);
+    if (choice === "detach") return onDetach?.();
     // The thread as it is held when the choice is made, not when the menu opened.
     const now = choice === "delete" ? held() : undefined;
     const offer = now && offerForThread(now, menus.devices());
@@ -188,7 +199,7 @@ export function ThreadHead({
         </Button>
       )}
       {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
-      {offered && (
+      {(onDetach || offered) && (
         <Button
           kind="icon"
           aria-label="Thread actions"
@@ -236,11 +247,15 @@ export function ThreadHead({
         {heading}
         <div className="pd-thread-buttons">
           {buttons}
-          <Button kind="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-            </svg>
-          </Button>
+          {closeText !== undefined ? (
+            <Button onClick={onClose}>{closeText}</Button>
+          ) : (
+            <Button kind="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+            </Button>
+          )}
         </div>
       </div>
       {data}

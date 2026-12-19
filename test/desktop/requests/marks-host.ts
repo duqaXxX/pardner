@@ -1,4 +1,7 @@
-/** This Mac's settings as the read marks see them: what `prefs:get` answers, and each `prefs:set` held and checked by the contract. */
+/**
+ * This Mac's settings as the read marks see them: what `prefs:get` answers, each `prefs:set` held and checked by the contract, and what
+ * `prefs:changed` tells when a test makes another writer's change.
+ */
 import assert from "node:assert/strict";
 import { type ArgOf, type Prefs, REQUESTS } from "../../../desktop/host-interface.ts";
 import { DEFAULT_PREFS } from "../../../desktop/main/prefs.ts";
@@ -7,8 +10,18 @@ import { startReadMarks } from "../../../desktop/pages/requests/board/read-marks
 export function marksHost(read?: Prefs["read"]) {
   const writes: ArgOf<"prefs:set">[] = [];
   let prefs: Prefs = { ...DEFAULT_PREFS, ...(read && { read }) };
+  const listeners = new Set<(prefs: Prefs) => void>();
   return {
     writes,
+    onPrefs(listener: (prefs: Prefs) => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    /** `prefs:changed`: the settings, with `read` in them when given, told to every listener. */
+    hear(read?: Prefs["read"]) {
+      prefs = { ...prefs, ...(read && { read }) };
+      for (const listener of listeners) listener(structuredClone(prefs));
+    },
     /** What the settings hold. */
     get read() {
       return prefs.read;

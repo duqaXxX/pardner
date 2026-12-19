@@ -1,0 +1,194 @@
+/**
+ * A thread's own window (#115): the right column's thread panel, whole, with its composer, filling the window, the viewer's card over it
+ * and the deletion's alerts. The head's button attaches the thread to the main window again. There is no thread search, and no thread
+ * stands beside a file, which is under the card already.
+ */
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
+import { mainExchange } from "../panels/exchange/exchange.ts";
+import { ViewerCard } from "../panels/viewer/card.tsx";
+import { createViewer } from "../panels/viewer/model.ts";
+import type { RevealTarget } from "../shared/column/reveal.ts";
+import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
+import { createDeletions } from "../shared/deletion/deletions.ts";
+import { shownInProse } from "../shared/markdown/marks.ts";
+import type { History } from "../shared/reading/history.ts";
+import { refOfKey } from "../shared/reading/ids.ts";
+import { botName, channelName, shownTitle } from "../shared/reading/naming.ts";
+import type { ReadingStore } from "../shared/reading/store.ts";
+import { onReaderInput } from "../shell/opening.ts";
+import { realClock } from "../shell/search/clock.ts";
+import { markRow } from "../shell/search/opening.ts";
+import { openThread } from "../shell/state.ts";
+import { ThreadPanel } from "../thread/panel.tsx";
+import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
+import type { Subject, ThreadShell, WantedRow } from "./state.ts";
+import "./thread-window.css";
+
+/** The most characters of a session's title the window's own title holds, the `…` of a cut one among them. */
+const MOST_TITLE = 80;
+
+function cutTitle(title: string): string {
+  // By code points: a cut never halves a character of two units.
+  const points = [...title];
+  return points.length <= MOST_TITLE ? title : `${points.slice(0, MOST_TITLE - 1).join("")}…`;
+}
+
+/** Resolves once the start set is read, before which no page is asked; never when `given` up. */
+function loaded(reading: ReadingStore, given: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (!reading.snapshot().history.loaded) return;
+      off();
+      resolve();
+    };
+    const off = reading.subscribe(look);
+    given.addEventListener("abort", off);
+    look();
+  });
+}
+
+/**
+ * The list's target for the row the window was asked for: handed over once the thread is loaded whole, since the list lets go a row it
+ * does not draw, and marked when it lands, if it holds the hit. The reader's wheel, key or press before then gives it up.
+ */
+function useWantedRow(
+  { reading }: ThreadShell,
+  { channel, thread }: Subject,
+  wanted: WantedRow | undefined,
+) {
+  const [target, setTarget] = useState<RevealTarget>();
+  const unmark = useRef<() => void>(undefined);
+  useEffect(() => () => unmark.current?.(), []);
+  useEffect(() => {
+    if (!wanted) return;
+    const given = new AbortController();
+    const unlisten = onReaderInput(() => given.abort());
+    const { n, row, unfold, exact } = wanted;
+    // Before the next one is handed over, so that two rows are never marked.
+    unmark.current?.();
+    void (async () => {
+      await loaded(reading, given.signal);
+      const root = refOfKey(thread);
+      if (given.signal.aborted || !root) return;
+      // A page that cannot be read still leaves the rows held, which may have the row.
+      await (reading.pages as History).loadThread(channel, root);
+      if (given.signal.aborted) return;
+      unlisten();
+      setTarget({
+        n,
+        request: {
+          channel,
+          root: unfold ?? row,
+          ...(unfold !== undefined && { unfold }),
+          ...(exact && {
+            landed: (found) => {
+              unmark.current?.();
+              unmark.current = markRow(found, realClock);
+            },
+          }),
+        },
+      });
+    })();
+    return () => {
+      given.abort();
+      unlisten();
+    };
+  }, [reading, channel, thread, wanted]);
+  const take = useCallback(
+    (n: number) => setTarget((held) => (held?.n === n ? undefined : held)),
+    [],
+  );
+  return { target, take };
+}
+
+function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
+  const { host, reading } = shell;
+  const { channel, thread } = subject;
+  const { wanted, minimised } = useSyncExternalStore(shell.view.subscribe, shell.view.get);
+  const [deletions] = useState(() =>
+    createDeletions({ host, loadThread: (reading.pages as History).loadThread }),
+  );
+  // The window's own exchange and viewer: it has no GitHub panel.
+  const [panels] = useState(() => {
+    const exchange = mainExchange({ host, reading, link: shell.link, githubPanel: () => false });
+    return { exchange, viewer: createViewer(exchange) };
+  });
+  const { viewer } = panels;
+  useEffect(() => {
+    // A window that ends runs no React cleanup: what the viewer asked is let go as the page goes.
+    const stop = () => {
+      viewer.stop();
+      panels.exchange.stop();
+    };
+    addEventListener("pagehide", stop);
+    return () => removeEventListener("pagehide", stop);
+  }, [panels, viewer]);
+  const { card, stores, notes, composers, files, presence, opens, openReply, menus } =
+    useThreadWiring({ host, reading, link: shell.link, viewer, deletions });
+  const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
+  const { target, take } = useWantedRow(shell, subject, wanted);
+  const open = useSyncExternalStore(reading.subscribe, () =>
+    openThread(reading.snapshot().reading, { channel, root: thread }, channel),
+  );
+  const title = useSyncExternalStore(reading.subscribe, () => {
+    const read = reading.snapshot().reading;
+    const held = read.channels.get(channel)?.threads.get(thread);
+    if (!held) return undefined;
+    const bot = held.bot === undefined ? "" : shownInProse(botName(held.bot, read));
+    const names = [cutTitle(shownTitle(held)), shownInProse(channelName(channel, read)), bot];
+    return names.filter(Boolean).join(" · ");
+  });
+  useLayoutEffect(() => {
+    if (title !== undefined) document.title = title;
+  }, [title]);
+  const place = { channel, thread };
+  return (
+    <>
+      <div className="pd-thread-window" inert={viewed !== undefined}>
+        {open !== undefined && (
+          <ThreadPanel
+            reading={reading}
+            channel={channel}
+            thread={open}
+            presence={presence}
+            files={files}
+            opens={opens}
+            pages={reading.pages}
+            menus={menus}
+            notes={notes}
+            onOpenReply={openReply}
+            card={card}
+            stop={composers.stop}
+            target={target}
+            onTaken={take}
+            pending={<PlacePending composers={composers} stores={stores} place={place} />}
+            composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
+            onClose={() => void host.attachThread().catch(() => {})}
+            closeText="Attach"
+          />
+        )}
+      </div>
+      {open !== undefined && !minimised && (
+        <ReadsDrawn store={reading} marks={shell.marks} channel={channel} thread={open} />
+      )}
+      {viewed && (
+        <ViewerCard viewer={viewer} shot={viewed} reading={reading} host={host} toggles={false} />
+      )}
+      <DeletionAlerts deletions={deletions} />
+    </>
+  );
+}
+
+/** The window's whole tree: nothing until it knows which thread it was opened with. */
+export function ThreadWindow({ shell }: { shell: ThreadShell }) {
+  const { subject } = useSyncExternalStore(shell.view.subscribe, shell.view.get);
+  return subject && <Thread shell={shell} subject={subject} />;
+}

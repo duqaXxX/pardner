@@ -82,7 +82,7 @@ export interface HistoryFeed {
 export interface ReadingStore {
   snapshot(): ReadingSnapshot;
   subscribe(listener: () => void): () => void;
-  /** The older history, for the window that may ask it (`pages`): the main window's alone, which alone may send `history:*`. */
+  /** The older history, for a window that may ask it (`pages`): the main window, and a thread's own, which pages and never drops (#115). */
   readonly pages?: History;
   /** The events as they came, in order, each after it is taken. */
   onValue(listener: (event: Reading) => void): () => void;

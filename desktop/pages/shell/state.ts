@@ -21,6 +21,7 @@ import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
 import { isWord } from "../shared/reading/thread.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
+import type { ThreadPlace } from "./search/thread-place.ts";
 
 export interface LinkState {
   readonly phase: Phase;
@@ -49,7 +50,42 @@ export interface ThreadChoice {
   readonly root: string;
 }
 
-function held<T extends object>(initial: T) {
+/** The threads that have their own window (#115), as the main process tells them, and the ask for a thread's window. */
+export function startThreadWindows(host: Pick<HostApi, "onDetached" | "openWindow">) {
+  const keyOf = (channel: string, thread: string) => `${channel}/${thread}`;
+  const state = held<{ detached: ReadonlySet<string> }>({ detached: new Set() });
+  host.onDetached((set) =>
+    state.put({ detached: new Set(set.map(({ channel, thread }) => keyOf(channel, thread))) }),
+  );
+  return {
+    has: ({ channel, root }: ThreadChoice) => state.get().detached.has(keyOf(channel, root)),
+    subscribe: state.subscribe,
+    /** Opens the thread's window, or raises the one it has, at the row `place` names. */
+    open({ channel, root }: ThreadChoice, place?: ThreadPlace): void {
+      const content = { kind: "thread" as const, channel, thread: root, ...place };
+      void host.openWindow({ content }).catch(() => {});
+    },
+  };
+}
+
+export type ThreadWindows = ReturnType<typeof startThreadWindows>;
+
+/** What every window that draws a thread reads of the link. */
+export type ThreadLink = Pick<LinkState, "light" | "present" | "devices" | "channels">;
+
+/** Tells `put` of each change of `ThreadLink`'s parts, as the main process tells them. */
+export function followThreadLink(
+  host: Pick<HostApi, "onLight" | "onPresent" | "onDevices" | "onChannels">,
+  put: (change: Partial<ThreadLink>) => void,
+): void {
+  host.onLight((light) => put({ light }));
+  host.onDevices((devices) => put({ devices }));
+  host.onChannels((channels) => put({ channels }));
+  host.onPresent((present) => put({ present }));
+}
+
+/** A value and its listeners, as `useSyncExternalStore` takes them. */
+export function held<T extends object>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
@@ -69,9 +105,11 @@ function held<T extends object>(initial: T) {
  * What the right column was asked for. The chosen thread: a summary's click or the window's opening sets it; the person lets it go by
  * closing the column or by choosing another channel. And the panel asked for over it, none for the thread's own (`panels/column/side.ts`
  * says what is then drawn). A search result of the thread may bring a request for a row of the thread's list: it is held beside the thread
- * it goes with, until the panel has taken it, and goes when the thread changes or closes.
+ * it goes with, until the panel has taken it, and goes when the thread changes or closes. A thread of `windows`, those with a window of
+ * their own, is never taken: choosing it raises its window, and a set that names the chosen one closes the column, however it came to be
+ * chosen.
  */
-export function threadChoice() {
+export function threadChoice(windows?: ThreadWindows) {
   const state = held<{
     thread: ThreadChoice | undefined;
     panel: OpenPanel | undefined;
@@ -82,18 +120,31 @@ export function threadChoice() {
     target: undefined,
   });
   let openings = 0;
+  windows?.subscribe(() => {
+    const { thread } = state.get();
+    if (thread && windows.has(thread))
+      state.put({ thread: undefined, panel: undefined, target: undefined });
+  });
+  /** Whether the thread's own window was raised instead, at `place`'s row: the column is then left as it was. */
+  const choose = (thread: ThreadChoice, request?: RevealRequest, place?: ThreadPlace): boolean => {
+    if (windows?.has(thread)) {
+      windows.open(thread, place);
+      return true;
+    }
+    state.put({ thread, panel: undefined, target: request && { n: ++openings, request } });
+    return false;
+  };
   return {
     get: () => state.get().thread,
     panel: () => state.get().panel,
     target: () => state.get().target,
     subscribe: state.subscribe,
     /** An opened thread takes the column, also the one that was open under a panel; with a `request` for its list, which a thread opened any other way never has. */
-    choose: (thread: ThreadChoice, request?: RevealRequest) =>
-      state.put({
-        thread,
-        panel: undefined,
-        target: request && { n: ++openings, request },
-      }),
+    choose,
+    /** For who asks for the thread's conversation (`#channel`): the column takes it, but for a thread with a window, which is not raised. */
+    chooseInChannel: (thread: ThreadChoice) => {
+      if (!windows?.has(thread)) choose(thread);
+    },
     /** The panel has taken opening `n`'s request: a panel that draws again for the thread does not repeat it. */
     take: (n: number) => {
       if (state.get().target?.n === n) state.put({ target: undefined });
@@ -129,26 +180,24 @@ export function openThread(
   return thread && !isWord(thread) ? thread.key : undefined;
 }
 
-function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
+function startLink(host: HostApi, choice: ReturnType<typeof threadChoice>) {
   const state = held<LinkState>({
     phase: { is: "starting" },
     light: FIRST_LIGHT,
     reachable: false,
   });
   host.onPhase((phase) => state.put({ phase }));
-  host.onLight((light) => state.put({ light }));
+  followThreadLink(host, state.put);
   host.onRelay(({ reachable, relay }) => state.put({ reachable, ...(relay && { relay }) }));
-  host.onDevices((devices) => state.put({ devices }));
-  host.onChannels((channels) => state.put({ channels }));
-  host.onPresent((present) => state.put({ present }));
   host.onVersions(({ appUpdate }) => state.put({ ...(appUpdate && { appUpdate }) }));
   const opened = () =>
     void host
       .windowContent()
       .then((content) => {
         if (content?.kind !== "main") return;
-        const { channel, thread } = content;
-        if (thread !== undefined) choose({ channel, root: thread });
+        const { channel, thread, inChannel } = content;
+        if (thread !== undefined)
+          (inChannel ? choice.chooseInChannel : choice.choose)({ channel, root: thread });
         state.put({ target: content });
       })
       .catch(() => {});
@@ -288,11 +337,13 @@ export function startLayout(
  */
 export function startShell(host: HostApi, appearance: (prefs: Prefs) => void) {
   const reading = startReading(host, { messages: true, pages: true });
-  const thread = threadChoice();
+  const threadWindows = startThreadWindows(host);
+  const thread = threadChoice(threadWindows);
   const shell = {
     host,
-    link: startLink(host, thread.choose),
+    link: startLink(host, thread),
     thread,
+    threadWindows,
     reading,
     layout: startLayout(host, appearance),
     source: sidebarSource(reading),
@@ -300,7 +351,7 @@ export function startShell(host: HostApi, appearance: (prefs: Prefs) => void) {
     pages: reading.pages,
     /** Sends the conversation to a thread's message (the sessions board's `#channel`). */
     reveal: createReveal(),
-    /** What the owner has read of each session on this Mac: the main window's alone writes it. */
+    /** What the owner has read of each session on this Mac, written also by each thread's window (#115). */
     marks: startReadMarks(host),
   };
   void host.sync().catch(() => {});

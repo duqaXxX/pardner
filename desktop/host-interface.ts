@@ -68,6 +68,10 @@ const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most)));
 // The sessions board's read marks: by `<channel>/<thread>`, a thread's key being its opening message's sender and
 // name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
 export const MAX_MARKS = 4096;
+/** The most threads one `history:drop` names to keep. */
+export const MAX_KEPT = 4096;
+/** The name of the app's own channel for the panels' requests (files and GitHub panels design, section 4). */
+export const PANELS_NAME = "panels";
 const time = int(0, Number.MAX_SAFE_INTEGER);
 const matching = (pattern: RegExp): Shape<string> => ({
   is: (v): v is string => typeof v === "string" && pattern.test(v),
@@ -222,7 +226,7 @@ const fileContent = object({
 });
 
 /**
- * What the main page's viewer holds of the file it showed, handed to the file's window as it opens:
+ * What a page's viewer, the main one's or a thread window's, holds of the file it showed, handed to the file's window as it opens:
  * the bytes it fetched and what the window's header draws. A pin's snapshot: the window asks nothing.
  */
 const held = object({
@@ -284,6 +288,16 @@ const plainContent = union(
   object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
   // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
   object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),
+  // A thread's own window (#115). `row`: the row of its list a search result names, `unfold`, the call whose fold hides it, and `exact`,
+  // that the row holds the hit itself and is marked.
+  object({
+    kind: word("thread"),
+    channel: id,
+    thread: text(200, 1),
+    row: maybe(text(200, 1)),
+    unfold: maybe(text(200, 1)),
+    exact: maybe(flag),
+  }),
 );
 
 // What the app knows of the versions it runs and could install (versions and updates design, unit 2): the main window asks each bot's
@@ -362,7 +376,7 @@ const versionsAct = union(versionsAsk, object({ is: word("update-app") }));
 /**
  * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
  * when it loads and each time `window:content-changed` tells it that a window of a kind that has
- * one was opened again. The main window's is the thread to show (`channel`, `thread`). A file's
+ * one, or a thread's, was opened again. The main window's is the thread to show (`channel`, `thread`). A file's
  * window, told the same, pulls `window:held` alone: its content is the one it has.
  */
 const content = union(plainContent, fileContent);
@@ -520,7 +534,7 @@ export const REQUESTS = {
   "history:floor": toLink("floor", inPlace),
   "history:drop": toLink(
     "drop",
-    object({ channel: id, upTo: int(0, 2 ** 40), keep: list(ref, 4096) }),
+    object({ channel: id, upTo: int(0, 2 ** 40), keep: list(ref, MAX_KEPT) }),
   ),
   "search:candidates": toLink(
     "searchCandidates",
@@ -552,6 +566,8 @@ export const REQUESTS = {
   "window:held": toMain("windowHeld", null),
   "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
   "window:close": toMain("closeWindow", null),
+  // A thread's window's Attach: the thread goes back to the main window and the window closes (#115)
+  "window:attach": toMain("attachThread", null),
   "window:show-main": toMain(
     "showMain",
     object({ channel: maybe(id), thread: maybe(text(200)), inChannel: maybe(flag) }),
@@ -598,7 +614,7 @@ export const REQUESTS = {
       notifyUpdates: maybe(flag),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
-      read: maybe(read), // replaced whole
+      read: maybe(read), // merged with what is held (`main/prefs.ts`)
       githubRepositories: maybe(picks), // replaced whole
       openUsage: maybe(list(id, 4096)), // replaced whole
     }),
@@ -749,7 +765,7 @@ export interface Prefs {
   columns: { sidebar?: number; panel?: number };
   /** The channel the main window last had on screen, which the next launch opens on while the pairing holds it: absent until one is chosen. */
   lastChannel?: string;
-  /** Absent until the main window first writes it: thread keys and times, no text. */
+  /** Absent until a window first writes it: thread keys and times, no text. */
   read?: Of<typeof read>;
   /** The repository picked in the GitHub panel, by `<channel>/<bot>`: absent until the owner picks one. */
   githubRepositories?: Of<typeof picks>;
@@ -834,6 +850,7 @@ export interface Results {
   "window:held": Held | null; // null once taken, until the window is opened again, and for a reloaded window
   "window:fit": undefined;
   "window:close": undefined;
+  "window:attach": undefined;
   "window:show-main": undefined;
   "window:print": undefined;
   "menu:pop": string | null; // the chosen item's id
@@ -931,6 +948,12 @@ export interface Candidate {
 }
 
 // Events
+
+/** A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). */
+export interface DetachedThread {
+  channel: string;
+  thread: string;
+}
 
 /** A pairing's state, the first screens'. */
 export type Phase =
@@ -1070,7 +1093,7 @@ export interface Events {
   "link:devices": DevicesState;
   "link:channels": ChannelsState;
   "link:reading": Reading;
-  "window:content-changed": undefined; // opened again: a window of a kind that has one pulls `window:content`, a file's `window:held`
+  "window:content-changed": undefined; // opened again: a window of a kind that has one, or a thread's, pulls `window:content`, a file's `window:held`
   // A set-up's run, for the composer that holds the message: its page's steps, and `closed` from the main process
   "setup:changed": { channel: string; bot: string; step: ArgOf<"setup:step">["step"] | "closed" };
   "prefs:changed": Prefs;
@@ -1082,6 +1105,10 @@ export interface Events {
   "window:edit": "undo" | "redo";
   // The Edit menu's Find…, for the main window, whose search field takes the keyboard
   "window:find": undefined;
+  // The threads that have their own window, for the main window, which keeps no column open on one
+  "threads:detached": DetachedThread[];
+  // A thread's window was minimised or restored: a minimised one marks nothing read
+  "window:minimised": boolean;
   // What the main window read of the versions, and the app's own update, for Settings and the sidebar's dot
   "versions:changed": Versions;
   // The owner's press on an Update button of Settings, for the main window, which asks the bot
@@ -1104,6 +1131,8 @@ export const EVENT_METHODS = {
   "notify:press": "onNotificationPress",
   "window:edit": "onEdit",
   "window:find": "onFind",
+  "threads:detached": "onDetached",
+  "window:minimised": "onMinimised",
   "versions:changed": "onVersions",
   "versions:ask": "onVersionsAsk",
 } as const satisfies Record<keyof Events, string>;
@@ -1114,7 +1143,8 @@ export const EVENT_METHODS = {
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
  * `window:content-changed` (an announcement to one window, which holds what it announces),
  * `setup:changed` (a step that happened once: a window loaded later holds no message for it), nor
- * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once).
+ * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once), nor
+ * `window:minimised` (one window's own, which the main process says again after that window loads).
  */
 export const EVENT_STATE = {
   "link:phase": true,
@@ -1135,6 +1165,8 @@ export const EVENT_STATE = {
   "notify:press": false,
   "window:edit": false,
   "window:find": false,
+  "threads:detached": true,
+  "window:minimised": false,
   "versions:changed": true,
   // An act of the owner, done once
   "versions:ask": false,
@@ -1173,7 +1205,7 @@ interface Spec {
   /** In points: a fixed size, or a share of the main window's. A `fits` window then follows its page's height. */
   size: { width: number; height: number } | { share: number };
   fits: boolean;
-  /** In points, as `size`: the window cannot be made smaller. Only a window whose page has columns has one. */
+  /** In points, as `size`: the window cannot be made smaller, and 0 sets no bound on that side. */
   least?: { width: number; height: number };
   /** The requests it may send and the events it hears: a message of another kind is refused. */
   may: Channel[];
@@ -1203,7 +1235,7 @@ export const WINDOWS = {
       `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
-      `link:phase window:content-changed setup:changed composer:changed window:edit window:find versions:ask versions:changed ${LIVE}`,
+      `link:phase window:content-changed setup:changed composer:changed window:edit window:find versions:ask versions:changed threads:detached ${LIVE}`,
     ),
   },
   settings: {
@@ -1266,6 +1298,23 @@ export const WINDOWS = {
       `channels:send window:open window:show-main window:fit ${SYNC} ${SYSTEM}`,
     ),
     hears: names<keyof Events>(`link:gate window:content-changed notify:press ${LIVE}`),
+  },
+  // A thread's own window (#115): the thread panel, so the main window's requests for a thread, fewer of them (`senderMayCall` narrows
+  // some on the argument). It never drops the older history. Its height is set to the main window's as it opens.
+  thread: {
+    ...kind("app://thread", "thread-window", { width: 640, height: 900 }, false),
+    // The panel's least width, and a height that holds its head, some rows and the composer.
+    least: { width: 320, height: 400 },
+    may: names<Channel>(
+      "files:fetch history:page history:floor window:open window:attach dialog:open dialog:save emoji:show",
+      "file:preview file:preview-close versions:banner prefs:set",
+      // A thread's composer makes no first mention and draws no panel's item: it asks no set-up or start, and ticks and addresses none.
+      "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
+      `${SYSTEM} ${MESSAGES} ${SYNC}`,
+    ),
+    hears: names<keyof Events>(
+      `window:content-changed composer:changed setup:changed window:edit window:minimised ${LIVE}`,
+    ),
   },
 } as const satisfies Record<string, Spec>;
 
@@ -1402,16 +1451,24 @@ const carriesStart = (argument: unknown): boolean =>
 const isNote = (argument: unknown): boolean =>
   (argument as { message?: { is?: unknown } } | undefined)?.message?.is === "note";
 
-/** Whether a `window:open` asks for a file's window, whose bytes only the main page holds. */
+/** Whether a `window:open` asks for a file's window, whose bytes only a page that draws a thread holds. */
 const opensFile = (argument: unknown): boolean => {
   const asked = argument as { content?: { kind?: unknown }; held?: unknown } | undefined;
   return asked?.content?.kind === "file" || asked?.held !== undefined;
 };
 
+/** What a thread's window sends only with a certain argument (#115): of the settings, the read marks alone. */
+function mayFromThread(request: Channel, argument: unknown): boolean {
+  if (request === "prefs:set")
+    return Object.keys(argument as object).every((key) => key === "read");
+  return true;
+}
+
 /**
  * Whether a window of `kind`, opened with `binding`, may send `request` with this shape-checked
- * `argument`: it is on the kind's list; a panel's own fields are the main and issue windows' alone;
- * a file's window is opened by the main window alone; and the issue window (a form a broken page
+ * `argument`: it is on the kind's list; a panel's own fields are the main, thread and issue windows' alone;
+ * a file's window is opened by the main and thread windows alone; a thread's window is narrowed further by
+ * `mayFromThread`; and the issue window (a form a broken page
  * could use) writes only the prompts of `mayAskIssue` and names no channel or bot but its own, and
  * no subject but the one it was opened with. An issue window with no binding may send nothing.
  *
@@ -1428,11 +1485,13 @@ export function senderMayCall(
   argument: unknown,
 ): boolean {
   if (!(WINDOWS[kind].may as readonly Channel[]).includes(request)) return false;
-  if (request === "window:open" && kind !== "main" && opensFile(argument)) return false;
-  if (request === "channels:send" && kind !== "main" && kind !== "issue" && asksPanel(argument))
+  // The two windows that draw a thread: the main window's panel and a thread's own.
+  const drawsThreads = kind === "main" || kind === "thread";
+  if (request === "window:open" && !drawsThreads && opensFile(argument)) return false;
+  if (request === "channels:send" && !drawsThreads && kind !== "issue" && asksPanel(argument))
     return false;
-  // A thread's note is written from the thread's head, which the main window alone draws.
-  if (request === "channels:send" && kind !== "main" && isNote(argument)) return false;
+  // A thread's note is written from the thread's head.
+  if (request === "channels:send" && !drawsThreads && isNote(argument)) return false;
   // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows.
   if ((request === "channels:send" || request === "composer:send") && carriesStart(argument))
     return false;
@@ -1443,10 +1502,11 @@ export function senderMayCall(
   // The message window is a form bound to its channel; the main process follows one window, so this only keeps the other forms out.
   if (request === "start:send") return binding !== null;
   // A pick with a place fills a composer's draft: the windows that hold one alone may ask it.
-  if (request === "dialog:open" && kind !== "main" && kind !== "composer")
+  if (request === "dialog:open" && !drawsThreads && kind !== "composer")
     return (argument as { place?: unknown } | undefined)?.place === undefined;
   if (request === "window:open" && kind === "form")
     return binding !== null && setupAsked(argument) === binding.channel;
+  if (kind === "thread") return mayFromThread(request, argument);
   if (kind !== "issue") return true;
   if (!binding) return false;
   if (request === "channels:send" && !mayAskIssue(argument)) return false;

@@ -1,6 +1,6 @@
 /**
  * The viewer (P8 plan 4, "The viewer card"): the header, the file on its ground and the bar, with Save (also
- * Cmd+S) and Quick Look. The card over the main window draws it, and a file's own window. Names, paths and a file's text are another
+ * Cmd+S) and Quick Look. The card over the main window or a thread's draws it, and a file's own window. Names, paths and a file's text are another
  * device's: they reach the page as React children and attribute values.
  */
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";

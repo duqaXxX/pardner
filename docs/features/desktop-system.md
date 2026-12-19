@@ -38,7 +38,8 @@ The functions of this page:
 - The mascot beside a dot is black or white by the Mac's appearance, also when `Appearance` differs from it. The app
   reads the Mac's appearance each time it draws the item.
 - Closing the main window leaves the app running. A click on the Dock's icon, a second launch, a row of the panel,
-  `Open Pardner` and a press on a notification show it again.
+  `Open Pardner` and a press on a notification show it again. A row or a notification of a thread with
+  [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) raises that window instead.
 - When the Mac stops being paired while the main window is closed, the window is shown.
 
 ## The Electron app's menu bar panel lists the sessions that wait and run
@@ -59,7 +60,8 @@ The functions of this page:
   with `Stop` at the right, and what the session does or asks across the whole line, left out when there is nothing.
 - A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a fourth line, with `Stop`
   after them. Every row has `Stop`, except a running one whose bot is offline, which says `Bot offline` as on the board.
-  A press on a command shows the whole card in the row. A press on the row opens its thread in the main window.
+  A press on a command shows the whole card in the row. A press on the row opens its thread in the main window, or raises the thread's
+  [own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) when it has one.
 - A press on the channel's name in a row also leaves the sessions board and scrolls the channel to the message that
   started the session. A window that has not read that message yet scrolls when it has, unless you press a key, click
   or scroll in it first, as you do to load older messages.
@@ -144,7 +146,7 @@ The functions of this page:
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All, `Find…` (Command-F) |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
-| `Window` | Minimize, Zoom, Bring All to Front, and the main window |
+| `Window` | Minimize, Zoom, Bring All to Front, the main window and each thread's window |
 
 - There is no Reload, no zoom of the page and no developer tools.
 - `Settings…` and `Devices…` are off unless the Mac is paired. `New Channel…` also needs the device list to be read; with
@@ -172,6 +174,11 @@ The functions of this page:
 | Settings, a form, a reply, a table, a file | Centred on the screen the main window is on |
 | New issue | 40 points under the top of that screen, centred across |
 | A composer's window | Centred over the main window |
-| A second reply, table or file window | 20 points down and right of the one before it |
+| A thread's window | Centred on the screen the main window is on, as high as the main window |
+| A second reply, table, file or thread window | 20 points down and right of the one before it |
 
-With the main window closed or minimised, macOS places a new window, except for a second reply, table or file window.
+With the main window closed or minimised, macOS places a new window, except for a second reply, table, file or thread window.
+
+A window opened from [a thread's own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own)
+follows these rules with that window in place of the main one. Its composer's window is also kept whole on that
+window's screen.

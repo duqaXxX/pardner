@@ -77,6 +77,7 @@ function harness(stageName?: () => string) {
     },
     fit: (id, height) => void calls.push(["fit", id, height]),
     close: (id) => void calls.push(["close", id]),
+    attach: (id) => void calls.push(["attach", id]),
     setupWindow: () => undefined,
     startWindow: () => undefined,
     showMain: async (target) => void calls.push(["showMain", target]),
@@ -428,6 +429,12 @@ test("a window pulls its content, fits to its page's height, closes and shows th
     ["showMain", undefined],
   ]);
   assert.deepEqual(delivered, []);
+});
+
+test("a thread window's attach reaches the windows with the window that asked", async () => {
+  const { handlers, calls } = harness();
+  await handlers.attachThread(from, NONE);
+  assert.deepEqual(calls, [["attach", from.id]]);
 });
 
 test("a menu answers the id of the item chosen, and null when none or a separator or nothing was", async () => {

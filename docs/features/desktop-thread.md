@@ -14,6 +14,7 @@ the viewer, described in [files](desktop-files.md).
 The functions of this page:
 
 - [The Electron app opens a thread beside the conversation and closes it](#the-electron-app-opens-a-thread-beside-the-conversation-and-closes-it)
+- [The Electron app gives a thread a window of its own](#the-electron-app-gives-a-thread-a-window-of-its-own)
 - [The Electron app's thread column shows the session's title and data at its head](#the-electron-apps-thread-column-shows-the-sessions-title-and-data-at-its-head)
 - [The Electron app's thread column keeps a note on a thread](#the-electron-apps-thread-column-keeps-a-note-on-a-thread)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
@@ -44,6 +45,38 @@ The functions of this page:
   A window too narrow for it gives the column what the conversation leaves, and the main window first opens at
   1440 by 900 points.
 
+## The Electron app gives a thread a window of its own
+
+- Test suite: `test/desktop/window/thread-windows.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/window/detached.window.ts`, `test/desktop/window/thread-attach.window.ts`, `test/desktop/window/thread-placement.window.ts`, `test/desktop/thread-window-contract.test.ts`, `test/desktop/detached-keep.test.ts`, `test/desktop/conversation/thread-choice.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet: with two displays, detach a thread onto the second one, work in it, then attach it by its button and by the red button
+
+### Details
+
+- `Detach` in the thread's `…` menu opens the thread in a window of its own and closes the column. One thread has one
+  window, and any number of threads can have one. The window opens 640 wide and as high as the main window, can be
+  made as small as 320 by 400, has a title bar with the session's title, the channel and the bot, and is listed in
+  the Window menu. A session title longer than 80 characters is cut there.
+- The window does what the column does: the head with its note, the replies, requests, the activity row with Stop and
+  its tasks, and the composer. Its head has no magnifier, and its `…` menu has no `Detach`: it offers `Delete Thread…`
+  alone, and is there when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
+  window opened from it (a reply, a table, a file, the composer) opens on its screen.
+- Opening a detached thread raises its window: from its summary, its row on the sessions board, a search result,
+  which also scrolls the window to the row and marks it, a notification and the menu bar panel. The board's and the
+  menu bar panel's `#channel` show the channel in the main window and leave the thread where it is.
+- `Attach` in the window's head puts the thread back in the column and brings the main window forward. The red button
+  and Command-W do the same while the main window is open or minimised; with the main window closed they only close
+  the window. What was typed in the composer is there in the column. The scroll position, the open folds, choices on a
+  request that were not sent and a note that was not saved are not carried over.
+- A detached thread counts as read while its window is open and not minimised.
+- The window closes when its thread or channel is deleted and when the pairing ends. Quitting the app closes it
+  without attaching, and no thread window comes back at the next start.
+- The window has no search of its own: Command-F goes to the main window's search, where a result in this thread
+  raises the window. With the main window closed, Command-F only opens it.
+- While a thread is still loading, and for one deleted while the app was not connected, the window is blank and has
+  no `Attach`; the red button and Command-W do there what they do on any thread window.
+
 ## The Electron app's thread column shows the session's title and data at its head
 
 - Test suite: `test/desktop/thread/head.window.ts`, `test/desktop/thread/session-facts.test.ts`, `test/desktop/thread/panel.window.ts`
@@ -54,8 +87,8 @@ The functions of this page:
 ### Details
 
 - The head holds the session's title on one line, once the bot has sent one.
-- Its `…` button (`Thread actions`) offers `Delete Thread…`, and is there when a device of the person wrote the opening
-  message. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
+- Its `…` button (`Thread actions`) offers [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a
+  device of the person wrote the opening message, `Delete Thread…`. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
   once the app holds the opening message, and before the `ⓘ` the magnifier `Search in this thread`, which opens
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and

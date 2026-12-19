@@ -1,0 +1,102 @@
+/**
+ * What a thread's own window (#115) holds of the host, started by the entry module before anything is drawn, as the shell's stores are:
+ * the reading with the history of its one thread, the link's state, what the window was opened with and whether it is minimised. It
+ * never drops the older history, and it closes the window, which attaches nothing, once the thread or its channel is deleted.
+ */
+import type { Content, HostApi } from "../../host-interface.ts";
+import { startReadMarks } from "../requests/board/read-marks.ts";
+import type { Hex } from "../shared/reading/ids.ts";
+import { type ReadingStore, startReading } from "../shared/reading/store.ts";
+import { followThreadLink, held, type ThreadLink } from "../shell/state.ts";
+import { FIRST_LIGHT } from "../sidebar/model/light.ts";
+
+/** The row of the thread's list a search result names, as the content has it; `n` is one for each time the window was asked for one. */
+export interface WantedRow {
+  readonly n: number;
+  readonly row: string;
+  readonly unfold?: string | undefined;
+  /** The row holds the hit itself, and is marked. */
+  readonly exact: boolean;
+}
+
+export interface Subject {
+  readonly channel: Hex;
+  /** The key of the thread's opening message. */
+  readonly thread: string;
+}
+
+/**
+ * Calls `close` once when the thread's channel is deleted, or when a thread held in a reading of one `generation` is gone in the same
+ * one: a reconnection and a link restart raise the generation, so an emptied reading closes nothing.
+ */
+export function closeWhenDeleted(
+  reading: Pick<ReadingStore, "subscribe" | "snapshot">,
+  { channel, thread }: Subject,
+  close: () => void,
+): void {
+  let heldAt: number | undefined;
+  let off: (() => void) | undefined;
+  let closed = false;
+  const look = () => {
+    if (closed) return;
+    const { erased, generation, channels } = reading.snapshot().reading;
+    const holds = channels.get(channel)?.threads.has(thread) === true;
+    if (holds) heldAt = generation;
+    if (!erased.has(channel) && (holds || heldAt !== generation)) return;
+    closed = true;
+    off?.();
+    close();
+  };
+  off = reading.subscribe(look);
+  look();
+}
+
+/** Starts the window's stores on `host` and asks what it was opened with; call it once, before anything is drawn. */
+export function startThreadWindow(host: HostApi) {
+  const reading = startReading(host, { messages: true, pages: true });
+  const link = held<ThreadLink>({ light: FIRST_LIGHT });
+  followThreadLink(host, link.put);
+  const view = held<{
+    subject: Subject | undefined;
+    wanted: WantedRow | undefined;
+    minimised: boolean;
+  }>({ subject: undefined, wanted: undefined, minimised: false });
+  host.onMinimised((minimised) => view.put({ minimised }));
+  const close = () => void host.closeWindow().catch(() => {});
+  let asked = 0;
+
+  /** Takes what the window was opened with: the thread once, which its window keeps, and the row of each time it was asked for one. */
+  const take = (content: Content) => {
+    if (content.kind !== "thread") return;
+    const { channel, thread, row, unfold, exact } = content;
+    if (view.get().subject === undefined) {
+      view.put({ subject: { channel, thread } });
+      // Asked without waiting for the thread to be held: a window opened on an old thread holds none of it.
+      reading.pages?.open({ channel, thread });
+      closeWhenDeleted(reading, { channel, thread }, close);
+    }
+    const at = row ?? unfold;
+    if (at !== undefined)
+      view.put({ wanted: { n: ++asked, row: at, unfold, exact: exact === true } });
+  };
+  const pull = () => host.windowContent().catch(() => null);
+  // Raised again: the content is new only when the window was asked for something.
+  host.onContentChanged(() => void pull().then((content) => content && take(content)));
+  void pull().then((content) => {
+    // With nothing to draw, the window goes.
+    if (content?.kind === "thread") take(content);
+    else if (view.get().subject === undefined) close();
+  });
+  const shell = {
+    host,
+    reading,
+    link: { get: link.get, subscribe: link.subscribe },
+    view: { get: view.get, subscribe: view.subscribe },
+    /** This window marks its own thread; the main process merges what each window writes. */
+    marks: startReadMarks(host),
+  };
+  void host.sync().catch(() => {});
+  return shell;
+}
+
+export type ThreadShell = ReturnType<typeof startThreadWindow>;

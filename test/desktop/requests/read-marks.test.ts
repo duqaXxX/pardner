@@ -2,10 +2,13 @@
 // after the floor and the mark is unread, marking reads it, a newer reply lights it again, the pruning by the marks' own times and by the cap, and
 // what is written to this Mac's settings and when (P6 plan 4, "Read marks, on disk").
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
-import { MAX_MARKS } from "../../../desktop/host-interface.ts";
+import { MAX_MARKS, type Prefs } from "../../../desktop/host-interface.ts";
+import { createPrefs } from "../../../desktop/main/prefs.ts";
 import { startReadMarks } from "../../../desktop/pages/requests/board/read-marks.ts";
 import { newThread, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+import { tempDirSync } from "../../support/temp.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { loadedMarks, marksHost } from "./marks-host.ts";
 
@@ -265,4 +268,127 @@ test("a time that is no whole number, or past a safe one, is written as one the 
   m.markRead(CHANNEL, far);
   m.markRead(CHANNEL, thread(100.5, 1));
   assert.equal(host.writes.length, writes);
+});
+
+/** Marks over fresh settings, with how many times they told their listeners. */
+async function watched(host = marksHost()) {
+  const m = await marks(host);
+  const counted = { ...m, told: 0 };
+  m.marks.subscribe(() => counted.told++);
+  return counted;
+}
+
+test("another writer's marks are taken from prefs:changed, and told", async () => {
+  const w = await watched();
+  w.marks.markRead(CHANNEL, thread(100, 1));
+  const before = w.marks.get();
+  const writes = w.host.writes.length;
+  assert.equal(w.marks.isUnread(CHANNEL, thread(500, 2)), true);
+  w.host.hear({ floor: START, marks: { [stored(2)]: START + 500 } });
+  assert.equal(w.marks.isUnread(CHANNEL, thread(500, 2)), false);
+  assert.equal(w.marks.isUnread(CHANNEL, thread(100, 1)), false, "its own mark stays");
+  assert.equal(w.told, 2, "its own mark, then the other's");
+  assert.notEqual(w.marks.get(), before);
+  assert.equal(w.host.writes.length, writes, "what was heard is not written back");
+  // The next write carries both, so that nothing depends on the order they land in.
+  w.marks.markRead(CHANNEL, thread(200, 3));
+  assert.deepEqual(w.host.writes.at(-1)?.read?.marks, {
+    [stored(1)]: START + 100,
+    [stored(2)]: START + 500,
+    [stored(3)]: START + 200,
+  });
+});
+
+test("a later floor of another writer is taken and told", async () => {
+  const w = await watched();
+  assert.equal(w.marks.isUnread(CHANNEL, thread(100)), true);
+  w.host.hear({ floor: START + 100, marks: {} });
+  assert.equal(w.told, 1);
+  assert.equal(w.marks.isUnread(CHANNEL, thread(100)), false);
+  assert.equal(w.marks.isUnread(CHANNEL, thread(101)), true);
+});
+
+test("a change of the settings that raises no mark and no floor tells nobody", async () => {
+  const w = await watched(marksHost({ floor: START, marks: { [stored(1)]: START + 100 } }));
+  const before = w.marks.get();
+  w.host.hear(); // another setting changed
+  w.host.hear(w.host.read); // the echo of a write
+  w.host.hear({ floor: START - 5, marks: { [stored(1)]: START + 50, [stored(2)]: START } });
+  assert.equal(w.told, 0);
+  assert.equal(w.marks.get(), before);
+  assert.equal(w.marks.isUnread(CHANNEL, thread(100, 1)), false, "nothing went back");
+  assert.equal(w.host.writes.length, 0);
+});
+
+test("another writer's marks heard before the settings are read are not lost to the older answer", async () => {
+  const host = marksHost();
+  let answer: (prefs: Prefs) => void = () => {};
+  const held = new Promise<Prefs>((resolve) => {
+    answer = resolve;
+  });
+  const older = await host.prefs();
+  const m = startReadMarks({ ...host, prefs: () => held }, () => START + DAY);
+  let told = 0;
+  m.subscribe(() => told++);
+  host.hear({ floor: START, marks: { [stored(2)]: START + 500 } });
+  assert.equal(told, 0, "nothing is drawn yet");
+  assert.equal(host.writes.length, 0);
+  answer({ ...older, read: { floor: START - DAY, marks: { [stored(2)]: START + 5 } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(told, 1);
+  assert.equal(m.isUnread(CHANNEL, thread(500, 2)), false, "the later mark");
+  assert.equal(m.isUnread(CHANNEL, thread(-1, 3)), false, "the later floor");
+  assert.equal(host.writes.length, 0);
+});
+
+test("its own marks and another writer's past the cap together are written under it", async () => {
+  const w = await watched(full(MAX_MARKS));
+  const others = Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => [stored(i + 1, OTHER), START + DAY + i]),
+  );
+  w.host.hear({ floor: START, marks: others });
+  w.marks.markRead(CHANNEL, thread(2 * DAY, MAX_MARKS + 1));
+  // `marksHost` refuses a write the contract does not take.
+  const written = w.host.writes.at(-1)?.read;
+  assert.equal(Object.keys(written?.marks ?? {}).length, MAX_MARKS);
+  assert.equal(written?.floor, START + 11);
+});
+
+/** The settings of one Mac as two windows reach them: the product's own store, with each change told to both. */
+function twoWindows() {
+  const store = createPrefs(join(tempDirSync("pardner-marks-"), "prefs.json"));
+  const listeners = new Set<(prefs: Prefs) => void>();
+  const writes: Promise<void>[] = [];
+  const window = () => ({
+    prefs: () => store.get(),
+    setPrefs: (change: Parameters<typeof store.set>[0]) => {
+      const write = store.set(change).then((next) => {
+        for (const listener of listeners) listener(next);
+      });
+      writes.push(write);
+      return write.then(() => undefined);
+    },
+    onPrefs: (listener: (prefs: Prefs) => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  });
+  return { store, window, settled: () => Promise.all(writes) };
+}
+
+test("two windows marking at once lose no mark, and each shows the other's", async () => {
+  const mac = twoWindows();
+  const main = startReadMarks(mac.window(), () => START);
+  const own = startReadMarks(mac.window(), () => START);
+  await mac.store.get();
+  // Neither has heard of the other's write when it makes its own.
+  main.markRead(CHANNEL, thread(100, 1));
+  own.markRead(CHANNEL, thread(200, 2));
+  await mac.settled();
+  assert.deepEqual((await mac.store.get()).read, {
+    floor: START,
+    marks: { [stored(1)]: START + 100, [stored(2)]: START + 200 },
+  });
+  assert.equal(main.isUnread(CHANNEL, thread(200, 2)), false);
+  assert.equal(own.isUnread(CHANNEL, thread(100, 1)), false);
 });

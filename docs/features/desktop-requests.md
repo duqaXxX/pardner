@@ -83,7 +83,8 @@ The functions of this page:
 - On a busy terminal's card Return does nothing, also on `Cancel`, and Escape cancels.
 - A held Return presses nothing after the first.
 - In `Other`, Return does nothing and Escape leaves the field.
-- Escape closes the thread from a card with no second button (a setup) and from one whose answer is on its way.
+- Escape closes the thread from a card with no second button (a setup) and from one whose answer is on its way; a
+  thread's own window stays open.
 - A press on `Allow` or `Deny` that is dragged away answers nothing and gives no button the keyboard, so the Return
   that follows does nothing, unless a button already had it from Tab: Return presses a button reached with Tab. The
   card in the board's popover is the same card.
@@ -108,7 +109,8 @@ The functions of this page:
   channel; `Ended` shows one once every older session is loaded.
 - Ten ended rows show. The link under them reads `Show more` while older sessions are still loading and
   `Show N more` once all are, and it goes when pressed.
-- A row opens its thread in the panel beside the board, whatever its channel, and the board stays. The panel's
+- A row opens its thread in the panel beside the board, whatever its channel, and the board stays; a thread with
+  [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead. The panel's
   `Go to #channel` leaves the board for that channel with the thread open. Leaving by a channel of the sidebar
   closes a panel whose thread is of another channel.
 - The up and down arrows move the selected row, Return opens it, and Escape closes the panel; the board stays. The
@@ -139,7 +141,7 @@ The functions of this page:
   its time. Each word of a row is one line: a line break in a tool's name or a command shows as a space or `↵`, so
   nothing after it can hide from you before you press `Allow`.
 - A press on the title, on the time or on any empty part of the row opens the thread. `#channel` leaves the board for
-  the channel with the session's thread open. The detail of a permission or a shell
+  the channel with the session's thread open (a thread with its own window stays there). The detail of a permission or a shell
   command opens the request's card in a popover under it, about 440 points wide with its command whole and selectable,
   and Escape closes it, and the thread's panel stays; when the card has the keyboard (after a click on it or Tab) Escape
   presses the card's second button instead. The popover closes when the row's request changes and does not open again for the next.

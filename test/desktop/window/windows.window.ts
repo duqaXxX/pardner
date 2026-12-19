@@ -126,6 +126,8 @@ test("each window has the size its kind names, the composer a share of the main 
     // One that may be made smaller opens no taller than the screen's work area, and never under its least; the area is read after the
     // window was placed, and a runner's moves by a point or two meanwhile (679 then 677 high on CI).
     assert.equal(window.size[0], size.width, kind);
+    // A thread's takes the main window's height, its title bar counted (`thread-windows.window.ts`).
+    if (kind === "thread") continue;
     const room = Math.max(spec.least.height, Math.min(size.height, window.area.height));
     const drift = window.area.height >= size.height + AREA_DRIFT ? 0 : AREA_DRIFT; // a screen with room opens it whole, to the point
     assert.ok(Math.abs((window.size[1] ?? 0) - room) <= drift, `${kind} ${JSON.stringify(window)}`);
@@ -328,7 +330,7 @@ test("the end of the pairing closes the windows that hold a copy of their own, N
     options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-temp-") },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
-  const all = ["composer", "file", "form", "issue", "main", "reply", "settings", "table"];
+  const all = ["composer", "file", "form", "issue", "main", "reply", "settings", "table", "thread"];
   const stayed = ["composer", "main"];
   assert.deepEqual(outcome.result, {
     kept: { windows: all, preview: true, unpreviewed: 0 },
@@ -343,8 +345,8 @@ test("the end of the pairing closes the windows that hold a copy of their own, N
       unpreviewed: [true],
       steps: ["closed"],
     },
-    late: { file: 0, table: 0, reply: 0, issue: 0, settings: 0, form: 0 },
-    again: { file: 1, table: 1, reply: 1, issue: 1, settings: 1, form: 1 },
+    late: { file: 0, table: 0, reply: 0, issue: 0, settings: 0, form: 0, thread: 0 },
+    again: { file: 1, table: 1, reply: 1, issue: 1, settings: 1, form: 1, thread: 1 },
     // What was opened again goes with the file that was loading.
     loading: { settled: true, windows: stayed },
   });

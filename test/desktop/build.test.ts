@@ -117,6 +117,10 @@ test("each page builds: a relative script, no inline script, its own code in the
   const panel = builtPage(out, join("menu-panel", "index.html"));
   assert.match(panel.script, /^\.\.\/assets\/menu-panel-[\w-]+\.js$/);
   assert.match(readFileSync(join(out, "menu-panel", panel.script), "utf8"), /pd-panel-footer/);
+
+  // A thread's own window, which `app://thread/` serves from a folder that is not its kind's name.
+  const thread = builtPage(out, join("thread-window", "index.html"));
+  assert.match(thread.script, /^\.\.\/assets\/thread-window-[\w-]+\.js$/);
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {
