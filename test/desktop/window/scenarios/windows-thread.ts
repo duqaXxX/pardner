@@ -269,7 +269,7 @@ export default async function (running: Running) {
   await waitFor("the set", async () => ((await page(main, "heard.length")) as number) > 0);
   const later = await page(main, "heard.splice(0)");
 
-  // With the main window closed, closing only closes; the button opens it on the thread.
+  // With the main window closed, closing only closes; `Attach` opens it on the thread.
   main.close();
   await gone(main);
   const [kept] = of("thread") as [BrowserWindow];
