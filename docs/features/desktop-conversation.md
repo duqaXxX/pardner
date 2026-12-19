@@ -38,8 +38,8 @@ The functions of this page:
 
 - The channel's own messages stand oldest first, with `Today`, `Yesterday` or the date between two days. The day
   words are read again each minute and when the window is seen again.
-- A person's avatar is a circle and a bot's a rounded square. A prompt starts with the bot's `@name`, which a prompt drawn as its session's
-  title shows in its popover.
+- A person's avatar is a circle and a bot's a rounded square. A prompt starts with the bot's `@name`, which stands before the title of a
+  prompt drawn as its session's title.
 - A message under one of the same author and day has no avatar and no name, unless a summary or a typed word's
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the time of the last reply, and `Running`
@@ -56,13 +56,16 @@ The functions of this page:
 - Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/app.window.ts`, `test/core/flows/messages-titles.test.ts`
 - Probe: P32
 - Rests on:
-- By hand: Not run yet. Mention a bot with a long first message and two files: within a few seconds the channel shows the title, a button and `2 files` in place of the message. The button opens the message as written; `Copy` copies its text; Escape closes the popover and leaves the thread open. A right click on the title and `Copy as Markdown` gives the original text.
+- By hand: Not run yet. Mention a bot with a long first message and two files: within a few seconds the channel shows the `@name`, the title, a button and `2 files`, with up to three lines of the message under them, in place of the message. The button opens the message as written; `Copy` copies its text; Escape closes the popover and leaves the thread open. A right click on the title and `Copy as Markdown` gives the original text.
 
 ### Details
 
-- Once the bot has sent a title, the channel draws it in place of the message's text and files, with a button,
+- Once the bot has sent a title, the channel draws the message as the bot's `@name`, the title, a button,
   `Original message`, and the number of files the message holds. Until then, and for a session that never gets a
   title, the message stands as written.
+- Under the title stand the message's first lines, three at most, in the muted colour: plain text with no
+  formatting and no files, a list's numbers kept. A message that only says its title has none. They are text
+  only, not a control.
 - The button opens a popover with the message as written: the `@name`, the formatting and the files, and `Copy`
   for its text, which a message of files alone does not have. A long message scrolls inside it. Escape or a click
   outside closes it, and so does opening a file from it or following one of its links, which asks first as any

@@ -7,9 +7,9 @@
 const UNITS = ".pd-msg-body, .pd-diff, .pd-body-text, .pd-card-mono";
 /** The mark of the one selectable text (`column.css`). */
 const MARK = "data-selects";
-/** What is drawn inside a text and is none of it: a code block's header and button, its footer, and a table preview's footer and hint. */
+/** What is drawn inside a text and is none of it: a code block's header and button, its footer, a table preview's footer and hint, and a titled prompt's count of files. */
 const LEFT_OUT =
-  ".pd-md-code-head, .pd-md-copy-corner, .pd-md-fold, .pd-md-table-open, .pd-md-table-hint";
+  ".pd-md-code-head, .pd-md-copy-corner, .pd-md-fold, .pd-md-table-open, .pd-md-table-hint, .pd-titled-files";
 
 const elementOf = (node: Node | null): Element | null =>
   node instanceof Element ? node : (node?.parentElement ?? null);

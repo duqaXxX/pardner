@@ -14,6 +14,7 @@ import { testPages } from "../window/pages.ts";
 import { calls, devices, frames, names } from "../window/shell.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "./data.ts";
 import type { Given } from "./given.ts";
+import { copy } from "./pointing.ts";
 
 let page: Page;
 before(async () => {
@@ -299,7 +300,10 @@ test("a prompt whose session has a title is drawn as the title, and its popover 
   await more(talk, views, has(`${at} .pd-titled`));
   assert.equal(await text(`${at} .pd-titled-title`), "Export cleanup");
   assert.equal(await text(`${at} .pd-titled-files`), "1 file");
-  assert.doesNotMatch((await text(at)) as string, /clean up the export|a\.pdf/);
+  // Whom it was asked of, before the title, and the start of what was asked under it, as plain text.
+  assert.match((await text(`${at} .pd-titled > .pd-mention:first-child`)) as string, /^@\S+/);
+  assert.equal(await text(`${at} .pd-titled-preview`), "please clean up the export");
+  assert.doesNotMatch((await text(at)) as string, /\*|a\.pdf/);
   assert.equal(await count(page, `${at} .pd-original *`), 0, "not drawn until it is opened");
 
   await page.click(`${at} .pd-titled button`);
@@ -318,6 +322,78 @@ test("a prompt whose session has a title is drawn as the title, and its popover 
   await page.press("Escape");
   await page.until(`document.querySelector(${literal(`${original}:popover-open`)}) === null`);
   assert.deepEqual(await problems(), []);
+});
+
+test("under a title stand at most three lines of the prompt, its blocks as plain text", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted(
+    [
+      "# Plan",
+      "",
+      "1. read the **design**",
+      "2. <img src=x> write the `test`",
+      "",
+      "word ".repeat(400),
+    ].join("\n"),
+  );
+  talk.put(1, BOT, { say: "title", markdown: "Do the plan" }, { thread: prompt });
+  await column(talk);
+  const preview = `${block(prompt)} .pd-titled-preview`;
+  assert.equal(
+    ((await text(preview)) as string).split("\n").slice(0, 3).join("\n"),
+    "Plan\n1. read the design\n2. <img src=x> write the test",
+  );
+  assert.equal(await count(page, `${preview} img`), 0);
+  const line = await page.eval<number>(
+    `parseFloat(getComputedStyle(document.querySelector(${literal(preview)})).lineHeight)`,
+  );
+  const box = await rect(page, preview);
+  assert.ok(box.height > line * 2 && box.height < line * 3.5, `${box.height} of ${line}`);
+  assert.ok(((await text(preview)) as string).length <= 1000, "not the whole prompt");
+});
+
+test("a prompt too long to read as Markdown is marked in its preview as in the message", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted(`abc\u202Edef ${"word ".repeat(4_000)}`);
+  talk.put(1, BOT, { say: "title", markdown: "Long one" }, { thread: prompt });
+  await column(talk);
+  const shown = (await text(`${block(prompt)} .pd-titled-preview`)) as string;
+  assert.ok(shown.startsWith("abc[U+202E]def"), shown.slice(0, 40));
+});
+
+test("a copy of a titled message keeps its parts apart and leaves the count of files out", async () => {
+  const talk = emptied();
+  const prompt = talk.put(
+    2,
+    ALICE,
+    { text: "please clean up" },
+    { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
+  );
+  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  await column(talk);
+  await page.eval(
+    `void getSelection().selectAllChildren(document.querySelector(${literal(`${block(prompt)} .pd-titled`)}))`,
+  );
+  assert.match((await copy(page)).text, /^@\S+ Export cleanup ?\nplease clean up$/);
+});
+
+test("a long title starts on the mention's line", async () => {
+  const long = new Talk();
+  long.say("title", "Update the setup guide for the new store folder. ".repeat(3));
+  await column(long);
+  const top = (selector: string) =>
+    page.eval<number>(`document.querySelector(${literal(selector)}).getClientRects()[0].top`);
+  const [mention, title] = [await top(".pd-titled .pd-mention"), await top(".pd-titled-title")];
+  assert.ok(Math.abs(mention - title) < 8, `${mention} and ${title}`);
+});
+
+test("a prompt that only says its title has no second line saying it again", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted("Issue  567");
+  talk.put(1, BOT, { say: "title", markdown: "issue 567" }, { thread: prompt });
+  await column(talk);
+  assert.equal(await count(page, `${block(prompt)} .pd-titled`), 1);
+  assert.equal(await count(page, `${block(prompt)} .pd-titled-preview`), 0);
 });
 
 test("a link in the original asks before it opens, and the question outlives the popover", async () => {

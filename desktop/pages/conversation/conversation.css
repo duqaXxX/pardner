@@ -137,30 +137,45 @@
   background: var(--color-agent);
 }
 
-/* A prompt drawn as its session's title (`titled.tsx`): the title, the popover's button on its line and the count of its files. */
+/* A prompt drawn as its session's title (`titled.tsx`): the mention, the title, the popover's button on its line and the count of its
+   files, over the prompt's first lines. */
 .pd-titled {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-gap);
+  white-space: normal;
 }
 
 .pd-titled-title {
-  min-width: 0;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
 }
 
 .pd-titled .pd-button {
-  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 22px;
   height: 22px;
+  margin-left: var(--space-gap);
+  vertical-align: middle;
 }
 
 .pd-titled-files {
+  margin-left: var(--space-gap);
+  white-space: nowrap;
   color: var(--color-muted);
   font-size: 12px;
   user-select: none;
+}
+
+/* Three lines of the prompt at most, on a row of their own. */
+.pd-titled-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  color: var(--color-muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 /* The message as it was written, under its button and toward the column's end, flipped where it does not fit; a long one scrolls. */
