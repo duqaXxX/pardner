@@ -67,8 +67,12 @@
   display: flex;
   flex: 0 1 auto;
   align-items: baseline;
-  gap: 6px;
   min-width: 0;
+}
+
+/* The title is written `Verb(subject)`: the verb in semibold, the parentheses and the subject in the regular weight. */
+.pd-call-paren {
+  flex: none;
 }
 
 .pd-call-words {
@@ -145,6 +149,46 @@
   line-height: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A failed hook's row: its mark and words in red on one line, cut at the end, and the opener's chevron. */
+.pd-call-hook {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-del-text);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+}
+
+.pd-hook-mark {
+  flex: none;
+}
+
+.pd-hook-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-call-hook:disabled {
+  opacity: 0.4;
+}
+
+.pd-call-hook svg {
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
 }
 
 .pd-call-show {
@@ -229,13 +273,19 @@
   border-left: var(--space-tool-guide) solid var(--color-line);
 }
 
-/* The first row of a body stands 2 under its head, each later one right under the row above. */
+/*
+ * The first row of a body stands 8 under its head, each later one right under the row above. The body stands apart as an open fold's list
+ * does (its guide line, its indent) on the ground of a code block.
+ */
 .pd-body {
+  margin-left: var(--space-tool-indent);
+  border-left: var(--space-tool-guide) solid var(--color-line);
+  background: var(--color-code-bg);
   margin-top: calc(-1 * var(--rows-gap, var(--space-gap)));
 }
 
 .pd-body-first {
-  margin-top: calc(2px - var(--rows-gap, var(--space-gap)));
+  margin-top: calc(8px - var(--rows-gap, var(--space-gap)));
 }
 
 .pd-body-text,
@@ -285,7 +335,8 @@
   color: var(--color-del-text);
 }
 
-.pd-diff-number {
+.pd-diff-number,
+.pd-body-number {
   color: var(--color-muted);
 }
 

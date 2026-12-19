@@ -109,8 +109,10 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // Closing every window leaves the app running: the menu bar item and the notifications are the
   // app too (P10 design 4.7). Without a listener Electron quits.
   app.on("window-all-closed", () => {});
-  // Chromium's resolver answers nothing: a script's name lookups (WebRTC, dns-prefetch) end here.
-  app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND");
+  // Chromium's resolver answers nothing: a script's name lookups (WebRTC, dns-prefetch) end here. `^NOTFOUND` is the
+  // value that fails a name before any resolver (net/base/host_mapping_rules.h, Chromium 156); the older `~NOTFOUND` is
+  // an ordinary name now, which a remote `.local` ICE candidate sent over mDNS to the local network.
+  app.commandLine.appendSwitch("host-resolver-rules", "MAP * ^NOTFOUND");
   // The system bar of "Show scroll bars: always" takes 15 px and shows at rest; "when scrolling" is the overlay bar
   // of #397 (design 4.1). The key goes into the app's own preferences, so the Mac's setting is never touched. AppKit
   // reads it as the process starts: a first launch that finds another value keeps that bar until it quits, and every

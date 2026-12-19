@@ -2,12 +2,14 @@
  * `/stop` typed in a thread, through the word's flow: the turn-end message is on the reply the stop ended,
  * and the line that says the stop is a notice below it with none (the turn-end message goes on the
  * session's last reply, never on a notice of the daemon's own). A goal is still set after a stop:
- * the notice says so, with the owner's own words escaped.
+ * the notice says so, with the owner's own words escaped. An agent the stop ends says its end in the
+ * reply still open, else in the notice, whichever of the agent's `stopped` notification and the
+ * stopped turn's result comes first.
  */
 import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { test } from "node:test";
-import type { RequestHandler, StartOptions } from "../../../src/agent/seam.ts";
+import type { RequestHandler, SessionEvent, StartOptions } from "../../../src/agent/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import {
@@ -74,6 +76,7 @@ test(
       description: "watch",
       callId: null,
       agentType: null,
+      effort: null,
       background: true,
       parentTaskId: null,
     });
@@ -147,3 +150,168 @@ test("a stop on a goal says it is still set, the owner's words escaped", LIMIT, 
     })}`,
   );
 });
+
+/** A background agent's frames: the call that starts it, its task and the call's result. */
+function agentFrames(call: string, task: string, description: string): SessionEvent[] {
+  return [
+    { type: "call_started", callId: call, toolName: "delegate", input: {}, parentCallId: null },
+    {
+      type: "task_started",
+      taskId: task,
+      kind: "subagent",
+      taskType: null,
+      description,
+      callId: call,
+      agentType: "implementer",
+      effort: null,
+      background: true,
+      parentTaskId: null,
+    },
+    {
+      type: "call_ended",
+      callId: call,
+      isError: false,
+      output: null,
+      images: [],
+      fileChange: null,
+      model: null,
+      parentCallId: null,
+    },
+  ];
+}
+
+/** The `stopped` notification `stopTask` makes the agent send, with the time and calls it reports. */
+function stoppedEnd(task: string): SessionEvent {
+  return {
+    type: "task_ended",
+    taskId: task,
+    status: "stopped",
+    summary: "stopped",
+    durationMs: 40000,
+    calls: 2,
+    callId: null,
+    report: null,
+    reportSent: false,
+    foldNamed: false,
+  };
+}
+
+/** A background agent whose tasks `/stop` ends one by one, with the order of their words set by the test. */
+class Stoppable extends Background {
+  override readonly capabilities = {
+    ...PLAIN_CAPABILITIES,
+    backgroundTasks: true,
+    subagents: true,
+  };
+  /** Runs before the session's `interrupt()` is handled. */
+  beforeInterrupt: (() => void) | null = null;
+  /** `stopTask` waits for this, then returns. */
+  stopping: ((taskId: string) => Promise<void>) | null = null;
+
+  override async start(options: StartOptions, requests: RequestHandler) {
+    const session = await super.start(options, requests);
+    const interrupt = session.interrupt.bind(session);
+    session.interrupt = async () => {
+      this.beforeInterrupt?.();
+      await interrupt();
+    };
+    session.stopTask = async (taskId) => {
+      await this.stopping?.(taskId);
+    };
+    return session;
+  }
+}
+
+const END = '\u2713 Agent "Fix the fold" stopped \u00b7 40s \u00b7 2 calls';
+
+test(
+  "an agent a stop ends says its end in the reply still open when its notification comes before the result",
+  LIMIT,
+  async (t) => {
+    const agent = new Stoppable();
+    const world = await HoldWorld.make(t, { agent });
+    agent.next(say("launching it"), hold());
+    const ref = await world.opened("launch it");
+    const process = world.process();
+    for (const event of agentFrames("call-1", "task-1", "Fix the fold")) process.emit(event);
+    await world.settle();
+    agent.beforeInterrupt = () => process.emit(stoppedEnd("task-1"));
+    await world.says("/stop", ref.thread);
+    await world.settle();
+    const [reply, notice] = replies(world, ref);
+    assert.ok(reply !== undefined && notice !== undefined);
+    assert.ok(reply.text.includes(END), reply.text);
+    assert.equal(notice.text, texts.STOPPED_THREAD, "the notice repeats nothing");
+  },
+);
+
+test(
+  "an agent a stop ends says its end in the notice when its notification comes after the reply closed",
+  LIMIT,
+  async (t) => {
+    const agent = new Stoppable();
+    const world = await HoldWorld.make(t, { agent });
+    agent.next(say("launching it"), hold());
+    const ref = await world.opened("launch it");
+    const process = world.process();
+    for (const event of agentFrames("call-1", "task-1", "Fix the fold")) process.emit(event);
+    await world.settle();
+    // `stopTask` answers once the interrupted turn's result has closed the reply.
+    agent.stopping = async (task) => {
+      await world.settle();
+      process.emit(stoppedEnd(task));
+      await world.settle();
+    };
+    await world.says("/stop", ref.thread);
+    await world.settle();
+    const [reply, notice] = replies(world, ref);
+    assert.ok(reply !== undefined && notice !== undefined);
+    assert.ok(!reply.text.includes(END), "the closed reply is not written again");
+    assert.equal(notice.text, `${texts.STOPPED_THREAD}\n${END}`);
+  },
+);
+
+test(
+  "a stop with the session idle and an agent in the background says its end in the notice",
+  LIMIT,
+  async (t) => {
+    const agent = new Stoppable();
+    const world = await HoldWorld.make(t, { agent });
+    agent.next(say("launching it"), hold());
+    const ref = await world.opened("launch it");
+    const process = world.process();
+    for (const event of agentFrames("call-1", "task-1", "Fix the fold")) process.emit(event);
+    process.release();
+    await world.settle();
+    await world.says("/stop", ref.thread);
+    await world.settle();
+    // The process closes with its tasks: what they ran for and the calls they made are not known.
+    const notice = world.shown(ref).at(-1);
+    assert.equal(notice, `${texts.STOPPED_THREAD}\n\u2713 Agent "Fix the fold" stopped`);
+  },
+);
+
+test(
+  "the agents a channel's stop ended are not said by a later stop of the thread",
+  LIMIT,
+  async (t) => {
+    // The channel's answer is one line for the whole channel: the thread's lines wait for a stop of
+    // the thread, which must not say them for a later turn.
+    const agent = new Stoppable();
+    const world = await HoldWorld.make(t, { agent });
+    agent.next(say("launching it"), hold());
+    const ref = await world.opened("launch it");
+    const process = world.process();
+    for (const event of agentFrames("call-1", "task-1", "Fix the fold")) process.emit(event);
+    process.release();
+    await world.settle();
+    await world.says("/stop");
+    await world.settle();
+    agent.next(say("again"), hold());
+    await world.says("go on", ref.thread);
+    await world.settle();
+    await world.says("/stop", ref.thread);
+    await world.settle();
+    assert.equal(world.shown(ref).at(-1), texts.STOPPED_THREAD);
+  },
+);

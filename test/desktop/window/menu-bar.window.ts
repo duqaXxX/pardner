@@ -57,8 +57,8 @@ test("Electron loads each image at 1x and 2x: templates in black, a dot in its o
     // Dimmed: no pixel of it is opaque.
     offlineTemplate: image(18, true, []),
     idleTemplate: image(18, true, ["000000"]),
-    "running-light": image(28, false, ["000000", "2a56a6"]),
-    "running-dark": image(28, false, ["7fa9f0", "ffffff"]),
+    "running-light": image(28, false, ["000000", "e8a33d"]),
+    "running-dark": image(28, false, ["e9b04f", "ffffff"]),
     "waiting-light": image(28, false, ["000000", "a9321f"]),
     "waiting-dark": image(28, false, ["ee8b7a", "ffffff"]),
   });

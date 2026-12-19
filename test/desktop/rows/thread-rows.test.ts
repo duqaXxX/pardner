@@ -7,7 +7,11 @@ import { test } from "node:test";
 import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
 import { emptyReading, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
 import { channelJoins } from "../../../desktop/pages/shared/rows/grouping.ts";
-import { answered, buildRows } from "../../../desktop/pages/shared/rows/thread-rows.ts";
+import {
+  answered,
+  buildRows,
+  type ThreadRow,
+} from "../../../desktop/pages/shared/rows/thread-rows.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, READ, Session, START, shape } from "./session.ts";
 
@@ -250,6 +254,79 @@ test("a work's end closes its turn and the next one has its own head and length"
   assert.ok(s.rows[1]?.showsHead);
 });
 
+// MARK: the length on a line of its own
+
+const lined = (s: Session) => buildRows(s.thread, never, open, true);
+const kinds = (rows: readonly ThreadRow[]) => rows.map((row) => row.content.is);
+const words = (rows: readonly ThreadRow[]) =>
+  rows.flatMap(({ content }) => (content.is === "worked" ? [content.duration] : []));
+
+test("the thread's length is a row after the turn's last row, and no head carries it", () => {
+  const s = new Session();
+  s.typed("one");
+  s.line("Read: a.txt");
+  s.answer();
+  s.turnEnd("9s");
+  const rows = lined(s);
+  assert.deepEqual(kinds(rows), ["message", "line", "segment", "worked"]);
+  assert.deepEqual(words(rows), ["9s"]);
+  assert.ok(
+    rows.every((row) => row.duration === undefined),
+    "no head carries the length",
+  );
+  const end = rows.at(-1);
+  assert.equal(end?.head, undefined);
+  assert.equal(end?.time, undefined, "it opens no day");
+  assert.equal(end?.showsHead, false);
+  assert.equal(end?.joins, false);
+  assert.equal(end?.gap, "group", "as far under as the blocks of a reply");
+});
+
+test("a length after a call stands under it, a person's message inside the turn included", () => {
+  const s = new Session();
+  s.line("Read: a.txt");
+  s.turnEnd("4s");
+  assert.deepEqual(kinds(lined(s)), ["line", "worked"]);
+  const t = new Session();
+  t.line("Read: a.txt");
+  t.typed("and also this");
+  t.turnEnd("9s");
+  // The person's message took the turn's head away: the length was shown nowhere before.
+  assert.deepEqual(column(t, "duration"), [undefined, undefined]);
+  assert.deepEqual(words(lined(t)), ["9s"]);
+  assert.equal(lined(t).at(-1)?.content.is, "worked");
+});
+
+test("each turn has its own length row, and a turn-end with no length or no turn-end has none", () => {
+  const s = new Session();
+  s.part(0xa1);
+  s.turnEnd("4s");
+  s.part(0xa2);
+  s.turnEnd("9s");
+  assert.deepEqual(words(lined(s)), ["4s", "9s"]);
+  assert.equal(
+    new Set(lined(s).map((row) => row.id)).size,
+    lined(s).length,
+    "each has an identity",
+  );
+  const empty = new Session();
+  empty.answer();
+  empty.turnEnd("");
+  assert.deepEqual(kinds(lined(empty)), ["segment"]);
+  // A stopped or interrupted turn writes no turn-end message.
+  const stopped = new Session();
+  stopped.answer();
+  assert.deepEqual(kinds(lined(stopped)), ["segment"]);
+});
+
+test("the channel's rows keep the length on the head, as before", () => {
+  const s = new Session();
+  s.answer();
+  s.turnEnd();
+  assert.deepEqual(kinds(s.rows), ["segment"]);
+  assert.deepEqual(column(s, "duration"), ["4s"]);
+});
+
 test("each idle turn has its head and its length", () => {
   const s = new Session();
   s.part(0xa1);
@@ -403,4 +480,19 @@ test("the same views give the same rows and joins, folded one at a time, in one 
     batch.rows.some((row) => row.content.is === "fold"),
     "and a fold",
   );
+});
+
+test("a finished call with a failed hook under it does not fold; the calls around it still do", () => {
+  const s = new Session();
+  s.call("Bash: a", { status: "complete" }, READ);
+  s.call(
+    "Bash: b",
+    {
+      status: "complete",
+      hookFailures: [{ title: "PreToolUse:Bash hook failed", line: "l", text: "l", count: 1 }],
+    },
+    READ,
+  );
+  s.call("Bash: c", { status: "complete" }, READ);
+  assert.deepEqual(shape(s.rows), ["fold(1) Read 1 file", "line Bash: b", "fold(1) Read 1 file"]);
 });

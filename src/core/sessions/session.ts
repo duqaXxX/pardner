@@ -92,6 +92,7 @@ import { LoopReply } from "../reply/loop-card.ts";
 import { Previews } from "../reply/previews.ts";
 import {
   endedLine,
+  type HookFailed,
   type TaskEvent,
   type TaskStarted,
   type TurnEnded,
@@ -169,6 +170,8 @@ export interface EndCard {
   readonly id: string;
   /** The task the agent was given: what a chat draws the card by. */
   readonly agent: string | null;
+  /** The agent's type, the generic word when it names none. */
+  readonly agentType: string;
   readonly title: string;
   readonly body: string;
 }
@@ -206,7 +209,13 @@ export async function writeEnds(
     if (end.text !== "") run.push(end.text);
     if (end.card === null) continue;
     await flush();
-    await renderer.feedCard(end.card.id, end.card.title, end.card.body, end.card.agent);
+    await renderer.feedCard(
+      end.card.id,
+      end.card.title,
+      end.card.body,
+      end.card.agent,
+      end.card.agentType,
+    );
   }
   await flush();
 }
@@ -253,6 +262,7 @@ function isTaskEvent(event: SessionEvent): event is TaskEvent {
  * its turn.
  */
 function callOf(event: SessionEvent): string | null {
+  if (event.type === "hook_failed") return event.callId;
   if ("parentCallId" in event) return event.parentCallId;
   if ("callId" in event && isTaskEvent(event)) return event.callId;
   return null;
@@ -422,8 +432,8 @@ export class ThreadSession {
   // the promise of its disconnect. `close` waits for them before `doneClosing`: the seam's
   // `start` takes no signal, so the process can only be closed once it is there.
   private readonly abandoned = new Set<Promise<void>>();
-  /** Task events that arrived between turns, shown in the next turn's reply. */
-  private held: TaskEvent[] = [];
+  /** Task events and hook failures that arrived between turns, shown in the next turn's reply. */
+  private held: (TaskEvent | HookFailed)[] = [];
   // Tasks that outlived their turn, and the reply whose line each one keeps up to date, for
   // as long as the agent's process lives: an agent can report more than once.
   private readonly taskReplies = new Map<string, TurnRenderer>();
@@ -484,6 +494,9 @@ export class ThreadSession {
   // Tasks `/stop` ended. Claude Code starts no turn to report such a task: its notification
   // stays queued (measured twice on 2026-09-27, Claude Code 2.1.283), so none is awaited.
   private readonly stopped = new Set<string>();
+  // The end lines of agents the owner's `/stop` ended that no reply was open to say: the answer to
+  // that `/stop` carries them (`takeStopEnds`). Cleared when the next stop begins.
+  private stopEnds: string[] = [];
   // True from the start of a process that resumes a session until its first turn. Such a process
   // tells first of the tasks the session before it lost ("didn't finish before the previous
   // session ended", measured 2026-10-18, Claude Code 2.1.302, as the cut of `/stop` or of a forced
@@ -2583,6 +2596,7 @@ export class ThreadSession {
    * owner already reads `Not sent.` or the note, and a further notice would only repeat it.
    */
   async stop(): Promise<boolean | null> {
+    this.stopEnds = [];
     for (const wait of this.settingWaits) wait.abort(new Cancelled());
     // (sync) With no hold open, nothing waits between the call and the lines below.
     const hold = this.deps.holds.cancel(this.channelId, this.threadId);
@@ -2857,6 +2871,7 @@ export class ThreadSession {
           status: "stopped",
           summary: "",
           durationMs: null,
+          calls: null,
           callId: null,
           report: null,
           reportSent: false,
@@ -2895,6 +2910,13 @@ export class ThreadSession {
     } catch (error) {
       logger.warning(`could not interrupt a start in ${this.where}: ${errorName(error)}`);
     }
+  }
+
+  /** The end lines of the agents `stop()` ended that no reply was open to say, once: the answer to the stop says them. */
+  takeStopEnds(): string[] {
+    const ends = this.stopEnds;
+    this.stopEnds = [];
+    return ends;
   }
 
   /**
@@ -4094,8 +4116,6 @@ export class ThreadSession {
         origin?.inBackground(event.taskId) === true &&
         !origin.lineless(event.taskId) &&
         !(this.replyOf.get(origin) instanceof LoopReply);
-      // A task with a line of its own closes it, and its card is the row where it ended: no end text.
-      const carded = lined && line.card !== null;
       // The line of a command (or any task that is not an agent) says how it ended (`Done` or
       // `Failed`, with the time), so its end text would say it twice. The end stays in the list,
       // with no words: it names the reply the report goes into and tells a report turn from a
@@ -4109,9 +4129,7 @@ export class ThreadSession {
         event.taskId,
         lineSays && origin !== undefined
           ? { text: "", card: null, said: { text: line.text, in: origin } }
-          : carded
-            ? { text: "", card: line.card }
-            : line,
+          : line,
       ]);
     }
     if (event.type === "task_ended" && !stopped && !owned) {
@@ -4124,15 +4142,22 @@ export class ThreadSession {
       const reply = this.taskReplies.get(event.taskId) ?? writing;
       const lineless = reply?.lineless(event.taskId) === true;
       const lined = !lineless && reply?.inBackground(event.taskId) === true;
-      if (reply !== null && (lineless || lined)) {
+      // An agent a call waits for ends before its call's result: its line is the call's and,
+      // closed, says neither the count of its calls nor its time, so the end line does.
+      const waits = !lineless && reply?.waitedAgent(event.taskId) === true;
+      if (reply !== null && (lineless || lined || waits)) {
         // The line of a command says its end, so the words come only with a report that lands in
         // another reply than the line's (`inReply`, #186).
         const says =
           !lineless && !waiting && this.lineSaysEnd(event)
             ? { text: "", card: null, said: { text: this.endedLine(event).text, in: reply } }
             : null;
+        // No report turn follows an agent the call waited for: its end is said in its own turn.
         const folds =
-          writing !== null && event.foldNamed && this.deps.agent.capabilities.foldedNotifications;
+          !waits &&
+          writing !== null &&
+          event.foldNamed &&
+          this.deps.agent.capabilities.foldedNotifications;
         if (folds) this.unfolded.set(event.taskId, { reply, end: says });
         if (lineless || waiting) {
           if (writing !== null) await this.writeEnds(writing, [this.endedLine(event)]);
@@ -4146,15 +4171,32 @@ export class ThreadSession {
           else if (writing === null && this.owed().length > 0)
             this.endedAhead.push([event.taskId, says]);
         } else {
-          // The agent's words are the row where it ended: a card, with no end text, where the
-          // conversation is, whichever reply holds the line that closes.
-          const { card } = this.endedLine(event);
-          if (card !== null) {
-            const end: EndLine = { text: "", card };
+          // An agent's end is a line of its own where the conversation is, whichever reply holds
+          // the line that closes, with the agent's words as the card under it.
+          const end = this.endedLine(event);
+          if (this.tasks.get(event.taskId)?.[0] === "subagent") {
             if (writing !== null) await this.writeEnds(writing, [end]);
             else if (this.owed().length > 0) this.endedAhead.push([event.taskId, end]);
           }
         }
+      }
+    }
+    if (
+      event.type === "task_ended" &&
+      stopped &&
+      !owned &&
+      this.tasks.get(event.taskId)?.[0] === "subagent"
+    ) {
+      // An agent the owner's `/stop` stopped says its end too, where the conversation is: in the
+      // reply still open, else in the answer to the stop, whichever of the notification and the
+      // stopped turn's result comes first. No report turn follows it, so nothing else keeps it
+      // (the line's own `Stopped` stays).
+      const writing = this.active?.renderer ?? null;
+      const reply = this.taskReplies.get(event.taskId) ?? writing;
+      if (reply?.inBackground(event.taskId) === true || reply?.waitedAgent(event.taskId) === true) {
+        const end = this.endedLine(event);
+        if (writing !== null) await this.writeEnds(writing, [end]);
+        else this.stopEnds.push(end.text);
       }
     }
     if (
@@ -4262,6 +4304,12 @@ export class ThreadSession {
             this.notified();
             this.showThreadStatus(); // no line of this task's says it: the wait is what changed
           }
+          return;
+        }
+        // A hook that failed between turns (a background agent's, a session's start): no reply is
+        // open to say it, so the next one opens with it.
+        if (event.type === "hook_failed") {
+          this.holdFailure(event);
           return;
         }
         // A compaction comes before every event of its turn that shows something, on
@@ -4547,7 +4595,8 @@ export class ThreadSession {
         }
       }
     }
-    const line = endedLine(text, event.status, event.durationMs, marked);
+    const calls = kind === "subagent" ? event.calls : null;
+    const line = endedLine(text, event.status, event.durationMs, marked, calls);
     const report = this.messageOf(event, kind);
     if (report === null) return { text: line, card: null };
     // Cut by code points, as every other cut of the core: no emoji is split in half.
@@ -4557,10 +4606,18 @@ export class ThreadSession {
         ? `${points.slice(0, texts.MESSAGE_LIMIT - 1).join("")}…`
         : report;
     this.cardsMade += 1;
-    const title = texts.fill(texts.MESSAGE_FROM, { name: agentType ?? name });
+    const title = texts.fill(texts.MESSAGE_FROM, {
+      name: agentType === null ? name : `@${agentType}`,
+    });
     return {
       text: line,
-      card: { id: `message-${this.cardsMade}`, agent: description || null, title, body },
+      card: {
+        id: `message-${this.cardsMade}`,
+        agent: description || null,
+        agentType: agentType ?? name,
+        title,
+        body,
+      },
     };
   }
 
@@ -5385,11 +5442,25 @@ export class ThreadSession {
   }
 
   /**
+   * Keeps a failure for the next reply. The same failure again is kept as the one already held
+   * (its words once, counted by the reply), and past `HOOK_HELD` the rest are dropped.
+   */
+  private holdFailure(event: HookFailed): void {
+    const failures = this.held.filter((held): held is HookFailed => held.type === "hook_failed");
+    if (failures.length >= texts.HOOK_HELD) return;
+    const same = failures.find(
+      (held) =>
+        held.hook === event.hook && held.callId === event.callId && held.text === event.text,
+    );
+    this.held.push(same ?? event);
+  }
+
+  /**
    * The turn the CLI never started to report an ended task, on its own reply (usually the one
    * that started the task, `renderer`; `expireInjectedTurn` resolves it).
    */
   private async standalone(
-    events: readonly TaskEvent[],
+    events: readonly (TaskEvent | HookFailed)[],
     ends: readonly EndLine[],
     aside: boolean,
     renderer: TurnRenderer,

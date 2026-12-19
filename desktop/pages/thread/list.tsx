@@ -117,6 +117,7 @@ function Replies({
     thread,
     (message) => isSystemEvent(message, reading),
     (key) => blocks.has(key),
+    true,
   );
   const { root, bot } = thread;
   const days = dayLabels([root?.time, ...rows.map((row) => row.time)], Date.now());

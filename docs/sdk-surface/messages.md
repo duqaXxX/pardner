@@ -109,6 +109,7 @@ The sections of this page:
 | `SDKTaskNotificationMessage.handback_report` | `text` | field | translate.ts: taskNotification | measured | none |
 | `SDKTaskNotificationMessage` | `usage` | field | translate.ts: taskNotification | reference | none |
 | `SDKTaskNotificationMessage.usage` | `duration_ms` | field | translate.ts: taskNotification | package | none |
+| `SDKTaskNotificationMessage.usage` | `tool_uses` | field | translate.ts: taskNotification | package | none |
 | `SDKTaskProgressMessage` | `description` | field | translate.ts: taskProgress | reference | none |
 | `SDKTaskProgressMessage` | `task_id` | field | translate.ts: taskProgress | reference | none |
 | `SDKTaskProgressMessage` | `tool_use_id` | field | translate.ts: taskProgress | reference | none |
@@ -129,7 +130,6 @@ The sections of this page:
 | `SDKUserMessage` | `tool_use_result` | field | translate.ts: user | reference | P13 |
 | `SDKAssistantMessage.message` | `content` | key | translate.ts: assistant | measured | none |
 | `SDKAssistantMessage.message` | `id` | key | translate.ts: assistant | measured | P20 |
-| `SDKAssistantMessage.message` | `model` | key | translate.ts: assistant | measured | none |
 | `SDKAssistantMessage.message.content[]` | `content` | key | translate.ts: callEnded | measured | none |
 | `SDKAssistantMessage.message.content[]` | `id` | key | translate.ts: callStarted | measured | none |
 | `SDKAssistantMessage.message.content[]` | `input` | key | translate.ts: callStarted | measured | none |
@@ -179,7 +179,6 @@ The sections of this page:
 | `SDKAssistantMessage.message.content[].type` | `"text"` | value | translate.ts: wordsOf | measured | none |
 | `SDKAssistantMessage.message.content[].type` | `"tool_result"` | value | translate.ts: assistant | measured | none |
 | `SDKAssistantMessage.message.content[].type` | `"tool_use"` | value | translate.ts: assistant | measured | none |
-| `SDKAssistantMessage.message.model` | `"<synthetic>"` | value | translate.ts: SYNTHETIC_MODEL, assistant | measured | none |
 | `SDKAssistantMessage.type` | `"assistant"` | value | translate.ts: HANDLERS | reference | none |
 | `SDKBackgroundTasksChangedMessage.subtype` | `"background_tasks_changed"` | value | translate.ts: HANDLERS; session.ts: ClaudeSession.#observe, TASK_RECORDS | package | none |
 | `SDKCompactBoundaryMessage.subtype` | `"compact_boundary"` | value | translate.ts: HANDLERS | reference | P21 |

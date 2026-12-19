@@ -367,8 +367,9 @@ test("the agent's line names the model it runs on, as the agent's list names it"
     id === HAIKU ? "Haiku 4.5" : id,
   );
   const line = sink.tasks.filter((t) => t.id === call);
-  assert.ok(line.at(-1)?.title.endsWith(" · Haiku 4.5"));
-  assert.ok(!(line[0]?.title ?? "").includes("Haiku")); // the result comes after the task starts
+  assert.equal(line.at(-1)?.model, "Haiku 4.5");
+  assert.ok(!line.at(-1)?.title.includes("Haiku"), "the head draws the model, the title has none");
+  assert.equal(line[0]?.model, undefined); // the result comes after the task starts
   assert.deepEqual(sink.notices, []);
 });
 test("a model the list does not hold is shown by its id", async () => {
@@ -376,12 +377,7 @@ test("a model the list does not hold is shown by its id", async () => {
   const [call] = topLevelToolIds(first);
   assert.ok(call !== undefined);
   const [sink] = await render(ranOn(first, call, HAIKU));
-  assert.ok(
-    sink.tasks
-      .filter((t) => t.id === call)
-      .at(-1)
-      ?.title.endsWith(` · ${HAIKU}`),
-  );
+  assert.equal(sink.tasks.filter((t) => t.id === call).at(-1)?.model, HAIKU);
 });
 test("an agent's line is written when its task starts, and has no model when no result comes", async () => {
   const [first = []] = splitTurns(recordedEvents("subagent"));
@@ -404,26 +400,23 @@ test("an agent's line is written when its task starts, and has no model when no 
     [line?.task, line?.agent, line?.details],
     [true, "Run ls and report contents", BACKGROUND],
   );
-  assert.ok(!line?.title.includes("Haiku"));
+  assert.equal(line?.model, undefined);
   // The call's result never comes: the turn's end leaves the line as it is.
   const never = first.filter((event) => event.type !== "call_ended");
   const [unanswered] = await render(never);
-  assert.ok(
-    !unanswered.tasks
-      .filter((t) => t.id === call)
-      .at(-1)
-      ?.title.includes("·"),
-  );
+  assert.equal(unanswered.tasks.filter((t) => t.id === call).at(-1)?.model, undefined);
 });
 test("an agent the call waited for names its model on the card once the call ends", async () => {
   const events = recordedEvents("subagent-foreground");
   const [call] = topLevelToolIds(events);
   assert.ok(call !== undefined);
   const [named] = await renderNamed(ranOn(events, call, HAIKU), () => "Haiku");
-  assert.ok(finals(named.tasks).get(call)?.title.endsWith(" · Haiku"));
-  const [plain] = await render(events);
-  assert.ok(!finals(plain.tasks).get(call)?.title.includes(" · Haiku"));
-  assert.ok(!(finals(plain.tasks).get(call)?.title ?? "").includes("claude"));
+  assert.equal(finals(named.tasks).get(call)?.model, "Haiku");
+  const unnamed = events.map((event) =>
+    event.type === "call_ended" ? { ...event, model: null } : event,
+  );
+  const [plain] = await render(unnamed);
+  assert.equal(finals(plain.tasks).get(call)?.model, undefined);
 });
 
 test("a turn that only starts an agent still gets its last text from its end", async () => {
@@ -467,6 +460,7 @@ test("a command the call waited for and left running keeps its closed call line 
     status: "completed",
     summary: "done",
     durationMs: 1,
+    calls: null,
     callId: null,
     report: null,
     reportSent: false,
@@ -1921,6 +1915,7 @@ function started(
     description: "Look around",
     callId,
     agentType: null,
+    effort: null,
     background,
     parentTaskId: null,
   };
@@ -2168,6 +2163,7 @@ test("a subagent's words are a card of the daemon's, closed on its title and ope
     "Message from mechanical",
     "Sat Oct 24 22:03:05 CEST 2026",
     "Sleep then date",
+    "mechanical",
   );
   const [card] = sink.tasks;
   assert.equal(card?.id, "message-1");
@@ -2178,6 +2174,7 @@ test("a subagent's words are a card of the daemon's, closed on its title and ope
   assert.equal(card?.task, true);
   assert.equal(card?.message, true);
   assert.equal(card?.agent, "Sleep then date");
+  assert.equal(card?.agentType, "mechanical");
 });
 
 test("an ending that stops the calls draws a call still running as stopped (#10)", async () => {

@@ -61,6 +61,17 @@ export interface LineFold {
 export const foldSentence = (fold: LineFold, count: number): string =>
   (count === 1 ? fold.one : fold.many).replaceAll("{n}", String(count));
 
+/** A hook of the owner's that failed on a call, as the bot writes it (`HookFailure`): the row's title and last line, and all it said. */
+export interface HookFailure {
+  readonly title: string;
+  readonly line: string;
+  readonly text: string;
+  readonly count: number;
+}
+
+/** The most rows a line draws: five distinct failures and the row that counts the rest. */
+const HOOK_ROWS = 6;
+
 /** A `TaskUpdate` as the bot writes it into a line's body: without `id`, `name` and `folded`, `startedAt` as wall-clock milliseconds. */
 export interface LineFields {
   readonly title: string;
@@ -76,6 +87,13 @@ export interface LineFields {
   readonly startedAt?: number;
   /** The task an agent was given, on that agent's line and on its reply. */
   readonly agent?: string;
+  /** The type of the agent whose line it is: only a newer bot writes it, on every agent's line. */
+  readonly agentType?: string;
+  /** The display name of the model that agent ran on, and the effort its call asked for. */
+  readonly model?: string;
+  readonly effort?: string;
+  /** The hooks that failed on this call, or on a call inside this agent. */
+  readonly hookFailures?: readonly HookFailure[];
   /** The file the call named, as the agent wrote it (file-content design, 3.1). */
   readonly path?: string;
   /** The words the line's tool folds finished calls by. */
@@ -111,9 +129,24 @@ function readPreview(value: unknown): LinePreview | undefined {
   };
 }
 
+/** The failures of a line's body: the well-formed ones, at most `HOOK_ROWS`; none when no one is. */
+function readFailures(value: unknown): HookFailure[] {
+  if (!Array.isArray(value)) return [];
+  const failures: HookFailure[] = [];
+  for (const each of value) {
+    if (!isRecord(each) || failures.length === HOOK_ROWS) continue;
+    const { title, line, text, count } = each;
+    if (typeof title === "string" && typeof line === "string" && typeof text === "string")
+      if (typeof count === "number" && Number.isInteger(count) && count > 0)
+        failures.push({ title, line, text, count });
+  }
+  return failures;
+}
+
 function readLine(o: unknown): LineFields | undefined {
   if (!isRecord(o) || typeof o.title !== "string" || !STATUSES.includes(o.status)) return undefined;
   const preview = readPreview(o.preview);
+  const hookFailures = readFailures(o.hookFailures);
   const startedAt = jsonNumber(o.startedAt);
   const fold =
     Array.isArray(o.fold) && o.fold.length === 2 && o.fold.every((word) => typeof word === "string")
@@ -130,6 +163,10 @@ function readLine(o: unknown): LineFields | undefined {
     ...(preview && { preview }),
     ...(startedAt !== undefined && { startedAt }),
     ...(typeof o.agent === "string" && { agent: o.agent }),
+    ...(typeof o.agentType === "string" && { agentType: o.agentType }),
+    ...(typeof o.model === "string" && { model: o.model }),
+    ...(typeof o.effort === "string" && { effort: o.effort }),
+    ...(hookFailures.length > 0 && { hookFailures }),
     ...(typeof o.path === "string" && { path: o.path }),
     ...(fold && { fold }),
   };

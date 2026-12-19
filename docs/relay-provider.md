@@ -44,7 +44,7 @@ and its end text and card follow where it ended. A reply with no prompt (a sched
 opened a reply of its own) writes its lines with no `re`. `task` writes a text (kind 1, `re` the prompt when
 there is one, content `say` `task` and
 the line) when it first sees a call, and an edit (kind 11, `re` the line's text) when the line's status,
-output or preview differs from what was last written; `finish` writes an edit for each line it closes that
+output, model or preview differs from what was last written (the model arrives with an agent's launch result, after the line was first written); `finish` writes an edit for each line it closes that
 differs in any field. The line is the core's `TaskUpdate` without `id`, `name` and `folded`, with `startedAt`
 in wall-clock milliseconds. A content past the room of a message has its longest field (the preview's body,
 the details or the output) cut at a line end with `… +N lines`, a single line past the room between

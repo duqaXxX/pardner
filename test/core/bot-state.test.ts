@@ -435,6 +435,7 @@ test("a thread is working while a background task outlives its prompt, whatever 
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: false,
     parentTaskId: null,
   });
@@ -467,6 +468,7 @@ test("a thread is working while a background task outlives its prompt, whatever 
     status: "completed",
     summary: "done",
     durationMs: null,
+    calls: null,
     callId: null,
     report: null,
     reportSent: false,
@@ -515,6 +517,7 @@ test("the chat is told when a bind, a defaults word or work in a thread may have
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: false,
     parentTaskId: null,
   });

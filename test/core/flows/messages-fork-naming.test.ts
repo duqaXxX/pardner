@@ -390,6 +390,7 @@ test("the rename waits for a report turn the core already expects", async (t) =>
     status: "completed",
     summary: "done",
     durationMs: null,
+    calls: null,
     callId: null,
     report: null,
     reportSent: false,

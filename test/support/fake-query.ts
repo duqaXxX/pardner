@@ -58,6 +58,8 @@ export interface HookRun {
 /** Entries Claude Code appends to the session's transcript, at this point of a batch. */
 export interface TranscriptWrite {
   readonly written: readonly JsonObject[];
+  /** Another file than the session's: a subagent's own (`<session>/subagents/agent-<task>.jsonl`). */
+  readonly to?: string;
 }
 
 export interface EndOfStream {
@@ -83,8 +85,8 @@ export function hook(event: HookRun["hook"], input: Record<string, unknown>): Ho
   return { hook: event, input };
 }
 
-export function written(entries: readonly JsonObject[]): TranscriptWrite {
-  return { written: entries };
+export function written(entries: readonly JsonObject[], to?: string): TranscriptWrite {
+  return to === undefined ? { written: entries } : { written: entries, to };
 }
 
 export function fail(error: Error): StreamFailure {
@@ -324,8 +326,8 @@ export class FakeQuery implements QueryHandle {
   }
 
   /** Appends whole lines, as Claude Code does before it yields the record that follows. */
-  #write({ written: entries }: TranscriptWrite): void {
-    const path = this.#script.transcript;
+  #write({ written: entries, to }: TranscriptWrite): void {
+    const path = to ?? this.#script.transcript;
     if (path === undefined) throw new Error("the script names no transcript");
     appendFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
   }

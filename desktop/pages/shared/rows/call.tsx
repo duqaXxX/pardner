@@ -9,18 +9,21 @@ import { characters } from "../markdown/marks.ts";
 import { refKey } from "../reading/ids.ts";
 import { runLine } from "../reading/naming.ts";
 import type { LineState, WorkLine } from "../reading/thread.ts";
-import { diffLines } from "./diff.ts";
+import { diffLines, numberedLine } from "./diff.ts";
 import {
   agentDetails,
   bodyRow,
   callCount,
   callKey,
+  type HookRow,
   headWords,
+  hookRows,
   type LineForm,
   type LineMark,
   lineForm,
   lineMark,
   lineStateWords,
+  numbersLines,
   type Reply,
   replyContent,
   shownTitle,
@@ -125,7 +128,13 @@ function CallHead({
   const title = (
     <span className="pd-call-title">
       <Cut className="pd-call-verb" text={verb} />
-      {subject !== undefined && <Cut className="pd-call-subject" text={subject} />}
+      {subject !== undefined && (
+        <>
+          <span className="pd-call-paren">(</span>
+          <Cut className="pd-call-subject" text={subject} />
+          <span className="pd-call-paren">)</span>
+        </>
+      )}
     </span>
   );
   const after = words !== undefined && <bdi className="pd-call-words">{words}</bdi>;
@@ -157,6 +166,41 @@ function CallHead({
       {stands && <span className={`pd-call-state pd-call-${stands.tone}`}>{stands.text}</span>}
       {calls !== undefined && <span className="pd-call-count">{calls}</span>}
     </div>
+  );
+}
+
+// MARK: a failed hook
+
+/** A failed hook's row under a head: the mark and its words in red on one line, and a click opens all it said. */
+function HookRowView({
+  row,
+  onOpenReply,
+}: {
+  row: HookRow;
+  onOpenReply: ((reply: Reply) => void) | undefined;
+}) {
+  const { reply } = row;
+  const said = (
+    <>
+      <span className="pd-hook-mark" aria-hidden="true">
+        ✗
+      </span>
+      <bdi className="pd-hook-words">{row.words}</bdi>
+    </>
+  );
+  if (reply === undefined) return <div className="pd-call-hook">{said}</div>;
+  return (
+    <button
+      type="button"
+      className="pd-call-hook"
+      disabled={!onOpenReply}
+      onClick={onOpenReply && (() => onOpenReply(reply))}
+    >
+      {said}
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m6 3.5 4.5 4.5L6 12.5" />
+      </svg>
+    </button>
   );
 }
 
@@ -203,6 +247,10 @@ export function LineRow({
         onOpenFile={onOpenFile}
       />
       {details !== undefined && <div className="pd-call-text">{details}</div>}
+      {hookRows(fields).map((row, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a line's rows keep their places
+        <HookRowView key={at} row={row} onOpenReply={onOpenReply} />
+      ))}
       {under?.is === "show" && (
         <button type="button" className="pd-call-show" disabled={!open} onClick={open}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -284,6 +332,32 @@ const Diff = ({ text, more }: { text: string; more: boolean }) => (
   </div>
 );
 
+/**
+ * A row of a created file's body: each line on its own block, its number a muted column and its text hung under the text, so that a wrapped
+ * line never continues under the number. The number is text, so that a copy is the body as written; `more` is as in `Diff`.
+ */
+const Numbered = ({ text, more }: { text: string; more: boolean }) => (
+  <div className="pd-body-text">
+    {text.split("\n").map((line, at, lines) => {
+      const { number, text: words } = numberedLine(line);
+      // The number is as wide as its padding says, and one space: in a monospace font, as many `ch`.
+      const hang = number === "" ? undefined : `${number.length + 1}ch`;
+      return (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: a body's lines keep their places
+          key={at}
+          className="pd-body-line"
+          style={hang === undefined ? undefined : { paddingLeft: hang, textIndent: `-${hang}` }}
+        >
+          {number !== "" && <span className="pd-body-number">{number} </span>}
+          {words}
+          {(more || at < lines.length - 1) && "\n"}
+        </div>
+      );
+    })}
+  </div>
+);
+
 // The body whose footer was used by keyboard: the footer that takes its place, on another row, takes the focus.
 let refocus: string | undefined;
 
@@ -314,6 +388,8 @@ export function LineBody({
     <div className={`pd-body${place}`}>
       {preview.language === "diff" ? (
         <Diff text={row.text} more={more} />
+      ) : numbersLines(preview) ? (
+        <Numbered text={row.text} more={more} />
       ) : (
         // A `pre` draws no line for a final line end: where the body goes on, one more keeps an empty last line.
         <pre className="pd-body-text">

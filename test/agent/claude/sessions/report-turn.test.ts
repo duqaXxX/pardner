@@ -180,11 +180,13 @@ test("a report turn after a restart renders into the one reply that is the last 
   const texts = h.replies().map(plain);
   assert.equal(texts.length, 2, texts.join("\n---\n"));
   // The reply rested while the agent worked, and the report that ended it is in its message (the
-  // memory chat has no separate ending); the agent's card is the row where it ended, with no end
-  // text. A daemon that never saw the agent start cannot tell
+  // memory chat has no separate ending), under the agent's end line. A daemon that never saw the agent start cannot tell
   // it from a new task in the background (a resumed task keeps its id, and nothing else says
   // so): the continuing call's line becomes the task's, a line the memory chat leaves out.
-  assert.deepEqual(texts, ["SENT\n\n✓ sleep 20\nREPORTED\nPINEAPPLE", "KIWI"]);
+  assert.deepEqual(texts, [
+    'SENT\n\n✓ sleep 20\n✓ Agent "Test background agent" finished · 35s · 2 calls\nREPORTED\nPINEAPPLE',
+    "KIWI",
+  ]);
 });
 
 test("a report turn in the daemon that saw the first call opens its own reply below the waiting one", async (t) => {
@@ -195,10 +197,10 @@ test("a report turn in the daemon that saw the first call opens its own reply be
   assert.equal(texts.length, 4, texts.join("\n---\n"));
   assert.deepEqual(texts, [
     // What the turn that started the agent said, the waiting reply's ending included.
-    "STARTED\nNOTED",
+    'STARTED\n\n✓ Agent "Test background agent" finished · 5s · 1 call\nNOTED',
     // The call that continues the agent draws no card; the terminal writes `Resuming agent` instead.
     "⎿ Resuming agent a0d6cae\n\nSENT",
-    '✓ Agent "Test background agent" finished · 35s\nREPORTED\nPINEAPPLE',
+    '✓ Agent "Test background agent" finished · 35s · 2 calls\nREPORTED\nPINEAPPLE',
     "KIWI",
   ]);
 });

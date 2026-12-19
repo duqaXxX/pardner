@@ -207,7 +207,12 @@ no check covers them here.
   transcript queue (drained every 100 ms otherwise) before it yields a turn's `result`. On
   2026-10-29 (SDK 0.3.312) a turn's `goal_status` and `stop_hook_summary` lines were on disk when
   its `result` arrived in 13 turns of 13 without it and 10 of 10 with it; claims P33 and P42 see
-  the order again on each release. The SDK runs a hook from the loop that queues the stream's
+  the order again on each release. The failed hooks of a call are `attachment` lines too, each with
+  the id of its call (`hook_non_blocking_error`, and `hook_blocking_error` for a PostToolUse hook
+  that exits 2; measured on Claude Code 2.1.352, 2026-12-19). A subagent's own calls and their
+  hooks are in `<session>/subagents/agent-<task_id>.jsonl`, which `agent-files.ts` reads; a
+  PreToolUse hook that exits 2 leaves no record there, only its call's failed result. The SDK runs
+  a hook from the loop that queues the stream's
   records and does not await it (`readMessages`, `sdk.mjs` 0.3.312), which `ClaudeSession.#work`
   orders behind the records that came before it.
 - `listing.ts` derives the folder of a folder's transcripts by a rule read in the package's

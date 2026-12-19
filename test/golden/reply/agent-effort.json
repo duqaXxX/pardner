@@ -1,0 +1,197 @@
+{
+ "recording": "agent-effort",
+ "turns": [
+  {
+   "calls": [
+    {
+     "call": "task",
+     "update": {
+      "agent": "Fix the fold",
+      "agentType": "implementer",
+      "calls": 0,
+      "details": "Running in background",
+      "effort": "low",
+      "folded": null,
+      "id": "toolu_01AgentCall",
+      "message": false,
+      "name": "Agent",
+      "output": null,
+      "preview": null,
+      "startedAt": 0,
+      "status": "in_progress",
+      "task": true,
+      "title": "Agent: Fix the fold"
+     }
+    },
+    {
+     "call": "task",
+     "update": {
+      "agent": "Fix the fold",
+      "agentType": "implementer",
+      "calls": 0,
+      "details": "Running in background",
+      "effort": "low",
+      "folded": null,
+      "id": "toolu_01AgentCall",
+      "message": false,
+      "model": "claude-haiku-5-5",
+      "name": "Agent",
+      "output": null,
+      "preview": null,
+      "startedAt": 0,
+      "status": "in_progress",
+      "task": true,
+      "title": "Agent: Fix the fold"
+     }
+    },
+    {
+     "call": "task",
+     "update": {
+      "agent": "Fix the fold",
+      "agentType": "implementer",
+      "calls": 0,
+      "details": null,
+      "effort": "low",
+      "folded": null,
+      "id": "toolu_01AgentCall",
+      "message": false,
+      "model": "claude-haiku-5-5",
+      "name": "Agent",
+      "output": null,
+      "preview": null,
+      "startedAt": 0,
+      "status": "complete",
+      "task": true,
+      "title": "Agent: Fix the fold"
+     }
+    },
+    {
+     "call": "task",
+     "update": {
+      "agent": "Fix the fold",
+      "agentType": "implementer",
+      "calls": 0,
+      "details": null,
+      "effort": "low",
+      "folded": null,
+      "id": "toolu_01AgentCall",
+      "message": false,
+      "model": "claude-haiku-5-5",
+      "name": "Agent",
+      "output": "hi The fold is fixed.",
+      "preview": null,
+      "startedAt": 0,
+      "status": "complete",
+      "task": true,
+      "title": "Agent: Fix the fold"
+     }
+    },
+    {
+     "call": "finish",
+     "closing": []
+    },
+    {
+     "call": "close_out"
+    }
+   ],
+   "result_set": false,
+   "running_tasks": []
+  }
+ ],
+ "whole": {
+  "calls": [
+   {
+    "call": "task",
+    "update": {
+     "agent": "Fix the fold",
+     "agentType": "implementer",
+     "calls": 0,
+     "details": "Running in background",
+     "effort": "low",
+     "folded": null,
+     "id": "toolu_01AgentCall",
+     "message": false,
+     "name": "Agent",
+     "output": null,
+     "preview": null,
+     "startedAt": 0,
+     "status": "in_progress",
+     "task": true,
+     "title": "Agent: Fix the fold"
+    }
+   },
+   {
+    "call": "task",
+    "update": {
+     "agent": "Fix the fold",
+     "agentType": "implementer",
+     "calls": 0,
+     "details": "Running in background",
+     "effort": "low",
+     "folded": null,
+     "id": "toolu_01AgentCall",
+     "message": false,
+     "model": "claude-haiku-5-5",
+     "name": "Agent",
+     "output": null,
+     "preview": null,
+     "startedAt": 0,
+     "status": "in_progress",
+     "task": true,
+     "title": "Agent: Fix the fold"
+    }
+   },
+   {
+    "call": "task",
+    "update": {
+     "agent": "Fix the fold",
+     "agentType": "implementer",
+     "calls": 0,
+     "details": null,
+     "effort": "low",
+     "folded": null,
+     "id": "toolu_01AgentCall",
+     "message": false,
+     "model": "claude-haiku-5-5",
+     "name": "Agent",
+     "output": null,
+     "preview": null,
+     "startedAt": 0,
+     "status": "complete",
+     "task": true,
+     "title": "Agent: Fix the fold"
+    }
+   },
+   {
+    "call": "task",
+    "update": {
+     "agent": "Fix the fold",
+     "agentType": "implementer",
+     "calls": 0,
+     "details": null,
+     "effort": "low",
+     "folded": null,
+     "id": "toolu_01AgentCall",
+     "message": false,
+     "model": "claude-haiku-5-5",
+     "name": "Agent",
+     "output": "hi The fold is fixed.",
+     "preview": null,
+     "startedAt": 0,
+     "status": "complete",
+     "task": true,
+     "title": "Agent: Fix the fold"
+    }
+   },
+   {
+    "call": "finish",
+    "closing": []
+   },
+   {
+    "call": "close_out"
+   }
+  ],
+  "result_set": false,
+  "running_tasks": []
+ }
+}

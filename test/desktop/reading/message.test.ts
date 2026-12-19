@@ -677,6 +677,9 @@ test("a line is a task with a title and a status, and its optional fields read b
     message: true,
     calls: 3.9,
     agent: "a",
+    agentType: "implementer",
+    model: "Sonnet 5.5",
+    effort: "high",
     path: "p",
     startedAt: 1_700_000_000_000,
     fold: ["One call", "{n} calls"],
@@ -693,6 +696,9 @@ test("a line is a task with a title and a status, and its optional fields read b
       message: true,
       calls: 3,
       agent: "a",
+      agentType: "implementer",
+      model: "Sonnet 5.5",
+      effort: "high",
       path: "p",
       startedAt: 1_700_000_000_000,
       fold: { one: "One call", many: "{n} calls" },
@@ -715,6 +721,9 @@ test("a line is a task with a title and a status, and its optional fields read b
     calls: "5",
     task: 1,
     startedAt: "now",
+    agentType: 3,
+    model: ["Sonnet"],
+    effort: null,
   });
   assert.deepEqual(odd, {
     is: "line",
@@ -725,6 +734,38 @@ test("a line is a task with a title and a status, and its optional fields read b
   assert.deepEqual(read({ kind: 11, text: { task: { status: "error" } } }).body, {
     is: "unreadable",
   });
+});
+
+test("a line's hook failures read by shape: well-formed ones only, at most six, none when there is none", () => {
+  const task = (hookFailures: unknown) =>
+    (
+      read({ kind: 1, text: { say: "task", task: { title: "x", status: "error", hookFailures } } })
+        .body as { fields: { hookFailures?: unknown } }
+    ).fields.hookFailures;
+  const one = { title: "PreToolUse:Bash hook failed", line: "boom", text: "all of it", count: 2 };
+  assert.deepEqual(task([one]), [one]);
+  // Unknown keys stay out; a malformed entry is dropped, the rest kept.
+  assert.deepEqual(
+    task([
+      { ...one, extra: 1 },
+      { ...one, count: 0 },
+      { ...one, count: 1.5 },
+      { ...one, count: "2" },
+      { ...one, line: 3 },
+      { title: "t" },
+      null,
+      "x",
+    ]),
+    [one],
+  );
+  // A row that only counts the failures left out has no text.
+  const more = { title: "+2 more hook failures", line: "", text: "", count: 2 };
+  assert.deepEqual(task([more]), [more]);
+  assert.equal(task(Array.from({ length: 9 }, () => one)) instanceof Array, true);
+  assert.equal((task(Array.from({ length: 9 }, () => one)) as unknown[]).length, 6);
+  assert.equal(task([]), undefined);
+  assert.equal(task("x"), undefined);
+  assert.equal(task([{ title: "t" }]), undefined);
 });
 
 test("a call's body is cut into rows of 200 lines, a record in one", () => {

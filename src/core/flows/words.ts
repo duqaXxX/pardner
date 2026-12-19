@@ -51,8 +51,11 @@ export interface WordPlace {
  * the stop leaves set and the next message resumes, as the terminal's Esc does (measured
  * 2026-10-20, Claude Code 2.1.303).
  */
-function stoppedText(goal: string | null, deps: FlowDeps): string {
-  if (goal === null) return texts.STOPPED_THREAD;
+function stoppedText(goal: string | null, deps: FlowDeps, ends: readonly string[]): string {
+  // The agents the stop ended that no reply was open to say, as the model wrote their tasks.
+  const said = [texts.STOPPED_THREAD, ...ends.map((end) => deps.chat.escape(end, "notice"))];
+  const head = said.join("\n");
+  if (goal === null) return head;
   // The owner's own words: a mention or a mark in them must not act in the notice.
   const condition = deps.chat.escape(oneLine(goal, TITLE_LIMIT), "notice");
   const clear = deps.agent.words.goalClear;
@@ -60,7 +63,7 @@ function stoppedText(goal: string | null, deps: FlowDeps): string {
     clear === null
       ? fill(texts.GOAL_STILL_ACTIVE, { condition })
       : fill(texts.GOAL_STILL_ACTIVE_CLEAR, { condition, clear });
-  return `${texts.STOPPED_THREAD}\n${line}`;
+  return `${head}\n${line}`;
 }
 
 /**
@@ -147,7 +150,9 @@ export function threadStop(
     // The answer goes under the ending and turn-end message of the reply the stop cut short.
     if (stopped) await session.stopLanded();
     if (stopped !== null) {
-      const said = stopped ? stoppedText(session.goal, deps) : texts.NOTHING_TO_STOP_THREAD;
+      const said = stopped
+        ? stoppedText(session.goal, deps, session.takeStopEnds())
+        : texts.NOTHING_TO_STOP_THREAD;
       await talk.tell(ref, said, { stays: true });
     }
     return stopped !== false;

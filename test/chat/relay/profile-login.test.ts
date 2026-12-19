@@ -127,7 +127,7 @@ test(
   async () => {
     const r = await rig({ space: true });
     const time = stepClock();
-    let b = await started(r, time, (p) => p.account(ACCOUNT));
+    const b = await started(r, time, (p) => p.account(ACCOUNT));
     try {
       await b.until(async () => (await accounts(r)).length === 1);
       time.advance(INTERVAL);

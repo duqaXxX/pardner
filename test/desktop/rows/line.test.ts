@@ -13,15 +13,15 @@ import {
   callCount,
   callsWords,
   endWords,
-  firstSaid,
   formWords,
   headWords,
+  hookRows,
   isStop,
   lineForm,
   lineMark,
   lineStateWords,
+  numbersLines,
   OUTPUT_LINES,
-  plain,
   replyContent,
   shownTitle,
   tooltip,
@@ -129,7 +129,9 @@ test("the form of a line is chosen by its fields, and the words of an agent's ro
   assert.equal(lineForm(of({ message: true })), "message");
   assert.equal(lineForm(of({ agent: "" })), "agent-asked");
   assert.equal(formWords("agent-asked"), "Asked an agent");
-  assert.equal(formWords("agent-replied"), "Agent replied");
+  assert.equal(formWords("agent-asked", true), undefined, "a newer bot names the agent's type");
+  assert.equal(formWords("agent-replied"), "Agent replied", "an older bot's reply line");
+  assert.equal(formWords("agent-replied", true), undefined, "a newer bot's card has its own title");
   assert.equal(formWords("call"), undefined);
   assert.equal(formWords("message"), undefined);
 });
@@ -148,46 +150,68 @@ test("the calls of an agent are counted once it is closed", () => {
   assert.equal(count({ calls: 3 }), undefined);
 });
 
-test("the reply row shows the first line that says something", () => {
-  assert.equal(firstSaid("\n  \n\n# Result\nmore"), "# Result");
-  assert.equal(firstSaid("---\n```\nThe tests pass."), "The tests pass.");
-  assert.equal(firstSaid("one line"), "one line");
-  assert.equal(firstSaid("--\r\nété\u2028x"), "été");
-  assert.equal(firstSaid("**\u2029\u0667"), "\u0667");
-  assert.equal(firstSaid(" \n\n"), undefined);
-  assert.equal(firstSaid(""), undefined);
-  assert.equal(firstSaid(undefined), undefined);
+test("a newer bot's agent says its calls on its end line, so its head counts none", () => {
+  const count = (fields: Record<string, unknown>) => callCount(of(fields));
+  assert.equal(count({ agent: "look", agentType: "Agent", calls: 3 }), undefined);
+  assert.equal(
+    count({ agent: "look", agentType: "implementer", status: "error", calls: 3 }),
+    undefined,
+  );
+  assert.equal(
+    count({ agent: "look", calls: 3 }),
+    "3 calls",
+    "an older bot's line keeps its count",
+  );
 });
 
-test("a preview shows its words without their markup", () => {
-  assert.equal(plain("**Counts**"), "Counts");
-  assert.equal(plain("a *quiet* word"), "a quiet word");
-  assert.equal(plain("run `ls -la` here"), "run ls -la here");
-  assert.equal(plain("see [the guide](https://example.com/guide) now"), "see the guide now");
-  assert.equal(plain("**Counts** and `x` and [t](u)"), "Counts and x and t");
-  assert.equal(plain("see ![chart](https://example.com/a.png)"), "see chart");
-  assert.equal(plain("![](https://example.com/x.png) done"), " done");
-  assert.equal(plain("**Counts** (In `/srv/example/demo`):"), "Counts (In /srv/example/demo):");
+test("a newer bot's agent head is its type, its task, its model and its effort", () => {
+  const f = of({
+    agent: "Fix the fold",
+    agentType: "implementer",
+    model: "Sonnet 5.5",
+    effort: "high",
+  });
+  assert.equal(lineForm(f), "agent-asked");
+  assert.deepEqual(shownTitle(f, "agent-asked", undefined), {
+    verb: "implementer",
+    subject: "Fix the fold",
+  });
+  assert.equal(headWords(f, "agent-asked"), "\u00b7 Sonnet 5.5 \u00b7 high");
+  assert.equal(
+    tooltip(f, "agent-asked"),
+    "implementer(Fix the fold)\n\u00b7 Sonnet 5.5 \u00b7 high",
+  );
+  const noEffort = of({ agent: "Fix the fold", agentType: "implementer", model: "Sonnet 5.5" });
+  assert.equal(headWords(noEffort, "agent-asked"), "\u00b7 Sonnet 5.5");
+  const bare = of({ agent: "Fix the fold", agentType: "Agent" });
+  assert.equal(headWords(bare, "agent-asked"), undefined);
+  assert.deepEqual(shownTitle(bare, "agent-asked", undefined), {
+    verb: "Agent",
+    subject: "Fix the fold",
+  });
+  const older = of({ agent: "Fix the fold", model: "Sonnet 5.5" });
+  assert.deepEqual(shownTitle(older, "agent-asked", undefined), { verb: "Asked an agent" });
+  assert.equal(headWords(older, "agent-asked"), "Fix the fold", "no type: today's head");
 });
 
-test("plain words and unclosed markup come back as written", () => {
-  assert.equal(plain("six tests pass"), "six tests pass");
-  assert.equal(plain("a **b"), "a **b");
-  assert.equal(plain("snake_case_name and 2 * 3"), "snake_case_name and 2 * 3");
-  assert.equal(plain("  two  spaces"), "  two  spaces");
-  assert.equal(plain(""), "");
+test("a type and a task are drawn as words, their marks written out", () => {
+  const f = of({ agent: "fix\u202Ethe fold", agentType: "impl\u202E", model: "Son\u202Enet" });
+  const { verb, subject } = shownTitle(f, "agent-asked", undefined);
+  assert.equal(verb, "impl[U+202E]");
+  assert.equal(subject, "fix[U+202E]the fold");
+  assert.equal(headWords(f, "agent-asked"), "\u00b7 Son[U+202E]net");
 });
 
-test("a line over the Markdown cap comes back as written", () => {
-  const long = "**word** ".repeat(5000);
-  assert.equal(plain(long), long);
-});
-
-test("an agent's reply says the first line of its output without its markup", () => {
-  const f = of({ agent: "look", message: true, output: "\n**Counts**: 3 files\nmore" });
-  assert.equal(headWords(f, "agent-replied"), "Counts: 3 files");
-  assert.equal(tooltip(f, "agent-replied"), "Agent replied\nCounts: 3 files");
-  assert.equal(headWords(of({ agent: "look", message: true }), "agent-replied"), undefined);
+test("an agent's reply is its card's title, with no first line of its output", () => {
+  const f = call("Message from @look", {
+    agent: "look",
+    agentType: "look",
+    message: true,
+    output: "**Counts**: 3 files",
+  });
+  assert.equal(headWords(f, "agent-replied"), undefined);
+  assert.equal(tooltip(f, "agent-replied"), "Message from @look");
+  assert.deepEqual(shownTitle(f, "agent-replied", undefined), { verb: "Message from @look" });
 });
 
 test("an agent's task is its head and its details stand apart", () => {
@@ -204,7 +228,7 @@ const WRITTEN = `e${"\u0301".repeat(30)}[U+0301]`;
 test("a call line writes the marks of a Character after the 30th (#280)", () => {
   assert.equal(
     tooltip(call("Run: a", { details: `$ ${STACKED}` }), "call"),
-    `Run: a\n$ ${WRITTEN}`,
+    `Run(a)\n$ ${WRITTEN}`,
   );
   assert.equal(tooltip(call("Read"), "call", `/a/${STACKED}`), `/a/${WRITTEN}`);
   assert.equal(headWords(call("Bash", { details: `${STACKED} done` }), "call"), `${WRITTEN} done`);
@@ -213,7 +237,7 @@ test("a call line writes the marks of a Character after the 30th (#280)", () => 
 test("every head's tooltip holds its title and its details in full", () => {
   const f = call("Bash", { details: "ls -la /srv/example/project && cat a.txt" });
   assert.equal(tooltip(f, "call"), "Bash\nls -la /srv/example/project && cat a.txt");
-  assert.equal(tooltip(call("Run: ls"), "call"), "Run: ls");
+  assert.equal(tooltip(call("Run: ls"), "call"), "Run(ls)");
   assert.equal(
     tooltip(f, "call", "/a/b/c.swift"),
     "/a/b/c.swift\nls -la /srv/example/project && cat a.txt",
@@ -223,7 +247,7 @@ test("every head's tooltip holds its title and its details in full", () => {
     "Asked an agent\nlook at the tests",
   );
   const hidden = call("Run: a\u202Eb\u200B", { details: "$ a\u202Eb\u200B" });
-  assert.equal(tooltip(hidden, "call"), "Run: a[U+202E]b[U+200B]\n$ a[U+202E]b[U+200B]");
+  assert.equal(tooltip(hidden, "call"), "Run(a[U+202E]b[U+200B])\n$ a[U+202E]b[U+200B]");
   assert.equal(
     tooltip(f, "call", "/a/\u202Ec.swift"),
     "/a/[U+202E]c.swift\nls -la /srv/example/project && cat a.txt",
@@ -245,7 +269,7 @@ test("a head's title marks its verb as prose and its subject as code", () => {
   });
   assert.equal(
     tooltip(run, "call"),
-    "Run \u2764\uFE0F: echo a[U+FE0F][U+202E]b\n$ echo a[U+FE0F][U+202E]b",
+    "Run \u2764\uFE0F(echo a[U+FE0F][U+202E]b)\n$ echo a[U+FE0F][U+202E]b",
   );
 });
 
@@ -253,7 +277,7 @@ test("a head's title writes the call's path from the bound folder, and an agent'
   const path = "/srv/example/project/a.txt";
   const f = call(`Read: ${path}`, { path });
   assert.equal(shownTitle(f, "call", "/srv/example/project").subject, "a.txt");
-  assert.equal(tooltip(f, "call"), `Read: ${path}`, "the tooltip keeps the whole path");
+  assert.equal(tooltip(f, "call"), `Read(${path})`, "the tooltip keeps the whole path");
   assert.deepEqual(shownTitle(of({ agent: "x" }), "agent-asked", undefined), {
     verb: "Asked an agent",
   });
@@ -301,7 +325,7 @@ test("a subject cut inside a Character is still the command or the path", () => 
 test("a head's details are marked by what they are", () => {
   const bash = call("Bash: ls", { details: "$ ls \u202Egp.txt" });
   assert.equal(headWords(bash, "call"), "$ ls [U+202E]gp.txt");
-  assert.equal(tooltip(bash, "call"), "Bash: ls\n$ ls [U+202E]gp.txt");
+  assert.equal(tooltip(bash, "call"), "Bash(ls)\n$ ls [U+202E]gp.txt");
   assert.equal(
     headWords(call("Bash: echo", { details: "$ echo \u2764\uFE0F" }), "call"),
     "$ echo \u2764[U+FE0F]",
@@ -316,8 +340,16 @@ test("a head's details are marked by what they are", () => {
   });
   assert.equal(headWords(asked, "agent-asked"), "look \u2764\uFE0F at [U+202E]x");
   assert.equal(agentDetails(asked, "agent-asked"), "Bash: ls \u2764\uFE0F[U+202E]\nRead: a.txt");
-  const said = of({ agent: "x", message: true, output: "Said \u2764\uFE0F\u202E it" });
-  assert.equal(headWords(said, "agent-replied"), "Said \u2764\uFE0F[U+202E] it");
+  const said = call("Message from @x\u2764\uFE0F\u202E", {
+    agent: "x",
+    agentType: "x",
+    message: true,
+    output: "y",
+  });
+  assert.equal(
+    shownTitle(said, "agent-replied", undefined).verb,
+    "Message from @x\u2764\uFE0F[U+202E]",
+  );
   const preview = {
     title: "Write(a.txt)",
     summary: "Wrote 2 lines to /srv/a\uFE0F\u202Eb.txt",
@@ -351,10 +383,17 @@ test("a final line end is no hidden line", () => {
 
 test("a reply's content is the whole output and its title, for a card of words alone", () => {
   const output = `# Result\n${"line\n".repeat(400)}`;
-  assert.deepEqual(replyContent(of({ agent: "look", message: true, output })), {
-    title: "Agent replied",
+  const reply = call("Message from @look", {
+    agent: "look",
+    agentType: "look",
+    message: true,
     output,
   });
+  assert.deepEqual(replyContent(reply), { title: "Message from @look", output });
+  // An older bot's reply line names no type: its window keeps the words the app wrote for it.
+  const older = call("Message from look", { agent: "look", message: true, output });
+  assert.deepEqual(replyContent(older), { title: "Agent replied", output });
+  assert.deepEqual(shownTitle(older, "agent-replied", undefined), { verb: "Agent replied" });
   assert.equal(replyContent(of({ message: true, output: "x" }))?.title, "Agent(look)");
   assert.equal(replyContent(of({ output: "x" })), undefined);
   assert.equal(replyContent(of({ agent: "look", message: true })), undefined);
@@ -470,4 +509,151 @@ test("a body's row writes its invisible code points as their numbers", () => {
     bodyRow(bodyOf("+🟩 1 a\u200Bb\u202E\r"), 0, false)?.text,
     "+🟩 1 a[U+200B]b[U+202E]\r",
   );
+});
+
+const write = (summary: string, title = "Write(src/a.ts)") =>
+  call("Write", {
+    path: "/srv/p/src/a.ts",
+    preview: { title, summary, body: "1 a", language: "" },
+  });
+
+test("a preview's title is drawn as its verb and its path, the path as code (G)", () => {
+  assert.deepEqual(shownTitle(write("Wrote 1 line to src/a.ts"), "call", "/srv/p"), {
+    verb: "Write",
+    subject: "src/a.ts",
+  });
+  const hidden = write("Added 1 line", "Update(a\u202Eb.txt)");
+  assert.deepEqual(shownTitle(hidden, "call", undefined), {
+    verb: "Update",
+    subject: "a[U+202E]b.txt",
+  });
+  assert.equal(tooltip(hidden, "call"), "Update(a[U+202E]b.txt)\nAdded 1 line");
+});
+
+test("the Write summary drops its path when the title already shows it (F)", () => {
+  const f = write("Wrote 12 lines to src/a.ts");
+  assert.equal(headWords(f, "call"), "Wrote 12 lines");
+  assert.equal(tooltip(f, "call"), "Write(src/a.ts)\nWrote 12 lines");
+  assert.equal(headWords(write("Wrote 1 line to src/a.ts"), "call"), "Wrote 1 line");
+});
+
+test("a summary stays whole when it names another path, none, or is all of the suffix", () => {
+  assert.equal(headWords(write("Wrote 2 lines to src/b.ts"), "call"), "Wrote 2 lines to src/b.ts");
+  assert.equal(
+    headWords(write("Wrote 2 lines to ssrc/a.ts"), "call"),
+    "Wrote 2 lines to ssrc/a.ts",
+  );
+  assert.equal(
+    headWords(write("Added 1 line, removed 1 line"), "call"),
+    "Added 1 line, removed 1 line",
+  );
+  assert.equal(headWords(write(" to src/a.ts"), "call"), " to src/a.ts", "nothing would be left");
+  assert.equal(
+    headWords(write("Wrote 2 lines to src/a.ts", "Write"), "call"),
+    "Wrote 2 lines to src/a.ts",
+    "a title with no path shows none",
+  );
+});
+
+test("the path of a summary is written as code: hidden characters are numbered", () => {
+  const f = write("Wrote 2 lines\u202E to src/a.ts");
+  assert.equal(headWords(f, "call"), "Wrote 2 lines[U+202E]");
+});
+
+test("only a created file's body numbers its lines", () => {
+  const preview = (more: Record<string, unknown>) => {
+    const { preview } = call("Write", {
+      preview: { title: "Write(a.txt)", summary: "", body: "1 a", language: "", ...more },
+    });
+    assert.ok(preview);
+    return preview;
+  };
+  assert.equal(numbersLines(preview({})), true);
+  assert.equal(numbersLines(preview({ language: "diff" })), false, "a diff has its own numbers");
+  assert.equal(numbersLines(preview({ plain: true })), false, "plain words are no file");
+  assert.equal(numbersLines(preview({ plain: true, record: true })), false);
+  assert.equal(
+    numbersLines(preview({ body: " 1 a\n 2 b\n10 c" })),
+    false,
+    "the numbers run 1, 2, 3",
+  );
+  assert.equal(
+    numbersLines(preview({ body: " 1 a\n 2 b\n 3 c" })),
+    true,
+    "the core's padded numbers",
+  );
+  assert.equal(
+    numbersLines(preview({ body: "1 a\n2 b\n… +3 lines" })),
+    true,
+    "the count of the lines not shown ends it",
+  );
+  assert.equal(numbersLines(preview({ body: "… +3 lines" })), false, "a count alone is no file");
+  assert.equal(
+    numbersLines(preview({ body: "404 not found" })),
+    false,
+    "a leading number that is no line's stays words",
+  );
+  assert.equal(
+    numbersLines(preview({ body: "1 results\n2024 rows" })),
+    false,
+    "every line carries its own number",
+  );
+  assert.equal(numbersLines(preview({ body: "" })), false, "an empty body numbers none");
+});
+
+test("a failed hook is a row of its words, with what it said behind a click", () => {
+  const f = call("Bash(npm test)", {
+    hookFailures: [
+      {
+        title: "PreToolUse:Bash hook failed",
+        line: "TypeError: boom",
+        text: "Traceback\nTypeError: boom",
+        count: 1,
+      },
+      { title: "PostToolUse:Edit hook failed", line: "bad", text: "bad", count: 23 },
+    ],
+  });
+  assert.deepEqual(hookRows(f), [
+    {
+      words: "PreToolUse:Bash hook failed: TypeError: boom",
+      reply: {
+        title: "PreToolUse:Bash hook failed",
+        output: "```\nTraceback\nTypeError: boom\n```",
+      },
+    },
+    {
+      words: "PostToolUse:Edit hook failed \u00d723: bad",
+      reply: { title: "PostToolUse:Edit hook failed", output: "```\nbad\n```" },
+    },
+  ]);
+  assert.deepEqual(hookRows(call("Bash(ls)")), []);
+});
+
+test("a hook's window text is fenced longer than any backticks it holds, and its marks are written out", () => {
+  const f = call("Bash(ls)", {
+    hookFailures: [
+      { title: "Pre\u202E hook failed", line: "a\u202Eb", text: "x ``` y\n`````", count: 1 },
+    ],
+  });
+  const [row] = hookRows(f);
+  assert.equal(row?.words, "Pre[U+202E] hook failed: a[U+202E]b");
+  assert.equal(row?.reply?.title, "Pre[U+202E] hook failed");
+  // The window shows the text verbatim: no mark is rewritten in it.
+  assert.equal(row?.reply?.output, "``````\nx ``` y\n`````\n``````");
+});
+
+test("a row that counts the failures left out is words alone, nothing to open", () => {
+  const f = call("Bash(ls)", {
+    hookFailures: [{ title: "+3 more hook failures", line: "", text: "", count: 3 }],
+  });
+  assert.deepEqual(hookRows(f), [{ words: "+3 more hook failures" }]);
+});
+
+test("a hook failure on a failed call keeps the call's own output under it", () => {
+  const f = call("Bash(ls)", {
+    status: "error",
+    output: "boom",
+    hookFailures: [{ title: "t hook failed", line: "l", text: "l", count: 1 }],
+  });
+  assert.deepEqual(underHead(f), { is: "output", text: "boom" });
 });

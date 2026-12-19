@@ -134,8 +134,83 @@ test("a bot's reply has one head, with the turn's length, and Writing under a he
   talk.turnEnd("9s");
   await arrives(page, talk, from);
   await page.until(`document.querySelector('${segment} .pd-note') === null`);
-  assert.match((await texts(`${lineRow(call)} .pd-msg-time`))[0] as string, / · worked for 9s$/);
+  assert.doesNotMatch((await texts(`${lineRow(call)} .pd-msg-time`))[0] as string, /worked/);
   assert.equal(await count(".pd-msg-head"), 2, "alice's prompt and the bot's reply");
+  assert.deepEqual(await texts(".pd-thread-rows > :last-child .pd-note"), ["Worked for 9s"]);
+});
+
+/** The colour and the other facts of the line that says a turn's length, and the row it stands in. */
+const lengthLine = (selector: string) =>
+  page.eval<{
+    color: string;
+    muted: string;
+    size: string;
+    select: string;
+    cursor: string;
+    button: boolean;
+    last: boolean;
+  }>(
+    `(() => {
+      const note = document.querySelector(${literal(`${selector} .pd-note`)});
+      const probe = document.createElement("i");
+      probe.style.color = "var(--color-muted)";
+      document.body.append(probe);
+      const muted = getComputedStyle(probe).color;
+      probe.remove();
+      const style = getComputedStyle(note);
+      return {
+        color: style.color, muted, size: style.fontSize, select: style.userSelect, cursor: style.cursor,
+        button: note.closest("button, a, [role=button]") !== null,
+        last: note.closest(".pd-thread-row") === document.querySelector(".pd-thread-rows").lastElementChild,
+      };
+    })()`,
+  );
+
+test("the turn's length is a muted line of its own under the turn's last row, never beside a head", async () => {
+  const talk = session();
+  const call = talk.line("Read: a.txt");
+  talk.answer("All done.");
+  talk.turnEnd("9s");
+  await list(page, talk);
+  const end = '[data-row^="w"]';
+  assert.deepEqual(await texts(`${end} .pd-note`), ["Worked for 9s"]);
+  const line = await lengthLine(end);
+  assert.equal(line.color, line.muted);
+  assert.equal(line.size, "12px");
+  assert.equal(line.select, "none", "not selectable, as the other notes");
+  assert.notEqual(line.cursor, "pointer", "not clickable");
+  assert.equal(line.button, false);
+  assert.ok(line.last, "the last row of the list");
+  assert.equal(await count(`${end} .pd-msg-head`), 0, "it has no head of its own");
+  assert.doesNotMatch((await texts(".pd-msg-time")).join(" "), /worked/, "no time carries it");
+  // It hangs on the text's column, 42 in, as the rows with no head do, under the answer's text.
+  assert.equal(await left(`${end} .pd-note`), await left(`${lineRow(call)} .pd-call-head`));
+  const above = await page.eval<number>(
+    `[...document.querySelectorAll('[data-row^="a"]')].at(-1).getBoundingClientRect().bottom`,
+  );
+  const under = await page.eval<number>(
+    `document.querySelector('${end}').getBoundingClientRect().top`,
+  );
+  assert.equal(under - above, 16, "as far under the answer as the blocks of a reply stand apart");
+});
+
+test("the turn's length shows when a person's message stands inside the turn", async () => {
+  const talk = session();
+  talk.line("Read: a.txt");
+  talk.put(1, ALICE, { markdown: "and one more thing" }, { inThread: true });
+  talk.answer("Did both.");
+  talk.turnEnd("5s");
+  await list(page, talk);
+  assert.deepEqual(await texts('[data-row^="w"] .pd-note'), ["Worked for 5s"]);
+  assert.doesNotMatch((await texts(".pd-msg-time")).join(" "), /worked/);
+});
+
+test("a turn that was stopped draws no length line", async () => {
+  const talk = session();
+  talk.line("Read: a.txt");
+  talk.answer("Half of it.");
+  await list(page, talk);
+  assert.equal(await count('[data-row^="w"]'), 0);
 });
 
 test("an answer still being written says so beside its head's time", async () => {
@@ -170,6 +245,50 @@ test("a person's text and a bot's prose take the row in a thread, and so does th
   assert.ok((await width(`${messageRow(mine)} .pd-msg-body`)) > 800);
   assert.ok((await width(`${messageRow(theirs)} .pd-md p`)) > 800);
   assert.ok((await width(`${messageRow(theirs)} .pd-md-code`)) > 800);
+});
+
+/** The top and bottom of the row `selector` names. */
+const edges = (selector: string) =>
+  page.eval<{ top: number; bottom: number }>(
+    `(() => { const r = document.querySelector(${literal(selector)}).getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom }; })()`,
+  );
+/** How far under the row `above` the row `below` stands. */
+const apart = async (above: string, below: string) =>
+  (await edges(below)).top - (await edges(above)).bottom;
+
+test("the blocks of a reply stand 16 apart, a preview's body 8 under its head, and a message 20 under the one above", async () => {
+  const talk = session();
+  const reply = (markdown: string) => talk.put(1, BOT, { markdown }, { inThread: true });
+  const first = reply("First, I read.");
+  const read = talk.line("Read: a.txt");
+  const second = reply("Then I wrote.");
+  const write = talk.line("Write", {
+    preview: {
+      title: "Write(a.txt)",
+      summary: "Wrote 2 lines",
+      body: "1 one\n2 two",
+      language: "",
+    },
+  });
+  const third = reply("Done.");
+  const person = talk.put(1, ALICE, { markdown: "thanks" }, { inThread: true });
+  const again = talk.put(1, ALICE, { markdown: "and more" }, { inThread: true });
+  await list(page, talk);
+  const row = (ref: [number, number]) => messageRow(ref);
+  assert.equal(await apart(row(first), lineRow(read)), 16, "a call under a text");
+  assert.equal(await apart(lineRow(read), row(second)), 16, "a text under a call");
+  assert.equal(await apart(row(second), lineRow(write)), 16);
+  const head = await edges(`${lineRow(write)} .pd-call-head`);
+  const body = await edges('[data-row="l' + write[1] + '.0"] .pd-body');
+  assert.equal(body.top - head.bottom, 8, "the body stands 8 under its head");
+  assert.equal(
+    await apart('[data-row="l' + write[1] + '.0"]', row(third)),
+    16,
+    "a text under a body",
+  );
+  assert.equal(await apart(row(third), row(person)), 20, "a person's message opens a head");
+  assert.equal(await apart(row(person), row(again)), 16, "a message under the same author's");
 });
 
 // MARK: what the bot and the machine say

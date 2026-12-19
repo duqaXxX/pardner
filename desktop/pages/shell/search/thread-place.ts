@@ -28,7 +28,7 @@ export type ThreadWay =
   /** The thread opens in the side column; `place` is none when it draws no row at all. */
   | { readonly is: "session"; readonly place: ThreadPlace | undefined };
 
-/** The position a row stands at in the relay's sequence; none for a preview's body row, which belongs to the call above it. */
+/** The position a row stands at in the relay's sequence; none for a preview's body row, which belongs to the call above it, and for the turn's length, which no hit is. */
 function positionOf({ content }: ThreadRow): number | undefined {
   switch (content.is) {
     case "message":
@@ -42,6 +42,7 @@ function positionOf({ content }: ThreadRow): number | undefined {
     case "fold":
       return content.fold.lines[0]?.position;
     case "body":
+    case "worked":
       return undefined;
   }
 }
@@ -79,6 +80,7 @@ export function threadWay(channel: Channel | undefined, opening: Opening): Threa
     thread,
     () => false,
     () => false,
+    true,
   );
   const at = (row: string, exact: boolean, unfold?: string): ThreadWay => ({
     is: "session",

@@ -135,6 +135,7 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "daemon tool": ["P49"],
   "folder trust": ["P34"],
   "stop hooks": ["P42"],
+  "hook failures": ["P52", "P53"],
   "settings mode": ["P37"],
   "logged out": ["P39"],
   "api error": ["P40"],
@@ -2161,6 +2162,92 @@ async function stopHooks(s: Stage): Promise<Seen> {
   return { P42: observation(ran.length > 0, holds, detail) };
 }
 
+/** What the hooks of the P52 and P53 scene say on stderr: their exit 1 and exit 2. */
+const HOOK_WORDS = { pre: "pre hook says no", post: "post hook says no" } as const;
+
+/**
+ * The hooks that failed on `call`, read as the back end gives them: the PreToolUse hook that
+ * exited 1 (a `hook_non_blocking_error` of the transcript) and the PostToolUse hook that exited 2
+ * (a `hook_blocking_error`), each with the call's id and its own words, the transcript's prefix and
+ * `[<command>]: ` taken off. The control is the call itself: Claude may not run one.
+ */
+function hooksOnCall(events: readonly SessionEvent[], call: string | undefined): Observation {
+  if (call === undefined) return observation(false, false, "no Bash call was made");
+  const failed = ofType(events, "hook_failed").filter((event) => event.callId === call);
+  const lines = Object.fromEntries(failed.map((event) => [event.hook, event.line]));
+  const holds =
+    failed.length === 2 &&
+    lines["PreToolUse:Bash"] === HOOK_WORDS.pre &&
+    lines["PostToolUse:Bash"] === HOOK_WORDS.post;
+  const detail = holds
+    ? ""
+    : `the call's hook failures: ${JSON.stringify(failed.map((event) => event.hook))}, words as set: ${
+        lines["PreToolUse:Bash"] === HOOK_WORDS.pre && lines["PostToolUse:Bash"] === HOOK_WORDS.post
+      }`;
+  return observation(true, holds, detail, holds ? { hooks: Object.keys(lines).sort() } : {});
+}
+
+/**
+ * P52: a Bash call of the session's own whose PreToolUse hook exits 1 and whose PostToolUse hook
+ * exits 2 gives two `hook_failed` events, each with the call's id and the hook's own words.
+ */
+export function judgeHookFailures(events: readonly SessionEvent[]): Observation {
+  const call = ofType(events, "call_started").find(
+    (event) => event.toolName === "Bash" && event.parentCallId === null,
+  );
+  return hooksOnCall(events, call?.callId);
+}
+
+/**
+ * P53: the same hooks on a Bash call of a subagent, whose records are in its own file
+ * (`<session>/subagents/agent-<task_id>.jsonl`), give the same two events with the subagent's
+ * call id.
+ */
+export function judgeAgentHookFailures(events: readonly SessionEvent[]): Observation {
+  const call = ofType(events, "call_started").find(
+    (event) => event.toolName === "Bash" && event.parentCallId !== null,
+  );
+  return hooksOnCall(events, call?.callId);
+}
+
+/**
+ * P52 and P53: a session in a folder of its own whose project settings run a PreToolUse hook that
+ * exits 1 and a PostToolUse hook that exits 2 on every Bash call, in one Haiku turn that runs
+ * `echo` and one that has a subagent run it. The subagent may end after the turn does: its failures
+ * are waited for.
+ */
+async function hookFailures(s: Stage): Promise<Seen> {
+  const cwd = join(s.root, "hook-failures");
+  await mkdir(join(cwd, ".claude"), { recursive: true });
+  const hook = (command: string) => [{ matcher: "Bash", hooks: [{ type: "command", command }] }];
+  await writeFile(
+    join(cwd, ".claude", "settings.json"),
+    JSON.stringify({
+      hooks: {
+        PreToolUse: hook(`echo '${HOOK_WORDS.pre}' >&2; exit 1`),
+        PostToolUse: hook(`echo '${HOOK_WORDS.post}' >&2; exit 2`),
+      },
+    }),
+  );
+  const live = await s.open(cwd, { settingsSources: ["project"] });
+  const own = await live.turn("Use the Bash tool to run: echo HERON. Then reply: done");
+  const from = live.events.length;
+  await live.turn(
+    "Use the Agent tool to start a subagent with the prompt: Use the Bash tool to run: echo EGRET. Then reply with the single word READY. When it has ended, reply: done",
+  );
+  const inside = (events: SessionEvent[]) => {
+    const call = ofType(events, "call_started").find((event) => event.parentCallId !== null);
+    return (
+      ofType(events, "hook_failed").filter((event) => event.callId === call?.callId).length >= 2
+    );
+  };
+  await live.until(from, inside, ENDED_LIMIT);
+  return {
+    P52: judgeHookFailures(own.events),
+    P53: judgeAgentHookFailures(live.events.slice(from)),
+  };
+}
+
 /**
  * Two sessions with no login, so no token is spent, against one record of trust in the place the
  * daemon reads it (`recordPath`): the folder it trusts, and the one it names as not trusted.
@@ -3232,6 +3319,7 @@ export async function runScenes(
       ["daemon tool", () => daemonTool(s)],
       ["folder trust", () => folderTrust(s)],
       ["stop hooks", () => stopHooks(s)],
+      ["hook failures", () => hookFailures(s)],
       ["settings mode", () => settingsMode(s)],
       ["logged out", () => loggedOut(s)],
       ["api error", () => apiError(s)],

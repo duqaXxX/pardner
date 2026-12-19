@@ -1003,7 +1003,7 @@ test("an owner answer behind a wrong guess takes the turn-end message once the r
 
 // A background agent's end, as the SDK delivered it (recorded 2026-09-24): its summary is the
 // agent's result, not a status line.
-function agentEnd(taskId: string, toolUseId: string): Item {
+function agentEnd(taskId: string, toolUseId: string, ended: Record<string, unknown> = {}): Item {
   return {
     record: {
       type: "system",
@@ -1014,13 +1014,23 @@ function agentEnd(taskId: string, toolUseId: string): Item {
       output_file: "/home/dev/tasks/out",
       summary: "| File | Lines |\n|---|---|\n| README.md | 3 |",
       usage: { total_tokens: 11181, tool_uses: 0, duration_ms: 10400 },
+      ...ended,
       session_id: "00000000-0000-0000-0000-000000000001",
       uuid: "00000000-0000-0000-0000-000000000002",
     },
   };
 }
 
-test("a background agent s end is its card, with no end text", async (t) => {
+/** The `agentType` each card of an agent's reply carries, in order. */
+function cardTypes(h: Harness): (string | undefined)[] {
+  return h.room
+    .calls("task")
+    .map((call) => call.args[0] as TaskUpdate)
+    .filter((update) => update.message)
+    .map((update) => update.agentType);
+}
+
+test("a background agent s end is its end line, with its card under it", async (t) => {
   const first = at(splitTurns(sdkMessages("subagent")), 0);
   const started = systemRecord(first, "task_started");
   const h = memoryHarnessFor(t)({ turns: [first] });
@@ -1032,10 +1042,164 @@ test("a background agent s end is its card, with no end text", async (t) => {
   ]);
   await h.until(() => isReport(h.bodies()[0] ?? ""));
   await h.sleep(0.05);
-  // In the one reply there is, not a body of its own: the card is the row where the agent ended.
+  // In the one reply there is, not a body of its own: the end line, and the card under it.
   assert.equal(h.bodies().length, 1);
-  assert.ok(!at(h.bodies(), 0).includes("✓ Agent"), at(h.bodies(), 0));
-  assert.deepEqual(messageTitles(cardsOf(h)), ["Message from general-purpose"]);
+  const description = String(started.description);
+  assert.ok(
+    at(h.bodies(), 0).includes(`✓ Agent "${description}" finished · 10s`),
+    at(h.bodies(), 0),
+  );
+  assert.deepEqual(messageTitles(cardsOf(h)), ["Message from @general-purpose"]);
+  // The card names the type too, which is how an app tells it from an older bot's reply line.
+  assert.deepEqual(cardTypes(h), ["general-purpose"]);
+});
+
+test("an agent's end line says its time and its calls, and a failed one says why", async (t) => {
+  const first = at(splitTurns(sdkMessages("subagent")), 0);
+  const started = systemRecord(first, "task_started");
+  assert.ok(typeof started.tool_use_id === "string");
+  const call = started.tool_use_id;
+  const name = `Agent "${String(started.description)}"`;
+  const failed = { status: "failed", summary: "Request refused" };
+  for (const [ended, expected] of [
+    [{ usage: { tool_uses: 23, duration_ms: 421000 } }, `✓ ${name} finished · 7m 1s · 23 calls`],
+    [{ usage: { tool_uses: 1, duration_ms: 4000 } }, `✓ ${name} finished · 4s · 1 call`],
+    [{ usage: { tool_uses: 0, duration_ms: 4000 } }, `✓ ${name} finished · 4s`],
+    [{ usage: { duration_ms: 4000 } }, `✓ ${name} finished · 4s`],
+    [{ usage: { tool_uses: 5 } }, `✓ ${name} finished · 5 calls`],
+    [
+      { ...failed, usage: { tool_uses: 3, duration_ms: 64000 } },
+      `✗ ${name} failed: Request refused · 1m 4s · 3 calls`,
+    ],
+  ] as const) {
+    const h = memoryHarnessFor(t)({ turns: [first] });
+    await (await h.session().submit("start it")).done.wait();
+    h.clients[0]?.inject([agentEnd(String(started.task_id), call, ended), ...sdkMessages("tools")]);
+    await h.until(() => h.bodies().join("\n").includes(expected));
+  }
+});
+
+test("an agent the call waits for says its end on a line too, with its time and calls", async (t) => {
+  // The head of a newer bot's agent counts no calls, so this line is where the count and the
+  // time are said (`subagent-foreground.jsonl`, `is_backgrounded: false`).
+  const turn = sdkMessages("subagent-foreground");
+  const description = String(systemRecord(turn, "task_started").description);
+  const h = memoryHarnessFor(t)({ turns: [turn] });
+  const session = h.session();
+  await (await session.submit("go")).done.wait();
+  await h.until(() => session.idle);
+  const body = h.bodies().join("\n");
+  assert.ok(body.includes(`✓ Agent "${description}" finished · 3s · 1 call`), body);
+  assert.equal(body.split("✓ Agent ").length - 1, 1, body);
+});
+
+test("an agent the call waits for, named by a run, leaves the session idle with its turn", async (t) => {
+  // A task the call waits for carries a `run_id` from CLI 2.1.300 on (`monitor-ended-in-turn.jsonl`,
+  // a waited Bash task): its end is said in the turn and no report turn follows it.
+  const turn = sdkMessages("subagent-foreground").map((item) => {
+    const record = recordOf(item);
+    if (record === null) return item;
+    if (!isSystem(item, "task_started") && !isSystem(item, "task_notification")) return item;
+    return { record: { ...record, run_id: "run-1" } };
+  });
+  const h = memoryHarnessFor(t)({ turns: [turn] });
+  const session = h.session();
+  await (await session.submit("go")).done.wait();
+  await h.until(() => session.idle, 2.0);
+  assert.ok(h.bodies().join("\n").includes("✓ Agent "), h.bodies().join("\n"));
+});
+
+test("a forked skill's agent, which no head names, says no end line", async (t) => {
+  const h = memoryHarnessFor(t)({ turns: [sdkMessages("skill-fork")] });
+  const session = h.session();
+  await (await session.submit("go")).done.wait();
+  await h.until(() => session.idle);
+  assert.ok(!h.bodies().join("\n").includes("✓ Agent "), h.bodies().join("\n"));
+});
+
+test("an agent that names no type has an untyped card title, and one that does an @", async (t) => {
+  const first = at(splitTurns(sdkMessages("subagent")), 0);
+  const untyped = first.map((item) => {
+    const record = recordOf(item);
+    if (record === null || !isSystem(item, "task_started")) return item;
+    const { subagent_type: _gone, ...rest } = record;
+    return { record: rest };
+  });
+  const started = systemRecord(first, "task_started");
+  assert.ok(typeof started.tool_use_id === "string");
+  const h = memoryHarnessFor(t)({ turns: [untyped] });
+  await (await h.session().submit("start it")).done.wait();
+  h.clients[0]?.inject([
+    agentEnd(String(started.task_id), started.tool_use_id),
+    ...sdkMessages("tools"),
+  ]);
+  await h.until(() => isReport(h.bodies()[0] ?? ""));
+  assert.deepEqual(messageTitles(cardsOf(h)), ["Message from Agent"]);
+  assert.deepEqual(cardTypes(h), ["Agent"], "the generic word, as on the agent's line");
+});
+
+test("an agent Claude stops itself says the same stopped line as one the owner stops", async (t) => {
+  // One rule for every stopped end: the check mark `endedLine` has always drawn for a status
+  // that is not `failed` (a stopped command's too), never a mark of its own.
+  const first = at(splitTurns(sdkMessages("subagent")), 0);
+  const started = systemRecord(first, "task_started");
+  assert.ok(typeof started.tool_use_id === "string");
+  const h = memoryHarnessFor(t)({ turns: [first] });
+  await (await h.session().submit("start it")).done.wait();
+  h.clients[0]?.inject([
+    agentEnd(String(started.task_id), started.tool_use_id, {
+      status: "stopped",
+      summary: "stopped",
+      usage: { tool_uses: 2, duration_ms: 40000 },
+    }),
+    ...sdkMessages("tools"),
+  ]);
+  await h.until(() =>
+    h
+      .bodies()
+      .join("\n")
+      .includes(`✓ Agent "${String(started.description)}" stopped · 40s · 2 calls`),
+  );
+});
+
+test("an agent the owner stops says its end on a line too, with its time and calls", async (t) => {
+  // `stopTask` ends the agent with a `stopped` notification while the stopped turn still writes
+  // (`interrupt.jsonl` for a command; sdk.d.ts 0.3.352 for the status). Decided by the maintainer, 2026-12-19.
+  const first = at(splitTurns(sdkMessages("subagent")), 0);
+  const started = systemRecord(first, "task_started");
+  assert.ok(typeof started.tool_use_id === "string");
+  const h = memoryHarnessFor(t)({ turns: [first.slice(0, -1)] });
+  const session = h.session();
+  await session.submit("start it");
+  await h.until(() => inside(session).runningTaskIds().length > 0);
+  assert.ok(await session.stop());
+  h.clients[0]?.inject([
+    // `stop_task`'s own pair: a `killed` update and a `stopped` notification.
+    {
+      record: {
+        type: "system",
+        subtype: "task_updated",
+        task_id: String(started.task_id),
+        patch: { status: "killed" },
+        session_id: "00000000-0000-0000-0000-000000000001",
+        uuid: "00000000-0000-0000-0000-000000000003",
+      },
+    },
+    agentEnd(String(started.task_id), started.tool_use_id, {
+      status: "stopped",
+      summary: "stopped",
+      usage: { tool_uses: 2, duration_ms: 40000 },
+    }),
+    at(first, -1),
+  ]);
+  await h.until(() => session.runningKinds === "");
+  await h.until(() =>
+    h
+      .bodies()
+      .join("\n")
+      .includes(`✓ Agent "${String(started.description)}" stopped · 40s · 2 calls`),
+  );
+  assert.equal(replyCount(h), 1);
 });
 
 /** `agentEnd` with the note Claude Code writes for a subagent's report (`subagent-handback`). */
@@ -1134,7 +1298,7 @@ test("a subagent whose own background work still runs is waiting, with no mark",
   assert.ok(!body.includes(`✓ Agent "${description}"`), "no end is claimed");
   assert.ok(!body.includes("delivered to you"));
   // A report it sent stands while it waits, as the terminal shows it (auto mode): its card.
-  assert.deepEqual(cards, ["Message from general-purpose"]);
+  assert.deepEqual(cards, ["Message from @general-purpose"]);
 });
 
 /** The owner's turn of `subagent.jsonl` with `middle` placed before its result, the agent's ends among them. */
@@ -1149,18 +1313,18 @@ function turnWith(middle: (agent: string, call: string) => Item[]): [Item[], str
 }
 
 test("a background agent that ends inside its turn closes its line and writes its report as a card", async (t) => {
-  const [turn] = turnWith((agent, call) => [agentNoted(agent, call)]);
+  const [turn, description] = turnWith((agent, call) => [agentNoted(agent, call)]);
   const h = memoryHarnessFor(t)({ turns: [turn] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   await h.until(() => session.idle);
   const body = at(h.bodies(), 0);
-  assert.ok(!body.includes("✓ Agent"), body); // the card is the row where it ended
+  assert.ok(body.includes(`✓ Agent "${description}" finished · 10s`), body); // and its card under it
   assert.deepEqual(
     toolCards(cardsOf(h)).map((card) => [card.title, card.status]),
     [["Agent: Run ls and report contents", "complete"]],
   );
-  assert.deepEqual(messageTitles(cardsOf(h)), ["Message from general-purpose"]);
+  assert.deepEqual(messageTitles(cardsOf(h)), ["Message from @general-purpose"]);
   assert.equal(session.runningKinds, "");
 });
 
@@ -1177,8 +1341,8 @@ test("an agent's card is written where the conversation is when its task ends in
   waiting.clients[0]?.inject([noted]);
   await (await next).done.wait();
   await waiting.until(() => one.idle);
-  assert.deepEqual(messageTitles(cardsOf(waiting)), ["Message from general-purpose"]);
-  assert.ok(!waiting.bodies().join("\n").includes("✓ Agent"));
+  assert.deepEqual(messageTitles(cardsOf(waiting)), ["Message from @general-purpose"]);
+  assert.ok(waiting.bodies().join("\n").includes("✓ Agent"));
   // The end comes during a later turn of the thread.
   const later = memoryHarnessFor(t)({ turns: [first, sdkMessages("tools").slice(0, -1)] });
   const two = later.session();
@@ -1189,7 +1353,8 @@ test("an agent's card is written where the conversation is when its task ends in
   await later.sleep(0.05);
   later.clients[0]?.inject([at(sdkMessages("tools"), -1)]);
   await later.until(() => two.idle);
-  assert.deepEqual(messageTitles(cardsOf(later)), ["Message from general-purpose"]);
+  assert.deepEqual(messageTitles(cardsOf(later)), ["Message from @general-purpose"]);
+  assert.ok(later.bodies().join("\n").includes("✓ Agent"));
 });
 
 test("a background agent that waits on its own work inside its turn keeps its line running", async (t) => {
@@ -1254,8 +1419,8 @@ test("a subagent whose own work has ended is finished", async (t) => {
   ]);
   const first = at(splitTurns(sdkMessages("subagent")), 0);
   const description = String(systemRecord(first, "task_started").description);
-  assert.ok(!body.includes(`✓ Agent "${description}"`), body); // the card is the row where it ended
-  assert.deepEqual(cards, ["Message from general-purpose"]);
+  assert.ok(body.includes(`✓ Agent "${description}" finished`), body); // its card is under it
+  assert.deepEqual(cards, ["Message from @general-purpose"]);
   assert.ok(!body.includes("is waiting on its own background work"));
   assert.ok(!body.includes("delivered to you"));
 });
@@ -1951,12 +2116,12 @@ test("a background agent keeps its call's line, and its calls write nothing", as
     ["Agent: Run ls and report contents"],
   );
   const body = at(h.bodies(), 0);
-  assert.ok(!body.includes("✓ Agent"), body); // the card is the row where it ended
+  assert.ok(body.includes('✓ Agent "Run ls and report contents" finished'), body);
 });
-test("a background agent that ends while a turn runs closes its line and says its end in no text", async (t) => {
+test("a background agent that ends while a turn runs closes its line and says its end", async (t) => {
   // subagent.jsonl with the frames of the agent's end moved before the first turn's result, as
   // for an agent quicker than the turn that started it. Its line is closed in place with its
-  // end, and the agent's words, when it gave any, are a card: no end text is written.
+  // end, the end is written as a line, and the agent's words, when it gave any, are a card under it.
   const [first, ...later] = splitTurns(sdkMessages("subagent")) as [Item[], ...Item[][]];
   const ends = later
     .flat()
@@ -1967,7 +2132,7 @@ test("a background agent that ends while a turn runs closes its line and says it
   await (await session.submit("start it")).done.wait();
   await h.until(() => session.idle);
   const body = at(h.bodies(), 0);
-  assert.ok(!body.includes('✓ Agent "Run ls and report contents" finished'));
+  assert.ok(body.includes('✓ Agent "Run ls and report contents" finished'), body);
   assert.deepEqual(
     toolCards(cardsOf(h)).map((card) => [card.title, card.status]),
     [["Agent: Run ls and report contents", "complete"]],
@@ -1977,7 +2142,7 @@ test("a background agent that ends while a turn runs closes its line and says it
 test("a background agent that ends while a message waits closes its line in the reply that started it", async (t) => {
   // Seen in a real session (2026-10-13): of two agents ending as the owner wrote, one end fell
   // between the message and the start of its turn. With the agent's line kept, the end closes
-  // that line, and the session writes no end text for a task that has a line.
+  // that line, and the session writes the end text where the conversation is.
   const [first, ...later] = splitTurns(sdkMessages("subagent")) as [Item[], ...Item[][]];
   const ends = later
     .flat()
@@ -1989,7 +2154,7 @@ test("a background agent that ends while a message waits closes its line in the 
   h.clients[0]?.inject(ends);
   await (await waiting).done.wait();
   await h.until(() => session.idle);
-  assert.ok(!h.bodies().join("\n").includes('✓ Agent "Run ls and report contents" finished'));
+  assert.ok(h.bodies().join("\n").includes('✓ Agent "Run ls and report contents" finished'));
   assert.deepEqual(
     cardsOf(h)
       .filter((card) => card.title === "Agent: Run ls and report contents")
@@ -5425,7 +5590,7 @@ test("an owner prompt is not held while a subagent s command ends", async (t) =>
   await h.until(() => h.clients[0]?.queries.join("\n") === "start it\nand now?", 1.0);
 });
 
-test("a subagent s commands have no card and no end line in the report", async (t) => {
+test("a subagent s commands have no card and no end line in the report, its own end has", async (t) => {
   const waits = expectedTurns(t);
   const [first, work, report] = splitNestedCommand();
   const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [first] });
@@ -5438,7 +5603,8 @@ test("a subagent s commands have no card and no end line in the report", async (
   const bodies = h.bodies(); // The report renders into the reply that started the agent
   assert.equal(bodies.length, 1); // and its ending is in the reply
   const body = at(bodies, 0);
-  assert.ok(!body.includes("✓ Agent"), body); // the agent's card is the row where it ended
+  assert.equal(body.split("✓ Agent ").length - 1, 1, body); // the agent's own end line, only
+  assert.ok(!body.includes("Background command"), body);
   // The agent runs in the background: its line stays, and its commands have none.
   assert.equal(body.split("Running in background").length - 1, 0);
   assert.equal(toolCards(cardsOf(h)).length, 1);
@@ -5545,8 +5711,12 @@ test("a foreground subagent s api error shows on its card", async (t) => {
   assert.ok(
     String(card.output).includes("Agent terminated early due to an API error: API Error: 529"),
   );
+  // The agent's end is a line like a background agent's (its time, its calls and the reason), and
+  // no error message of its own is forwarded as text.
   const said = h.room.calls("text").map((call) => String(call.args[0]));
-  assert.ok(said.length > 0 && !said.join("").includes("API Error"));
+  const ends = said.filter((text) => text.includes("✗ Agent "));
+  assert.equal(ends.length, 1, said.join("|"));
+  assert.ok(said.every((text) => text.includes("✗ Agent ") || !text.includes("API Error")));
 });
 
 test("a reply s end that brings no checkmark logs what held it", async (t) => {
@@ -5640,7 +5810,7 @@ test("a subagent s command and the agent s second end close the reply as before"
   // for it in the conversation (captured 2026-10-14), only the agent's own ends.
   const body = h.bodies().join("\n");
   assert.ok(!body.includes("Background command"), body);
-  assert.equal(body.split("✓ Agent ").length - 1, 0); // the agent's ends are its card, no text
+  assert.equal(body.split("✓ Agent ").length - 1, 2); // one line for each of the agent's ends
 });
 
 test("a command a continued subagent starts after a restart gets no end line either", async (t) => {
@@ -5659,7 +5829,7 @@ test("a command a continued subagent starts after a restart gets no end line eit
   assert.ok(!body.includes("Background command"), body);
   // The first end comes while the subagent's command still runs: it waits on its own work.
   assert.equal(body.split("is waiting on its own background work").length - 1, 1, body);
-  assert.equal(body.split("✓ Agent ").length - 1, 0, body); // its final end is its card, no text
+  assert.equal(body.split("✓ Agent ").length - 1, 1, body); // its final end, as a line
 });
 
 test("a posted and a removed request are logged by id and age only", async (t) => {

@@ -64,8 +64,8 @@ Notes on the table:
    draws it (captured on Claude Code 2.1.296). A held call is written at that moment, with
    `agent` set to the task the agent was given (`TaskUpdate.agent`, set whenever the task is a
    `subagent`, on the line and on the card of its reply) and with the call's start as
-   `startedAt`; the call's result, which comes after, adds the model to the title
-   (`Agent: review · Haiku`) and sets no output, since it names a path of the bot's machine. A
+   `startedAt`; the line carries the agent's type (`agentType`) and the effort the call asked
+   for, and the call's result, which comes after, sets its `model` and no output, since it names a path of the bot's machine. A
    command's call is written as any call and becomes the task's line at its result. Each task has
    its line, as the terminal draws a line per call. A task's end closes its line in place
    (`terminalStatus`, its summary as `output`). A subagent that ends while a task of its own still
@@ -73,7 +73,7 @@ Notes on the table:
    record in the session, and the session writes `Agent "<description>" is waiting on its own
    background work` where the conversation is; its final end closes the line. A subagent's report
    is a card, `message` true and `agent` set, written when its end comes whether or not the reply
-   shows the task on a line, and the session writes no end text for a task whose card it writes.
+   shows the task on a line, and the session writes its end text (`✓ Agent "<description>" finished · 7m 1s · 23 calls`) with the card under it.
    A task that starts again under another call (a subagent a message continues) writes no second
    line when the reply saw it start before, or the session did, which counts each task's starts
    past its end: a resumed task keeps its id, and nothing else says it is one. A message to an

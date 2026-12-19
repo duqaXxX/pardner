@@ -802,9 +802,8 @@ export type SessionEvent =
       readonly images: readonly CallImage[];
       readonly fileChange: FileChange | null;
       /**
-       * The model the call's agent ran on, when it is not the one that made the call; null when
-       * it is the same, and when the agent does not say. Only a call that starts an agent has
-       * one.
+       * The model the call's agent ran on, whatever the model that made the call; null when the
+       * agent does not say. Only a call that starts an agent has one.
        */
       readonly model: string | null;
       readonly parentCallId: string | null;
@@ -826,6 +825,11 @@ export type SessionEvent =
        * other task and when the agent gives none.
        */
       readonly agentType: string | null;
+      /**
+       * The effort the call that started a subagent asked it to run at, as the call wrote it; null
+       * for any other task, when the call asked none and when the agent does not say.
+       */
+      readonly effort: string | null;
       /**
        * Whether the task started in the background, the call that started it not waiting for
        * it; null when the agent does not say.
@@ -861,6 +865,8 @@ export type SessionEvent =
       readonly status: TaskOutcome;
       readonly summary: string;
       readonly durationMs: number | null;
+      /** The calls the task made, as the agent counts them; null when it reports none. */
+      readonly calls: number | null;
       readonly callId: string | null;
       /**
        * What a background subagent said back with this end, its own words, to show as its
@@ -949,6 +955,22 @@ export type SessionEvent =
       readonly stopReason: string | null;
       readonly errors: readonly string[];
       readonly context: readonly string[];
+    }
+  /**
+   * A hook of the owner's failed. `hook` names it in the agent's words (`PreToolUse:Bash`),
+   * `callId` is the id of the call it ran for, null when the agent names none (a hook of the
+   * session, or of a call it will not say), `text` is all it said and `line` the last non-empty
+   * line of it. A failure that blocks and one that does not both come; a hook's success never does.
+   * It can come before the `call_started` of its call, when a read held both; outside a hidden
+   * command the agent module defers a failure behind the record that starts its call, and the core
+   * makes a card for one whose call it does not know.
+   */
+  | {
+      readonly type: "hook_failed";
+      readonly hook: string;
+      readonly callId: string | null;
+      readonly line: string;
+      readonly text: string;
     }
   /**
    * The jobs the agent has scheduled as of now, whole: the list replaces the one before, and an

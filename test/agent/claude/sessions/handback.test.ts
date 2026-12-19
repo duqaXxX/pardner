@@ -37,7 +37,7 @@ const SHELL_ENDED = '✓ Background command "Wait 15 seconds" completed (exit co
 const HANDED_BACK = "The subagent finished: `echo subagent-ok` printed `subagent-ok`.";
 // The card of the subagent's words, titled as the terminal's header for them (captured 2026-10-24
 // on Claude Code 2.1.310); its body is the notification's `handback_report`.
-const MESSAGE_FROM = "Message from general-purpose";
+const MESSAGE_FROM = "Message from @general-purpose";
 const SHELL_REPORTED = "The command `sleep 15` ended with exit code 0, so both tasks are done.";
 
 interface Recording {
@@ -119,8 +119,9 @@ test("a hand-back is reported in the reply that started the subagent, and the tu
   noExtraMessage(h);
   assert.deepEqual(notified(h), []); // the shell still runs: the work has not ended
   const body = h.bodies()[0] ?? "";
-  // The agent's line closes where it started and its card is the row where it ended: no end text.
-  assert.ok(!body.includes(AGENT_ENDED), body);
+  // The agent's line closes where it started, its end is a line, and its card is under it.
+  assert.ok(body.includes(AGENT_ENDED), body);
+  assert.ok(body.indexOf(AGENT_ENDED) < body.indexOf(`[complete] ${MESSAGE_FROM}`), body);
   assert.ok(body.indexOf(`[complete] ${MESSAGE_FROM}`) < body.indexOf(HANDED_BACK));
   h.clients[0]?.inject(shell);
   await h.until(() => h.bodies().join("\n").includes(SHELL_REPORTED));

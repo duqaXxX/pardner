@@ -86,6 +86,7 @@ test("a command that runs across a long wait keeps the words before it and its o
     description: "sleep 300",
     callId: "c2",
     agentType: null,
+    effort: null,
     background: false,
     parentTaskId: null,
   });
@@ -99,6 +100,7 @@ test("a command that runs across a long wait keeps the words before it and its o
     status: "completed",
     summary: "sleep 300",
     durationMs: null,
+    calls: null,
     callId: "c2",
     report: null,
     reportSent: false,

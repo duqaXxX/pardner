@@ -67,6 +67,19 @@ export interface Preview {
   readonly record: boolean;
 }
 
+/**
+ * A hook of the owner's that failed, as a row under a line (or a card, when no line shows its
+ * call). `title` is `<hook> hook failed`, `line` the last line of what it said, `text` all of it
+ * and `count` how many times the same failure came. An entry with no `text` is the row that
+ * counts the failures kept out: its `title` says how many.
+ */
+export interface HookFailure {
+  readonly title: string;
+  readonly line: string;
+  readonly text: string;
+  readonly count: number;
+}
+
 /** One line of a reply: a tool call, or a subagent's or a background command's task. */
 export interface TaskUpdate {
   readonly id: string;
@@ -88,6 +101,18 @@ export interface TaskUpdate {
    * work or its reply; null on any other line. A chat draws an agent's line by it, never by a tool's name.
    */
   readonly agent: string | null;
+  /**
+   * The type of the agent whose line this is (`implementer`; the generic word when the agent names
+   * none), written on every agent's line by a bot that sends the fields below, so that a chat can
+   * tell it from an older bot's. Absent on any other line and on an older bot's.
+   */
+  readonly agentType?: string;
+  /** The display name of the model that agent ran on, when the agent said which. */
+  readonly model?: string;
+  /** The effort the call that started the agent asked for, when it asked one. */
+  readonly effort?: string;
+  /** The hooks that failed on this call, or on a call inside this agent; absent when none did. */
+  readonly hookFailures?: readonly HookFailure[];
   /** Calls made inside it (a subagent's), counted in its title. */
   readonly calls: number;
   readonly preview: Preview | null;
