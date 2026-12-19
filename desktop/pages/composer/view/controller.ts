@@ -702,7 +702,7 @@ export function createController(deps: ControllerDeps): Controller {
         local += 1;
         const failed: Entry = {
           id: `local-${local}`,
-          text: message.is === "reply" ? "" : message.text,
+          text: "text" in message ? message.text : "",
           ...(message.is === "prompt" && { label: message.bot }),
           phase: "failed",
           line,

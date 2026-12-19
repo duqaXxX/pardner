@@ -31,14 +31,14 @@ const ALL = [CHANNEL, SECOND, THIRD];
 
 /** Everything the screens can tell the history, one step after the other, until `over` says so. */
 async function everything(r: Rig, over: () => boolean = () => false): Promise<void> {
-  provide(r, ALL, { perEnded: 4 });
+  provide(r, ALL, { perDone: 4 });
   // A thread holds its first message after a few pages, so that its load ends.
   r.source.script = (key) => [10, key.length > 64 && r.source.floorAt(key) <= 80];
   const steps = [
     () => r.history.show(CHANNEL),
     () => r.history.open(threadKey(50)),
     () => r.history.showBoard(),
-    () => r.history.reachedBoardEnd(),
+    () => r.history.wantDone(20),
     () => r.history.open(threadKey(51)),
     () => r.history.show(SECOND),
     () => void r.history.loadThread(CHANNEL, ref(52)),
@@ -159,7 +159,7 @@ test("after stop() the screens' calls ask nothing and throw nothing", async () =
   r.history.open(threadKey(51));
   r.history.open(undefined);
   r.history.scrolledToTop(KEY);
-  r.history.reachedBoardEnd();
+  r.history.wantDone(20);
   assert.equal(await r.history.loadThread(CHANNEL, ref(50)), false);
   assert.equal(await r.history.loadChannel(CHANNEL, () => false), false);
   await settle();
@@ -169,13 +169,7 @@ test("after stop() the screens' calls ask nothing and throw nothing", async () =
 test("stop() drops the board's inputs, which may hold what the window read", async () => {
   const r = rig();
   const made = () => {
-    const inputs = () => ({
-      channels: [],
-      shownEnded: 0,
-      recent: 0,
-      recentComplete: true,
-      horizonChannel: undefined,
-    });
+    const inputs = () => ({ channels: [], shownDone: 0, horizonChannel: undefined });
     r.history.setBoard(inputs);
     return new WeakRef(inputs);
   };
@@ -455,7 +449,7 @@ test("a drop of the old connection clears no first message the new one read", as
 
 test("a restart forgets what the board had paged", async () => {
   const r = rig();
-  provide(r, [CHANNEL], { perEnded: 1000 });
+  provide(r, [CHANNEL], { perDone: 1000 });
   r.source.script = () => [10, r.source.asked.length >= 3];
   r.history.showBoard();
   await settle();
@@ -509,7 +503,8 @@ test("the channel left is no longer answered, and the cover reads the one shown"
 
 test("the pages a board go had in flight when the board was left are let go as it ends", async () => {
   const r = rig();
-  provide(r, [CHANNEL], { perEnded: 1000 });
+  provide(r, [CHANNEL], { perDone: 1000 });
+  r.history.wantDone(20);
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
@@ -530,11 +525,10 @@ test("a board left during a go drops what it paged once the go ends, all togethe
   const r = rig();
   r.history.setBoard(() => ({
     channels: [CHANNEL, SECOND],
-    shownEnded: 20,
-    recent: 0,
-    recentComplete: true,
+    shownDone: r.source.asked.length < 4 ? 0 : 20,
     horizonChannel: r.source.asked.length < 3 ? CHANNEL : SECOND,
   }));
+  r.history.wantDone(20);
   r.source.holdBack = true;
   r.history.showBoard();
   for (let page = 0; page < 3; page++) {
@@ -552,14 +546,15 @@ test("a board left during a go drops what it paged once the go ends, all togethe
   assert.deepEqual(r.source.drops.map((d) => d.channel).sort(), [CHANNEL, SECOND]);
 });
 
-test("an end row reported while the board is not shown asks no go later", async () => {
+test("rows wanted while the board is not shown are read when it is shown again", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
+  provide(r, ALL, { perDone: 4 });
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
   r.history.show(undefined);
-  r.history.reachedBoardEnd();
+  r.history.wantDone(20);
+  assert.equal(r.source.asked.length, 1, "none off the board");
   r.history.showBoard();
   r.source.holdBack = false;
   r.source.release();

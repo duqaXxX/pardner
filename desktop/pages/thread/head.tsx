@@ -1,5 +1,5 @@
 /**
- * The thread panel's head: the session's title, the note's `ⓘ` and the
+ * The thread panel's head: the session's title, the session's state, the note's `ⓘ` and the
  * `…` menu of the thread (`Detach` in the main window, `Attach` in the thread's own, the deletion where it is offered), popped through
  * the host, the button that closes it (a thread's own window has none), and the session's data under them. With a panel to switch to, the title and the data are
  * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
@@ -19,6 +19,8 @@ import {
   type ThreadSettings,
 } from "../shared/reading/session-settings.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { isSession } from "../shared/reading/thread.ts";
+import { StateControl } from "../shared/state/control.tsx";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
 import { menuPoint } from "../sidebar/keys.ts";
@@ -122,7 +124,7 @@ export function ThreadHead({
   /** The key of the thread's opening message. */
   thread: string;
   menus: HeadMenus;
-  /** What the thread's note is written through. */
+  /** What the thread's note and state are written through. */
   notes: NoteSources;
   /** The button that closes the panel; a thread's own window, which its title bar closes, has none. */
   onClose?: (() => void) | undefined;
@@ -177,6 +179,9 @@ export function ThreadHead({
       <bdi>{title}</bdi>
     </h2>
   );
+  const state = thread.root !== undefined && isSession(thread) && (
+    <StateControl store={store} sources={notes} menu={menus.host} channel={channel} thread={key} />
+  );
   const buttons = (
     <>
       {goTo && (
@@ -203,6 +208,7 @@ export function ThreadHead({
           </svg>
         </Button>
       )}
+      {selector === undefined && state}
       {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
       {(onDetach || onAttach || offered) && (
         <Button
@@ -244,7 +250,15 @@ export function ThreadHead({
   if (selector !== undefined)
     return (
       <PanelHead className="pd-thread-head" selector={selector} actions={buttons} onClose={onClose}>
-        {heading}
+        {/* The selector's row has no room for the state at the least width: it ends the title's line. */}
+        {state ? (
+          <div className="pd-thread-title-line">
+            {heading}
+            {state}
+          </div>
+        ) : (
+          heading
+        )}
         {data}
       </PanelHead>
     );

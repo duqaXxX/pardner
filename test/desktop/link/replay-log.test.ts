@@ -151,6 +151,7 @@ const SESSION: Reading[] = [
     text(20, "elsewhere", OTHER),
   ),
   { is: "loaded" },
+  { is: "states" },
   { is: "page", value: { do: "page", page: 1, channel: filled(GENERAL, 32), done: false } },
   { is: "found", value: { do: "found", run: 1, done: true } },
   // An older page, then a message delivered again at its own place, opened this time.
@@ -194,8 +195,8 @@ async function windowOf(events: readonly Reading[]) {
   for (const event of events) link.reading(event);
   await taken(link, store, { is: "found", value: { do: "found", run: 1, done: true } });
   const { reading, history } = store.snapshot();
-  const { loaded, stopped, startEnded } = history;
-  return { reading: { ...reading, generation: 0 }, loaded, stopped, startEnded };
+  const { loaded, stated, stopped, startEnded } = history;
+  return { reading: { ...reading, generation: 0 }, loaded, stated, stopped, startEnded };
 }
 
 const logOf = (events: readonly Reading[]): ReplayLog => {
@@ -246,6 +247,21 @@ test("a `loaded` that came before a changed incarnation is not replayed, one aft
   assert.equal((await windowOf(logOf(before).replay())).loaded, false);
   const after = [...before, { is: "loaded" } as const];
   assert.equal((await windowOf(logOf(after).replay())).loaded, true);
+});
+
+test("a `states` is replayed with its `loaded`, and not past a changed incarnation", async () => {
+  const heard = [{ is: "loaded" }, { is: "states" }] as const;
+  assert.equal((await windowOf(logOf(heard).replay())).stated, true);
+  const before = [...heard, delivered(changed)];
+  assert.deepEqual(
+    logOf(before)
+      .replay()
+      .filter((event) => event.is === "states"),
+    [],
+  );
+  assert.equal((await windowOf([{ is: "reset" }, ...before])).stated, false);
+  assert.equal((await windowOf(logOf(before).replay())).stated, false);
+  assert.equal((await windowOf(logOf([...before, { is: "states" }]).replay())).stated, true);
 });
 
 test("the replay starts with a reset and holds no `page` and no `found`", () => {

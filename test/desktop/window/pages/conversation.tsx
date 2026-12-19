@@ -12,7 +12,12 @@ import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/profiling";
 import "../../../../desktop/pages/shared/tokens.css";
 import "../../../../desktop/pages/shared/base.css";
-import type { HostApi, MenuItem, Reading } from "../../../../desktop/host-interface.ts";
+import type {
+  ChannelsState,
+  HostApi,
+  MenuItem,
+  Reading,
+} from "../../../../desktop/host-interface.ts";
 import { BlockRenders } from "../../../../desktop/pages/conversation/block.tsx";
 import { Conversation } from "../../../../desktop/pages/conversation/conversation.tsx";
 import { popRowMenu } from "../../../../desktop/pages/shared/column/context-menu.ts";
@@ -153,16 +158,37 @@ function Panel({ channel, thread, paged }: { channel: Hex; thread: string; paged
   );
 }
 
+// The state's outbox: what `link:channels` last said.
+let channels: ChannelsState | undefined;
+const linkHeard = new Set<() => void>();
+window.host.onChannels((told) => {
+  channels = told;
+  for (const listener of [...linkHeard]) listener();
+});
+const states = {
+  host: window.host,
+  link: {
+    get: () => ({ channels }),
+    subscribe: (listener: () => void) => {
+      linkHeard.add(listener);
+      return () => void linkHeard.delete(listener);
+    },
+  },
+};
+
 const root = createRoot(document.getElementById("root") as HTMLElement);
 globalThis.showColumn = ({
   channel,
   open,
+  unread,
+  detached,
   light = "connected",
   present,
   bots = [],
   faulted = false,
   paged = false,
   panel,
+  states: stated = false,
 }) => {
   if (paged) pages.show(channel);
   root.render(
@@ -174,6 +200,8 @@ globalThis.showColumn = ({
             reading={store}
             channel={channel}
             open={open}
+            unread={new Set(unread)}
+            detached={new Set(detached)}
             presence={{ light, present, activeBots: new Set(bots) }}
             faulted={faulted}
             files={files}
@@ -181,6 +209,7 @@ globalThis.showColumn = ({
             pages={paged ? pages : undefined}
             reveal={reveal}
             menus={menus}
+            states={stated ? states : undefined}
           />
         </section>
         {panel && <Panel channel={channel} thread={panel.thread} paged={paged} />}

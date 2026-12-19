@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { taken } from "./fake-link.ts";
 import {
+  BOT,
   CHANNEL,
   channelKey,
   delivered,
@@ -48,6 +50,53 @@ test("opening asks pages until the timeline holds 30 rows", async () => {
   assert.equal(r.source.asked.length, 3, "a fourth page is not asked once 30 rows are held");
   assert.equal(r.asking(KEY), false);
   assert.equal(r.holdsFirst(KEY), false, "older messages are left");
+});
+
+test("opening counts the rows from the floor down, not the old threads held above a gap [thread state 5]", async () => {
+  const r = rig();
+  const old = Array.from({ length: 40 }, (_, i) => row(CHANNEL, i + 1, { kind: 2, to: BOT }));
+  await taken(r.link, r.store, delivered(...old));
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.source.asked.length, 3, "the channel is read as with no old thread held");
+});
+
+test("the floor is noted before a page is answered, so that nothing held below it is drawn meanwhile", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.state().floors.get(CHANNEL), 100);
+});
+
+test("who waits for a page another asked goes on only once the floor after it is noted", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  const seen: (number | undefined)[] = [];
+  const joined = r.history.loadChannel(CHANNEL, () => {
+    seen.push(r.state().floors.get(CHANNEL));
+    return seen.length > 1;
+  });
+  r.source.holdBack = false;
+  r.source.release();
+  await joined;
+  assert.equal(seen[0], 100);
+  assert.ok((seen[1] as number) < 100, `${seen[1]}`);
+});
+
+test("a page that lands after a refusal ended its ask still has its floor noted", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  // A send refused elsewhere ends every ask in flight; this page lands all the same.
+  await taken(r.link, r.store, delivered({ do: "refused" }));
+  r.source.release();
+  await settle();
+  assert.ok(r.source.floorAt(CHANNEL) < 100);
+  assert.equal(r.state().floors.get(CHANNEL), r.source.floorAt(CHANNEL));
 });
 
 test("opening stops at the channel's first message", async () => {

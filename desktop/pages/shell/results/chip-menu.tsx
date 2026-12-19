@@ -1,10 +1,12 @@
 /**
- * A chip of the full list's header that opens a menu of choices, one of them checked (the From and Date chips, design 2.3). Our own popup, since the system's menu has no
+ * A chip of a header that opens a menu of choices: one of them checked (the From and Date chips, design 2.3), or each with a tick of its
+ * own (the channel's State chip, thread state design 7). Our own popup, since the system's menu has no
  * checked entry: it is out of the region that moves the window, and while it is open the header and the bar are not one (`frame.css`), so that a press outside is heard.
  * The arrow keys, Home and End move, Enter and Space choose, Escape closes and gives the focus back to the chip, and a press outside closes.
  */
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import "../../shared/components/menu.css";
+import "./results.css";
 
 export interface ChipChoice {
   /** Told apart from the others by this, never by the label: two entries may say the same. */
@@ -15,18 +17,24 @@ export interface ChipChoice {
 }
 
 const entriesOf = (menu: HTMLElement | null) => [
-  ...(menu?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []),
+  ...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []),
 ];
 
 export function ChipMenu({
   chip,
   text,
   choices,
+  ticks = false,
+  dot,
 }: {
   /** What the chip filters, for the page that looks for it. */
-  chip: "from" | "date";
+  chip: "from" | "date" | "state";
   text: string;
   choices: readonly ChipChoice[];
+  /** Each choice has a tick of its own, in place of one choice checked. */
+  ticks?: boolean;
+  /** What a dot after the text says; no dot when absent. */
+  dot?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -80,6 +88,7 @@ export function ChipMenu({
         onClick={() => setOpen(!open)}
       >
         {text}
+        {dot !== undefined && <span className="pd-chip-dot" role="img" aria-label={dot} />}
       </button>
       {open && (
         <div
@@ -90,10 +99,11 @@ export function ChipMenu({
           onKeyDown={onKeyDown}
         >
           {choices.map((choice) => (
+            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: both roles it can have take `aria-checked`
             <button
               key={choice.key}
               type="button"
-              role="menuitemradio"
+              role={ticks ? "menuitemcheckbox" : "menuitemradio"}
               aria-checked={choice.checked}
               tabIndex={-1}
               className="pd-menu-item pd-results-chip-choice"

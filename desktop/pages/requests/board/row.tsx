@@ -1,6 +1,6 @@
 /**
- * A session's row of the board: the state's icon, the title with the dot of an unread reply, the line
- * of sections, `#channel`, bot and detail, the pill, the buttons and the time. The whole row opens the thread; the detail of an approval
+ * A session's row of the board in three lines: the title with the dot of an unread reply, the sections, `#channel` and bot, and the detail,
+ * between the state's icon and the pill, the buttons, the state control and the time. The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
  * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
  * a line break in a tool's name cannot take what follows it off the line).
@@ -11,6 +11,7 @@
 import {
   type CSSProperties,
   type PointerEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,7 +25,7 @@ import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
 import { useClock } from "./clock.ts";
 import "./row.css";
-import { type Chip, isEndedGroup, isPill, type Row, timeWords } from "./rows.ts";
+import { type Chip, isAtRest, isPill, type Row, timeWords } from "./rows.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
 export interface RowLook {
@@ -46,6 +47,8 @@ export interface RowProps {
   answers: Answers;
   /** What Stop sends through (the composer's part); without it Stop is drawn off. */
   stop?: Stopper | undefined;
+  /** The control of the thread's state, before the time; none in the menu bar panel. */
+  control?: ReactNode;
   onOpen(): void;
   onChannel(): void;
   /** The list takes the keyboard. */
@@ -231,6 +234,7 @@ export function SessionRow({
   look,
   answers,
   stop,
+  control,
   onOpen,
   onChannel,
   onKeys,
@@ -242,7 +246,7 @@ export function SessionRow({
   // The opened card is for the request it was opened for, so that no answer in it reaches the next one.
   if (whole !== undefined && whole !== request?.key) setWhole(undefined);
   const close = useCallback(() => setWhole(undefined), []);
-  const ended = isEndedGroup(row.group);
+  const atRest = isAtRest(row.group);
   const press = (event: PointerEvent) => {
     const target = event.target as Element;
     if (target.closest("[popover]") || !target.closest("button")) return;
@@ -252,9 +256,6 @@ export function SessionRow({
   const spoken = detail && [detail.lead, detail.text].filter(Boolean).join(" ");
   const words = detail && (
     <>
-      <span className="pd-board-sep" aria-hidden="true">
-        {" · "}
-      </span>
       {detail.lead !== undefined && <bdi className="pd-board-lead">{`${detail.lead} `}</bdi>}
       <span className="pd-board-subject" data-mono={detail.monospaced || undefined}>
         <bdi>{detail.text}</bdi>
@@ -286,7 +287,7 @@ export function SessionRow({
             <button
               type="button"
               className="pd-board-title"
-              data-read={(ended && !row.unread) || undefined}
+              data-read={(atRest && !row.unread) || undefined}
               onClick={onOpen}
             >
               {row.unread && <span className="pd-board-dot" role="img" aria-label="Unread reply" />}
@@ -343,7 +344,7 @@ export function SessionRow({
             {approval && request && (
               <RowAnswers key={request.key} answers={answers} request={request} />
             )}
-            {!ended && row.chip !== "Bot offline" && (
+            {!atRest && row.chip !== "Bot offline" && (
               <StopButton
                 stop={stop}
                 channel={row.channel}
@@ -355,6 +356,7 @@ export function SessionRow({
               </StopButton>
             )}
           </div>
+          {control}
           <Time row={row} />
         </div>
         {!inline && whole !== undefined && request && (

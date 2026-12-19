@@ -96,6 +96,15 @@ export class Deck {
     return [sender, name];
   }
 
+  /** The state the owner's app wrote on the thread of `root`. */
+  state(root: Ref, channel: number, value: string, seconds: number): void {
+    this.send(11, channel, ALICE, { state: value }, seconds, {
+      thread: root,
+      re: [ALICE, 0xf0],
+      field: { slot: "state", senderKind: "app" },
+    });
+  }
+
   /** The owner's prompt to the bot: the root of a session, or a later prompt of the thread `thread`. */
   prompt(text: string, channel: number, seconds: number, thread?: Ref): Ref {
     return this.send(2, channel, ALICE, { text }, seconds, { to: BOT, ...(thread && { thread }) });

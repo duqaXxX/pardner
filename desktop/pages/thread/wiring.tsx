@@ -59,7 +59,7 @@ export function useThreadWiring({
 
   // One controller for each place the window has shown, and the stores they read their world from.
   const stores = useMemo(() => ({ reading, link }), [reading, link]);
-  // What a thread's head writes its note through.
+  // What a thread's note and state are written through: the head writes both, a channel's summary and a board's row the state.
   const notes = useMemo(() => ({ host, link }), [host, link]);
   const [composers] = useState(() =>
     createComposers({

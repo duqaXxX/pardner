@@ -52,10 +52,14 @@ export function opensThread(message: Message, channel: Channel, open: string | u
   return thread !== undefined && !isWord(thread) && thread.key === open;
 }
 
-/** The joined messages of the channel's own list, `open` being the key of the open thread. */
-export const channelJoins = (channel: Channel, open: string | undefined): ReadonlySet<number> =>
+/** The joined messages among `messages`, those the channel's own list draws (the whole timeline when absent), `open` being the key of the open thread. */
+export const channelJoins = (
+  channel: Channel,
+  open: string | undefined,
+  messages = channel.timeline.flatMap((position) => messageAt(channel, position) ?? []),
+): ReadonlySet<number> =>
   joined(
-    channel.timeline.flatMap((position) => messageAt(channel, position) ?? []),
+    messages,
     (message) => {
       const thread = channel.threads.get(message.key);
       return thread !== undefined && (isWord(thread) || showsSummary(thread, message.kind));

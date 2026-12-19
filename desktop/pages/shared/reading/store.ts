@@ -26,6 +26,8 @@ import {
 export interface HistoryState {
   /** The start set is answered, until a relay restart asks again. */
   readonly loaded: boolean;
+  /** Every thread's state and the digest of each thread not `done` are held (thread state design 5 point 2): the board's open groups are complete. */
+  readonly stated: boolean;
   /** The link reported a state in which no read ends. */
   readonly stopped: boolean;
   /** Whether the start's cover may go: no read will end, or the start set is answered and there is no channel to show or the shown one's first page is. */
@@ -95,6 +97,7 @@ export type ReadingHost = Pick<HostApi, "onReading" | "onDevices" | "page" | "fl
 
 const START: HistoryState = {
   loaded: false,
+  stated: false,
   stopped: false,
   startEnded: false,
   asking: new Set(),
@@ -130,7 +133,10 @@ const linkOf = (views: readonly unknown[]): Partial<HistoryState> => {
     ...(said.some((v) => v.do === "refused" || v.do === "put-back" || v.do === "fault") && {
       stopped: true,
     }),
-    ...(said.some((v) => v.do === "incarnation" && v.changed === true) && { loaded: false }),
+    ...(said.some((v) => v.do === "incarnation" && v.changed === true) && {
+      loaded: false,
+      stated: false,
+    }),
   };
 };
 
@@ -249,6 +255,9 @@ export function startReading(
       case "loaded":
         put(reading, { loaded: true });
         pages?.loaded();
+        break;
+      case "states":
+        put(reading, { stated: true });
         break;
       case "page":
         pages?.page(event.value);

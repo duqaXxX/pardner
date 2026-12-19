@@ -1,5 +1,6 @@
 /**
- * A thread's fields (thread fields design, 4): its title, its settings, its session's line and cost, and its note, each the content of
+ * A thread's fields (thread fields design, 4; thread state design, 2): its title, its settings, its session's line and cost, its note
+ * and its state, each the content of
  * a message of its own that the header marks. A field message is a kind 11 whose `thread` is the root and whose `re` names its own
  * sender and the field name of that root and slot, a name no message has. Each slot is written whole, so the newest field message of
  * a slot and sender is its value. A key a reader does not know is skipped; a known key that does not read refuses the whole item.
@@ -12,8 +13,12 @@ import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
 
 /** The slots, in the order of the byte their name is hashed with. */
-export const FIELD_SLOTS = ["title", "settings", "work", "note"] as const;
+export const FIELD_SLOTS = ["title", "settings", "work", "note", "state"] as const;
 export type FieldSlot = (typeof FIELD_SLOTS)[number];
+
+/** Where the owner says a thread's work stands (thread state design 1); a thread with no state written is `active`. */
+export const WORK_STATES = ["active", "verify", "done"] as const;
+export type WorkState = (typeof WORK_STATES)[number];
 
 /** What a thread runs with, as a turn-end carries it: `mode` is the one in force, `bypass` the thread's switch (in plan, what follows the approval), `runs` the name of the mode in force. */
 export interface FieldSettings {
@@ -36,15 +41,19 @@ export type FieldValue =
   /** The session's line, and the session's cost with the time it was noted; each absent when the turn-end has none. */
   | { slot: "work"; session?: string | undefined; usage?: { at: number; cost: number } | undefined }
   /** 0 to 500 characters; empty for no note. */
-  | { slot: "note"; note: string };
+  | { slot: "note"; note: string }
+  /** Written by an app device alone, always to `STATE_BYTES` bytes. */
+  | { slot: "state"; state: WorkState };
 
 const KIND_EDIT = 11;
 const MAX_NOTE = 500;
 const MAX_COST = 1_000_000_000;
 const MAX_RUNS = 64;
+/** The length of a state's content, whatever the value: the relay sees a message's size, so the size must say nothing (thread state design 2). */
+const STATE_BYTES = 32;
 const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
 
-/** The name the field message of `slot` in the thread rooted at `root` names as its `re`: a slot outside the four throws. */
+/** The name the field message of `slot` in the thread rooted at `root` names as its `re`: a slot outside the five throws. */
 export const fieldName = (platform: Platform, root: Reference, slot: FieldSlot): Bytes =>
   platform
     .sha256(
@@ -136,12 +145,16 @@ export function readField(slot: FieldSlot, content: string): Result<FieldValue> 
         ? ok({ slot, note })
         : fail("bad-input");
     }
+    case "state": {
+      const state = WORK_STATES.find((known) => known === json.state);
+      return state ? ok({ slot, state }) : fail("bad-input");
+    }
     default:
       return fail("bad-input");
   }
 }
 
-/** The content of a value: its known keys alone. */
+/** The content of a value: its known keys alone, and a state's padded to its one length. */
 function contentOf(v: FieldValue): string {
   switch (v.slot) {
     case "title":
@@ -167,6 +180,9 @@ function contentOf(v: FieldValue): string {
       });
     case "note":
       return JSON.stringify({ note: v.note });
+    case "state":
+      // Spaces after a JSON value are read over; every value is ASCII, so a character is a byte.
+      return JSON.stringify({ state: v.state }).padEnd(STATE_BYTES);
   }
 }
 

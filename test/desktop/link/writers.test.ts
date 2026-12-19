@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { type ArgOf, REQUESTS } from "../../../desktop/host-interface.ts";
-import { MAX_CONTENT, writeDraft, writeNote } from "../../../desktop/link/writers.ts";
+import { MAX_CONTENT, writeDraft, writeNote, writeState } from "../../../desktop/link/writers.ts";
 import { imagePositions } from "../../../src/chat/relay/attachments.ts";
 import { fieldName } from "../../../src/protocol/fields.ts";
 import { fits } from "../../../src/protocol/messages.ts";
@@ -288,4 +288,40 @@ test("writeDraft refuses a note: only writeNote, which knows the sender, writes 
     is: "refused",
     why: "bad-input",
   });
+});
+
+test("a state is the field message of its thread's root: kind 11, its re the sender and the root's state name, its content padded to 32 bytes", () => {
+  const self = bytes("a1".repeat(32));
+  const rootRef = { device: bytes(root.device), name: bytes(root.name) };
+  for (const state of ["active", "verify", "done"] as const) {
+    const made = writeState(nodePlatform, self, { is: "state", channel, thread: root, state });
+    assert.ok(made.is === "draft", state);
+    assert.deepEqual(made.channel, bytes(channel));
+    assert.equal(made.draft.kind, 11);
+    assert.deepEqual(made.draft.thread, rootRef);
+    assert.deepEqual(made.draft.re, {
+      device: self,
+      name: fieldName(nodePlatform, rootRef, "state"),
+    });
+    assert.equal(made.draft.content, JSON.stringify({ state }).padEnd(32));
+    assert.equal(made.draft.to, undefined);
+    assert.ok(fits(made.draft), "the protocol's table of kinds refuses the header");
+  }
+});
+
+test("writeDraft refuses a state, and what it writes into a thread is no field: a prompt, a typed word and a shell command", () => {
+  const state = { is: "state", channel, thread: root, state: "done" } as const;
+  assert.deepEqual(writeDraft(platform, state), { is: "refused", why: "bad-input" });
+  for (const text of ["one more thing", "/status", "!ls"]) {
+    const sent = written({
+      is: "prompt",
+      channel,
+      bot: root.device,
+      thread: root,
+      text,
+      files: [],
+    });
+    assert.equal(sent.kind, 2, text);
+    assert.equal(sent.re, undefined, text);
+  }
 });

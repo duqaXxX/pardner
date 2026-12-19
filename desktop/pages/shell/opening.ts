@@ -47,6 +47,7 @@ export function useOpening({
   onBoard,
   choose,
   setOnBoard,
+  unhide,
 }: {
   search: MainSearch;
   /** What the results store holds to be taken. */
@@ -61,7 +62,12 @@ export function useOpening({
   onBoard: boolean;
   choose(channel: Hex): void;
   setOnBoard(on: boolean): void;
+  /** Has the channel's filter show the thread; true when it was hidden, and is drawn only after this commit. */
+  unhide(thread: { channel: Hex; root: string }): boolean;
 }): void {
+  // Read when a thread opens: the controller is made once for the window.
+  const shows = useRef(unhide);
+  shows.current = unhide;
   const { results } = search;
   /** The channel on the column, written with each commit and read by an opening that waits for pages. */
   const place = useRef<Hex>(undefined);
@@ -74,7 +80,10 @@ export function useOpening({
           pages ? pages.loadChannel(channel, settled) : false,
         rows: (channel) => {
           const held = reading.snapshot().reading.channels.get(channel);
-          return held ? drawnRows(held) : [];
+          const { floors, done } = reading.snapshot().history;
+          return held
+            ? drawnRows(held, { floor: floors.get(channel), done: done.has(channel) })
+            : [];
         },
         floor: (channel) => reading.snapshot().history.floors.get(channel),
         shown: () => place.current,
@@ -93,7 +102,10 @@ export function useOpening({
           load: async (channel, root) => (pages ? pages.loadThread(channel, root) : false),
           way: (held) =>
             threadWay(reading.snapshot().reading.channels.get(held.result.channel), held),
-          open: (channel, root, request, place) => thread.choose({ channel, root }, request, place),
+          open: (channel, root, request, place) => {
+            shows.current({ channel, root });
+            thread.choose({ channel, root }, request, place);
+          },
           cancel: thread.drop,
         },
         clock: realClock,
@@ -125,8 +137,9 @@ export function useOpening({
   useEffect(() => controller.end, [controller]);
 
   useLayoutEffect(() => {
-    if (!wanted) return;
+    // Run again after the commit that draws a row the filter hid: `unhide` is another function by then.
+    if (!wanted || unhide(wanted)) return;
     reveal.to(wanted);
     setWanted(undefined);
-  }, [wanted, reveal]);
+  }, [wanted, reveal, unhide]);
 }

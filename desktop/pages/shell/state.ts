@@ -59,6 +59,11 @@ export function startThreadWindows(host: Pick<HostApi, "onDetached" | "openWindo
   );
   return {
     has: ({ channel, root }: ThreadChoice) => state.get().detached.has(keyOf(channel, root)),
+    /** The roots of `channel`'s threads that have their own window. */
+    rootsIn: (channel: string): string[] =>
+      [...state.get().detached].flatMap((key) =>
+        key.startsWith(`${channel}/`) ? [key.slice(channel.length + 1)] : [],
+      ),
     subscribe: state.subscribe,
     /** Opens the thread's window, or raises the one it has, at the row `place` names. */
     open({ channel, root }: ThreadChoice, place?: ThreadPlace): void {
@@ -227,7 +232,15 @@ export function startLayout(
 ) {
   // The GitHub switch is off until the settings are read, so that no button the owner turned off is drawn for a moment.
   const state = held<
-    Pick<Prefs, "columns" | "githubPanel" | "lastChannel" | "githubRepositories" | "openUsage"> & {
+    Pick<
+      Prefs,
+      | "columns"
+      | "githubPanel"
+      | "lastChannel"
+      | "githubRepositories"
+      | "openUsage"
+      | "stateFilters"
+    > & {
       open: readonly string[];
     }
   >({
@@ -262,6 +275,13 @@ export function startLayout(
       state.put({ githubRepositories: prefs.githubRepositories });
     if (prefs.openUsage !== undefined && (first || writing === 0))
       state.put({ openUsage: prefs.openUsage });
+    // A filter changed before the first read, by a thread opened as the window loads, stands over the file's and is written now.
+    const early = first ? state.get().stateFilters : undefined;
+    if (early) write({ stateFilters: early });
+    if (prefs.stateFilters !== undefined && (first || writing === 0))
+      state.put({
+        stateFilters: { ...prefs.stateFilters, ...early },
+      });
     const { lastChannel: mine } = state.get();
     // The first read: a channel chosen before it is newer than the file's, and written now; later ones follow the file as the widths do.
     if (first && mine !== undefined) {
@@ -303,6 +323,12 @@ export function startLayout(
     foldUsage(bots: readonly string[], open: boolean) {
       const rest = (state.get().openUsage ?? []).filter((bot) => !bots.includes(bot));
       putOpenUsage(open ? [...rest, ...bots] : rest);
+    },
+    /** The conversation of `channel` now shows `states`. */
+    filterStates(channel: string, states: NonNullable<Prefs["stateFilters"]>[string]) {
+      state.put({ stateFilters: { ...state.get().stateFilters, [channel]: states } });
+      // Before the first read the change waits for it, as a width does (`startLayout`).
+      if (read) write({ stateFilters: { [channel]: states } });
     },
     /** No usage box stays open; with none open, nothing is written. */
     forgetUsage() {

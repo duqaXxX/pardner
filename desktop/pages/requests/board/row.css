@@ -1,6 +1,7 @@
 /*
- * A session's row of the board: 48 high, the icon, the title block, the pill, the buttons and the time. Every text
- * of a row is one line, whatever it holds: a line break in a tool's name collapses to a space and takes nothing after it off the row.
+ * A session's row of the board: the icon, the title block, the pill, the buttons, the state control and the time. The title block is the
+ * title, where the session is and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
+ * takes nothing after it off the row.
  */
 /* A row: the room of its pill is judged by the width of the row, which the thread panel narrows. */
 .pd-board-item {
@@ -168,7 +169,9 @@
 
 .pd-board-meta {
   display: flex;
+  flex-direction: column;
   align-self: stretch;
+  align-items: flex-start;
   min-width: 0;
   min-height: 17px;
   color: var(--color-muted);
@@ -176,12 +179,14 @@
   line-height: 17px;
 }
 
-/* The sections, the channel and the bot: parts of the meta line here, a line of their own in the menu bar panel. */
+/* The sections, the channel and the bot: a line of their own, over the detail's. */
 .pd-board-where {
-  display: contents;
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
 }
 
-/* In a narrow row the detail gives way first, then the sections, the bot and the channel: the larger the factor, the sooner. */
+/* In a narrow row the sections give way first, then the bot and the channel: the larger the factor, the sooner. */
 .pd-board-path {
   flex: 0 100 auto;
   min-width: 0;
@@ -217,8 +222,8 @@
 
 .pd-board-line .pd-board-detail {
   display: flex;
-  flex: 1 10000 auto;
-  /* The room of the sections before it, the dot, the name's cap and the command's 65 points: the intrinsic width of the detail's parts. */
+  align-self: stretch;
+  /* The name's cap and the command's 65 points: the intrinsic width of the detail's parts. */
   min-width: min-content;
   padding: 0;
   border: 0;
@@ -239,11 +244,6 @@
 
 .pd-board-row[data-group="waiting"] .pd-board-detail {
   color: var(--color-text);
-}
-
-.pd-board-item[data-compact] .pd-board-sep {
-  flex: none;
-  white-space: pre;
 }
 
 /* A tool's name is cut at 60 points, 45 in a narrow row, with an ellipsis; the command after it keeps room for about eight characters. */

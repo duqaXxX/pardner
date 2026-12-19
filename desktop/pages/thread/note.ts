@@ -114,7 +114,7 @@ const failedOf = (open: { readonly base: string; readonly text: string }): NoteO
   failed: true,
 });
 
-/** The note of an outbox item of the thread `key`, `undefined` for any other item: the app writes no kind 11 in a thread but its note. */
+/** The note of an outbox item of the thread `key`, `undefined` for any other item: a note is one of the two kind 11 the app writes in a thread, and its content tells it from a state. */
 function noteOf(item: OutboxItem, key: string): string | undefined {
   if (item.kind !== 11 || item.thread === undefined || refKey(item.thread) !== key)
     return undefined;

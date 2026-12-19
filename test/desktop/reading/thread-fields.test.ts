@@ -53,6 +53,7 @@ const settingsOf = (model: string, mode = "normal") => ({
 /** The thread, read through a call so that an earlier assertion on one of its fields narrows nothing. */
 const threadNow = (talk: Session) => talk.thread;
 const noteOf = (talk: Session) => threadNow(talk).note;
+const stateOf = (talk: Session) => threadNow(talk).state;
 
 /** A turn-end of the bot's, as it writes one today. */
 function turnEnd(talk: Session, session: string, extra: object = {}): void {
@@ -89,7 +90,13 @@ test("a view's field tag is read with its slot, its sender's kind and, for a con
     { slot: "title", opened: true, value: { slot: "title", title: "x" } },
     "a kind it does not know is no kind",
   );
-  assert.equal(read({ title: "x" }, { slot: "colour" }), undefined, "no slot of the four");
+  assert.equal(read({ title: "x" }, { slot: "colour" }), undefined, "no slot of the five");
+  assert.deepEqual(read({ state: "done" }, { slot: "state", senderKind: "app" }), {
+    slot: "state",
+    senderKind: "app",
+    opened: true,
+    value: { slot: "state", state: "done" },
+  });
   assert.equal(read({ title: "x" }, "title"), undefined);
   assert.equal(read({ title: "x" }, undefined), undefined);
 });
@@ -278,6 +285,72 @@ test("a newest note that opened and does not read is unread as one that did not 
   }
 });
 
+// MARK: the state (thread state design 1 to 3)
+
+test("the state is what the newest state field of an app device says, by position, whichever device wrote it; with no field it is not set", () => {
+  const talk = new Session();
+  assert.equal(stateOf(talk), undefined);
+  field(talk, "state", { state: "verify" }, ALICE);
+  assert.equal(stateOf(talk), "verify");
+  field(talk, "state", { state: "done" }, BOB);
+  assert.equal(stateOf(talk), "done");
+  field(talk, "state", { state: "active" }, ALICE);
+  assert.equal(stateOf(talk), "active");
+});
+
+test("a state a bot wrote, or a sender of no known kind, is never the thread's state", () => {
+  const talk = new Session();
+  field(talk, "state", { state: "done" }, BOT, "bot");
+  field(talk, "state", { state: "done" }, ALICE, "none");
+  assert.equal(stateOf(talk), undefined);
+  field(talk, "state", { state: "verify" }, ALICE);
+  field(talk, "state", { state: "done" }, BOT, "bot");
+  field(talk, "state", undefined, BOT, "bot");
+  assert.equal(stateOf(talk), "verify");
+});
+
+test("no message changes the state: a prompt, a typed word, a reply, a work's end and a run leave a done thread done", () => {
+  const talk = new Session();
+  field(talk, "state", { state: "done" }, ALICE);
+  talk.answer();
+  turnEnd(talk, "Opus");
+  talk.put(2, ALICE, { text: "one more thing" }, { to: BOT, inThread: true });
+  talk.put(2, ALICE, { text: "/status" }, { to: BOT, inThread: true });
+  talk.put(2, ALICE, { text: "!ls" }, { to: BOT, inThread: true });
+  talk.put(1, BOT, { say: "run", at: 1, markdown: "Checked the deploy" }, { inThread: true });
+  talk.answer();
+  assert.equal(stateOf(talk), "done");
+});
+
+test("a newest state that does not read is not known, whatever an older one says; a newer readable one is known again", () => {
+  for (const content of [
+    undefined,
+    { state: "blocked" },
+    { state: 2 },
+    { note: "no state key" },
+    "{not json",
+  ] as unknown as (object | undefined)[]) {
+    const talk = new Session();
+    field(talk, "state", { state: "done" }, ALICE);
+    field(talk, "state", content, BOB);
+    assert.equal(stateOf(talk), "unknown", JSON.stringify(content));
+    field(talk, "state", { state: "verify" }, ALICE);
+    assert.equal(stateOf(talk), "verify");
+  }
+});
+
+test("a state field moves nothing else: no note, no mode mark, no field place", () => {
+  const talk = new Session();
+  turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan") });
+  turnEnd(talk, "⚡ bypass permissions on · Opus");
+  field(talk, "note", { note: "Why" }, ALICE);
+  const before = talk.thread;
+  field(talk, "state", { state: "done" }, ALICE);
+  assert.equal(talk.thread.note, before.note);
+  assert.equal(talk.thread.settingsBehind, true);
+  assert.equal(talk.thread.fieldPlaces, before.fieldPlaces);
+});
+
 // MARK: the mode mark (#518)
 
 test("with a settings or a work slot, the settings are behind exactly when the newest work slot is newer than the newest settings slot", () => {
@@ -332,7 +405,7 @@ test("a field message, opened or not, of any slot and sender, is no row, no repl
   talk.put(1, BOT, { say: "next", next: "run the tests" }, { inThread: true });
   const before = talk.thread;
   const timeline = talk.channel.timeline;
-  for (const slot of ["title", "settings", "work", "note"] as const)
+  for (const slot of ["title", "settings", "work", "note", "state"] as const)
     for (const from of [BOT, ALICE, BOB]) {
       field(talk, slot, undefined, from);
       field(talk, slot, { withdrawn: true, answered: true, markdown: "Edited" }, from);
@@ -350,7 +423,7 @@ test("a field message, opened or not, of any slot and sender, is no row, no repl
       talk.channel.threadOf.has(keyOf([view.sender[0] as number, view.name[0] as number])),
       false,
     );
-  assert.equal(talk.channel.messages.filter((m) => m.field).length, 24, "each is read");
+  assert.equal(talk.channel.messages.filter((m) => m.field).length, 30, "each is read");
 });
 
 test("a field message edits no message, whatever its `re` names and its content says", () => {

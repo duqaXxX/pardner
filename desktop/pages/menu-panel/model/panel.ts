@@ -10,16 +10,12 @@ import type { ReadingState } from "../../shared/reading/reading.ts";
 export type PanelBoard = Pick<Board, "waiting" | "running" | "summary">;
 
 /**
- * The sessions board's waiting and running groups with the header's words, built with no history and no read marks: the ended groups and
+ * The sessions board's waiting and running groups with the header's words, built with no history and no read marks: the state groups and
  * their dot are not shown.
  */
-export function panelBoard(
-  reading: ReadingState,
-  now: number,
-  presence?: BotsPresence,
-): PanelBoard {
+export function panelBoard(reading: ReadingState, presence?: BotsPresence): PanelBoard {
   const history = { done: new Set(listedChannels(reading)), floors: new Map<string, number>() };
-  return buildBoard({ reading, history, now, presence });
+  return buildBoard({ reading, history, presence });
 }
 
 /** What the panel says in place of the rows, none on the paired screen. */

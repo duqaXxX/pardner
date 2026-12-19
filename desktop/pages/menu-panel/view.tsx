@@ -57,7 +57,7 @@ function Sessions({ panel }: { panel: Panel }) {
   const activeBots = useMemo(() => activeBotsOf(devices), [devices]);
   // The waiting and running groups do not depend on the clock; a row's time counts on its own.
   const board = useMemo(
-    () => panelBoard(reading, Date.now(), light && { light, present, activeBots }),
+    () => panelBoard(reading, light && { light, present, activeBots }),
     [reading, light, present, activeBots],
   );
   const look = useMemo(() => rowLooks(reading), [reading]);

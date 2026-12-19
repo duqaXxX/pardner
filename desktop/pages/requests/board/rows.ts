@@ -3,6 +3,7 @@
  * of its second line and its time. Pure over the reading model; which buttons a row offers is the view's, which reads the request. What an
  * agent or a bot wrote comes out marked.
  */
+import type { WorkState } from "../../../../src/protocol/fields.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
@@ -28,11 +29,11 @@ import * as lines from "../../shared/rows/line.ts";
 import { shownLine, toolSubject } from "../cards/text.ts";
 import { preview } from "./preview.ts";
 
-/** `recent` is a session that ended within `RECENT_SPAN` of the board's clock, `ended` one that ended before. */
-export type Group = "waiting" | "running" | "recent" | "ended";
+/** The run first: a session that waits or runs, whatever its thread's state; one that does neither is in the group of that state. */
+export type Group = "waiting" | "running" | WorkState;
 
-/** A session at rest, in either of its two groups: no buttons on its row, and the unread dot. */
-export const isEndedGroup = (group: Group): boolean => group === "recent" || group === "ended";
+/** A session at rest, in one of the three state groups: no buttons on its row, and the unread dot. */
+export const isAtRest = (group: Group): boolean => group !== "waiting" && group !== "running";
 
 /** The words of a row's state. `Waiting for you` is a request this device cannot read, which still waits for the owner. */
 export type Chip =
@@ -82,7 +83,7 @@ export interface Session {
   /** The oldest open request of a waiting row, and what it asks. */
   readonly request?: Message;
   readonly owner?: OwnerRequest;
-  /** What the order and the split of the ended groups read: the bot's newest reply, else the opening message's time. */
+  /** What the order of the groups at rest reads: the bot's newest reply, else the opening message's time. */
   readonly at: number;
 }
 
@@ -92,12 +93,12 @@ export interface Row extends Session {
   readonly thread: string;
   /** `placeKey` of the two: what the keyboard's selection and the drawn thread name. */
   readonly place: string;
-  /** An ended row whose thread has a reply not read and is not the thread drawn. */
+  /** A row at rest whose thread has a reply not read and is not the thread drawn. */
   readonly unread: boolean;
 }
 
-/** The title is semibold unless the session ended and was read. */
-export const isBold = (row: Row): boolean => !isEndedGroup(row.group) || row.unread;
+/** The title is semibold unless the session is at rest and was read. */
+export const isBold = (row: Row): boolean => !isAtRest(row.group) || row.unread;
 
 // `\v`, `\f` and U+0085 are marked as hidden by `shownLine`, so none of them breaks the line.
 const BREAK = /\r\n|[\n\r\u2028\u2029]/g;
@@ -233,7 +234,7 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
     return { ...base, group: "running", chip: "Queued", time: { is: "waited", at: prompt.time } };
   return {
     ...base,
-    group: "ended",
+    group: thread.state === "unknown" ? "active" : (thread.state ?? "active"),
     chip: status === "cut" ? "Interrupted" : status === "not-read" ? "Not run" : "Ended",
     time: { is: "ended", at },
     ...detailed(lastReply(thread)),

@@ -21,6 +21,7 @@ import {
 import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
+import { hiddenByState, shownStates, toggled } from "../conversation/state-filter.ts";
 import { Frame } from "../frame.tsx";
 import { PairingScreens } from "../pairing/screens/pairing.tsx";
 import { SideColumn, type SideSlots } from "../panels/column/column.tsx";
@@ -55,6 +56,7 @@ import { channelAsk } from "../shared/deletion/offer.ts";
 import type { History } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { channelName } from "../shared/reading/naming.ts";
+import { stateView } from "../shared/state/state.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import { EmptyWindow } from "../sidebar/empty.tsx";
 import { asksPairAgain } from "../sidebar/model/light.ts";
@@ -163,7 +165,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   }, [pages, paired, shown, onBoard]);
   useEffect(() => {
     if (!paired || !onBoard || !pages) return;
-    pages.setBoard(() => boardInputs({ ...reading.snapshot(), now: Date.now() }));
+    pages.setBoard(() => boardInputs(reading.snapshot()));
     pages.showBoard();
     return () => pages.setBoard(undefined);
   }, [pages, paired, onBoard, reading]);
@@ -174,7 +176,21 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   useEffect(() => openSent.screen(onBoard ? undefined : shown), [openSent, shown, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
   const { threadWindows } = shell;
-  useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal });
+  const stateFilters = useSyncExternalStore(layout.subscribe, () => layout.get().stateFilters);
+  // A thread opened from the board, from a search result or by `#channel` is shown by its channel: its state is ticked there.
+  const unhide = useCallback(
+    ({ channel, root }: { channel: Hex; root: string }): boolean => {
+      const held = reading.snapshot().reading.channels.get(channel);
+      const found = held?.threads.get(root);
+      const showing = shownStates(stateFilters, channel);
+      const outbox = link.channels?.outboxes[channel];
+      if (!held || !found || !hiddenByState(found, held, showing, outbox)) return false;
+      layout.filterStates(channel, [...toggled(showing, stateView(found, outbox).state)]);
+      return true;
+    },
+    [reading, layout, stateFilters, link.channels],
+  );
+  useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal, unhide });
   useOpening({
     search,
     opening: listed.opening,
@@ -186,6 +202,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     onBoard,
     choose,
     setOnBoard,
+    unhide,
   });
   const panel = useSyncExternalStore(thread.subscribe, thread.panel);
   const target = useSyncExternalStore(thread.subscribe, thread.target);
@@ -383,6 +400,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   );
   const unread = useMemo(() => new Set(unreadIds.split(",") as Hex[]), [unreadIds]);
   const unreadInList = useMemo(() => new Set(unreadKeys.split(",")), [unreadKeys]);
+  const windowKeys = useSyncExternalStore(threadWindows.subscribe, () =>
+    shown === undefined ? "" : threadWindows.rootsIn(shown).join(),
+  );
+  const detached = useMemo(() => new Set(windowKeys.split(",")), [windowKeys]);
 
   const first = useMemo(
     () => channelOrder(treeOf(side.channels, side.arrangement.sections))[0],
@@ -490,6 +511,15 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 shown={column}
                 onPanel={(asked) => show(afterButton(asked, column))}
                 onBack={listed.canReturn ? results.back : undefined}
+                filter={{
+                  shown: shownStates(stateFilters, shown),
+                  unread: unreadInList,
+                  outbox: link.channels?.outboxes[shown],
+                  onToggle: (state) =>
+                    layout.filterStates(shown, [
+                      ...toggled(shownStates(stateFilters, shown), state),
+                    ]),
+                }}
               />
             )
           }
@@ -641,6 +671,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
             <ResultsList search={search.search} results={results} reading={reading} />
           ) : onBoard ? (
             <SessionsBoard
+              states={notes}
+              menu={menus.host}
               store={reading}
               answers={answers}
               stop={composers.stop}
@@ -650,8 +682,12 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               presence={presence}
               online={link.light === "connected"}
               first={first}
-              onOpen={(row) => thread.choose({ channel: row.channel, root: row.thread })}
+              onOpen={(row) => {
+                unhide({ channel: row.channel, root: row.thread });
+                thread.choose({ channel: row.channel, root: row.thread });
+              }}
               onChannel={(row) => {
+                unhide({ channel: row.channel, root: row.thread });
                 thread.chooseInChannel({ channel: row.channel, root: row.thread });
                 choose(row.channel);
                 setOnBoard(false);
@@ -674,6 +710,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               channel={shown}
               open={open}
               unread={unreadInList}
+              detached={detached}
               presence={presence}
               faulted={faulted}
               files={files}
@@ -683,6 +720,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               pages={pages}
               reveal={shell.reveal}
               menus={menus}
+              states={notes}
+              shown={shownStates(stateFilters, shown)}
               pending={
                 <PlacePending composers={composers} stores={stores} place={{ channel: shown }} />
               }

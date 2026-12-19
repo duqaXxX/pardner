@@ -1005,6 +1005,26 @@ test("a thread's note is channels:send's, up to 500 code points, and the main an
     );
 });
 
+test("a thread's state is channels:send's, one of three values, and the main and thread windows' alone", () => {
+  const send = REQUESTS["channels:send"].arg;
+  const message = { is: "state", channel: ID, thread: REF, state: "done" };
+  for (const state of ["active", "verify", "done"])
+    assert.equal(send.is({ message: { ...message, state } }), true, state);
+  assert.equal(send.is({ message: { ...message, state: "blocked" } }), false);
+  assert.equal(
+    send.is({ message: { is: "state", channel: ID, state: "done" } }),
+    false,
+    "no thread",
+  );
+  for (const { where, bad } of wrongShapes({ message })) assert.equal(send.is(bad), false, where);
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    assert.equal(
+      senderMayCall(kind, OWN, "channels:send", { message }),
+      kind === "main" || kind === "thread",
+      `${kind}`,
+    );
+});
+
 test("composer:move is the main window's alone, between two places", () => {
   const move = REQUESTS["composer:move"];
   assert.equal(move.to, "main");

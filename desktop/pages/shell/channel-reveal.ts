@@ -22,11 +22,14 @@ export function useChannelReveal({
   reading,
   setOnBoard,
   reveal,
+  unhide,
 }: {
   target: LinkState["target"];
   reading: ReadingStore;
   setOnBoard(on: boolean): void;
   reveal: Reveal;
+  /** Has the channel's filter show the thread; true when it was hidden, and is drawn only after this commit. */
+  unhide(thread: ThreadChoice): boolean;
 }): void {
   const [seen, setSeen] = useState<LinkState["target"]>();
   const [wanted, setWanted] = useState<ThreadChoice>();
@@ -44,6 +47,8 @@ export function useChannelReveal({
   useLayoutEffect(() => {
     if (wanted === undefined) return;
     if (there) {
+      // Run again after the commit that draws the row: `unhide` is another function by then.
+      if (unhide(wanted)) return;
       reveal.to(wanted);
       setWanted(undefined);
       return;
@@ -53,5 +58,5 @@ export function useChannelReveal({
     return () => {
       for (const input of REVEAL_INPUTS) removeEventListener(input, given, true);
     };
-  }, [wanted, there, reveal]);
+  }, [wanted, there, reveal, unhide]);
 }

@@ -743,6 +743,22 @@ test("loaded, unreached and a reset say where the start stands", () => {
   );
 });
 
+test("`states` says the link holds them, until a reset or a changed incarnation", () => {
+  const { link, store } = started();
+  const stated = () => store.snapshot().history.stated;
+  link.reading({ is: "loaded" });
+  assert.equal(stated(), false);
+  link.reading({ is: "states" });
+  assert.equal(stated(), true);
+  link.reading(delivered({ do: "incarnation", changed: false }));
+  assert.equal(stated(), true);
+  link.reading(delivered({ do: "incarnation", changed: true }));
+  assert.equal(stated(), false);
+  link.reading({ is: "states" });
+  link.reading({ is: "reset" });
+  assert.equal(stated(), false);
+});
+
 test("a view that ends the connection stops the reads, and a changed incarnation asks the start set again", () => {
   for (const word of ["refused", "put-back", "fault"]) {
     const { link, store, told } = started();
@@ -869,6 +885,7 @@ test("a reset empties the whole of the history's state, whatever its pages left 
   link.reading({ is: "reset" });
   assert.deepStrictEqual(store.snapshot().history, {
     loaded: false,
+    stated: false,
     stopped: false,
     startEnded: false,
     asking: new Set(),
