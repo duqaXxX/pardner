@@ -1,10 +1,11 @@
 /**
  * The sessions board in the app's own window, with real mouse and
- * keys: the sidebar's entry, the groups and `Show more`, the thread of any channel in the panel, `#channel` and `Go to`, the keys, the empty
+ * keys: the sidebar's entry, the groups, `Done` and its `Show 20 more`, a row's state, the thread of any channel in the panel, `#channel` and `Go to`, the keys, the empty
  * board, what the history is told while the board is on and after it, the intervals it leaves, and the read marks. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
@@ -21,7 +22,7 @@ import {
   tell,
 } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
-import { Deck, keyOf, ONE, ONE_ID, T0, TWO, TWO_ID } from "./deck.ts";
+import { Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "./deck.ts";
 import { bash, has, QUEUED, texts } from "./page.ts";
 
 let page: Page;
@@ -43,6 +44,8 @@ interface Setup {
   fixtures?: Fixtures;
   /** The channels of the window and their names. */
   channels?: [string, string][];
+  /** Whether the link has told that it holds every state; true by default. */
+  stated?: boolean;
   /** The channels whose history is whole; both by default. A channel not done is asked each page again. */
   done?: string[];
 }
@@ -50,7 +53,7 @@ interface Setup {
 /** The window paired with `deck` delivered, both channels named, the start cover gone; `alpha` is the one shown. */
 async function app(
   deck: Deck,
-  { fixtures = {}, channels, done = [ONE_ID, TWO_ID] }: Setup = {},
+  { fixtures = {}, channels, done = [ONE_ID, TWO_ID], stated = true }: Setup = {},
 ): Promise<void> {
   await open(page, {
     ...openedOn(ONE_ID),
@@ -69,6 +72,7 @@ async function app(
       ],
     ),
     { is: "loaded" },
+    ...(stated ? [{ is: "states" } as const] : []),
     ...done.map(answered),
     { is: "unreached" },
   );
@@ -123,7 +127,7 @@ test("the sidebar's Sessions entry counts what waits; its press puts the board i
   assert.equal(await chosenChannel(), null, "no channel row is chosen");
   assert.equal(await page.text(".pd-board-header h1"), "Sessions");
   assert.equal(await page.text(".pd-board-summary"), "2 waiting for you · across 2 channels");
-  assert.deepEqual(await headings(), ["Waiting for you2", "Ended1"]);
+  assert.deepEqual(await headings(), ["Waiting for you2", "Active1"]);
   assert.deepEqual(await rowsOf(), ["fix the build", "pick a colour", "write the notes"]);
 });
 
@@ -135,30 +139,153 @@ test("a second press on the entry leaves the board where it is", async () => {
   assert.equal(await page.eval<boolean>(has(BOARD)), true);
 });
 
-test("Running and Recent show their counts, Ended only when no history is left", async () => {
+const FOLD = ".pd-board-fold";
+const fold = () => page.eval<string>(`document.querySelector(${literal(FOLD)}).textContent`);
+
+test("Active and To verify show a count once the link holds every state, and a spinner stands under them until then", async () => {
   const deck = new Deck();
   const run = deck.prompt("running one", ONE, ago(120));
   deck.start(run, ONE, ago(110));
-  deck.ended("done lately", ONE, ago(900), ago(800));
-  deck.ended("done long ago", ONE, 10, 20);
-  await app(deck);
+  deck.ended("open one", ONE, 10, 20);
+  deck.state(deck.ended("checked one", ONE, 30, 40), ONE, "verify", 41);
+  await app(deck, { stated: false });
+  await page.emit("link:light", "connected");
   await enter();
-  const found = await headings();
-  assert.equal(found[0], "Running1");
-  assert.ok(found.some((text) => text.startsWith("Recent")));
-  assert.ok(found.some((text) => text.startsWith("Ended")));
+  assert.deepEqual(await headings(), ["Running1", "Active", "To verify"]);
+  await tell(page, { is: "states" });
+  await frames(page);
+  assert.deepEqual(await headings(), ["Running1", "Active1", "To verify1"]);
 });
 
-test("ten ended sessions show, `Show 2 more` shows the rest and goes", async () => {
+test("Done is folded, opens on a press with 20 rows and `Show 20 more`, and is folded again on a return", async () => {
   const deck = new Deck();
-  for (let n = 0; n < 12; n++) deck.ended(`task ${n}`, ONE, n * 10, n * 10 + 5);
+  deck.ended("open one", ONE, 1, 2);
+  for (let n = 0; n < 23; n++)
+    deck.state(deck.ended(`task ${n}`, ONE, n * 10 + 10, n * 10 + 15), ONE, "done", n * 10 + 16);
   await app(deck);
   await enter();
-  assert.equal((await rowsOf()).length, 10);
-  assert.equal(await page.text(".pd-board-link"), "Show 2 more");
-  await page.click(".pd-board-link");
-  await page.until(`document.querySelectorAll(".pd-board-title").length === 12`);
-  assert.equal(await page.eval<boolean>(has(".pd-board-link")), false);
+  assert.deepEqual(await rowsOf(), ["open one"]);
+  assert.equal(await fold(), "\u25b8Done", "no count");
+  await page.click(FOLD);
+  await page.until(`document.querySelectorAll(".pd-board-title").length === 21`);
+  assert.equal(await fold(), "\u25beDone");
+  assert.equal(await page.text(".pd-board-more .pd-board-link"), "Show 20 more");
+  await page.click(".pd-board-more .pd-board-link");
+  await page.until(`document.querySelectorAll(".pd-board-title").length === 24`);
+  assert.equal(await page.eval<boolean>(has(".pd-board-more")), false, "nothing older is left");
+  await page.click(`[data-channel="${ONE_ID}"] .pd-row-main`);
+  await enter();
+  assert.deepEqual(await rowsOf(), ["open one"]);
+});
+
+test("a folded Done shows the dot of an unread reply inside it", async () => {
+  const deck = new Deck();
+  deck.state(deck.ended("closed", ONE, 10, 20), ONE, "done", 21);
+  await app(deck);
+  await enter();
+  assert.equal(await page.eval<boolean>(has(`${FOLD} .pd-board-dot`)), true);
+  await page.click(FOLD);
+  await openRow("closed");
+  await page.until(`document.querySelector(${literal(`${FOLD} .pd-board-dot`)}) === null`);
+});
+
+test("a pick of a row's state sends it, and the row moves at once from the outbox", async () => {
+  const deck = new Deck();
+  const root = deck.ended("open one", ONE, 10, 20);
+  await app(deck, { fixtures: { popMenu: "verify" } });
+  await enter();
+  await page.click(".pd-board-row .pd-state");
+  await waitFor("the state is sent", async () => (await sendCalls()) === 1);
+  assert.equal(await page.eval<boolean>(has(`${PANEL} .pd-thread-head`)), false, "no thread opens");
+  await page.emit("link:channels", {
+    outboxes: {
+      [ONE_ID]: [
+        {
+          name: QUEUED,
+          kind: 11,
+          thread: refOfKey(keyOf(root)),
+          content: JSON.stringify({ state: "verify" }).padEnd(32),
+          state: "waiting",
+          files: [],
+        },
+      ],
+    },
+    faulted: [],
+    undelivered: {},
+  });
+  await page.until(
+    `document.querySelector(".pd-board-heading")?.textContent.startsWith("To verify")`,
+  );
+});
+
+const movedBy = (root: Ref, state: "waiting" | "refused") => {
+  const item = {
+    name: QUEUED,
+    kind: 11,
+    thread: refOfKey(keyOf(root)),
+    content: JSON.stringify({ state: "verify" }).padEnd(32),
+    state,
+    files: [],
+  };
+  return {
+    outboxes: { [ONE_ID]: [item] },
+    faulted: [],
+    undelivered: state === "refused" ? { [ONE_ID]: [item] } : {},
+  };
+};
+
+test("a pick the relay refuses after its row moved says Not saved. on the row back in its group", async () => {
+  const deck = new Deck();
+  const root = deck.ended("open one", ONE, 10, 20);
+  await app(deck, { fixtures: { popMenu: "verify" } });
+  await enter();
+  await page.click(".pd-board-row .pd-state");
+  await waitFor("the state is sent", async () => (await sendCalls()) === 1);
+  await page.emit("link:channels", movedBy(root, "waiting"));
+  await page.until(
+    `document.querySelector(".pd-board-heading")?.textContent.startsWith("To verify")`,
+  );
+  await page.emit("link:channels", movedBy(root, "refused"));
+  await page.until(`document.querySelector(".pd-board-row .pd-state-failed") !== null`);
+  assert.deepEqual(await headings(), ["Active1"]);
+});
+
+test("a state picked from the keyboard leaves the keyboard to the list when its row moves", async () => {
+  const deck = new Deck();
+  const root = deck.ended("open one", ONE, 10, 20);
+  await app(deck, { fixtures: { popMenu: "verify" } });
+  await enter();
+  // A key's press on a button is a click with no pointer: no press of the mouse reaches the row.
+  await page.eval(
+    `((b) => (b.focus(), b.click()))(document.querySelector(".pd-board-row .pd-state"))`,
+  );
+  await waitFor("the state is sent", async () => (await sendCalls()) === 1);
+  await page.emit("link:channels", movedBy(root, "waiting"));
+  await page.until(
+    `document.querySelector(".pd-board-heading")?.textContent.startsWith("To verify")`,
+  );
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.activeElement.matches(".pd-board [tabindex]")`),
+    true,
+    "the list holds the keyboard",
+  );
+});
+
+test("a keyboard left on nothing, as by a press on the panel's text, stays there when the board changes", async () => {
+  const deck = new Deck();
+  deck.ended("open one", ONE, 10, 20);
+  await app(deck);
+  await enter();
+  await openRow("open one");
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await page.eval("void document.activeElement.blur()");
+  const from = deck.views.length;
+  deck.ended("another", ONE, 30, 40);
+  await tell(page, { is: "delivered", views: deck.views.slice(from) as never });
+  await page.until(`document.querySelectorAll(".pd-board-row").length === 2`);
+  await frames(page);
+  assert.equal(await page.eval("document.activeElement === document.body"), true);
 });
 
 // MARK: the panel
@@ -300,6 +427,7 @@ async function opening(before: () => Promise<void> = async () => {}): Promise<vo
       [TWO_ID, "beta"],
     ]),
     { is: "loaded" },
+    { is: "states" },
     answered(ONE_ID),
   );
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
@@ -332,46 +460,25 @@ test("a list that appears leaves the keyboard to a button of the thread panel", 
 });
 
 test("a board whose first go cannot end draws what is held, and keeps it when the link returns", async () => {
-  // Two rows are held: `alpha`'s ended one waits for what `beta` has not read.
+  // The sessions at rest wait for no history: all three rows are held.
   await opening();
   await page.emit("link:light", "reconnecting");
   await page.until(`document.querySelector(${literal(LOADING)}) === null`);
-  assert.equal((await rowsOf()).length, 2, "off line");
+  assert.equal((await rowsOf()).length, 3, "off line");
   await page.emit("link:light", "connected");
   await frames(page);
-  assert.equal((await rowsOf()).length, 2, "not taken back");
+  assert.equal((await rowsOf()).length, 3, "not taken back");
 
   await opening();
   await tell(page, { is: "unreached" });
   await page.until(`document.querySelector(${literal(LOADING)}) === null`);
-  assert.equal((await rowsOf()).length, 2, "stopped");
+  assert.equal((await rowsOf()).length, 3, "stopped");
 });
 
 // MARK: what the history is told
 
 const pagesFor = async (): Promise<string[]> =>
   (await calls(page, "page")).map((c) => (c as { channel: string }).channel);
-
-test("a channel arriving while the board is on leaves its end row asking: the new channel is paged", async () => {
-  await app(world());
-  // The end row's first sight of the screen is told before the channel arrives, so that only its being made again can ask the next.
-  await page.eval(`void ((Native) => {
-    window.__sights = 0;
-    window.IntersectionObserver = class extends Native {
-      constructor(callback, options) {
-        super((entries, observer) => (window.__sights++, callback(entries, observer)), options);
-      }
-    };
-  })(window.IntersectionObserver)`);
-  await enter();
-  await page.until("window.__sights >= 1");
-  const THREE = hexOf(0x44, 32);
-  assert.ok(!(await pagesFor()).includes(THREE));
-  const more = new Deck();
-  more.floor(0x44, 1);
-  await tell(page, { is: "delivered", views: more.views as never }, names([[THREE, "gamma"]]));
-  await waitFor("the new channel is paged", async () => (await pagesFor()).includes(THREE));
-});
 
 /** Every page asked ends at once with nothing, so that a channel not done is asked again at each go of the history. */
 const EACH_PAGE_ENDS: Fixtures = { page: { is: "ended" } };
@@ -390,9 +497,18 @@ test("leaving the board for the channel last shown pages that channel again", as
   await waitFor("the channel is paged again", async () => (await pagesOf(ONE_ID)) > before);
 });
 
-test("the choice moving while the board is on leaves its end row asking", async () => {
-  await app(world(), { fixtures: EACH_PAGE_ENDS, done: [ONE_ID, TWO_ID] });
+/** `world` and one session done, so that `Done` has a heading to open. */
+function withDone(): Deck {
+  const deck = world();
+  deck.state(deck.ended("closed", ONE, 40, 50), ONE, "done", 51);
+  return deck;
+}
+
+test("a channel arriving while Done is open is asked its first page, also after the choice moves to it", async () => {
+  await app(withDone(), { fixtures: EACH_PAGE_ENDS });
   await enter();
+  await page.click(FOLD);
+  await frames(page);
   // A channel that sorts first: with no channel chosen the shown one moves to it, and the history is not told.
   const FIRST = hexOf(0x05, 32);
   const first = new Deck();
@@ -408,20 +524,6 @@ test("the choice moving while the board is on leaves its end row asking", async 
   await tell(page, { is: "delivered", views: last.views as never }, names([[LAST, "zzz"]]));
   await waitFor("the last channel is paged by the board", async () => (await pagesOf(LAST)) > 0);
   assert.equal(await page.eval<boolean>(has(BOARD)), true);
-});
-
-test("a channel arriving while more than ten ended rows are folded is asked: its missing floor brings the end row back", async () => {
-  const deck = new Deck();
-  for (let n = 0; n < 12; n++) deck.ended(`task ${n}`, ONE, n * 10, n * 10 + 5);
-  await app(deck, { fixtures: EACH_PAGE_ENDS });
-  await enter();
-  assert.equal(await page.eval<boolean>(has(".pd-board-end")), false, "no end row while folded");
-  const THREE = hexOf(0x44, 32);
-  const more = new Deck();
-  more.floor(0x44, 1);
-  await tell(page, { is: "delivered", views: more.views as never }, names([[THREE, "gamma"]]));
-  // The ended rows wait for the new channel's first page, which leaves nothing folded: the end row is drawn and asks.
-  await waitFor("the new channel is paged", async () => (await pagesOf(THREE)) > 0);
 });
 
 // MARK: the clocks
@@ -442,7 +544,7 @@ test("no interval is left after the board is left", async () => {
     );
   assert.equal(await clocks(), 0);
   await enter();
-  assert.ok((await clocks()) >= 2, "the board's minute and the rows' times run");
+  assert.ok((await clocks()) >= 1, "the rows' times run");
   await page.click(`[data-channel="${ONE_ID}"] .pd-row-main`);
   await page.until(`document.querySelector(${literal(BOARD)}) === null`);
   await frames(page);

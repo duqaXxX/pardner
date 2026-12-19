@@ -85,7 +85,7 @@ function tellIcon(host: HostApi, reading: ReadingStore, link: PanelLink): void {
   const tell = () => {
     const { gate, light, devices } = link.get();
     if (gate === undefined) return;
-    const board = panelBoard(reading.snapshot().reading, Date.now());
+    const board = panelBoard(reading.snapshot().reading);
     const state: ArgOf<"panel:state"> = {
       ...panelIcon(board, gate, light),
       canCreate: gate === "paired" && (devices?.rows.length ?? 0) > 0,

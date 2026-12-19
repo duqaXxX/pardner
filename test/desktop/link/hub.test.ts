@@ -33,18 +33,20 @@ const effects = {
   found: { do: "found", run: 1 },
   dropped: { do: "dropped", channel, gone: [] },
   loaded: { do: "loaded" },
+  states: { do: "states" },
   unreached: { do: "unreached", otherKey: true },
 };
 
 test("each of the driver's events a page reads becomes its reading, in the driver's order", () => {
   const { hub, readings } = hubbed();
   for (const effect of Object.values(effects)) hub.heard(effect as unknown as RelayEvent);
-  const { delivered, loaded: _l, unreached: _u, ...valued } = effects;
+  const { delivered, loaded: _l, states: _s, unreached: _u, ...valued } = effects;
   assert.deepEqual(readings(), [
     { is: "delivered", views: delivered.views },
     // The effect whole, as the contract says a value is.
     ...Object.entries(valued).map(([is, value]) => ({ is, value })),
     { is: "loaded" },
+    { is: "states" },
     { is: "unreached" },
   ]);
 });

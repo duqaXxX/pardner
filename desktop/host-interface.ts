@@ -81,6 +81,12 @@ const threadPath = matching(new RegExp(`^${THREAD}$`));
 const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) });
 // The GitHub panel's picks: by `<channel>/<bot>`, the name of the subfolder whose repository the owner chose.
 const picks = record(text(255, 1), 4096, matching(/^[0-9a-f]{64}\/[0-9a-f]{64}$/));
+// The states each channel's conversation shows (thread state design 7).
+const stateFilters = record(
+  list(word("active", "verify", "done"), 3, 1),
+  4096,
+  matching(/^[0-9a-f]{64}$/),
+);
 // A notification's id, so that the main process reads a press's channel and thread off it:
 // `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended. The uuid is
 // lowercase, as `crypto.randomUUID()` writes it.
@@ -181,6 +187,8 @@ const outgoing = union(
   object({ ...promptMessage, ...panelFields, files: list(file, MAX_FILES) }),
   // Kind 11, the thread's note (thread fields design 5): the link makes the field message of the root `thread` names; empty removes it
   object({ is: word("note"), channel: id, thread: ref, text: codePoints(MAX_NOTE) }),
+  // Kind 11, the thread's state (thread state design 4): the link makes the field message of the root `thread` names
+  object({ is: word("state"), channel: id, thread: ref, state: word("active", "verify", "done") }),
   // Kind 10, the owner's answer to a bot's request, in a card's own words
   object({
     is: word("reply"),
@@ -619,6 +627,7 @@ export const REQUESTS = {
       read: maybe(read), // merged with what is held (`main/prefs.ts`)
       githubRepositories: maybe(picks), // replaced whole
       openUsage: maybe(list(id, 4096)), // replaced whole
+      stateFilters: maybe(stateFilters), // merged channel by channel; dropped at a launch (`main/prefs.ts`)
     }),
   ),
   "login-item:get": toMain("loginItem", null),
@@ -778,6 +787,8 @@ export interface Prefs {
    * email is kept for it. Absent until the owner opens one.
    */
   openUsage?: string[];
+  /** The thread states each channel shows, by channel: absent until one is changed, and again at each launch. */
+  stateFilters?: Record<string, ("active" | "verify" | "done")[]>;
 }
 
 /** The answer to each request. */
@@ -1081,7 +1092,7 @@ export type Reading =
       value: Json;
     }
   | { is: "found"; value: Found }
-  | { is: "loaded" | "unreached" | "reset" };
+  | { is: "loaded" | "states" | "unreached" | "reset" };
 
 /** Every event, by channel: the type of its payload. */
 export interface Events {
@@ -1455,9 +1466,11 @@ const carriesStart = (argument: unknown): boolean =>
 const carriesBeside = (argument: unknown): boolean =>
   (argument as { message?: { beside?: unknown } } | undefined)?.message?.beside !== undefined;
 
-/** Whether a message to send is a thread's note. */
-const isNote = (argument: unknown): boolean =>
-  (argument as { message?: { is?: unknown } } | undefined)?.message?.is === "note";
+/** Whether a message to send is a thread's field: its note or its state. */
+const isThreadField = (argument: unknown): boolean => {
+  const is = (argument as { message?: { is?: unknown } } | undefined)?.message?.is;
+  return is === "note" || is === "state";
+};
 
 /** Whether a `window:open` asks for a file's window, whose bytes only a page that draws a thread holds. */
 const opensFile = (argument: unknown): boolean => {
@@ -1499,8 +1512,8 @@ export function senderMayCall(
   if (request === "window:open" && !drawsThreads && opensFile(argument)) return false;
   if (request === "channels:send" && !drawsThreads && kind !== "issue" && asksPanel(argument))
     return false;
-  // A thread's note is written from the thread's head.
-  if (request === "channels:send" && !drawsThreads && isNote(argument)) return false;
+  // A thread's note is written from the thread's head, its state from the head, the channel's summary and the board's row.
+  if (request === "channels:send" && !drawsThreads && isThreadField(argument)) return false;
   // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows. Nor does it
   // write `beside`, which the main process adds to what it hands the link.
   const sends = request === "channels:send" || request === "composer:send";

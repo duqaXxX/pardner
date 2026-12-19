@@ -133,10 +133,6 @@ body {
   line-height: 16px;
 }
 
-.pd-panel .pd-board-sep {
-  display: none;
-}
-
 .pd-panel .pd-board-item[data-compact] .pd-board-lead {
   max-width: 110px;
 }

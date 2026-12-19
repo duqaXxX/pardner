@@ -3,12 +3,20 @@
  * imports no value of `src/`, and the shared vectors of `thread-field-content.json` hold both readers to one reading. A key it does not know is
  * skipped; a known key that does not read leaves the whole item unread.
  */
-import type { FieldSettings, FieldSlot, FieldValue } from "../../../../src/protocol/fields.ts";
+import type {
+  FieldSettings,
+  FieldSlot,
+  FieldValue,
+  WorkState,
+} from "../../../../src/protocol/fields.ts";
 import { isRecord } from "./ids.ts";
 import { isRuns } from "./session-settings.ts";
 
-/** The four slots, as the link names them. */
-export const FIELD_SLOTS: readonly FieldSlot[] = ["title", "settings", "work", "note"];
+/** The five slots, as the link names them. */
+export const FIELD_SLOTS: readonly FieldSlot[] = ["title", "settings", "work", "note", "state"];
+
+/** The values of a thread's state, in the order the menu lists them (thread state design 1). */
+export const WORK_STATES: readonly WorkState[] = ["active", "verify", "done"];
 
 const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
 const MOST_NOTE = 500;
@@ -79,6 +87,10 @@ export function readFieldContent(slot: FieldSlot, content: string): FieldValue |
         [...note].length <= MOST_NOTE
         ? { slot, note }
         : undefined;
+    }
+    case "state": {
+      const state = WORK_STATES.find((known) => known === json.state);
+      return state && { slot, state };
     }
     default:
       return undefined;

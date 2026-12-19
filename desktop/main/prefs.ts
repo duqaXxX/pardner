@@ -54,6 +54,7 @@ const merge = (base: Prefs, change: PrefsChange): Prefs => ({
   ...defined(change),
   columns: { ...base.columns, ...defined(change.columns) },
   ...(change.read && { read: mergedRead(base.read, change.read) }),
+  ...(change.stateFilters && { stateFilters: { ...base.stateFilters, ...change.stateFilters } }),
 });
 
 /**
@@ -94,7 +95,9 @@ export function createPrefs(file: string): PrefsStore {
     set(change) {
       const run = queue.then(async () => {
         const next = merge(await get(), change);
-        await writeAtomic(file, `${JSON.stringify(next)}\n`);
+        // The channels' state filters are one launch's own: held for the windows, never written.
+        const { stateFilters: _, ...kept } = next;
+        await writeAtomic(file, `${JSON.stringify(kept)}\n`);
         loaded = Promise.resolve(next);
         return next;
       });

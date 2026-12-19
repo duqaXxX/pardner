@@ -1,5 +1,5 @@
 // The test entry of the sessions board's rows (`requests/board/row.tsx`): every visible row of a real reading store over the fake host, in a
-// column `width` wide as the board's list is (every channel held whole), with the answer store the thread's cards use. The test says the time the board is read at,
+// column `width` wide as the board's list is (every channel held whole), with the answer store the thread's cards use. The test says
 // whether the row is compact (the panel open) and which place is selected; it keeps the `__boardOpened`, `__boardChannels` and `__boardKeys` the rows told.
 import "./problems.ts";
 import { useMemo, useSyncExternalStore } from "react";
@@ -18,7 +18,6 @@ import { startReading } from "../../../../desktop/pages/shared/reading/store.ts"
 
 declare global {
   var showBoardRows: (given: {
-    now: number;
     width: number;
     compact: boolean;
     selected?: string;
@@ -67,13 +66,7 @@ globalThis.__boardOpened = [];
 globalThis.__boardChannels = [];
 globalThis.__boardKeys = 0;
 
-function Rows({
-  now,
-  width,
-  compact,
-  selected,
-  away,
-}: Parameters<typeof globalThis.showBoardRows>[0]) {
+function Rows({ width, compact, selected, away }: Parameters<typeof globalThis.showBoardRows>[0]) {
   const { reading, history } = useSyncExternalStore(store.subscribe, store.snapshot);
   // No page is asked for here: every channel is held whole, so that its ended sessions are drawn.
   const board = useMemo(
@@ -81,16 +74,15 @@ function Rows({
       buildBoard({
         reading,
         history: { ...history, done: new Set(reading.channels.keys()) },
-        now,
         ...(away && {
           presence: { light: "connected", present: [], activeBots: activeBotsOf(devices) },
         }),
       }),
-    [reading, history, now, away],
+    [reading, history, away],
   );
   return (
     <main style={{ width, padding: 12 }}>
-      {visible(board, true).map((row) => (
+      {visible(board, board.done.length).map((row) => (
         <SessionRow
           key={row.place}
           row={row}

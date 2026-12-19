@@ -387,7 +387,6 @@ test("a running row is three lines: the title and the time, the channel and the 
   assert.ok(detail.top >= stop.bottom - 1, "the activity is under Stop");
   assert.ok(near(detail.left, title.left), "the activity is under the title's words");
   assert.ok(near(detail.right, time.right), "the activity has the line's whole width");
-  assert.equal(await page.style(".pd-board-sep", "display"), "none", "no leading dot");
   assert.equal(await page.text(".pd-board-channel"), "#demo");
   assert.equal(await page.text(".pd-board-bot bdi"), "Carol (DEV)");
   assert.deepEqual(await unusable(".pd-board-channel"), []);
@@ -445,7 +444,6 @@ for (const [kind, request, words] of [
     assert.ok(near(first.left, title.left), "the buttons start under the title's words");
     assert.ok(level(first, second) && level(first, stop), "the three buttons are on one line");
     assert.ok(first.right <= second.left && second.right <= stop.left, "in their order");
-    assert.equal(await page.style(".pd-board-sep", "display"), "none", "no leading dot");
     assert.equal(await page.text(".pd-board-bot bdi"), "Carol (DEV)");
     assert.deepEqual(
       await page.eval(

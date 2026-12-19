@@ -251,44 +251,17 @@ function provideWith(r: Rig, inputs: () => BoardInputs): () => BoardInputs {
   return inputs;
 }
 
-/** The shown ended rows are the held rows over `perEnded` (a page of 10 rows adds 10 / `perEnded`). */
+/** The done rows shown are the held rows over `perDone` (a page of 10 rows adds 10 / `perDone`). */
 export const provide = (
   r: Rig,
   channels: readonly Hex[],
-  { perEnded = 2, minus = 0 } = {},
+  { perDone = 2, minus = 0 } = {},
 ): (() => BoardInputs) =>
   provideWith(r, () => {
     const held = channels.reduce((sum, channel) => sum + r.rows(channel), 0);
     return {
       channels,
-      shownEnded: Math.floor(Math.max(held - minus, 0) / perEnded),
-      recent: 0,
-      recentComplete: true,
+      shownDone: Math.floor(Math.max(held - minus, 0) / perDone),
       horizonChannel: horizonOf(r, channels),
     };
   });
-
-/** `recent` Recent rows and one more Ended row for each page asked, complete once `completeAfter` were asked. */
-export const provideOpening = (
-  r: Rig,
-  channels: readonly Hex[],
-  recent: number,
-  completeAfter: number,
-): (() => BoardInputs) =>
-  provideWith(r, () => ({
-    channels,
-    shownEnded: recent + r.source.asked.length,
-    recent,
-    recentComplete: r.source.asked.length >= completeAfter,
-    horizonChannel: horizonOf(r, channels),
-  }));
-
-/** The opening goal reached (20 ended rows shown) and kept: only the end row asks the goes now, whatever the pages add. */
-export const provideGoalReached = (r: Rig, channels: readonly Hex[]): (() => BoardInputs) =>
-  provideWith(r, () => ({
-    channels,
-    shownEnded: 20,
-    recent: 0,
-    recentComplete: true,
-    horizonChannel: channels.find((channel) => !r.holdsFirst(channelKey(channel))),
-  }));

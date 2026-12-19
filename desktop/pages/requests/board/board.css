@@ -65,6 +65,30 @@
   color: var(--color-muted);
 }
 
+/* `Done`'s heading is the button that opens it. */
+.pd-board-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.pd-board-fold:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* Under the open groups while the link still reads their sessions. */
+.pd-board-filling {
+  display: flex;
+  justify-content: center;
+  padding-top: 10px;
+}
+
 .pd-board-rows {
   display: flex;
   flex-direction: column;
@@ -85,20 +109,6 @@
   color: var(--color-brand-text);
   font-size: 13px;
   font-weight: 600;
-}
-
-/* The end row asks for older pages while it is in view: 1 high until it holds its spinner. */
-.pd-board-end {
-  display: flex;
-  justify-content: center;
-  min-height: 1px;
-  padding-top: 8px;
-}
-
-.pd-board-end[data-hidden] {
-  height: 1px;
-  padding: 0;
-  opacity: 0;
 }
 
 .pd-board-blank {

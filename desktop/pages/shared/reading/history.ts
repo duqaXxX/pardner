@@ -7,6 +7,7 @@
  * A request can answer after the link started over or the store stopped: what runs then belongs to an `epoch` that ended, and it asks and
  * writes nothing more.
  */
+import { reached } from "./drawn.ts";
 import { type Hex, isRecord, type Ref, readBytesId, readRef, refKey, refOfKey } from "./ids.ts";
 import type { HistoryDoor, HistoryFeed, ReadingHost } from "./store.ts";
 import { threadState } from "./thread.ts";
@@ -20,28 +21,18 @@ export interface Key {
 /** A key as `asking` and `done` of the history's state hold it. */
 export const keyOf = (key: Key): string => key.channel + (key.thread ?? "");
 
-/** How many rows the board's Ended group shows before `Show N more` (`SessionsBoard.endedFirst`). */
-export const ENDED_FIRST = 10;
-/** The board go aims at this many more ended sessions loaded, the opening at this many in all. */
-export const ENDED_ROWS = 20;
-/** A go asks pages until the channel's timeline holds this many rows (on opening) or this many more (scrolling), or `PAGES_PER_GO` were asked. */
+/** How many rows the board's `Done` group opens on, and how many more each `Show 20 more` adds. */
+export const DONE_ROWS = 20;
+/** A go asks pages until the channel holds this many rows its pages reached (on opening) or this many more (scrolling), or `PAGES_PER_GO` were asked. */
 const ROWS = 30;
 const PAGES_PER_GO = 5;
 
-/** What the board go reads of the board, which the board's own model builds: the listed channels, the ended sessions loaded (Recent's and Ended's), how many of them are Recent's, whether Recent's set is complete, and the channel whose next page moves the horizon. */
+/** What the board go reads of the board, which the board's own model builds: the listed channels, the done sessions loaded, and the channel whose next page moves the horizon. */
 export interface BoardInputs {
   readonly channels: readonly Hex[];
-  readonly shownEnded: number;
-  readonly recent: number;
-  readonly recentComplete: boolean;
+  readonly shownDone: number;
   readonly horizonChannel: Hex | undefined;
 }
-
-/** Recent's set is not complete, or fewer than `ENDED_ROWS` ended sessions are loaded, or fewer than `ENDED_FIRST` of them are in Ended. */
-export const lacksOpeningGoal = (board: BoardInputs): boolean =>
-  !board.recentComplete ||
-  board.shownEnded < ENDED_ROWS ||
-  board.shownEnded - board.recent < ENDED_FIRST;
 
 /** What the screens tell the history and ask of it. Every member works detached. */
 export interface History {
@@ -55,9 +46,8 @@ export interface History {
   scrolledToTop(key: Key): void;
   /** That row went off screen. */
   leftTop(key: Key): void;
-  /** The board's end row came on screen, made for a list of `shown` ended rows. */
-  reachedBoardEnd(shown?: number): void;
-  leftBoardEnd(): void;
+  /** The board's `Done` group wants `rows` rows loaded, none when folded: older pages are asked until it has them or none is left. */
+  wantDone(rows: number): void;
   /** Loads the thread down to its root by its own pages, so that a deletion lists every member: false when a page could not be asked or was cut. */
   loadThread(channel: Hex, root: Ref): Promise<boolean>;
   /** Loads the pages of `channel` until `settled` holds or its first message is held: false when a page could not be asked or was cut. */
@@ -75,7 +65,12 @@ type HistorySource = Pick<ReadingHost, "page" | "floor" | "drop">;
 
 /** What a page came to for its asker: nothing older is left, more is, or nothing was answered (refused, cut, or the floor did not move). */
 type End = "done" | "more" | "stuck";
-type Waiter = (end: End) => void;
+
+/** A page asked and not answered: `answer` ends it, and `over` is what it comes to for its askers once the floor after it is noted. */
+interface Flight {
+  readonly answer: (end: End) => void;
+  readonly over: Promise<End>;
+}
 
 /** `set` with `value`, the same set when it already holds it. */
 const added = <T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> =>
@@ -101,8 +96,8 @@ export function paging(
   let board: (() => BoardInputs) | undefined;
   let epoch = 0;
   let over = false;
-  /** Those waiting for each page asked and not answered, by key: the list is also what tells one ask of a key from another. */
-  const flights = new Map<string, Waiter[]>();
+  /** Each page asked and not answered, by key: the object is also what tells one ask of a key from another. */
+  const flights = new Map<string, Flight>();
   /** Where each channel's floor stood once its first page was answered: what leaving the channel drops below. */
   const homes = new Map<Hex, number>();
   /** The drops of channels the person left, waiting for the channel's pages to end; the value is the page they left. */
@@ -117,14 +112,16 @@ export function paging(
   /** The channel the board go pages now, which no drop touches; and the ones it paged past their home, dropped back when the board is left. */
   let boardPaging: Hex | undefined;
   const boardPaged = new Set<Hex>();
-  /** As `atTop`, `scrolledDuringGo`, for the board's end row; and the ended rows the row last on screen was made for. */
-  let boardAtEnd = 0;
-  let boardScrolledDuringGo = false;
-  let boardEndShown: number | undefined;
+  /** The rows of `Done` the board shows, none while it is folded: what the board go reads older pages for. */
+  let wanted = 0;
 
   const state = () => door.snapshot().history;
-  const rows = (channel: Hex): number =>
-    door.snapshot().reading.channels.get(channel)?.timeline.length ?? 0;
+  /** The rows the pages reached: one held below the floor, a thread's for its state, is no part of what was read. */
+  const rows = (channel: Hex): number => {
+    const reach = { floor: state().floors.get(channel), done: state().done.has(channel) };
+    const timeline = door.snapshot().reading.channels.get(channel)?.timeline ?? [];
+    return timeline.filter((position) => reached(reach, position)).length;
+  };
 
   // MARK: asking
 
@@ -142,38 +139,47 @@ export function paging(
     if (floors.get(channel) !== floor) door.write({ floors: new Map(floors).set(channel, floor) });
   }
 
-  /** The page of `id` is over: its row goes and whoever waited for it goes on. */
+  /** The page of `id` is answered: its row goes and whoever waited for it goes on. */
   function end(id: string, how: End, done = false): void {
-    const waiting = flights.get(id) ?? [];
+    const flight = flights.get(id);
     flights.delete(id);
     const held = state();
     door.write({
       asking: removed(held.asking, id),
       ...(done && { done: added(held.done, id) }),
     });
-    for (const resolve of waiting) resolve(how);
+    flight?.answer(how);
     runDrops();
   }
 
   /** Every page in flight ends as one nothing answered. */
   function endPages(): void {
-    const waiting = [...flights.values()].flat();
+    const waiting = [...flights.values()];
     flights.clear();
     if (state().asking.size > 0) door.write({ asking: new Set() });
-    for (const resolve of waiting) resolve("stuck");
+    for (const flight of waiting) flight.answer("stuck");
   }
 
   /** Asks the next page of `key` and waits for its answer; a page already asked is waited for, not asked twice. */
   async function older(key: Key): Promise<End> {
     const id = keyOf(key);
     const flight = flights.get(id);
-    if (flight) return new Promise((resolve) => flight.push(resolve));
+    if (flight) return flight.over;
     const root = key.thread === undefined ? undefined : refOfKey(key.thread);
     if (!state().loaded || state().done.has(id) || (key.thread !== undefined && !root))
       return "stuck";
     const since = epoch;
-    const mine: Waiter[] = [];
-    const answer = new Promise<End>((resolve) => mine.push(resolve));
+    let answer: (end: End) => void = () => {};
+    const answered = new Promise<End>((resolve) => {
+      answer = resolve;
+    });
+    let settle: (end: End) => void = () => {};
+    const mine: Flight = {
+      answer,
+      over: new Promise<End>((resolve) => {
+        settle = resolve;
+      }),
+    };
     flights.set(id, mine);
     door.write({ asking: added(state().asking, id) });
     const at = { channel: key.channel, ...(root && { root }) };
@@ -182,6 +188,10 @@ export function paging(
       try {
         before = await source.floor(at);
         // Ended while the floor was read: by a connection that ended, a restart or `stop()`.
+        if (flights.get(id) !== mine) return;
+        // Noted before the page's messages arrive: what a channel holds below it is told from what it read.
+        if (!root && before !== null) note(key.channel, before);
+        // A subscriber told of it may have stopped the store.
         if (flights.get(id) !== mine || (await source.page(at)).is === "asked") return;
       } catch {
         // A request the router refuses: the page ends as not answered.
@@ -189,7 +199,20 @@ export function paging(
       if (flights.get(id) === mine) end(id, "stuck");
     };
     if (flights.get(id) === mine) void ask();
-    const how = await answer;
+    const how = await answered;
+    const came = await after(key, at, since, how, before);
+    settle(came);
+    return came;
+  }
+
+  /** What an answered page comes to: the channel's floor after it is noted here, before anyone who waits for the page goes on. */
+  async function after(
+    key: Key,
+    at: Parameters<HistorySource["floor"]>[0],
+    since: number,
+    how: End,
+    before: number | null,
+  ): Promise<End> {
     if (since !== epoch) return "stuck";
     // The floor after a page is the stuck check's, and the board's: a channel shown needs it for neither once its page was the last.
     let now: number | null = null;
@@ -223,7 +246,7 @@ export function paging(
     void runGo(channel, goal);
   }
 
-  /** One go of a channel: pages, one after the other, until its timeline holds `goal` rows, its first message is held, `PAGES_PER_GO` were asked, or the person left. */
+  /** One go of a channel: pages, one after the other, until it has `goal` rows, its first message is held, `PAGES_PER_GO` were asked, or the person left. */
   async function runGo(channel: Hex, goal: number): Promise<void> {
     const since = epoch;
     const before = rows(channel);
@@ -291,13 +314,9 @@ export function paging(
 
   /**
    * One board go: one page of each listed channel with no home or no floor, then pages of the horizon channel, `PAGES_PER_GO` at most, while
-   * the opening goal is not met (a go that began without it) or, for the end row's go, while fewer than `ENDED_ROWS` more ended sessions are
-   * loaded. Another follows while the opening goal is not met, or, past it, when the end row asked meanwhile or the go ended with the row on
-   * screen and no row added; a page nothing answered ends the chain.
+   * `Done` has fewer rows than the board wants. Another follows while it still has and a page was answered.
    */
   async function runBoardGo(inputs: BoardInputs, since: number): Promise<void> {
-    const before = inputs.shownEnded;
-    const opens = lacksOpeningGoal(inputs);
     const there = () => since === epoch && onBoard;
     let last: End = "stuck";
     let unanswered = false;
@@ -313,8 +332,7 @@ export function paging(
     }
     for (let pages = 0; !unanswered && there() && pages < PAGES_PER_GO; pages++) {
       const now = board?.();
-      const wanted = now && (opens ? lacksOpeningGoal(now) : now.shownEnded < before + ENDED_ROWS);
-      const channel = wanted ? now.horizonChannel : undefined;
+      const channel = now && now.shownDone < wanted ? now.horizonChannel : undefined;
       if (channel === undefined) break;
       takeBoardPage(channel);
       last = await older({ channel });
@@ -322,34 +340,30 @@ export function paging(
     }
     if (since !== epoch) return;
     boardPaging = undefined;
-    const scrolled = boardScrolledDuringGo;
-    boardScrolledDuringGo = false;
     // As a channel's go: one a restart cut, or one the person left, is not counted.
     door.write({ boardAsking: false, ...(onBoard && state().loaded && { boardOpened: true }) });
     // The person left while a page was on its way: leaving found the go running and left this to it.
     if (!onBoard) releaseBoardPaged();
     runDrops();
     const after = board?.();
-    const shownNow = after?.shownEnded ?? 0;
-    // A row made for a shorter list than the go leaves is one the screen has yet to draw over: made again, it asks by its own appearance.
-    const current = boardEndShown === undefined || boardEndShown === shownNow;
-    const opening = last !== "stuck" && after !== undefined && lacksOpeningGoal(after);
-    const asked = scrolled || (last !== "stuck" && shownNow <= before);
-    if (
-      onBoard &&
-      after &&
-      boardHasMore(after.horizonChannel, after.channels) &&
-      (opening || (boardAtEnd > 0 && current && asked))
-    )
-      boardGo();
+    if (!onBoard || last === "stuck" || !after || after.shownDone >= wanted) return;
+    // The horizon's next page, or the first of a channel listed while the go ran, which leaves no horizon until it is read.
+    const listed = (channel: Hex) => !inputs.channels.includes(channel) && lacksFirstPage(channel);
+    if (after.horizonChannel !== undefined || after.channels.some(listed)) boardGo();
   }
 
+  /** Notes the floor of every channel held and of every one the board lists. */
   async function readFloors(): Promise<void> {
     const since = epoch;
-    for (const channel of board?.().channels ?? []) {
-      const floor = since === epoch ? await floorOf(channel) : null;
-      if (since === epoch && floor !== null) note(channel, floor);
-    }
+    const held = door.snapshot().reading.channels.keys();
+    for (const channel of new Set([...held, ...(board?.().channels ?? [])]))
+      if (since === epoch) await readFloor(channel);
+  }
+
+  async function readFloor(channel: Hex): Promise<void> {
+    const since = epoch;
+    const floor = await floorOf(channel);
+    if (since === epoch && floor !== null) note(channel, floor);
   }
 
   // MARK: letting go
@@ -426,7 +440,6 @@ export function paging(
     epoch++;
     for (const held of [homes, leaves, closes, going, scrolledDuringGo, boardPaged]) held.clear();
     boardPaging = undefined;
-    boardScrolledDuringGo = false;
     endPages();
   }
 
@@ -490,25 +503,27 @@ export function paging(
       if (count > 1) atTop.set(key.channel, count - 1);
       else atTop.delete(key.channel);
     },
-    reachedBoardEnd(count) {
-      boardAtEnd++;
-      boardEndShown = count;
-      const inputs = state().loaded && onBoard ? board?.() : undefined;
-      if (!inputs || !boardHasMore(inputs.horizonChannel, inputs.channels)) return;
-      if (state().boardAsking) boardScrolledDuringGo = true;
-      else boardGo();
-    },
-    leftBoardEnd() {
-      boardAtEnd = Math.max(boardAtEnd - 1, 0);
+    wantDone(rows) {
+      wanted = rows;
+      // A go that runs reads `wanted` before each of its pages.
+      if (rows > 0 && state().loaded && onBoard) boardGo();
     },
     async loadThread(channel, root) {
       const key = { channel, thread: refKey(root) };
-      while (!state().done.has(keyOf(key))) if ((await older(key)) === "stuck") return false;
+      // The page's own answer ends the loop too: a drop can take `done` back before the answer is read here.
+      while (!state().done.has(keyOf(key))) {
+        const how = await older(key);
+        if (how === "stuck") return false;
+        if (how === "done") break;
+      }
       return true;
     },
     async loadChannel(channel, settled) {
-      while (!state().done.has(channel) && !settled())
-        if ((await older({ channel })) === "stuck") return false;
+      while (!state().done.has(channel) && !settled()) {
+        const how = await older({ channel });
+        if (how === "stuck") return false;
+        if (how === "done") break;
+      }
       return true;
     },
     readsFirstPages(channels) {
@@ -542,9 +557,9 @@ export function paging(
       const { answered, opened } = state();
       if (shown !== undefined && !(answered.has(shown) && opened.has(shown))) go(shown, ROWS);
       if (thread && !state().done.has(keyOf(thread))) void older(thread);
-      if (!onBoard) return;
+      // Also of a channel never shown: after a relay restart it holds what it held, and nothing else says how far that was read.
       void readFloors();
-      boardGo();
+      if (onBoard) boardGo();
     },
     page(effect) {
       if (!isRecord(effect)) return;
@@ -554,7 +569,10 @@ export function paging(
       if (channel === undefined || (effect.root != null && root === undefined)) return;
       const done = effect.done === true;
       const key = { channel, ...(root && { thread: refKey(root) }) };
+      const waited = flights.has(keyOf(key));
       end(keyOf(key), done ? "done" : "more", done);
+      // A refusal elsewhere can end an ask before its page lands: what the page brought is drawn only from the floor it left.
+      if (!waited && !root) void readFloor(channel);
     },
     // The store says it: no page ends by it.
     unreached() {},

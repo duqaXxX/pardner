@@ -55,8 +55,8 @@ export class ReplayLog {
   readonly #usages = new Map<string, Valued>();
   #arrangement: Valued | undefined;
   #profileWrite: Valued | undefined;
-  /** `loaded` and `unreached`, in the order each was last heard. */
-  readonly #marks = new Set<"loaded" | "unreached">();
+  /** `loaded`, `states` and `unreached`, in the order each was last heard. */
+  readonly #marks = new Set<"loaded" | "states" | "unreached">();
 
   /** Takes one event as it is told to the pages. A `page` and a `found` answer one page's own ask: they are never kept. */
   take(event: Reading): void {
@@ -100,6 +100,7 @@ export class ReplayLog {
         this.#profileWrite = event;
         break;
       case "loaded":
+      case "states":
       case "unreached":
         this.#marks.delete(event.is);
         this.#marks.add(event.is);
@@ -145,8 +146,11 @@ export class ReplayLog {
       this.#channels.set(key, held);
       held.messages.set(view.position, view);
     } else if (view.do !== "deletion") {
-      // A new incarnation asks the start set again: a `loaded` heard before it says nothing of this one.
-      if (view.do === "incarnation" && view.changed) this.#marks.delete("loaded");
+      // A new incarnation asks the start set again: a `loaded` and a `states` heard before it say nothing of this one.
+      if (view.do === "incarnation" && view.changed) {
+        this.#marks.delete("loaded");
+        this.#marks.delete("states");
+      }
       this.#said.set(view.do, view);
     } else if (view.scope === "channel") {
       this.#channels.delete(hex(view.channel));

@@ -1,7 +1,7 @@
 {
   "structure": "field",
   "version": 1,
-  "source": "thread fields design (#451), section 4, 2026-12-16; computed with Python's hashlib apart from the package: the first 16 bytes of SHA-256 over the label `field-name`, the root's sender (32 bytes), its name (16 bytes) and the slot as one byte (title 0, settings 1, work 2, note 3); synthetic ids",
+  "source": "thread fields design (#451), section 4, 2026-12-16, and thread state design, section 2, 2026-12-19; computed with Python's hashlib apart from the package: the first 16 bytes of SHA-256 over the label `field-name`, the root's sender (32 bytes), its name (16 bytes) and the slot as one byte (title 0, settings 1, work 2, note 3, state 4); synthetic ids",
   "cases": [
     {
       "name": "the title field of a root",
@@ -36,6 +36,14 @@
       "output": "0ec821607cf7311452400f5b885c9e25"
     },
     {
+      "name": "the state field of a root",
+      "op": "field-name",
+      "input": "0303030303030303030303030303030303030303030303030303030303030303",
+      "id": "09090909090909090909090909090909",
+      "text": "state",
+      "output": "aaed7aefd414b4598fd89c30226e6d54"
+    },
+    {
       "name": "the title field of the same name from another sender",
       "op": "field-name",
       "input": "0404040404040404040404040404040404040404040404040404040404040404",
@@ -52,7 +60,7 @@
       "output": "15df1dc0917d12889963336e4e3214b8"
     },
     {
-      "name": "a slot that is none of the four",
+      "name": "a slot that is none of the five",
       "op": "field-name",
       "input": "0303030303030303030303030303030303030303030303030303030303030303",
       "id": "09090909090909090909090909090909",

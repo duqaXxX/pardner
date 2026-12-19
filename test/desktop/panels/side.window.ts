@@ -95,9 +95,11 @@ async function pick(title: string) {
   await page.click(`${CELL} .pd-selector [data-pick="${title}"]`);
 }
 
+/** The words of the header's state filter, a button named by what it says. */
+const FILTER = "State: Active, To verify";
 const buttons = () =>
   page.eval<string[]>(
-    `[...document.querySelectorAll(".pd-channel-header button")].map((e) => e.ariaLabel)`,
+    `[...document.querySelectorAll(".pd-channel-header button")].map((e) => e.ariaLabel ?? e.textContent)`,
   );
 
 /** A talk whose thread is longer than the panel. */
@@ -149,7 +151,7 @@ async function openThread(ref: Ref) {
 test("the Files button shows its panel and closes it, and goes back to the thread when one is open", async () => {
   const talk = new Talk();
   await open(talk);
-  assert.deepEqual(await buttons(), ["Files on the bot machine", "Channel actions"]);
+  assert.deepEqual(await buttons(), [FILTER, "Files on the bot machine", "Channel actions"]);
   assert.equal(await page.style(FILES, "app-region"), "no-drag");
   assert.equal(await count(page, PANEL), 0);
   await page.click(FILES);
@@ -182,10 +184,11 @@ test("the GitHub button, entry and panel are there while the setting is on and t
   const talk = new Talk();
   state(talk, false);
   await open(talk);
-  assert.deepEqual(await buttons(), ["Files on the bot machine", "Channel actions"]);
+  assert.deepEqual(await buttons(), [FILTER, "Files on the bot machine", "Channel actions"]);
   await arrives(talk, () => state(talk, true));
   await page.until(has(GITHUB));
   assert.deepEqual(await buttons(), [
+    FILTER,
     "Files on the bot machine",
     "GitHub pull requests, issues and commits",
     "Channel actions",
@@ -596,6 +599,13 @@ test("under the selector the thread's title and data are two muted lines, 16 px 
   ];
   assert.deepEqual([title.left, data.left], [selector.left, selector.left]);
   assert.deepEqual([title.height, data.height], [16, 16]);
+  // The state is no button of the selector's row here, which has no room for it: it ends the title's line, which stays 16 px.
+  const [mark, panel] = [await rect(page, `${CELL} .pd-state`), await rect(page, PANEL)];
+  assert.ok(
+    mark.left >= title.right && mark.right <= panel.right,
+    "at the end of the title's line",
+  );
+  assert.ok(Math.abs(mark.top + mark.bottom - title.top - title.bottom) < 2, "on the title's line");
   assert.equal(data.top - title.bottom, 12);
   assert.equal(await page.style(`${CELL} .pd-thread-head`, "padding-bottom"), "4px");
   assert.equal(await page.style(`${CELL} .pd-thread-title`, "font-size"), "13px");

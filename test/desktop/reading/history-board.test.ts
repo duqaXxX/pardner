@@ -4,20 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  type BoardInputs,
-  ENDED_FIRST,
-  ENDED_ROWS,
-  lacksOpeningGoal,
-} from "../../../desktop/pages/shared/reading/history.ts";
+import { type BoardInputs, DONE_ROWS } from "../../../desktop/pages/shared/reading/history.ts";
+import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
 import {
   CHANNEL,
   channelKey,
   delivered,
   ELSEWHERE,
   provide,
-  provideGoalReached,
-  provideOpening,
   type Rig,
   ref,
   rig,
@@ -45,65 +39,62 @@ async function heldBoard(r: Rig, during: () => void): Promise<void> {
   await settle();
 }
 
-test("the board go reads one page of every channel, then pages the horizon channel up to the goal", async () => {
+test("with Done folded the board go reads the first pages alone", async () => {
   const r = rig();
   provide(r, ALL);
   r.history.showBoard();
-  assert.equal(r.state().boardAsking, true, "the end row shows its spinner while the go runs");
+  assert.equal(r.state().boardAsking, true);
   await settle();
-  assert.deepEqual(r.source.asked, [...ALL, CHANNEL]);
+  assert.deepEqual(r.source.asked, ALL);
   assert.equal(r.state().boardAsking, false);
+  await settle();
+  assert.equal(r.source.asked.length, 3);
 });
 
-test("the board go asks at most five pages past the first pages", async () => {
+test("with Done open the board go pages the horizon channel until it holds the rows wanted", async () => {
   const r = rig();
-  provideGoalReached(r, ALL);
-  r.history.showBoard();
-  await settle();
-  assert.deepEqual(r.source.asked, [...ALL, ...Array(5).fill(CHANNEL)]);
-  assert.equal(r.state().boardAsking, false);
-});
-
-test("the opening board goes on while Ended is folded until it shows the goal's ended rows", async () => {
-  const r = rig();
-  const inputs = provide(r, ALL, { perEnded: 5 }); // 2 ended rows a page: the first go ends at 16
+  const inputs = provide(r, ALL, { perDone: 5 }); // 2 done rows a page: the go of eight pages ends at 16
+  r.history.wantDone(DONE_ROWS);
   r.history.showBoard();
   await settle();
   assert.equal(r.source.asked.length, 10, "the go of eight pages, then one of two");
-  assert.ok(inputs().shownEnded >= ENDED_ROWS);
+  assert.ok(inputs().shownDone >= DONE_ROWS);
   assert.equal(r.state().boardAsking, false);
   await settle();
-  assert.equal(r.source.asked.length, 10, "no third go without the end row");
+  assert.equal(r.source.asked.length, 10);
 });
 
-test("the opening board goes on until the history has no more when it holds fewer ended rows than the goal", async () => {
+test("the board go goes on until the history has no more when it holds fewer done rows than wanted", async () => {
   const r = rig();
   r.source.script = () => [10, r.source.asked.length >= 12];
-  const inputs = provide(r, ALL, { perEnded: 100 });
+  const inputs = provide(r, ALL, { perDone: 100 });
+  r.history.wantDone(DONE_ROWS);
   r.history.showBoard();
   await settle();
   assert.equal(holdsAll(r), true);
   assert.equal(r.state().boardAsking, false);
-  assert.ok(inputs().shownEnded < ENDED_ROWS, "precondition: the goal is not reached");
+  assert.ok(inputs().shownDone < DONE_ROWS, "precondition: not reached");
   const asked = r.source.asked.length;
   assert.ok(asked > 8);
   await settle();
   assert.equal(r.source.asked.length, asked);
 });
 
-test("the opening board does not go on after a page nothing answered", async () => {
+test("the board go does not go on after a page nothing answered", async () => {
   const r = rig();
   r.source.moves = false;
-  provide(r, ALL, { perEnded: 4 });
+  provide(r, ALL, { perDone: 4 });
+  r.history.wantDone(DONE_ROWS);
   r.history.showBoard();
   await settle();
   assert.equal(r.source.asked.length, 1);
   assert.equal(r.state().boardAsking, false);
 });
 
-test("leaving the board ends the opening goes", async () => {
+test("leaving the board ends the goes", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
+  provide(r, ALL, { perDone: 4 });
+  r.history.wantDone(DONE_ROWS);
   await heldBoard(r, () => r.history.show(SECOND));
   assert.equal(r.state().boardAsking, false);
   assert.ok(r.source.asked.length < 8, `${r.source.asked.length} pages`);
@@ -112,9 +103,10 @@ test("leaving the board ends the opening goes", async () => {
   assert.equal(r.source.asked.length, asked);
 });
 
-test("a restart ends the opening goes of the old connection", async () => {
+test("a restart ends the goes of the old connection, and the rows wanted are asked of the new one", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
+  provide(r, ALL, { perDone: 4 });
+  r.history.wantDone(DONE_ROWS);
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
@@ -125,14 +117,15 @@ test("a restart ends the opening goes of the old connection", async () => {
   assert.equal(r.source.asked.length, 1, "the go the restart cut asks nothing more");
   r.link.reading({ is: "loaded" });
   await settle();
-  assert.ok(r.source.asked.includes(SECOND), "the new connection reads the first pages again");
+  assert.ok(r.source.asked.length > 4, `${r.source.asked.length} pages`);
 });
 
 test("boardHasMore changes when the last page lands, and the subscribers are told", async () => {
   const r = rig();
   // The first messages of two channels are held by their first pages, the second's by the sixth page asked: the last of the board.
   r.source.script = (key) => [10, key !== SECOND || r.source.asked.length >= 6];
-  provide(r, ALL, { perEnded: 100 });
+  provide(r, ALL, { perDone: 100 });
+  r.history.wantDone(DONE_ROWS);
   assert.equal(r.history.boardHasMore(undefined, [CHANNEL]), true);
   assert.equal(r.history.boardHasMore(CHANNEL, []), true, "a horizon channel has its next page");
   r.source.holdBack = true;
@@ -154,26 +147,19 @@ test("boardHasMore changes when the last page lands, and the subscribers are tol
   assert.equal(r.history.boardHasMore(undefined, ALL), false);
 });
 
-test("a channel with no horizon leaves the board with more, and the goes that follow ask nothing and end", async () => {
-  for (const endRow of [false, true]) {
-    const r = rig();
-    const channels = [CHANNEL, SECOND];
-    r.history.setBoard(() => ({
-      channels,
-      shownEnded: 0,
-      recent: 0,
-      recentComplete: true,
-      horizonChannel: undefined,
-    }));
-    r.history.showBoard();
-    if (endRow) r.history.reachedBoardEnd();
-    await settle();
-    assert.deepEqual(r.source.asked, channels, `${endRow}`);
-    assert.equal(r.state().boardAsking, false);
-    assert.equal(r.history.boardHasMore(undefined, channels), true);
-    await settle();
-    assert.equal(r.source.asked.length, 2, `${endRow}: no endless goes`);
-  }
+test("a channel with no horizon leaves the board with more, and rows wanted of it ask nothing", async () => {
+  const r = rig();
+  const channels = [CHANNEL, SECOND];
+  r.history.setBoard(() => ({ channels, shownDone: 0, horizonChannel: undefined }));
+  r.history.wantDone(DONE_ROWS);
+  r.history.showBoard();
+  await settle();
+  assert.deepEqual(r.source.asked, channels);
+  assert.equal(r.state().boardAsking, false);
+  assert.equal(r.history.boardHasMore(undefined, channels), true);
+  r.history.wantDone(2 * DONE_ROWS);
+  await settle();
+  assert.equal(r.source.asked.length, 2, "no endless goes");
 });
 
 test("the board go skips the channels that have a home, and does nothing without inputs", async () => {
@@ -184,7 +170,7 @@ test("the board go skips the channels that have a home, and does nothing without
   assert.equal(r.state().boardAsking, false);
   r.history.show(CHANNEL);
   await settle();
-  provide(r, ALL, { perEnded: 1 });
+  provide(r, ALL, { perDone: 1 });
   const before = r.source.asked.length;
   r.history.showBoard();
   await settle();
@@ -194,7 +180,7 @@ test("the board go skips the channels that have a home, and does nothing without
 test("the floors are read when the board is shown, after pages and after drops", async () => {
   const r = rig();
   const channels = [CHANNEL, SECOND];
-  provide(r, channels, { perEnded: 1 });
+  provide(r, channels, { perDone: 1 });
   r.source.floors.set(SECOND, 55);
   r.source.holdBack = true;
   r.history.showBoard();
@@ -217,184 +203,67 @@ test("the floors are read when the board is shown, after pages and after drops",
   assert.equal(r.state().floors.get(CHANNEL), 90);
 });
 
-test("the end row's appearance asks the next go only while another page exists", async () => {
+test("Done opened on a board already read asks the pages it lacks, and none once it holds them", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
+  const inputs = provide(r, ALL, { perDone: 4 });
   r.history.showBoard();
   await settle();
+  assert.equal(r.source.asked.length, 3);
+  r.history.wantDone(DONE_ROWS);
+  await settle();
   assert.equal(r.source.asked.length, 8);
-  r.history.reachedBoardEnd();
+  assert.equal(inputs().shownDone, DONE_ROWS);
+  r.history.wantDone(DONE_ROWS);
   await settle();
-  assert.equal(r.source.asked.length, 13);
-
-  const other = rig();
-  other.source.script = () => [10, true];
-  provide(other, ALL);
-  other.history.showBoard();
+  assert.equal(r.source.asked.length, 8);
+  r.history.wantDone(2 * DONE_ROWS);
   await settle();
-  assert.equal(other.source.asked.length, 3);
-  other.history.reachedBoardEnd();
-  await settle();
-  assert.equal(other.source.asked.length, 3, "nothing older is left");
+  assert.equal(inputs().shownDone, 2 * DONE_ROWS, "the next rows, over more than one go");
 });
 
-test("the end row reached during a go starts one more when it ends", async () => {
+test("Done opened on a history that holds nothing older asks nothing", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
-  await heldBoard(r, () => {
-    r.history.reachedBoardEnd();
-    r.history.reachedBoardEnd();
-  });
-  assert.equal(r.source.asked.length, 13);
-});
-
-test("an end row made for a shorter list than the go leaves asks no more, and one for the same list does", async () => {
-  const first = rig();
-  const inputs = provide(first, ALL, { perEnded: 4 });
-  first.history.showBoard();
+  r.source.script = () => [10, true];
+  provide(r, ALL);
+  r.history.showBoard();
   await settle();
-  const left = inputs().shownEnded;
-  assert.ok(left > 0);
-
-  const shorter = rig();
-  provide(shorter, ALL, { perEnded: 4 });
-  await heldBoard(shorter, () => shorter.history.reachedBoardEnd(0));
-  assert.equal(shorter.source.asked.length, 8);
-
-  const same = rig();
-  provide(same, ALL, { perEnded: 4 });
-  await heldBoard(same, () => same.history.reachedBoardEnd(left));
-  assert.equal(same.source.asked.length, 13);
+  r.history.wantDone(DONE_ROWS);
+  await settle();
+  assert.equal(r.source.asked.length, 3);
 });
 
-test("an end row that left before the go ends asks nothing", async () => {
+test("rows wanted during a go are read by it", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
-  await heldBoard(r, () => {
-    r.history.reachedBoardEnd();
-    r.history.leftBoardEnd();
-  });
+  provide(r, ALL, { perDone: 4 });
+  await heldBoard(r, () => r.history.wantDone(DONE_ROWS));
   assert.equal(r.source.asked.length, 8);
 });
 
-test("an end row that leaves more often than it came is counted as off screen", async () => {
+test("Done folded during a go ends the paging", async () => {
   const r = rig();
-  provideGoalReached(r, ALL);
-  r.history.leftBoardEnd();
-  r.source.script = () => [0, r.source.asked.length >= 14];
-  r.history.reachedBoardEnd();
-  r.history.showBoard();
-  await settle();
-  assert.equal(r.source.asked.length, 16, "the row is on screen");
+  provide(r, ALL, { perDone: 1000 });
+  r.history.wantDone(DONE_ROWS);
+  await heldBoard(r, () => r.history.wantDone(0));
+  assert.deepEqual(r.source.asked, ALL);
 });
 
-// MARK: the opening goal (Recent and Ended)
-
-test("the opening goal needs Recent complete, 20 rows and 10 in Ended", () => {
-  const lacks = (recent: number, ended: number, complete = true) =>
-    lacksOpeningGoal({
-      channels: [CHANNEL],
-      shownEnded: recent + ended,
-      recent,
-      recentComplete: complete,
-      horizonChannel: CHANNEL,
-    });
-  assert.equal(ENDED_FIRST, 10, "Ended's fold is the least it holds");
-  assert.equal(ENDED_ROWS, 20);
-  for (const [recent, ended, complete, expected] of [
-    [10, 10, false, true],
-    [0, 25, false, true],
-    [10, 10, true, false],
-    [0, 20, true, false],
-    [40, 10, true, false],
-    [11, 9, true, true],
-    [25, 9, true, true],
-    [10, 9, true, true],
-    [0, 19, true, true],
-    [0, 0, true, true],
-    [0, 0, false, true],
-  ] as const)
-    assert.equal(lacks(recent, ended, complete), expected, `${recent} ${ended} ${complete}`);
-});
-
-test("the opening board goes on while Recent is incomplete and stops on its last page", async () => {
+test("rows wanted off the board ask nothing", async () => {
   const r = rig();
-  const inputs = provideOpening(r, ALL, 20, 14);
-  r.history.showBoard();
+  r.history.show(CHANNEL);
   await settle();
-  assert.ok(inputs().shownEnded >= ENDED_ROWS);
-  assert.equal(r.source.asked.length, 14, "goes of eight, five and one page");
-  assert.equal(r.state().boardAsking, false);
+  provide(r, ALL, { perDone: 4 });
+  const before = r.source.asked.length;
+  r.history.wantDone(DONE_ROWS);
   await settle();
-  assert.equal(r.source.asked.length, 14);
+  assert.equal(r.source.asked.length, before);
 });
 
-test("the opening board stops when Recent is complete and Ended holds 10", async () => {
-  const r = rig();
-  r.history.setBoard(() => ({
-    channels: ALL,
-    shownEnded: 20,
-    recent: 10,
-    recentComplete: true,
-    horizonChannel: ALL.find((channel) => !r.holdsFirst(channelKey(channel))),
-  }));
-  r.history.showBoard();
-  await settle();
-  assert.equal(r.source.asked.length, 8);
-  assert.equal(r.state().boardAsking, false);
-});
-
-test("the opening board goes on while Ended holds fewer than 10 rows whatever Recent holds", async () => {
-  const r = rig();
-  const inputs = provideOpening(r, ALL, 15, 0);
-  r.history.showBoard();
-  await settle();
-  assert.equal(r.source.asked.length, 10);
-  assert.equal(inputs().shownEnded, 25);
-  assert.equal(r.state().boardAsking, false);
-});
-
-test("the opening board stops when the history ends with Recent incomplete", async () => {
-  const r = rig();
-  r.source.script = () => [10, r.source.asked.length >= 12];
-  provideOpening(r, ALL, 20, 1000);
-  r.history.showBoard();
-  await settle();
-  assert.equal(holdsAll(r), true);
-  assert.equal(r.state().boardAsking, false);
-  const asked = r.source.asked.length;
-  await settle();
-  assert.equal(r.source.asked.length, asked);
-  assert.ok(asked < 40);
-});
-
-test("the opening board does not go on after a stuck page while Recent is incomplete", async () => {
-  const r = rig();
-  r.source.moves = false;
-  provideOpening(r, ALL, 20, 1000);
-  r.history.showBoard();
-  await settle();
-  assert.equal(r.source.asked.length, 1);
-  assert.equal(r.state().boardAsking, false);
-});
-
-test("leaving the board ends the opening goes while Recent is incomplete", async () => {
-  const r = rig();
-  provideOpening(r, ALL, 20, 1000);
-  await heldBoard(r, () => r.history.show(SECOND));
-  assert.equal(r.state().boardAsking, false);
-  const asked = r.source.asked.length;
-  assert.ok(asked < 8);
-  await settle();
-  assert.equal(r.source.asked.length, asked);
-});
-
-test("a board go that ends on its cap adding no row is followed by another while the end row is on screen", async () => {
-  const board = async (endRow: boolean) => {
+test("a go that ends on its cap adding no row is followed by another while Done is open", async () => {
+  const board = async (open: boolean) => {
     const r = rig({ loaded: false });
     r.source.script = () => [0, r.source.asked.length >= 14];
-    provideGoalReached(r, ALL);
-    if (endRow) r.history.reachedBoardEnd();
+    provide(r, ALL);
+    if (open) r.history.wantDone(DONE_ROWS);
     r.history.showBoard();
     r.link.reading({ is: "loaded" });
     await settle();
@@ -403,14 +272,15 @@ test("a board go that ends on its cap adding no row is followed by another while
   const on = await board(true);
   assert.equal(holdsAll(on), true);
   assert.equal(on.source.asked.length, 16, "goes of eight and five pages, then one to the end");
-  assert.equal((await board(false)).source.asked.length, 8, "with the row off screen, the one go");
+  assert.equal((await board(false)).source.asked.length, 3, "folded, the first pages");
 });
 
 // MARK: what leaving the board lets go
 
-async function pagedBoard(perEnded = 4): Promise<Rig> {
+async function pagedBoard(perDone = 4): Promise<Rig> {
   const r = rig();
-  provide(r, ALL, { perEnded });
+  provide(r, ALL, { perDone });
+  r.history.wantDone(DONE_ROWS);
   r.history.showBoard();
   await settle();
   return r;
@@ -452,7 +322,8 @@ test("the panel's thread of a channel paged by the board is kept by its drop", a
 
 test("a channel shown in the middle of a board go stops it", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 4 });
+  r.history.wantDone(DONE_ROWS);
+  provide(r, ALL, { perDone: 4 });
   await heldBoard(r, () => r.history.show(ELSEWHERE));
   assert.deepEqual(
     r.source.asked.filter((asked) => asked !== ELSEWHERE),
@@ -463,7 +334,8 @@ test("a channel shown in the middle of a board go stops it", async () => {
 
 test("a channel shown while the board pages it is never dropped", async () => {
   const r = rig();
-  provide(r, [CHANNEL], { perEnded: 1000 });
+  r.history.wantDone(DONE_ROWS);
+  provide(r, [CHANNEL], { perDone: 1000 });
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
@@ -479,7 +351,8 @@ test("a channel shown while the board pages it is never dropped", async () => {
 
 test("a drop never runs on a channel the board is paging", async () => {
   const r = rig();
-  provide(r, [CHANNEL], { perEnded: 1000 });
+  r.history.wantDone(DONE_ROWS);
+  provide(r, [CHANNEL], { perDone: 1000 });
   r.source.script = () => [10, r.source.asked.length >= 8]; // the opening goes end at the first message
   r.source.holdBack = true;
   r.history.showBoard();
@@ -502,7 +375,7 @@ test("a drop never runs on a channel the board is paging", async () => {
 
 test("a page in flight is awaited by the board, not asked twice", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 1 });
+  provide(r, ALL, { perDone: 1 });
   r.source.holdBack = true;
   r.history.show(CHANNEL);
   await settle();
@@ -518,7 +391,7 @@ test("a page in flight is awaited by the board, not asked twice", async () => {
 test("entering the board with an open thread keeps it and its place", async () => {
   const r = rig();
   r.source.script = () => [10, true]; // the first message is held: the board does not page the channel, and its drop runs
-  provide(r, [CHANNEL], { perEnded: 1000 });
+  provide(r, [CHANNEL], { perDone: 1000 });
   r.history.show(CHANNEL);
   await settle();
   r.history.open(threadKey(50));
@@ -549,7 +422,7 @@ test("showing a channel keeps the panel's thread, and closing it drops its own c
 
 test("a restart cuts the board go and it is asked again at loaded", async () => {
   const r = rig();
-  provide(r, [CHANNEL, SECOND], { perEnded: 1 });
+  provide(r, [CHANNEL, SECOND], { perDone: 1 });
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
@@ -564,32 +437,48 @@ test("a restart cuts the board go and it is asked again at loaded", async () => 
   assert.deepEqual(r.source.asked, [CHANNEL, CHANNEL, SECOND]);
 });
 
-test("a channel listed while the board shows gets its first page", async () => {
-  const r = rig();
-  const list = [CHANNEL, SECOND];
-  r.source.script = (key) => [10, r.source.floorAt(key) <= 30];
-  // The board has no horizon channel while a listed channel that is not done has no floor (`SessionsBoard.init`).
+/** The board's inputs over a list that grows: no horizon channel while a listed channel that is not done has no floor. */
+function growing(r: Rig, list: readonly Hex[]): () => BoardInputs {
   const inputs = (): BoardInputs => {
     const open = list.filter((channel) => !r.holdsFirst(channelKey(channel)));
     return {
       channels: [...list],
-      shownEnded: 0,
-      recent: 0,
-      recentComplete: true,
+      shownDone: 0,
       horizonChannel: open.every((channel) => r.state().floors.has(channel)) ? open[0] : undefined,
     };
   };
   r.history.setBoard(inputs);
-  r.history.reachedBoardEnd(); // the end row is on screen from the first draw
+  return inputs;
+}
+
+test("a channel listed while Done is open gets its first page when the rows are asked again", async () => {
+  const r = rig();
+  const list = [CHANNEL, SECOND];
+  r.source.script = (key) => [10, r.source.floorAt(key) <= 30];
+  const inputs = growing(r, list);
+  r.history.wantDone(DONE_ROWS);
   r.history.showBoard();
   await settle();
   assert.ok(r.source.asked.includes(SECOND));
   r.link.reading(delivered(row(THIRD, 250)));
   list.push(THIRD);
   assert.equal(inputs().horizonChannel, undefined);
-  r.history.leftBoardEnd();
-  r.history.reachedBoardEnd();
+  r.history.wantDone(DONE_ROWS);
   await settle();
+  assert.ok(r.source.asked.includes(THIRD));
+});
+
+test("a channel listed while a go runs gets its first page in the go that follows", async () => {
+  const r = rig();
+  const list = [CHANNEL, SECOND];
+  r.source.script = (key) => [10, r.source.floorAt(key) <= 30];
+  growing(r, list);
+  r.history.wantDone(DONE_ROWS);
+  await heldBoard(r, () => {
+    r.link.reading(delivered(row(THIRD, 250)));
+    list.push(THIRD);
+    r.history.wantDone(DONE_ROWS);
+  });
   assert.ok(r.source.asked.includes(THIRD));
 });
 
@@ -597,9 +486,7 @@ test("a restart while the board reads a home asks that channel's first page agai
   const r = rig();
   r.history.setBoard(() => ({
     channels: [CHANNEL, SECOND],
-    shownEnded: 0,
-    recent: 0,
-    recentComplete: true,
+    shownDone: 0,
     horizonChannel: undefined,
   }));
   r.source.holdBack = true;
@@ -625,8 +512,8 @@ test("a go ending on a done page of the horizon channel is followed by another w
   const r = rig();
   r.source.script = (key) => [10, asks(r, key) >= 6];
   const listed = [CHANNEL, SECOND];
-  provideGoalReached(r, listed);
-  r.history.reachedBoardEnd();
+  provide(r, listed, { perDone: 1000 });
+  r.history.wantDone(DONE_ROWS);
   r.history.showBoard();
   await settle();
   assert.equal(asks(r, CHANNEL), 6);
@@ -636,7 +523,8 @@ test("a go ending on a done page of the horizon channel is followed by another w
 
 test("a channel the board pages takes back the drop held since the board was shown", async () => {
   const r = rig();
-  provide(r, [CHANNEL], { perEnded: 1000 });
+  r.history.wantDone(DONE_ROWS);
+  provide(r, [CHANNEL], { perDone: 1000 });
   r.source.script = () => [10, r.source.asked.length >= 8];
   r.source.holdBack = true;
   r.history.show(CHANNEL);
@@ -662,8 +550,9 @@ test("the board go pages the channel just left with no drop beside its page, whi
   const r = rig();
   r.history.show(CHANNEL);
   await settle();
-  // The opening goal is not met until 100 pages were asked: the go asks all of its five.
-  provideOpening(r, [CHANNEL], 0, 100);
+  // The rows wanted are never held: the go asks all of its five pages.
+  provide(r, [CHANNEL], { perDone: 1000 });
+  r.history.wantDone(DONE_ROWS);
   r.source.script = () => [10, r.source.asked.length >= 12];
   const before = r.source.asked.length;
   r.history.showBoard(); // the drop starts reading the floor, and the go pages the same channel at once
@@ -680,6 +569,7 @@ test("the board go pages the channel just left with no drop beside its page, whi
 
 test("a leave the board took back while its drop read the floor does not run when the go ends", async () => {
   const r = rig();
+  r.history.wantDone(DONE_ROWS);
   r.history.show(CHANNEL);
   await settle();
   provide(r, [CHANNEL]);
@@ -695,6 +585,7 @@ test("a leave the board took back while its drop read the floor does not run whe
 
 test("a board go that ends while the leave's drop reads the floor leaves that drop until the board is left", async () => {
   const r = rig();
+  r.history.wantDone(DONE_ROWS);
   r.history.show(CHANNEL);
   await settle();
   provide(r, [CHANNEL]);
@@ -718,7 +609,8 @@ test("a board go that ends while the leave's drop reads the floor leaves that dr
 
 test("the left channel's go ending after the board paged it leaves no drop when the board go ends", async () => {
   const r = rig();
-  const inputs = provide(r, [CHANNEL], { perEnded: 1, minus: 10 }); // 20 ended rows from the third page
+  r.history.wantDone(DONE_ROWS);
+  const inputs = provide(r, [CHANNEL], { perDone: 1, minus: 10 }); // 20 done rows from the third page
   r.source.holdBack = true;
   r.history.show(CHANNEL);
   await settle();
@@ -726,18 +618,19 @@ test("the left channel's go ending after the board paged it leaves no drop when 
   await settle();
   r.history.showBoard(); // the go of the channel has page 2 in flight: its leave is held back
   await settle();
-  // The go's floor read after page 2 comes back after the board, the page's other waiter, asked page 3.
+  // The floor read after page 2 is slow: the board, the page's other waiter, waits for it too, and asks page 3 while the go reads on.
   r.source.gateChannel = CHANNEL;
   r.source.gateCountdown = 1;
   r.source.release();
   await settle();
-  assert.equal(r.source.asked.length, 3);
+  assert.equal(r.source.asked.length, 2);
   assert.ok(r.source.gate);
   r.source.gate?.();
   await settle();
+  assert.equal(r.source.asked.length, 3);
   r.source.release(); // page 3: 30 rows, the goal; the board go ends
   await settle();
-  assert.equal(r.state().boardAsking, false, `${r.source.asked.length} ${inputs().shownEnded}`);
+  assert.equal(r.state().boardAsking, false, `${r.source.asked.length} ${inputs().shownDone}`);
   assert.equal(r.source.drops.length, 0);
   r.history.show(SECOND);
   await settle();
@@ -752,7 +645,8 @@ test("a page reads the floor after it only while the board shows", async () => {
   r.source.script = () => [10, true];
   r.history.show(CHANNEL);
   await settle();
-  assert.equal(r.state().floors.get(CHANNEL), undefined);
+  // The one noted before the page: it is not read again, though the page moved it to 90.
+  assert.equal(r.state().floors.get(CHANNEL), 100);
 
   const other = rig();
   other.source.script = () => [10, true];
@@ -786,8 +680,9 @@ test("a restart with a thread open on another channel than the shown one asks it
 
 test("readsFirstPages holds while a listed channel has no floor, or a go runs with one lacking its first page", async () => {
   const r = rig();
+  r.history.wantDone(DONE_ROWS);
   const channels = [CHANNEL, SECOND];
-  provide(r, channels, { perEnded: 1000 });
+  provide(r, channels, { perDone: 1000 });
   assert.equal(r.history.readsFirstPages(channels), true, "no floor yet");
   assert.equal(r.history.readsFirstPages([]), false);
   const heard: boolean[] = [];
@@ -818,7 +713,8 @@ test("readsFirstPages is false once no read will end", () => {
 
 test("the board is opened when its first go ends, whatever goes follow", async () => {
   const r = rig();
-  provide(r, ALL, { perEnded: 5 }); // the first go of eight pages leaves the goal unmet
+  r.history.wantDone(DONE_ROWS);
+  provide(r, ALL, { perDone: 5 }); // the first go of eight pages leaves the goal unmet
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();

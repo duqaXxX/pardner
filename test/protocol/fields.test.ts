@@ -1,6 +1,6 @@
 /**
  * A thread's field messages (thread fields design, sections 4 and 6): the name of each slot, the header that marks a field message, the
- * contents of the four slots and the draft both writers build. The vectors of `field.json` are written apart from the package by a
+ * contents of the slots and the draft both writers build. The vectors of `field.json` are written apart from the package by a
  * generator of their own; the contents of `thread-field-content.json` are the shared file the bot's and the app's tests read too.
  */
 import assert from "node:assert/strict";
@@ -18,7 +18,12 @@ import {
   fieldSlot,
   readField,
 } from "../../src/protocol/fields.ts";
-import { fits, type MessageHeader } from "../../src/protocol/messages.ts";
+import {
+  decodeMessage,
+  fits,
+  type MessageHeader,
+  sealMessage,
+} from "../../src/protocol/messages.ts";
 import { queue } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
@@ -41,9 +46,9 @@ test("a changed expectation of field.json is named", () => {
   assert.deepEqual(runVectors(platform, file), [file.cases[0].name]);
 });
 
-test("the four slots have four names, each its root's and its slot's alone", () => {
+test("the five slots have five names, each its root's and its slot's alone", () => {
   const names = FIELD_SLOTS.map((s) => fieldName(platform, root, s));
-  assert.equal(new Set(names.map((n) => Buffer.from(n).toString("hex"))).size, 4);
+  assert.equal(new Set(names.map((n) => Buffer.from(n).toString("hex"))).size, 5);
   for (const n of names) assert.equal(n.length, 16);
   assert.ok(!bytesEqual(fieldName(platform, elsewhere, "title"), names[0] as Bytes));
   assert.throws(() => fieldName(platform, root, "summary" as FieldSlot));
@@ -168,4 +173,42 @@ test("a field draft whose content would not read is refused: a note over 500 cha
     fieldDraft(platform, bot, root, { slot: "note", note: "" }).ok,
     "an empty note removes it",
   );
+});
+
+test("the three states are written with spaces to 32 bytes and seal to one length, so the relay reads no state from a size", () => {
+  const sealed = (["active", "verify", "done"] as const).map((state) => {
+    const draft = fieldDraft(platform, bot, root, { slot: "state", state });
+    assert.ok(draft.ok, state);
+    const { content, re, thread } = draft.value;
+    assert.equal(Buffer.byteLength(content), 32, state);
+    assert.deepEqual(readField("state", content), { ok: true, value: { slot: "state", state } });
+    const bytes = sealMessage(
+      platform,
+      fill(7),
+      {
+        channel: fill(1),
+        counter: 1,
+        epoch: fill(2),
+        sender: bot,
+        run: fill(3, 16),
+        incarnation: fill(5, 16),
+        time: 1,
+        kind: 11,
+        name: fill(6, 16),
+        re,
+        thread,
+      },
+      { files: [], content },
+    );
+    const message = decodeMessage(bytes);
+    assert.ok(message.ok, state);
+    return message.value.ciphertext.length;
+  });
+  assert.deepEqual(sealed, [56, 56, 56]);
+});
+
+test("a state a reader does not know is no state, and none is written", () => {
+  assert.equal(readField("state", JSON.stringify({ state: "blocked" })).ok, false);
+  const made = fieldDraft(platform, bot, root, { slot: "state", state: "blocked" as "done" });
+  assert.deepEqual(made, { ok: false, error: "bad-input" });
 });

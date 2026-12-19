@@ -61,6 +61,7 @@ export class Hub {
         this.publish("link:reading", { is: "found", value: event });
         break;
       case "loaded":
+      case "states":
       case "unreached":
         this.publish("link:reading", { is: event.do });
         break;

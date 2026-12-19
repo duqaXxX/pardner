@@ -22,7 +22,7 @@ import {
 } from "./host-values.ts";
 import type { PairingCore } from "./pairing.ts";
 import type { Handlers } from "./table.ts";
-import { writeDraft, writeNote } from "./writers.ts";
+import { writeDraft, writeNote, writeState } from "./writers.ts";
 
 export type ChannelsChannel =
   | "channels:create"
@@ -129,7 +129,9 @@ export function createChannels(core: PairingCore): Channels {
           const written =
             message.is === "note"
               ? writeNote(core.platform(), c.self, message)
-              : writeDraft(core.platform(), message);
+              : message.is === "state"
+                ? writeState(core.platform(), c.self, message)
+                : writeDraft(core.platform(), message);
           return written.is === "draft" ? c.send(written.channel, written.draft) : written;
         }),
       "channels:delete-messages": ({ channel, targets }) =>

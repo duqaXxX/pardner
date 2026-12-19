@@ -523,6 +523,13 @@ test("an opening with the search still open and the channel still shown is left 
   assert.equal(el.marked, false);
 });
 
+/** The rows the column would draw of `id`, as the window reads them off the store. */
+function rowsOf(r: ReturnType<typeof rig>, id: string) {
+  const { reading, history } = r.store.snapshot();
+  const reach = { floor: history.floors.get(id), done: history.done.has(id) };
+  return drawnRows(reading.channels.get(id) as never, reach);
+}
+
 test("U4 cr4 on the real history: a root a reply named, older than the page, does not stop the loop before the hit", async () => {
   const r = rig();
   const channel = A;
@@ -534,7 +541,7 @@ test("U4 cr4 on the real history: a root a reply named, older than the page, doe
   const requests: RevealRequest[] = [];
   const controller = createOpening({
     loadChannel: r.history.loadChannel,
-    rows: (id) => drawnRows(r.store.snapshot().reading.channels.get(id) as never),
+    rows: (id) => rowsOf(r, id),
     floor: (id) => r.store.snapshot().history.floors.get(id),
     shown: () => channel,
     isLatest: () => true,
@@ -547,12 +554,7 @@ test("U4 cr4 on the real history: a root a reply named, older than the page, doe
   });
   await controller.run(opening(85));
   assert.equal(r.source.asked.length, 2, "the second page, which holds 85, was asked");
-  assert.equal(
-    requests[0]?.root,
-    drawnRows(r.store.snapshot().reading.channels.get(channel) as never).find(
-      (x) => x.position === 85,
-    )?.key,
-  );
+  assert.equal(requests[0]?.root, rowsOf(r, channel).find((x) => x.position === 85)?.key);
 });
 
 test("the same opening carried out twice (an effect that ran again) reveals once", async () => {
@@ -571,4 +573,29 @@ test("the same opening carried out twice (an effect that ran again) reveals once
   release();
   await Promise.all([first, second]);
   assert.equal(world.requests.length, 1, "only the later run asks the list");
+});
+
+test("a hit on an old opening held below the floor loads the pages down to it [thread state 5]", async () => {
+  // Held when the link says it is loaded, as an old thread's opening message is: its channel's floor is noted then.
+  const r = rig({ loaded: false });
+  await taken(r.link, r.store, delivered(message(A, 65)));
+  await taken(r.link, r.store, { is: "loaded" });
+  await settle();
+  assert.equal(r.store.snapshot().history.floors.get(A), 100);
+  const requests: RevealRequest[] = [];
+  const controller = createOpening({
+    loadChannel: r.history.loadChannel,
+    rows: (id) => rowsOf(r, id),
+    floor: (id) => r.store.snapshot().history.floors.get(id),
+    shown: () => A,
+    isLatest: () => true,
+    isOpen: () => true,
+    isListed: () => false,
+    onInput: () => () => {},
+    reveal: { to: (request) => void requests.push(request), cancel: () => {} },
+    thread: NO_THREAD,
+    clock: new ManualClock(),
+  });
+  await controller.run(opening(65));
+  assert.equal(r.source.asked.length, 4, "the pages reached 65");
 });

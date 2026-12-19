@@ -1,11 +1,11 @@
 /**
  * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, kinds 1, 2
- * and 10, and a thread's note, a kind 11 the protocol writes (`fieldDraft`, thread fields design 4).
+ * and 10, and a thread's note and state, each a kind 11 the protocol writes (`fieldDraft`, thread fields design 4).
  * The page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
  * body, the one place a serializer is allowed (crypto.md 3).
  */
 import { toHex } from "../../src/protocol/bytes.ts";
-import { fieldDraft } from "../../src/protocol/fields.ts";
+import { type FieldValue, fieldDraft } from "../../src/protocol/fields.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
@@ -71,8 +71,8 @@ function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft |
       answer.type === "question" ? { ...answer, answers: answer.answers ?? null } : answer;
     return { kind: 10, to: re.device, re, thread, content: json({ answer: given }) };
   }
-  // A note names its sender in its header: `writeNote` writes it.
-  if (message.is === "note") return undefined;
+  // A field names its sender in its header: `writeNote` and `writeState` write them.
+  if (message.is === "note" || message.is === "state") return undefined;
   const { files } = message;
   if (message.is === "text") {
     return { kind: 1, thread, content: json({ markdown: message.text }), files };
@@ -89,14 +89,28 @@ export function writeDraft(platform: Pick<Platform, "sha256">, message: Outgoing
   return { is: "draft", channel: bytesOf(message.channel), draft };
 }
 
-/** A thread's note as the field message `sender`, this device, writes on the thread's root; `bad-input` for a text the protocol would not read back. */
-export function writeNote(
+/** The field message of `value` on the thread's root, as `sender`, this device, writes it; `bad-input` for a value the protocol would not read back. */
+function writeField(
   platform: Platform,
   sender: Bytes,
-  message: Extract<Outgoing, { is: "note" }>,
+  message: Extract<Outgoing, { is: "note" | "state" }>,
+  value: FieldValue,
 ): Written {
-  const value = { slot: "note" as const, note: message.text };
   const made = fieldDraft(platform, sender, referenceOf(message.thread), value);
   if (!made.ok) return { is: "refused", why: "bad-input" };
   return { is: "draft", channel: bytesOf(message.channel), draft: made.value };
 }
+
+/** A thread's note as the field message `sender` writes on the thread's root. */
+export const writeNote = (
+  platform: Platform,
+  sender: Bytes,
+  message: Extract<Outgoing, { is: "note" }>,
+): Written => writeField(platform, sender, message, { slot: "note", note: message.text });
+
+/** A thread's state as the field message `sender` writes on the thread's root. */
+export const writeState = (
+  platform: Platform,
+  sender: Bytes,
+  message: Extract<Outgoing, { is: "state" }>,
+): Written => writeField(platform, sender, message, { slot: "state", state: message.state });

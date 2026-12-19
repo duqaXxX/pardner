@@ -7,6 +7,7 @@ The sections of this page:
 - [The rows](#the-rows)
 - [A thread's title, model and mode, session line and cost in the app](#a-threads-title-model-and-mode-session-line-and-cost-in-the-app)
 - [A note on a thread](#a-note-on-a-thread)
+- [A thread's state](#a-threads-state)
 - [The reply's tool lines](#the-replys-tool-lines)
 - [A long block in the thread](#a-long-block-in-the-thread)
 - [The files of a message](#the-files-of-a-message)
@@ -26,6 +27,7 @@ The sections of this page:
 | The reply's tool lines | A line for each call, with its status, and the terminal folds a run of calls into a count (`Read 3 files`) | A line for each call of a reply, as a text when the call starts and an edit when its status, output or preview changes. [More](#the-replys-tool-lines) | [#27](https://github.com/duqaXxX/pardner/issues/27) |
 | A thread's title, model and mode, session line and cost in the app | Read from the session that is open | Each is a message of the bot's own that the app loads with the thread's opening message. A thread from before this gets its title at the bot's first start and the rest at its next turn, and an older bot or app behaves otherwise. [More](#a-threads-title-model-and-mode-session-line-and-cost-in-the-app) | none |
 | A note on a thread | Not a terminal feature | One Markdown note per thread, saved when its field is left, which anyone in the channel can replace. A note saved offline replaces a newer one when it is sent, and two saves at the same moment are not detected. [More](#a-note-on-a-thread) | none |
+| A thread's state | Not a terminal feature | `Active`, `To verify` or `Done`, set by hand in the app. Two picks at the same moment keep the later one, and an app older than the state shows none. [More](#a-threads-state) | none |
 | A thread in a window of its own | Not a terminal feature | The desktop app's window of a detached thread has no search of its own, and the Files and GitHub panels do not detach | [#563](https://github.com/duqaXxX/pardner/issues/563) |
 | A preview of a call in a thread | One scrollable block | The body is drawn in rows of at most 200 lines, so a selection stops at a row's end | none |
 | A Write's summary in the app | `Write(src/a.ts)` and the path again in its summary line (`Wrote 12 lines to src/a.ts`) | The summary line reads `Wrote 12 lines` when the title already shows the path; the bot still sends the whole summary, and the app does not write the path twice | none |
@@ -58,7 +60,7 @@ The sections of this page:
 
 ### A thread's title, model and mode, session line and cost in the app
 
-The bot writes each of them as a [field message](../architecture/turns.md#a-threads-field-messages), and the app loads the newest of each with the thread's opening message, however much of the thread it holds. What stays different:
+The bot writes each of them as a [field message](../architecture/field-messages.md#a-threads-field-messages), and the app loads the newest of each with the thread's opening message, however much of the thread it holds. What stays different:
 
 - A thread titled before the bot was updated gets its title at the updated bot's first start, and its model, mode, session line and cost at its next turn. A thread whose bot never comes back, or whose session is no longer on disk, shows what the messages the app holds say.
 - With a bot older than the field messages, a new app reads all of them from the messages it holds, so a long thread can show none.
@@ -88,6 +90,21 @@ The note is a field message an app writes, encrypted as the channel's messages a
 - Deleting a thread removes the notes its deleter wrote. A note another person wrote stays on the relay, encrypted, as their messages do, and no app shows it.
 - A device stolen and not yet removed can write a note as it can write messages.
 - An app older than the note shows none and draws nothing for it, except a note it has no key for, which it draws as a message it cannot read.
+
+### A thread's state
+
+The state is a field message an app writes, encrypted as the channel's messages are and never sent to the agent. No message and no run changes it.
+
+- Two Macs that pick different values at the same moment keep the one the relay placed last.
+- A value picked while the Mac is offline is shown on that Mac until it is sent, and it replaces a newer one when it is sent.
+- A Mac with no key for the newest value shows the thread as `Active` with the label disabled.
+- An app older than the state shows none. When a state arrives live for a thread it does not hold, it downloads that thread whole. A state written on an old thread also brings that thread's opening message into the newest page such an app reads.
+- In a channel shared with another person no state is read, your own included, and every thread stays `Active`, as no note is read there either. The app downloads the newest messages of every thread there. Sharing a channel is not built yet.
+- Each start of the app downloads the newest state each device wrote in each thread and, of each thread not `Done`, its opening message, its fields and its newest 10 messages. Until you close them, every thread written before states existed is downloaded so.
+- The relay reads no state. It does see which threads have a state field, so it knows that a thread with none is `Active`. A relay that watches what the app asks also tells a `Done` thread from one that is not. It cannot tell `Active` from `To verify`.
+- A pick that fails after you have moved away is taken by the first window that then shows the thread's state. A window that had shown it before the failure says `Not saved.`; one that had not, such as a window just opened, says nothing and shows the saved value, and no other window says it afterwards.
+- `Not saved.` stays until your next pick, so it can stand beside a value another Mac saved meanwhile: it is about the pick that failed.
+- The older values stay on the relay, encrypted, until the thread is deleted.
 
 ### The reply's tool lines
 
