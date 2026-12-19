@@ -277,7 +277,7 @@ export class ThreadSession {
   // for a thread not open yet).
   private readonly resolved: string;
   private readonly deps: SessionDeps;
-  // The session's title on the root, asked for at the end of each turn.
+  // The session's title on the root, asked for at each turn's end and, until it is settled, at each message's.
   private readonly title: ThreadTitle;
   // One status on the session's root message, which `threadId` always is, and the line under
   // the thread's last message: both are the chat's to draw.
@@ -4041,6 +4041,11 @@ export class ThreadSession {
         this.showSettings();
         break;
       }
+      case "message_ended":
+        // An agent may title a session while its first turn still runs: the root does not wait
+        // for that turn's end. A subagent's message says nothing about the session.
+        if (event.parentCallId === null && !this.title.settled) void this.title.refresh();
+        break;
       case "turn_ended":
         this.planApproving = false;
         break;

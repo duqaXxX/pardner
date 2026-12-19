@@ -79,6 +79,8 @@ export interface MessageRowProps extends Omit<BlockProps, "time" | "children"> {
   tinted?: boolean | undefined;
   /** The message's files, drawn where a message has files to show: under a person's words, or in place of a file's. */
   files?: ReactNode;
+  /** What stands in place of the body and its files. */
+  instead?: ReactNode;
 }
 
 /** The body of `message`: Markdown for a person and for a bot's text, code spans alone for a bot's other bodies. */
@@ -105,14 +107,38 @@ function words(message: Message, bot: boolean, mention: string | undefined): Rea
   return <Markdown text={text} foldKey={foldKey} />;
 }
 
+/** A message's body: its words, or its file, and a person's files under the words. */
+export function MessageBody({
+  message,
+  bot,
+  mention,
+  tinted,
+  files,
+}: Pick<MessageRowProps, "message" | "bot" | "mention" | "tinted" | "files">) {
+  return (
+    <>
+      <div className={tinted ? "pd-msg-body pd-msg-tinted" : "pd-msg-body"}>
+        {message.body.is === "file" ? files : words(message, bot, mention)}
+      </div>
+      {showsFiles(message.body, message.files, bot) && files}
+    </>
+  );
+}
+
 /** One message in its block. */
-export function MessageRow({ message, mention, note, tinted, files, ...head }: MessageRowProps) {
+export function MessageRow(props: MessageRowProps) {
+  const { message, mention, note, tinted, files, instead, ...head } = props;
   return (
     <Block {...head} time={message.time}>
-      <div className={tinted ? "pd-msg-body pd-msg-tinted" : "pd-msg-body"}>
-        {message.body.is === "file" ? files : words(message, head.bot, mention)}
-      </div>
-      {showsFiles(message.body, message.files, head.bot) && files}
+      {instead ?? (
+        <MessageBody
+          message={message}
+          bot={head.bot}
+          mention={mention}
+          tinted={tinted}
+          files={files}
+        />
+      )}
       {note !== undefined && <Note>{note}</Note>}
     </Block>
   );

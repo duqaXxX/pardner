@@ -1,6 +1,6 @@
 /**
  * The conversation's column as drawn, on a real reading store and real Chromium: the list and its day separators, the
- * blocks and their bands, the notes, the summary row, the rows under a typed word, the files
+ * blocks and their bands, the notes, the summary row, a prompt drawn as its title, the rows under a typed word, the files
  * and the fault line, and which blocks render when something changes. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { all, count, rect, texts } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { devices, frames, names } from "../window/shell.ts";
+import { calls, devices, frames, names } from "../window/shell.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "./data.ts";
 import type { Given } from "./given.ts";
 
@@ -217,14 +217,14 @@ test("a code span on the selected band is drawn on surface", async () => {
 
 const SUMMARY = ".pd-summary";
 
-test("the summary says the replies, the title and the last reply, with no box, and opens the thread", async () => {
+test("the summary says the replies and the last reply, with no box, and opens the thread", async () => {
   const talk = new Talk();
   talk.answer();
   talk.say("title", "ls -la command");
   await column(talk);
   const row = `${block(talk.prompt)} ${SUMMARY}`;
   assert.equal(await text(`${row} .pd-summary-replies`), "1 reply");
-  assert.equal(await text(`${row} .pd-summary-title`), "ls -la command");
+  assert.doesNotMatch((await text(row)) as string, /ls -la/, "the message above says the title");
   assert.match((await text(`${row} .pd-summary-last`)) as string, /^Last reply \d\d:\d\d/);
   assert.equal((await rect(page, `${row} .pd-avatar`)).width, 18);
   assert.equal(await page.style(row, "background-color"), CLEAR);
@@ -256,18 +256,18 @@ test("the open summary draws no label and is as wide as any other", async () => 
   assert.equal(await text(SUMMARY), words);
 });
 
-test("a long title wraps inside the column and one with no title stands without", async () => {
+test("a long title wraps inside the column, and a prompt with none keeps its words", async () => {
   const bare = new Talk();
   await column(bare);
-  assert.equal(await count(page, ".pd-summary-title"), 0);
+  assert.equal(await count(page, ".pd-titled"), 0);
+  assert.match((await text(".pd-msg-body")) as string, /^@\S+.*go$/);
   assert.equal(await text(".pd-summary-replies"), "0 replies");
-  const short = (await rect(page, SUMMARY)).height;
   const long = new Talk();
   long.say("title", "Update the setup guide for the new store folder. ".repeat(8));
   await column(long);
-  const box = await rect(page, SUMMARY);
+  const box = await rect(page, ".pd-titled");
   assert.ok(box.right <= (await rect(page, ".pd-list")).right - 20, "never past its column");
-  assert.ok(box.height > short + 40, "as many lines as the title needs");
+  assert.ok(box.height > 60, "as many lines as the title needs");
   assert.equal(await page.eval("document.querySelector('.pd-list').scrollWidth <= 800"), true);
 });
 
@@ -275,9 +275,94 @@ test("a title is drawn as text", async () => {
   const talk = new Talk();
   talk.say("title", '<img src=x onerror="__pwn(1)">');
   await column(talk);
-  assert.equal(await count(page, `${SUMMARY} img`), 0);
-  assert.match((await text(".pd-summary-title")) as string, /<img/);
+  assert.equal(await count(page, ".pd-titled img"), 0);
+  assert.match((await text(".pd-titled-title")) as string, /<img/);
   assert.deepEqual(await page.eval("globalThis.__hits"), []);
+});
+
+// MARK: a prompt drawn as its session's title
+
+test("a prompt whose session has a title is drawn as the title, and its popover holds what was written", async () => {
+  const talk = emptied();
+  const prompt = talk.put(
+    2,
+    ALICE,
+    { text: "please *clean up* the export" },
+    { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
+  );
+  await column(talk);
+  const at = block(prompt);
+  assert.match((await text(`${at} .pd-msg-body`)) as string, /clean up the export/);
+  assert.equal(await count(page, `${at} .pd-titled`), 0, "no title yet: the words stand");
+  const views = talk.views.length;
+  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  await more(talk, views, has(`${at} .pd-titled`));
+  assert.equal(await text(`${at} .pd-titled-title`), "Export cleanup");
+  assert.equal(await text(`${at} .pd-titled-files`), "1 file");
+  assert.doesNotMatch((await text(at)) as string, /clean up the export|a\.pdf/);
+  assert.equal(await count(page, `${at} .pd-original *`), 0, "not drawn until it is opened");
+
+  await page.click(`${at} .pd-titled button`);
+  await page.until(has(`${at} .pd-original:popover-open .pd-msg-body`));
+  const original = `${at} .pd-original`;
+  assert.match((await text(`${original} .pd-msg-body`)) as string, /^@\S+.*clean up the export$/);
+  assert.equal(await count(page, `${original} .pd-msg-body em`), 1, "its formatting");
+  assert.equal(await text(`${original} .pd-file-card`), "a.pdf2 KB");
+  const box = await rect(page, original);
+  assert.ok(box.width > 300 && box.bottom <= 600, "on screen");
+  await page.click(`${original} .pd-original-actions button`);
+  await page.until("globalThis.__chosen.length === 0");
+  const written = await calls(page, "writeClipboard");
+  assert.deepEqual(written, [{ text: "please *clean up* the export" }]);
+
+  await page.press("Escape");
+  await page.until(`document.querySelector(${literal(`${original}:popover-open`)}) === null`);
+  assert.deepEqual(await problems(), []);
+});
+
+test("a link in the original asks before it opens, and the question outlives the popover", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted("read https://example.com/notes first");
+  talk.put(1, BOT, { say: "title", markdown: "Read the notes" }, { thread: prompt });
+  await column(talk);
+  await page.click(`${block(prompt)} .pd-titled button`);
+  await page.until(has('.pd-original:popover-open [role="link"]'));
+  await page.click('.pd-original [role="link"]');
+  await page.until(has("dialog[open]"));
+  // The question's modal closed the popover; a frame later the question must still stand.
+  await frames(page);
+  assert.equal(await count(page, "dialog[open]"), 1);
+});
+
+test("a prompt of files alone offers no Copy, which would empty the clipboard", async () => {
+  const talk = emptied();
+  const prompt = talk.put(
+    2,
+    ALICE,
+    { text: "" },
+    { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
+  );
+  talk.put(1, BOT, { say: "title", markdown: "A document" }, { thread: prompt });
+  await column(talk);
+  await page.click(`${block(prompt)} .pd-titled button`);
+  await page.until(has(".pd-original:popover-open .pd-file-card"));
+  assert.equal(await count(page, ".pd-original-actions"), 0);
+});
+
+test("a long original scrolls inside its popover", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted("A line of a long request.\n\n".repeat(60));
+  talk.put(1, BOT, { say: "title", markdown: "A long request" }, { thread: prompt });
+  await column(talk);
+  await page.click(`${block(prompt)} .pd-titled button`);
+  await page.until(has(".pd-original:popover-open .pd-msg-body"));
+  assert.ok((await rect(page, ".pd-original")).height <= 480);
+  assert.equal(
+    await page.eval(
+      "(() => { const e = document.querySelector('.pd-original'); return e.scrollHeight > e.clientHeight; })()",
+    ),
+    true,
+  );
 });
 
 test("the pill says Running, then Waiting for you with its dot", async () => {

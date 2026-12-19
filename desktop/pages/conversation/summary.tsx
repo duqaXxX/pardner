@@ -1,6 +1,7 @@
 /**
- * A thread's summary under the message that opened it: one button of the bot's mark, the dot of an unread reply, the replies, the session's
- * title, the last reply and the state word. The title is the bot's text, drawn as `shownSessionTitle` marks it.
+ * A thread's summary under the message that opened it: one button of the bot's mark, the dot of an unread reply, the replies, the last reply
+ * and the state word. The session's title is not drawn here: the message above is drawn as it (`titled.tsx`). A screen reader hears it, as
+ * the name of the thread the button opens.
  */
 import { Avatar } from "../shared/avatar.tsx";
 import { Pill } from "../shared/components/pill.tsx";
@@ -9,7 +10,6 @@ import {
   OFFLINE_STATE,
   replies,
   repliesWords,
-  shownSessionTitle,
   statePill,
 } from "../shared/reading/naming.ts";
 import { type Thread, threadState } from "../shared/reading/thread.ts";
@@ -35,7 +35,6 @@ export function Summary({
   unread: boolean;
   onOpen(): void;
 }) {
-  const title = shownSessionTitle(thread);
   const last = lastReplyWords(thread);
   const state = threadState(thread);
   const word = bot && (away ? OFFLINE_STATE : statePill(state));
@@ -50,7 +49,6 @@ export function Summary({
       {bot && <Avatar name={bot.name} pictures={bot.pictures} bot size={18} />}
       {unread && <span className="pd-summary-unread" />}
       <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
-      {title !== undefined && <bdi className="pd-summary-title">{title}</bdi>}
       {last !== undefined && <span className="pd-summary-last">{last}</span>}
       {word !== undefined && (
         <Pill tone={state === "waiting" ? "waiting" : away ? "neutral" : "good"}>
