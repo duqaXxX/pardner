@@ -36,7 +36,7 @@ import {
 import { tempDirSync } from "../../support/temp.ts";
 
 const mac = process.platform === "darwin";
-const root = tempDirSync("pardner-swap-");
+const root = tempDirSync("pardner-test-swap-");
 // The cases that make a folder read-only leave it so: it is made writable again before the folders are removed.
 after(() => {
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {

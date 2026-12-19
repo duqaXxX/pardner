@@ -44,7 +44,7 @@ test("a real start's record holds the listening line as a print record, and the 
   const { rec } = await recorded(
     '{"op":"prove","device":"app1","enrol":"s1","as":"g","expect":"served"}',
   );
-  const folder = mkdtempSync(join(tmpdir(), "pardner-level-test-"));
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-level-test-"));
   try {
     build(replay(rec.records(), emptyBase()), join(folder, "live"));
     const record = join(folder, "record");
@@ -83,7 +83,7 @@ test("an image whose start serves another sequence than the outer start's is a f
     dropped: [],
   };
   const judged = async (must?: string) => {
-    const folder = mkdtempSync(join(tmpdir(), "pardner-level-test-"));
+    const folder = mkdtempSync(join(tmpdir(), "pardner-test-level-test-"));
     try {
       build(image.state, join(folder, "live"));
       const log: Log = { text: "", unprobed: 0, must };

@@ -244,3 +244,10 @@ test("a candidate crossed as the page gets it, with the text a search opened, re
     "a prompt about città",
   );
 });
+
+test("a hold's request is no hit: its text is the bot's own question, and the thread may draw it no more (#575)", () => {
+  const request = (type: string) => json({ title: "needle?", request: { type } });
+  assert.equal(textOf(1, 9, request("hold"), 4), undefined);
+  assert.equal(textOf(2, 9, request("permission"), 4), "needle?");
+  assert.equal(textOf(3, 9, request("shell"), 4), "needle?");
+});

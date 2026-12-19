@@ -149,6 +149,7 @@ const promptMessage = {
   open: maybe(flag),
   panel: maybe(text(64)), // a panel's request, through the Panels channel
   start: maybe(startChoice), // a new thread's own start: the main process writes it (`start:send`), no page's send carries one
+  beside: maybe(flag), // the owner's `askBeside` No (#575): the main process writes it (`main/beside.ts`), no page's send carries one
   about,
 };
 
@@ -612,6 +613,7 @@ export const REQUESTS = {
       notifyWaiting: maybe(flag),
       notifyDone: maybe(flag),
       notifyUpdates: maybe(flag),
+      askBeside: maybe(flag),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
       read: maybe(read), // merged with what is held (`main/prefs.ts`)
@@ -760,6 +762,8 @@ export interface Prefs {
   notifyWaiting: boolean;
   notifyDone: boolean;
   notifyUpdates: boolean;
+  /** Whether the bot asks before a message is written beside another thread at work in the same folder (#575). */
+  askBeside: boolean;
   /** The newer versions the last update notification named, as the main process wrote them: none until one was sent. */
   updateNotified?: string;
   columns: { sidebar?: number; panel?: number };
@@ -1447,6 +1451,10 @@ const asksPanel = (argument: unknown): boolean => {
 const carriesStart = (argument: unknown): boolean =>
   (argument as { message?: { start?: unknown } } | undefined)?.message?.start !== undefined;
 
+/** Whether a message to send carries `beside`: only the main process writes it, by the owner's setting. */
+const carriesBeside = (argument: unknown): boolean =>
+  (argument as { message?: { beside?: unknown } } | undefined)?.message?.beside !== undefined;
+
 /** Whether a message to send is a thread's note. */
 const isNote = (argument: unknown): boolean =>
   (argument as { message?: { is?: unknown } } | undefined)?.message?.is === "note";
@@ -1476,7 +1484,8 @@ function mayFromThread(request: Channel, argument: unknown): boolean {
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
  * other form tells a set-up's step. The composer's window opens no window (its set-up goes through
  * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel. `start:send` is a bound
- * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start`.
+ * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start` or
+ * a `beside`.
  */
 export function senderMayCall(
   kind: WindowKind,
@@ -1492,9 +1501,10 @@ export function senderMayCall(
     return false;
   // A thread's note is written from the thread's head.
   if (request === "channels:send" && !drawsThreads && isNote(argument)) return false;
-  // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows.
-  if ((request === "channels:send" || request === "composer:send") && carriesStart(argument))
-    return false;
+  // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows. Nor does it
+  // write `beside`, which the main process adds to what it hands the link.
+  const sends = request === "channels:send" || request === "composer:send";
+  if (sends && (carriesStart(argument) || carriesBeside(argument))) return false;
   const setup = setupOf(kind, binding);
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));

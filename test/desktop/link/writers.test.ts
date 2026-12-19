@@ -51,6 +51,14 @@ test("a message of a channel's composer has no thread, whatever its kind", () =>
   assert.equal(written({ is: "prompt", channel, bot, text: "hi", files: [] }).thread, undefined);
 });
 
+test("a prompt's beside is written when the main process set it, and left out otherwise", () => {
+  const content = (beside?: boolean) =>
+    written({ is: "prompt", channel, bot, text: "go", files: [], beside }).content;
+  assert.equal(content(true), '{"beside":true,"text":"go"}');
+  assert.equal(content(false), '{"text":"go"}');
+  assert.equal(content(), '{"text":"go"}');
+});
+
 test("a prompt's start is written as a sorted key, in the shape of the channel's defaults on the wire", () => {
   const start = (choice: object) =>
     written({ is: "prompt", channel, bot, text: "go", files: [], start: choice as never }).content;

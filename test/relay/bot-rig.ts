@@ -28,7 +28,7 @@ export const pause = (ms: number) => new Promise((s) => setTimeout(s, ms));
 
 /** The folders of one world: the config the bot was paired in, a home, a root of folders sessions may use. */
 export function world(r: Rig) {
-  const base = realpathSync(tempDirSync("pardner-daemon-"));
+  const base = realpathSync(tempDirSync("pardner-test-daemon-"));
   const root = join(base, "root");
   const home = join(base, "home");
   mkdirSync(root);

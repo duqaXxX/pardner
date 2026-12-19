@@ -144,7 +144,8 @@ export class AskingWorld {
   /** A world over the memory chat, with the plain agent unless `options.agent` names another. */
   static async make(t: TestContext, options: WorldOptions = {}): Promise<AskingWorld> {
     const earlier = options.restartOf;
-    const folder = earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-asking-")));
+    const folder =
+      earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-asking-")));
     const chat = earlier?.chat ?? memoryChat({ botState: options.botState === true });
     const provider = await chat.build({
       variables: {},

@@ -20,7 +20,7 @@ import { prepareStore, StoreBusy, StoreError } from "../../../desktop/link/store
 
 const roots: string[] = [];
 const scratch = () => {
-  const root = mkdtempSync(join(tmpdir(), "pardner-store-"));
+  const root = mkdtempSync(join(tmpdir(), "pardner-test-store-"));
   roots.push(root);
   return root;
 };

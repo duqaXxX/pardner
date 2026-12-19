@@ -79,7 +79,7 @@ function fakeNpm(answers: Record<string, CommandResult>): RunAsync & { calls: Ca
 }
 
 function scratch(t: { after(fn: () => void): void }): string {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), "pardner-npm-")));
+  const path = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-npm-")));
   t.after(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

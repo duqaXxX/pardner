@@ -133,7 +133,7 @@ interface Setup {
 }
 
 function world(t: { after(fn: () => void): void }, setup: Setup = {}): World {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-cli-update-")));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-cli-update-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, "home");
   mkdirSync(home);

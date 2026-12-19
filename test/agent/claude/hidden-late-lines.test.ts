@@ -65,7 +65,7 @@ class BlindTranscript extends Transcript {
 }
 
 async function folderOf(t: TestContext): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), "late-lines-"));
+  const folder = await mkdtemp(join(tmpdir(), "pardner-test-late-lines-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   return folder;
 }

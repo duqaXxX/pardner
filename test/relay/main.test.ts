@@ -57,14 +57,14 @@ test("a command with a missing or wrong argument fails with 1 and says what is w
   assert.equal(await run([], quiet), 1);
   assert.equal(await run(["nothing"], quiet), 1);
   assert.equal(await run(["init"], quiet), 1);
-  assert.equal(await run(["serve", "--dir", tempDirSync("pardner-relay-")], quiet), 1);
+  assert.equal(await run(["serve", "--dir", tempDirSync("pardner-test-relay-")], quiet), 1);
   assert.equal(await run(["serve", "--dir", "/x", "--listen", "nowhere"], quiet), 1);
   assert.equal(await run(["serve", "--dir", "/x", "--listen", "host:99999"], quiet), 1);
   assert.equal(await run(["init", "--dir", "/x", "--listen", "a:1"], quiet), 1);
 });
 
 test("init prints the key and the secret and exits 0", async () => {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const done = await finish(child(["init", "--dir", dir]));
   assert.equal(done.code, 0, done.err);
   const publicHex = Buffer.from(relayPublicKey(readFileSync(join(dir, "key.pem")))).toString("hex");
@@ -76,7 +76,7 @@ test("init prints the key and the secret and exits 0", async () => {
 });
 
 test("serve on a missing directory waits, and SIGTERM ends it with 0", POSIX, async () => {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const done = await finish(
     child(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]),
     "SIGTERM",
@@ -88,7 +88,7 @@ test("serve on a missing directory waits, and SIGTERM ends it with 0", POSIX, as
 });
 
 test("serve picks up a directory that init makes while it waits", DARWIN, async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   const serving = finish(
     child(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]),
@@ -104,7 +104,7 @@ test("serve picks up a directory that init makes while it waits", DARWIN, async 
 });
 
 test("a second serve on one directory exits 1, naming the other relay", DARWIN, async () => {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   assert.equal((await finish(child(["init", "--dir", dir]))).code, 0);
   const first = finish(child(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]), "SIGTERM", 3000);
   await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -115,14 +115,14 @@ test("a second serve on one directory exits 1, naming the other relay", DARWIN, 
 });
 
 test("a trailing slash in --dir is the same directory (2-CR4)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const quiet = { exec: () => {}, out: () => {}, err: () => {} };
   assert.equal(await run(["init", "--dir", `${join(root, "relay")}/`], quiet), 0);
   assert.ok(readdirSync(join(root, "relay")).includes("key.pem"));
 });
 
 test("a rename that fails through main exits 1 and says the values are void (9.2 #7)", async () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const dir = join(root, "relay");
   mkdirSync(dir);
   const lines: string[] = [];
@@ -154,7 +154,7 @@ test(
   DARWIN,
   async () => {
     let signal = () => {};
-    const waiting = serveWith(join(tempDirSync("pardner-relay-"), "none"), {
+    const waiting = serveWith(join(tempDirSync("pardner-test-relay-"), "none"), {
       exec: () => {},
       signals: (handler) => {
         signal = handler;
@@ -164,7 +164,7 @@ test(
     setTimeout(() => signal(), 100);
     assert.equal(await waiting.code, 0);
 
-    const dir = tempDirSync("pardner-relay-");
+    const dir = tempDirSync("pardner-test-relay-");
     makeRelayDir(dir);
     const held = lockDirectory(dir);
     assert.equal(await serveWith(dir, { exec: () => {} }).code, 1);
@@ -206,7 +206,7 @@ test(
       syncBuiltinESMExports();
     });
     for (const marked of [false, true]) {
-      const dir = join(tempDirSync("pardner-relay-"), "relay");
+      const dir = join(tempDirSync("pardner-test-relay-"), "relay");
       makeRelayDir(dir);
       if (marked) writeFileSync(join(dir, "failed-closed"), "x");
       const lines: string[] = [];
@@ -220,7 +220,7 @@ test(
         log,
         /ERROR relay: the relay key cannot serve \(code=ERR_BOOM syscall=unknown\)/,
       );
-      assert.doesNotMatch(log, /\n\s+at |node_modules|\.ts:\d|pardner-relay-|real path/);
+      assert.doesNotMatch(log, /\n\s+at |node_modules|\.ts:\d|pardner-test-relay-|real path/);
     }
   },
 );
@@ -229,7 +229,7 @@ test(
   "a serving relay removes the unnamed blobs past their time on its own timer (3.11)",
   DARWIN,
   async () => {
-    const dir = tempDirSync("pardner-relay-");
+    const dir = tempDirSync("pardner-test-relay-");
     makeRelayDir(dir);
     const blob = join(dir, "blobs", "ab".repeat(32));
     writeFileSync(blob, "bytes nobody names");
@@ -258,7 +258,7 @@ test(
   "a serving relay whose directory was replaced removes no blob on its timer and stops with 75 (3.7, 3.11)",
   DARWIN,
   async () => {
-    const parent = tempDirSync("pardner-relay-");
+    const parent = tempDirSync("pardner-test-relay-");
     const dir = join(parent, "relay");
     makeRelayDir(dir);
     const blob = join(dir, "blobs", "ab".repeat(32));
@@ -292,8 +292,8 @@ test(
 /** Serves a made directory until it listens, then stops it; what `version` was asked and what the relay logged. */
 async function serveVersion(version: () => string | null, madeLate = false) {
   const dir = madeLate
-    ? join(tempDirSync("pardner-relay-"), "relay")
-    : tempDirSync("pardner-relay-");
+    ? join(tempDirSync("pardner-test-relay-"), "relay")
+    : tempDirSync("pardner-test-relay-");
   if (!madeLate) makeRelayDir(dir);
   else setTimeout(() => makeRelayDir(dir), 300);
   let signal = () => {};
@@ -341,7 +341,7 @@ test(
 
 /** Serves a made directory with `figures`, opens `count` connections with no proof, and returns for each whether the relay closed it. */
 async function closedOf(count: number, figures?: typeof FIGURES) {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   let signal = () => {};
   const serving = serveWith(dir, {

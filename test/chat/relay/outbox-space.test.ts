@@ -15,7 +15,7 @@ import { tempDirSync } from "../../support/temp.ts";
 import { hex } from "./relay-rig.ts";
 
 test("personal space, review K9: at a rest every stored fault on a channel of the space class is dropped, a spare's included, and a conversation channel's is kept", async () => {
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   await pair(dir, fill(1), fill(2, 65), "alice");
   const pairing = loadPairing(dir);
   const held = botPlatform(dir);

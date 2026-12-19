@@ -59,7 +59,7 @@ function locatingUp(agent: WithFolderTrust): void {
 /** `git` for `PATH`: every call appended to one log (one write each), and `show` held for ever when `hang` names a marker file. */
 function spyGit(t: TestContext, hang?: string) {
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const dir = mkdtempSync(join(tmpdir(), "pardner-spy-git-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-spy-git-"));
   const log = join(dir, "calls");
   writeFileSync(log, "");
   const held =
@@ -95,7 +95,7 @@ function spyGit(t: TestContext, hang?: string) {
 /** `git` for `PATH` that runs `rule` (shell) first: the rule may exit or print in place of git, else git runs as it is. */
 function shimGit(t: TestContext, rule: string) {
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const dir = mkdtempSync(join(tmpdir(), "pardner-shim-git-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-shim-git-"));
   writeFileSync(join(dir, "git"), `#!/bin/sh\n${rule}\nexec ${real} "$@"\n`);
   chmodSync(join(dir, "git"), 0o755);
   const earlier = process.env.PATH;
@@ -314,7 +314,7 @@ test("a typechange is one entry with both chunks, removal first, and the next fi
 
 test("a submodule change is one entry with its own lines even when the repository's config says diff.submodule=log", async (t) => {
   const { work, write, commit, read } = await commitWorld(t);
-  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-sub-")));
+  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-sub-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   const sub = join(elsewhere, "sub");
   gitInit(sub);
@@ -403,7 +403,7 @@ test("a message of 1 MiB is cut at 64 KiB and says so; one under the cap is whol
   const { work, write, commit, read } = await commitWorld(t);
   write("a.txt", "a\n");
   const big = `${"word ".repeat(4)}\n${"0123456789abcdef".repeat(64 * 1024)}`;
-  const file = join(realpathSync(mkdtempSync(join(tmpdir(), "pardner-message-"))), "message");
+  const file = join(realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-message-"))), "message");
   t.after(() => rmSync(dirname(file), { recursive: true, force: true }));
   writeFileSync(file, big);
   git(work, "add", "-A");
@@ -734,7 +734,7 @@ test("a folder with no GitHub remote, and a channel with no folder, are refused 
 });
 
 test("a commit that takes too long is refused with the sentence for it, when the clock passes the 20 seconds", async (t) => {
-  const marker = join(realpathSync(mkdtempSync(join(tmpdir(), "pardner-hang-"))), "started");
+  const marker = join(realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-hang-"))), "started");
   t.after(() => rmSync(dirname(marker), { recursive: true, force: true }));
   const { world, inbound, about, write, commit } = await commitWorld(t);
   write("a.txt", "a\n");
@@ -759,7 +759,7 @@ test("a commit that takes too long is refused with the sentence for it, when the
 
 test("a partial clone whose blobs are missing is refused and fetches nothing", async (t) => {
   const { world, agent, ask } = await commitWorld(t);
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-partial-")));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-partial-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const origin = join(base, "origin");
   gitInit(origin);
@@ -799,7 +799,7 @@ test("a partial clone whose blobs are missing is refused and fetches nothing", a
 
 test("a repository's own configuration starts nothing: no external diff, textconv driver or signature check", async (t) => {
   const { work, write, commit, read } = await commitWorld(t);
-  const marks = realpathSync(mkdtempSync(join(tmpdir(), "pardner-marks-")));
+  const marks = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-marks-")));
   t.after(() => rmSync(marks, { recursive: true, force: true }));
   const script = join(marks, "mark.sh");
   writeFileSync(

@@ -39,6 +39,7 @@ fi
 title="$(printf '%s' "$report" | jq -r .title)"
 comment="$(printf '%s' "$report" | jq -r '.comment // empty')"
 body_file="$(mktemp)"
+trap 'rm -f "$body_file"' EXIT
 printf '%s' "$report" | jq -r .body > "$body_file"
 
 # A closed issue with this title means the release was checked: with no open issue to update,

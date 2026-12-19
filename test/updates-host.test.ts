@@ -16,7 +16,7 @@ import { machineOf } from "./support/relay-machine.ts";
 import { FAKE_BY_HAND, FakeJobs, FakeMachine, FakeService } from "./support/updates.ts";
 
 function setup(t: TestContext, name: string | null = null, service = true, now = () => 0) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "awd-updates-host-")));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-updates-host-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const machine = new FakeMachine(base, "0.3.0");
   const own = new FakeService();
@@ -170,7 +170,7 @@ const NO_ENOTDIR = process.platform === "win32" && "Windows answers ENOENT, whic
 test("a lock that cannot be asked about is no update under way, and is logged by its name", {
   skip: NO_ENOTDIR,
 }, async (t) => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "awd-updates-host-")));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-updates-host-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   // A file where the folder `.config` should be: the system answers ENOTDIR, not "free".
   const home = join(base, "home");

@@ -24,7 +24,7 @@ function privateKeysOf(dir: string): string[] {
 
 // C1: keys made for the person id, readable by their user only, no private key anywhere else.
 test("C1: pairing makes both keys and a proof for the person id, and the device can verify it", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   const string = await pair(dir, person, relay, "alice");
   const parsed = decodePairingString(platform, string);
   assert.ok(parsed.ok);
@@ -42,7 +42,7 @@ test("C1: pairing makes both keys and a proof for the person id, and the device 
 });
 
 test("C1: no private key is in the string, the pairing file or any file but the key file", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   const string = await pair(dir, person, relay, "alice");
   const secrets = privateKeysOf(dir);
   assert.equal(secrets.length, 2);
@@ -55,7 +55,7 @@ test("C1: no private key is in the string, the pairing file or any file but the 
 });
 
 test("a new pairing makes new keys and leaves one pairing", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await pair(dir, person, relay, "alice");
   const first = privateKeysOf(dir);
   const other = new Uint8Array(65).fill(9);
@@ -67,7 +67,7 @@ test("a new pairing makes new keys and leaves one pairing", async () => {
 });
 
 test("C14: a crash in the middle of a reset is found at the next start and finished by the next pairing", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await pair(dir, person, relay, "alice");
   const crash = new Error("crash");
   await assert.rejects(
@@ -88,11 +88,11 @@ test("C14: a crash in the middle of a reset is found at the next start and finis
 });
 
 test("a pairing file whose keys are not the key file's is refused", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await pair(dir, person, relay, "alice");
-  const other = tempDirSync("pardner-");
+  const other = tempDirSync("pardner-test-");
   await pair(other, person, relay, "alice");
-  const mixed = tempDirSync("pardner-");
+  const mixed = tempDirSync("pardner-test-");
   for (const [from, name] of [
     [other, "keys.json"],
     [dir, "pairing.json"],
@@ -103,7 +103,7 @@ test("a pairing file whose keys are not the key file's is refused", async () => 
 });
 
 test("a pairing file that is null, or has a field of the wrong length, is a ConfigError naming the file", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await pair(dir, person, relay, "alice");
   for (const text of ["null", "[]", '{"person":"00"}']) {
     writeFileSync(join(dir, "pairing.json"), text);
@@ -115,7 +115,7 @@ test("a pairing file that is null, or has a field of the wrong length, is a Conf
 });
 
 test("a leftover temporary file does not change the mode of the files", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   for (const name of ["keys.json.tmp", "pairing.json.tmp"])
     writeFileSync(join(dir, name), "", { mode: 0o644 });
   await pair(dir, person, relay, "alice");
@@ -125,7 +125,7 @@ test("a leftover temporary file does not change the mode of the files", async ()
 });
 
 test("a key whose use is not its name's is refused at the start", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await pair(dir, person, relay, "alice");
   const file = join(dir, "keys.json");
   const keys = JSON.parse(readFileSync(file, "utf8")) as Record<string, { use: string }>;
@@ -135,14 +135,14 @@ test("a key whose use is not its name's is refused at the start", async () => {
 });
 
 test("pairing refuses a person id or a relay key of the wrong length, before it makes a key", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await assert.rejects(pair(dir, new Uint8Array(31), relay, "alice"), /person id/);
   await assert.rejects(pair(dir, person, new Uint8Array(64), "alice"), /relay key/);
   assert.deepEqual(readdirSync(dir), []);
 });
 
 test("a name the string cannot carry is refused before the old pairing is removed", async () => {
-  const dir = tempDirSync("pardner-");
+  const dir = tempDirSync("pardner-test-");
   await pair(dir, person, relay, "alice");
   const keys = readFileSync(join(dir, "keys.json"), "utf8");
   await assert.rejects(pair(dir, person, relay, "bad‮name"), RangeError);

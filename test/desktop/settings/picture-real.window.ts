@@ -60,7 +60,7 @@ function noise(side: number, clearTo = 0): Uint8Array {
   return rgba(side, side, (_, y) => (y < clearTo ? CLEAR : [next(), next(), next(), 255]));
 }
 
-const folder = tempDirSync("pardner-pictures-");
+const folder = tempDirSync("pardner-test-pictures-");
 let files = 0;
 /** `bytes` rewritten by `sips` in `format`. */
 function as(format: string, bytes: Uint8Array): Buffer {
@@ -147,7 +147,7 @@ before(async () => {
   );
   const outcome = await runScenario({
     name: "settings-pictures",
-    options: { pages: testPages(), temp: tempDirSync("pardner-temp-") },
+    options: { pages: testPages(), temp: tempDirSync("pardner-test-temp-") },
     params: { files: given },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));

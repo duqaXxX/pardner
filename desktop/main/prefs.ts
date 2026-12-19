@@ -12,6 +12,7 @@ export const DEFAULT_PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
+  askBeside: true,
   columns: {},
 };
 

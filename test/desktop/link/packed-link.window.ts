@@ -87,10 +87,10 @@ test("a packed app pairs through a real relay, and a killed link comes back pair
   const target = await relay.open();
   assert.ok(target.secret);
 
-  const out = realpathSync(tempDirSync("pardner-packed-link-"));
+  const out = realpathSync(tempDirSync("pardner-test-packed-link-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const executable = join(pack("dev", out), "Contents", "MacOS", name);
-  const home = realpathSync(tempDirSync("pardner-home-"));
+  const home = realpathSync(tempDirSync("pardner-test-home-"));
   mkdirSync(join(home, "Library"));
   const data = join(home, "Library", "Application Support", identifier);
   quietData(data);

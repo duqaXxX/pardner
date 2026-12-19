@@ -12,7 +12,7 @@ const row = (owner: string, member: string) =>
 
 /** An index in a scratch folder, with a page for each text, linked in order; returns its path. */
 function indexAt(index: string, ...pages: string[]): string {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   mkdirSync(join(dir, "sdk-surface"));
   const links = pages.map((_, i) => `- [Page ${i + 1}](sdk-surface/page-${i + 1}.md)`).join("\n");
   pages.forEach((text, i) => {
@@ -44,7 +44,7 @@ test("a linked page with no table is an error", () => {
 });
 
 test("an index that links no page is read as the table it holds itself", () => {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   writeFileSync(join(dir, "sdk-surface.md"), `# Surface\n\n${HEAD}${row("A", "b")}`);
   assert.deepEqual(
     loadSurface(join(dir, "sdk-surface.md")).map((r) => r.member),

@@ -43,8 +43,8 @@ test(
   "a recorded `init` and a recorded start that enrols a device rebuild to the real directory",
   DARWIN,
   async (t) => {
-    const root = tempDirSync("pardner-crash-");
-    const file = join(tempDirSync("pardner-crash-record-"), "record");
+    const root = tempDirSync("pardner-test-crash-");
+    const file = join(tempDirSync("pardner-test-crash-record-"), "record");
     const dir = join(root, "relay");
     const init = recorded(root, file, ["init", "--dir", dir]);
     assert.equal(await init.exit, 0, init.err());
@@ -74,8 +74,8 @@ test(
 );
 
 test("a call the recorder does not model fails the recording", DARWIN, async () => {
-  const root = tempDirSync("pardner-crash-");
-  const file = join(tempDirSync("pardner-crash-record-"), "record");
+  const root = tempDirSync("pardner-test-crash-");
+  const file = join(tempDirSync("pardner-test-crash-record-"), "record");
   const body = `import { install } from ${JSON.stringify(new URL("./record.ts", import.meta.url).href)};
 install(${JSON.stringify(root)}, ${JSON.stringify(file)});
 const fs = await import("node:fs");
@@ -91,9 +91,9 @@ test(
   "the guard and the descriptor table: what is unmodelled fails, what moves is followed",
   DARWIN,
   async () => {
-    const root = tempDirSync("pardner-crash-");
-    const outside = join(tempDirSync("pardner-crash-outside-"), "o");
-    const file = join(tempDirSync("pardner-crash-record-"), "record");
+    const root = tempDirSync("pardner-test-crash-");
+    const outside = join(tempDirSync("pardner-test-crash-outside-"), "o");
+    const file = join(tempDirSync("pardner-test-crash-record-"), "record");
     const at = (p: string) => JSON.stringify(join(root, p));
     const body = `import { install } from ${JSON.stringify(new URL("./record.ts", import.meta.url).href)};
 install(${JSON.stringify(root)}, ${JSON.stringify(file)});

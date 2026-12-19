@@ -154,3 +154,54 @@ test("a terminal turn started while Run waits is waited out before the command g
   assert.equal((await world.prompts()).length, before);
   assert.ok(world.shown(ref).includes(texts.NOT_SENT));
 });
+
+// --- A message of an owner who does not want to be asked (#575)
+
+test("a message that says beside asks no hold, in a thread and as a thread's first", async (t) => {
+  const { world, ref } = await besideBusy(t);
+  const sending = world.send({ ref, id: "msg-beside", text: "and this", beside: true });
+  await world.settle();
+  assert.deepEqual(openTypes(world, ref.thread), []);
+  await sending;
+  assert.ok((await world.prompts()).includes("and this"));
+
+  const first = { channel: ref.channel, thread: "msg-new" };
+  const opening = world.send({
+    ref: first,
+    id: first.thread,
+    topLevel: true,
+    text: "a new one",
+    beside: true,
+  });
+  await world.settle();
+  assert.deepEqual(openTypes(world, first.thread), []);
+  await opening;
+  assert.ok((await world.prompts()).includes("a new one"));
+});
+
+test("! that says beside asks no hold, before Run or after it", async (t) => {
+  const { agent, world, ref } = await besideBusy(t);
+  const sending = world.send({ ref, id: "msg-shell", text: "!ls", beside: true });
+  const shell = await world.asked("shell", ref);
+  assert.deepEqual(openTypes(world, ref.thread), ["shell"]);
+  agent.next(say("listed"));
+  await world.chat.as(OWNER).answers(shell.requestId, { type: "shell", run: true });
+  await world.settle();
+  assert.deepEqual(openTypes(world, ref.thread), [], "the neighbour still works: no question");
+  await sending;
+  assert.ok((await world.prompts()).some((told) => told.startsWith("ran ls (")));
+});
+
+test("a message that says beside is still asked about a terminal that holds the session", async (t) => {
+  const agent = new PlainAgent({ terminal: true });
+  const world = await MessagesWorld.make(t, { agent });
+  const ref = await world.opened();
+  const id = world.state.thread(ref.channel, ref.thread)?.sessionId;
+  assert.ok(id);
+  agent.holders.set(id, [{ id: "77", own: false, busy: false }]);
+  const sending = world.send({ ref, id: "msg-terminal", text: "and this", beside: true });
+  const terminal = await world.asked("terminal", ref);
+  await world.chat.as(OWNER).answers(terminal.requestId, { type: "terminal", go: true });
+  await sending;
+  assert.ok((await world.prompts()).includes("and this"));
+});

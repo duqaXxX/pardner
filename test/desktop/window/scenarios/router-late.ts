@@ -16,6 +16,7 @@ export default async function ({ router, window }: Running) {
     notifyWaiting: true,
     notifyDone: false,
     notifyUpdates: true,
+    askBeside: true,
     columns: {},
   };
   router.deliver("prefs:changed", prefs);

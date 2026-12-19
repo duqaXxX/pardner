@@ -12,7 +12,7 @@ import { createPrefs, DEFAULT_PREFS } from "../../desktop/main/prefs.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 /** A data folder that does not exist yet, as at a first start. */
-const fresh = () => join(tempDirSync("pardner-prefs-"), "data");
+const fresh = () => join(tempDirSync("pardner-test-prefs-"), "data");
 const stored = (folder: string) => JSON.parse(readFileSync(join(folder, "prefs.json"), "utf8"));
 
 test("with no file the settings are the Swift app's defaults, and a read writes nothing", async () => {
@@ -26,6 +26,7 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
     notifyWaiting: true,
     notifyDone: true,
     notifyUpdates: true,
+    askBeside: true,
     columns: {},
   });
   assert.deepEqual(await prefs.get(), DEFAULT_PREFS);
@@ -41,6 +42,16 @@ test("a change keeps the other settings, is written to the file and read by a ne
   assert.deepEqual(stored(folder), after);
   assert.deepEqual(await createPrefs(file).get(), after, "a restart");
   assert.deepEqual(readdirSync(folder), ["prefs.json"], "no temporary file is left");
+});
+
+test("`askBeside` No is kept across a new start, and a file without it asks (#575)", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  await createPrefs(file).set({ askBeside: false });
+  assert.equal((await createPrefs(file).get()).askBeside, false);
+  const { askBeside: _, ...older } = DEFAULT_PREFS;
+  writeFileSync(file, JSON.stringify(older));
+  assert.equal((await createPrefs(file).get()).askBeside, true);
 });
 
 test("the columns merge one width at a time", async () => {

@@ -57,7 +57,7 @@ class FakePort implements ParentPort {
 function served(t: TestContext, addon: () => Addon = () => fakeAddon()) {
   const printed: unknown[][] = [];
   t.mock.method(console, "error", (...line: unknown[]) => printed.push(line));
-  const data = join(tempDirSync("pardner-link-main-"), "data");
+  const data = join(tempDirSync("pardner-test-link-main-"), "data");
   const port = new FakePort();
   serveLink(port, addon);
   const init: ToLink = { is: "init", data, set: "dev", ownName: "mini" };

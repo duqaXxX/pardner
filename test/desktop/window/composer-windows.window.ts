@@ -19,7 +19,7 @@ before(async () => {
   outcome = await runScenario({
     name: "composer-windows",
     options: { pages: pagesOfEveryKind() },
-    params: { folder: tempDirSync("pardner-composer-pick-") },
+    params: { folder: tempDirSync("pardner-test-composer-pick-") },
   });
   live = outcome.result as Record<string, unknown>;
 });

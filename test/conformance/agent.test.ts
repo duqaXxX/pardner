@@ -178,7 +178,7 @@ class ClaudeWorld implements AgentWorld {
   static async create(t: TestContext): Promise<ClaudeWorld> {
     // A lost process is logged as an error; the log is not what these tests look at.
     t.mock.method(logger, "error", () => undefined);
-    const root = await realpath(await mkdtemp(join(tmpdir(), "pardner-conformance-")));
+    const root = await realpath(await mkdtemp(join(tmpdir(), "pardner-test-conformance-")));
     for (const folder of ["home", "project", "other"]) await mkdir(join(root, folder));
     await writeFile(join(root, "home", ".claude.json"), "{}");
     return new ClaudeWorld(root);

@@ -21,12 +21,13 @@ const APPROVAL =
   "macOS waits for your approval before it starts Pardner at login: System Settings, General, Login Items & Extensions.";
 const UPDATES = "When a newer version of a bot is out, once for each new version.";
 const ON: Prefs = { ...PREFS, githubPanel: true };
+const ASK = "Ask before sending while another thread is at work in the same folder";
 const details = () => texts(page, ".pd-settings-detail");
 const labels = () => texts(page, ".pd-settings-label");
 const becomes = (label: string, title: string) =>
   page.until(`document.querySelector(${JSON.stringify(segment(label, title))}).checked`);
 
-test("General has Appearance, the GitHub panel, the menu bar item and Start at login", async () => {
+test("General has Appearance, the GitHub panel, the menu bar item, Start at login and the question before sending", async () => {
   await open(page, "General", { prefs: ON });
   await becomes("Appearance", "Light");
   assert.deepEqual(await labels(), [
@@ -34,17 +35,21 @@ test("General has Appearance, the GitHub panel, the menu bar item and Start at l
     "GitHub panel",
     "Menu bar item",
     "Start at login",
+    ASK,
   ]);
   assert.deepEqual(await choices(page), [
     ["Appearance", "Light", false],
     ["GitHub panel", "Yes", false],
     ["Menu bar item", "Yes", false],
     ["Start at login", "No", false],
+    [ASK, "Yes", false],
   ]);
   assert.deepEqual(await texts(page, "[role=radiogroup] label"), [
     "System",
     "Light",
     "Dark",
+    "Yes",
+    "No",
     "Yes",
     "No",
     "Yes",
@@ -64,10 +69,10 @@ test("the rows' controls are one width with equal segments, in one column", asyn
         const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; })`,
     );
   const controls = await boxes("[role=radiogroup]");
-  assert.equal(controls.length, 4);
+  assert.equal(controls.length, 5);
   assert.equal(new Set(controls.map(String)).size, 1, JSON.stringify(controls));
   // Equal within a control: Appearance has three segments and the others two.
-  for (const row of [1, 2, 3, 4]) {
+  for (const row of [1, 2, 3, 4, 5]) {
     const segments = await boxes(`.pd-settings-row:nth-child(${row}) [role=radiogroup] label`);
     assert.equal(segments.length, row === 1 ? 3 : 2);
     assert.equal(new Set(segments.map(([, width]) => width)).size, 1, JSON.stringify(segments));
@@ -89,12 +94,14 @@ test("each row of General asks to store its own value alone", async () => {
   await page.click(segment("GitHub panel", "No"));
   await page.click(segment("Menu bar item", "No"));
   await page.click(segment("Appearance", "System"));
-  await called(page, "setPrefs", 4);
+  await page.click(segment(ASK, "No"));
+  await called(page, "setPrefs", 5);
   assert.deepEqual(await asked(page, "setPrefs"), [
     { appearance: "Dark" },
     { githubPanel: false },
     { menuBarItem: false },
     { appearance: "System" },
+    { askBeside: false },
   ]);
 });
 

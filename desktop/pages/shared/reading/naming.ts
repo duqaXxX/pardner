@@ -14,6 +14,7 @@ import {
   isTurnEnd,
   type RequestStatus,
   type SessionState,
+  sentAnyway,
   type Thread,
 } from "./thread.ts";
 
@@ -133,7 +134,7 @@ export const shownSessionTitle = (thread: Thread): string | undefined =>
 /** `threadTitle` as a thread card draws it, marked as `shownSessionTitle` is. */
 export const shownTitle = (thread: Thread): string => shownInProse(threadTitle(thread));
 
-/** The replies after the opening message: a line is no reply, nor is a work's end or a scheduled run's line, and the segments of one answer are one. */
+/** The replies after the opening message: a line is no reply, nor is a work's end, a scheduled run's line or the card of a message sent anyway, and the segments of one answer are one. */
 export function replies(thread: Thread): number {
   const answers = new Set<string>();
   let count = 0;
@@ -141,8 +142,10 @@ export function replies(thread: Thread): number {
     // A run of messages that cannot be read is the one row a panel draws.
     if (entry.is === "unreadable") count++;
     else if (entry.item.item === "answer") answers.add(refKey(entry.item.ref));
-    else if (entry.item.item === "message")
-      if (!isTurnEnd(thread, entry.item) && !isRunLine(thread, entry.item)) count++;
+    else if (entry.item.item === "message") {
+      const m = entry.item;
+      if (!isTurnEnd(thread, m) && !isRunLine(thread, m) && !sentAnyway(thread, m)) count++;
+    }
   }
   return count + answers.size;
 }

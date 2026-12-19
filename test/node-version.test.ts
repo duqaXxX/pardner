@@ -73,7 +73,7 @@ function runAs(version: string, home: string) {
 
 test("the entry on an old Node prints one refusal and exits 1, before the daemon loads", (t) => {
   // `HOME` holds no `.env`: were the daemon reached, the line would be about the missing file.
-  const home = mkdtempSync(join(tmpdir(), "pardner-home-"));
+  const home = mkdtempSync(join(tmpdir(), "pardner-test-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const result = runAs("18.19.0", home);
   assert.equal(result.status, 1);
@@ -87,7 +87,7 @@ test("the entry on an old Node prints one refusal and exits 1, before the daemon
 });
 
 test("the entry on the minimum Node goes on to the daemon", (t) => {
-  const home = mkdtempSync(join(tmpdir(), "pardner-home-"));
+  const home = mkdtempSync(join(tmpdir(), "pardner-test-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const result = runAs(MINIMUM_NODE, home);
   assert.equal(result.status, 1);

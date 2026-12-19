@@ -72,6 +72,22 @@ export default async function (running: Running, params: { marker: string; stopp
   process.kill(first.pid as number, "SIGKILL");
   await waitFor("a second link", () => forks.length === 1);
   const after = { sync: await sync(), send: await send() };
+  // A prompt as a page sends it, with the question before writing beside another thread left on and then turned off.
+  const prompt = () =>
+    page<string>(`(() => {
+      const message = { is: "prompt", channel: "ab".repeat(32), bot: "cd".repeat(32), text: "go", files: [] };
+      return host.send({ message }).then(JSON.stringify, (error) => String(error));
+    })()`);
+  await prompt();
+  await page(`host.setPrefs({ askBeside: false }).then(() => 0)`);
+  await prompt();
+  // The composer's own send, which the main process makes: a draft of a channel nothing was written in.
+  await page(`(() => {
+    const channel = "ef".repeat(32);
+    const message = { is: "prompt", channel, bot: "cd".repeat(32), text: "go" };
+    const place = { channel };
+    return host.draft({ place }).then(({ generation }) => host.sendDraft({ place, generation, message, files: [] })).then(() => 0);
+  })()`);
   powerMonitor.emit("resume");
   const heard = await page<string[]>("heard");
 

@@ -43,7 +43,7 @@ function load(directory: string, env?: Env) {
 }
 
 function scratch(): string {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "awd-config-")));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-test-config-")));
   made.push(directory);
   return directory;
 }

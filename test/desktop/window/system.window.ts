@@ -28,7 +28,7 @@ let live: {
 const value = <T>(name: string) => live.answers[name]?.value as T;
 
 before(async () => {
-  const folder = tempDirSync("pardner-system-");
+  const folder = tempDirSync("pardner-test-system-");
   mkdirSync(join(folder, "in"));
   const picked = join(folder, "in", "notes.txt");
   writeFileSync(picked, "abc");

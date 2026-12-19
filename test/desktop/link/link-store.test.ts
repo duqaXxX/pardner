@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 function folder(): string {
-  const root = mkdtempSync(join(tmpdir(), "pardner-link-store-"));
+  const root = mkdtempSync(join(tmpdir(), "pardner-test-link-store-"));
   roots.push(root);
   return join(root, "link");
 }

@@ -37,7 +37,7 @@ let scratch: string | undefined;
 
 const copyOfElectron = () => {
   // The installed binary's app, copied as a clone (instant on APFS) with another identifier and signed again.
-  scratch = realpathSync(tempDirSync("pardner-scroll-app-"));
+  scratch = realpathSync(tempDirSync("pardner-test-scroll-app-"));
   const copy = join(scratch, "Electron.app");
   run("/bin/cp", "-cR", join(electronBinary(), "..", "..", ".."), copy);
   const info = join(copy, "Contents", "Info.plist");

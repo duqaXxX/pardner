@@ -85,7 +85,7 @@ export interface FakeGh {
 
 /** Puts a fake `gh` first on `PATH` for the test; the path is restored when it ends. */
 export function fakeGh(t: TestContext, behaviors: Record<string, Behavior> = {}): FakeGh {
-  const dir = tempDirSync("pardner-fake-gh-");
+  const dir = tempDirSync("pardner-test-fake-gh-");
   const bin = join(dir, "gh");
   writeFileSync(bin, SCRIPT(dir));
   chmodSync(bin, 0o755);
@@ -123,7 +123,7 @@ export function fakeGh(t: TestContext, behaviors: Record<string, Behavior> = {})
 /** A `PATH` with no `gh` on it and the machine's `git`, for the test's length. */
 export function withoutGh(t: TestContext): void {
   const earlier = process.env.PATH;
-  const dir = tempDirSync("pardner-no-gh-");
+  const dir = tempDirSync("pardner-test-no-gh-");
   const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
   const quoted = `'${git.replaceAll("'", "'\\''")}'`;
   writeFileSync(join(dir, "git"), `#!/bin/sh\nexec ${quoted} "$@"\n`);

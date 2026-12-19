@@ -39,7 +39,8 @@ export function candidateView(c: Candidate, text: string): unknown {
 }
 
 /**
- * The text S7 searches in a message, absent for one that is never a row or has none: the session's title, footer, scheduled run and guess, a control word, a click on a path, and the
+ * The text S7 searches in a message, absent for one that is never a row or has none: the session's title, footer, scheduled run and guess, a control word, a click on a path, a
+ * hold's request (the bot's own question, which the thread draws no more once sent anyway, #575) and the
  * kinds the search does not read. Bodies the conversation hides because of another message are searched like any other (S9).
  */
 export function searchable(m: Message | undefined): string | undefined {
@@ -65,8 +66,9 @@ export function searchable(m: Message | undefined): string | undefined {
     case "answer":
       return body.markdown;
     case "file":
-    case "request":
       return body.title;
+    case "request":
+      return body.type === "hold" ? undefined : body.title;
     case "prompt":
       return body.text;
     case "line":

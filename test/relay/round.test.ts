@@ -10,7 +10,7 @@ import { fakeSeam, tick } from "./support.ts";
 const bytes = (n: number) => new Uint8Array(n).fill(7);
 
 test("one round covers every write made before it began", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const fd = openSync(join(dir, "f"), "a+");
   const { rounds, syncs } = fakeSeam();
   const tickets = Array.from({ length: 20 }, () => rounds.write("journal", fd, bytes(30)));
@@ -22,7 +22,7 @@ test("one round covers every write made before it began", async () => {
 });
 
 test("a round syncs the files in the order of the design", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const open = (name: string) => openSync(join(dir, name), "a+");
   const [data, blobs, seals, journal, mark, directory] = ["a", "b", "c", "d", "e", "f"].map(
     open,
@@ -40,7 +40,7 @@ test("a round syncs the files in the order of the design", async () => {
 });
 
 test("a write made during a round waits for the next one", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const fd = openSync(join(dir, "f"), "a+");
   let release: () => void = () => {};
   let calls = 0;
@@ -71,7 +71,7 @@ test("an answer that depends on nothing written waits for nothing", async () => 
 });
 
 test("a failed sync answers nothing, logs the code alone and stops with 75", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const fd = openSync(join(dir, "secret-blob-name"), "a+");
   const { rounds, stops, lines } = fakeSeam({
     sync: async () => {
@@ -100,7 +100,7 @@ test("a failed sync answers nothing, logs the code alone and stops with 75", asy
 });
 
 test("a short write is an fsync error", () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const fd = openSync(join(dir, "f"), "a+");
   const { rounds, stops, lines } = fakeSeam({ write: (_fd, b) => b.length - 1 });
   assert.throws(() => rounds.write("journal", fd, bytes(10)), StorageFailed);
@@ -110,7 +110,7 @@ test("a short write is an fsync error", () => {
 });
 
 test("a write that throws is an fsync error and logs its code", () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const fd = openSync(join(dir, "f"), "a+");
   const { rounds, stops, lines } = fakeSeam({
     write: () => {
@@ -143,7 +143,7 @@ test("guard runs a call and turns its error into a stop", () => {
 });
 
 test("a barrier syncs its files in turn and a failure stops", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const a = openSync(join(dir, "a"), "a+");
   const b = openSync(join(dir, "b"), "a+");
   const ok = fakeSeam();
@@ -279,7 +279,7 @@ test("written is the latest ticket, which an answer waits for (1a-CR3)", async (
 });
 
 test("answers are released under a steady load of seals and records (1a-N1)", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const seals = openSync(join(dir, "s"), "a+");
   const journal = openSync(join(dir, "j"), "a+");
   // Each sync takes 4 ms (F_FULLFSYNC's median, design 3.6); a handler writes a seal and the
@@ -301,7 +301,7 @@ test("answers are released under a steady load of seals and records (1a-N1)", as
 });
 
 test("the round closes a descriptor only after it has synced it (1a-CR1)", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const fd = openSync(join(dir, "f"), "a+");
   let release: () => void = () => {};
   const { rounds } = fakeSeam({ sync: () => new Promise<void>((resolve) => (release = resolve)) });
@@ -316,7 +316,7 @@ test("the round closes a descriptor only after it has synced it (1a-CR1)", async
 });
 
 test("a descriptor closed at once after a write never fails a real sync (1a-CR1)", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const stops: number[] = [];
   const { rounds } = bare({
     sync: nodeSeam.sync,
@@ -338,7 +338,7 @@ test("a descriptor closed at once after a write never fails a real sync (1a-CR1)
 });
 
 test("a descriptor closed while queued behind another file's sync is synced, then closed", async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const seals = openSync(join(dir, "s"), "a+");
   const journal = openSync(join(dir, "j"), "a+");
   let release: () => void = () => {};

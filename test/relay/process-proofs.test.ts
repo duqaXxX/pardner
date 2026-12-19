@@ -26,7 +26,7 @@ test(
   "a start: init, serve enrols the first device with the secret and serves its proof, a second serve exits 1, SIGTERM exits 0, a start again serves it under another incarnation, a second genesis is refused as unknown and the same one served (9.2 #1)",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const { key, secret } = await init(dir);
     const serve = () => watch(run(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]));
     const alice = person();
@@ -69,7 +69,7 @@ test(
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
     const port = (probe.address() as { port: number }).port;
     await new Promise((resolve) => probe.close(resolve));
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const served = watch(run(["serve", "--dir", dir, "--listen", `127.0.0.1:${port}`]));
     try {
       for (let i = 0; i < 200 && !/waiting for init/.test(served.err()); i++) await wait(25);

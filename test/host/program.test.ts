@@ -17,7 +17,7 @@ import { copyOf, findOnPath, programOf, servicePath } from "../../src/host/progr
 const POSIX = { skip: process.platform === "win32" };
 
 function folder(t: { after(fn: () => void): void }): string {
-  const path = mkdtempSync(join(tmpdir(), "pardner-program-"));
+  const path = mkdtempSync(join(tmpdir(), "pardner-test-program-"));
   t.after(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

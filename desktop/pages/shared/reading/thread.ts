@@ -5,7 +5,7 @@
  * decides what is shown (invariant 1): only the session's bot starts, cuts, answers and asks here, and a reply counts only from a device whose
  * prompt the bot started or one of the person's own.
  */
-import { type Hex, type Ref, refKey } from "./ids.ts";
+import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
   type FileInfo,
   isClosed,
@@ -903,6 +903,18 @@ export const isTurnEnd = (thread: Thread, m: Message): boolean =>
 /** Whether `m` is a scheduled run's line of the session's bot: one line of its own, which is no reply. */
 export const isRunLine = (thread: Thread, m: Message): boolean =>
   m.sessionText?.is === "run" && thread.bot !== undefined && m.sender === thread.bot;
+
+/**
+ * Whether `m` is the card of a message the owner sent anyway, once the bot took that answer (#575): the thread draws it no more and counts
+ * it as no reply. A reply that cannot be read leaves the card.
+ */
+export function sentAnyway(thread: Thread, m: Message): boolean {
+  if (m.body.is !== "request" || m.body.type !== "hold") return false;
+  const reply = thread.replied.get(m.key);
+  if (thread.requests.get(m.key)?.is !== "answered" || !reply?.taken) return false;
+  const answer = parseObject(reply.json)?.answer as { send?: unknown } | null | undefined;
+  return answer?.send === true;
+}
 
 /** Why the bot did not take this device's last reply to `request`, while the request still waits; none otherwise. */
 export function reasonOf(thread: Thread, request: Ref, device: Hex): string | undefined {

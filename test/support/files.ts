@@ -16,7 +16,7 @@ export const POSIX = {
 export function scratch(): { readonly dir: string } {
   const state = { dir: "" };
   beforeEach(() => {
-    state.dir = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-openfile-")));
+    state.dir = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-test-openfile-")));
   });
   afterEach(() => {
     rmSync(state.dir, { recursive: true, force: true });

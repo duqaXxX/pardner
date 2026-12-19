@@ -26,7 +26,7 @@ let folder = "";
 let project = "";
 
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "pardner-place-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "pardner-test-place-")));
   folder = join(root, "app");
   projects = join(root, "config", "projects");
   await mkdir(folder);

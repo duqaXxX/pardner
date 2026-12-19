@@ -23,6 +23,7 @@ const prefs: Prefs = {
   notifyWaiting: true,
   notifyDone: false,
   notifyUpdates: true,
+  askBeside: true,
   columns: {},
 };
 

@@ -26,7 +26,7 @@ function fn(
 
 /** A features index in a scratch folder that links one page per text, in order; returns its path. */
 function pagesAt(...pages: string[]): string {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   mkdirSync(join(dir, "features"));
   const links = pages.map((_, i) => `- [Page ${i + 1}](features/page-${i + 1}.md)`);
   writeFileSync(join(dir, "features.md"), `# Features\n\n## Pages\n\n${links.join("\n")}\n`);
@@ -146,7 +146,7 @@ test("an empty field is written with no trailing space and reads as empty", () =
 });
 
 test("an index that links no page is an error not an empty map", () => {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   writeFileSync(join(dir, "features.md"), "# Features\n\nNo pages.\n");
   assert.throws(() => features(join(dir, "features.md")), /no page/);
   assert.equal(FEATURES.endsWith("features.md"), true);

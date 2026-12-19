@@ -25,7 +25,7 @@ import { tempDirSync } from "../../support/temp.ts";
 
 const PASSPHRASE = ["scratch", "passphrase", "of", "the", "test"].join("-");
 const SHA = "a1".repeat(20);
-const keyFolder = tempDirSync("pardner-release-keys-");
+const keyFolder = tempDirSync("pardner-test-release-keys-");
 const current = makeSigningKey(keyFolder, "current", PASSPHRASE);
 const next = makeSigningKey(keyFolder, "next", PASSPHRASE);
 const other = makeSigningKey(keyFolder, "other", PASSPHRASE);
@@ -88,7 +88,7 @@ const world = (over: Partial<World> = {}): World => ({
 
 /** Runs `releaseApp` on `w`; returns what was called, whether it threw, and the folders the fake made. */
 async function release(w: World, tag = `v${w.version}`) {
-  const root = tempDirSync("pardner-release-root-");
+  const root = tempDirSync("pardner-test-release-root-");
   const calls: string[] = [];
   const argvs: string[][] = [];
   const files = new Map<string, Buffer>();
@@ -701,7 +701,7 @@ test("a text that names UPDATE_KEYS twice, or whose list is not at the start of 
     "a single quote and an open comment": `const q = '"'; /* " ;\n${real}/* */\n`,
     "a statement after the declaration": `${real}export const OTHER = 1;\n`,
   };
-  const folder = tempDirSync("pardner-keys-decoys-");
+  const folder = tempDirSync("pardner-test-keys-decoys-");
   let n = 0;
   for (const [name, source] of Object.entries(decoys)) {
     assert.throws(() => parseUpdateKeys(source), /UPDATE_KEYS/, name);
@@ -737,7 +737,7 @@ test("the shipped file is read the way an import reads it", async () => {
   );
   assert.deepEqual(parseUpdateKeys(source), [...shipped.UPDATE_KEYS]);
   // And a file of the same shape with keys in it.
-  const folder = tempDirSync("pardner-keys-file-");
+  const folder = tempDirSync("pardner-test-keys-file-");
   const file = join(folder, "update-keys.ts");
   writeFileSync(file, keysSource([current.publicKey, next.publicKey]));
   const imported = await import(file);

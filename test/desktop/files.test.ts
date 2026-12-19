@@ -18,7 +18,7 @@ import { Refusal } from "../../desktop/main/router.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 test("a file is written whole beside its place and renamed into it, with no mode of the old file", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   const file = join(folder, "ünï cödé.bin");
   writeFileSync(file, "old");
   chmodSync(file, 0o755);
@@ -35,7 +35,7 @@ test("a file is written whole beside its place and renamed into it, with no mode
 });
 
 test("a write that fails leaves the old file and no temporary one", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   const file = join(folder, "target");
   mkdirSync(file); // a folder where the file goes: the rename fails
   await assert.rejects(writeAtomic(file, "x"));
@@ -43,7 +43,7 @@ test("a write that fails leaves the old file and no temporary one", async () => 
 });
 
 test("a chosen file comes with its name, its type by extension and its bytes", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   for (const [name, type] of [
     ["photo.PNG", "image/png"],
     ["a.jpeg", "image/jpeg"],
@@ -64,7 +64,7 @@ test("a chosen file comes with its name, its type by extension and its bytes", a
 });
 
 test("a folder, a missing file and a link to a folder are refused or fail, and the answer names no path", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   mkdirSync(join(folder, "dir"));
   symlinkSync(join(folder, "dir"), join(folder, "link"));
   for (const name of ["dir", "link"]) {
@@ -88,7 +88,7 @@ test("a folder, a missing file and a link to a folder are refused or fail, and t
 });
 
 test("a file that grew past the limit after its size was read is refused by what was read", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   const file = join(folder, "growing.bin");
   writeFileSync(file, "small");
   const grown = async () => new Uint8Array(MAX_FILE + 1);
@@ -98,7 +98,7 @@ test("a file that grew past the limit after its size was read is refused by what
 });
 
 test("the chosen files are read one after another, in order, and the first failure stops the rest", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   const paths = ["a.txt", "b.txt", "c.txt"].map((name) => join(folder, name));
   for (const path of paths) writeFileSync(path, "x");
   let inFlight = 0;
@@ -125,7 +125,7 @@ test("the chosen files are read one after another, in order, and the first failu
 });
 
 test("a file over the relay's limit is refused before it is read", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   const file = join(folder, "big.bin");
   writeFileSync(file, "");
   // A sparse file: its size is the limit and one, with no bytes on disk.
@@ -144,7 +144,7 @@ async function readEach(paths: string[], read?: (path: string) => Promise<Uint8A
 }
 
 test("each chosen file is offered or refused by name, and read only when asked: a refusal stops no other file, and its words name the file and no folder", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   mkdirSync(join(folder, "dir"));
   writeFileSync(join(folder, "a.txt"), "aa");
   writeFileSync(join(folder, "big.bin"), "");
@@ -201,7 +201,7 @@ test("each chosen file is offered or refused by name, and read only when asked: 
 });
 
 test("an offered file is read when asked, one after another by the pick, and a file that grew is refused by what was read", async () => {
-  const folder = tempDirSync("pardner-files-");
+  const folder = tempDirSync("pardner-test-files-");
   const paths = ["a.txt", "b.txt"].map((name) => join(folder, name));
   for (const path of paths) writeFileSync(path, "x");
   let inFlight = 0;

@@ -27,7 +27,7 @@ const SCRIPT = join("build", "menu-bar-images.ts");
  * profile that cannot be removed. The run's own limit is past the script's, which so ends a run that hangs and says why.
  */
 async function run(change: { draw?: string | null; limit?: number; keptProfile?: boolean }) {
-  const copy = tempDirSync("pardner-images-");
+  const copy = tempDirSync("pardner-test-images-");
   writeFileSync(join(copy, "package.json"), '{ "type": "module" }\n');
   for (const file of [
     SCRIPT,

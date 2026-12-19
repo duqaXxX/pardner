@@ -7,7 +7,7 @@ import { LIMITS_HEADING } from "../../src/agent/claude/module.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 function pageAt(text: string): string {
-  const path = join(tempDirSync("pardner-probe-test-"), "limits.md");
+  const path = join(tempDirSync("pardner-test-probe-test-"), "limits.md");
   writeFileSync(path, text);
   return path;
 }
@@ -101,7 +101,7 @@ test("a page with no section, no row or no Checked by column is an error", () =>
 
 /** A limits index in a scratch folder, with the pages it links in the Agent SDK section, in order. */
 function indexWithPages(pages: string[], own = "", elsewhere = ""): string {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   mkdirSync(join(dir, "limits"));
   pages.forEach((text, i) => {
     writeFileSync(
@@ -145,7 +145,7 @@ test("a long cell's link to its whole text is cut from the text", () => {
 
 // A page no section links is not read here: `test/docs.test.ts` fails on it, so that it is never left out in silence.
 test("a page another section links is not read as one of the Agent SDK section", () => {
-  const dir = tempDirSync("pardner-probe-test-");
+  const dir = tempDirSync("pardner-test-probe-test-");
   mkdirSync(join(dir, "limits"));
   writeFileSync(join(dir, "limits", "chat.md"), `# Chat\n\n${HEAD}| X | x | y | none | none |\n`);
   writeFileSync(

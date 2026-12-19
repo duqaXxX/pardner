@@ -29,7 +29,7 @@ const FILES = sdkJson("rewind-files") as {
 const { P1, P2, P3 } = FILES.prompts;
 const FOLDER = "/srv/alice/app";
 // A home with Claude Code's record, empty: the back end reads the Chrome setting from it.
-const HOME = mkdtempSync(join(tmpdir(), "pardner-rewind-"));
+const HOME = mkdtempSync(join(tmpdir(), "pardner-test-rewind-"));
 writeFileSync(join(HOME, ".claude.json"), "{}");
 after(() => rmSync(HOME, { recursive: true, force: true }));
 const NO_REQUESTS: RequestHandler = {

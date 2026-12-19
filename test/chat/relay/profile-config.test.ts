@@ -76,7 +76,7 @@ test("a configured name is stricter than a reader: NFC, no format character, no 
 });
 
 test("an icon is read from its absolute path, and one a profile refuses stops the start", () => {
-  const dir = tempDirSync("pardner-icon-");
+  const dir = tempDirSync("pardner-test-icon-");
   const good = join(dir, "icon.png");
   writeFileSync(good, png(64, 64));
   const wide = join(dir, "wide.png");
@@ -88,7 +88,7 @@ test("an icon is read from its absolute path, and one a profile refuses stops th
 });
 
 test("setup's icon question accepts a valid icon file whatever this Mac's name holds", async () => {
-  const dir = tempDirSync("pardner-icon-");
+  const dir = tempDirSync("pardner-test-icon-");
   const good = join(dir, "icon.png");
   writeFileSync(good, png(64, 64));
   // A zero-width space: `defaultName` keeps it (it drops only what `refusedInName` names), and a profile refuses it.
@@ -114,7 +114,7 @@ test("setup's finish builds the pairing name from the host it was given", async 
 });
 
 test("configuredIcon reads an absolute path and refuses a relative, a missing, a wide, an oversized and a non-image file", () => {
-  const dir = tempDirSync("pardner-icon-");
+  const dir = tempDirSync("pardner-test-icon-");
   const write = (name: string, bytes: Buffer) => {
     const path = join(dir, name);
     writeFileSync(path, bytes);

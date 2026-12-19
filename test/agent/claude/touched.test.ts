@@ -44,7 +44,7 @@ const blob = (id: string, name: string, input: Record<string, unknown>) =>
   });
 
 async function workspace() {
-  const root = await realpath(await tempDir("pardner-touched-"));
+  const root = await realpath(await tempDir("pardner-test-touched-"));
   const folder = join(root, "folder");
   await mkdir(folder);
   const projects = join(root, "projects");

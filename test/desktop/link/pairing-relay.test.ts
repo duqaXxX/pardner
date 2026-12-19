@@ -43,7 +43,7 @@ test("the controller sets up a first device on a fresh relay, and a restart stay
 }, async (t) => {
   const relay = new RelayProcess();
   t.mock.method(console, "error", () => {});
-  const data = join(tempDirSync("pardner-pairing-relay-"), "data");
+  const data = join(tempDirSync("pardner-test-pairing-relay-"), "data");
   const first = link(data);
   let again: ReturnType<typeof link> | undefined;
   try {

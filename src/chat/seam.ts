@@ -1102,6 +1102,8 @@ export interface InboundMessage {
   readonly literal: boolean;
   /** What the thread this top-level message opens starts with, when the owner chose it with the message; absent otherwise and for any message inside a thread. */
   readonly start?: ChannelDefaults;
+  /** The owner chose not to be asked before this one is written beside another thread at work in the same folder; absent otherwise. */
+  readonly beside?: true;
   /**
    * The prompt it makes, files included, read when its turn among the thread's messages comes.
    * Null when a file could not be taken: the provider told the owner, and nothing is sent.

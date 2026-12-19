@@ -30,7 +30,7 @@ const DARWIN = {
 const DIRECTORY = new URL("../../src/relay/directory.ts", import.meta.url).href;
 
 test("a path that is missing, empty, or holds only dot names is none", () => {
-  const root = tempDirSync("pardner-relay-");
+  const root = tempDirSync("pardner-test-relay-");
   const { log } = fakeSeam();
   assert.deepEqual(inspect(platform, join(root, "missing"), log), { state: "none" });
   mkdirSync(join(root, "empty"));
@@ -41,7 +41,7 @@ test("a path that is missing, empty, or holds only dot names is none", () => {
 });
 
 test("a directory with its key, journal, seals and blobs is whole, and names the key's id", () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const relay = makeRelayDir(dir);
   const { log, lines } = fakeSeam();
   writeFileSync(join(dir, ".DS_Store"), "x");
@@ -52,7 +52,7 @@ test("a directory with its key, journal, seals and blobs is whole, and names the
 });
 
 test("a file the relay does not know is ignored and logged once", () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   writeFileSync(join(dir, "notes.txt"), "x");
   const { log, lines } = fakeSeam();
@@ -84,13 +84,13 @@ test("anything else is not whole, and says which file by its role", () => {
     ["journal", (d) => writeFileSync(join(d, "journal"), "short")],
   ];
   for (const [role, damage] of cases) {
-    const dir = tempDirSync("pardner-relay-");
+    const dir = tempDirSync("pardner-test-relay-");
     const relay = makeRelayDir(dir);
     damage(dir, relay);
     const found = inspect(platform, dir, log);
     assert.equal(found.state, "not whole");
     assert.match(found.state === "not whole" ? found.why : "", new RegExp(role));
-    assert.doesNotMatch(found.state === "not whole" ? found.why : "", /pardner-relay-/);
+    assert.doesNotMatch(found.state === "not whole" ? found.why : "", /pardner-test-relay-/);
   }
 });
 
@@ -98,7 +98,7 @@ test(
   "a second process meets EAGAIN on a held directory, and the kernel frees it with the holder",
   DARWIN,
   () => {
-    const dir = tempDirSync("pardner-relay-");
+    const dir = tempDirSync("pardner-test-relay-");
     const fd = lockDirectory(dir);
     const script = `import { lockDirectory } from ${JSON.stringify(DIRECTORY)};
 try { lockDirectory(${JSON.stringify(dir)}); console.log("locked"); } catch (e) { console.log(e.constructor.name + " " + e.cause?.code); }`;
@@ -112,7 +112,7 @@ try { lockDirectory(${JSON.stringify(dir)}); console.log("locked"); } catch (e) 
 );
 
 test("a holder killed with SIGKILL leaves the directory free", DARWIN, () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const holder = `import { lockDirectory } from ${JSON.stringify(DIRECTORY)};
 lockDirectory(${JSON.stringify(dir)}); process.kill(process.pid, "SIGKILL");`;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", holder], {
@@ -123,7 +123,7 @@ lockDirectory(${JSON.stringify(dir)}); process.kill(process.pid, "SIGKILL");`;
 });
 
 async function running() {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   const relay = makeRelayDir(dir);
   const s = fakeSeam();
   const lock = lockDirectory(dir);
@@ -184,14 +184,14 @@ test("rule 11: a copy identical to what the relay wrote changes nothing", DARWIN
 test("off macOS the lock is refused, never an unlocked descriptor (1b-CR2)", {
   skip: process.platform === "darwin" ? "macOS has the lock" : false,
 }, () => {
-  assert.throws(() => lockDirectory(tempDirSync("pardner-relay-")), /macOS/);
+  assert.throws(() => lockDirectory(tempDirSync("pardner-test-relay-")), /macOS/);
 });
 
 test(
   "the mark is written whole, synced, renamed, and the directory synced after it (1b-CR3)",
   DARWIN,
   async () => {
-    const dir = tempDirSync("pardner-relay-");
+    const dir = tempDirSync("pardner-test-relay-");
     makeRelayDir(dir);
     const lock = track(lockDirectory(dir));
     const s = fakeSeam();
@@ -213,7 +213,7 @@ test(
 );
 
 test("a mark whose write failed leaves no mark (1b-CR3)", DARWIN, async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   const lock = track(lockDirectory(dir));
   const s = fakeSeam({
@@ -227,7 +227,7 @@ test("a mark whose write failed leaves no mark (1b-CR3)", DARWIN, async () => {
 });
 
 test("a short mark write leaves no mark either (1b-CR3)", DARWIN, async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   const lock = track(lockDirectory(dir));
   const s = fakeSeam({ write: () => 5 });
@@ -236,7 +236,7 @@ test("a short mark write leaves no mark either (1b-CR3)", DARWIN, async () => {
 });
 
 test("a second writeMark joins the first and writes nothing more (1b-CR4)", DARWIN, async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   const lock = track(lockDirectory(dir));
   const s = fakeSeam();
@@ -250,7 +250,7 @@ test("a second writeMark joins the first and writes nothing more (1b-CR4)", DARW
 });
 
 test("a tmp file left by a killed start does not block the mark (1b-C5)", DARWIN, async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   writeFileSync(join(dir, "tmp-failed-closed"), "left over, longer than the mark itself");
   const lock = track(lockDirectory(dir));
@@ -260,13 +260,13 @@ test("a tmp file left by a killed start does not block the mark (1b-C5)", DARWIN
 });
 
 test("any file named failed-closed is the mark, whatever its length (1b-CR3)", () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   writeFileSync(join(dir, "failed-closed"), "");
   assert.equal(failedClosed(dir), true);
 });
 
 test("writeMark resolves only after the directory's sync completes (N1)", DARWIN, async () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   const lock = track(lockDirectory(dir));
   let release = () => {};
@@ -286,7 +286,7 @@ test("writeMark resolves only after the directory's sync completes (N1)", DARWIN
 });
 
 test("the temporary mark name is a known file, not logged as unknown (N3)", () => {
-  const dir = tempDirSync("pardner-relay-");
+  const dir = tempDirSync("pardner-test-relay-");
   makeRelayDir(dir);
   writeFileSync(join(dir, "tmp-failed-closed"), "half");
   const { log, lines } = fakeSeam();

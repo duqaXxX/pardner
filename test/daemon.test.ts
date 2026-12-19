@@ -116,7 +116,7 @@ function registryOf(backend: AgentBackend, chat: ChatEntry): Registry {
 
 /** A configuration directory with a valid `.env`, as the owner's would be (mode 600). */
 function configDirectory(t: TestContext): string {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-main-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-main-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const env = join(dir, ".env");
   writeFileSync(env, `ALLOWED_ROOT=${dir}\n`);
@@ -451,7 +451,7 @@ function written(
 }
 
 test("a bad config exits 1 with the reason", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-main-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-main-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const errors = written(t, logger, "error");
   const exits: number[] = [];
@@ -1363,7 +1363,7 @@ test("the chat's refresh control runs the cleanup at once, and the page is writt
 });
 
 test("the chat's refresh control runs no cleanup while the daemon drains for a stop", async (t) => {
-  const folder = mkdtempSync(join(tmpdir(), "pardner-refresh-"));
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-refresh-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const state = new StateStore(join(folder, "state.json"), { modules: MODULES });
   const { d, npm, returned, watch } = await installUnderWay(t, undefined, (daemon, extra) =>
@@ -2309,7 +2309,7 @@ test("no agent process starts while the machine's update lock is held, and one s
 });
 
 test("run as the entry point reports a missing configuration and exits 1", (t) => {
-  const home = mkdtempSync(join(tmpdir(), "pardner-home-"));
+  const home = mkdtempSync(join(tmpdir(), "pardner-test-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(home, ".config"), { recursive: true });
   const result = spawnSync(process.execPath, [join(ROOT, "src", "main.ts")], {

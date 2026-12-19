@@ -138,7 +138,7 @@ async function started(
  * session (the recordings' first record names `cce8a58a-…`).
  */
 async function transcriptOf(t: TestContext): Promise<{ path: string; transcript: Transcript }> {
-  const folder = await mkdtemp(join(tmpdir(), "transcript-"));
+  const folder = await mkdtemp(join(tmpdir(), "pardner-test-transcript-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const path = join(folder, "cce8a58a-5d75-487b-a79a-2f38a183fea7.jsonl");
   return { path, transcript: new Transcript(async () => path, { project: folder }) };

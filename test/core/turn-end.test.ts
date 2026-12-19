@@ -63,7 +63,7 @@ function fields(known: Partial<TurnEndFields> = {}): TurnEndFields {
 let tmp = "";
 
 beforeEach(() => {
-  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-turn-end-")));
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-test-turn-end-")));
 });
 
 afterEach(() => {

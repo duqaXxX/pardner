@@ -66,7 +66,7 @@ What is searched
 
 - The messages of the conversation: your texts and prompts, the bots' texts and answers, the titles of requests, the
   names of files, and the title of each call line (the command or the action). The details and output of a call, the
-  session's state, profiles, names and edits are not searched. The session's title and footer, a scheduled run's
+  session's state, profiles, names, edits and the question of a held message are not searched. The session's title and footer, a scheduled run's
   line, a control word and the click on a path are never drawn as rows, so they are not searched either.
 - Case and accents are ignored: `citta` finds `città` and the reverse. The text and the query are compared after
   each character is decomposed, its marks dropped and its letters lowercased, which is not the comparison of macOS's

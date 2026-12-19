@@ -47,11 +47,11 @@ test("a quit goes through while the sheet holds the window", async () => {
 });
 
 test("a print is answered when its job ends, app:info has the user's name, and a TIFF comes back as a PNG", async () => {
-  const temp = tempDirSync("pardner-temp-");
+  const temp = tempDirSync("pardner-test-temp-");
   const root = join(temp, `${manifest.identifier}-convert`);
   mkdirSync(root);
   writeFileSync(join(root, "stale"), "an earlier run's");
-  const folder = tempDirSync("pardner-tiff-");
+  const folder = tempDirSync("pardner-test-tiff-");
   writeFileSync(join(folder, "in.png"), png(40, 20));
   execFileSync(
     "/usr/bin/sips",

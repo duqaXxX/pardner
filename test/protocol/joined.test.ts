@@ -12,7 +12,7 @@ import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const folder = tempDirSync("pardner-joined-");
+const folder = tempDirSync("pardner-test-joined-");
 const script = join(folder, "protocol.js");
 const platformVectors = JSON.parse(
   readFileSync(join(import.meta.dirname, "vectors", "platform.json"), "utf8"),

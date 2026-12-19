@@ -17,7 +17,7 @@ import { repositoryAt } from "../../support/repositories.ts";
 let root = "";
 
 beforeEach(() => {
-  root = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-files-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-test-files-")));
 });
 
 afterEach(() => {

@@ -70,7 +70,7 @@ test("a null is covered by any type the path is known with", () => {
 });
 
 test("an accepted file that is not its shape is refused before a run", () => {
-  const folder = tempDirSync("pardner-shapes-");
+  const folder = tempDirSync("pardner-test-shapes-");
   const bad = join(folder, "accepted.json");
   writeFileSync(
     bad,

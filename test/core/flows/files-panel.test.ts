@@ -73,7 +73,7 @@ async function panelWorld(
   const agent = new WithFolderTrust();
   locatingUp(agent);
   const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit });
-  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-panel-")));
+  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-panel-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   // The world's own folder holds its `state.json`: the channel works in a folder inside it.
   const work = bound?.(elsewhere) ?? join(world.folder, "work");
@@ -871,7 +871,7 @@ test("with a thread a file opens from the folder the panel lists, and the sessio
   const { work, world, agent, ref, about, elsewhere } = await panelWorld(t);
   agent.trusted.add(gitInit(elsewhere));
   writeFileSync(join(elsewhere, "in-worktree.txt"), "w");
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), "pardner-panel-")));
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-panel-")));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   writeFileSync(join(outside, "called.txt"), "c");
   writeFileSync(join(outside, "uncalled.txt"), "u");

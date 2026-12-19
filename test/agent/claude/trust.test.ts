@@ -43,7 +43,7 @@ let warnings: string[] = [];
 
 beforeEach(() => {
   // Removed after each test, and at the process exit too should a test end before its hook runs.
-  tmp = realpathSync.native(tempDirSync("pardner-trust-"));
+  tmp = realpathSync.native(tempDirSync("pardner-test-trust-"));
   home = join(tmp, "home");
   mkdirSync(home);
   warnings = [];

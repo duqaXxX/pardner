@@ -208,7 +208,7 @@ let folder: string;
 let projects: string;
 
 beforeEach(async () => {
-  home = await realpath(await mkdtemp(join(tmpdir(), "handoff-")));
+  home = await realpath(await mkdtemp(join(tmpdir(), "pardner-test-handoff-")));
   folder = join(home, "work");
   await mkdir(folder);
   projects = join(home, ".claude", "projects");

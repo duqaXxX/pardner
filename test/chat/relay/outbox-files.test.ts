@@ -558,7 +558,7 @@ test(
 );
 
 test("a sweep goes on past an entry it does not take", async () => {
-  const dir = tempDirSync("pardner-blobs-");
+  const dir = tempDirSync("pardner-test-blobs-");
   mkdirSync(join(dir, "aa"));
   writeFileSync(join(dir, "bb".repeat(32)), "x");
   new BlobFiles(dir).sweep(new Set());
@@ -566,7 +566,7 @@ test("a sweep goes on past an entry it does not take", async () => {
 });
 
 test("the store refuses a file whose key or id is not 32 bytes, or whose size is negative", async () => {
-  const dir = tempDirSync("pardner-store-");
+  const dir = tempDirSync("pardner-test-store-");
   await pair(dir, new Uint8Array(32).fill(3), new Uint8Array(65).fill(7), "alice");
   const pairing = loadPairing(dir);
   const store = Store.open(dir, identityOf(botPlatform(dir), pairing.device, pairing.relay));

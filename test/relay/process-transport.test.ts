@@ -22,7 +22,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Makes a relay directory with `init` and serves it; resolves once the log names the port. */
 async function serving() {
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const init = run(["init", "--dir", dir]);
   assert.equal(await new Promise((resolve) => init.on("close", resolve)), 0);
   const child = run(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]);

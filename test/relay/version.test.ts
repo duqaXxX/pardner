@@ -20,7 +20,7 @@ test("the relay's version from the sources is the version package.json holds", (
 });
 
 test("a manifest with no readable version gives null and never throws: missing, not JSON, none, not a string, outside the grammar", (t) => {
-  const copy = mkdtempSync(join(tmpdir(), "pardner-relay-version-"));
+  const copy = mkdtempSync(join(tmpdir(), "pardner-test-relay-version-"));
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   const manifest = join(copy, "package.json");
   assert.equal(relayVersion(manifest), null, "no file");
@@ -43,7 +43,7 @@ test("a manifest with no readable version gives null and never throws: missing, 
 });
 
 test("a packed copy reads its own version: the module under dist/relay finds the package.json two levels up", async (t) => {
-  const pack = mkdtempSync(join(tmpdir(), "pardner-relay-packed-"));
+  const pack = mkdtempSync(join(tmpdir(), "pardner-test-relay-packed-"));
   t.after(() => rmSync(pack, { recursive: true, force: true }));
   writeFileSync(join(pack, "package.json"), JSON.stringify({ version: "9.8.7" }));
   // The relay's version module and the protocol it imports, laid out as `tsc -p tsconfig.build.json` puts them.

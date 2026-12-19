@@ -21,7 +21,7 @@ let relays = 0;
 /** A started relay with alice, her recovery key and her first device named, and a stop that checks the exit. */
 async function relay() {
   const tag = `r${++relays}`;
-  const dir = join(tempDirSync("pardner-relay-"), "relay");
+  const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const { key, secret } = await init(dir);
   const child = watch(run(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]));
   const port = await portOf(child);

@@ -17,7 +17,7 @@ import {
 const POSIX_ONLY = { skip: process.platform === "win32" && "a real Bash and its process group" };
 
 function folder(t: { after: (fn: () => void) => void }): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "shell-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-shell-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

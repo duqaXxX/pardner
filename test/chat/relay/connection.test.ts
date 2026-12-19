@@ -40,7 +40,7 @@ async function rig(options: { add?: boolean; copyBeforeAdd?: boolean } = {}) {
   const relay = new RelayProcess();
   let target = await relay.open();
   const alice = person(keyed("app", `${tag}-app`), keyed("app", `${tag}-sheet`));
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   const string = await pair(dir, alice.id, target.relay, "alice");
   const bot = decodePairingString(platform, string);
   assert.ok(bot.ok);
@@ -367,7 +367,7 @@ test(
 );
 
 test("a fault stops the bot: it dials no more", async () => {
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   const zero = new Uint8Array(32);
   let relayKey: Bytes = new Uint8Array();
   let connections = 0;
@@ -409,7 +409,7 @@ test("a fault stops the bot: it dials no more", async () => {
 });
 
 test("a relay with another key is sent no frame and is dialed again", async () => {
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   let received = 0;
   const fake = await fakeRelay(platform, () => {
     received += 1;
@@ -432,7 +432,7 @@ test("a relay with another key is sent no frame and is dialed again", async () =
 
 /** A paired folder for a bot talking to a fake relay with `key`. */
 async function paired(key: Bytes) {
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   await pair(dir, platform.random(32), key, "alice");
   return dir;
 }
@@ -731,7 +731,7 @@ test("a certificate of a kind of key the pin cannot name is another key, not the
   // `tls.createServer` with an RSA-PSS certificate fails in BoringSSL. The relay's own certificate is P-256.
   skip: skipOnElectronNode("BoringSSL refuses an RSA-PSS key in a TLS context"),
 }, async () => {
-  const folder = tempDirSync("pardner-chat-");
+  const folder = tempDirSync("pardner-test-chat-");
   const [key, cert] = [join(folder, "k.pem"), join(folder, "c.pem")];
   execFileSync(
     "openssl",
@@ -948,7 +948,7 @@ test("sockets the peer closed are released", {
 }, async () => {
   const server = createServer((socket) => socket.destroy());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   await pair(dir, platform.random(32), new Uint8Array(65).fill(4), "alice");
   const live = () => {
     setFlagsFromString("--expose-gc");

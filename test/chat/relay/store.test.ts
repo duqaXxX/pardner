@@ -30,7 +30,7 @@ const relayB = new Uint8Array(65).fill(8);
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
 /** A paired directory and the identity its store belongs to. */
-async function paired(relay = relayA, dir = tempDirSync("pardner-store-")) {
+async function paired(relay = relayA, dir = tempDirSync("pardner-test-store-")) {
   await pair(dir, person, relay, "alice");
   const pairing = loadPairing(dir);
   return { dir, pairing, who: identityOf(platform, pairing.device, pairing.relay) };

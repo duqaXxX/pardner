@@ -49,7 +49,7 @@ async function rig() {
   const relay = new RelayProcess();
   const target = await relay.open();
   const alice = person(keyed("app", `${tag}-app`), keyed("app", `${tag}-sheet`));
-  const dir = tempDirSync("pardner-chat-");
+  const dir = tempDirSync("pardner-test-chat-");
   const string = await pair(dir, alice.id, target.relay, "alice");
   const bot = decodePairingString(platform, string);
   assert.ok(bot.ok);

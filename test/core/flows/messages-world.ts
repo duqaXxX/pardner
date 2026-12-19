@@ -535,6 +535,8 @@ export interface Own {
   readonly literal?: boolean;
   /** What the thread this top-level message opens starts with, as the owner chose it with the message. */
   readonly start?: ChannelDefaults;
+  /** The owner does not want to be asked before writing beside another thread. */
+  readonly beside?: true;
   readonly content?: () => Promise<PromptContent | null>;
 }
 
@@ -669,7 +671,7 @@ export class MessagesWorld {
   static async make(t: TestContext, options: WorldOptions = {}): Promise<MessagesWorld> {
     const earlier = options.restartOf;
     const folder =
-      earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-messages-")));
+      earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-messages-")));
     const chat =
       earlier?.chat ??
       memoryChat({
@@ -760,6 +762,7 @@ export class MessagesWorld {
       bare: own.bare ?? own.text,
       literal: own.literal ?? false,
       ...(own.start !== undefined && { start: own.start }),
+      ...(own.beside && { beside: own.beside }),
       content: own.content ?? (async () => own.text),
     } satisfies InboundMessage);
   }

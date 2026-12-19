@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
+import { replies } from "../../../desktop/pages/shared/reading/naming.ts";
 import { emptyReading, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
 import { channelJoins } from "../../../desktop/pages/shared/rows/grouping.ts";
 import {
@@ -495,4 +496,109 @@ test("a finished call with a failed hook under it does not fold; the calls aroun
   );
   s.call("Bash: c", { status: "complete" }, READ);
   assert.deepEqual(shape(s.rows), ["fold(1) Read 1 file", "line Bash: b", "fold(1) Read 1 file"]);
+});
+
+// MARK: a message the owner sent anyway (#575)
+
+/** A session whose held message asked `Send anyway?`, after a text of the bot, so that what comes next can join it. */
+function held(type = "hold") {
+  const s = new Session();
+  s.text("Before.");
+  const request = s.put(
+    9,
+    BOT,
+    { title: "Send anyway?", request: { type, link: "" } },
+    { inThread: true },
+  );
+  return { s, request };
+}
+
+const press = (s: Session, request: [number, number], answer: object = { send: true }) =>
+  s.put(10, ALICE, { answer: { type: "hold", ...answer } }, { re: request, to: BOT });
+/** The bot's removal of the request's card. */
+const removed = (s: Session, request: [number, number]) =>
+  s.put(11, BOT, { withdrawn: true }, { re: request, inThread: true });
+/** The bot's answer to a reply: empty when it took it. */
+const verdict = (s: Session, reply: [number, number], markdown = "") =>
+  s.put(5, BOT, { markdown }, { re: reply, inThread: true });
+const cards = (s: Session) =>
+  s.rows.filter(({ content }) => content.is === "message" && content.message.body.is === "request")
+    .length;
+
+test("a confirmed Send anyway draws no card, counts no reply and leaves the next text joined", () => {
+  const { s, request } = held();
+  const reply = press(s, request);
+  removed(s, request);
+  verdict(s, reply);
+  s.text("After.");
+  const without = new Session();
+  without.text("Before.");
+  without.text("After.");
+  assert.equal(cards(s), 0);
+  assert.deepEqual(shape(s.rows), shape(without.rows));
+  assert.deepEqual(column(s, "joins"), column(without, "joins"));
+  assert.deepEqual(column(s, "showsHead"), column(without, "showsHead"));
+  assert.deepEqual(column(s, "gap"), column(without, "gap"));
+  assert.equal(replies(s.thread), replies(without.thread));
+});
+
+test("a confirmed Send anyway between two finished calls leaves them one fold", () => {
+  const s = new Session();
+  s.call("Read: a", {}, READ);
+  const request = s.put(
+    9,
+    BOT,
+    { title: "Send anyway?", request: { type: "hold", link: "" } },
+    { inThread: true },
+  );
+  s.call("Read: b", {}, READ);
+  const reply = press(s, request);
+  removed(s, request);
+  verdict(s, reply);
+  assert.deepEqual(shape(s.rows), ["fold(2) Read 2 files"]);
+});
+
+test("the card stays until the bot confirmed Send anyway, and after Don't send", () => {
+  const stays = (name: string, after: (s: Session, request: [number, number]) => void) => {
+    const { s, request } = held();
+    after(s, request);
+    assert.equal(cards(s), 1, name);
+    assert.equal(replies(s.thread), 2, name);
+  };
+  stays("waiting", () => {});
+  stays("sending", (s, request) => press(s, request));
+  stays("removed, no verdict yet", (s, request) => {
+    press(s, request);
+    removed(s, request);
+  });
+  stays("refused", (s, request) => {
+    const reply = press(s, request);
+    verdict(s, reply, "The bot is no longer waiting for this answer.");
+  });
+  stays("not delivered", (s, request) => {
+    const reply = press(s, request);
+    s.put(6, BOT, {}, { re: reply, inThread: true });
+  });
+  stays("Don't send", (s, request) => {
+    const reply = press(s, request, { send: false });
+    removed(s, request);
+    verdict(s, reply);
+  });
+  stays("withdrawn", removed);
+  stays("answered with no reply", (s, request) =>
+    s.put(11, BOT, { answered: true }, { re: request, inThread: true }),
+  );
+  stays("an answer that cannot be read", (s, request) => {
+    const reply = press(s, request, { send: "yes" });
+    removed(s, request);
+    verdict(s, reply);
+  });
+});
+
+test("another request answered with a send is still drawn", () => {
+  const { s, request } = held("terminal");
+  const reply = press(s, request);
+  removed(s, request);
+  verdict(s, reply);
+  assert.equal(cards(s), 1);
 });

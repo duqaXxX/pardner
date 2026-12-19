@@ -164,7 +164,7 @@ async function rig(
 ): Promise<Rig> {
   const world = await serve();
   worlds.push(world);
-  const root = await tempDir("pardner-updater-");
+  const root = await tempDir("pardner-test-updater-");
   const apps = join(root, "apps");
   mkdirSync(apps);
   const bundle = makeBundle(apps, { version: "0.18.0" });

@@ -152,7 +152,7 @@ function isLink(path: string): boolean {
 test("the product's entry, unpackaged, names its data folder by the identifier", async () => {
   // `CFFIXED_USER_HOME` moves the home Foundation reports, and with it `appData` (measured
   // 2026-12-07, Electron 45.6.1: `HOME` does not). The real folder must not be made.
-  const home = realpathSync(tempDirSync("pardner-home-"));
+  const home = realpathSync(tempDirSync("pardner-test-home-"));
   const identifier = "io.github.duqaxxx.pardner.desktop.dev";
   const realFolder = join(homedir(), "Library", "Application Support", identifier);
   const existedBefore = existsSync(realFolder);

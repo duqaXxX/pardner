@@ -14,7 +14,7 @@ let tmp = "";
 let home = "";
 
 beforeEach(async () => {
-  tmp = await realpath(await mkdtemp(join(tmpdir(), "pardner-chrome-")));
+  tmp = await realpath(await mkdtemp(join(tmpdir(), "pardner-test-chrome-")));
   home = join(tmp, "home");
   await mkdir(home);
 });

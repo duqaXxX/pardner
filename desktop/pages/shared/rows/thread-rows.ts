@@ -11,6 +11,7 @@ import {
   type AnswerGroup,
   isRunLine,
   isTurnEnd,
+  sentAnyway,
   type Thread,
   type WorkLine,
 } from "../reading/thread.ts";
@@ -183,6 +184,9 @@ export function buildRows(
     run = [];
   };
   for (const entry of entries(thread)) {
+    // A card of a message sent anyway is as if it had never been there: it breaks no fold and no head (#575).
+    if (entry.is === "item" && entry.item.item === "message" && sentAnyway(thread, entry.item))
+      continue;
     if (
       entry.is === "item" &&
       entry.item.item === "line" &&

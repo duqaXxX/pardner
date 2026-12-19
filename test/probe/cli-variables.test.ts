@@ -16,7 +16,7 @@ import {
 } from "../../probe/surface.ts";
 
 test("a CLI that still names each variable misses none, one that does not names it", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "cli-variables-"));
+  const root = await mkdtemp(join(tmpdir(), "pardner-test-cli-variables-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cli = join(root, "claude");
   await writeFile(
@@ -32,7 +32,7 @@ test("a CLI that still names each variable misses none, one that does not names 
 });
 
 test("with no bundled CLI installed the look proves nothing", async (t) => {
-  const scope = await mkdtemp(join(tmpdir(), "cli-scope-"));
+  const scope = await mkdtemp(join(tmpdir(), "pardner-test-cli-scope-"));
   t.after(() => rm(scope, { recursive: true, force: true }));
   await mkdir(join(scope, "claude-agent-sdk"));
   assert.equal(bundledCli(scope), null);
@@ -42,7 +42,7 @@ test("with no bundled CLI installed the look proves nothing", async (t) => {
 });
 
 test("the bundled CLI is the one of the platform's package, its exact name first", async (t) => {
-  const scope = await mkdtemp(join(tmpdir(), "cli-scope-"));
+  const scope = await mkdtemp(join(tmpdir(), "pardner-test-cli-scope-"));
   t.after(() => rm(scope, { recursive: true, force: true }));
   for (const [entry, file] of [
     ["claude-agent-sdk-darwin-arm64", "claude"],
@@ -62,7 +62,7 @@ test("the bundled CLI is the one of the platform's package, its exact name first
 });
 
 test("a name cut across two chunks of the CLI is still found", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "cli-variables-"));
+  const root = await mkdtemp(join(tmpdir(), "pardner-test-cli-variables-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cli = join(root, "claude");
   const name = "CLAUDE_CODE_EAGER_FLUSH";
@@ -73,7 +73,7 @@ test("a name cut across two chunks of the CLI is still found", async (t) => {
 });
 
 test("a CLI that is there and cannot be read proves nothing, and throws nothing", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "cli-variables-"));
+  const root = await mkdtemp(join(tmpdir(), "pardner-test-cli-variables-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   // A folder where the binary should be: opened, it cannot be read.
   const cli = join(root, "claude");

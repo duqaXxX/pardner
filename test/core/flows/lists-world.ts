@@ -200,7 +200,7 @@ export class ListsWorld {
 
   /** A world with an unbound channel. */
   static async build(t: TestContext, agent: PlainAgent = new PlainAgent()): Promise<ListsWorld> {
-    const folder = mkdtempSync(join(tmpdir(), "pardner-lists-"));
+    const folder = mkdtempSync(join(tmpdir(), "pardner-test-lists-"));
     const root = realpathSync(folder);
     mkdirSync(join(root, "app"));
     mkdirSync(join(root, "docs"));

@@ -23,7 +23,7 @@ const bytes = new Uint8Array([1, 2, 3]);
 
 /** The previews of a scratch root, with what the panel was asked, in order. */
 function harness() {
-  const root = join(tempDirSync("pardner-previews-"), "id-viewer");
+  const root = join(tempDirSync("pardner-test-previews-"), "id-viewer");
   const asked: (["preview", number, string, string] | ["close", number])[] = [];
   const previews = createPreviews(root, {
     previewFile: (id, path, name) => void asked.push(["preview", id, path, name]),
@@ -201,7 +201,7 @@ test("any other name is refused here too, on the name the file would have, and w
 
 test("a file that cannot be written is refused with no path in the words", async () => {
   // A root under a plain file: no folder can be made there.
-  const plain = join(tempDirSync("pardner-previews-"), "plain");
+  const plain = join(tempDirSync("pardner-test-previews-"), "plain");
   writeFileSync(plain, "");
   const previews = createPreviews(join(plain, "id-viewer"), {
     previewFile: () => assert.fail("nothing to show"),

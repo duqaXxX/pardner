@@ -251,7 +251,7 @@ test("a listing that fails is refused with its own sentence, and the state lists
 
 /** A host whose `jobs()` is the real adapter's, listing kept for 30 s included, over a machine a test sets. */
 function cachedJobs(t: Parameters<typeof MessagesWorld.make>[0]) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "awd-panel-jobs-")));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-panel-jobs-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const clock = { now: 1000 };
   const machine = new FakeMachine(base, "0.3.0");

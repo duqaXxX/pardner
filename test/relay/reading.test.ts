@@ -33,7 +33,7 @@ test(
   "against the relay: the logs, the open rule, a prompt at its place, a push, a restart, the head given back, and a relay put back by hand",
   DARWIN,
   async () => {
-    const dir = join(tempDirSync("pardner-relay-"), "relay");
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const copy = `${dir}-copy`;
     const { key, secret } = await init(dir);
     const s = scene();

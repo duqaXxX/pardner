@@ -39,7 +39,7 @@ let built: string | undefined;
 /** The fake host's preload, built once for the process into a folder that is removed at its end. */
 function fakePreload(): string {
   if (built !== undefined) return built;
-  const out = join(tempDirSync("pardner-fake-preload-"), "preload");
+  const out = join(tempDirSync("pardner-test-fake-preload-"), "preload");
   // A test run sets NODE_ENV; the build wants none.
   const { NODE_ENV: _, ...env } = process.env;
   const result = spawnSync(

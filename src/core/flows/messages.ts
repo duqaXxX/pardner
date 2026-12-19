@@ -47,7 +47,7 @@ import { unservedWords, wordFlow } from "./words.ts";
  * What a prompt sent to a session needs of a message: an `InboundMessage` has all of it, and a
  * prompt the daemon sends itself (`sendPrompt`) has no message of the chat, so no `id`.
  */
-type Submission = Pick<InboundMessage, "ref" | "text" | "plain" | "content"> & {
+type Submission = Pick<InboundMessage, "ref" | "text" | "plain" | "content" | "beside"> & {
   readonly id?: InboundMessage["id"];
 };
 
@@ -63,7 +63,12 @@ type Outgoing =
       readonly inThread: boolean;
       readonly typed: string;
     }
-  | { readonly kind: "shell"; readonly command: Shell; readonly id: string };
+  | {
+      readonly kind: "shell";
+      readonly command: Shell;
+      readonly id: string;
+      readonly beside?: true;
+    };
 
 /** The first word of a passthrough, as typed: the text up to its first space. */
 function firstWord(command: Passthrough): string {
@@ -409,8 +414,10 @@ export function messages(
       let besideOf: ThreadSession | null = null;
       // The same-folder hold, then the terminal: true when nothing stands between the message and
       // the session, false when the owner cancelled (each question tells it itself).
+      const beside = outgoing.kind === "shell" ? outgoing.beside : outgoing.message.beside;
       const besideOthers = async (): Promise<boolean> => {
-        if (!session.busy) {
+        // `beside`: the owner chose not to be asked about another thread of the folder (#575).
+        if (!session.busy && !beside) {
           const other = sessions.workingIn({ besides: session });
           if (other !== null && other !== besideOf) {
             if (!(await others.hold.beforeSending(ref, session, other, ticket.signal))) {
@@ -584,7 +591,7 @@ export function messages(
     command: Shell,
     opened: ThreadSession | null,
     ticket: Ticket,
-    id: string,
+    { id, beside }: Pick<InboundMessage, "id" | "beside">,
     answers: MessageId | undefined,
   ): Promise<void> {
     // Outside a session's thread it is answered in the channel, as the words of one session are.
@@ -605,7 +612,9 @@ export function messages(
       return;
     }
     if (talk.stopped) return;
-    await arrival(ref, ticket, () => deliver(ref, opened, ticket, { kind: "shell", command, id }));
+    await arrival(ref, ticket, () =>
+      deliver(ref, opened, ticket, { kind: "shell", command, id, beside }),
+    );
   }
 
   /**
@@ -742,7 +751,7 @@ export function messages(
       const typed = command;
       await talk.replyOnFailure(
         ref,
-        () => shell(ref, typed, session, owned(ticket), message.id, answers),
+        () => shell(ref, typed, session, owned(ticket), message, answers),
         wordReport(ref, message),
       );
       return;

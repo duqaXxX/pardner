@@ -121,7 +121,7 @@ test("a device and a bot are added and removed through the Devices and Bots pane
 
   // A bot, made as `pardner` makes its own pairing string.
   const botString = await pair(
-    tempDirSync("pardner-panes-bot-"),
+    tempDirSync("pardner-test-panes-bot-"),
     Buffer.from(person as string, "hex"),
     target.relay,
     "Helper",

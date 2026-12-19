@@ -27,7 +27,7 @@ setInterval(() => {}, 1000);
 `;
 
 function scratch(t: { after(fn: () => void): void }, mode: string) {
-  const dir = mkdtempSync(join(tmpdir(), "pardner-relay-child-"));
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-relay-child-"));
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.mjs");
   writeFileSync(entry, STUB);

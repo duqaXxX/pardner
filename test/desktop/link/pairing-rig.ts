@@ -159,7 +159,7 @@ function alone(env: LinkEnvironment): ReturnType<typeof createLink> {
 }
 
 export function rig(o: RigOptions = {}) {
-  const data = o.data ?? join(tempDirSync("pardner-pairing-"), "data");
+  const data = o.data ?? join(tempDirSync("pardner-test-pairing-"), "data");
   const addon: Addon = { ...fakeAddon(), ...o.addon };
   if (o.keys || o.state || o.raw !== undefined) {
     mkdirSync(data, { recursive: true });

@@ -356,7 +356,7 @@ test("its own marks and another writer's past the cap together are written under
 
 /** The settings of one Mac as two windows reach them: the product's own store, with each change told to both. */
 function twoWindows() {
-  const store = createPrefs(join(tempDirSync("pardner-marks-"), "prefs.json"));
+  const store = createPrefs(join(tempDirSync("pardner-test-marks-"), "prefs.json"));
   const listeners = new Set<(prefs: Prefs) => void>();
   const writes: Promise<void>[] = [];
   const window = () => ({

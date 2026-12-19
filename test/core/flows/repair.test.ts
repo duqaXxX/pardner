@@ -25,7 +25,7 @@ after(() => {
 });
 
 class World {
-  readonly directory = mkdtempSync(join(tmpdir(), "pardner-repair-"));
+  readonly directory = mkdtempSync(join(tmpdir(), "pardner-test-repair-"));
   readonly chat: MemoryChat;
   readonly provider: ChatProvider;
   readonly channel: string;
