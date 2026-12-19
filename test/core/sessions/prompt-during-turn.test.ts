@@ -1104,6 +1104,7 @@ async function endedBehindARejectedSend(
     description: "watch2",
     callId: null,
     agentType: null,
+    effort: null,
     background: true,
     parentTaskId: null,
   });
@@ -1116,6 +1117,7 @@ async function endedBehindARejectedSend(
       description: "watch3",
       callId: null,
       agentType: null,
+      effort: null,
       background: true,
       parentTaskId: null,
     });
@@ -1145,6 +1147,7 @@ async function endedBehindARejectedSend(
       status: "completed",
       summary: "",
       durationMs: null,
+      calls: null,
       callId: null,
       report: null,
       reportSent: false,

@@ -145,7 +145,8 @@ function runningDetail(thread: Thread, folder: string | undefined): Detail | und
   const form = lines.lineForm(line.fields);
   const { verb, subject } = lines.shownTitle(line.fields, form, folder);
   const code = subject === undefined ? "" : oneLine(subject);
-  if (code) return { ...(verb && { lead: verb }), text: code, monospaced: true };
+  // A typed agent's subject is the task it was given, prose; any other call's is a path or a command.
+  if (code) return { ...(verb && { lead: verb }), text: code, monospaced: form !== "agent-asked" };
   const words = [verb, lines.headWords(line.fields, form)].filter(Boolean).join(" \u00b7 ");
   return words ? { text: oneLine(words), monospaced: false } : undefined;
 }

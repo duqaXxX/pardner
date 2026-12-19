@@ -250,6 +250,7 @@ async function withTask(agent: ModeAgent, world: HoldWorld, ref: ThreadRef): Pro
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: false,
     parentTaskId: null,
   });

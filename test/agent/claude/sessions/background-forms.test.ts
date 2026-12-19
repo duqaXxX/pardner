@@ -82,11 +82,14 @@ test("a Monitor, a command and an agent in the background read in one form", asy
   // message: the memory chat's own lines (`[complete]` calls, the turn-end message) are left out, and
   // a chat's layout (the cards, the ending posted below) is that chat's drawing.
   assert.deepEqual(h.bodies().map(plain), [
-    // Each of the three has a line of its own, a left-out line here, and no text. The Monitor's
+    // Each of the three has a line of its own, a left-out line here, and the agent's end is a line of text. The Monitor's
     // line is in no record: the turn it opens has no line to say what woke it, and its stop
     // closes its line (the TaskStop call before it is a left-out line, so only a newline parts
     // it from the first words).
-    [`${STARTED}\n${MONITOR_SAID}`, `${SHELL_SAID}\n${AGENT_SAID}`].join("\n\n"),
+    [
+      `${STARTED}\n${MONITOR_SAID}`,
+      `${SHELL_SAID}\n\n✓ Agent "Run sleep 20 and reply ok" finished · 23s · 1 call\n${AGENT_SAID}`,
+    ].join("\n\n"),
   ]);
   // The command has a line, which says its end: no end text of the bot (#166).
   assert.ok(!h.bodies().join("\n").includes(SHELL_ENDED_TEXT));

@@ -1,6 +1,8 @@
 /*
  * The thread column's list, over what every list has (`shared/column/column.css`): the older row, the day words, the
- * opening message and the count of replies 16 apart, each reply as far under the one above as its row model says. What has no head hangs
+ * opening message and the count of replies 16 apart, each reply as far under the one above as its row model says. The blocks of a
+ * reply (its texts, folds, calls and previews: the row's `call` and `group`) stand 16 apart too, as the terminal puts a blank line
+ * between them: they take the list's own gap, where the channel's list keeps the tokens' 8 and 4. What has no head hangs
  * on the text's column, 42 in: the mark's 32 and its gap. The sizes are the tokens' and, where none holds them, this sheet's.
  */
 .pd-thread-rows {
@@ -16,14 +18,6 @@
 
 .pd-thread-row {
   min-width: 0;
-}
-
-.pd-thread-row[data-gap="call"] {
-  margin-top: var(--space-call-gap);
-}
-
-.pd-thread-row[data-gap="group"] {
-  margin-top: var(--space-group-gap);
 }
 
 .pd-thread-row[data-gap="message"] {

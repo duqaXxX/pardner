@@ -203,6 +203,7 @@ test("a channel /stop that closes the process for background tasks does not hang
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: true,
     parentTaskId: null,
   });

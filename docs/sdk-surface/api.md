@@ -195,6 +195,22 @@ The sections of this page:
 | `SessionStoreEntry` | `stopReason` | key | goals.ts: stopHookSummary | measured | P42 |
 | `SessionStoreEntry.hookInfos[]` | `command` | key | goals.ts: stopHookSummary | measured | P42 |
 | `SessionStoreEntry.hookInfos[].command` | `"callback"` | value | goals.ts: stopHookSummary | measured | P42 |
+| `SessionStoreEntry.attachment.type` | `"hook_non_blocking_error"` | value | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment.type` | `"hook_blocking_error"` | value | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment` | `hookName` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment` | `hookEvent` | key | goals.ts: hookFailure | measured | none |
+| `SessionStoreEntry.attachment.hookEvent` | `"Stop"` | value | goals.ts: hookFailure | measured | none |
+| `SessionStoreEntry.attachment` | `toolUseID` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment` | `stderr` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment` | `exitCode` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment` | `blockingError` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment.blockingError` | `blockingError` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.attachment.blockingError` | `command` | key | goals.ts: hookFailure | measured | P52 |
+| `SessionStoreEntry.message.content[]` | `type` | key | goals.ts: blockedCalls | measured | none |
+| `SessionStoreEntry.message.content[].type` | `"tool_result"` | value | goals.ts: blockedCalls | measured | none |
+| `SessionStoreEntry.message.content[]` | `is_error` | key | goals.ts: blockedCalls | measured | none |
+| `SessionStoreEntry.message.content[]` | `tool_use_id` | key | goals.ts: blockedCalls | measured | none |
+| `SessionStoreEntry.message.content[]` | `content` | key | goals.ts: blockedCalls | measured | none |
 | `command_lifecycle` | `command_uuid` | key | session.ts: ClaudeSession.#readCommand | measured | P28 |
 | `command_lifecycle` | `state` | key | session.ts: ClaudeSession.#readCommand; translate.ts: commandLifecycle | measured | P28 |
 | `command_lifecycle` | `type` | key | session.ts: ClaudeSession.#readCommand | measured | P28 |

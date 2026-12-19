@@ -153,6 +153,7 @@ async function taskEndedBy(
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: false,
     parentTaskId: null,
   });
@@ -199,6 +200,7 @@ test("/stop while a report turn is in its slow end: the next prompt's call reads
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: false,
     parentTaskId: null,
   });
@@ -230,6 +232,7 @@ test("/stop while a report turn is in its slow end: the next prompt's call reads
     status: "completed",
     summary: "done",
     durationMs: null,
+    calls: null,
     callId: null,
     report: null,
     reportSent: false,

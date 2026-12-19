@@ -663,6 +663,19 @@ test("a running row says what the open line does as the thread draws it", () => 
   );
 });
 
+test("a running typed agent's task is prose, not code", () => {
+  const agent = line("Agent(Fix the fold)", null, {
+    agent: "Fix the fold",
+    agentType: "implementer",
+    task: true,
+  });
+  assert.deepEqual(runningWith(agent)?.detail, {
+    lead: "implementer",
+    text: "Fix the fold",
+    monospaced: false,
+  });
+});
+
 test("a running row's command is one line with a mark for each line break", () => {
   const command = "echo a\nrm -rf x\r\nls\u2028pwd";
   assert.deepEqual(runningWith(line(`Running: ${command}`, `$ ${command}`))?.detail, {

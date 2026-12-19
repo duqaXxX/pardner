@@ -31,8 +31,8 @@ interface Drawing {
 const DRAWINGS: Drawing[] = [
   { name: "offlineTemplate", face: "closed", ink: "#000000", dimmed: true },
   { name: "idleTemplate", face: "closed", ink: "#000000" },
-  { name: "running-light", face: "dots", ink: "#000000", dot: "#2A56A6" },
-  { name: "running-dark", face: "dots", ink: "#FFFFFF", dot: "#7FA9F0" },
+  { name: "running-light", face: "dots", ink: "#000000", dot: "#E8A33D" },
+  { name: "running-dark", face: "dots", ink: "#FFFFFF", dot: "#E9B04F" },
   { name: "waiting-light", face: "open", ink: "#000000", dot: "#A9321F" },
   { name: "waiting-dark", face: "open", ink: "#FFFFFF", dot: "#EE8B7A" },
 ];

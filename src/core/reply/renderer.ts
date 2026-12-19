@@ -9,13 +9,31 @@
  * whole, and a call's result arrives as its text and as what it did to a file.
  */
 import type { Question, SessionEvent, TaskOutcome } from "../../agent/seam.ts";
-import type { MessageId, Preview, ReplySink, TaskStatus, TaskUpdate } from "../../chat/seam.ts";
+import type {
+  HookFailure,
+  MessageId,
+  Preview,
+  ReplySink,
+  TaskStatus,
+  TaskUpdate,
+} from "../../chat/seam.ts";
 import { monotonicClock } from "../../clock.ts";
 import { blank } from "../../text.ts";
+import { TASK_WORDS } from "../sessions/constants.ts";
 import * as texts from "../texts.ts";
 import { formatTokens } from "../turn-end.ts";
 import { answered, type Previews, resuming } from "./previews.ts";
-import { BACKGROUND, oneLine, quoted, STOPPED, splitLines, TITLE_LIMIT } from "./words.ts";
+import {
+  BACKGROUND,
+  cutAt,
+  cutStart,
+  fenced,
+  oneLine,
+  quoted,
+  STOPPED,
+  splitLines,
+  TITLE_LIMIT,
+} from "./words.ts";
 
 export const OUTPUT_LIMIT = 200;
 export const CHILD_LINES = 10;
@@ -26,6 +44,7 @@ export type Sink = ReplySink;
 type EventOf<T extends SessionEvent["type"]> = Extract<SessionEvent, { type: T }>;
 export type TaskStarted = EventOf<"task_started">;
 export type TurnEnded = EventOf<"turn_ended">;
+export type HookFailed = EventOf<"hook_failed">;
 /** An event of a task's life. */
 export type TaskEvent = EventOf<"task_started" | "task_progress" | "task_updated" | "task_ended">;
 
@@ -50,6 +69,20 @@ function line(
     folded: null,
     startedAt: null,
     ...fields,
+  };
+}
+
+/**
+ * The fields of an agent's line beside its task: its type, always (the generic word when the
+ * agent names none, so that its presence says the bot is a newer one), and the effort its call
+ * asked for. Nothing for a line that is no agent's.
+ */
+function agentHead(event: TaskStarted, agent: boolean): Partial<TaskUpdate> {
+  if (!agent) return { agent: null };
+  return {
+    agent: event.description,
+    agentType: event.agentType ?? TASK_WORDS.subagent[1],
+    ...(event.effort !== null && { effort: event.effort }),
   };
 }
 
@@ -127,22 +160,53 @@ export function goalAchievedLine(
 /**
  * How a task's end opens the agent's report of it: the notification's own summary, as the
  * terminal prints it (`Agent "..." finished · 10s`), with the duration when there is one, after
- * the ✓ or ✗ of its status unless `marked` is false (a line that claims no end).
+ * the ✓ or ✗ of its status unless `marked` is false (a line that claims no end), and the count of
+ * the calls the agent made when it made some.
  */
 export function endedLine(
   summary: string,
   status: TaskOutcome,
   durationMs: number | null,
   marked = true,
+  calls: number | null = null,
 ): string {
   const said = marked ? `${status === "failed" ? "✗" : "✓"} ${summary}` : summary;
-  return durationMs === null ? said : `${said} · ${formatDuration(durationMs / 1000)}`;
+  const parts = [
+    said,
+    ...(durationMs === null ? [] : [formatDuration(durationMs / 1000)]),
+    ...(calls === null || calls <= 0 ? [] : [`${calls} ${calls === 1 ? "call" : "calls"}`]),
+  ];
+  return parts.join(" · ");
 }
 
 export function terminalStatus(status: TaskOutcome): [status: TaskStatus, output: string | null] {
   if (status === "failed") return ["error", null];
   if (status === "stopped" || status === "killed") return ["complete", STOPPED];
   return ["complete", null];
+}
+
+/**
+ * `rows` with one more failure: the same failure again counts instead of adding a row, and what
+ * passes `HOOK_ROWS` distinct ones is counted in a last row, which a row of no text (an overflow
+ * row carried over from a line) adds its count to. A row that does not change is the same object.
+ */
+function grouped(rows: readonly HookFailure[], row: HookFailure): HookFailure[] {
+  const shown = rows.filter((each) => each.text !== "");
+  let more = rows.find((each) => each.text === "")?.count ?? 0;
+  const same = shown.findIndex((each) => each.title === row.title && each.text === row.text);
+  if (row.text === "") more += row.count;
+  else if (same >= 0) shown[same] = { ...row, count: (shown[same]?.count ?? 0) + row.count };
+  else if (shown.length < texts.HOOK_ROWS) shown.push(row);
+  else more += row.count;
+  if (more === 0) return shown;
+  const count = String(more);
+  const rest = {
+    title: texts.fill(texts.HOOK_FAILED_MORE, { count }),
+    line: "",
+    text: "",
+    count: more,
+  };
+  return [...shown, rest];
 }
 
 export class TurnRenderer {
@@ -223,6 +287,8 @@ export class TurnRenderer {
   /** The category of the last message the agent wrote itself about a failure, if any. */
   error: string | null = null;
   #closedOut = false;
+  /** The failures no line of this reply shows, each drawn as a card of its own (`#hookCard`). */
+  #hookCards: HookFailure[] = [];
 
   /** Whether the session saw a task start before this reply did (an agent a message continues). */
   readonly #startedBefore: (taskId: string) => boolean;
@@ -349,6 +415,9 @@ export class TurnRenderer {
           await this.#taskEnded(event.taskId, event.status, null);
         }
         break;
+      case "hook_failed":
+        await this.#hookFailed(event);
+        break;
       case "compaction_started":
         await this.#compactionStarted();
         break;
@@ -415,6 +484,16 @@ export class TurnRenderer {
   /** Whether this reply shows that task as work in the background, on a line or with none. */
   inBackground(taskId: string): boolean {
     return this.#quiet.has(taskId) || this.#launched.has(this.#lineOfTask.get(taskId) ?? "");
+  }
+
+  /**
+   * Whether this reply shows that task as an agent on a line of its own that is not in the
+   * background: one a call waited for, ended or not (its task ends before its call's result).
+   */
+  waitedAgent(taskId: string): boolean {
+    const id = this.#lineOfTask.get(taskId) ?? "";
+    const line = this.#lines.get(id);
+    return line !== undefined && line.agent !== null && !this.#launched.has(id);
   }
 
   /**
@@ -594,10 +673,16 @@ export class TurnRenderer {
   /**
    * A card of the daemon's, closed with `title` and open with `body`: what a subagent said back,
    * as the terminal's `ctrl+o` opens it. A task's card, which a chat does not fold among the
-   * calls; `id` keeps it one card through the reply's rewrites, and `agent` is the task the
-   * agent was given.
+   * calls; `id` keeps it one card through the reply's rewrites, `agent` is the task the agent
+   * was given and `agentType` its type, which says a newer bot wrote the card.
    */
-  async feedCard(id: string, title: string, body: string, agent: string | null): Promise<void> {
+  async feedCard(
+    id: string,
+    title: string,
+    body: string,
+    agent: string | null,
+    agentType: string,
+  ): Promise<void> {
     await this.#set({
       id,
       title,
@@ -608,11 +693,55 @@ export class TurnRenderer {
       task: true,
       message: true,
       agent,
+      agentType,
       calls: 0,
       preview: null,
       folded: null,
       startedAt: null,
     });
+    this.#wroteLine = true;
+  }
+
+  /**
+   * A hook of the owner's failed: a row under the line that shows its call (a call inside an agent
+   * shows on the agent's head), kept undrawn while the sink holds the line, and drawn with it. A
+   * failure with no such line (no call named, a call of an earlier reply, a call that ended as a
+   * record) is a card of the reply.
+   */
+  async #hookFailed(event: HookFailed): Promise<void> {
+    const failure = {
+      title: texts.fill(texts.HOOK_FAILED, { name: event.hook }),
+      line: cutAt(event.line, texts.HOOK_LINE_LIMIT),
+      // The end: a hook's text is a traceback or a log, and its error is the last line.
+      text: cutStart(event.text, texts.MESSAGE_LIMIT),
+      count: 1,
+    };
+    const id = event.callId === null ? "" : (this.#rootOf.get(event.callId) ?? event.callId);
+    const entry = this.#lines.get(id);
+    if (entry === undefined || entry.preview?.record === true) {
+      await this.#hookCard(failure);
+      return;
+    }
+    const update = { ...entry, hookFailures: grouped(entry.hookFailures ?? [], failure) };
+    if (this.#drawn.has(id)) await this.#set(update);
+    else this.#lines.set(id, update);
+  }
+
+  /** The thread's own failures, as cards under the reply's lines: one card per distinct failure, `×N` in its title. */
+  async #hookCard(failure: HookFailure): Promise<void> {
+    const before = this.#hookCards;
+    this.#hookCards = grouped(before, failure);
+    for (const [at, now] of this.#hookCards.entries()) {
+      if (now === before[at]) continue;
+      const title = now.count > 1 && now.text !== "" ? `${now.title} ×${now.count}` : now.title;
+      await this.#set(
+        line(`hook-${at}`, title, "error", {
+          task: true,
+          message: true,
+          ...(now.text !== "" && { output: fenced(now.text) }),
+        }),
+      );
+    }
     this.#wroteLine = true;
   }
 
@@ -835,7 +964,6 @@ export class TurnRenderer {
 
   async #callEnded(event: EventOf<"call_ended">): Promise<void> {
     await this.#outlived(event.callId);
-    const model = event.model === null ? null : this.#modelName(event.model);
     const entry = this.#lines.get(event.callId);
     if (entry === undefined) {
       const resumed = this.#resumed.get(event.callId);
@@ -845,6 +973,11 @@ export class TurnRenderer {
       }
       return;
     }
+    // The head of an agent names the model it ran on, whatever the session's.
+    const model =
+      event.model !== null && this.#previews.launches(entry.name)
+        ? { model: this.#modelName(event.model) }
+        : {};
     this.#undecided.delete(event.callId); // no task came: the call shows as any other
     // The call waits for no task any more: one still running is in the background from here.
     const waited = new Set<string>();
@@ -872,11 +1005,7 @@ export class TurnRenderer {
       const cut = event.isError && this.#stopAsked;
       await this.#set({
         ...entry,
-        // The terminal names a subagent's model on its call line.
-        title:
-          model === null || !this.#previews.launches(entry.name)
-            ? entry.title
-            : `${entry.title} · ${model}`,
+        ...model,
         details: BACKGROUND,
         task: true,
         status: cut ? "error" : entry.status,
@@ -892,17 +1021,17 @@ export class TurnRenderer {
       const shown = event.isError
         ? null
         : (kept ?? this.#previews.preview(entry.name, event.fileChange, this.#cwd));
+      // A call that ends as a record has no head to carry a row: its failures are cards.
+      const { hookFailures = [], ...rest } = entry;
+      const record = shown?.record === true;
       await this.#set({
-        ...entry,
-        // The terminal names a subagent's model on its call line; a card has the title.
-        title:
-          model === null || !this.#previews.launches(entry.name)
-            ? entry.title
-            : `${entry.title} · ${model}`,
+        ...(record ? rest : entry),
+        ...model,
         status: event.isError ? "error" : "complete",
         output: this.#said(event),
         preview: shown,
       });
+      if (record) for (const failure of hookFailures) await this.#hookCard(failure);
     }
     // The line's end is set: the images follow it, for a call of the turn's own (a subagent's calls fold into
     // its line), to a chat that shows them (E2 3.1). The bytes are the chat's alone.
@@ -958,7 +1087,9 @@ export class TurnRenderer {
     }
     // An agent the call waits for: its card, from here on, with no clock (only the work of a task
     // in the background keeps its call's start).
-    if (held !== undefined) await this.#set({ ...held, agent, startedAt: null });
+    if (held !== undefined) {
+      await this.#set({ ...held, ...agentHead(event, agent !== null), startedAt: null });
+    }
     if (call !== null && this.#lines.has(call)) {
       // A call's task: the agent starts one for a long command in the foreground too
       // (recorded: `interrupt.jsonl`, CLI 2.1.283). The line stays the call's until the call's
@@ -997,7 +1128,7 @@ export class TurnRenderer {
       status: "in_progress",
       details: BACKGROUND,
       task: true,
-      agent: event.kind === "subagent" ? event.description : null,
+      ...agentHead(event, event.kind === "subagent"),
     });
   }
 
@@ -1032,7 +1163,7 @@ export class TurnRenderer {
         name,
         task: true,
         // A forked skill typed as a command is the command's line: no agent.
-        agent: event.kind === "subagent" && event.callId !== null ? event.description : null,
+        ...agentHead(event, event.kind === "subagent" && event.callId !== null),
       }),
     );
   }

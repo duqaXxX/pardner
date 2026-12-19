@@ -233,6 +233,7 @@ const taskStarted = (taskId: string) =>
     description: "watch",
     callId: null,
     agentType: null,
+    effort: null,
     background: true,
     parentTaskId: null,
   }) as const;
@@ -619,6 +620,7 @@ function reportTurn(world: HoldWorld, sessionId: string | null) {
     status: "completed",
     summary: "done",
     durationMs: null,
+    calls: null,
     callId: null,
     report: null,
     reportSent: false,

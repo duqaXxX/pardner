@@ -121,7 +121,7 @@ The functions of this page:
 
 ## The Electron app shows what a typed word answered under it
 
-- Test suite: `test/desktop/rows/thread-rows.test.ts`, `test/desktop/conversation/column.window.ts`, `test/desktop/thread/panel.window.ts`
+- Test suite: `test/desktop/rows/thread-rows.test.ts`, `test/desktop/rows/line.test.ts`, `test/desktop/rows/tool-title.test.ts`, `test/desktop/rows/diff.test.ts`, `test/desktop/rows/call-rows.window.ts`, `test/desktop/conversation/column.window.ts`, `test/desktop/thread/panel.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -130,11 +130,21 @@ The functions of this page:
 
 A typed word or a refused prompt opens no session. Its answer stands under it: the messages, the tool calls with
 their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`. `Show` and
-`Agent replied` open [the reply's window](desktop-thread.md#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own).
+`Message from @<type>` (an agent's reply) open [the reply's window](desktop-thread.md#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own).
 
 A call's head, here and in a thread, is one line: a title too long for it is cut in the middle, and the head's
 tooltip holds the title whole, with what follows it (the path in the title's place where the title opens its file). A path inside the channel's bound folder is written from that
 folder (the folder itself is `.`), any other path as it is; the tooltip holds the path whole.
+
+A title that has a subject is written as the terminal writes it, `Read(src/a.ts)`: the verb in bold, the parentheses
+and the subject in the regular weight, the subject in the code font where it is a path or a command. A preview's title
+(`Write(src/a.ts)`) is drawn the same way. An agent's head is its type and its task, `implementer(Fix the fold)`, then its model and its effort; `Asked an agent` stays for a line from an older bot. A title
+with no subject stay as they were. A Write's summary reads `Wrote 12 lines` where the title already shows the path.
+
+A preview's body stands apart from the line above, 8 points under it: on a ground like a code block's, with the guide line and the
+indent of an open fold's list. A file a Write created has its line numbers in a muted column of their own, and a line
+too long for the column continues under its text, not under its number. Copying the body gives the numbers and the
+lines as written.
 
 ## The Electron app shows a message's images and file cards
 

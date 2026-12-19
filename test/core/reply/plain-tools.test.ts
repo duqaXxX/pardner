@@ -172,6 +172,7 @@ test("a call that outlives its turn as a task and fails after a stop reads `Stop
       description: "sleep",
       callId: "c1",
       agentType: null,
+      effort: null,
       background: false,
       parentTaskId: null,
     });
@@ -221,6 +222,7 @@ test("a task the agent stopped itself ends as it said, and one the core cut read
         description: "watch",
         callId: "c1",
         agentType: null,
+        effort: null,
         background: false,
         parentTaskId: null,
       });
@@ -231,6 +233,7 @@ test("a task the agent stopped itself ends as it said, and one the core cut read
         status: "stopped",
         summary: "watch",
         durationMs: null,
+        calls: null,
         callId: null,
         report: null,
         reportSent: false,
@@ -251,6 +254,7 @@ test("a task the process's end closes (`stopRunning`) reads as complete, not as 
       description: "watch",
       callId: null,
       agentType: null,
+      effort: null,
       background: false,
       parentTaskId: null,
     });
@@ -284,6 +288,7 @@ test("the core sets `agent` from the task's kind, for an agent that is not Claud
       description: `${kind} work`,
       callId,
       agentType: null,
+      effort: null,
       background: true,
       parentTaskId: null,
     }) as const;
@@ -303,6 +308,84 @@ test("the core sets `agent` from the task's kind, for an agent that is not Claud
   const last = (id: string) => lines.filter((line) => line.id === id).at(-1);
   assert.deepEqual([last("c1")?.agent, last("c1")?.task], ["subagent work", true]);
   assert.equal(last("c2")?.agent, null);
+});
+
+test("an agent's line carries its type, its model and its effort, and no other line does", async () => {
+  const lines: TaskUpdate[] = [];
+  const sink: Sink = {
+    text: async () => undefined,
+    task: async (update) => {
+      lines.push(update);
+    },
+    finish: async () => undefined,
+    closeOut: async () => true,
+    waitLanded: async () => true,
+    settle: async () => true,
+  };
+  const renderer = new TurnRenderer(
+    sink,
+    MEMORY_NAMES,
+    PREVIEWS,
+    null,
+    true,
+    () => false,
+    (id) => `named ${id}`,
+  );
+  const started = (
+    kind: "subagent" | "command",
+    callId: string,
+    agentType: string | null,
+    effort: string | null,
+  ) =>
+    ({
+      type: "task_started",
+      taskId: `t-${callId}`,
+      kind,
+      taskType: null,
+      description: `${kind} work`,
+      callId,
+      agentType,
+      effort,
+      background: true,
+      parentTaskId: null,
+    }) as const;
+  const ended = (callId: string, model: string | null) =>
+    ({
+      type: "call_ended",
+      callId,
+      isError: false,
+      output: "launched",
+      images: [],
+      fileChange: null,
+      model,
+      parentCallId: null,
+    }) as const;
+  for (const [tool, kind, id, type, effort, model] of [
+    ["delegate", "subagent", "typed", "reviewer", "high", "m-1"],
+    ["delegate", "subagent", "untyped", null, null, "m-2"],
+    ["delegate", "subagent", "unmodeled", "reviewer", null, null],
+    ["run", "command", "shell", null, null, "m-3"],
+  ] as const) {
+    await renderer.feed({
+      type: "call_started",
+      callId: id,
+      toolName: tool,
+      input: { command: "x", task: "y" },
+      parentCallId: null,
+    });
+    await renderer.feed(started(kind, id, type, effort));
+    await renderer.feed(ended(id, model));
+  }
+  const fields = (id: string) => {
+    const line = lines.filter((one) => one.id === id).at(-1);
+    return [line?.agentType, line?.model, line?.effort, line?.title];
+  };
+  assert.deepEqual(fields("typed"), ["reviewer", "named m-1", "high", "delegate: x"]);
+  // A task that names no type is told by the word that says the bot writes the field.
+  assert.deepEqual(fields("untyped"), ["Agent", "named m-2", undefined, "delegate: x"]);
+  assert.deepEqual(fields("unmodeled"), ["reviewer", undefined, undefined, "delegate: x"]);
+  // The model of a call that starts no agent, and any field on a command's line, are left out.
+  assert.deepEqual(fields("shell"), [undefined, undefined, undefined, "run: x"]);
 });
 
 test("a call is titled by the agent's own words for its tool, then by its first text input", async () => {

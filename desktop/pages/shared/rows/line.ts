@@ -4,15 +4,14 @@
  * state's words and an agent's.
  */
 
-import { inlines } from "../markdown/inline-parser.ts";
 import { foldedText, foldLabel, isLong, lineCount } from "../markdown/layout.ts";
 import { characters, exceedsCharacters, shown, shownInProse } from "../markdown/marks.ts";
-import { MOST_CHARACTERS, textOf } from "../markdown/tree.ts";
 import { refKey } from "../reading/ids.ts";
 import type { LineFields, LinePreview } from "../reading/message.ts";
 import { elapsed, runningWords, stateWords } from "../reading/naming.ts";
 import type { Item, LineState, WorkLine } from "../reading/thread.ts";
-import { titleParts } from "./tool-title.ts";
+import { numberedLine } from "./diff.ts";
+import { previewParts, titleParts } from "./tool-title.ts";
 
 // MARK: the forms and the head's words
 
@@ -29,13 +28,19 @@ export const lineForm = (fields: LineFields): LineForm =>
       ? "agent-replied"
       : "agent-asked";
 
-/** The words the app writes in place of the line's title. */
-export const formWords = (form: LineForm): string | undefined =>
-  form === "agent-asked"
-    ? "Asked an agent"
-    : form === "agent-replied"
-      ? "Agent replied"
-      : undefined;
+/**
+ * The words the app writes in place of the line's title: an older bot's agent line and reply line,
+ * which name no type, and nothing else (a newer bot's agent line is drawn `type(description)`, and
+ * its reply is its card's own title).
+ */
+export const formWords = (form: LineForm, typed = false): string | undefined =>
+  typed
+    ? undefined
+    : form === "agent-asked"
+      ? "Asked an agent"
+      : form === "agent-replied"
+        ? "Agent replied"
+        : undefined;
 
 /** The prefix of a timed call's details, the core's line for its command (`previews.commandLine`). */
 const COMMAND = "$ ";
@@ -46,7 +51,7 @@ const isCommand = (subject: string, details: string | undefined): boolean =>
   details.startsWith(subject.endsWith("…") ? subject.slice(0, -1) : subject, COMMAND.length);
 
 /**
- * A head's title as drawn: the verb is often the agent's own description (all of the title when it holds no `": "`), so it is marked as prose.
+ * A head's title as drawn, which the head writes `Verb(subject)`: the verb is often the agent's own description (all of the title when it holds no `": "`), so it is marked as prose.
  * The subject is marked as code when it is the call's path or its command, else as prose (a search's query, an agent's task).
  */
 export function shownTitle(
@@ -54,43 +59,44 @@ export function shownTitle(
   form: LineForm,
   folder: string | undefined,
 ): { readonly verb: string; readonly subject?: string } {
-  const words = formWords(form);
+  const words = formWords(form, fields.agentType !== undefined);
   if (words !== undefined) return { verb: words };
-  const { verb, subject, isPath } = titleParts(
-    fields.preview?.title ?? fields.title,
-    fields.path,
-    folder,
-  );
+  // The terminal's own head for an agent: its type, and the task it was given.
+  if (form === "agent-asked" && fields.agentType !== undefined && fields.agent !== undefined)
+    return { verb: shownInProse(fields.agentType), subject: shownInProse(fields.agent) };
+  const { verb, subject, isPath } =
+    (fields.preview && previewParts(fields.preview.title)) ||
+    titleParts(fields.preview?.title ?? fields.title, fields.path, folder);
   if (subject === undefined) return { verb: shownInProse(verb) };
   const mark = isPath || isCommand(subject, fields.details) ? shown : shownInProse;
   return { verb: shownInProse(verb), subject: mark(subject) };
 }
 
-/** `markdown` as the words it reads: emphasis, code and the address of a link or an image dropped. One over the Markdown cap is as written. */
-export const plain = (markdown: string): string =>
-  exceedsCharacters(markdown, MOST_CHARACTERS)
-    ? markdown
-    : textOf(inlines(markdown, new Map(), [], false, false, false));
-
-/** The first line of `output` with a letter or a digit in it, which is what a reply's row says of it. */
-export function firstSaid(output: string | undefined): string | undefined {
-  for (const [line] of output?.matchAll(/[^\n\v\f\r\x85\u2028\u2029]+/g) ?? [])
-    if (/[\p{L}\p{N}]/u.test(line)) return line;
-  return undefined;
+/**
+ * A preview's summary without the ` to <path>` its title already shows (`Wrote 12 lines to src/a.ts` under `Write(src/a.ts)`): the
+ * terminal writes the path once. The summary's own words when it ends in no such path or would be left empty.
+ */
+function summaryWords({ title, summary }: LinePreview): string {
+  const subject = previewParts(title)?.subject;
+  const tail = ` to ${subject}`;
+  return subject !== undefined && summary.length > tail.length && summary.endsWith(tail)
+    ? summary.slice(0, -tail.length)
+    : summary;
 }
 
 /**
- * What follows the title, marked as drawn: an agent's task, or the first line of its reply; else the preview's summary or the details. The
- * command line of a timed call and a preview's summary, which holds the call's path, are code; the rest is prose.
+ * What follows the title, marked as drawn: an agent's model and effort, or its task when an older bot wrote the line (a reply's title says it all); else the preview's summary or the details. The
+ * command line of a timed call and a preview's summary, which may still hold a path (one its title does not show), are code; the rest is prose.
  */
 export function headWords(fields: LineFields, form: LineForm): string | undefined {
-  if (form === "agent-asked")
-    return fields.agent === undefined ? undefined : shownInProse(fields.agent);
-  if (form === "agent-replied") {
-    const said = firstSaid(fields.output);
-    return said === undefined ? undefined : shownInProse(plain(said));
+  if (form === "agent-asked") {
+    if (fields.agentType === undefined)
+      return fields.agent === undefined ? undefined : shownInProse(fields.agent);
+    const ran = [fields.model, fields.effort].filter((word) => word !== undefined);
+    return ran.length === 0 ? undefined : shownInProse(`\u00b7 ${ran.join(" \u00b7 ")}`);
   }
-  if (fields.preview) return shown(fields.preview.summary);
+  if (form === "agent-replied") return undefined;
+  if (fields.preview) return shown(summaryWords(fields.preview));
   const { details } = fields;
   if (details === undefined) return undefined;
   return details.startsWith(COMMAND) ? shown(details) : shownInProse(details);
@@ -104,7 +110,7 @@ export const agentDetails = (fields: LineFields, form: LineForm): string | undef
 export function tooltip(fields: LineFields, form: LineForm, path?: string): string {
   const { verb, subject } = shownTitle(fields, form, undefined);
   const title =
-    path !== undefined ? shown(path) : subject === undefined ? verb : `${verb}: ${subject}`;
+    path !== undefined ? shown(path) : subject === undefined ? verb : `${verb}(${subject})`;
   const words = headWords(fields, form);
   return words === undefined ? title : `${title}\n${words}`;
 }
@@ -161,10 +167,21 @@ export function lineStateWords(
 /** The count of an agent's calls. */
 export const callsWords = (count: number): string => (count === 1 ? "1 call" : `${count} calls`);
 
-/** The count of an agent's calls once its line is closed; none while it works, with no call, or on a line that is no agent's. */
-export function callCount({ agent, message, status, calls }: LineFields): string | undefined {
+/**
+ * The count of an agent's calls once its line is closed; none while it works, with no call, on a line that is no agent's, and on a newer bot's
+ * agent line, whose end line says the count.
+ */
+export function callCount({
+  agent,
+  agentType,
+  message,
+  status,
+  calls,
+}: LineFields): string | undefined {
   const closed = status === "complete" || status === "error";
-  return agent !== undefined && !message && closed && calls > 0 ? callsWords(calls) : undefined;
+  return agent !== undefined && agentType === undefined && !message && closed && calls > 0
+    ? callsWords(calls)
+    : undefined;
 }
 
 // MARK: under the head
@@ -194,7 +211,33 @@ export interface Reply {
 export function replyContent(fields: LineFields): Reply | undefined {
   const { message, output, title } = fields;
   if (!message || output === undefined) return undefined;
-  return { title: formWords(lineForm(fields)) ?? shownInProse(title), output };
+  return {
+    title: formWords(lineForm(fields), fields.agentType !== undefined) ?? shownInProse(title),
+    output,
+  };
+}
+
+/** A failed hook's row under a head: its words on one line, and what a click opens when the hook said more than the words. */
+export interface HookRow {
+  readonly words: string;
+  readonly reply?: Reply;
+}
+
+/** `text` as a code block whose fence is longer than any run of backticks inside it, so that nothing it holds can close it. */
+function fenced(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}\n${text}\n${fence}`;
+}
+
+/** The rows of a line's failed hooks, in the order the bot wrote them; an entry with no text only counts the failures left out. */
+export function hookRows({ hookFailures = [] }: LineFields): HookRow[] {
+  return hookFailures.map(({ title, line, text, count }) => ({
+    words: shownInProse(
+      `${title}${count > 1 && text !== "" ? ` \u00d7${count}` : ""}${line === "" ? "" : `: ${line}`}`,
+    ),
+    ...(text !== "" && { reply: { title: shownInProse(title), output: fenced(text) } }),
+  }));
 }
 
 export type UnderHead =
@@ -226,6 +269,22 @@ const bodyLines = (preview: LinePreview): number =>
 /** How many of a preview's body rows are drawn: all of them, or the first alone while a long body is closed (the rest hold lines it does not show). */
 export const rowsDrawn = (preview: LinePreview, open: boolean): number =>
   open || !isLong(bodyLines(preview)) ? preview.rows.length : Math.min(1, preview.rows.length);
+
+/**
+ * Whether a preview's body is a created file's, whose lines the core numbers 1, 2, 3, then `… +N lines` past its first ones (src/core/reply/previews.ts): no diff, which has its own
+ * numbers, no plain words, and every line carrying its own number, so that a body of another shape keeps its leading digits as words.
+ */
+export const numbersLines = ({ language, plain, record, body }: LinePreview): boolean =>
+  language === "" &&
+  !plain &&
+  !record &&
+  body !== "" &&
+  body.split("\n").every(
+    (line, index, lines) =>
+      numberedLine(line).number.trim() === String(index + 1) ||
+      // The count of the lines past the core's first ones, after them.
+      (index > 0 && index === lines.length - 1 && line.startsWith("… +")),
+  );
 
 export interface BodyRow {
   /** The row's lines as drawn, invisible code points written as their numbers. */

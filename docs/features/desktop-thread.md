@@ -21,6 +21,7 @@ The functions of this page:
 - [The Electron app's thread column stays at its end and loads older replies at the top](#the-electron-apps-thread-column-stays-at-its-end-and-loads-older-replies-at-the-top)
 - [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
 - [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
+- [The Electron app shows a hook that failed under the call or the agent it ran for](#the-electron-app-shows-a-hook-that-failed-under-the-call-or-the-agent-it-ran-for)
 - [The Electron app shows a reply whole in a window of its own](#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own)
 - [The Electron app's sidebar shows the usage of each account](#the-electron-apps-sidebar-shows-the-usage-of-each-account)
 
@@ -138,9 +139,15 @@ The functions of this page:
 
 - A day word stands over the opening message and at each change of day. Under the opening message, `1 reply` or
   `N replies`, once a message or an answer has followed it. Calls are not counted.
-- A bot's reply has one head, with `Bot` beside its name and `worked for 9s` beside the time. An answer still
-  being written says `Writing…`.
+- A bot's reply has one head, with `Bot` beside its name and the time. An answer still being written says `Writing…`.
+- The turn's length is a line of its own after the turn's last row, `Worked for 9s`, as the terminal writes it. It is
+  small, muted, not clickable and not selectable, and it hangs on the text's column like a row with no head. It shows
+  whenever the bot wrote a turn-end message with a length, also when a person's message stands inside the turn. A turn
+  that was stopped or interrupted writes no turn-end message and has no line. A search result is never this line.
 - A message under one of the same author and day has no avatar and no name.
+- The blocks of a bot's reply (its texts, folds of calls, calls and previews) stand 16 points apart in the thread, and
+  so do a person's messages under one another, where the channel's list keeps them closer; a preview's body stays under
+  its own line.
 - Tool calls, folds of finished calls, previews and the images a call returned are drawn as under a typed word in
   [the conversation](desktop-conversation.md#the-electron-app-shows-what-a-typed-word-answered-under-it).
 - A prompt behind one that still runs says `Queued`, and one its offline bot has not taken says
@@ -224,6 +231,25 @@ The functions of this page:
   A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
   list alone.
 
+## The Electron app shows a hook that failed under the call or the agent it ran for
+
+- Test suite: `test/agent/claude/hook-failures.test.ts`, `test/agent/claude/agent-files.test.ts`, `test/core/reply/hook-failures.test.ts`, `test/core/sessions/hook-failures.test.ts`, `test/chat/relay/lines-out.test.ts`, `test/desktop/rows/line.test.ts`, `test/desktop/rows/thread-rows.test.ts`, `test/desktop/reading/message.test.ts`, `test/desktop/rows/call-rows.window.ts`
+- Probe: P52, P53
+- Rests on:
+- By hand: In a folder whose settings have a `PreToolUse` hook for `Bash` that prints a Python error to stderr and exits 1, ask Claude to run `echo hi`: the call shows its result as usual and a red row `✗ PreToolUse:Bash hook failed: TypeError: …` under it; a click on the row opens a window with all the hook printed. Ask for an agent that runs two commands in the background: its head carries one row, `✗ PreToolUse:Bash hook failed ×2: …`
+
+### Details
+
+- A hook of yours that fails shows as a red row under the call it ran for, in the words of the terminal: `✗ <hook name> hook failed`, then the last line of what the hook printed to stderr (a Python crash ends on the error, not on `Traceback (most recent call last):`), cut at 300 characters. The row ends with a chevron, and a click on it opens the window of a whole reply with the hook's name as its title and everything the hook printed in a code block, as written, cut at 1,500 characters. A longer text keeps its end, where a crash puts its error, and starts with `…`.
+- A call that a failed hook sits under does not fold into the line `Ran 3 shell commands` with the calls around it: it keeps its own row.
+- The hooks that fail without blocking (any exit code but 0 and 2) and a `PostToolUse` hook that exits 2 give this row; a `PreToolUse` hook that exits 2 on a call of the main session gives no row, because the call's result already says it. Inside an agent it gives a row under the agent's head, which has no line for its calls. A hook that succeeds, and what a hook prints to stdout, show nothing. A hook that printed nothing reads `No output (exit code 1)`.
+- A hook that fails on a call a subagent makes shows under the subagent's head, whether the agent runs in the thread's turn or on in the background after it, with the other failures of its calls. The bot reads them from the subagent's own file while the agent runs, one read with each record the agent sends.
+- The same failure on the same line again, a broken hook that fails on every call of an agent, raises a count in place of adding a row: `✗ PreToolUse:Bash hook failed ×23: TypeError: …`. A line keeps five distinct failures; the ones past them are counted in a last row, `+3 more hook failures`, which opens nothing.
+- A failure that belongs to no call of the thread (a `SessionStart` hook, a call of an earlier reply, an answered question, which shows as a record) is a card of the reply with a red mark, titled `<hook name> hook failed` (and `×N` when it repeats), that opens the same window. With no reply open it waits and opens the thread's next reply.
+- A `Stop` hook is not shown by this row: its failure already shows as `⎿ Stop hook error:` at the turn's end.
+- A bot of an earlier release sends none of this, and an app of an earlier release draws a newer bot's line as it did, with no row.
+- What the terminal prints and this does not: the hook's whole output where the row shows its last line (the window shows all), and no `×N`. See [the limits](../limits/sdk-session-and-tools.md).
+
 ## The Electron app shows a reply whole in a window of its own
 
 - Test suite: `test/desktop/reply/reply.window.ts`, `test/desktop/reply/open.test.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/window/windows.window.ts`
@@ -233,8 +259,8 @@ The functions of this page:
 
 ### Details
 
-- A click on `Agent replied`, or `Show` on a message's line, in a thread or under a typed word, opens a window of
-  640 by 520. Its title is the line's, or `Agent replied`; it holds the whole output drawn as a bot's text, and
+- A click on an agent's reply (`Message from @implementer`), or `Show` on a message's line, in a thread or under a typed word, opens a window of
+  640 by 520. Its title is the line's; it holds the whole output drawn as a bot's text, and
   `Copy`, which copies the output as written.
 - One reply has one window: asked again, the one that is open comes forward. Another title or output opens a
   second one.

@@ -202,6 +202,8 @@ export interface CallOptions {
   readonly fileChange?: FileChange;
   /** The images the call's result holds, as the end of a call reports them; none when absent. */
   readonly images?: readonly CallImage[];
+  /** A hook of the owner's fails on the call, said between its start and its end. */
+  readonly hookFailed?: { readonly hook: string; readonly text: string };
 }
 
 export type PlainStep =
@@ -1033,6 +1035,10 @@ export class PlainSession implements AgentSession {
       parentCallId: null,
       ...(options.verb !== undefined && { verb: options.verb }),
     });
+    if (options.hookFailed !== undefined) {
+      const { hook, text } = options.hookFailed;
+      this.#push({ type: "hook_failed", hook, callId, line: text, text });
+    }
     let allowed = true;
     let message = "";
     if (options.permission === true) {

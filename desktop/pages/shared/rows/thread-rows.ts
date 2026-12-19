@@ -25,8 +25,8 @@ export interface CallFold {
 }
 
 /**
- * Whether `line` folds: a finished call of a tool that declares words, which is no task, agent, card of words or preview, and returned no
- * image. Any other keeps a row of its own.
+ * Whether `line` folds: a finished call of a tool that declares words, which is no task, agent, card of words or preview, has no failed
+ * hook under it and returned no image. Any other keeps a row of its own.
  */
 const folds = ({ fields }: WorkLine, images: readonly FileInfo[] | undefined): boolean =>
   fields.status === "complete" &&
@@ -35,6 +35,7 @@ const folds = ({ fields }: WorkLine, images: readonly FileInfo[] | undefined): b
   fields.agent === undefined &&
   !fields.message &&
   !fields.preview &&
+  !fields.hookFailures &&
   !images?.length;
 
 /**
@@ -87,12 +88,14 @@ export type RowContent =
   | { readonly is: "segment"; readonly answer: AnswerGroup }
   | { readonly is: "line"; readonly line: WorkLine }
   | { readonly is: "fold"; readonly fold: CallFold }
+  /** The length of the turn that ended here, on a line of its own (the thread column's, as the terminal writes it). */
+  | { readonly is: "worked"; readonly duration: string }
   /** The `index`th row of the body of the line's preview. */
   | { readonly is: "body"; readonly line: WorkLine; readonly index: number };
 
 /**
  * How far under the row above a row stands: `call` for a call or a fold with no head of its own, and for a headless or joined row under one;
- * else `group` (a row that joins), `message` (a head) or `card` (a row with no head).
+ * else `group` (a row that joins, or a turn's length), `message` (a head) or `card` (a row with no head).
  */
 export type RowGap = "call" | "group" | "message" | "card";
 
@@ -107,20 +110,22 @@ export interface ThreadRow {
   readonly joins: boolean;
   /** It draws a head of its own. An answer's later segment has none. */
   readonly showsHead: boolean;
-  /** The length of the work the turn took, which the time of the head that opens the bot's reply carries. */
+  /** The length of the work the turn took, which the time of the head that opens the bot's reply carries; none when `lengthLine` is given. */
   readonly duration?: string;
   readonly gap: RowGap;
 }
 
 /**
  * The rows of `thread`, in order: a line with a diff or a body of code is its head then its body rows. A bot's reply has one head, over the
- * first thing it draws. A work's end is no row: its length goes to the head of the bot's reply of that turn. `isSystem` says a message is the
- * daemon's own line; `isOpen` whether a block is open by its key (`callKey`).
+ * first thing it draws. A work's end is no row: its length goes to the head of the bot's reply of that turn, or, with `lengthLine`, to a row of
+ * its own at the work's end, which a turn whose head is no row (a person's message inside it) has all the same. `isSystem` says a message is
+ * the daemon's own line; `isOpen` whether a block is open by its key (`callKey`).
  */
 export function buildRows(
   thread: Thread,
   isSystem: (message: Message) => boolean,
   isOpen: (key: string) => boolean,
+  lengthLine = false,
 ): readonly ThreadRow[] {
   const rows: (ThreadRow & { duration?: string })[] = [];
   // The head the next row may join: the last one drawn, which a call, a card or a system event of the bot's reply leaves in place, so that a
@@ -135,13 +140,15 @@ export function buildRows(
       !(content.is === "segment" && content.answer.continues) && head !== undefined && !joined;
     const isCall = content.is === "line" || content.is === "fold";
     const gap: RowGap =
-      (isCall && !showsHead) || ((joined || !head) && afterCall)
-        ? "call"
-        : joined
-          ? "group"
-          : head
-            ? "message"
-            : "card";
+      content.is === "worked"
+        ? "group"
+        : (isCall && !showsHead) || ((joined || !head) && afterCall)
+          ? "call"
+          : joined
+            ? "group"
+            : head
+              ? "message"
+              : "card";
     rows.push({
       id,
       content,
@@ -198,8 +205,12 @@ export function buildRows(
       if (isTurnEnd(thread, item)) {
         const duration =
           item.sessionText?.is === "turn-end" ? item.sessionText.duration : undefined;
-        const row = turnHead === undefined ? undefined : rows[turnHead];
-        if (row && duration !== undefined) row.duration = duration;
+        if (lengthLine) {
+          if (duration !== undefined) add(`w${item.position}`, { is: "worked", duration });
+        } else {
+          const row = turnHead === undefined ? undefined : rows[turnHead];
+          if (row && duration !== undefined) row.duration = duration;
+        }
         endTurn();
         continue;
       }

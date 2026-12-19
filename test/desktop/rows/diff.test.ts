@@ -1,7 +1,7 @@
 /** The lines of a diff's body. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { diffLine, diffLines } from "../../../desktop/pages/shared/rows/diff.ts";
+import { diffLine, diffLines, numberedLine } from "../../../desktop/pages/shared/rows/diff.ts";
 
 const tint = (line: string) => diffLine(line).tint;
 
@@ -47,4 +47,22 @@ test("a row's lines are cut at the line feed alone, so that a carriage return ke
   );
   assert.equal(diffLines("+🟩 1 a\r")[0]?.text, "a\r", "the return stays the text's");
   assert.equal(diffLines("+🟩 1 a\u2028b").length, 1);
+});
+
+test("a created file's line is its number as the core padded it, then its text", () => {
+  assert.deepEqual(numberedLine(" 7 const a = 1;"), { number: " 7", text: "const a = 1;" });
+  assert.deepEqual(numberedLine("12   indented"), { number: "12", text: "  indented" });
+  assert.deepEqual(numberedLine("3 "), { number: "3", text: "" }, "an empty line");
+  assert.deepEqual(
+    numberedLine("9 7 8"),
+    { number: "9", text: "7 8" },
+    "the text's own digits stay the text",
+  );
+  assert.equal(numberedLine("1 a\r").text, "a\r", "a return stays the text's");
+  assert.equal(numberedLine("1 a\u2028b").text, "a\u2028b");
+});
+
+test("a line of another shape keeps all its words and no number", () => {
+  for (const line of ["… +3 lines", "", "7", "7x", "x 7 a", "\u0667 x", " ", "no number"])
+    assert.deepEqual(numberedLine(line), { number: "", text: line }, line);
 });

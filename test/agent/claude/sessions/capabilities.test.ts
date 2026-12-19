@@ -244,6 +244,7 @@ function subagentTurn(): Item[] {
       description: "look around",
       callId: "agent-1",
       agentType: "general-purpose",
+      effort: null,
       // One the call waits for, which has a card for its calls to be counted on.
       background: false,
       parentTaskId: null,
@@ -272,6 +273,7 @@ function subagentTurn(): Item[] {
       status: "completed",
       summary: "looked",
       durationMs: 5,
+      calls: null,
       callId: "agent-1",
       report: null,
       reportSent: false,

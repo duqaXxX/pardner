@@ -129,6 +129,63 @@ test("a line is a text at first sight and an edit only when status, output or pr
   assert.equal(body(output).task.id, undefined);
 });
 
+test("an agent's type, model and effort go out in the line's text and edits, and a line with none writes no key", async () => {
+  const { reply, queued, body } = setup();
+  const head = { task: true, agent: "Fix the fold", agentType: "implementer", effort: "high" };
+  await reply.task(update({ ...head }));
+  // The model comes with the launch's result, when the line's status, output and preview stay as
+  // they were: the edit that carries it is the model's alone.
+  await reply.task(update({ ...head, model: "Sonnet 5.5" }));
+  await reply.task(update({ ...head, model: "Sonnet 5.5" })); // nothing
+  await reply.task(update({ id: "toolu_2", title: "Bash(ls)" }));
+  assert.deepEqual(
+    queued.map((d) => d.kind),
+    [1, 11, 1],
+  );
+  const [text, edit, plain] = queued as [Draft, Draft, Draft];
+  assert.deepEqual(
+    [body(text).task.agentType, body(text).task.effort, "model" in body(text).task],
+    ["implementer", "high", false],
+  );
+  assert.deepEqual(
+    [body(edit).task.agentType, body(edit).task.effort, body(edit).task.model],
+    ["implementer", "high", "Sonnet 5.5"],
+  );
+  for (const key of ["agentType", "model", "effort"])
+    assert.equal(key in body(plain).task, false, key);
+});
+
+test("a hook failure on a line goes out in an edit of the line, and a line with none writes no key", async () => {
+  const { reply, queued, body } = setup();
+  const failure = { title: "PreToolUse:Bash hook failed", line: "boom", text: "boom", count: 1 };
+  await reply.task(update());
+  // Nothing else of the line changed: the edit that carries the failure is the failure's alone.
+  await reply.task(update({ hookFailures: [failure] }));
+  await reply.task(update({ hookFailures: [failure] })); // nothing
+  await reply.task(update({ hookFailures: [{ ...failure, count: 2 }] }));
+  assert.deepEqual(
+    queued.map((d) => d.kind),
+    [1, 11, 11],
+  );
+  const [text, first, second] = queued as [Draft, Draft, Draft];
+  assert.equal("hookFailures" in body(text).task, false);
+  assert.deepEqual(body(first).task.hookFailures, [failure]);
+  assert.equal(body(second).task.hookFailures[0].count, 2);
+});
+
+test("a line with five hook failures at the core's caps fits the room whole and reads back", () => {
+  const failures = Array.from({ length: 5 }, (_, i) => ({
+    title: `PreToolUse:Tool${i} hook failed`,
+    line: "l".repeat(300),
+    text: "t".repeat(1500),
+    count: 99,
+  }));
+  const line = { ...lineOf("1 +a"), hookFailures: failures, preview: null };
+  const json = fitLine({ thread: "t" }, line, ROOM);
+  assert.equal(json, JSON.stringify({ thread: "t", task: line }));
+  assert.deepEqual(JSON.parse(json as string).task.hookFailures, failures);
+});
+
 test("a line's fold words go out in its text and in its edits; a line with none writes no key (#27)", async () => {
   const { reply, queued, body } = setup();
   const fold = ["Ran {n} shell command", "Ran {n} shell commands"] as const;

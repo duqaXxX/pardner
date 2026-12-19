@@ -68,6 +68,7 @@ const started = (taskId: string): SessionEvent => ({
   description: `watch ${taskId}`,
   callId: null,
   agentType: null,
+  effort: null,
   background: true,
   parentTaskId: null,
 });
@@ -78,6 +79,7 @@ const ended = (taskId: string): SessionEvent => ({
   status: "completed",
   summary: "done",
   durationMs: null,
+  calls: null,
   callId: null,
   report: null,
   reportSent: false,

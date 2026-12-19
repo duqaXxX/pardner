@@ -26,12 +26,13 @@ import type {
   TurnEnding,
 } from "../seam.ts";
 import { mcpVerb } from "./mcp.ts";
+import { TOOLS } from "./tools.ts";
 import { ISO_WITH_ZONE } from "./usage-structured.ts";
 import { integer, number, string, strings, type WireRecord, words } from "./wire.ts";
 
 // Each task_type (measured on Claude Code 2.1.280: `local_bash` for a background command,
 // `local_agent` for a subagent). A type not listed is a task of no kind the daemon names.
-const TASK_KINDS: ReadonlyMap<string, TaskKind> = new Map([
+export const TASK_KINDS: ReadonlyMap<string, TaskKind> = new Map([
   ["local_agent", "subagent"],
   ["local_bash", "command"],
 ]);
@@ -55,7 +56,6 @@ function outcomeOf(reported: string): TaskOutcome {
 }
 const INTERRUPTED: ReadonlySet<string> = new Set(["aborted_streaming", "aborted_tools"]);
 const AUTHENTICATION_FAILED = "authentication_failed";
-const SYNTHETIC_MODEL = "<synthetic>";
 // The signs a line of a `structuredPatch` hunk opens with; the backslash is
 // `\ No newline at end of file`, about the line above.
 const SIGNS: ReadonlySet<string> = new Set(["-", "+", " ", "\\"]);
@@ -64,8 +64,8 @@ const SIGNS: ReadonlySet<string> = new Set(["-", "+", " ", "\\"]);
 interface Memory {
   /** The ids of the prompts the daemon sent. */
   readonly sent: Set<string>;
-  /** The model of the top-level assistant message last seen: the one that makes the next call. */
-  mainModel: string | null;
+  /** The effort each Agent call that passed one asked for, by call id, until its task starts or the call ends. */
+  readonly efforts: Map<string, string>;
   /** The ids of the messages a `message_start` announced: their text is written from its deltas. */
   readonly streamed: Set<string>;
   /** The top-level stream is writing a message. */
@@ -83,6 +83,8 @@ interface Memory {
   readonly agents: Set<string>;
   /** The calls whose start was emitted and whose end was not: the ones a request may name. */
   readonly called: Set<string>;
+  /** The ids of the calls whose start was emitted, ended or not; the oldest go past RUNS_KEPT. */
+  readonly seen: Set<string>;
   /**
    * The id of the wakeup Claude Code started last and has not ended (a scheduled task's run), null
    * when the last command it started was no wakeup: a result while it runs is the agent's when it
@@ -92,6 +94,9 @@ interface Memory {
   /** The names of the MCP servers the last `init` listed: a call's tool name carries them normalized. */
   servers: string[];
 }
+
+// What an effort level looks like.
+const EFFORT_WORD = /^[\w-]{1,32}$/;
 
 // Runs remembered for a notification that may never be folded (one a turn of its own reports).
 const RUNS_KEPT = 200;
@@ -182,6 +187,12 @@ function callStarted(
   if (callId === null || toolName === null) return [];
   const input = isRecord(block.input) ? block.input : {};
   const verb = mcpVerb(toolName, memory.servers);
+  // The only place the effort of an agent is told: no message of its own carries it (measured
+  // 2026-12-19, SDK 0.3.352, `agent-effort`).
+  // A level is a word (`AgentInput.effort`: low, medium, high, xhigh, max): the input is the model's
+  // own, so what is no word is dropped, and a line stays small.
+  const effort = TOOLS.launchers.includes(toolName) ? words(input.effort) : null;
+  if (effort !== null && EFFORT_WORD.test(effort)) memory.efforts.set(callId, effort);
   return [
     { type: "call_started", callId, toolName, input, parentCallId, ...(verb !== null && { verb }) },
   ];
@@ -273,12 +284,6 @@ function assistant(memory: Memory, record: WireRecord): SessionEvent[] {
     return [{ type: "agent_error", kind, category, text, parentCallId }];
   }
   const events: SessionEvent[] = [];
-  // A message Claude Code wrote itself (a local command's answer, recorded: `usage.jsonl`) names
-  // `<synthetic>`, no model the session runs on.
-  const model = words(message.model);
-  if (parentCallId === null && model !== null && model !== SYNTHETIC_MODEL) {
-    memory.mainModel = model;
-  }
   const messageId = string(message.id);
   if (
     text !== "" &&
@@ -351,14 +356,11 @@ export function fileChange(result: unknown): FileChange | null {
 /**
  * The model an Agent call's agent ran on, from `resolvedModel` of the call's `tool_use_result`
  * (the SDK's `AgentOutput`, SDK 0.3.300; measured on `subagent`, `subagent-foreground` and
- * `background-forms`), when it is not the model of the main thread's last message, which made
- * the call: the terminal names a subagent's model only then (captured on Claude Code 2.1.300,
- * 2026-10-15). Null for any other result and when either model is unknown.
+ * `background-forms`), whatever the main thread's: the head of an agent names it always. Null for
+ * any other result and when the result names none.
  */
-function agentModel(memory: Memory, result: unknown): string | null {
-  if (!isRecord(result) || memory.mainModel === null) return null;
-  const ran = words(result.resolvedModel);
-  return ran === memory.mainModel ? null : ran;
+function agentModel(result: unknown): string | null {
+  return isRecord(result) ? words(result.resolvedModel) : null;
 }
 
 // Refusals. A fallback of "local" scope (a subagent, a side question, a fork) leaves the
@@ -451,7 +453,7 @@ function user(memory: Memory, record: WireRecord): SessionEvent[] {
   // One `tool_use_result` per message: it belongs to a result only when it is alone.
   const results = blocks.filter((block) => block.type === "tool_result");
   const change = results.length === 1 ? fileChange(record.tool_use_result) : null;
-  const model = results.length === 1 ? agentModel(memory, record.tool_use_result) : null;
+  const model = results.length === 1 ? agentModel(record.tool_use_result) : null;
   const events: SessionEvent[] = [];
   for (const block of blocks) {
     if (block.type === "tool_use") events.push(...callStarted(memory, block, parentCallId));
@@ -539,6 +541,14 @@ function compactBoundary(_memory: Memory, record: WireRecord): SessionEvent[] {
   ];
 }
 
+/** The effort the call asked for, taken once: a call that never ends leaves nothing behind. */
+function effortOf(memory: Memory, call: string | null): string | null {
+  if (call === null) return null;
+  const effort = memory.efforts.get(call) ?? null;
+  memory.efforts.delete(call);
+  return effort;
+}
+
 function taskStarted(memory: Memory, record: WireRecord): SessionEvent[] {
   const taskId = string(record.task_id);
   const description = string(record.description);
@@ -553,6 +563,7 @@ function taskStarted(memory: Memory, record: WireRecord): SessionEvent[] {
     }
   }
   const taskType = words(record.task_type);
+  const call = words(record.tool_use_id);
   // A subagent the call waits for (a skill run in a fork) ends with no words of its own: its
   // summary is the command it ran (`skill-fork-command`).
   if (TASK_KINDS.get(taskType ?? "") === "subagent" && record.is_backgrounded === true) {
@@ -569,8 +580,9 @@ function taskStarted(memory: Memory, record: WireRecord): SessionEvent[] {
       kind: TASK_KINDS.get(taskType ?? "") ?? "other",
       taskType,
       description,
-      callId: words(record.tool_use_id),
+      callId: call,
       agentType: words(record.subagent_type),
+      effort: effortOf(memory, call),
       background: typeof record.is_backgrounded === "boolean" ? record.is_backgrounded : null,
       parentTaskId: words(record.parent_task_id),
     },
@@ -630,6 +642,7 @@ function taskNotification(memory: Memory, record: WireRecord): SessionEvent[] {
       status: outcomeOf(reported),
       summary,
       durationMs: number(usage.duration_ms),
+      calls: integer(usage.tool_uses),
       callId: words(record.tool_use_id),
       report,
       reportSent: report !== null && handedBack !== null,
@@ -854,7 +867,7 @@ function handlerOf(kind: string | null): Handler | null {
 export class Translator {
   readonly #memory: Memory = {
     sent: new Set(),
-    mainModel: null,
+    efforts: new Map(),
     streamed: new Set(),
     open: false,
     unnamed: false,
@@ -862,6 +875,7 @@ export class Translator {
     runs: new Map(),
     agents: new Set(),
     called: new Set(),
+    seen: new Set(),
     woken: null,
     servers: [],
   };
@@ -879,8 +893,17 @@ export class Translator {
     const handler = handlerOf(kindOf(record));
     const events = handler !== null && isRecord(record) ? handler(this.#memory, record) : [];
     for (const event of events) {
-      if (event.type === "call_started") this.#memory.called.add(event.callId);
-      else if (event.type === "call_ended") this.#memory.called.delete(event.callId);
+      if (event.type === "call_started") {
+        this.#memory.called.add(event.callId);
+        this.#memory.seen.add(event.callId);
+        for (const kept of this.#memory.seen) {
+          if (this.#memory.seen.size <= RUNS_KEPT) break;
+          this.#memory.seen.delete(kept);
+        }
+      } else if (event.type === "call_ended") {
+        this.#memory.called.delete(event.callId);
+        this.#memory.efforts.delete(event.callId);
+      }
     }
     return events;
   }
@@ -893,5 +916,10 @@ export class Translator {
   /** Whether a `call_started` of `callId` has been emitted and its `call_ended` has not. */
   started(callId: string): boolean {
     return this.#memory.called.has(callId);
+  }
+
+  /** Whether a `call_started` of `callId` has been emitted, its `call_ended` too or not. */
+  known(callId: string): boolean {
+    return this.#memory.seen.has(callId);
   }
 }

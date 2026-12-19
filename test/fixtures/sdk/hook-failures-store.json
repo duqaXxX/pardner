@@ -1,0 +1,424 @@
+{
+ "preToolUseExit1": [
+  {
+   "message": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Hook0001",
+      "name": "Bash",
+      "input": {
+       "command": "echo hi",
+       "description": "Print hi"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "model": "claude-haiku-5-5"
+   },
+   "type": "assistant",
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "attachment": {
+    "type": "hook_non_blocking_error",
+    "hookName": "PreToolUse:Bash",
+    "toolUseID": "toolu_01Hook0001",
+    "hookEvent": "PreToolUse",
+    "stderr": "Failed with non-blocking status code: TypeError: boom",
+    "stdout": "",
+    "exitCode": 1,
+    "command": "/work/app/hooks/fail1.sh",
+    "durationMs": 48
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000003",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "attachment": {
+    "type": "hook_success",
+    "hookName": "PreToolUse:Bash",
+    "toolUseID": "toolu_01Hook0001",
+    "hookEvent": "PreToolUse",
+    "content": "ok-hook-stdout",
+    "stdout": "ok-hook-stdout\n",
+    "stderr": "",
+    "exitCode": 0,
+    "command": "/work/app/hooks/ok.sh",
+    "durationMs": 253
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000004",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01Hook0001",
+      "type": "tool_result",
+      "content": "hi",
+      "is_error": false
+     }
+    ]
+   },
+   "uuid": "00000000-0000-4000-8000-000000000005",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "toolResultScreened": false,
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  }
+ ],
+ "postToolUseExit1": [
+  {
+   "message": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Hook0002",
+      "name": "Bash",
+      "input": {
+       "command": "echo hi",
+       "description": "Print hi"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "model": "claude-haiku-5-5"
+   },
+   "type": "assistant",
+   "uuid": "00000000-0000-4000-8000-000000000006",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01Hook0002",
+      "type": "tool_result",
+      "content": "hi",
+      "is_error": false
+     }
+    ]
+   },
+   "uuid": "00000000-0000-4000-8000-000000000008",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "toolResultScreened": false,
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "attachment": {
+    "type": "hook_non_blocking_error",
+    "hookName": "PostToolUse:Bash",
+    "toolUseID": "toolu_01Hook0002",
+    "hookEvent": "PostToolUse",
+    "stderr": "Failed with non-blocking status code: TypeError: boom",
+    "stdout": "",
+    "exitCode": 1,
+    "command": "/work/app/hooks/fail1.sh",
+    "durationMs": 10
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000009",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  }
+ ],
+ "postToolUseExit2": [
+  {
+   "message": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Hook0003",
+      "name": "Bash",
+      "input": {
+       "command": "echo hi",
+       "description": "Print hi"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "model": "claude-haiku-5-5"
+   },
+   "type": "assistant",
+   "uuid": "00000000-0000-4000-8000-000000000010",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01Hook0003",
+      "type": "tool_result",
+      "content": "hi",
+      "is_error": false
+     }
+    ]
+   },
+   "uuid": "00000000-0000-4000-8000-000000000012",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "toolResultScreened": false,
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "attachment": {
+    "type": "hook_blocking_error",
+    "hookName": "PostToolUse:Bash",
+    "toolUseID": "toolu_01Hook0003",
+    "hookEvent": "PostToolUse",
+    "blockingError": {
+     "blockingError": "[/work/app/hooks/fail2.sh]: TypeError: boom\n",
+     "command": "/work/app/hooks/fail2.sh"
+    }
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000013",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  }
+ ],
+ "stopExit1": [
+  {
+   "attachment": {
+    "type": "hook_non_blocking_error",
+    "hookName": "Stop",
+    "toolUseID": "00000000-0000-4000-8000-000000000014",
+    "hookEvent": "Stop",
+    "stderr": "Failed with non-blocking status code: TypeError: boom",
+    "stdout": "",
+    "exitCode": 1,
+    "command": "/work/app/hooks/fail1.sh",
+    "durationMs": 26
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000015",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "type": "system",
+   "subtype": "stop_hook_summary",
+   "hookCount": 1,
+   "hookInfos": [
+    {
+     "command": "/work/app/hooks/fail1.sh",
+     "durationMs": 26
+    }
+   ],
+   "hookErrors": [
+    "Failed with non-blocking status code: TypeError: boom"
+   ],
+   "failedHookErrorIndexes": [
+    0
+   ],
+   "hookAdditionalContext": [],
+   "preventedContinuation": false,
+   "stopReason": "",
+   "hasOutput": true,
+   "level": "suggestion",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "uuid": "00000000-0000-4000-8000-000000000017",
+   "toolUseID": "00000000-0000-4000-8000-000000000014",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  }
+ ],
+ "sessionStart": [
+  {
+   "attachment": {
+    "type": "hook_non_blocking_error",
+    "hookName": "SessionStart:startup",
+    "toolUseID": "00000000-0000-4000-8000-000000000018",
+    "hookEvent": "SessionStart",
+    "stderr": "Failed with non-blocking status code: TypeError: boom",
+    "stdout": "",
+    "exitCode": 1,
+    "command": "/work/app/hooks/fail1.sh",
+    "durationMs": 12
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000019",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  }
+ ],
+ "agentPreToolUseExit1": [
+  {
+   "agentId": "a0000000000000001",
+   "message": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Hook0004",
+      "name": "Bash",
+      "input": {
+       "command": "echo hi",
+       "description": "Print hi to stdout"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "model": "claude-haiku-5-5"
+   },
+   "type": "assistant",
+   "uuid": "00000000-0000-4000-8000-000000000021",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "agentId": "a0000000000000001",
+   "attachment": {
+    "type": "hook_non_blocking_error",
+    "hookName": "PreToolUse:Bash",
+    "toolUseID": "toolu_01Hook0004",
+    "hookEvent": "PreToolUse",
+    "stderr": "Failed with non-blocking status code: TypeError: boom",
+    "stdout": "",
+    "exitCode": 1,
+    "command": "/work/app/hooks/fail1.sh",
+    "durationMs": 30
+   },
+   "type": "attachment",
+   "uuid": "00000000-0000-4000-8000-000000000023",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  },
+  {
+   "agentId": "a0000000000000001",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01Hook0004",
+      "type": "tool_result",
+      "content": "hi",
+      "is_error": false
+     }
+    ]
+   },
+   "uuid": "00000000-0000-4000-8000-000000000024",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352"
+  }
+ ],
+ "agentPreToolUseExit2": [
+  {
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352",
+   "agentId": "a0000000000000001",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "type": "assistant",
+   "uuid": "00000000-0000-4000-8000-000000000101",
+   "message": {
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Hook0005",
+      "name": "Bash",
+      "input": {
+       "command": "echo hi"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "entrypoint": "sdk-ts",
+   "cwd": "/work/app",
+   "sessionId": "00000000-0000-4000-8000-0000000000aa",
+   "version": "2.1.352",
+   "agentId": "a0000000000000001",
+   "timestamp": "2026-12-19T00:00:00.000Z",
+   "type": "user",
+   "uuid": "00000000-0000-4000-8000-000000000102",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "content": "PreToolUse:Bash hook error: [/work/app/hooks/fail2.sh]: TypeError: boom\n",
+      "is_error": true,
+      "tool_use_id": "toolu_01Hook0005"
+     }
+    ]
+   }
+  }
+ ]
+}

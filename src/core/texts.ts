@@ -454,12 +454,25 @@ export const RESTART_HOLD_TASKS = "{counts} running";
 // Ends by itself (`INJECTED_TURN_WAIT`): `/stop` has nothing to stop there.
 export const RESTART_HOLD_REPORT = "a background task is about to report, within 30 seconds";
 // The title of the card of a subagent's words, the terminal's header for them: `› Message from
-// mechanical`, which `ctrl+o` opens on the report (captured 2026-10-24 on Claude Code 2.1.310).
+// @mechanical` (the name is the agent's type, with the `@` the terminal writes; none when it has
+// no type), which `ctrl+o` opens on the report (captured 2026-10-24 on Claude Code 2.1.310, the
+// `@` in the screenshot of 2026-12-19, 2.1.352).
 // The card opens and closes as the chat draws it; the report is its body.
 export const MESSAGE_FROM = "Message from {name}";
 // How much of a subagent's words the message keeps: the core's own choice (set with the card,
 // #53, 2026-10-24), not a limit of any chat; a chat cuts what its own message cannot hold.
 export const MESSAGE_LIMIT = 1500;
+// A hook of the owner's that failed, the terminal's words (`PreToolUse:Bash hook failed`, in a
+// screenshot of 2026-12-19, Claude Code 2.1.352), and the row that counts the failures a line keeps no row for.
+export const HOOK_FAILED = "{name} hook failed";
+export const HOOK_FAILED_MORE = "+{count} more hook failures";
+// The most distinct failures a line or the thread shows; the same failure again is counted instead.
+export const HOOK_ROWS = 5;
+// The most hook failures kept for the next reply while none is open (between turns): a hook that
+// fails on every wake of a background agent would grow the list for as long as nobody writes.
+export const HOOK_HELD = 100;
+// The most of a failure's last line a row shows: its words are the hook's, of any length.
+export const HOOK_LINE_LIMIT = 300;
 // The terminal's words for a subagent that ended its turn while work it started in the background
 // still runs: `Agent "<description>" is waiting on its own background work · 13s` (captured
 // 2026-10-24 on Claude Code 2.1.310; the same words reach the model on 2.1.309).

@@ -22,11 +22,11 @@ test("two subagents that end together each have their card under their own line"
   const ends: EndLine[] = [
     {
       text: '✓ Agent "a" finished',
-      card: { id: "message-1", agent: "a", title: "Message from a", body: "A" },
+      card: { id: "message-1", agent: "a", agentType: "a", title: "Message from a", body: "A" },
     },
     {
       text: '✓ Agent "b" finished',
-      card: { id: "message-2", agent: "b", title: "Message from b", body: "B" },
+      card: { id: "message-2", agent: "b", agentType: "b", title: "Message from b", body: "B" },
     },
     { text: '✓ Background command "c" completed (exit code 0)', card: null },
   ];

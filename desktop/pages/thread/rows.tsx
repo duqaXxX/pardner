@@ -15,7 +15,7 @@ import { shownInProse } from "../shared/markdown/marks.ts";
 import { Markdown } from "../shared/markdown/view.tsx";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import type { FileInfo, Message } from "../shared/reading/message.ts";
-import { requestWords, shownText } from "../shared/reading/naming.ts";
+import { requestWords, shownText, worked } from "../shared/reading/naming.ts";
 import type { LineState, RequestStatus, WorkLine } from "../shared/reading/thread.ts";
 import { FoldRow, LineBody, LineRow, RunLine } from "../shared/rows/call.tsx";
 import type { Reply } from "../shared/rows/line.ts";
@@ -107,7 +107,7 @@ const Indented = ({ children }: { children: ReactNode }) => (
 /** What a row draws under its names. */
 function drawn(props: ReplyRowProps): ReactNode {
   const { channel, thread, row, sender, calls, files, opens, onOpenReply } = props;
-  const { content, duration, showsHead } = row;
+  const { content, showsHead } = row;
   const who = sender as Sender;
   const call = ({ line, state, images }: Call) => (
     <LineRow
@@ -132,7 +132,7 @@ function drawn(props: ReplyRowProps): ReactNode {
   // A call or a fold that opens the bot's reply stands under the bot's head; any other hangs on the text's column.
   const headed = (child: ReactNode) =>
     showsHead && row.head ? (
-      <Block {...who} thread time={row.head.time} duration={duration}>
+      <Block {...who} thread time={row.head.time}>
         {child}
       </Block>
     ) : (
@@ -167,7 +167,6 @@ function drawn(props: ReplyRowProps): ReactNode {
           message={message}
           thread
           joins={row.joins}
-          duration={duration}
           files={messageFiles(message, who.bot, {
             store: files,
             channel,
@@ -193,21 +192,13 @@ function drawn(props: ReplyRowProps): ReactNode {
           count={content.count}
           thread
           joins={row.joins}
-          duration={duration}
         />
       );
     case "segment": {
       const { answer } = content;
       const writing = !answer.done && answer.last;
       return (
-        <Block
-          {...who}
-          thread
-          time={answer.time}
-          duration={duration}
-          joins={!showsHead}
-          writing={writing}
-        >
+        <Block {...who} thread time={answer.time} joins={!showsHead} writing={writing}>
           <AnswerSegment answer={answer} />
           {writing && !showsHead && <Note>Writing…</Note>}
         </Block>
@@ -230,6 +221,12 @@ function drawn(props: ReplyRowProps): ReactNode {
         />,
       );
     }
+    case "worked":
+      return (
+        <Indented>
+          <Note>{worked(content.duration, true)}</Note>
+        </Indented>
+      );
     case "body":
       return (
         <Indented>
@@ -243,7 +240,7 @@ function drawn(props: ReplyRowProps): ReactNode {
   }
 }
 
-/** What names a row's content for its menu. A scheduled run's line and a count of unreadable messages have none. */
+/** What names a row's content for its menu. A scheduled run's line, the turn's length and a count of unreadable messages have none. */
 function named({ row, as, request }: ReplyRowProps) {
   const { content } = row;
   switch (content.is) {
@@ -262,6 +259,8 @@ function named({ row, as, request }: ReplyRowProps) {
       return { "data-line": refKey(content.line.ref) };
     case "fold":
       return { "data-line": content.fold.lines[0] && refKey(content.fold.lines[0].ref) };
+    case "worked":
+      return {};
   }
 }
 
@@ -278,6 +277,8 @@ function parts(content: RowContent): readonly unknown[] {
       return [content.line];
     case "fold":
       return content.fold.lines;
+    case "worked":
+      return [content.duration];
     case "body":
       return [content.line, content.index];
   }
@@ -291,7 +292,6 @@ const sameRow = (a: ThreadRow, b: ThreadRow): boolean =>
   a.joins === b.joins &&
   a.showsHead === b.showsHead &&
   a.gap === b.gap &&
-  a.duration === b.duration &&
   a.head?.time === b.head?.time &&
   a.content.is === b.content.is &&
   sameList(parts(a.content), parts(b.content));

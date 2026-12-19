@@ -591,6 +591,34 @@ export const CLAIMS: readonly Claim[] = [
       "rules at the top of `usage-structured.ts`",
   ),
   claim(
+    "P52",
+    "model",
+    "a session whose project settings run a PreToolUse hook that exits 1 and a PostToolUse hook that " +
+      "exits 2 on `Bash`, asked to run a command, gives two `hook_failed` events of that call: the " +
+      "transcript's `hook_non_blocking_error` (`hookName`, `toolUseID`, `exitCode`, `stderr` with " +
+      "the prefix `Failed with non-blocking status code: `) and `hook_blocking_error` " +
+      "(`blockingError.blockingError` as `[<command>]: <stderr>`, `blockingError.command`), each " +
+      "read with the hook's own words",
+    "src/agent/claude/goals.ts#transcriptEvents",
+    "in a bound folder, add project hooks on `Bash` (PreToolUse `echo no >&2; exit 1`, PostToolUse " +
+      "`echo no >&2; exit 2`) and ask for `echo hi`: the command's line shows two rows, `PreToolUse:Bash hook " +
+      "failed` and `PostToolUse:Bash hook failed`, each with `no`. If it fails, look for " +
+      "`hook_non_blocking_error` and `hook_blocking_error` attachments in the session's transcript " +
+      "and compare their keys with the rows of `docs/sdk-surface/api.md`",
+  ),
+  claim(
+    "P53",
+    "model",
+    "the same hooks on a `Bash` call of a subagent give the same two events with the subagent's call " +
+      "id: Claude Code writes the subagent's records, and the hooks of its calls, to " +
+      "`<session>/subagents/agent-<task_id>.jsonl`, which `AgentFiles` reads as the subagent's own " +
+      "records stream",
+    "src/agent/claude/agent-files.ts#AgentFiles",
+    "with the same hooks, ask for a subagent that runs `echo hi`: its head shows the two failed hooks " +
+      "as rows. If it fails, look for `agent-<task_id>.jsonl` in the `subagents` folder next to the " +
+      "session's transcript, and read the hook attachments in it",
+  ),
+  claim(
     "L1",
     "limit",
     "the Bash tool of a session started as the daemon starts it, with no `BASH_DEFAULT_TIMEOUT_MS`, " +

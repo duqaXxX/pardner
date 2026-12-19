@@ -44,3 +44,22 @@ export function oneLine(value: string, limit: number): string {
   const chars = Array.from(text);
   return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join("")}…`;
 }
+
+/** `value` cut with `…` past `limit` characters, counted in code points, its line ends kept. */
+export function cutAt(value: string, limit: number): string {
+  const chars = Array.from(value);
+  return chars.length <= limit ? value : `${chars.slice(0, limit - 1).join("")}…`;
+}
+
+/** `value` cut with `…` before its last `limit - 1` characters when longer than `limit`, counted in code points. */
+export function cutStart(value: string, limit: number): string {
+  const chars = Array.from(value);
+  return chars.length <= limit ? value : `…${chars.slice(chars.length - (limit - 1)).join("")}`;
+}
+
+/** `text` as a code block whose fence is longer than any run of backticks inside, so that nothing it holds can close it. */
+export function fenced(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}\n${text}\n${fence}`;
+}

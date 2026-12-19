@@ -191,7 +191,7 @@ test("the settings that must come before ready come before it", () => {
     'app.setPath("userData"',
     "requestSingleInstanceLock()",
     '"second-instance"',
-    '"host-resolver-rules", "MAP * ~NOTFOUND"',
+    '"host-resolver-rules", "MAP * ^NOTFOUND"',
     "registerSchemesAsPrivileged",
   ]) {
     const at = app.indexOf(early);

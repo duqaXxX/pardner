@@ -167,6 +167,7 @@ function sent(to: string, output: string): SessionEvent[] {
       description: "d",
       callId: "toolu_0",
       agentType: null,
+      effort: null,
       background: true,
       parentTaskId: null,
     },
@@ -176,6 +177,7 @@ function sent(to: string, output: string): SessionEvent[] {
       status: "completed",
       summary: "READY",
       durationMs: 900,
+      calls: null,
       callId: "toolu_0",
       report: null,
       reportSent: false,
@@ -502,4 +504,44 @@ test("a subagent first notified after its own task ended shows no wait: not caus
   const judged = judgeHandback({ bypass: facts, auto: facts });
   assert.equal(judged.caused, false);
   assert.match(judged.detail, /had ended at every notification/);
+});
+
+// P52 and P53: the events of a Bash call whose PreToolUse hook exited 1 and PostToolUse hook exited 2.
+const bashCall = (callId: string, parentCallId: string | null) =>
+  ({ type: "call_started", callId, toolName: "Bash", input: {}, parentCallId }) as SessionEvent;
+const hookFailed = (callId: string, hook: string, line: string) =>
+  ({ type: "hook_failed", hook, callId, line, text: line }) as SessionEvent;
+const BOTH = (callId: string) => [
+  hookFailed(callId, "PreToolUse:Bash", "pre hook says no"),
+  hookFailed(callId, "PostToolUse:Bash", "post hook says no"),
+];
+
+test("P52 holds when both hooks of the call are told with their words, and P53 for a subagent's call", async () => {
+  const { judgeAgentHookFailures, judgeHookFailures } = await scenes();
+  const own = judgeHookFailures([bashCall("c1", null), ...BOTH("c1")]);
+  assert.equal(own.holds, true);
+  assert.deepEqual(own.seen, { hooks: ["PostToolUse:Bash", "PreToolUse:Bash"] });
+  assert.equal(
+    judgeAgentHookFailures([bashCall("c1", null), bashCall("c2", "a1"), ...BOTH("c2")]).holds,
+    true,
+  );
+});
+
+test("P52 and P53 are broken by a missing hook, a prefix left on, another call's id, and are not caused without a call", async () => {
+  const { judgeAgentHookFailures, judgeHookFailures } = await scenes();
+  const [pre, post] = BOTH("c1") as [SessionEvent, SessionEvent];
+  for (const events of [
+    [bashCall("c1", null), pre],
+    [bashCall("c1", null), pre, hookFailed("c1", "PostToolUse:Bash", "[cmd]: post hook says no")],
+    [bashCall("c1", null), ...BOTH("other")],
+    [bashCall("c1", null), pre, post, post],
+  ]) {
+    const seen = judgeHookFailures(events);
+    assert.equal(seen.caused, true);
+    assert.equal(seen.holds, false);
+  }
+  // A failure on the session's own call is not the subagent's, and the reverse.
+  assert.equal(judgeAgentHookFailures([bashCall("c1", null), ...BOTH("c1")]).caused, false);
+  assert.equal(judgeHookFailures([bashCall("c2", "a1"), ...BOTH("c2")]).caused, false);
+  assert.equal(judgeHookFailures([]).caused, false);
 });

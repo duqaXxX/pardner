@@ -16,11 +16,16 @@
  * or why a hook stopped the session (measured 2026-10-27, SDK 0.3.310,
  * `test/fixtures/sdk/stop-hook-block-store.json`). With `includeHookEvents` it reports each
  * command hook, never a goal's own prompt hook, so it cannot count them (measured 2026-10-29).
+ *
+ * Every other hook outcome is an `attachment` entry too, with the id of the call it ran for
+ * (`hook_non_blocking_error`, and `hook_blocking_error` for a PostToolUse hook that exits 2), which
+ * the stream's own hook events never name (measured 2026-12-19, Claude Code 2.1.352, on persisted
+ * sessions, `test/fixtures/sdk/hook-failures-store.json`).
  */
 
 import { isRecord } from "../../values.ts";
 import type { GoalChange, SavedMessage, SessionEvent } from "../seam.ts";
-import { integer, words } from "./wire.ts";
+import { integer, string, words } from "./wire.ts";
 
 /**
  * The command, without the slash, that drops a session's goal: it answers `Goal cleared:
@@ -85,6 +90,69 @@ export function stopHookSummary(entry: unknown): SessionEvent | null {
   };
 }
 
+type HookFailed = Extract<SessionEvent, { type: "hook_failed" }>;
+
+// What a non-blocking failure's stderr opens with (recorded 2.1.352): the owner's words follow.
+const NON_BLOCKING = "Failed with non-blocking status code: ";
+// A hook that said nothing: the exit code is all there is to say (a blocking record names none, and blocking is 2).
+const NO_OUTPUT = (code: number) => `No output (exit code ${code})`;
+// A PreToolUse hook that exits 2 writes no record; its call's failed result says it (recorded in the stream, 2.1.352).
+const PRE_TOOL_BLOCKED = /^(PreToolUse:\S+) hook error: \[[\s\S]*?\]: ([\s\S]*)$/;
+
+/** The failure of `hook` with everything it `said`, the line being the last that says something. */
+function failure(hook: string, callId: string | null, said: string, code: number): HookFailed {
+  const text = said.trim() === "" ? NO_OUTPUT(code) : said.trimEnd();
+  const line = text.split(/\r?\n/).findLast((each) => each.trim() !== "") ?? text;
+  return { type: "hook_failed", hook, callId, line: line.trim(), text };
+}
+
+/**
+ * A `hook_non_blocking_error` or `hook_blocking_error` attachment as the failure it records, or
+ * null for any other entry. A Stop hook's is left to its summary (`stopHookSummary`), which says
+ * an exit 1 once.
+ */
+function hookFailure(entry: unknown): HookFailed | null {
+  if (!isRecord(entry) || entry.type !== "attachment" || !isRecord(entry.attachment)) return null;
+  const record = entry.attachment;
+  const hook = words(record.hookName);
+  if (hook === null || record.hookEvent === "Stop") return null;
+  const call = words(record.toolUseID);
+  if (record.type === "hook_non_blocking_error") {
+    const stderr = string(record.stderr);
+    if (stderr === null) return null;
+    const said = stderr.startsWith(NON_BLOCKING) ? stderr.slice(NON_BLOCKING.length) : stderr;
+    return failure(hook, call, said, integer(record.exitCode) ?? 1);
+  }
+  if (record.type !== "hook_blocking_error" || !isRecord(record.blockingError)) return null;
+  // The words are `[<command>]: <stderr>`.
+  const raw = string(record.blockingError.blockingError);
+  const command = string(record.blockingError.command);
+  if (raw === null) return null;
+  const lead = `[${command}]: `;
+  return failure(
+    hook,
+    call,
+    command !== null && raw.startsWith(lead) ? raw.slice(lead.length) : raw,
+    2,
+  );
+}
+
+/** The PreToolUse hooks that blocked the calls whose failed results `entry` holds (an agent's file). */
+function blockedCalls(entry: unknown): HookFailed[] {
+  if (!isRecord(entry) || entry.type !== "user" || !isRecord(entry.message)) return [];
+  const content = entry.message.content;
+  if (!Array.isArray(content)) return [];
+  const blocked: HookFailed[] = [];
+  for (const block of content) {
+    if (!isRecord(block) || block.type !== "tool_result" || block.is_error !== true) continue;
+    const call = words(block.tool_use_id);
+    const said = typeof block.content === "string" ? PRE_TOOL_BLOCKED.exec(block.content) : null;
+    if (call !== null && said?.[1] !== undefined && said[2] !== undefined)
+      blocked.push(failure(said[1], call, said[2], 2));
+  }
+  return blocked;
+}
+
 /**
  * A user or assistant entry of the conversation as the message it saves, or null for any other
  * entry. Each carries its `uuid` and an ISO `timestamp`, as on disk (read off the entries of
@@ -99,7 +167,7 @@ export function savedMessage(entry: unknown): SavedMessage | null {
 
 /**
  * The events of entries the session's process wrote to its main transcript, in order: each goal
- * change and each account of the stop hooks, then the last message among them (what `turnsAfter`
+ * change, each account of the stop hooks and each hook that failed, then the last message among them (what `turnsAfter`
  * reads after), when there is one.
  */
 export function transcriptEvents(entries: readonly unknown[]): SessionEvent[] {
@@ -110,8 +178,22 @@ export function transcriptEvents(entries: readonly unknown[]): SessionEvent[] {
     if (goal !== null) events.push({ type: "goal_changed", goal });
     const hooks = stopHookSummary(entry);
     if (hooks !== null) events.push(hooks);
+    const failed = hookFailure(entry);
+    if (failed !== null) events.push(failed);
     saved = savedMessage(entry) ?? saved;
   }
   if (saved !== null) events.push({ type: "message_saved", message: saved });
   return events;
+}
+
+/**
+ * The hook failures of the entries a subagent wrote to its own file, in order. Its entries are its
+ * own conversation's, never the session's goal or messages, so nothing else is read; a PreToolUse
+ * hook that exited 2 is told by its call's failed result, since it leaves no record of its own.
+ */
+export function hookEvents(entries: readonly unknown[]): SessionEvent[] {
+  return entries.flatMap((entry) => {
+    const failed = hookFailure(entry);
+    return failed === null ? blockedCalls(entry) : [failed];
+  });
 }

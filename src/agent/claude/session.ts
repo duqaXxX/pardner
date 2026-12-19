@@ -45,6 +45,7 @@ import {
   type ResolveSettings,
   type SettingsSource,
 } from "./advisor.ts";
+import { AgentFiles, type AgentMark } from "./agent-files.ts";
 import { CAPABILITIES } from "./capabilities.ts";
 import { DAEMON_SERVER, daemonServer } from "./daemon-tools.ts";
 import { GOAL_CLEAR, transcriptEvents } from "./goals.ts";
@@ -375,6 +376,10 @@ const TASK_RECORDS: ReadonlySet<unknown> = new Set([
   "task_notification",
   "background_tasks_changed",
 ]);
+/** Whether `event` is the end of task `task`: its notification, or a terminal `task_updated`. */
+const endsTask = (event: SessionEvent, task: string): boolean =>
+  (event.type === "task_ended" || (event.type === "task_updated" && event.terminal)) &&
+  event.taskId === task;
 const ofBackgroundTask = (record: unknown): boolean =>
   isRecord(record) && record.type === "system" && TASK_RECORDS.has(record.subtype);
 
@@ -382,6 +387,8 @@ export class ClaudeSession implements AgentSession {
   readonly events: AsyncIterable<SessionEvent>;
   readonly #config: SessionConfig;
   readonly #translator = new Translator();
+  // The files of the subagents that run, read for the hooks that failed on their calls; none without a transcript.
+  readonly #agents: AgentFiles | null;
   readonly #queue = new AsyncQueue<SessionEvent>();
   readonly #input = new AsyncQueue<SDKUserMessage>();
   readonly #query: QueryHandle;
@@ -429,6 +436,7 @@ export class ClaudeSession implements AgentSession {
   ) {
     this.#exitGraceMs = exitGraceMs;
     this.#config = config;
+    this.#agents = config.transcript === undefined ? null : new AgentFiles(config.transcript);
     this.#resolveSettings = resolveSettings;
     this.#advisor = config.advisor ?? null;
     this.events = this.#queue;
@@ -625,16 +633,54 @@ export class ClaudeSession implements AgentSession {
   /**
    * What the transcript held when `record` came (up to `until`), then `record`'s own events. Of a
    * record that came during a hidden command, the transcript gives its last saved message alone
-   * and the record gives nothing, unless it is a background task's.
+   * and the record gives nothing, unless it is a background task's; the hooks that failed reach
+   * the core all the same.
    */
-  async #handle(record: unknown, until: number | null | undefined, hidden: boolean): Promise<void> {
+  async #handle(
+    record: unknown,
+    until: number | null | undefined,
+    agent: AgentMark | null,
+    hidden: boolean,
+  ): Promise<void> {
     const written = await this.#readTranscript(until);
-    if (hidden) {
-      this.#savedOnly(written);
-      if (!ofBackgroundTask(record)) return;
-    } else for (const event of written) this.#queue.push(event);
+    const inAgent = agent === null ? [] : ((await this.#agents?.read(agent)) ?? []);
+    // The record's own events come only from a visible record or a background task's.
+    const told = !hidden || ofBackgroundTask(record);
+    // A failure whose call the translator has not seen yet (a stall of the daemon let one read
+    // take both the call's line and the hook's record) comes after the record that starts it.
+    const late: SessionEvent[] = [];
+    this.#queueRead([...written, ...inAgent], hidden, told ? late : null);
+    if (!told) return;
     // One record that fails to read must not end the session: its line logs it (`#inLine`).
-    for (const event of this.#translator.translate(record)) this.#queue.push(event);
+    const own = this.#translator.translate(record);
+    for (const event of own) this.#queue.push(event);
+    for (const event of late) this.#queue.push(event);
+    // The record that ends the agent's task read its file once more: the reader goes.
+    if (agent !== null && own.some((event) => endsTask(event, agent.file.task)))
+      this.#agents?.ended(agent);
+  }
+
+  /**
+   * What a read of the transcript or of an agent's file tells. The hidden command's lines are this
+   * process's own: their last saved message still reaches the core, which reads what another
+   * process wrote after it (`turnsAfter`). Without it, the command's prompt was taken for a
+   * terminal's turn and the client dropped, and a resume loses a model the command set (measured
+   * 2026-12-01, CLI 2.1.332). A hook that failed is the owner's whatever runs: a hidden command
+   * beside a background agent reads the agent's file and the main transcript all the same. A
+   * failure whose call the translator has not seen is put in `late` when there is one.
+   */
+  #queueRead(events: readonly SessionEvent[], hidden: boolean, late: SessionEvent[] | null): void {
+    for (const event of events) {
+      if (event.type === "hook_failed" && late !== null && !this.#callKnown(event.callId))
+        late.push(event);
+      else if (!hidden || event.type === "hook_failed" || event.type === "message_saved")
+        this.#queue.push(event);
+    }
+  }
+
+  /** A call the translator started (the failure of one that ended too is a row of its line), or none. */
+  #callKnown(call: string | null): boolean {
+    return call === null || this.#translator.known(call);
   }
 
   /**
@@ -644,8 +690,8 @@ export class ClaudeSession implements AgentSession {
    * that never exists), one more hidden read follows, with a mark taken in line. A mark that is
    * valid is kept: the caller is resolved at the `result`, so the next prompt may already be
    * running and a mark taken here could cover its lines. On the two paths that do take it, it can
-   * cover next-turn lines already written: of those only the last saved message reaches the core
-   * (through `#savedOnly`). Left as they were: a line flushed after
+   * cover next-turn lines already written: of those only the last saved message and the hooks that
+   * failed reach the core (through `#queueRead`). Left as they were: a line flushed after
    * this read, and a `stat` that keeps failing past the end of the command, are read with a later
    * record.
    */
@@ -657,18 +703,8 @@ export class ClaudeSession implements AgentSession {
     if (transcript === undefined) return;
     const moved = transcript.path !== pathAtMark;
     if (until !== null && until !== undefined && !moved) return;
-    this.#savedOnly(await this.#readTranscript(null));
-    this.#savedOnly(await this.#readTranscript(transcript.mark()));
-  }
-
-  /**
-   * The hidden command's lines are this process's own: their last saved message still reaches the
-   * core, which reads what another process wrote after it (`turnsAfter`). Without it, the
-   * command's prompt was taken for a terminal's turn and the client dropped, and a resume loses
-   * a model the command set (measured 2026-12-01, CLI 2.1.332).
-   */
-  #savedOnly(events: readonly SessionEvent[]): void {
-    for (const event of events) if (event.type === "message_saved") this.#queue.push(event);
+    this.#queueRead(await this.#readTranscript(null), true, null);
+    this.#queueRead(await this.#readTranscript(transcript.mark()), true, null);
   }
 
   /**
@@ -749,10 +785,11 @@ export class ClaudeSession implements AgentSession {
           this.#startRefused = record.is_error === true;
         }
         const until = this.#markOf(record);
+        const agent = this.#agents?.take(record) ?? null;
         const pathAtMark = this.#config.transcript?.path ?? null;
         const command = this.#command;
         if (command !== null) this.#readCommand(command, record);
-        this.#inLine(() => this.#handle(record, until, command !== null), "a record");
+        this.#inLine(() => this.#handle(record, until, agent, command !== null), "a record");
         if (command !== null && this.#command === null) {
           this.#inLine(
             () => this.#dropCommandLines(until, pathAtMark),

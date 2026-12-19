@@ -46,7 +46,7 @@ test("the app's own window: the built page, a locked-down engine, the contract's
   // The proxy leads nowhere, for the loopback too: `<-loopback>` removes its implicit bypass.
   assert.equal(live.proxy.loopback, "PROXY 127.0.0.1:9");
   assert.equal(live.proxy.outside, "PROXY 127.0.0.1:9");
-  assert.equal(live.resolverRule, "MAP * ~NOTFOUND");
+  assert.equal(live.resolverRule, "MAP * ^NOTFOUND");
   assert.equal(live.hasLock, true);
   assert.equal(live.schemeHandled, true);
   assert.equal(live.userData, outcome.userData);

@@ -1,7 +1,11 @@
 /** A call's path and title as drawn. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { relativePath, titleParts } from "../../../desktop/pages/shared/rows/tool-title.ts";
+import {
+  previewParts,
+  relativePath,
+  titleParts,
+} from "../../../desktop/pages/shared/rows/tool-title.ts";
 
 const FOLDER = "/srv/example/project";
 
@@ -76,4 +80,35 @@ test("a title splits into its verb and its subject, at the first colon", () => {
     subject: "",
     isPath: false,
   });
+});
+
+test("a preview's title is read as its verb and the path in the parentheses", () => {
+  assert.deepEqual(previewParts("Write(src/a.ts)"), {
+    verb: "Write",
+    subject: "src/a.ts",
+    isPath: true,
+  });
+  assert.deepEqual(previewParts("Update(a (copy).txt)"), {
+    verb: "Update",
+    subject: "a (copy).txt",
+    isPath: true,
+  });
+  assert.equal(
+    previewParts("Write(a)(b)")?.subject,
+    "a)(b",
+    "the first parenthesis opens it, the last closes it",
+  );
+});
+
+test("a title that is not a verb and a path in parentheses is no preview's", () => {
+  for (const title of [
+    "Write",
+    "Write()",
+    "(a.txt)",
+    "Write(a.txt",
+    "Write(a.txt) done",
+    "Read: a.txt",
+    "",
+  ])
+    assert.equal(previewParts(title), undefined, title);
 });

@@ -927,6 +927,7 @@ test("a background command is a task of the call that launched it", () => {
       description: "Sleep for 5 seconds then print done",
       callId: call,
       agentType: null,
+      effort: null,
       background: true,
       parentTaskId: null,
     },
@@ -941,6 +942,7 @@ test("a background command is a task of the call that launched it", () => {
       status: "completed",
       summary: 'Background command "Sleep for 5 seconds then print done" completed (exit code 0)',
       durationMs: null,
+      calls: null,
       callId: call,
       report: null,
       reportSent: false,
@@ -962,6 +964,7 @@ test("a subagent is a task with its progress and the time it took", () => {
       description: "Run ls and report contents",
       callId: call,
       agentType: "general-purpose",
+      effort: null,
       background: true,
       parentTaskId: null,
     },
@@ -1007,6 +1010,7 @@ test("a task no call started names none", () => {
       description: "/list-files",
       callId: null,
       agentType: "general-purpose",
+      effort: null,
       background: false,
       parentTaskId: null,
     },
@@ -1018,6 +1022,7 @@ test("a task no call started names none", () => {
       status: "completed",
       summary: "/list-files",
       durationMs: null,
+      calls: null,
       callId: null,
       report: null,
       reportSent: false,
@@ -1709,14 +1714,9 @@ test("a Monitor whose command exits in a turn is named by the fold of its notifi
   ]);
 });
 
-// The model a call's agent ran on: `resolvedModel` of the Agent call's
-// `tool_use_result` (Claude Code 2.1.286, `subagent`, `subagent-foreground`), against the
-// `message.model` of the main thread's last assistant message. The recordings run their session
-// and their subagent on one model, so a session on another is the recording with the main
-// thread's `message.model` altered.
-
-const SONNET = "claude-sonnet-5-5";
-const SYNTHETIC_MODEL = "<synthetic>";
+// The model a call's agent ran on: `resolvedModel` of the Agent call's `tool_use_result`
+// (Claude Code 2.1.286, `subagent`, `subagent-foreground`), whatever the model of the main thread:
+// the head of an agent names its model always (agents design, Q2).
 
 /** The `call_ended` events of a recording whose main thread ran on `model`. */
 function agentEnds(name: string, model: string | null): EventOf<"call_ended">[] {
@@ -1732,58 +1732,28 @@ function agentEnds(name: string, model: string | null): EventOf<"call_ended">[] 
   return ended;
 }
 
-test("a background agent on another model than the session's ends its call with that model", () => {
-  const launched = agentEnds("subagent", SONNET).find((e) => e.output?.startsWith("Async agent"));
-  assert.equal(launched?.model, HAIKU);
+test("a background agent's launch ends its call with the model the agent ran on, whatever the session's", () => {
+  for (const model of ["claude-sonnet-5-5", null]) {
+    const launched = agentEnds("subagent", model).find((e) => e.output?.startsWith("Async agent"));
+    assert.equal(launched?.model, HAIKU, String(model));
+  }
 });
 
-test("a foreground agent on another model than the session's ends its call with that model", () => {
-  const ended = agentEnds("subagent-foreground", SONNET).filter((e) => e.model !== null);
-  assert.deepEqual(
-    ended.map((e) => e.model),
-    [HAIKU],
-  );
-});
-
-test("an agent on the session's own model ends its call with none", () => {
-  for (const name of ["subagent", "subagent-foreground", "background-forms"]) {
+test("a foreground agent ends its call with the model it ran on, on the session's own model too", () => {
+  for (const model of ["claude-sonnet-5-5", null]) {
+    const ended = agentEnds("subagent-foreground", model).filter((e) => e.model !== null);
     assert.deepEqual(
-      agentEnds(name, null).filter((e) => e.model !== null),
-      [],
-      name,
+      ended.map((e) => e.model),
+      [HAIKU],
+      String(model),
     );
   }
-});
-
-test("a message Claude Code wrote itself does not change the session's model", () => {
-  // A local command's answer comes as an assistant message whose model is `<synthetic>`
-  // (recorded: `usage.jsonl`); an agent started after it still compares with the real model.
-  const synthetic = sdkRecords("usage").find(
-    (wire) => wire.type === "assistant" && (wire.message as JsonObject).model === SYNTHETIC_MODEL,
-  );
-  assert.ok(synthetic);
-  const translator = new Translator();
-  const ended: EventOf<"call_ended">[] = [];
-  for (const [index, wire] of sdkRecords("subagent").entries()) {
-    if (index === 0) translator.translate(synthetic);
-    ended.push(...of(translator.translate(wire), "call_ended"));
-    if (wire.type === "assistant" && wire.parent_tool_use_id === null) {
-      translator.translate(synthetic);
-    }
-  }
-  assert.deepEqual(
-    ended.filter((e) => e.model !== null),
-    [],
-  );
 });
 
 test("a result that names no model ends its call with none", () => {
   const translator = new Translator();
   for (const wire of sdkRecords("subagent")) {
     let record = wire;
-    if (wire.type === "assistant" && wire.parent_tool_use_id === null) {
-      record = { ...wire, message: { ...(wire.message as JsonObject), model: SONNET } };
-    }
     if (wire.tool_use_result !== undefined && wire.tool_use_result !== null) {
       const { resolvedModel: _gone, ...rest } = wire.tool_use_result as JsonObject;
       record = { ...record, tool_use_result: rest };
@@ -1791,6 +1761,88 @@ test("a result that names no model ends its call with none", () => {
     for (const event of of(translator.translate(record), "call_ended"))
       assert.equal(event.model, null);
   }
+});
+
+// `agent-effort.jsonl`: a background agent asked with `effort: "low"`, Claude Code 2.1.352,
+// TypeScript SDK 0.3.352 (2026-12-19, scrubbed): the effort is in the Agent call's input alone.
+
+test("a task takes the effort its Agent call asked for, by the call's id", () => {
+  const [started] = of(events("agent-effort"), "task_started");
+  assert.equal(started?.agentType, "implementer");
+  assert.equal(started?.effort, "low");
+});
+
+test("a task whose call asked no effort, or a task of no call, has none", () => {
+  const records = sdkRecords("agent-effort");
+  const call = records[0] as JsonObject;
+  const message = call.message as JsonObject;
+  const [use = {}] = message.content as JsonObject[];
+  const { effort: _gone, ...input } = use.input as JsonObject;
+  const bare = { ...call, message: { ...message, content: [{ ...use, input }] } };
+  const translator = new Translator();
+  translator.translate(bare);
+  assert.equal(of(translator.translate(records[1] as JsonObject), "task_started")[0]?.effort, null);
+  const { tool_use_id: _call, ...orphan } = records[1] as JsonObject;
+  assert.equal(of(new Translator().translate(orphan), "task_started")[0]?.effort, null);
+  // Not a level: a number, a sentence, a word too long to be one.
+  for (const effort of [3, "very high", "x".repeat(33), "", "high\n"]) {
+    const odd = { ...use, input: { ...input, effort } };
+    const other = new Translator();
+    other.translate({ ...call, message: { ...message, content: [odd] } });
+    assert.equal(
+      of(other.translate(records[1] as JsonObject), "task_started")[0]?.effort,
+      null,
+      String(effort),
+    );
+  }
+  // Every level `AgentInput.effort` declares is one.
+  for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
+    const named = { ...use, input: { ...input, effort } };
+    const other = new Translator();
+    other.translate({ ...call, message: { ...message, content: [named] } });
+    assert.equal(of(other.translate(records[1] as JsonObject), "task_started")[0]?.effort, effort);
+  }
+});
+
+test("only an Agent call's effort goes to its task: another tool's input is not an agent's effort", () => {
+  const records = sdkRecords("agent-effort");
+  const call = records[0] as JsonObject;
+  const message = call.message as JsonObject;
+  const [use = {}] = message.content as JsonObject[];
+  const translator = new Translator();
+  translator.translate({ ...call, message: { ...message, content: [{ ...use, name: "Bash" }] } });
+  assert.equal(of(translator.translate(records[1] as JsonObject), "task_started")[0]?.effort, null);
+});
+
+test("an effort of a call that ended is not given to a later task", () => {
+  const records = sdkRecords("agent-effort");
+  const translator = new Translator();
+  for (const wire of records.slice(0, 3)) translator.translate(wire);
+  const again = translator.translate(records[1] as JsonObject);
+  assert.equal(of(again, "task_started")[0]?.effort, null);
+});
+
+test("a call's effort is read once, by its task: a call that never ends keeps none", () => {
+  // `memory.efforts` would hold the entry of a call whose result never comes.
+  const records = sdkRecords("agent-effort");
+  const translator = new Translator();
+  translator.translate(records[0] as JsonObject);
+  assert.equal(
+    of(translator.translate(records[1] as JsonObject), "task_started")[0]?.effort,
+    "low",
+  );
+  assert.equal(of(translator.translate(records[1] as JsonObject), "task_started")[0]?.effort, null);
+});
+
+test("a task's end carries the calls the agent made, none when it reports none", () => {
+  const [ended] = of(events("agent-effort"), "task_ended");
+  assert.equal(ended?.calls, 1);
+  const records = sdkRecords("agent-effort");
+  const notification = records[4] as JsonObject;
+  const { usage: _usage, ...bare } = notification;
+  assert.equal(of(new Translator().translate(bare), "task_ended")[0]?.calls, null);
+  const odd = { ...notification, usage: { tool_uses: "many", duration_ms: 5 } };
+  assert.equal(of(new Translator().translate(odd), "task_ended")[0]?.calls, null);
 });
 
 // `effort-model-commands.jsonl`: `/effort low`, `/model haiku`, `/model sonnet` and an ordinary

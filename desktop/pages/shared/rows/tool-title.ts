@@ -36,3 +36,13 @@ export function titleParts(
     (subject === path || (subject.endsWith("…") && path.startsWith(subject.slice(0, -1))));
   return { verb, subject: isPath ? relativePath(path, folder) : subject, isPath };
 }
+
+/**
+ * A preview's title as its verb and its path: the core writes it `Write(src/a.ts)`, the path as the terminal names it, so that it is none
+ * to rewrite. None for any other title.
+ */
+export function previewParts(title: string): TitleParts | undefined {
+  const match = /^([^(]+)\((.+)\)$/s.exec(title);
+  const [, verb, subject] = match ?? [];
+  return verb === undefined || subject === undefined ? undefined : { verb, subject, isPath: true };
+}

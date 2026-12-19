@@ -302,7 +302,12 @@ const replies = async () =>
 
 test("a reply of the thread opens its window: from an agent's head and from Show", async () => {
   const talk = new Talk();
-  talk.line("Agent(look)", { agent: "look", message: true, output: "The **whole** reply" });
+  talk.line("Message from @look", {
+    agent: "look",
+    agentType: "look",
+    message: true,
+    output: "The **whole** reply",
+  });
   talk.line("A note", { message: true, output: "A note's body" });
   await app(talk);
   await openThread(talk.prompt);
@@ -310,7 +315,7 @@ test("a reply of the thread opens its window: from an agent's head and from Show
   await page.click(`${PANEL} .pd-call-show`);
   await waitFor("both windows", async () => (await replies()).length === 2);
   assert.deepEqual(await replies(), [
-    { kind: "reply", title: "Agent replied", output: "The **whole** reply" },
+    { kind: "reply", title: "Message from @look", output: "The **whole** reply" },
     { kind: "reply", title: "A note", output: "A note's body" },
   ]);
 });
@@ -319,7 +324,12 @@ test("Show under a typed word opens the reply's window too", async () => {
   const talk = new Talk();
   const word = talk.word("/context");
   talk.under(word, "A note", { message: true, output: "Under a word" });
-  talk.under(word, "Agent(look)", { agent: "look", message: true, output: "An agent's" });
+  talk.under(word, "Message from @look", {
+    agent: "look",
+    agentType: "look",
+    message: true,
+    output: "An agent's",
+  });
   await app(talk);
   const answered = "#pd-conversation .pd-answered";
   await page.until(has(`${answered} .pd-call-show`));
@@ -332,7 +342,7 @@ test("Show under a typed word opens the reply's window too", async () => {
   await waitFor("both windows", async () => (await replies()).length === 2);
   assert.deepEqual(await replies(), [
     { kind: "reply", title: "A note", output: "Under a word" },
-    { kind: "reply", title: "Agent replied", output: "An agent's" },
+    { kind: "reply", title: "Message from @look", output: "An agent's" },
   ]);
 });
 

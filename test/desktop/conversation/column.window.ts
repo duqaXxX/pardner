@@ -401,7 +401,7 @@ test("under a typed word stand the thread's rows, 8 apart, each named, with the 
     { top: number; bottom: number },
   ];
   assert.equal(head.top - fold.bottom, 8);
-  assert.equal(body.top - head.bottom, 2, "a preview's rows stay joined to their head");
+  assert.equal(body.top - head.bottom, 8, "a preview's body stands 8 under its head");
   assert.equal(said.top - body.bottom, 8);
   assert.equal(await count(page, `${rows} .pd-msg-head`), 1, "each message draws its head");
   assert.deepEqual(await texts(page, `${under} > .pd-note`), ["Worked for 9s"]);

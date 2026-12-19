@@ -404,13 +404,15 @@ export class RelayProvider implements ChatProvider {
       return (first ? order.row(ref, name, token, send) : send()).catch(() => false);
     };
     const writing = () => !!reference && !finished && !inbound.closed(reference);
-    // A line's edit follows when its status, task, output or preview changed; at the turn's end, when any field did.
+    // A line's edit follows when its status, task, output, model, hook failures or preview changed; at the turn's end, when any field did.
     const changed = (a: TaskUpdate, b: TaskUpdate, any: boolean) =>
       any
         ? JSON.stringify(a) !== JSON.stringify(b)
         : a.status !== b.status ||
           a.task !== b.task ||
           a.output !== b.output ||
+          a.model !== b.model ||
+          JSON.stringify(a.hookFailures) !== JSON.stringify(b.hookFailures) ||
           JSON.stringify(a.preview) !== JSON.stringify(b.preview);
     const update = async (u: TaskUpdate, closing: boolean) => {
       const held = lines.get(u.id);

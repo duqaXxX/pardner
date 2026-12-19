@@ -31,7 +31,7 @@ The functions of this page:
 |---|---|
 | The mascot dimmed | The Mac is not paired, or the link is unreached, refused for another key or ended; also before the panel's first reading |
 | The mascot | Paired, with nothing waiting or running. A link that is reconnecting keeps the state of what the app holds |
-| A blue dot | A session runs and none waits for you |
+| An amber dot | A session runs and none waits for you |
 | A red dot and a number | The number of sessions that wait for you, as the panel lists them |
 
 - `Menu bar item` in [Settings](desktop-settings.md), General, shows or removes it. It is `Yes` by default.
