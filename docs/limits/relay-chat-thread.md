@@ -60,14 +60,14 @@ The sections of this page:
 
 ### A thread's title, model and mode, session line and cost in the app
 
-The bot writes each of them as a [field message](../architecture/field-messages.md#a-threads-field-messages), and the app loads the newest of each with the thread's opening message, however much of the thread it holds. What stays different:
+The bot writes each of them as a [field message](../architecture/field-messages.md#a-threads-field-messages), and the app holds them with their thread, which it has whole or not at all. What stays different:
 
 - A thread titled before the bot was updated gets its title at the updated bot's first start, and its model, mode, session line and cost at its next turn. A thread whose bot never comes back, or whose session is no longer on disk, shows what the messages the app holds say.
-- With a bot older than the field messages, a new app reads all of them from the messages it holds, so a long thread can show none.
+- With a bot older than the field messages, a new app reads all of them from the thread's other messages.
 - With a bot updated first, an app that is not updated shows what it showed before, and it downloads a thread it does not hold whole the first time in a launch that a field message of that thread arrives live: at the bot's first start that is every thread that gets its title then. Updating the apps on every Mac before the bot avoids it. The relay needs no update.
 - A bot downgraded after it wrote them: a new app keeps showing its last values over what the older bot writes.
 - The cost is written with the session line, so after a second person joins the channel it leaves at the thread's next turn.
-- A member who joined later and has no key for the messages of that time sees no value from them. When the newest value of a kind does not open or does not read on a Mac, an older one is not always loaded, and the app falls back to what the messages it holds say.
+- A member who joined later and has no key for the messages of that time sees no value from them. When the newest value of a kind does not open or does not read on a Mac, the app shows the newest older one that does and, with none, what the thread's other messages say.
 - A value the bot could not queue stays at the older one until the bot next writes it.
 - A relay whose store went back in time gives an older value until the next write.
 - The older values stay on the relay, encrypted, until the thread is deleted: a turn adds one or two small messages.
@@ -99,8 +99,10 @@ The state is a field message an app writes, encrypted as the channel's messages 
 - A value picked while the Mac is offline is shown on that Mac until it is sent, and it replaces a newer one when it is sent.
 - A Mac with no key for the newest value shows the thread as `Active` with the label disabled.
 - An app older than the state shows none. When a state arrives live for a thread it does not hold, it downloads that thread whole. A state written on an old thread also brings that thread's opening message into the newest page such an app reads.
-- In a channel shared with another person no state is read, your own included, and every thread stays `Active`, as no note is read there either. The app downloads the newest messages of every thread there. Sharing a channel is not built yet.
-- Each start of the app downloads the newest state each device wrote in each thread and, of each thread not `Done`, its opening message, its fields and its newest 10 messages. Until you close them, every thread written before states existed is downloaded so.
+- In a channel shared with another person no state is read, your own included, and every thread stays `Active`, as no note is read there either. The app downloads every thread there whole. Sharing a channel is not built yet.
+- Each start of the app downloads the newest state each device wrote in each thread and, whole, each thread not `Done`. Until you close them, every thread written before states existed is downloaded so.
+- A thread is shown once all of it has arrived. A thread with many messages appears later than a short one, and one the relay refuses to send stays out, with a spinner in place of the counts of its channel.
+- While a thread is `Done` no dot says the bot wrote in it; the dot shows if the thread is taken back. A `Done` set on one Mac does not mark the thread read on another, which may then show the dot for replies read on the first.
 - The relay reads no state. It does see which threads have a state field, so it knows that a thread with none is `Active`. A relay that watches what the app asks also tells a `Done` thread from one that is not. It cannot tell `Active` from `To verify`.
 - A pick that fails after you have moved away is taken by the first window that then shows the thread's state. A window that had shown it before the failure says `Not saved.`; one that had not, such as a window just opened, says nothing and shows the saved value, and no other window says it afterwards.
 - `Not saved.` stays until your next pick, so it can stand beside a value another Mac saved meanwhile: it is about the pick that failed.

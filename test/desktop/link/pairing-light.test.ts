@@ -269,7 +269,7 @@ test("what the connection tells is what the pages read, in its order", async () 
       kind: 1,
     }),
     { do: "page", page: 1, channel: fill(1), done: false },
-    { do: "loaded" },
+    { do: "loaded", heads: new Map(), passed: new Map() },
     { do: "dropped", channel: fill(1), gone: [] },
     unreached(),
     reached,
@@ -282,7 +282,7 @@ test("what the connection tells is what the pages read, in its order", async () 
       .told("link:reading")
       .slice(before)
       .map((m) => m.is),
-    ["delivered", "page", "loaded", "dropped", "unreached", "delivered"],
+    ["delivered", "page", "loaded", "dropped", "unreached", "reached", "delivered"],
   );
 });
 

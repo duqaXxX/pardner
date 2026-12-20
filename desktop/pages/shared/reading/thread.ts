@@ -893,19 +893,11 @@ export function queued(thread: Thread): ReadonlySet<string> {
 }
 
 /**
- * Whether the bot has not taken the prompt yet: it is sent (no start, no answer) and the thread holds nothing of the bot after it. A word typed in
- * the thread gets a `tell` text and no start, so it stays sent for good: the bot's text under it says it was taken. The opening prompt is settled
- * instead: a page can hold a root whose start and answer are not on it.
+ * Whether the bot has not read the prompt: it is sent, and no start, answer, cut or not-read names it. The bot writes a start for every
+ * prompt it reads, words and commands included (`BotReader` of `src/protocol`), and a thread on the screens is whole.
  */
 export function awaitsBot(thread: Thread, prompt: Ref): boolean {
-  const key = refKey(prompt);
-  if (thread.prompts.get(key) !== "sent") return false;
-  if (thread.root && key === thread.root.key) return thread.settlement === undefined;
-  const at = thread.items.findIndex((item) => item.item === "message" && item.key === key);
-  if (at < 0) return true;
-  return !thread.items
-    .slice(at + 1)
-    .some((item) => item.item !== "message" || item.sender === thread.bot);
+  return thread.prompts.get(refKey(prompt)) === "sent";
 }
 
 /** Whether `m` is a work's end of the session's bot: the line under a reply, which is no reply itself. */

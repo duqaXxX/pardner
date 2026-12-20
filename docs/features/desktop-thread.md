@@ -20,7 +20,7 @@ The functions of this page:
 - [The Electron app gives a thread a state: Active, To verify or Done](#the-electron-app-gives-a-thread-a-state-active-to-verify-or-done)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
 - [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
-- [The Electron app's thread column stays at its end and loads older replies at the top](#the-electron-apps-thread-column-stays-at-its-end-and-loads-older-replies-at-the-top)
+- [The Electron app's thread column stays at its end](#the-electron-apps-thread-column-stays-at-its-end)
 - [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
 - [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
 - [The Electron app shows a hook that failed under the call or the agent it ran for](#the-electron-app-shows-a-hook-that-failed-under-the-call-or-the-agent-it-ran-for)
@@ -183,8 +183,10 @@ The functions of this page:
   saved value. It stays until your next pick.
 - While the newest state cannot be read on this Mac, the label says `Active` and is disabled.
 - A thread that is no session (a message between people, or a typed word's) has no state.
-- After the first screen, the app downloads every thread's state and, of each thread that is not `Done`, the opening
-  message and the newest 10 messages, however old the thread is.
+- After the first screen, the app downloads every thread's state and, whole, each thread that is not `Done`, however
+  old it is.
+- A thread appears only once all its messages have arrived, in a channel, in the panel and on the board, so what is
+  said of it (its state, its replies, `Waiting for you`) is read from the whole of it.
 
 ## The Electron app's thread column lists the opening message and the replies by day
 
@@ -224,7 +226,7 @@ The functions of this page:
 - A scheduled run opens with `Scheduled task started at HH:mm`.
 - A request is a [card that answers it](desktop-requests.md#the-electron-app-answers-a-bots-request-with-a-card-of-its-type).
 
-## The Electron app's thread column stays at its end and loads older replies at the top
+## The Electron app's thread column stays at its end
 
 - Test suite: `test/desktop/thread/list-scroll.window.ts`, `test/desktop/column/follow.test.ts`
 - Probe: n/a: the app does not use the SDK
@@ -235,8 +237,7 @@ The functions of this page:
 
 - A thread opens at its newest reply; a short one starts under the top. While the end is in view the list stays
   there, and a reader who scrolled up is not moved.
-- While older replies may exist, reaching the top asks for them. They appear between the opening message and the
-  replies held: the first reply in view stays where it is, so the opening message leaves the view upward.
+- A thread is drawn with all its replies or not at all, so reaching the top of the column loads nothing more.
 - A test paints a thread of 1,000 rows in under 3 s, a limit with room for a slow CI runner (153 ms on an
   Apple silicon Mac with Electron 45.6.1, 2026-12-09).
 

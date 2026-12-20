@@ -6,7 +6,7 @@
 import type { DevicesState, HostApi, Reading } from "../../../host-interface.ts";
 import { answerName } from "./answer-name.ts";
 import { type History, paging } from "./history.ts";
-import { type Hex, isRecord, type Ref, readBytesId, readHex, refKey } from "./ids.ts";
+import { type Hex, isRecord, type Ref, readBytesId, readHex, refKey, toHex } from "./ids.ts";
 import {
   emptyReading,
   type ReadingState,
@@ -26,8 +26,13 @@ import {
 export interface HistoryState {
   /** The start set is answered, until a relay restart asks again. */
   readonly loaded: boolean;
-  /** Every thread's state and the digest of each thread not `done` are held (thread state design 5 point 2): the board's open groups are complete. */
+  /** Every thread's state, and each thread not `done` whole, are held (thread state design 5 point 2): the board's open groups are complete. */
   readonly stated: boolean;
+  /** The threads on their way (whole-threads design 4): everything until the link says the start ended, then these channels. */
+  readonly coming: Coming;
+  /** Each channel's newest header when `loaded` was told, and where the pass that led to it ended: what the notifier starts from. */
+  readonly heads: ReadonlyMap<Hex, number>;
+  readonly passed: ReadonlyMap<Hex, number>;
   /** The link reported a state in which no read ends. */
   readonly stopped: boolean;
   /** Whether the start's cover may go: no read will end, or the start set is answered and there is no channel to show or the shown one's first page is. */
@@ -42,6 +47,28 @@ export interface HistoryState {
   /** A board go ended on the board, until a reset: its rows are drawn, before that it waits. */
   readonly boardOpened: boolean;
 }
+
+export interface Coming {
+  readonly all: boolean;
+  readonly channels: ReadonlySet<Hex>;
+}
+
+/** A page that has heard none is loading. */
+const EVERYTHING: Coming = { all: true, channels: new Set() };
+
+/**
+ * Whether what is counted over `channel`, or over every channel, may still lack a thread that is on its way: no number is said then. Not once
+ * no read will end: what is held is all there is to say.
+ */
+export const isComing = (
+  history: Pick<HistoryState, "coming" | "stopped">,
+  channel?: Hex,
+): boolean =>
+  !history.stopped &&
+  (history.coming.all ||
+    (channel === undefined
+      ? history.coming.channels.size > 0
+      : history.coming.channels.has(channel)));
 
 /** What the history's pages write: the rest of `HistoryState` the store makes from the link's events. */
 export type Paging = Pick<
@@ -98,6 +125,9 @@ export type ReadingHost = Pick<HostApi, "onReading" | "onDevices" | "page" | "fl
 const START: HistoryState = {
   loaded: false,
   stated: false,
+  coming: EVERYTHING,
+  heads: new Map(),
+  passed: new Map(),
   stopped: false,
   startEnded: false,
   asking: new Set(),
@@ -136,7 +166,25 @@ const linkOf = (views: readonly unknown[]): Partial<HistoryState> => {
     ...(said.some((v) => v.do === "incarnation" && v.changed === true) && {
       loaded: false,
       stated: false,
+      coming: EVERYTHING,
     }),
+  };
+};
+
+/** The `heads` and `passed` of a `loaded` effect; empty where the event carries none. */
+const positionsOf = (effect: unknown): Pick<HistoryState, "heads" | "passed"> => {
+  const read = (map: unknown): ReadonlyMap<Hex, number> =>
+    map instanceof Map ? (map as Map<Hex, number>) : new Map();
+  const { heads, passed } = isRecord(effect) ? effect : {};
+  return { heads: read(heads), passed: read(passed) };
+};
+
+/** A `coming` effect, its channels as ids. */
+const comingOf = (effect: unknown): Coming => {
+  const { all, channels } = isRecord(effect) ? effect : {};
+  return {
+    all: all === true,
+    channels: new Set(listOf(channels).flatMap((c) => (c instanceof Uint8Array ? [toHex(c)] : []))),
   };
 };
 
@@ -253,14 +301,20 @@ export function startReading(
         break;
       }
       case "loaded":
-        put(reading, { loaded: true });
+        put(reading, { loaded: true, ...positionsOf(event.value) });
         pages?.loaded();
+        break;
+      case "coming":
+        put(reading, { coming: comingOf(event.value) });
         break;
       case "states":
         put(reading, { stated: true });
         break;
       case "page":
         pages?.page(event.value);
+        break;
+      case "reached":
+        put(reading, { stopped: false });
         break;
       case "unreached":
         put(reading, { stopped: true });

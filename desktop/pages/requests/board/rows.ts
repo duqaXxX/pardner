@@ -8,7 +8,7 @@ import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { type Message, refOf } from "../../shared/reading/message.ts";
+import type { Message } from "../../shared/reading/message.ts";
 import {
   elapsed,
   endedWords,
@@ -19,7 +19,6 @@ import {
 import type { OwnerRequest } from "../../shared/reading/owner-request.ts";
 import {
   type AnswerGroup,
-  awaitsBot,
   lineState,
   newestPrompt,
   type Thread,
@@ -226,11 +225,10 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
       ...detailed(runningDetail(thread, folder)),
     };
   }
-  const prompt = newestPrompt(thread);
+  // A prompt to another bot says nothing of this session's work.
+  const prompt = newestPrompt(thread, thread.bot);
   const status = prompt && thread.prompts.get(prompt.key);
-  // Sent and not taken, by the thread's own rule: a root held without its answer (a page below it) or a word the bot answered in the
-  // thread stays sent, and the bot's sign after it says it was taken.
-  if (prompt && status === "sent" && awaitsBot(thread, refOf(prompt)))
+  if (prompt && status === "sent")
     return { ...base, group: "running", chip: "Queued", time: { is: "waited", at: prompt.time } };
   return {
     ...base,

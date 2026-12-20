@@ -227,6 +227,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     link: shell.link,
     viewer,
     deletions,
+    marks: shell.marks,
     sending: openSent.sending,
   });
   const versions = useSyncExternalStore(panels.updates.subscribe, panels.updates.get);

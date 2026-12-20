@@ -7,7 +7,9 @@ import type { HostApi } from "../../host-interface.ts";
 import { rowLooks } from "../requests/board/board.ts";
 import { SessionRow } from "../requests/board/row.tsx";
 import type { Row } from "../requests/board/rows.ts";
+import { Counting } from "../shared/components/counting.tsx";
 import { activeBotsOf } from "../shared/presence.ts";
+import { isComing } from "../shared/reading/store.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import type { Panel } from "./engine.ts";
 import { panelBoard, panelStatus } from "./model/panel.ts";
@@ -52,7 +54,11 @@ function useFit(host: HostApi, page: RefObject<HTMLElement | null>): void {
 /** The header, the two groups of rows and the usage boxes of the paired screen. */
 function Sessions({ panel }: { panel: Panel }) {
   const { host, answers, stop } = panel;
-  const { reading } = useSyncExternalStore(panel.reading.subscribe, panel.reading.snapshot);
+  const { reading, history } = useSyncExternalStore(
+    panel.reading.subscribe,
+    panel.reading.snapshot,
+  );
+  const counting = isComing(history);
   const { devices, light, present } = useSyncExternalStore(panel.link.subscribe, panel.link.get);
   const activeBots = useMemo(() => activeBotsOf(devices), [devices]);
   // The waiting and running groups do not depend on the clock; a row's time counts on its own.
@@ -68,7 +74,7 @@ function Sessions({ panel }: { panel: Panel }) {
       <section className="pd-board-group">
         <h2 className="pd-board-heading">
           {title}
-          <span className="pd-board-count">{rows.length}</span>
+          {counting ? <Counting /> : <span className="pd-board-count">{rows.length}</span>}
         </h2>
         <div className="pd-board-rows">
           {rows.map((row) => (
@@ -94,7 +100,7 @@ function Sessions({ panel }: { panel: Panel }) {
     <>
       <header className="pd-panel-header">
         <h1>Pardner</h1>
-        <span>{board.summary}</span>
+        <span>{counting ? <Counting /> : board.summary}</span>
       </header>
       {board.waiting.length + board.running.length > 0 && (
         <div className="pd-panel-list scroll">

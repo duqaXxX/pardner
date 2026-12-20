@@ -14,6 +14,7 @@ import { PAINT_LIMIT_MS } from "../../window/paint-limit.ts";
 import {
   answered,
   arrangement,
+  arrived,
   calls,
   choose,
   chosen,
@@ -86,6 +87,7 @@ async function first(event = linkEvents()) {
     NAMED,
     arrangement(SECTIONS),
     { is: "loaded" },
+    arrived,
   );
   await waitFor("the page asked", async () => (await calls(page, "page")).length === 1);
   await tell(page, answered(ONE));
@@ -151,6 +153,7 @@ test("a reconnection: the reset empties the list, the replay refills it, and the
     NAMED,
     arrangement(SECTIONS),
     { is: "loaded" },
+    arrived,
   );
   await page.emit("link:light", "connected");
   await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 4`);

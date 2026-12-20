@@ -159,9 +159,15 @@ test("a thread that waits is drawn though its state is not ticked, and the chip 
   deck.state(waits, ONE, "done", 62);
   await app(deck);
   assert.equal(await page.eval<boolean>(has(block(waits))), true);
-  assert.equal(await page.eval<boolean>(has(DOT)), true, "the closed thread's reply is not read");
-  await tick("Done");
-  assert.equal(await page.eval<boolean>(has(DOT)), false, "nothing is hidden");
+  assert.equal(await page.eval<boolean>(has(DOT)), false, "a Done thread has no unread reply");
+  await tick("Active");
+  assert.equal(
+    await page.eval<boolean>(has(DOT)),
+    true,
+    "the hidden open thread's reply is not read",
+  );
+  await tick("Active");
+  assert.equal(await page.eval<boolean>(has(DOT)), false, "nothing unread is hidden");
 });
 
 const enterBoard = async () => {

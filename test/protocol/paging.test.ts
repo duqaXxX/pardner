@@ -5,9 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idKey } from "../../src/protocol/device-log.ts";
-import { answerName, type MessageHeader, type Reference } from "../../src/protocol/messages.ts";
+import type { MessageHeader, Reference } from "../../src/protocol/messages.ts";
 import {
-  closureOf,
   fallbacks,
   membersOf,
   openThreads,
@@ -16,13 +15,11 @@ import {
   startSet,
 } from "../../src/protocol/paging.ts";
 import type { Stub } from "../../src/protocol/reading.ts";
-import { platform } from "../relay/support.ts";
 import { fill } from "../relay/world.ts";
 
 const ALICE = fill(1);
 const BOT = fill(2);
 const PROMPT = 2;
-const PART = 4;
 const ANSWER = 5;
 const CUT = 6;
 const REQUEST = 9;
@@ -59,7 +56,6 @@ class Heads {
 }
 const ref = (s: Stub): Reference => ({ device: s.h.sender, name: s.h.name });
 const positions = (list: Stub[] | undefined) => list?.map((s) => s.position);
-const answerOf = (p: Stub) => idKey(answerName(platform, ref(p)));
 const none = () => false;
 
 test("a thread is open while it holds a prompt no answer, cut or not-read of its bot names, or a request no edit of its bot names [model L5]", () => {
@@ -108,7 +104,7 @@ test("a thread's members are its root, what names it as `thread` and what names 
   const t = new Heads();
   const root = t.prompt(1);
   const notice = t.bot(3, 2, { re: ref(root) }); // a start: no thread
-  const part = t.bot(PART, 3, { re: { device: BOT, name: fill(50, 16) }, thread: ref(root) });
+  const part = t.bot(4, 3, { re: { device: BOT, name: fill(50, 16) }, thread: ref(root) });
   const other = t.prompt(4);
   t.bot(ANSWER, 5, { re: ref(other) });
   assert.deepEqual(
@@ -166,7 +162,7 @@ test("the state before a newest one that does not read is asked once the newest 
 test("a page is the newest messages below the floor that are not held, in ascending order, and says when nothing older is left [model L12]", () => {
   const t = new Heads();
   for (let i = 0; i < PAGE + 5; i++) t.add({ kind: 1, name: i % 200 });
-  const first = pageOf(t.list, t.list.length, none, answerOf, none);
+  const first = pageOf(t.list, t.list.length, none, none);
   assert.equal(first.positions.length, PAGE);
   assert.deepEqual(
     first.positions,
@@ -176,43 +172,16 @@ test("a page is the newest messages below the floor that are not held, in ascend
   assert.equal(first.lowest, 5);
   assert.equal(first.done, false);
   const held = (p: number) => p >= 5;
-  const second = pageOf(t.list, 5, held, answerOf, none);
+  const second = pageOf(t.list, 5, held, none);
   assert.deepEqual(second.positions, [0, 1, 2, 3, 4]);
   assert.equal(second.done, true);
-  const empty = pageOf(t.list, 0, none, answerOf, none);
+  const empty = pageOf(t.list, 0, none, none);
   assert.deepEqual(empty, { positions: [], lowest: undefined, done: true });
   // What is held is skipped, whatever its place.
-  assert.deepEqual(pageOf(t.list, 4, (p) => p === 2, answerOf, none).positions, [0, 1, 3]);
+  assert.deepEqual(pageOf(t.list, 4, (p) => p === 2, none).positions, [0, 1, 3]);
 });
 
-test("a page holds what its messages' `re` name, directly and as a part names its prompt's answer, and so on down, in ascending order [model L12]", () => {
-  const t = new Heads();
-  const prompt = t.prompt(1);
-  const older = t.add({ kind: 1, name: 2 });
-  t.add({ kind: 1, name: 3 });
-  const part = t.bot(PART, 4, { re: { device: BOT, name: answerName(platform, ref(prompt)) } });
-  const reply = t.add({ kind: 1, name: 5, re: ref(older) });
-  for (let i = 0; i < PAGE - 2; i++) t.add({ kind: 1, name: 10 + i });
-  const floor = t.list.length;
-  const page = pageOf(t.list, floor, none, answerOf, none);
-  assert.equal(page.lowest, part.position, "the page's own messages are its newest 100");
-  assert.equal(page.positions.length, PAGE + 2);
-  assert.deepEqual(page.positions.slice(0, 2), [prompt.position, older.position]);
-  assert.deepEqual(
-    [part, reply].map((s) => page.positions.includes(s.position)),
-    [true, true],
-  );
-  // A chain of names two steps long is followed: the closure walks what a closure names.
-  const c = new Heads();
-  const a = c.add({ kind: 1, name: 1 });
-  const b = c.add({ kind: 1, name: 2, re: ref(a) });
-  for (let i = 0; i < PAGE; i++) c.add({ kind: 1, name: 10 + i, re: i === 0 ? ref(b) : undefined });
-  const chain = pageOf(c.list, c.list.length, none, answerOf, none);
-  assert.deepEqual(chain.positions.slice(0, 2), [a.position, b.position]);
-  assert.equal(chain.positions.length, PAGE + 2);
-});
-
-test("a channel's page holds the root each message names by its thread, and a thread's page keeps to the thread's members and always asks its root [model L14, row 14]", () => {
+test("a page names its newest messages alone, whose threads the link asks whole, and a thread's page keeps to the thread's members [model L14]", () => {
   const t = new Heads();
   const root = t.prompt(1);
   t.bot(ANSWER, 2, { re: ref(root) });
@@ -220,27 +189,16 @@ test("a channel's page holds the root each message names by its thread, and a th
   const inThread = t.prompt(3, { thread: ref(root) });
   const outside = t.add({ kind: 1, name: 4 });
   const floor = t.list.length;
-  const channel = pageOf(t.list, floor, none, answerOf, none);
-  assert.equal(channel.positions.includes(root.position), true, "the root a member's header names");
+  const channel = pageOf(t.list, floor, none, none);
+  assert.equal(channel.positions.length, PAGE);
+  assert.equal(channel.positions.includes(root.position), false);
   assert.equal(channel.positions.includes(outside.position), true);
-  const thread = pageOf(t.list, floor, none, answerOf, none, ref(root));
-  assert.deepEqual(
-    thread.positions,
-    [root.position, root.position + 1, inThread.position],
-    "the members alone, the root first",
-  );
-  // The root is asked even when it is older than the thread's newest page.
-  const long = new Heads();
-  const top = long.prompt(1);
-  for (let i = 0; i < PAGE + 3; i++)
-    long.prompt(2 + (i % 150), { thread: ref(top), counter: i + 1 });
-  const page = pageOf(long.list, long.list.length, none, answerOf, none, ref(top));
-  assert.equal(page.positions.includes(top.position), true);
-  assert.equal(page.lowest !== top.position, true, "the floor does not move to the root");
-  assert.equal(page.done, false);
+  const thread = pageOf(t.list, floor, none, none, ref(root));
+  assert.deepEqual(thread.positions, [root.position, root.position + 1, inThread.position]);
+  assert.equal(thread.done, true);
 });
 
-test("a field message takes none of a page's places and leaves nothing older to ask, and neither a page nor a drop's closure follows its `thread` [model thread fields 6 point 6]", () => {
+test("a field message takes none of a page's places and leaves nothing older to ask [model thread fields 6 point 6]", () => {
   const t = new Heads();
   const root = t.prompt(1);
   const fields = new Set<number>();
@@ -256,25 +214,21 @@ test("a field message takes none of a page's places and leaves nothing older to 
   field(2);
   for (let i = 0; i < PAGE; i++) t.add({ kind: 1, name: 10 + i });
   const title = field(3);
-  const reply = t.add({ kind: 1, name: 4, re: ref(title) });
   const floor = t.list.length;
-  const page = pageOf(t.list, floor, none, answerOf, isField);
-  assert.equal(page.positions.includes(root.position), false, "no old root");
+  const page = pageOf(t.list, floor, none, isField);
   assert.deepEqual(
     page.positions,
-    [...t.list.slice(3, 2 + PAGE).map((s) => s.position), title.position, reply.position],
-    "the 100 ordinary messages, and the field the reply names by `re`",
+    t.list.slice(2, 2 + PAGE).map((s) => s.position),
+    "the 100 ordinary messages, no field",
   );
-  assert.equal(page.lowest, 3);
+  assert.equal(page.positions.includes(title.position), false);
   assert.equal(page.done, false, "the root is left");
-  const last = pageOf(t.list, 3, none, answerOf, isField);
-  assert.deepEqual(last, { positions: [0, 2], lowest: 0, done: true });
-  const fieldsOnly = pageOf(t.list, 3, (p) => p !== 1, answerOf, isField);
+  const last = pageOf(t.list, 2, none, isField);
+  assert.deepEqual(last, { positions: [0], lowest: 0, done: true });
+  const fieldsOnly = pageOf(t.list, 2, (p) => p !== 1, isField);
   assert.deepEqual(
     fieldsOnly,
     { positions: [], lowest: undefined, done: true },
     "a field alone below the floor is nothing to ask",
   );
-  const kept = closureOf(t.list, floor, [title], () => true, answerOf, isField);
-  assert.deepEqual([...kept], [title.position], "a drop keeps no root for a field");
 });

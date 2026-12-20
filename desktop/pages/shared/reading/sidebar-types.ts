@@ -35,6 +35,8 @@ export interface Arrangement {
 export interface SidebarChannel {
   readonly id: Hex;
   readonly waiting: number;
+  /** A thread of it is on its way: the count may lack it. */
+  readonly coming?: boolean;
 }
 
 export interface SidebarSnapshot {

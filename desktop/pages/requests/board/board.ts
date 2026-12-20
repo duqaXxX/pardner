@@ -62,7 +62,10 @@ export const waitingTotal = (
     return total + (channel ? waitingIn(channel) : 0);
   }, 0);
 
-/** Whether the row of a session has a reply the owner has not read: one at rest, not the thread the window draws. */
+/**
+ * Whether the row of a session has a reply the owner has not read: one at rest and not `Done`, not the thread the window draws. A `Done`
+ * thread shows no dot (whole-threads design 4).
+ */
 const unreadRow = (
   group: Session["group"],
   id: Hex,
@@ -70,7 +73,10 @@ const unreadRow = (
   marks: Pick<ReadMarks, "isUnread"> | undefined,
   drawn: string | undefined,
 ): boolean =>
-  isAtRest(group) && placeKey(id, thread.key) !== drawn && marks?.isUnread(id, thread) === true;
+  group !== "done" &&
+  isAtRest(group) &&
+  placeKey(id, thread.key) !== drawn &&
+  marks?.isUnread(id, thread) === true;
 
 /**
  * The listed channels holding a session the board's rows mark unread, those it has not drawn yet included, their ids joined by commas: a
@@ -179,7 +185,7 @@ export function buildBoard(world: BoardWorld): Board {
   );
 
   // The horizon: a channel not done holds every message from its floor on, so the newest of the floors' times is where the done sessions
-  // are complete. The other groups are complete by the states and digests the link holds (thread state design 5).
+  // are complete. The other groups are complete by the states and the threads the link holds (thread state design 5).
   let horizon: number | undefined;
   let horizonChannel: Hex | undefined;
   let lacksFloor = false;

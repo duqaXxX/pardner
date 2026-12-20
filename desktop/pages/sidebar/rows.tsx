@@ -5,6 +5,7 @@
  */
 import { type MouseEvent, memo } from "react";
 import { Button } from "../shared/components/button.tsx";
+import { Counting } from "../shared/components/counting.tsx";
 import { Badge } from "../shared/components/pill.tsx";
 import { Row, UnreadDot } from "../shared/components/row.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -36,6 +37,7 @@ export const ChannelItem = memo(function ChannelItem({
   name,
   chosen,
   waiting,
+  counting,
   unread,
   depth,
   actions,
@@ -44,6 +46,7 @@ export const ChannelItem = memo(function ChannelItem({
   name: string;
   chosen: boolean;
   waiting: number;
+  counting: boolean;
   unread: boolean;
   depth: number;
   actions: ItemActions;
@@ -63,6 +66,7 @@ export const ChannelItem = memo(function ChannelItem({
         name={name}
         chosen={chosen}
         waiting={waiting}
+        counting={counting}
         unread={unread}
         nav={`channel:${id}`}
         onChoose={() => actions.choose(id)}
@@ -89,6 +93,7 @@ export const SectionItem = memo(function SectionItem({
   depth,
   folded,
   waiting,
+  counting,
   unread,
   actions,
 }: {
@@ -98,6 +103,8 @@ export const SectionItem = memo(function SectionItem({
   folded: boolean;
   /** What the section hides while folded. */
   waiting: number | undefined;
+  /** A channel it holds has a thread on its way. */
+  counting: boolean;
   /** A reply not read is in a channel the folded section hides. */
   unread: boolean;
   actions: ItemActions;
@@ -137,7 +144,7 @@ export const SectionItem = memo(function SectionItem({
           </Button>
         </span>
         {unread && <UnreadDot />}
-        {folded && waiting !== undefined && <Badge count={waiting} />}
+        {folded && (counting ? <Counting /> : waiting !== undefined && <Badge count={waiting} />)}
       </div>
     </div>
   );

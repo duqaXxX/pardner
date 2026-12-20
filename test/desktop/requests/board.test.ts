@@ -297,21 +297,26 @@ test("an older prompt still running keeps the row running whatever is queued", (
   assert.deepEqual(row?.time, turn(10));
 });
 
-test("a root held without its answer but settled by the bot is no queued row", () => {
+test("a prompt no start names is queued, whatever title or text the bot wrote after it", () => {
   const deck = new Deck();
   const root = deck.prompt("Reply with ok", ONE, 0);
   deck.send(1, ONE, BOT, { say: "title", markdown: "Reply with ok" }, 600, { thread: root });
-  const board = built(deck);
-  assert.deepEqual(board.running, []);
-  assert.deepEqual(chips(board.active), ["Ended"]);
-  assert.equal(board.summary, "Nothing waiting, nothing running");
+  assert.deepEqual(chips(built(deck).running), ["Queued"]);
+  const word = new Deck();
+  const thread = word.ended("old", ONE, 0, 10);
+  const asked = word.prompt("/model opus", ONE, 900, thread);
+  word.send(1, ONE, BOT, { say: "tell", markdown: "Model set to opus." }, 901, { thread });
+  assert.deepEqual(chips(built(word).running), ["Queued"]);
+  word.start(asked, ONE, 902);
+  word.answer(asked, thread, ONE, 903);
+  assert.deepEqual(built(word).running, []);
+  assert.deepEqual(chips(built(word).active), ["Ended"]);
 });
 
-test("a word the bot answered in the thread is no queued row", () => {
+test("a prompt to another bot queues nothing of the session", () => {
   const deck = new Deck();
   const root = deck.ended("old", ONE, 0, 10);
-  deck.prompt("/model opus", ONE, 900, root);
-  deck.send(1, ONE, BOT, { say: "tell", markdown: "Model set to opus." }, 901, { thread: root });
+  deck.send(2, ONE, ALICE, { text: "and you" }, 900, { to: 9, thread: root });
   const board = built(deck);
   assert.deepEqual(board.running, []);
   assert.deepEqual(chips(board.active), ["Ended"]);
@@ -901,7 +906,7 @@ test("only a row at rest with a reply not read is unread, never the drawn thread
   assert.equal(marks.isUnread(ONE_ID, deck.thread(epsilon, ONE)), true, "the board marks nothing");
 });
 
-test("a row of each state carries the unread dot", async () => {
+test("a row of each state but `Done` carries the unread dot", async () => {
   const deck = new Deck();
   deck.state(deck.ended("checked", ONE, 0, 10), ONE, "verify", 900);
   done(deck, "closed", ONE, 2, 20);
@@ -909,7 +914,7 @@ test("a row of each state carries the unread dot", async () => {
   const board = built(deck, { marks });
   assert.deepEqual(
     [...board.verify, ...board.done].map((row) => row.unread),
-    [true, true],
+    [true, false],
   );
 });
 

@@ -599,8 +599,8 @@ scenario(
       from: BOT,
       json: inThread(root, { say: "tell", markdown: "Model set to opus." }),
     });
-    assert.equal(status(w.t, word), "sent", "a word gets no start and no answer of its own");
-    assert.equal(awaitsBot(w.t, word), false, "the bot's text came after it");
+    assert.equal(status(w.t, word), "sent", "no start names it here");
+    assert.equal(awaitsBot(w.t, word), true, "a text of the bot is no sign that it read a prompt");
     const next = w.deliver({
       kind: 2,
       from: ALICE,
@@ -612,7 +612,7 @@ scenario(
       true,
       "an item of the bot before a prompt says nothing of it",
     );
-    assert.equal(awaitsBot(w.t, word), false);
+    assert.equal(awaitsBot(w.t, word), true);
   },
 );
 
@@ -649,7 +649,7 @@ scenario(
     });
     assert.equal(status(w.t, root), "sent", "nothing on this page started or answered the root");
     assert.notEqual(w.t.settlement, undefined);
-    assert.equal(awaitsBot(w.t, root), false);
+    assert.equal(awaitsBot(w.t, root), true, "its status alone: the screens hold a thread whole");
     const follow = w.deliver({
       kind: 2,
       from: ALICE,

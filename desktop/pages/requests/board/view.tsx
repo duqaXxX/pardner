@@ -14,11 +14,12 @@ import {
 import type { HostApi } from "../../../host-interface.ts";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { useFirstGo } from "../../shared/column/first-go.ts";
+import { Counting } from "../../shared/components/counting.tsx";
 import type { BotsPresence } from "../../shared/presence.ts";
 import { DONE_ROWS } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName } from "../../shared/reading/naming.ts";
-import type { ReadingStore } from "../../shared/reading/store.ts";
+import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { StateControl, type StateSources } from "../../shared/state/control.tsx";
 import type { Answers } from "../cards/store.ts";
 import { buildBoard, listedChannels, moved, rowLooks, visible } from "./board.ts";
@@ -33,10 +34,11 @@ import "./board.css";
 export function BoardHeader({ store }: { store: ReadingStore }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
   const summary = useMemo(() => buildBoard(snapshot).summary, [snapshot]);
+  const counting = isComing(snapshot.history);
   return (
     <div className="pd-board-header">
       <h1>Sessions</h1>
-      <span className="pd-board-summary">{summary}</span>
+      <span className="pd-board-summary">{counting ? <Counting /> : summary}</span>
     </div>
   );
 }
@@ -126,8 +128,9 @@ export function SessionsBoard({
   const [picked, setPicked] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const rows = visible(board, shownDone);
-  // The open groups fill as the link holds the states and the digests of the threads not done: until then their counts are not known.
+  // The open groups fill as the link holds the threads not done: until then their counts are not known.
   const filling = !history.stated && !history.stopped && online;
+  const counting = isComing(history);
   const places = rows.map((row) => row.place);
   // A row the arrows moved to that leaves the screen is no selection: the band goes back to the panel's thread.
   if (picked !== undefined && !places.includes(picked)) setPicked(undefined);
@@ -187,10 +190,10 @@ export function SessionsBoard({
   };
 
   const blank = rows.length === 0 && board.done.length === 0;
-  if (loading || (blank && (reads || filling || !more))) {
+  if (loading || (blank && (reads || filling || counting || !more))) {
     return (
       <div className="pd-board pd-board-blank">
-        {loading || reads || filling ? (
+        {loading || reads || filling || counting ? (
           <span className="pd-spinner" role="img" aria-label="Loading sessions" />
         ) : (
           <div className="pd-board-none">
@@ -241,14 +244,14 @@ export function SessionsBoard({
       onKeys={takeKeys}
     />
   );
-  const group = (title: string, shownRows: readonly Row[], count: number | undefined) => {
+  const group = (title: string, shownRows: readonly Row[]) => {
     if (shownRows.length === 0) return null;
     const firstOf = drawn++ === 0;
     return (
       <section className="pd-board-group" key={title}>
         <h2 className="pd-board-heading" data-first={firstOf || undefined}>
           {title}
-          {count !== undefined && <span className="pd-board-count">{count}</span>}
+          {counting ? <Counting /> : <span className="pd-board-count">{shownRows.length}</span>}
         </h2>
         <div className="pd-board-rows">{shownRows.map(drawRow)}</div>
       </section>
@@ -270,9 +273,6 @@ export function SessionsBoard({
           >
             <span aria-hidden="true">{open ? "\u25be" : "\u25b8"}</span>
             Done
-            {board.done.some((row) => row.unread) && (
-              <span className="pd-board-dot" role="img" aria-label="Unread reply" />
-            )}
           </button>
         </h2>
         {open && (
@@ -301,10 +301,10 @@ export function SessionsBoard({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list holds the keyboard of the board, which is no control */}
       <div className="pd-board-list scroll" ref={list} tabIndex={-1} onKeyDown={keyed}>
         <div className="pd-board-content">
-          {group("Waiting for you", board.waiting, board.waiting.length)}
-          {group("Running", board.running, board.running.length)}
-          {group("Active", board.active, history.stated ? board.active.length : undefined)}
-          {group("To verify", board.verify, history.stated ? board.verify.length : undefined)}
+          {group("Waiting for you", board.waiting)}
+          {group("Running", board.running)}
+          {group("Active", board.active)}
+          {group("To verify", board.verify)}
           {filling && (
             <div className="pd-board-filling">
               <span className="pd-spinner" role="img" aria-label="Loading sessions" />
