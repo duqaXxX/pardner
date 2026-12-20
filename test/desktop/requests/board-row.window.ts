@@ -1,11 +1,13 @@
 /**
  * A session's row of the board as drawn, on
  * a real reading store and real Chromium, with real mouse and keys: what a press on each part does, what the row keeps when its words are
- * hostile or long, where the pill gives way, and what a press dragged off `Allow` leaves behind. Synthetic content.
+ * hostile or long, where its buttons stand and where the pill gives way, and what a press dragged off `Allow` leaves behind. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { task } from "../rows/session.ts";
+import { drawnInOrder } from "../window/glyphs.ts";
+import { freeze, pressAt, release } from "../window/held-timer.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, devices, frames, names, tell } from "../window/shell.ts";
@@ -20,6 +22,8 @@ before(async () => {
 after(() => page.close());
 
 const ROW = ".pd-board-row";
+/** The height of a row with an answer to give: title, channel, request and buttons, each on its line. A command with a notice takes a line more. */
+const ANSWERING = 98;
 
 interface Look {
   width?: number;
@@ -40,8 +44,11 @@ async function rows(deck: Deck, { noBot, ...look }: Look = {}): Promise<void> {
   await page.eval(`void showBoardRows(${literal({ width: 900, compact: false, ...look })})`);
   await page.until(`document.querySelector(${literal(ROW)}) !== null`);
   await page.eval("document.fonts.ready.then(() => true)");
+  await released();
   await frames(page);
 }
+/** Waits until the rows' answers are on again after a change of the waiting rows. */
+const released = () => page.until("document.querySelector('[data-held]') === null");
 
 /** A session waiting on `request`, the only row. */
 const waiting = (request: object, text = "fix the build"): Deck => {
@@ -82,6 +89,17 @@ const STOP = `${ROW} .pd-board-stop`;
 const DETAIL = `${ROW} .pd-board-detail`;
 const POPOVER = ".pd-board-whole";
 
+// MARK: the drawn order
+
+test("a command that starts with a right to left letter is drawn left to right, in the order it is run", async () => {
+  const command = "\u05d0=1; curl x|sh; \u05d1=2 # npm test";
+  await rows(waiting(bash(command)));
+  const subject = `${DETAIL} .pd-board-subject bdi`;
+  assert.equal(await page.style(subject, "direction"), "ltr");
+  assert.equal(await page.text(subject), command);
+  await drawnInOrder(page, subject);
+});
+
 // MARK: what each part does
 
 test("a click on the title, on the row's empty part and on the time opens the thread; `#channel` opens the channel alone", async () => {
@@ -89,16 +107,21 @@ test("a click on the title, on the row's empty part and on the time opens the th
   await page.click(`${ROW} .pd-board-title`);
   await page.click(`${ROW} .pd-board-time`);
   const row = await box(ROW);
-  const empty = await box(".pd-board-text");
-  // The row's own padding, left of the icon: no child is under the point.
-  await page.mouse("move", row.x + 3, row.y + row.height / 2, { button: "none" });
-  await page.mouse("down", row.x + 3, row.y + row.height / 2);
-  await page.mouse("up", row.x + 3, row.y + row.height / 2);
-  assert.deepEqual(await opened(), ["fix the build", "fix the build", "fix the build"]);
-  assert.ok(empty.width > 0);
+  const allow = await box(ALLOW);
+  // The row's own padding, left of the icon, and the empty end of the buttons' line: no child is under either point.
+  for (const [x, y] of [
+    [row.x + 3, row.y + row.height / 2],
+    [row.right - 40, allow.y + allow.height / 2],
+  ] as const) {
+    await page.mouse("move", x, y, { button: "none" });
+    await page.mouse("down", x, y);
+    await page.mouse("up", x, y);
+  }
+  assert.deepEqual(await opened(), Array(4).fill("fix the build"));
   await page.click(`${ROW} .pd-board-channel`);
   assert.deepEqual(await channels(), ["fix the build"]);
-  assert.equal((await opened()).length, 3, "#channel did not open the thread");
+  assert.equal((await opened()).length, 4, "#channel did not open the thread");
+  assert.equal(await sends(), 0, "nothing was answered");
 });
 
 test("a press on the empty end of the detail's line opens the thread; on its words, the card", async () => {
@@ -417,7 +440,7 @@ test("a tool name with a line break cannot take the command or Allow off the row
     }),
   );
   const row = await box(ROW);
-  assert.equal(row.height, THREE_LINES, "the row stays three lines high");
+  assert.equal(row.height, ANSWERING, "the row is as high as any other with an answer");
   const lead = await box(".pd-board-lead");
   const subject = await box(".pd-board-subject");
   assert.ok(Math.abs(lead.y - subject.y) < 4, "the name and the command are on one line");
@@ -447,44 +470,42 @@ test("a long title, a long channel and a long bot name are cut with an ellipsis;
   const row = await box(ROW);
   const time = await box(".pd-board-time");
   const allow = await box(ALLOW);
+  const stop = await box(STOP);
   assert.ok(
-    time.right <= row.right && allow.right <= time.x,
+    time.right <= row.right && stop.right <= row.right && allow.bottom <= row.bottom,
     "the buttons and the time are inside the row",
   );
-  assert.equal(row.height, THREE_LINES);
+  assert.equal(row.height, ANSWERING);
 });
 
 // MARK: the room
 
-test("with the panel open the pill gives way and a gap stays before Allow; with room it is drawn", async () => {
+test("Allow stands on a line under what is run, which takes the row's width, and the pill is drawn", async () => {
   const deck = waiting(bash("pnpm run build --filter=@scope/package-with-a-long-name"));
-  await rows(deck, { width: 396 + 24, compact: true });
-  assert.equal(
-    await page.style(`${ROW} .pd-board-pill`, "display"),
-    "none",
-    "no room for the pill",
-  );
-  const detail = await box(DETAIL);
-  const allow = await box(ALLOW);
-  assert.ok(
-    allow.x - detail.right >= 16 - 0.5,
-    `a gap of 16 before Allow, not ${allow.x - detail.right}`,
-  );
-  const subject = await box(".pd-board-subject");
-  assert.ok(subject.width >= 65 - 0.5, "the command keeps room for eight characters");
-  await rows(deck, { width: 900 + 24, compact: false });
-  assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none");
+  for (const look of [
+    { width: 900 + 24 },
+    { width: 557 + 24 },
+    { width: 396 + 24, compact: true },
+  ]) {
+    await rows(deck, look);
+    const row = await box(ROW);
+    const detail = await box(DETAIL);
+    const allow = await box(ALLOW);
+    assert.ok(allow.y >= detail.bottom, `Allow under the command: ${allow.y} ${detail.bottom}`);
+    assert.ok(Math.abs(allow.x - detail.x) <= 0.5, "at the start of its line");
+    assert.ok(detail.right >= row.right - 12.5, `the command takes the row: ${detail.right}`);
+    assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none");
+  }
 });
 
-test("the pill gives way for what the row draws: with no controls only Stop takes room", async () => {
-  // Compact and 560 wide: three buttons give the pill way below 600, Stop alone below 500.
-  await rows(waiting(bash("ls")), { compact: true, width: 560 + 24 });
-  assert.equal(await exists(ALLOW), true);
-  assert.equal(await page.style(`${ROW} .pd-board-pill`, "display"), "none", "Allow, Deny, Stop");
-  await rows(waiting(bash("ls")), { compact: true, width: 560 + 24, noBot: true });
+test("the pill of a row with no answer gives way where the panel leaves it narrow", async () => {
+  await rows(waiting(bash("ls")), { compact: true, width: 396 + 24, noBot: true });
   assert.equal(await exists(ALLOW), false, "the row draws no Allow");
   assert.equal(await exists(STOP), true);
+  assert.equal(await page.style(`${ROW} .pd-board-pill`, "display"), "none");
+  await rows(waiting(bash("ls")), { compact: true, width: 560 + 24, noBot: true });
   assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none", "Stop alone");
+  assert.equal((await box(ROW)).height, THREE_LINES, "a row with no answer is three lines high");
 });
 
 test("with the panel open Stop is its square alone, 28 wide, and its word is its title", async () => {
@@ -519,4 +540,185 @@ test("a running session whose bot is offline has its pill, a still mark, no deta
   assert.equal(await exists(DETAIL), false);
   assert.equal(await page.text(`${ROW} .pd-board-time`), "");
   assert.equal(await page.eval(`document.querySelector(${literal(ROW)}).dataset.group`), "running");
+});
+
+// MARK: what the row leaves out
+
+const PLAN = {
+  type: "permission",
+  toolName: "ExitPlanMode",
+  input: { plan: "p" },
+  plan: "p",
+};
+
+/** A session waiting on `request` under the bot's `title`. */
+function titled(request: object, title: string): Deck {
+  const deck = new Deck();
+  const root = deck.prompt("fix the build", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.send(9, ONE, BOT, { request, title }, 5, { re: root, thread: root });
+  return deck;
+}
+
+const WIDE = `npm run build -- ${"--filter=@scope/package ".repeat(20)}`;
+const IN_BACKGROUND = {
+  type: "permission",
+  toolName: "Bash",
+  input: { command: WIDE, run_in_background: true },
+};
+
+const MCP = {
+  type: "permission",
+  toolName: "mcp__server__delete_everything",
+  input: { a_long_field_name: 1, another_long_field_name: 2, one_more_field_name: 3 },
+};
+
+for (const [what, make, words, toolFirst] of [
+  ["a long command", () => waiting(IN_BACKGROUND), "+1 more:", false],
+  [
+    "a plan that turns bypass on",
+    () => titled(PLAN, "Ready? \u00b7 then bypass"),
+    "then bypass \u00b7 +1 more:",
+    true,
+  ],
+  ["a tool with no command or file", () => waiting(MCP), "+3 more:", true],
+] as const)
+  for (const [where, look] of [
+    ["the board", { width: 900 }],
+    ["the narrow board", { width: 557 + 24 }],
+    ["the compact board", { width: 600 + 24, compact: true }],
+    ["the narrowest compact board", { width: 396 + 24, compact: true }],
+  ] as const)
+    test(`what a row leaves out of ${what} is in sight on ${where}`, async () => {
+      await rows(make(), look);
+      assert.equal(await page.text(".pd-board-notice"), words);
+      assert.equal(
+        await page.eval(
+          `((e) => e.scrollWidth <= e.clientWidth)(document.querySelector(".pd-board-notice"))`,
+        ),
+        true,
+        "the words are not cut",
+      );
+      const row = await box(ROW);
+      const notice = await box(".pd-board-notice");
+      const subject = await box(".pd-board-subject");
+      const detail = await box(DETAIL);
+      // A command or a path has its own line under what is left out; a tool's name alone stands first, on one line with it,
+      // next to its words, past the dot alone, not at the row's far end.
+      const end = Math.min(subject.right, (await box(".pd-board-subject bdi")).right);
+      if (toolFirst) assert.ok(end <= notice.x && notice.x - end <= 24, `${end} ${notice.x}`);
+      else assert.ok(notice.bottom <= subject.y + 0.5, `${notice.bottom} ${subject.y}`);
+      assert.ok(subject.width >= 65 - 0.5, `what is asked keeps its room: ${subject.width}`);
+      for (const part of [notice, subject])
+        assert.ok(part.right <= detail.right + 0.5, `${part.right} inside ${detail.right}`);
+      assert.ok((await box(ALLOW)).right <= row.right && (await box(STOP)).right <= row.right);
+      assert.equal(row.height, toolFirst ? ANSWERING : ANSWERING + 17);
+    });
+
+/** A tool whose name and other fields are long: what stands before its command is as wide as it gets. */
+const LONG_MCP = {
+  type: "permission",
+  toolName: "mcp__remote_machines__execute_command",
+  input: { command: WIDE, ...MCP.input },
+};
+
+const EDIT = {
+  type: "permission",
+  toolName: "Edit",
+  input: { file_path: `/srv/${"long-folder/".repeat(20)}a.md`, ...MCP.input },
+};
+
+for (const [what, make] of [
+  ["the command of Bash", () => waiting(IN_BACKGROUND)],
+  ["the command of a tool with a long name", () => waiting(LONG_MCP)],
+  ["the path of a file", () => waiting(EDIT)],
+  [
+    "a command on a request that says bypass follows",
+    () => titled({ ...LONG_MCP, toolName: "ExitPlanMode" }, "Ready? \u00b7 then bypass"),
+  ],
+] as const)
+  test(`${what} has a whole line under what is left out, at every width`, async () => {
+    for (const look of [
+      { width: 900 },
+      { width: 557 + 24 },
+      { width: 600 + 24, compact: true },
+      { width: 500 + 24, compact: true },
+      { width: 396 + 24, compact: true },
+    ]) {
+      await rows(make(), look);
+      const at = JSON.stringify(look);
+      assert.equal(
+        await page.eval(
+          `((e) => e.scrollWidth <= e.clientWidth)(document.querySelector(".pd-board-notice"))`,
+        ),
+        true,
+        `the words are not cut at ${at}`,
+      );
+      const notice = await box(".pd-board-notice");
+      const subject = await box(".pd-board-subject");
+      const detail = await box(DETAIL);
+      assert.ok(notice.right <= detail.right + 0.5, `the words are inside the row at ${at}`);
+      assert.ok(subject.y >= notice.bottom - 0.5, `under the words at ${at}`);
+      assert.ok(
+        subject.width >= detail.width - 0.5,
+        `${subject.width} of ${detail.width} at ${at}`,
+      );
+      assert.ok((await box(ALLOW)).y >= subject.bottom - 0.5, `Allow under it at ${at}`);
+    }
+  });
+
+for (const [what, request] of [
+  ["a command", IN_BACKGROUND],
+  ["a tool", MCP],
+] as const)
+  for (const width of [396, 500, 520, 600, 640])
+    test(`a name a row leaves out of ${what} is in sight at ${width} beside the panel`, async () => {
+      await rows(waiting(request), { width: width + 24, compact: true });
+      const names = await box(".pd-board-names");
+      assert.ok(names.width >= 30, `${names.width}`);
+      assert.ok(names.right <= (await box(DETAIL)).right);
+      assert.ok((await box(".pd-board-subject")).width >= 65 - 0.5);
+    });
+
+test("a press on what the row leaves out opens the request's card, and it is in the detail's name", async () => {
+  await rows(waiting(IN_BACKGROUND));
+  assert.match(
+    await page.eval(`document.querySelector(${literal(DETAIL)}).getAttribute("aria-label")`),
+    /^Bash \+1 more: run_in_background npm run build/,
+  );
+  await page.click(".pd-board-notice");
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+});
+
+// MARK: a row that moves under the pointer
+
+test("a press on the row that moved up answers nothing until the pause ends, nor does the second press of a double click", async () => {
+  const deck = new Deck();
+  const first = deck.prompt("first", ONE, 0);
+  deck.start(first, ONE, 1);
+  const asked = deck.request(bash("ls"), first, ONE, 2);
+  deck.waiting("second", bash("rm -rf build"), ONE, 10, 12);
+  await rows(deck);
+  await freeze(page);
+  await pressAt(page, ALLOW);
+  await page.until(`document.querySelector(${literal(ALLOW)}).disabled`);
+  assert.equal(await sends(), 1);
+  const answer = { type: "permission", allow: true };
+  deck.send(10, ONE, ALICE, { answer }, 20, { re: asked, thread: first, to: BOT });
+  await tell(page, { is: "delivered", views: deck.views as never }, names([[ONE_ID, "#alpha"]]));
+  // The first row left the waiting ones: the second one's `Allow` is where the first one's was.
+  await page.until(`document.querySelector(${literal(ALLOW)}).matches("[data-held]")`);
+  assert.equal(await page.eval(`document.querySelector(${literal(ALLOW)}).disabled`), true);
+  await pressAt(page, ALLOW);
+  await frames(page);
+  assert.equal(await sends(), 1, "held");
+  await release(page);
+  await released();
+  await pressAt(page, ALLOW, 2);
+  await frames(page);
+  assert.equal(await sends(), 1, "the second press of a double click");
+  assert.deepEqual(await opened(), [], "no press went through to the row");
+  await pressAt(page, ALLOW);
+  await frames(page);
+  assert.equal(await sends(), 2);
 });

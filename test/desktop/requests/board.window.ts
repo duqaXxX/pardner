@@ -287,6 +287,21 @@ test("a pick the relay refuses after its row moved says Not saved. on the row ba
   assert.deepEqual(await headings(), ["Active1"]);
 });
 
+test("a waiting row with a status tag keeps it on its first line, and Allow stands under the command", async () => {
+  const deck = new Deck();
+  const root = deck.waiting("asks to run it", bash("ls -la"), ONE, 0, 5);
+  deck.state(root, ONE, "verify", 6);
+  await app(deck);
+  await enter();
+  const [title, tag, detail, allow] = await page.eval<{ y: number; bottom: number }[]>(
+    `[".pd-board-title", ".pd-state", ".pd-board-detail", ".pd-board-act[data-primary]"].map((s) => {
+      const r = document.querySelector(".pd-board-row " + s).getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; })`,
+  );
+  assert.ok(title && tag && detail && allow);
+  assert.ok(tag.y < title.bottom && tag.bottom > title.y, "the tag is level with the title");
+  assert.ok(detail.y >= title.bottom - 0.5 && allow.y >= detail.bottom - 0.5, "Allow comes last");
+});
+
 test("a keyboard left on nothing, as by a press on the panel's text, stays there when the board changes", async () => {
   const deck = new Deck();
   deck.ended("open one", ONE, 10, 20);
@@ -396,6 +411,7 @@ test("Allow on a row answers once on the one store the thread's card uses, and t
   await enter();
   await openRow("fix the build");
   await page.until(has(`${PANEL} .pd-card`));
+  await page.until("document.querySelector('[data-held]') === null");
   await page.click(`.pd-board-row[data-selected] .pd-board-act[data-primary]`);
   await page.until(
     `document.querySelector(${literal(`${PANEL} .pd-card-actions .pd-button-prominent`)})?.matches(":disabled")`,

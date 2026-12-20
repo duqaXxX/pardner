@@ -66,50 +66,31 @@ body {
 
 /*
  * The board's rows at this width, a point smaller and on lines: the title and the time, the channel and the bot with Stop, the detail
- * across, and with answers the buttons on a last line. The title block and its second line give their parts to the row's grid; a line
- * with nothing in it takes no room.
+ * across, and with answers the buttons on a last line. How the parts take their places is the row's (`row.css`); a line with nothing
+ * in it takes no room.
  */
 .pd-panel .pd-board-item[data-compact] .pd-board-line {
-  display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   grid-template-areas:
     "icon title time"
     ". where stop"
     ". detail detail"
     ". answers answers";
-  gap: 0 8px;
-}
-
-.pd-panel .pd-board-text,
-.pd-panel .pd-board-meta {
-  display: contents;
 }
 
 .pd-panel :is(.pd-board-icon, .pd-board-spin) {
-  grid-area: icon;
   justify-self: center;
 }
 
 .pd-panel .pd-board-title {
-  grid-area: title;
-  justify-self: start;
   min-height: 18px;
   font-size: 13px;
   line-height: 18px;
 }
 
 .pd-panel .pd-board-time {
-  grid-area: time;
   min-width: 0;
   font-size: 11px;
-}
-
-.pd-panel .pd-board-where {
-  display: flex;
-  grid-area: where;
-  align-items: center;
-  min-width: 0;
-  overflow: hidden;
 }
 
 .pd-panel .pd-board-where,
@@ -125,16 +106,8 @@ body {
 }
 
 .pd-panel .pd-board-line .pd-board-detail {
-  grid-area: detail;
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
   font-size: 11px;
   line-height: 16px;
-}
-
-.pd-panel .pd-board-item[data-compact] .pd-board-lead {
-  max-width: 110px;
 }
 
 .pd-panel .pd-board-buttons {
@@ -150,13 +123,6 @@ body {
 .pd-panel .pd-board-item[data-compact] .pd-board-stop:only-child {
   width: 22px;
   height: 22px;
-}
-
-.pd-panel .pd-board-line:has(.pd-board-buttons > :nth-child(2)) .pd-board-buttons {
-  grid-area: answers;
-  justify-self: start;
-  margin-top: 6px;
-  gap: 6px;
 }
 
 .pd-panel-usage {

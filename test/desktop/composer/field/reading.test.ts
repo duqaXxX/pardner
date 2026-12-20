@@ -296,3 +296,13 @@ test("marks of a read are on the runs, with no false value", () => {
   const marks: Marks | undefined = parse("**x**").blocks[0]?.runs[0]?.marks;
   assert.deepEqual({ ...marks }, { strong: true });
 });
+
+test("code that holds a blank or a hidden code point is read back as code, with its own letters", () => {
+  // The message view writes these as `[U+XXXX]`; the field holds what was typed, or the draft would not read back.
+  for (const blank of ["\u00a0", "\u3000", "\u202f", "\u200d", "\u200b"]) {
+    const markdown = `run \`a${blank}b\` now`;
+    const d = restored(markdown);
+    assert.deepEqual(shape(d), [`plain: run []a${blank}b[code] now[]`], markdown);
+    assert.equal(serialize(d), markdown);
+  }
+});

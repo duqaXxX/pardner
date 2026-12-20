@@ -21,7 +21,7 @@ import { parse, restored } from "../../../../desktop/pages/composer/field/parse.
 import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
 import { parse as readMessage } from "../../../../desktop/pages/shared/markdown/parse.ts";
 import { textOf as inlineText } from "../../../../desktop/pages/shared/markdown/tree.ts";
-import { emptyState, lcg, wellFormed } from "./rig.ts";
+import { emptyState, lcg, unmarked, wellFormed } from "./rig.ts";
 
 const PIECES = [
   "a",
@@ -136,8 +136,8 @@ test("2,000 seeded runs of 25 steps: what the field writes, the reader gives bac
       const read = parse(markdown, markers);
       if (serialize(read) !== markdown) continue;
       rich++;
-      // The view writes a hidden code point (a joiner) of code as a number, to be seen: a display change the field does not make.
-      const lines = markdown.includes("\u200d") ? null : viewLines(markdown);
+      // The view writes a hidden code point or a blank of code as a number: a display change the field does not make.
+      const lines = viewLines(markdown)?.map(unmarked) ?? null;
       if (lines === null) continue;
       compared++;
       // The view drops a line that is only a blank paragraph; the field keeps a block for what the view draws as a line.

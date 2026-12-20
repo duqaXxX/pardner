@@ -1,0 +1,4 @@
+/* A long address scrolls by itself, so that the host under it stays in sight. */
+.pd-link-address {
+  max-height: 6lh;
+}

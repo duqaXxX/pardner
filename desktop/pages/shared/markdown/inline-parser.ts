@@ -772,6 +772,7 @@ function placeOf(links: string[], address: string, keep: (address: string) => bo
  * text and ` (address)` (without it when `addresses` is false), a link by `keep` (`isKept`, the message's rule, unless a reader gives its own); the addresses of the links it keeps are added to `links` and a link is an
  * index into it. A paragraph loses its last Character when that is a line end (`Reader.trimmed`). `room` counts
  * down the characters of image addresses still to draw; below zero none is drawn, and the caller refuses the text.
+ * `code` writes a code span's text: the view marks what is hidden in it, a reader that writes Markdown back keeps it.
  */
 export function inlines(
   text: string,
@@ -782,6 +783,7 @@ export function inlines(
   addresses = true,
   keep: (address: string) => boolean = isKept,
   room?: { addresses: number },
+  code: (text: string) => string = shown,
 ): Inline[] {
   const out: Inline[] = [];
   const add = (piece: Inline) => {
@@ -818,7 +820,7 @@ export function inlines(
     if (run.kind === "soft") text = "\n";
     const piece: Inline =
       run.kind === "code"
-        ? { text: shown(text), code: data ? "muted" : "ground" }
+        ? { text: code(text), code: data ? "muted" : "ground" }
         : { text: shownInProse(text) };
     if (run.kind !== "code") {
       if (run.em) piece.emphasis = true;

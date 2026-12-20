@@ -380,7 +380,8 @@ Part 4.
 pardner drives Claude Code through the Claude Agent SDK, with the login already on the
 machine. Your own Claude Code settings apply: `~/.claude/settings.json`, the project's
 `.claude/settings.json`, and `.claude/settings.local.json`. What Claude Code asks your approval
-for before it uses a tool reaches the chat as an approval request, with the tool's whole input.
+for before it uses a tool reaches the chat as an approval request. Its card shows the tool's whole input, or a plan approval's plan; a row and a
+notification of the app show the command or file and name what else there is.
 Some things do not come to the chat: the trust dialog of step 5, the dialog of `/mcp`
 ([limits.md](limits.md)), and these three. The terminal's question about a project's MCP server: a
 server of the project's `.mcp.json`, or of the `.mcp.json` of a folder above it, that you have

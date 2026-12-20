@@ -4,7 +4,7 @@
  */
 import type { ArgOf } from "../../../host-interface.ts";
 import { readNoteId, requestNoteId } from "../../../note-id.ts";
-import { chipOf, requestDetail } from "../../requests/board/rows.ts";
+import { chipOf, detailWords, requestDetail } from "../../requests/board/rows.ts";
 import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import { botName, busy, channelName, elapsed, shownTitle } from "../../shared/reading/naming.ts";
@@ -49,7 +49,8 @@ export function requestNote(
   const owner = ownerRequest(request);
   const bound = reading.channels.get(place.channel)?.bound;
   const folder = thread.bot === undefined ? undefined : bound?.get(thread.bot)?.bind.folder;
-  const detail = owner && requestDetail(owner, folder);
+  const asked = request.body.is === "request" ? request.body.title : "";
+  const detail = owner && requestDetail(owner, folder, asked);
   const buttons = buttonsOf(owner);
   const { title, under } = heading(reading, place, thread);
   return {
@@ -60,7 +61,7 @@ export function requestNote(
     body:
       owner?.is === "hold"
         ? busy(owner.other, reading)
-        : [detail?.lead, detail?.text].filter(Boolean).join(" "),
+        : (detail ? detailWords(detail) : []).join(detail?.notice ? " · " : " "),
     ...(buttons && { buttons }),
   };
 }

@@ -29,7 +29,7 @@ The functions of this page:
 
 | Request | Heading | What it shows | Buttons |
 |---|---|---|---|
-| A command's permission | `Allow this command?` | The tool, its description, the command and the input's other fields | `Allow`, `Deny` |
+| A command's permission | `Allow this command?`, or the bot's title when approving it turns bypass on | The tool, its description, the command and the input's other fields | `Allow`, `Deny` |
 | Another permission, a plan | The bot's title | The tool, its description, and the input or the plan | `Allow`, `Deny` |
 | A question | The bot's title | Each question with its options and an `Other` field | `Answer`, `Skip` |
 | A shell command | `Run this command?` | The whole command and `in <folder>` | `Run`, `Don’t run` |
@@ -37,8 +37,19 @@ The functions of this page:
 | A terminal's session | The bot's title | | `Go`, `Cancel`; `Cancel` alone while the terminal is busy |
 | A setup, from an older bot | `Set up this session` | `Model`, `Effort` and, when the bot offers it, `Bypass permissions` | `Start` |
 
-- The words of a request are drawn as text, never as Markdown, with hidden and direction-changing characters
-  written as `[U+XXXX]`.
+- The words of a request are drawn as text, never as Markdown. A command, an input, a plan, a tool's name and a
+  folder write hidden and direction-changing characters as `[U+XXXX]`; the other words (a title, a description, a
+  question and its options) write the direction-changing ones.
+- A command, an input and a plan are drawn left to right in the order of their characters, right-to-left letters
+  included, on the card; so is the command or path of a row of the sessions board and the menu bar panel. A blank a
+  shell does not split words on (a non-breaking or an em space) is written as `[U+XXXX]`, and so is a carriage return
+  that ends no line; the card of a command and a `!command` confirmation write every carriage return. The narrow
+  no-break space, which macOS puts in file names, is written that way only in a command waiting for approval and on its
+  card. A row and a notification of
+  a command waiting for approval write a line feed as `↵`, and every carriage return, line separator and paragraph
+  separator as `[U+XXXX]`; a permission's path draws each of these breaks as `↵`. The row of a question, and the line
+  of a running command or path, write the two separators and a carriage return that ends no line as `[U+XXXX]`; the
+  task of a running agent draws every break as `↵`.
 - A command over 140 characters or two lines shows two lines until `Show full command ▾`, and `Hide ▴` folds it
   again. An input, a plan and a folded command are cut at 4,000 characters, with `Show all`. A shell command is
   never cut.
@@ -60,7 +71,8 @@ The functions of this page:
   the answer is still to be delivered.
 - An answer that could not be sent says `Not sent.` with the reason, one the relay refused says `Not delivered.`,
   and one the bot refused shows the bot's words. The buttons come back.
-- An ended permission is one row: the tool, the command or file it asked for, and `Allowed` or `Denied`. Another
+- An ended permission is one row: the tool, the command or file it asked for, drawn left to right in the order of its
+  characters with `↵` where the command has a line feed, and `Allowed` or `Denied`. Another
   ended card keeps its heading with what was answered, `Withdrawn`, `Answered` or the words the bot wrote over it.
 - The card of a held message leaves the thread once the bot has taken `Send anyway`. After `Don’t send` it stays with
   `Not sent`.
@@ -146,9 +158,11 @@ The functions of this page:
 
 - A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
   row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons, the tag of a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) and the time. A right click on the
-  row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a tool's name or a command shows as a space or `↵`, so
-  nothing after it can hide from you before you press `Allow`.
+  the row's buttons, the tag of a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) and the time. On a row that offers `Allow` or `Run` the
+  detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
+  click on the row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a
+  tool's name or a command shows as a space, `↵` or `[U+XXXX]`, so nothing after it can hide from you before you press
+  `Allow`.
 - A press on the title, on the time or on any empty part of the row opens the thread. `#channel` leaves the board for
   the channel with the session's thread open (a thread with its own window stays there). The detail of a permission or a shell
   command opens the request's card in a popover under it, about 440 points wide with its command whole and selectable,
@@ -157,13 +171,23 @@ The functions of this page:
 - `Allow` and `Deny` (`Run` and `Don’t run`) are on the row of every permission and shell command. They share the
   thread card's answer: one press, on the row, in the popover or in the panel, sends one answer and disables the
   others. A question, a held message and the other requests have no button on their row.
+- A row says what of a permission it does not show: `+1 more: run_in_background` names up to three fields of the
+  input, on the tool's line, and the command or file has a line of its own under it, `+1 more: plan` stands for a plan, and `then bypass` comes first of what is left out when approving
+  the plan turns bypass on. With no command and no file, the tool's name comes first and what is left out after it. A field's name
+  writes every character beyond printable ASCII as `[U+XXXX]`, a line feed as `↵`, and is cut at 40. A command's `description` and `timeout`,
+  and a file's `offset` and `limit`, are not counted. `Allow` stays on the row, and the card that the detail opens has
+  the whole request.
+- When the rows in `Waiting for you` change (one leaves, one arrives, or a row's request becomes another), `Allow` and
+  `Deny` on every row are off for half a second, and the second press of a double click answers nothing, so that a
+  press does not answer a request that just moved under the pointer. A card opened in a row of the menu bar panel does
+  the same; the popover and the thread's card do not.
 - `Stop` is on a row that waits or runs and sends `/stop` to the session's bot; it is off while the thread cannot take commands (see [the composer](desktop-composer.md)).
 - A running row whose bot the relay says is not connected stays in `Running` and in its count, with the pill `Bot offline`,
   the still mark of a `Queued` row, and no detail, no running time and no `Stop`. They come back with the bot.
 - `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
   names that prompt. A text of the bot written after it is no sign of it.
-- With the panel open the row keeps its three lines and the status tag; the pill gives way before the command
-  does, which keeps about eight characters, and `Stop` is its square alone.
+- With the panel open the status tag stays; the pill of a row with no answer to give goes where the row is narrow,
+  before the detail does, which keeps about eight characters, and `Stop` is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers
   nothing and gives it no keyboard, so the Return that follows does nothing; a button of the popover's card that already
   had the keyboard from Tab is pressed by Return.

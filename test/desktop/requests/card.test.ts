@@ -25,10 +25,11 @@ import {
   withChoice,
 } from "../../../desktop/pages/requests/cards/entry.ts";
 import { cardState } from "../../../desktop/pages/requests/cards/state.ts";
-import { LIMIT } from "../../../desktop/pages/requests/cards/text.ts";
+import { LIMIT, THEN_BYPASS } from "../../../desktop/pages/requests/cards/text.ts";
 import { ownerRequest } from "../../../desktop/pages/shared/reading/derived.ts";
 import { readOwnerRequest } from "../../../desktop/pages/shared/reading/owner-request.ts";
 import { emptyReading } from "../../../desktop/pages/shared/reading/reading.ts";
+import * as texts from "../../../src/core/texts.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { BOT_ID, bash, CHANNEL_ID, devices, permission, REQUEST, ROOT, session } from "./rig.ts";
 
@@ -318,6 +319,12 @@ test("testAnEmptyCommandIsNoCommand", () => {
   const card = session(bash({ command: "" }));
   assert.equal(card.body.is, "input");
   assert.equal(cardHeading(card.request, false), "Allow Edit?", "the bot's title");
+});
+
+test("a command's card keeps the bot's title when it says bypass follows", () => {
+  assert.equal(THEN_BYPASS, texts.PLAN_THEN_BYPASS, "the words are the bot's");
+  const title = `Allow Bash?${texts.PLAN_THEN_BYPASS}`;
+  assert.equal(cardHeading(session(bash({ command: "ls" }), title).request, false), title);
 });
 
 function command(request: unknown, entry: Partial<AnswerEntry> = {}) {
@@ -678,4 +685,11 @@ test("Other is trimmed of what Swift trims: U+0085 and U+200B go, U+FEFF stays",
   assert.equal(typed("\u0085 \u200b\n"), undefined);
   assert.equal(typed("\u200bown\u0085"), "own");
   assert.equal(typed("\ufeff"), "\ufeff");
+});
+
+test("a command and a `!` confirmation write every carriage return", () => {
+  assert.equal(command(bash({ command: "ls \r# x\r\ny" })).command, "ls [U+000D]# x[U+000D]\ny");
+  const card = session({ type: "shell", command: "ls\r\nrm x", folder: "/work" });
+  assert.ok(card.body.is === "shell");
+  assert.equal(card.body.command, "ls[U+000D]\nrm x");
 });

@@ -23,6 +23,7 @@ import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { type StateSources, StateTag, threadStatus } from "../../shared/state/control.tsx";
 import type { Answers } from "../cards/store.ts";
 import { buildBoard, listedChannels, moved, rowLooks, visible } from "./board.ts";
+import { useHold } from "./hold.ts";
 import type { ReadMarks } from "./read-marks.ts";
 import { SessionRow } from "./row.tsx";
 import type { Row } from "./rows.ts";
@@ -132,6 +133,8 @@ export function SessionsBoard({
   const filling = !history.stated && !history.stopped && online;
   const counting = isComing(history);
   const places = rows.map((row) => row.place);
+  // Empty while the spinner or the empty board stands, as drawn.
+  const answersHeld = useHold(loading ? [] : board.waiting);
   // A row the arrows moved to that leaves the screen is no selection: the band goes back to the panel's thread.
   if (picked !== undefined && !places.includes(picked)) setPicked(undefined);
   const selected = picked ?? chosen;
@@ -234,6 +237,7 @@ export function SessionsBoard({
       look={look(row)}
       answers={answers}
       stop={stop}
+      held={answersHeld}
       tag={<StateTag store={store} sources={states} channel={row.channel} thread={row.thread} />}
       onMenu={() => void popStatus(row)}
       onOpen={() => {

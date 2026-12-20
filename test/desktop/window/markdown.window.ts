@@ -623,6 +623,16 @@ test("a link is a span with the link role that asks first, and Open sends the ad
   );
 });
 
+test("a long address scrolls by itself, so that the host under it stays in sight", async () => {
+  await draw(`a [b](https://example.com/${"long/".repeat(400)}) c`);
+  await ask();
+  const [body, host] = await page.eval<[number, number]>(
+    `[document.querySelector('${DIALOG} .pd-dialog-body').getBoundingClientRect().bottom,
+      document.querySelector('${DIALOG} .pd-dialog-body > :last-child').getBoundingClientRect().bottom]`,
+  );
+  assert.ok(host <= body, `the host ends at ${host}, the body's sight at ${body}`);
+});
+
 test("the question names the address and its host, in the Swift alert's words", async () => {
   await draw("a [b](https://Example.COM/a?b=1) c");
   await ask();

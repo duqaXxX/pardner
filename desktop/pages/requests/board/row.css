@@ -1,7 +1,8 @@
 /*
  * A session's row of the board: the icon, the title block, the pill, the buttons, the status tag and the time. The title block is the
  * title, where the session is and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
- * takes nothing after it off the row.
+ * takes nothing after it off the row. With an answer to give the buttons stand on a line of their own, last, and a command with a
+ * notice has a line more.
  */
 /* A row: the room of its pill is judged by the width of the row, which the thread panel narrows. */
 .pd-board-item {
@@ -272,6 +273,160 @@
   font-family: var(--font-mono);
 }
 
+/* A command or a path in the order it is run, whatever its letters: the row offers `Allow` on these words. */
+.pd-board-subject[data-mono] bdi {
+  unicode-bidi: isolate-override;
+}
+
+/* What the row does not draw of the request. `then bypass` and the count are never cut; the names are an agent's: they give way first. */
+.pd-board-notice {
+  flex: none;
+  padding-right: 4px;
+  font-weight: 600;
+}
+
+/* No width of their own, so that they never push the command out: their length in characters, up to two fifths of the detail. Where a row lays them on a grid, the rules below lift that cap. */
+.pd-board-names {
+  flex: 0 1 var(--pd-names);
+  /* A name keeps a few characters of room before the command does. */
+  min-width: min(var(--pd-names), 6ch);
+  max-width: 40%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  unicode-bidi: isolate-override;
+  contain: inline-size;
+}
+
+.pd-board-after {
+  flex: none;
+  padding: 0 4px;
+}
+
+/*
+ * A tool's name that stands alone comes first, then what is left out: on a grid, where the name and the field names take what
+ * room there is and raise no least width of their own, as their classes place them.
+ */
+.pd-board-line .pd-board-detail:has(> [data-first]) {
+  display: grid;
+  grid-template-columns: minmax(65px, max-content) max-content max-content minmax(0, max-content);
+  justify-content: start;
+}
+
+.pd-board-detail > .pd-board-subject[data-first] {
+  grid-column: 1;
+  min-width: 0;
+  contain: none;
+}
+
+.pd-board-detail > [data-first] ~ .pd-board-after {
+  grid-column: 2;
+}
+
+.pd-board-detail > [data-first] ~ .pd-board-notice {
+  grid-column: 3;
+}
+
+.pd-board-detail > [data-first] ~ .pd-board-names {
+  grid-column: 4;
+  max-width: none;
+  min-width: 0;
+  contain: none;
+}
+
+/*
+ * A row that offers an answer has its buttons on a last line, under the request, which takes the whole width: what is run is read
+ * before `Allow`, at every width of the board. Every row of the menu bar panel has the same lines, on a grid of its own.
+ */
+.pd-board-line:is(.pd-panel *, :has(> .pd-board-buttons > .pd-board-act:not(.pd-board-stop))) {
+  display: grid;
+  gap: 0 8px;
+
+  & :is(.pd-board-text, .pd-board-meta) {
+    display: contents;
+  }
+
+  & > :is(.pd-board-icon, .pd-board-spin) {
+    grid-area: icon;
+  }
+
+  & .pd-board-title {
+    grid-area: title;
+    justify-self: start;
+  }
+
+  & .pd-board-where {
+    display: flex;
+    grid-area: where;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  & .pd-board-detail {
+    grid-area: detail;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  & .pd-board-lead {
+    max-width: 110px;
+  }
+
+  & .pd-board-time {
+    grid-area: time;
+  }
+
+  /*
+   * A command or a path with something left out has a line of its own, under the tool's name and the notice: whatever their
+   * lengths, they take none of its room. The field names are cut first, then the tool's name, the notice never.
+   */
+  & .pd-board-detail:has(> .pd-board-lead ~ .pd-board-notice) {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content minmax(40px, 1fr);
+  }
+
+  & .pd-board-lead ~ .pd-board-names {
+    min-width: 0;
+    max-width: none;
+    contain: none;
+  }
+
+  & .pd-board-lead ~ .pd-board-after {
+    display: none;
+  }
+
+  & .pd-board-notice ~ .pd-board-subject {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+}
+
+.pd-board-line:has(> .pd-board-buttons > .pd-board-act:not(.pd-board-stop)) > .pd-board-buttons {
+  grid-area: answers;
+  justify-self: start;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pd-board-line:has(> .pd-board-buttons > .pd-board-act:not(.pd-board-stop)):not(.pd-panel *) {
+  grid-template-columns: 16px minmax(0, 1fr) auto auto auto;
+  grid-template-areas:
+    "icon title pill tag time"
+    ". where where where where"
+    ". detail detail detail detail"
+    ". answers answers answers answers";
+
+  & > .pd-board-pill {
+    grid-area: pill;
+  }
+
+  & > .pd-state-control {
+    grid-area: tag;
+  }
+}
+
 .pd-board-pill {
   flex: none;
   height: 22px;
@@ -307,9 +462,12 @@
   color: var(--color-muted);
 }
 
-/* With the panel open the pill gives way, before anything else does, where the row has not the room for it: what the buttons take is what the row draws, three (Allow, Deny, Stop), Stop alone or none. */
+/*
+ * With the panel open the pill of a row with no answer gives way, before anything else does, where the row has not the room for it:
+ * with Stop or without. The menu bar panel's rows with answers have no place for a pill.
+ */
 @container pd-row (max-width: 600px) {
-  .pd-board-item[data-compact]:has(.pd-board-buttons > :nth-child(3)) .pd-board-pill {
+  .pd-panel .pd-board-item[data-compact]:has(.pd-board-buttons > :nth-child(3)) .pd-board-pill {
     display: none;
   }
 }

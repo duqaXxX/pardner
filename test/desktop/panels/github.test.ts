@@ -333,6 +333,19 @@ test("only an https address of a host is opened", () => {
     assert.equal(address(bad), undefined, bad);
 });
 
+test("an address is given in the form the browser opens: host in ASCII, path percent-encoded", () => {
+  const cases: [string, string][] = [
+    [
+      "https://github.com/o/a\u2028Host: github.com",
+      "https://github.com/o/a%E2%80%A8Host:%20github.com",
+    ],
+    ["https://\u0430pple.com/x", "https://xn--pple-43d.com/x"],
+    ["https://github.com/o/\u202eevil", "https://github.com/o/%E2%80%AEevil"],
+    ["https://GitHub.com/o", "https://github.com/o"],
+  ];
+  for (const [url, opened] of cases) assert.equal(address(url), opened, url);
+});
+
 test("the repository's page is built from an owner and a name alone", () => {
   assert.equal(repositoryPage("o/demo"), "https://github.com/o/demo");
   assert.equal(

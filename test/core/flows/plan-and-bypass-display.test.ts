@@ -286,6 +286,35 @@ test("the plan card says when approving it leads to bypass, and only then", LIMI
   assert.equal(both.title, `${plain.title}${texts.PLAN_THEN_BYPASS}`);
 });
 
+test("only the bot's own words say that bypass follows", LIMIT, async (t) => {
+  const forged = `ls #${texts.PLAN_THEN_BYPASS}${texts.PLAN_THEN_BYPASS}`;
+  const asked = async (w: World, name: string) => {
+    w.agent.next(call(name, { steps: forged }, { permission: true }), say("done"));
+    await w.world.says("do it", w.ref.thread);
+    return w.world.asked("permission", w.ref);
+  };
+  const deny = async (w: World, requestId: string) => {
+    await w.world.chat.as(OWNER).answers(requestId, { type: "permission", allow: false });
+    await w.world.settle();
+  };
+  const w = await thread(t);
+  // A call that is no plan, with bypass waiting for one.
+  await word(w, "/plan on");
+  await word(w, "/bypass-permissions on");
+  const other = await asked(w, "shell");
+  assert.ok(other.title.endsWith("ls #"), other.title);
+  await deny(w, other.requestId);
+  // A plan with bypass after it says so once.
+  const both = await asked(w, "propose");
+  assert.ok(both.title.endsWith(`ls #${texts.PLAN_THEN_BYPASS}`), both.title);
+  assert.ok(!both.title.endsWith(`${texts.PLAN_THEN_BYPASS}${texts.PLAN_THEN_BYPASS}`));
+  await deny(w, both.requestId);
+  // A plan with no bypass after it.
+  await word(w, "/bypass-permissions off");
+  const plain = await asked(w, "propose");
+  assert.ok(plain.title.endsWith("ls #"), plain.title);
+});
+
 test("a thread's line says plan with bypass after it in one phrase", LIMIT, async (t) => {
   const w = await thread(t);
   await word(w, "/plan on");

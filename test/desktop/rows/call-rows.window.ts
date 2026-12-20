@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { shownInProse } from "../../../desktop/pages/shared/markdown/marks.ts";
 import { lineState } from "../../../desktop/pages/shared/reading/thread.ts";
 import { headWords, lineForm, tooltip } from "../../../desktop/pages/shared/rows/line.ts";
 import { computed, enter, problems } from "../window/components.ts";
@@ -372,6 +373,14 @@ test("a record is its words alone, and a call's thumbnails stand under its head"
   assert.equal(await page.style(".pd-call-record", "font-size"), "13px");
   await draw(page, [call("Read", {}, { thumbnails: "thumbnails" })]);
   assert.ok((await rect(page, ".test-slot")).top >= (await rect(page, ".pd-call-head")).bottom);
+  await draw(page, [
+    call("Asked", {
+      preview: { title: "Asked", summary: "", body: "why?\u202e yes", record: true },
+    }),
+  ]);
+  assert.deepEqual(await texts(page, ".pd-call-record"), ["why?[U+202E] yes"]);
+  await draw(page, [call("Bash", { status: "error", output: "x\u202ey" })]);
+  assert.deepEqual(await texts(page, ".pd-call-text"), ["x[U+202E]y"]);
 });
 
 // MARK: a message's Show and an agent's reply
@@ -872,7 +881,7 @@ test("a hostile title, path, details, output, diff, folder and fold words make n
     await page.click(".pd-fold-row");
     await page.until("document.querySelector('.pd-fold-calls') !== null");
     assert.equal(await count(page, ".pd-call-record"), 1, hostile);
-    assert.deepEqual(await texts(page, ".pd-call-record"), [hostile]);
+    assert.deepEqual(await texts(page, ".pd-call-record"), [shownInProse(hostile)]);
     assert.deepEqual(await strangers(page, ALLOWED), [], hostile);
     assert.equal(await handlers(page), 0, hostile);
     assert.deepEqual(await page.eval("globalThis.__hits"), [], hostile);

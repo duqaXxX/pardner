@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { block, doc, type Marks, run } from "../../../../desktop/pages/composer/field/model.ts";
 import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
 import { parse } from "../../../../desktop/pages/shared/markdown/parse.ts";
-import { lcg } from "./rig.ts";
+import { lcg, unmarked } from "./rig.ts";
 
 const PIECES = [
   "a",
@@ -113,8 +113,8 @@ function check(runs: Spec): { checked: boolean; failure: string } {
   const got = read(markdown);
   const gotText = got?.map((r) => r.text).join("");
   if (gotText !== text) {
-    // The message view's reader writes a hidden code point of a code span as a number: a display change, not a reading.
-    if (runs.some(([t, m]) => m.code && t.includes("‍"))) return { checked: false, failure: "" };
+    // The message view writes a hidden code point or a blank of code as a number: a display change, not a reading.
+    if (unmarked(gotText ?? "") === text) return { checked: false, failure: "" };
     return { checked: true, failure: `TEXT ${JSON.stringify(markdown)}` };
   }
   const want = perUnit((model.blocks[0]?.runs ?? []) as { text: string; marks: Marks }[]);

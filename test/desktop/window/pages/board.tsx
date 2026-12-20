@@ -10,6 +10,7 @@ import "../../../../desktop/pages/shared/base.css";
 import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
 import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
 import { buildBoard, visible } from "../../../../desktop/pages/requests/board/board.ts";
+import { useHold } from "../../../../desktop/pages/requests/board/hold.ts";
 import { SessionRow } from "../../../../desktop/pages/requests/board/row.tsx";
 import { createAnswers } from "../../../../desktop/pages/requests/cards/store.ts";
 import { activeBotsOf } from "../../../../desktop/pages/shared/presence.ts";
@@ -80,6 +81,7 @@ function Rows({ width, compact, selected, away }: Parameters<typeof globalThis.s
       }),
     [reading, history, away],
   );
+  const held = useHold(board.waiting);
   return (
     <main style={{ width, padding: 12 }}>
       {visible(board, board.done.length).map((row) => (
@@ -98,6 +100,7 @@ function Rows({ width, compact, selected, away }: Parameters<typeof globalThis.s
           onOpen={() => void globalThis.__boardOpened.push(row.title)}
           onChannel={() => void globalThis.__boardChannels.push(row.title)}
           onKeys={() => void globalThis.__boardKeys++}
+          held={held}
         />
       ))}
     </main>

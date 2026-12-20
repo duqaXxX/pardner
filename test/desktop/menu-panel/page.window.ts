@@ -25,6 +25,7 @@ import {
   TWO,
   TWO_ID,
 } from "../requests/deck.ts";
+import { freeze, pressAt, release } from "../window/held-timer.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { arrived, calls, devices, frames, names, PREFS, tell } from "../window/shell.ts";
@@ -104,8 +105,12 @@ async function paired(deck: Deck = new Deck(), fixtures: Fixtures = {}): Promise
   await tell(page, arrived);
   await page.until(has(".pd-panel-header"));
   await page.eval("document.fonts.ready.then(() => true)");
+  await released();
   await frames(page);
 }
+
+/** Waits until the rows' answers are on again after a change of the waiting rows. */
+const released = () => page.until("document.querySelector('[data-held]') === null");
 
 const deliver = (deck: Deck) =>
   tell(
@@ -615,6 +620,7 @@ test("the answers of a pairing that ended are forgotten, and not those of a link
     await page.until(has(".pd-panel-status"));
     await page.emit("link:phase", { is: "paired" });
     await page.until(has(ANSWERS));
+    await released();
   };
   await through("starting");
   assert.equal(await disabled(ANSWERS), true, "the answer is still on its way");
@@ -710,6 +716,71 @@ test("a press on a row's button takes the keyboard from the open card, so that n
   await page.click(STOP);
   assert.equal(await page.eval("document.activeElement === document.body"), true);
 });
+
+test("a card that moved up in its row answers nothing until the pause ends, nor on a double click's second press", async () => {
+  const deck = new Deck();
+  const first = deck.prompt("first", ONE, 0);
+  deck.start(first, ONE, 1);
+  const asked = deck.request(bash("ls"), first, ONE, 2);
+  deck.waiting("second", bash("rm -rf build"), ONE, 10, 12);
+  await paired(deck);
+  await page.click(WORDS);
+  await page.click(`${ITEM}:nth-child(2) ${WORDS}`);
+  await page.until(`document.querySelectorAll(${literal(OPEN_CARD)}).length === 2`);
+  await released();
+  const allow = `${OPEN_CARD} .pd-button-prominent`;
+  const sends = async () => (await calls(page, "send")).length;
+  await freeze(page);
+  await pressAt(page, allow);
+  await page.until(`document.querySelector(${literal(allow)}).matches(":disabled")`);
+  assert.equal(await sends(), 1);
+  const answer = { type: "permission", allow: true };
+  deck.send(10, ONE, ALICE, { answer }, 20, { re: asked, thread: first, to: BOT });
+  await deliver(deck);
+  await page.until(`document.querySelectorAll(${literal(OPEN_CARD)}).length === 1`);
+  await page.until(`document.querySelector("[data-held]") !== null`);
+  // One press, no double click: only the pause holds it.
+  await pressAt(page, allow);
+  await frames(page);
+  assert.equal(await sends(), 1, "the card's button is held");
+  assert.equal(
+    await page.eval(`document.activeElement?.matches(".pd-card") ?? false`),
+    false,
+    "and gives the card no keyboard for a Return",
+  );
+  await release(page);
+  await released();
+  await page.until(`!document.querySelector(${literal(allow)}).matches(":disabled")`);
+  await pressAt(page, allow, 2);
+  await frames(page);
+  assert.equal(await sends(), 1, "the second press of a double click");
+  await pressAt(page, allow);
+  await frames(page);
+  assert.equal(await sends(), 2);
+});
+
+const WIDE_COMMAND = `npm test ${"--all ".repeat(40)}`;
+const FIELDS = { run_in_background: true, a_long_field_name: 1, another_long_field_name: 2 };
+for (const [what, toolName] of [
+  ["Bash", "Bash"],
+  ["a tool with a long name", "mcp__remote_machines__execute_command"],
+] as const)
+  test(`at this width the command of ${what} has a whole line under what the row leaves out`, async () => {
+    await paired(
+      waiting({ type: "permission", toolName, input: { command: WIDE_COMMAND, ...FIELDS } }),
+    );
+    const [notice, subject, detail] = await page.eval<
+      { y: number; bottom: number; width: number; cut: boolean }[]
+    >(
+      `[".pd-board-notice", ".pd-board-subject", ".pd-board-detail"].map((s) => { const e = document.querySelector(s);
+        const r = e.getBoundingClientRect(); return { y: r.y, bottom: r.bottom, width: r.width, cut: e.scrollWidth > e.clientWidth }; })`,
+    );
+    assert.ok(notice && subject && detail);
+    assert.equal(notice.cut, false, "what is left out is said whole");
+    assert.ok(subject.y >= notice.bottom - 0.5, `under it: ${subject.y} ${notice.bottom}`);
+    assert.ok(subject.width >= detail.width - 0.5, `${subject.width} of ${detail.width}`);
+    assert.deepEqual(await overflowing(), []);
+  });
 
 // MARK: usage
 

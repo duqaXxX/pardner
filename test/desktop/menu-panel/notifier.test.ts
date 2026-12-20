@@ -591,6 +591,39 @@ test("a permission request's notification has its session, chip, bot, channel, c
   ]);
 });
 
+test("a permission's notification says what it does not show before a command, and after a tool that stands alone", async () => {
+  const input = (toolName: string, fields: object, more: object = {}) => ({
+    type: "permission",
+    toolName,
+    input: fields,
+    ...more,
+  });
+  const cases: [object, string, string][] = [
+    [
+      input("ExitPlanMode", { plan: "p" }, { plan: "p" }),
+      "Ready? \u00b7 then bypass",
+      "ExitPlanMode \u00b7 then bypass \u00b7 +1 more: plan",
+    ],
+    [input("mcp__x__run", { a: 1, b: 2 }), "Ask", "mcp__x__run \u00b7 +2 more: a, b"],
+    [
+      input("Bash", { command: "npm test", dangerouslyDisableSandbox: true }),
+      "Ask",
+      "Bash \u00b7 +1 more: dangerouslyDisableSandbox \u00b7 npm test",
+    ],
+  ];
+  for (const [request, title, body] of cases) {
+    const r = await open();
+    const root = r.deck.prompt("deploy", ONE, 600);
+    r.deck.start(root, ONE, 601);
+    r.deck.send(9, ONE, BOT, { request, title }, 602, { re: root, thread: root });
+    await r.feed();
+    assert.deepEqual(
+      r.added.map((note) => [note.body, note.buttons]),
+      [[body, "permission"]],
+    );
+  }
+});
+
 test("a shell command and a held reply have their own buttons, a question none", async () => {
   const r = await open();
   await r.waiting(shell("make test"), 600);
@@ -638,12 +671,13 @@ test("a setup, a terminal and a request this device cannot read have no body and
 
 test("a long command is cut and its line breaks are written as marks", async () => {
   const r = await open();
-  await r.waiting(shell(`echo one\r\necho two ${"x".repeat(10_000)} end`), 600);
+  await r.waiting(shell(`echo one\r\necho two\u2028${"x".repeat(10_000)} end`), 600);
   const body = r.added[0]?.body ?? "";
-  assert.ok(body.startsWith("echo one ↵ echo two ↵ x"));
+  assert.ok(body.startsWith("echo one[U+000D] ↵ echo two[U+2028]x"));
   assert.ok(body.endsWith(" end"));
   assert.ok(body.includes("…"));
-  assert.ok([...body].length <= 4001);
+  // Cut at 4,000 and then marked: each of the two numbers is eight characters for one.
+  assert.ok([...body].length <= 4001 + 2 * 7);
 });
 
 test("a session with no title is headed by its bot and channel once", async () => {
