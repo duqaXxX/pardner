@@ -47,7 +47,7 @@ interface Setup {
   channels?: [string, string][];
   /** Whether the link has told that it holds every state; true by default. */
   stated?: boolean;
-  /** Whether threads are still on their way, as in a window opened during the start; false by default. */
+  /** Whether the link stays live for a test to say threads are on their way again: it is not told `unreached`. False by default. */
   coming?: boolean;
   /** The channels whose history is whole; both by default. A channel not done is asked each page again. */
   done?: string[];
@@ -75,7 +75,7 @@ async function app(
       ],
     ),
     { is: "loaded" },
-    ...(coming ? [] : [arrived]),
+    arrived,
     ...(stated ? [{ is: "states" } as const] : []),
     ...done.map(answered),
     // A link with a thread on its way has not stopped.
@@ -154,8 +154,12 @@ test("a number is shown once every thread it counts has arrived, and a spinner s
   deck.ended("open one", ONE, 10, 20);
   deck.state(deck.ended("checked one", ONE, 30, 40), ONE, "verify", 41);
   deck.waiting("asks", bash("ls"), TWO, 50, 51);
-  // Opened during the start: the page is told everything is on its way.
+  // A relay started again, after the start: the page is told everything is on its way once more.
   await app(deck, { stated: false, coming: true });
+  await tell(page, {
+    is: "coming",
+    value: { do: "coming", all: true, channels: [] } as never,
+  });
   await page.emit("link:light", "connected");
   await enter();
   const spins = (selector: string) => page.eval<boolean>(has(`${selector} .pd-spinner`));
@@ -217,12 +221,17 @@ test("a Done session has no unread dot, folded or open", async () => {
   assert.equal(await page.eval<boolean>(has(".pd-board-row .pd-board-dot")), false);
 });
 
-test("a pick of a row's state sends it, and the row moves at once from the outbox", async () => {
+const rightClickRow = () =>
+  page.eval(
+    `void document.querySelector(".pd-board-row").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`,
+  );
+
+test("a right click on a row offers Status: a pick sends it, and the row moves at once from the outbox", async () => {
   const deck = new Deck();
   const root = deck.ended("open one", ONE, 10, 20);
   await app(deck, { fixtures: { popMenu: "verify" } });
   await enter();
-  await page.click(".pd-board-row .pd-state");
+  await rightClickRow();
   await waitFor("the state is sent", async () => (await sendCalls()) === 1);
   assert.equal(await page.eval<boolean>(has(`${PANEL} .pd-thread-head`)), false, "no thread opens");
   await page.emit("link:channels", {
@@ -267,7 +276,7 @@ test("a pick the relay refuses after its row moved says Not saved. on the row ba
   const root = deck.ended("open one", ONE, 10, 20);
   await app(deck, { fixtures: { popMenu: "verify" } });
   await enter();
-  await page.click(".pd-board-row .pd-state");
+  await rightClickRow();
   await waitFor("the state is sent", async () => (await sendCalls()) === 1);
   await page.emit("link:channels", movedBy(root, "waiting"));
   await page.until(
@@ -276,28 +285,6 @@ test("a pick the relay refuses after its row moved says Not saved. on the row ba
   await page.emit("link:channels", movedBy(root, "refused"));
   await page.until(`document.querySelector(".pd-board-row .pd-state-failed") !== null`);
   assert.deepEqual(await headings(), ["Active1"]);
-});
-
-test("a state picked from the keyboard leaves the keyboard to the list when its row moves", async () => {
-  const deck = new Deck();
-  const root = deck.ended("open one", ONE, 10, 20);
-  await app(deck, { fixtures: { popMenu: "verify" } });
-  await enter();
-  // A key's press on a button is a click with no pointer: no press of the mouse reaches the row.
-  await page.eval(
-    `((b) => (b.focus(), b.click()))(document.querySelector(".pd-board-row .pd-state"))`,
-  );
-  await waitFor("the state is sent", async () => (await sendCalls()) === 1);
-  await page.emit("link:channels", movedBy(root, "waiting"));
-  await page.until(
-    `document.querySelector(".pd-board-heading")?.textContent.startsWith("To verify")`,
-  );
-  await frames(page);
-  assert.equal(
-    await page.eval(`document.activeElement.matches(".pd-board [tabindex]")`),
-    true,
-    "the list holds the keyboard",
-  );
 });
 
 test("a keyboard left on nothing, as by a press on the panel's text, stays there when the board changes", async () => {

@@ -23,6 +23,7 @@ import { activeBotsOf } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { threadStatus } from "../shared/state/control.tsx";
 import type { ThreadLink } from "../shell/state.ts";
 
 /** The link's state as a page holds it, of which the thread's parts read `ThreadLink`. */
@@ -114,6 +115,7 @@ export function useThreadWiring({
       return list ? personDevices(list) : new Set<Hex>();
     },
     onDelete: deletions.request,
+    status: threadStatus(reading, notes),
   };
 
   return {

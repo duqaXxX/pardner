@@ -123,7 +123,7 @@ test("`Detach` asks for the thread's window, with what the field holds set first
   const talk = talked();
   await app(talk, {}, mine());
   await column();
-  assert.deepEqual(await actions(PANEL), ["detach", "separator", "delete"]);
+  assert.deepEqual(await actions(PANEL), ["submenu", "separator", "detach", "separator", "delete"]);
   await waitFor("the window", async () => (await opened()).length === 1);
   await frames(page);
   const before = (await page.calls()).length;
@@ -152,7 +152,7 @@ test("the menu offers `Detach` also where no deletion is offered", async () => {
   const talk = talked();
   await app(talk, {}, { ...devices(), rows: devices().rows.filter((row) => row.kind === "bot") });
   await column();
-  assert.deepEqual(await actions(PANEL), ["detach"]);
+  assert.deepEqual(await actions(PANEL), ["submenu", "separator", "detach"]);
 });
 
 test("a detached thread's summary raises its window and opens no column", async () => {
@@ -191,7 +191,7 @@ test("the viewer's card draws no thread beside a file of a detached thread, and 
   await column();
   await page.click(`${PANEL} button.pd-file-card`);
   await page.until(has(SIDE));
-  assert.deepEqual((await actions(SIDE)).slice(0, 1), ["detach"]);
+  assert.deepEqual((await actions(SIDE)).slice(0, 3), ["submenu", "separator", "detach"]);
   await waitFor("the window", async () => (await opened()).length === 1);
   assert.deepEqual(await opened(), [content(talk)]);
   await tells(detachedSet(talk));

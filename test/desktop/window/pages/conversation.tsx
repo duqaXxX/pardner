@@ -31,6 +31,7 @@ import type { History } from "../../../../desktop/pages/shared/reading/history.t
 import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
 import { shownText } from "../../../../desktop/pages/shared/reading/naming.ts";
 import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
+import { threadStatus } from "../../../../desktop/pages/shared/state/control.tsx";
 import type { Given } from "../../conversation/given.ts";
 
 declare global {
@@ -208,7 +209,7 @@ globalThis.showColumn = ({
             onOpenThread={choose}
             pages={paged ? pages : undefined}
             reveal={reveal}
-            menus={menus}
+            menus={stated ? { ...menus, status: threadStatus(store, states) } : menus}
             states={stated ? states : undefined}
           />
         </section>

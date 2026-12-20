@@ -1,4 +1,4 @@
-// The channel's filter on its threads' states (thread state design 7): what it shows at a launch, its ticks, the chip's words and which
+// The channel's filter on its threads' states (thread state design 7): what it shows at a launch, its ticks, the filter button's words and which
 // threads it leaves out.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,10 +22,10 @@ test("a tick is put on and taken off in the states' order, and the last one stay
   assert.deepEqual(toggled(["verify"], "verify"), ["verify"]);
 });
 
-test("the chip names the states shown, and All for the three", () => {
-  assert.equal(filterWords(["active", "verify"]), "State: Active, To verify");
-  assert.equal(filterWords(["done"]), "State: Done");
-  assert.equal(filterWords(["active", "verify", "done"]), "State: All");
+test("the button names the statuses shown, and All for the three", () => {
+  assert.equal(filterWords(["active", "verify"]), "Status: Active, To verify");
+  assert.equal(filterWords(["done"]), "Status: Done");
+  assert.equal(filterWords(["active", "verify", "done"]), "Status: All");
 });
 
 test("a session at rest whose state is not ticked is hidden; one that waits or runs, and what is no session, never is", () => {

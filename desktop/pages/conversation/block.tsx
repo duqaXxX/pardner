@@ -4,7 +4,6 @@
  * block alone: R keeps an unchanged message and thread the same object, and the senders, which are the reading's, are compared by value.
  */
 import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
-import type { HostApi } from "../../host-interface.ts";
 import { messageOpens, type Openers } from "../panels/viewer/openers.ts";
 import { messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
@@ -22,7 +21,7 @@ import {
 import type { Reply } from "../shared/rows/line.ts";
 import { MessageBody, MessageRow, Note } from "../shared/rows/message.tsx";
 import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
-import { StateControl, type StateSources } from "../shared/state/control.tsx";
+import { type StateSources, StateTag } from "../shared/state/control.tsx";
 import { Answered } from "./answered.tsx";
 import { type Senders, sameSenders } from "./model.ts";
 import { Summary } from "./summary.tsx";
@@ -31,11 +30,10 @@ import { TitledPrompt } from "./titled.tsx";
 /** Told of each block that renders, by its message's key. Only React's profiling build calls it, which the app is not built with. */
 export const BlockRenders = createContext<ProfilerOnRenderCallback>(() => {});
 
-/** The reading a state is read from, what it is written through and what pops its menu. */
+/** The reading a status is read from and what it is written through. */
 export interface BlockState {
   readonly store: ReadingStore;
   readonly sources: StateSources;
-  readonly menu: Pick<HostApi, "popMenu">;
 }
 
 export interface BlockProps {
@@ -60,7 +58,7 @@ export interface BlockProps {
   /** The day and the time zone its times are written in: either changed, they are written again. */
   today: string;
   files: FileStore;
-  /** What the session's state is shown and written through; without it the summary has no state control. One object, or every block renders again. */
+  /** What the session's state is shown and written through; without it the summary has no status tag. One object, or every block renders again. */
   state?: BlockState | undefined;
   /** What opens a file in the viewer. One object until the device list changes, or every block renders again. */
   opens?: Openers | undefined;
@@ -174,10 +172,9 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
                 onOpen={() => props.onOpenThread({ channel, root: session.key })}
               />
               {props.state && isSession(session) && (
-                <StateControl
+                <StateTag
                   store={props.state.store}
                   sources={props.state.sources}
-                  menu={props.state.menu}
                   channel={channel}
                   thread={session.key}
                 />

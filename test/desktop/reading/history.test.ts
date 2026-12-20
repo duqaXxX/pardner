@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { taken } from "./fake-link.ts";
 import {
+  ARRIVED,
   BOT,
   CHANNEL,
   channelKey,
@@ -187,6 +188,7 @@ test("the cover goes when the first page is answered", async () => {
   r.history.show(CHANNEL);
   assert.equal(r.state().startEnded, false, "nothing is read");
   r.link.reading({ is: "loaded" });
+  r.link.reading(ARRIVED);
   assert.equal(r.state().startEnded, false, "the shown channel has a page to ask");
   r.source.holdBack = true;
   await settle();
@@ -239,6 +241,7 @@ test("a first page the link refused still ends the cover", async () => {
   const r = rig({ loaded: false });
   r.link.reading(delivered(row(CHANNEL, 99)));
   r.link.reading({ is: "loaded" });
+  r.link.reading(ARRIVED);
   r.source.outcome = "refused";
   r.history.show(CHANNEL);
   await settle();

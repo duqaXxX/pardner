@@ -1,4 +1,4 @@
-/* The control of a thread's state: a capsule of the pill's height, in the summary, in the thread's head and on the board's row. */
+/* The tag of a thread's status: a capsule of the pill's height, in the summary, in the thread's head and on the board's row. */
 .pd-state-control {
   display: inline-flex;
   flex: none;
@@ -9,7 +9,6 @@
 .pd-state {
   height: var(--pill-height);
   padding: 0 var(--space-gap);
-  border: 0;
   border-radius: 999px;
   background: var(--color-raised);
   color: var(--color-muted);
@@ -17,19 +16,6 @@
   font-weight: 600;
   line-height: var(--pill-height);
   white-space: nowrap;
-}
-
-.pd-state:hover:not(:disabled) {
-  color: var(--color-text);
-}
-
-.pd-state:disabled {
-  opacity: 0.4;
-}
-
-.pd-state:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--color-brand));
-  outline-offset: 2px;
 }
 
 .pd-state-failed {

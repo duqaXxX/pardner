@@ -15,7 +15,7 @@ import { A, ALICE, B, cand, done, found, nameOf, say } from "../search/rig.ts";
 import { focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
-import { calls, devices, names, open, openedOn, paired, tell } from "./shell.ts";
+import { arrived, calls, devices, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -334,6 +334,7 @@ async function ready() {
       [B, "ops"],
     ]),
     { is: "loaded" },
+    arrived,
   );
   await serve(
     A,
@@ -892,7 +893,7 @@ test("a hit on a call that a fold hides opens the fold, then reveals and marks t
   await panelMarking("l14");
 });
 
-test("a result of a thread the channel's filter hides ticks the thread's state for that channel", async () => {
+test("a result of a thread the channel's filter hides ticks the thread's status for that channel", async () => {
   await ready();
   await clickCard(9);
   const marked = {
@@ -907,7 +908,7 @@ test("a result of a thread the channel's filter hides ticks the thread's state f
     `document.querySelector(${literal(`${PANEL} [data-row="a7"].pd-found`)}) !== null`,
   );
   await page.until(
-    `document.querySelector('.pd-channel-header [data-chip="state"]').textContent === "State: All"`,
+    `document.querySelector('.pd-channel-header [data-chip="state"]').title === "Status: All"`,
   );
 });
 
@@ -1048,6 +1049,7 @@ test("a thread request taken by its panel is not repeated when the panel draws a
       [B, "ops"],
     ]),
     { is: "loaded" },
+    arrived,
   );
   await tell(page, deliver(...sessionViews()));
   await page.until(`document.querySelector('${PANEL} [data-row="m6"]') !== null`);

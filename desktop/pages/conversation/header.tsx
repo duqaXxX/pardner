@@ -1,6 +1,6 @@
 /**
  * The channel's header: `#name` and, after it, the folder's path below the bot's root with what new threads start with
- * (`channelFacts`), on one line, with `← Results` before the name while the search's list waits; then the chip of the threads' states, the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
+ * (`channelFacts`), on one line, with `← Results` before the name while the search's list waits; then the filter button of the threads' statuses, the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
  * panel has its button while the column offers it. A narrow column cuts the facts before the name.
  */
 import { useSyncExternalStore } from "react";
@@ -19,7 +19,7 @@ import { FactValues } from "../shared/usage/fact-values.tsx";
 import { ChipMenu } from "../shell/results/chip-menu.tsx";
 import { RESULTS_BACK } from "../shell/search/words.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
-import { filterWords, hiddenByState } from "./state-filter.ts";
+import { filterWords, hiddenByState, isUnchanged } from "./state-filter.ts";
 import "./header.css";
 
 const PANELS: readonly { panel: Panel; label: string; glyph: string }[] = [
@@ -134,6 +134,19 @@ export function ChannelHeader({
       <ChipMenu
         chip="state"
         text={filterWords(filter.shown)}
+        heading="Status"
+        marked={!isUnchanged(filter.shown)}
+        icon={
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              d="M2 4h12M4.5 8h7M6.5 12h3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        }
         ticks
         dot={hidesUnread ? "Unread reply in a hidden thread" : undefined}
         choices={WORK_STATES.map((state) => ({

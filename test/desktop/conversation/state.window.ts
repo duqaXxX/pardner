@@ -1,7 +1,7 @@
 /**
- * The control of a session's state under its opening message in the channel's column, in a real window (thread state design 4 and 7): beside
- * the summary and not inside it, its press its own, where no session stands none, and a state that changes drawing its own block alone.
- * The control's own moves are the head's tests (`thread/state.window.ts`). Synthetic content.
+ * A session's status under its opening message in the channel's column, in a real window (thread state design 4 and 7): the tag beside the
+ * summary, the `Status` entry of the block's right click, where no session stands neither, and a status that changes drawing its own block
+ * alone. The pick's own moves are the head's tests (`thread/state.window.ts`). Synthetic content.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -13,6 +13,7 @@ import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { devices, frames } from "../window/shell.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "./data.ts";
+import { press } from "./pointing.ts";
 
 let page: Page;
 before(async () => {
@@ -42,19 +43,27 @@ const settle = async () => {
   for (let tries = 0; tries < 5; tries++) await frames(page);
 };
 
-test("the control stands after the summary, outside its button: a press pops the menu and opens no thread, and a pick is written", async () => {
+/** The entries of the menu a right press on the block's summary pops. */
+async function menu(row: string): Promise<{ label?: string; items?: { id: string }[] }[]> {
+  await page.eval("void (__menus.length = 0)");
+  const box = await rect(page, `${row} .pd-summary`);
+  await press(page, { x: box.left + 4, y: (box.top + box.bottom) / 2 }, "right");
+  await page.until("__menus.length === 1");
+  return page.eval("__menus[0].items");
+}
+
+test("a right click on a session's block offers Status, and a pick is written and tagged beside the summary, opening no thread", async () => {
   const talk = new Talk();
   talk.answer();
   await column(talk);
   const row = block(talk.prompt);
-  const control = `${row} .pd-state`;
-  assert.equal(await page.text(control), "Active ▾");
-  assert.equal(await count(page, `${row} .pd-summary .pd-state`), 0, "no button inside a button");
-  assert.ok((await rect(page, `${row} .pd-summary`)).right <= (await rect(page, control)).left);
-  await page.click(control);
-  await page.until("globalThis.__menus.length === 1");
-  await settle();
-  assert.deepEqual(await page.eval("globalThis.__chosen"), [], "the press is the control's own");
+  assert.equal(await count(page, `${row} .pd-state`), 0, "`Active` has no tag");
+  const [status] = await menu(row);
+  assert.equal(status?.label, "Status");
+  assert.deepEqual(
+    status?.items?.map((item) => item.id),
+    ["active", "verify", "done"],
+  );
   await page.eval(`globalThis.__menus[0].answer("verify")`);
   await settle();
   const sent = (await page.calls()).filter((call) => call.method === "send");
@@ -71,12 +80,32 @@ test("the control stands after the summary, outside its button: a press pops the
       },
     ],
   );
-  await page.click(`${row} .pd-summary`);
-  await page.until("globalThis.__chosen.length === 1");
+  await page.emit("link:channels", {
+    outboxes: {
+      [CHANNEL_ID]: [
+        {
+          name: NAME,
+          kind: 11,
+          thread: refOfKey(keyOf(talk.prompt)),
+          content: JSON.stringify({ state: "verify" }).padEnd(32),
+          state: "waiting",
+          files: [],
+        },
+      ],
+    },
+    faulted: [],
+    undelivered: {},
+  });
+  await page.until(`document.querySelector(${literal(`${row} .pd-state`)}) !== null`);
+  assert.equal(await page.text(`${row} .pd-state`), "To verify");
+  assert.ok(
+    (await rect(page, `${row} .pd-summary`)).right <= (await rect(page, `${row} .pd-state`)).left,
+  );
+  assert.deepEqual(await page.eval("globalThis.__chosen"), []);
   assert.deepEqual(await problems(), []);
 });
 
-test("a text between people with replies and a typed word have a summary or none, and no control", async () => {
+test("a text between people with replies and a typed word have a summary or none, and no Status", async () => {
   const talk = new Talk();
   talk.answer();
   const said = talk.said("Shall we ship?", ALICE);
@@ -87,11 +116,15 @@ test("a text between people with replies and a typed word have a summary or none
   assert.equal(await count(page, `${block(said)} .pd-summary`), 1, "precondition: a summary");
   assert.equal(await count(page, `${block(said)} .pd-state`), 0);
   assert.equal(await count(page, `${block(word)} .pd-state`), 0);
-  assert.equal(await count(page, `${block(talk.prompt)} .pd-state`), 1);
+  assert.equal(
+    (await menu(block(said))).some((item) => item.label === "Status"),
+    false,
+  );
+  assert.equal((await menu(block(talk.prompt)))[0]?.label, "Status");
   assert.deepEqual(await problems(), []);
 });
 
-test("a state that arrives draws its own block alone, and reads in its control", async () => {
+test("a status that arrives draws its own block alone, and reads in its tag", async () => {
   const talk = new Talk();
   talk.answer();
   const second = talk.prompted("and the other one");
@@ -112,10 +145,10 @@ test("a state that arrives draws its own block alone, and reads in its control",
   );
   await page.emit("link:reading", delivered(talk, from));
   await page.until(
-    `document.querySelector(${literal(`${block(second)} .pd-state`)})?.textContent === 'Done ▾'`,
+    `document.querySelector(${literal(`${block(second)} .pd-state`)})?.textContent === 'Done'`,
   );
   await settle();
   assert.deepEqual(await page.eval("globalThis.__renders"), [keyOf(second)]);
-  assert.equal(await page.text(`${block(talk.prompt)} .pd-state`), "Active ▾");
+  assert.equal(await count(page, `${block(talk.prompt)} .pd-state`), 0);
   assert.deepEqual(await problems(), []);
 });

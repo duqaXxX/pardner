@@ -165,8 +165,10 @@ a place of its own.
 
 ### Details
 
-Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered,
-or the start is read and there is no channel, or no read will end. It fades in 0.2 s and does not come back while
+Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered and
+every thread that is not `Done` has arrived, or the start is read and there is no channel, or no read will end. A thread
+the relay refuses to send does not hold the cover: its channel keeps a spinner in place of its counts. A relay that accepts a
+request for the first page or for a thread's messages and never answers it does hold the cover. It fades in 0.2 s and does not come back while
 the page lives; a page that is loaded again covers itself again.
 
 ## The Electron app says when the relay answers with another key and offers to pair again

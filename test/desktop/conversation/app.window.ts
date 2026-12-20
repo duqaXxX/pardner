@@ -84,7 +84,7 @@ test("the header is the title row alone above its line, 54 high in both themes",
     await page.eval(
       `[...document.querySelectorAll("#pd-header button")].map((e) => e.ariaLabel ?? e.textContent)`,
     ),
-    ["State: Active, To verify", "Files on the bot machine", "Channel actions"],
+    ["Status: Active, To verify", "Files on the bot machine", "Channel actions"],
   );
   assert.equal(await page.style(ACTIONS, "app-region"), "no-drag");
 });

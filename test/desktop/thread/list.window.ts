@@ -572,6 +572,26 @@ test("the menus of a thread: the opening message, a reply, an answer, a call, a 
     assert.deepEqual(await menu(await inside(page, selector, 3)), ["Delete…"], selector);
 });
 
+test("Status is on the opening message of a thread's own list, and on no other row", async () => {
+  const { talk } = menued();
+  await list(page, talk);
+  await page.eval("void (globalThis.__status = true)");
+  assert.deepEqual(await menu(await inside(page, inRoot(".pd-msg-name"), 3)), [
+    "Status",
+    "-",
+    "Copy as Markdown",
+    "-",
+    "Delete Thread…",
+  ]);
+  assert.deepEqual(await menu(await at(page, '[data-row^="m"] .pd-msg-body', "text")), [
+    "Copy",
+    "Copy as Markdown",
+    "-",
+    "Delete…",
+  ]);
+  await page.eval("void (globalThis.__status = false)");
+});
+
 test("a notice offers Copy of its whole text and the deletion, a request the exchange's alone", async () => {
   const { talk, notice, request } = menued();
   await list(page, talk);

@@ -13,7 +13,16 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { count } from "../rows/page.ts";
 import { keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
-import { answered, choose, frames, open, openedOn, paired, tell } from "../window/shell.ts";
+import {
+  answered,
+  arrived,
+  choose,
+  frames,
+  open,
+  openedOn,
+  paired,
+  tell,
+} from "../window/shell.ts";
 import { CHANNEL_ID, delivered, Talk } from "./data.ts";
 
 let page: Page;
@@ -191,7 +200,7 @@ test("a channel left during its first go waits again, one that was opened does n
   await page.emit("link:light", "connected");
   const link = linkEvents();
   await tell(page, link({ is: "add", channel: FIRST }), link({ is: "add", channel: SECOND }));
-  await tell(page, { is: "loaded" }, delivered(talk));
+  await tell(page, { is: "loaded" }, arrived, delivered(talk));
   await page.until(has(LOADING));
   await tell(page, answered(FIRST));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
