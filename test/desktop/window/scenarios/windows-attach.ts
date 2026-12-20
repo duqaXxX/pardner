@@ -23,7 +23,10 @@ export default async function (running: Running) {
     window.webContents.executeJavaScript(script).catch((error) => {
       throw new Error(`${error} in: ${script}`);
     });
-  const world = (window: BrowserWindow) => {
+  const world = async (window: BrowserWindow) => {
+    // A page asks the link, as it starts, to say its readings again (`link:sync`), and the readings of the answer open with a `reset`. Asking once more
+    // and waiting for it puts that reset behind, so that it cannot empty what is told by hand here.
+    await page(window, "host.sync().then(() => true)");
     const { id } = window.webContents;
     router.deliverTo(id, "link:light", "connected");
     router.deliverTo(id, "link:devices", devices());
@@ -35,12 +38,16 @@ export default async function (running: Running) {
     ] as const)
       router.deliverTo(id, "link:reading", event);
   };
-  /** Waits until `script` is `wanted` in `window`, and gives what it last was: a run that never gets there reports it. */
+  /** Waits until `script` is `wanted` in `window`, and gives it: a run that never gets there fails with what it waited for. */
   const becomes = async (window: BrowserWindow, script: string, wanted: unknown) => {
     const end = Date.now() + 20_000;
     for (;;) {
       const value = await page(window, script);
-      if (value === wanted || Date.now() > end) return value as unknown;
+      if (value === wanted) return value as unknown;
+      if (Date.now() > end)
+        throw new Error(
+          `gave up waiting for ${JSON.stringify(wanted)}, last ${JSON.stringify(value)}, in: ${script}`,
+        );
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
@@ -72,7 +79,7 @@ export default async function (running: Running) {
   router.publishPhase({ is: "paired" });
   await windows.showMain({ kind: "main", ...place });
   await becomes(main, has(".pd-window"), true);
-  world(main);
+  await world(main);
   router.deliverTo(main.webContents.id, "link:reading", { is: "unreached" });
   await becomes(main, has(COLUMN), true);
   await becomes(main, `document.querySelector(".pd-cover").hasAttribute("data-done")`, true);
@@ -97,7 +104,7 @@ export default async function (running: Running) {
     const window = made() as BrowserWindow;
     window.webContents.setBackgroundThrottling(false);
     await becomes(window, `document.querySelector("#root") !== null`, true);
-    world(window);
+    await world(window);
     await becomes(window, has(OWN), true);
     return window;
   };

@@ -445,14 +445,19 @@ async function failedDuringModelCommand(
   t.after(() => session.close());
   await session.ready();
   const seen: SessionEvent[] = [];
-  void (async () => {
+  const consumed = (async () => {
     for await (const event of session.events) seen.push(event);
   })();
   const setting = session.setModel("haiku");
-  await pause();
+  for (let turns = 0; sdk.only.sent.length === 0; turns++) {
+    assert.ok(turns < 250, "/model was never sent");
+    await pause();
+  }
   sdk.only.answer([...MODEL_COMMAND.slice(0, -2), ...middle, ...MODEL_COMMAND.slice(-2)]);
   await setting;
-  await pause();
+  // The command ends before the last reads of its lines: a close waits for all the work in line, then ends the events.
+  await session.close();
+  await consumed;
   return seen.filter((event) => event.type === "hook_failed");
 }
 
@@ -490,10 +495,7 @@ test(
   },
 );
 
-// Quarantined: it failed once in a whole run and passes alone (issue #578).
-const QUARANTINED = { ...LIMIT, todo: "flaky, issue #578" };
-
-test("a hook failure read by the last read of a hidden command is told", QUARANTINED, async (t) => {
+test("a hook failure read by the last read of a hidden command is told", LIMIT, async (t) => {
   const place = await stage(t);
   // The file is found only when the command's end arrives: that record has no mark, and the
   // one more read the end takes (`#dropCommandLines`) is the one that holds the failure.

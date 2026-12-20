@@ -45,6 +45,9 @@ export default async function (running: Running) {
     const field = `document.querySelector(${JSON.stringify(selector)})`;
     const page = (script: string) => window.webContents.executeJavaScript(script);
     await waitFor("the page", () => page("document.querySelector('h1, h2') !== null"));
+    // The page asked the link, as it started, to say its readings again, and the readings of the answer open with a `reset`: asking once more and
+    // waiting for it keeps that reset from emptying what is told next.
+    await page("host.sync().then(() => true)");
     tell();
     await waitFor("the field", () => page(`${field}?.disabled === false`)).catch(async (error) => {
       throw new Error(`${error.message}: ${await page("document.body.innerText")}`);

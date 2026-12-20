@@ -1,4 +1,4 @@
-import { app, type BrowserWindow } from "electron";
+import { app, BrowserWindow } from "electron";
 import type { Phase } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
@@ -6,13 +6,21 @@ import { waitFor } from "../wait.ts";
 
 /**
  * What the phase does to the main window while the recovery key is shown or typed (P9 design 4.4). The phases are told as the link's
- * process tells them. Electron's secure keyboard entry is the whole Mac's, so it is replaced by a recorder, and the print job by one
- * the test ends.
+ * process tells them. Electron's secure keyboard entry is the whole Mac's, so it is replaced by a recorder.
+ * What the app asks of content protection is recorded too: on macOS 27.3 `isContentProtected()` stays true once a window
+ * was protected, although the window server shares it again (measured with an AppKit window, 2026-12-20).
  */
 export default async function (running: Running) {
   let secured = false;
   app.setSecureKeyboardEntryEnabled = (on) => {
     secured = on;
+  };
+  // On the prototype, so that a window made later is recorded from its first call.
+  const asked = new WeakMap<BrowserWindow, boolean>();
+  const protect = BrowserWindow.prototype.setContentProtection;
+  BrowserWindow.prototype.setContentProtection = function (on) {
+    asked.set(this, on);
+    protect.call(this, on);
   };
   const main = running.window;
   const page = (window: BrowserWindow, script: string) =>
@@ -34,7 +42,8 @@ export default async function (running: Running) {
     window.emit(on ? "focus" : "blur");
   };
   const state = (window: BrowserWindow) => ({
-    protected: window.isContentProtected(),
+    // Asked and in force: a protection asked and not applied is caught as before.
+    protected: asked.get(window) === true && window.isContentProtected(),
     closable: window.isClosable(),
     secured,
   });
