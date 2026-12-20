@@ -35,27 +35,68 @@ const effects = {
   loaded: { do: "loaded" },
   states: { do: "states" },
   unreached: { do: "unreached", otherKey: true },
+  reached: { do: "reached" },
 };
 
 test("each of the driver's events a page reads becomes its reading, in the driver's order", () => {
   const { hub, readings } = hubbed();
   for (const effect of Object.values(effects)) hub.heard(effect as unknown as RelayEvent);
-  const { delivered, loaded: _l, states: _s, unreached: _u, ...valued } = effects;
+  const { delivered, loaded, states: _s, unreached: _u, reached: _r, ...valued } = effects;
   assert.deepEqual(readings(), [
     { is: "delivered", views: delivered.views },
     // The effect whole, as the contract says a value is.
     ...Object.entries(valued).map(([is, value]) => ({ is, value })),
-    { is: "loaded" },
+    { is: "loaded", value: loaded },
     { is: "states" },
     { is: "unreached" },
+    { is: "reached" },
   ]);
+});
+
+test("a window opened after a dial got there is told of no failed one", () => {
+  const { hub, posted } = hubbed();
+  hub.heard({ do: "unreached", otherKey: false } as unknown as RelayEvent);
+  hub.heard({ do: "reached" } as unknown as RelayEvent);
+  const before = posted.length;
+  hub.sync(1);
+  const said = posted.slice(before).map((m) => (m as { payload?: { is?: string } }).payload?.is);
+  assert.ok(!said.includes("unreached"), said.join());
+});
+
+test("a window opened late is told the newest `coming` and, after a new incarnation, that everything is on its way", () => {
+  const { hub, posted } = hubbed();
+  const told = (): unknown[] => {
+    const before = posted.length;
+    hub.sync(1);
+    return posted.slice(before).flatMap((m) => {
+      const payload = (m as { payload?: { is?: string; value?: unknown } }).payload;
+      return payload?.is === "coming" ? [payload.value] : [];
+    });
+  };
+  assert.deepEqual(told(), [], "a page that heard none is loading");
+  hub.heard({ do: "coming", all: true, channels: [] } as unknown as RelayEvent);
+  hub.heard({ do: "coming", all: false, channels: [] } as unknown as RelayEvent);
+  assert.deepEqual(told(), [{ do: "coming", all: false, channels: [] }]);
+  hub.heard({
+    do: "delivered",
+    views: [{ do: "incarnation", changed: true }],
+  } as unknown as RelayEvent);
+  assert.deepEqual(told(), [{ do: "coming", all: true, channels: [] }]);
+});
+
+test("a window opened after a refusal and a later dial reads the link as the others do", () => {
+  const { hub, posted } = hubbed();
+  hub.heard({ do: "delivered", views: [{ do: "refused", reason: 1 }] } as unknown as RelayEvent);
+  hub.heard({ do: "reached" } as unknown as RelayEvent);
+  const before = posted.length;
+  hub.sync(1);
+  assert.ok(!JSON.stringify(posted.slice(before)).includes("refused"));
 });
 
 test("the events that are the controller's or the connection's own are told to no page", () => {
   const { hub, posted } = hubbed();
   for (const kind of [
     "dialing",
-    "reached",
     "faulted",
     "devices",
     "enrolled",
@@ -105,7 +146,20 @@ test("a sync says the channels, then a reset and the log, to the asking window a
       payload: { is: "delivered", views: [message] },
       to: 7,
     },
-    { is: "event", event: "link:reading", payload: { is: "loaded" }, to: 7 },
+    {
+      is: "event",
+      event: "link:reading",
+      // Each channel's newest position, raised by the messages told.
+      payload: {
+        is: "loaded",
+        value: {
+          do: "loaded",
+          heads: new Map([[Buffer.from(message.channel).toString("hex"), 1]]),
+          passed: undefined,
+        },
+      },
+      to: 7,
+    },
   ]);
 });
 

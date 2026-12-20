@@ -9,6 +9,7 @@ import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import {
   type HistoryDoor,
   type HistoryFeed,
+  isComing,
   type ReadingStore,
   startReading,
 } from "../../../desktop/pages/shared/reading/store.ts";
@@ -736,6 +737,10 @@ test("loaded, unreached and a reset say where the start stands", () => {
   assert.equal(history().startEnded, false, "a channel with no page shown yet");
   link.reading({ is: "unreached" });
   assert.deepEqual([history().stopped, history().startEnded], [true, true]);
+  assert.equal(isComing(history()), false, "no read ends: what is held is all there is to say");
+  link.reading({ is: "reached" });
+  assert.equal(history().stopped, false, "a later dial got there");
+  assert.equal(isComing(history()), true, "what is on its way is counted no more as whole");
   link.reading({ is: "reset" });
   assert.deepEqual(
     [history().loaded, history().stopped, history().startEnded],
@@ -886,6 +891,9 @@ test("a reset empties the whole of the history's state, whatever its pages left 
   assert.deepStrictEqual(store.snapshot().history, {
     loaded: false,
     stated: false,
+    coming: { all: true, channels: new Set() },
+    heads: new Map(),
+    passed: new Map(),
     stopped: false,
     startEnded: false,
     asking: new Set(),

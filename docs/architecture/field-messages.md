@@ -41,17 +41,9 @@ and no `title_published`, reads each title from the agent and hands it to
 is set once that is queued, or once a turn's `titleThread` is. A thread the agent has no title for,
 or whose read or write fails, is tried again at the next start.
 
-The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) holds field messages by
-their header, opened or not:
-
-- A page that asks for a root, or keeps it under a message it asks for, also asks for the newest
-  field message of each slot and sender of that root it does not hold, in the same batch. So does
-  the start set after a relay restart, for each root it asks for.
-- A drop that keeps a root keeps the newest held field message of each slot and sender of it.
-- A field message takes none of a page's 100 places, and neither a page nor a drop follows its
-  `thread` to the root.
-- A field message that arrives live is held alone and does not make the link ask for its thread
-  whole.
+The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) tells a field message by its
+header, opened or not. A field message is a message of its thread: whatever asks or keeps the thread
+asks or keeps it, and it takes none of a page's 100 places.
 
 The link tags each field message it hands to the page with its slot and the kind of its sender's
 device. The page's reading (`ThreadDraft.takeField`) takes the three bot slots from the thread's
@@ -70,31 +62,32 @@ newest `settings` of the bot's texts.
 
 ## What the link holds of every thread
 
-A thread is `Active` until the owner sets it otherwise, however old it is, so the app's link holds
-more than the pages do. A thread here is a root with a `to` and no `thread`, that no deletion
-covers. It is open to the owner when the newest state field an app device wrote does not read
-`done`; a thread with none, or with one the link cannot read, is open. A state a bot wrote counts
-for nothing.
+A thread is here the messages linked to one another by `thread` or by `re`, read from the headers. A
+message of a conversation channel reaches the app's pages only when the relay has answered every
+message of its thread: with the message, with none, or a deletion covers it (`Gate` in
+`src/protocol/gate.ts`). The pages then get the thread in one delivery, in position order. So a row,
+a count or a preview is read from the whole thread, and no value depends on how many messages a page
+asked for.
 
-A thread's digest is its opening message, the newest field message of each slot and sender, and its
-newest 10 other messages with what their `re` name inside the thread (`digestOf` in
-`src/protocol/paging.ts`).
-
-- After `loaded` the link asks the newest state field of each sender of every thread, chosen from
-  the headers. The start set and `loaded` do not wait for it.
-- Once those are answered it asks the digest of every thread open to the owner, the newest threads
-  first and in batches, so that they reach the app as they are answered. When every ask of the two
-  steps is answered it tells `states`. It does not tell `states` when the relay refused one.
-- The `get`s of these two steps are sent after every other `get`, a search's included, so the first
-  screen does not wait for old threads. A page or a followed thread that needs a message one of
-  them asks brings that batch forward, and a page ends only once every `get` that carries one of its
-  messages is answered.
-- A drop keeps the newest held state field of each sender of every thread. Of a thread open to the
-  owner it keeps the digest; an open or working thread stays whole.
-- A state field that arrives live is held, and when its thread is then open to the owner the link
-  asks the digest it does not hold.
-- After a relay restart the start set runs again, then both steps, and `states` is told again. The
-  start set asks again everything held, old threads included, so that `loaded` waits for them then.
-
-The sessions board shows the counts of `Active` and `To verify` once `states` is told, and a spinner until then while it is connected and reading.
-
+- The link asks what a waiting thread lacks, whatever made it wait: a page, the start set, a live
+  message or a state that arrives. A page picks its newest 100 messages to decide how far back it
+  goes, and brings each of their threads whole.
+- A thread is `Active` until the owner sets it otherwise. It is open to the owner when the newest
+  state field an app device wrote does not read `done`; a state a bot wrote counts for nothing. Every
+  thread that is not `Done` is held whole after the start: the start set asks the threads that are
+  open by their headers or named working, and after `loaded` the link asks the newest state field of
+  each sender of every thread, then every thread open to the owner, the newest first. When those are
+  answered it tells `states`; it does not when the relay refused one. Their `get`s are sent after
+  every other, so the first screen does not wait for them.
+- Of a `Done` thread the start asks its state alone, unless its headers show it open or the bot names it working: that
+  one is asked whole. A title or a state that leaves such a thread
+  `Done`, with nothing else of it held or asked, is let go and comes again with the thread.
+- A drop keeps or takes a thread whole. An open or working thread stays, and so does one the screens
+  show running or waiting.
+- After a relay restart what waits is forgotten, and the positions the pages were told are asked
+  again with their threads. A message told before is told again only when whether it opens has changed.
+- The link says what is on its way (`coming`): everything until the start has ended, then the
+  channels in which a thread waits or the relay refused a message. A count over such a channel shows
+  a spinner in place of its number.
+- `loaded` carries each channel's newest header, and where the pass that led to it ended: the menu
+  bar's page judges from there what is new enough to notify.

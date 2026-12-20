@@ -5,12 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { fromHex, refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   answered,
+  arrived,
   calls,
   chosen,
   frames,
@@ -46,6 +47,8 @@ interface Setup {
   channels?: [string, string][];
   /** Whether the link has told that it holds every state; true by default. */
   stated?: boolean;
+  /** Whether threads are still on their way, as in a window opened during the start; false by default. */
+  coming?: boolean;
   /** The channels whose history is whole; both by default. A channel not done is asked each page again. */
   done?: string[];
 }
@@ -53,7 +56,7 @@ interface Setup {
 /** The window paired with `deck` delivered, both channels named, the start cover gone; `alpha` is the one shown. */
 async function app(
   deck: Deck,
-  { fixtures = {}, channels, done = [ONE_ID, TWO_ID], stated = true }: Setup = {},
+  { fixtures = {}, channels, done = [ONE_ID, TWO_ID], stated = true, coming = false }: Setup = {},
 ): Promise<void> {
   await open(page, {
     ...openedOn(ONE_ID),
@@ -72,9 +75,11 @@ async function app(
       ],
     ),
     { is: "loaded" },
+    ...(coming ? [] : [arrived]),
     ...(stated ? [{ is: "states" } as const] : []),
     ...done.map(answered),
-    { is: "unreached" },
+    // A link with a thread on its way has not stopped.
+    ...(coming ? [] : [{ is: "unreached" } as const]),
   );
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
   await frames(page);
@@ -142,19 +147,42 @@ test("a second press on the entry leaves the board where it is", async () => {
 const FOLD = ".pd-board-fold";
 const fold = () => page.eval<string>(`document.querySelector(${literal(FOLD)}).textContent`);
 
-test("Active and To verify show a count once the link holds every state, and a spinner stands under them until then", async () => {
+test("a number is shown once every thread it counts has arrived, and a spinner stands in its place until then", async () => {
   const deck = new Deck();
   const run = deck.prompt("running one", ONE, ago(120));
   deck.start(run, ONE, ago(110));
   deck.ended("open one", ONE, 10, 20);
   deck.state(deck.ended("checked one", ONE, 30, 40), ONE, "verify", 41);
-  await app(deck, { stated: false });
+  deck.waiting("asks", bash("ls"), TWO, 50, 51);
+  // Opened during the start: the page is told everything is on its way.
+  await app(deck, { stated: false, coming: true });
   await page.emit("link:light", "connected");
   await enter();
-  assert.deepEqual(await headings(), ["Running1", "Active", "To verify"]);
-  await tell(page, { is: "states" });
+  const spins = (selector: string) => page.eval<boolean>(has(`${selector} .pd-spinner`));
+  const channel = (id: string) => `[data-channel="${id}"]`;
+  assert.deepEqual(await headings(), ["Waiting for you", "Running", "Active", "To verify"]);
+  assert.equal(await spins(".pd-board-summary"), true);
+  assert.equal(await spins(ENTRY), true);
+  assert.equal(await spins(channel(ONE_ID)), true);
+  assert.equal(await spins(channel(TWO_ID)), true);
+
+  // Only the second channel still waits.
+  await tell(page, {
+    is: "coming",
+    value: { do: "coming", all: false, channels: [fromHex(TWO_ID)] } as never,
+  });
   await frames(page);
-  assert.deepEqual(await headings(), ["Running1", "Active1", "To verify1"]);
+  assert.equal(await spins(channel(ONE_ID)), false);
+  assert.equal(await spins(channel(TWO_ID)), true);
+  assert.equal(await spins(ENTRY), true, "a count over every channel waits for each");
+
+  await tell(page, { is: "states" }, arrived);
+  await frames(page);
+  assert.deepEqual(await headings(), ["Waiting for you1", "Running1", "Active1", "To verify1"]);
+  assert.equal(await page.eval<boolean>(has(".pd-board .pd-spinner")), false);
+  assert.equal(await spins(ENTRY), false);
+  assert.equal(await page.text(`${ENTRY} .pd-badge`), "1");
+  assert.equal(await spins(channel(TWO_ID)), false);
 });
 
 test("Done is folded, opens on a press with 20 rows and `Show 20 more`, and is folded again on a return", async () => {
@@ -178,15 +206,15 @@ test("Done is folded, opens on a press with 20 rows and `Show 20 more`, and is f
   assert.deepEqual(await rowsOf(), ["open one"]);
 });
 
-test("a folded Done shows the dot of an unread reply inside it", async () => {
+test("a Done session has no unread dot, folded or open", async () => {
   const deck = new Deck();
   deck.state(deck.ended("closed", ONE, 10, 20), ONE, "done", 21);
   await app(deck);
   await enter();
-  assert.equal(await page.eval<boolean>(has(`${FOLD} .pd-board-dot`)), true);
+  assert.equal(await page.eval<boolean>(has(`${FOLD} .pd-board-dot`)), false);
   await page.click(FOLD);
-  await openRow("closed");
-  await page.until(`document.querySelector(${literal(`${FOLD} .pd-board-dot`)}) === null`);
+  await page.until(`document.querySelectorAll(".pd-board-title").length === 1`);
+  assert.equal(await page.eval<boolean>(has(".pd-board-row .pd-board-dot")), false);
 });
 
 test("a pick of a row's state sends it, and the row moves at once from the outbox", async () => {
@@ -427,6 +455,7 @@ async function opening(before: () => Promise<void> = async () => {}): Promise<vo
       [TWO_ID, "beta"],
     ]),
     { is: "loaded" },
+    arrived,
     { is: "states" },
     answered(ONE_ID),
   );

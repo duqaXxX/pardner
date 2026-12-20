@@ -1092,7 +1092,12 @@ export type Reading =
       value: Json;
     }
   | { is: "found"; value: Found }
-  | { is: "loaded" | "states" | "unreached" | "reset" };
+  /** The threads on their way: the link's `coming` effect, carried whole. */
+  | { is: "coming"; value: Json }
+  /** The link's `loaded` effect, carried whole where the page needs its positions. */
+  | { is: "loaded"; value?: Json }
+  /** `reached` ends what an `unreached` said: a later dial got there, so reads end again. */
+  | { is: "states" | "unreached" | "reached" | "reset" };
 
 /** Every event, by channel: the type of its payload. */
 export interface Events {

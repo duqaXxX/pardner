@@ -174,6 +174,8 @@ test("a word the bot answered in the thread does not end running aside", () => {
   deck.working([root], ONE, 10);
   const word = deck.prompt("/status", ONE, 20, root);
   deck.send(1, ONE, BOT, { markdown: "Working.", say: "tell" }, 21, { re: word, thread: root });
+  deck.start(word, ONE, 22);
+  deck.answer(word, root, ONE, 23);
   assert.equal(stateOf(deck, root), "running");
 });
 

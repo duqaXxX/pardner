@@ -7,6 +7,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChannelsState, HostApi } from "../../../host-interface.ts";
+import type { ReadMarks } from "../../requests/board/read-marks.ts";
 import { menuPoint } from "../../sidebar/keys.ts";
 import { WORK_STATES } from "../reading/field-content.ts";
 import type { Hex } from "../reading/ids.ts";
@@ -28,6 +29,8 @@ export interface StateSources {
     get(): { readonly channels?: ChannelsState | undefined };
     subscribe(listener: () => void): () => void;
   };
+  /** This Mac's read marks: a thread set `Done` here is read (whole-threads design 4). */
+  readonly marks?: Pick<ReadMarks, "markRead">;
 }
 
 /** What the window's controls of one thread know between them, whether or not one of them is drawn. */
@@ -136,7 +139,12 @@ export function StateControl({
     const message = picked !== then.state && stateMessage(channel, key, picked);
     if (!message) return;
     const sent = await host.send({ message }).catch(() => undefined);
-    if (sent?.is !== "queued") say(record, true);
+    if (sent?.is !== "queued") {
+      say(record, true);
+      return;
+    }
+    const done = picked === "done" ? held() : undefined;
+    if (done) sources.marks?.markRead(channel, done);
   };
 
   return (

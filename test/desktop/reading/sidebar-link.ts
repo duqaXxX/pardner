@@ -156,11 +156,15 @@ export function linkHarness(): Harness & { readonly source: SidebarSource } {
   const link = fakeLink();
   const store = startReading(link.host, { messages: true, pages: true });
   const eventOf = linkEvents();
+  // The contract's channels are read: nothing of them is on its way, after a reset too.
+  const read: Reading = { is: "coming", value: { do: "coming", all: false, channels: [] } };
+  link.reading(read);
   return {
     source: sidebarSource(store),
     async apply(change) {
       const event = eventOf(change);
       if (event) await taken(link, store, event);
+      if (change.is === "reset") await taken(link, store, read);
     },
   };
 }

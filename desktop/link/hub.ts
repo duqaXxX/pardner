@@ -55,14 +55,18 @@ export class Hub {
       case "profile-write":
       case "page":
       case "dropped":
+      case "coming":
         this.publish("link:reading", { is: event.do, value: event as unknown as Json });
         break;
       case "found":
         this.publish("link:reading", { is: "found", value: event });
         break;
       case "loaded":
+        this.publish("link:reading", { is: "loaded", value: event as unknown as Json });
+        break;
       case "states":
       case "unreached":
+      case "reached":
         this.publish("link:reading", { is: event.do });
         break;
     }

@@ -102,7 +102,14 @@ const OWN_VIEWS = new Set(
   "read incarnation rest present give-back refused put-back fault".split(" "),
 );
 /** What the link read that holds no channel's text. */
-const OWN_READING = new Set<Reading["is"]>(["loaded", "reset", "unreached", "names", "profile"]);
+const OWN_READING = new Set<Reading["is"]>([
+  "loaded",
+  "reset",
+  "unreached",
+  "reached",
+  "names",
+  "profile",
+]);
 
 /**
  * What of an event an issue window is told (P8 design, "The issue window"): it can write what it
@@ -140,6 +147,8 @@ function seenByIssue(
   }
   if (reading.is === "page" || reading.is === "dropped")
     return bound(reading.value) ? reading : undefined;
+  // Its positions name every channel; an issue window tells of nothing by them.
+  if (reading.is === "loaded") return { is: "loaded" };
   return OWN_READING.has(reading.is) ? reading : undefined;
 }
 

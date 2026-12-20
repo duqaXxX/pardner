@@ -9,7 +9,7 @@ it does is on [The Electron app: the system](../features/desktop-system.md).
 
 | What differs | In the terminal | From the relay chat | Looked into |
 |---|---|---|---|
-| A request that arrives while the Mac sleeps or the link is down | The request waits on the screen | No notification: what is there after a new connection counts as old. It is in the menu bar's number and in the panel | none |
+| A request that arrives while the Mac sleeps or the link is down | The request waits on the screen | Notified once the same connection is back and the thread has arrived, if the request still waits. After a start of the app, a `Retry`, a change of the relay's address or a restart of the link process it counts as old and raises nothing: it is in the menu bar's number and in the panel | none |
 | A request that arrives while the menu bar panel's page reloads after a crash | Not a terminal feature | No notification. It is in the menu bar's number and in the panel | none |
 | A button of a notification right after the app starts | Not a terminal feature | It opens the app and sends nothing, until an unlock, or a click or a key in one of the app's windows, tells it the Mac is unlocked | none |
 | A notification left by a run that crashed or was killed, pressed while the app is closed | Not a terminal feature | Nothing is answered; the press may only open the app | none |

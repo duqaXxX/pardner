@@ -57,7 +57,13 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
   // The gate: shut until the start set is answered, and again after a reset.
   let gate = false;
   let generation = 0;
-  let seen: ReadonlyMap<Hex, number> = new Map();
+  // What is news (whole-threads design 4): above its thread's position in `seen`, else above its channel's in `heads`, the newest
+  // header when this notifier opened, or where the pass of a new incarnation ended. `passed` is the last such end that was taken.
+  let seen: ReadonlyMap<string, number> = new Map();
+  let heads: ReadonlyMap<Hex, number> = new Map();
+  let passed: ReadonlyMap<Hex, number> = new Map();
+  // Whether what macOS shows was judged with every open thread on screen.
+  let adopted = false;
   // The `Work done`s that wait for the report of a background task: of this connection and this pairing, in memory only.
   let held: Held = new Map();
   let old: ReadingState | undefined;
@@ -89,9 +95,16 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
     if (!settling.has(key)) places.delete(key);
   };
 
+  /** A request whose thread is not on screen while the states are still to come: it may be on its way, so nothing is known of it. */
+  const onItsWay = (key: string) => {
+    const place = places.get(key);
+    return !reading.snapshot().history.stated && !!place && !threadAt(current(), place);
+  };
+
   /** A ref leaves `settling` when the bot settled it or its request is gone from the reading; one the reading shows replied becomes `replied`. */
   function settle(): void {
     for (const key of [...settling.keys()]) {
+      if (onItsWay(key)) continue;
       const is = status(key);
       if (is === "replied") settling.set(key, "replied");
       else if (is !== "open") {
@@ -201,13 +214,30 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
     const opening = !gate;
     if (opening) {
       gate = true;
+      adopted = false;
       seen = newest(now);
+      ({ heads, passed } = history);
+    } else if (history.stated && history.passed !== passed) {
+      // A new incarnation's open threads are all judged by now: what is left unjudged was closed when its pass ended.
+      passed = history.passed;
+      heads = new Map([...heads, ...passed]);
     }
     settle();
-    if (opening) adopt();
-    const found = changes(opening ? now : before, now, { seen, raised, again: again(), held });
+    // Once every open thread is on screen: before that, a thread not there says nothing of its request.
+    if (history.stated && !adopted) {
+      adopted = true;
+      adopt();
+    }
+    const known = new Set([...raised].filter((key) => !onItsWay(key)));
+    const found = changes(opening ? now : before, now, {
+      seen,
+      heads,
+      raised: known,
+      again: again(),
+      held,
+    });
     held = found.held;
-    seen = newest(now);
+    seen = newest(now, seen);
     for (const change of found.changes) apply(change);
   }
 

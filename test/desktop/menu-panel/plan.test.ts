@@ -42,14 +42,23 @@ import { task } from "../rows/session.ts";
 const PANELS_ID = hexOf(PANELS, 32);
 
 const seenOf = (reading: ReadingState) => newest(reading);
+/** Each channel's newest position: what a notifier that opened on `reading` takes for the channel's heads. */
+const headsOf = (reading: ReadingState) =>
+  new Map([...reading.channels].map(([id, c]) => [id, c.messages.at(-1)?.position ?? 0] as const));
 
 function told(
   old: ReadingState,
   now: ReadingState,
-  known: { seen?: ReadonlyMap<string, number>; raised?: Ref[]; again?: Ref[] } = {},
+  known: {
+    seen?: ReadonlyMap<string, number>;
+    heads?: ReadonlyMap<string, number>;
+    raised?: Ref[];
+    again?: Ref[];
+  } = {},
 ) {
   return changes(old, now, {
     seen: known.seen ?? seenOf(old),
+    heads: known.heads ?? headsOf(old),
     raised: new Set((known.raised ?? []).map(keyOf)),
     again: new Set((known.again ?? []).map(keyOf)),
     held: new Map(),
@@ -61,7 +70,9 @@ function passes(deck: Deck): () => Change[] {
   let old = deck.reading;
   let held: Held = new Map();
   return () => {
-    const known = { seen: seenOf(old), raised: new Set<string>(), again: new Set<string>(), held };
+    const seen = seenOf(old);
+    const heads = headsOf(old);
+    const known = { seen, heads, raised: new Set<string>(), again: new Set<string>(), held };
     const found = changes(old, deck.reading, known);
     old = deck.reading;
     held = found.held;
@@ -128,7 +139,7 @@ test("a request that is no permission or shell is raised too", () => {
 test("a request of a page of older history raises nothing", () => {
   const deck = new Deck();
   waiting(deck);
-  assert.deepEqual(told(emptyReading(), deck.reading, { seen: new Map([[ONE_ID, 1000]]) }), []);
+  assert.deepEqual(told(emptyReading(), deck.reading, { heads: new Map([[ONE_ID, 1000]]) }), []);
 });
 
 test("a channel made after the start set is all live", () => {
@@ -136,9 +147,8 @@ test("a channel made after the start set is all live", () => {
   waiting(deck);
   const old = deck.reading;
   const found = waiting(deck, TWO, 20);
-  const seen = seenOf(old);
-  assert.equal(seen.get(TWO_ID), undefined);
-  assert.deepEqual(told(old, deck.reading, { seen }), [waits(deck, TWO, found)]);
+  assert.equal(headsOf(old).get(TWO_ID), undefined);
+  assert.deepEqual(told(old, deck.reading), [waits(deck, TWO, found)]);
 });
 
 test("a request in the channel of Panels is not listed", () => {
@@ -183,11 +193,13 @@ test("a request that waits again is raised whatever its position", () => {
   );
   deck.send(5, ONE, BOT, { markdown: "Not allowed here." }, 11, { re: reply, thread: found.root });
   assert.equal(deck.thread(found.root, ONE).requests.get(keyOf(found.request))?.is, "open");
-  const seen = new Map([...seenOf(asked)].map(([id, at]) => [id, at + 1]));
-  assert.deepEqual(told(replied, deck.reading, { seen, again: [found.request] }), [
+  const later = (held: ReadonlyMap<string, number>) =>
+    new Map([...held].map(([id, at]) => [id, at + 1]));
+  const known = { seen: later(seenOf(asked)), heads: later(headsOf(asked)) };
+  assert.deepEqual(told(replied, deck.reading, { ...known, again: [found.request] }), [
     waits(deck, ONE, found),
   ]);
-  assert.deepEqual(told(replied, deck.reading, { seen }), []);
+  assert.deepEqual(told(replied, deck.reading, known), []);
 });
 
 test("changes are ordered by position within a channel and by the channels' order across them", () => {
@@ -236,9 +248,9 @@ test("a message of another thread does not end a session filled in from history"
   deck.start(root, ONE, 1);
   const old = deck.reading;
   deck.answer(root, root, ONE, 30);
-  const seen = new Map([[ONE_ID, deck.position(root) + 2]]);
+  const heads = new Map([[ONE_ID, deck.position(root) + 2]]);
   deck.prompt("other", ONE, 40);
-  assert.deepEqual(told(old, deck.reading, { seen }), []);
+  assert.deepEqual(told(old, deck.reading, { seen: new Map(), heads }), []);
 });
 
 test("a field message of the thread is no live message: it does not end a session filled in from history (thread fields design 7)", () => {
@@ -247,13 +259,13 @@ test("a field message of the thread is no live message: it does not end a sessio
   deck.start(root, ONE, 1);
   const old = deck.reading;
   deck.answer(root, root, ONE, 30);
-  const seen = new Map([[ONE_ID, deck.position(root) + 2]]);
+  const heads = new Map([[ONE_ID, deck.position(root) + 2]]);
   deck.send(11, ONE, BOT, { title: "Fix it" }, 40, {
     thread: root,
     re: [BOT, 0xf0],
     field: { slot: "title", senderKind: "bot" },
   });
-  assert.deepEqual(told(old, deck.reading, { seen }), []);
+  assert.deepEqual(told(old, deck.reading, { seen: new Map(), heads }), []);
 });
 
 test("an interrupted session raises no done", () => {
@@ -349,7 +361,8 @@ test("no done for a page of older history", () => {
   deck.start(root, ONE, 1);
   const old = deck.reading;
   deck.answer(root, root, ONE, 30);
-  assert.deepEqual(told(old, deck.reading, { seen: new Map([[ONE_ID, 1000]]) }), []);
+  const heads = new Map([[ONE_ID, 1000]]);
+  assert.deepEqual(told(old, deck.reading, { seen: new Map(), heads }), []);
 });
 
 test("a request answered elsewhere or withdrawn is gone", () => {
@@ -390,14 +403,16 @@ test("a request still open is not gone", () => {
   assert.deepEqual(told(deck.reading, deck.reading, { raised: [request] }), []);
 });
 
-test("the newest position of each listed channel but the channel of Panels", () => {
+test("the newest position of each thread of each listed channel but the channel of Panels, never lowered", () => {
   const deck = new Deck();
-  waiting(deck);
+  const { root } = waiting(deck);
   waiting(deck, PANELS);
   const reading = takeArrangement(deck.reading, { panels: PANELS_ID });
   const positions = newest(reading);
-  assert.equal(positions.get(ONE_ID), reading.channels.get(ONE_ID)?.messages.at(-1)?.position);
-  assert.equal(positions.has(PANELS_ID), false);
+  const thread = `${ONE_ID}/${keyOf(root)}`;
+  assert.deepEqual([...positions.keys()], [thread]);
+  assert.equal(positions.get(thread), reading.channels.get(ONE_ID)?.messages.at(-1)?.position);
+  assert.equal(newest(reading, new Map([[thread, 1000]])).get(thread), 1000);
 });
 
 // MARK: a background task and its report
@@ -1099,4 +1114,39 @@ test("a /compact queued behind a prompt raises no second done for that prompt", 
   deck.answer(compact, root, ONE, 36);
   turnEnd(deck, root, ONE, 37);
   assert.deepEqual(pass(), []);
+});
+
+test("a request is news above its own thread's position, whatever another thread of the channel reached", () => {
+  const deck = new Deck();
+  const root = deck.prompt("go", ONE, 0);
+  deck.start(root, ONE, 1);
+  const old = deck.reading;
+  const other = deck.prompt("and you", ONE, 2);
+  deck.start(other, ONE, 3);
+  // The request of the first thread was on its way while the other one, above it, was already on screen.
+  const seen = newest(old);
+  const request = deck.request(bash("ls"), root, ONE, 4);
+  const heads = headsOf(old);
+  assert.deepEqual(told(old, deck.reading, { seen: newest(deck.reading, seen), heads }), []);
+  assert.deepEqual(told(old, deck.reading, { seen, heads }), [waits(deck, ONE, { root, request })]);
+});
+
+test("an end of work that came in one piece is told, unless the session waited", () => {
+  const deck = new Deck();
+  const root = deck.prompt("go", ONE, 0);
+  const old = deck.reading;
+  deck.start(root, ONE, 1);
+  deck.answer(root, root, ONE, 2);
+  assert.deepEqual(told(old, deck.reading), [done(deck, ONE, root)]);
+  assert.deepEqual(told(deck.reading, deck.reading), [], "judged, it is told once");
+
+  const waited = new Deck();
+  const asked = waiting(waited);
+  const before = waited.reading;
+  waited.answer(asked.root, asked.root, ONE, 30);
+  assert.deepEqual(
+    told(before, waited.reading).filter((c) => c.is === "done"),
+    [],
+    "it was answered elsewhere",
+  );
 });

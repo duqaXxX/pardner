@@ -46,8 +46,8 @@ The functions of this page:
 - A thread's summary says how many replies it has, the time of the last reply, and `Running`
   or `Waiting for you`, or `Bot offline` while the session runs and its bot is not connected. A thread between people has
   no avatar and no run state. Beside a session's summary stands [the thread's state](desktop-thread.md#the-electron-app-gives-a-thread-a-state-active-to-verify-or-done)
-  (`Active`, `To verify` or `Done`), which a click changes. A dot stands before the replies of a session that has ended with a reply you have not
-  read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
+  (`Active`, `To verify` or `Done`), which a click changes. A dot stands before the replies of a session that has ended, is not `Done` and has a
+  reply you have not read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
 - A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an
@@ -69,7 +69,7 @@ The functions of this page:
   for you is shown whatever is ticked, and so is everything that is no session: a text between people, a typed word's
   answer.
 - A `Done` thread that is shown is dimmed.
-- The chip shows a dot when a thread it hides has a reply you have not read.
+- The chip shows a dot when a thread it hides has a reply you have not read. A `Done` thread has none.
 - A thread you open from the sessions board or from a search result, and the channel opened on it by `#channel`, tick
   its state for that channel.
 - The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
@@ -123,9 +123,9 @@ The functions of this page:
 - While older messages may exist, reaching the top asks for them, with a spinner that a screen reader says as
   `Loading older messages`. The message in view stays where it is as they appear above it. When the first message
   is held the row goes.
-- The app also holds the opening messages of old threads that are not `Done`, for their
-  [state](desktop-thread.md#the-electron-app-gives-a-thread-a-state-active-to-verify-or-done), with the messages
-  between them and the recent ones missing. The channel does not draw them in place, so the list has no holes:
+- The app also holds, whole, the old threads that are not `Done`, for their
+  [state](desktop-thread.md#the-electron-app-gives-a-thread-a-state-active-to-verify-or-done), while the channel's
+  messages between them and the recent ones are missing. The channel does not draw them in place, so the list has no holes:
   each appears when the pages reach it. Above the row that loads older messages stand only those whose thread
   runs or waits, has an unread reply, is open or has its own window.
 

@@ -1,8 +1,8 @@
 /**
  * What the owner is told of between two readings (menu bar item design 4.3): a request that reaches the
- * app live, the end of the work a prompt started, and a request that no longer waits. Pure over two readings. Which messages are live and
- * which are the start set or a page of older history is the caller's `seen`, one position for each channel, and the ends that wait for a
- * report between two readings are the caller's `held`.
+ * app live, the end of the work a prompt started, and a request that no longer waits. Pure over two readings. Which messages are news and
+ * which are the start set or a page of older history is the caller's `seen`, one position for each thread, and its `heads`, one for each
+ * channel, for a thread not judged yet (whole-threads design 4); the ends that wait for a report between two readings are its `held`.
  */
 import { endsNoWork } from "../../../composer-rules.ts";
 import { listedChannels } from "../../requests/board/board.ts";
@@ -136,6 +136,18 @@ function since(
   return { ended, stopped };
 }
 
+/** Whether the bot's answer to `prompt` is above `floor`: a turn that came in one piece, with no running state read before it. */
+function answeredAbove({ messages }: Channel, prompt: Message, floor: number): boolean {
+  // The messages are in position order.
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!message || message.position <= floor) break;
+    if (message.body.is === "answer" && message.re && refKey(message.re) === prompt.key)
+      return true;
+  }
+  return false;
+}
+
 /** The prompts of the thread placed after `position`, but for those of `skip`, by their status. */
 const promptsAfter = (thread: Thread, position: number, skip: ReadonlySet<string>) =>
   thread.items.flatMap((item) => {
@@ -149,8 +161,9 @@ const promptsAfter = (thread: Thread, position: number, skip: ReadonlySet<string
 
 /**
  * One thread's end of work at this reading: the prompt to announce, the hold that waits on, or neither. A thread with a hold is judged by
- * the hold; one with none, or whose hold a later prompt took over, by the step from running to idle. The report of a removed bot
- * (`gone`) will not come: its hold is dropped and none starts.
+ * the hold; one with none, or whose hold a later prompt took over, by the step from running to idle, or by an answer that is news with no
+ * running state read before it, unless the session was waiting: it was answered elsewhere. The report of a removed bot (`gone`) will not
+ * come: its hold is dropped and none starts.
  */
 function endOf(
   channel: Channel,
@@ -175,12 +188,16 @@ function endOf(
       // Only the end of work the bot writes releases it: what it says it works on can be cleared before the report's last line.
       return idle && ended ? { done: hold } : { hold };
     }
-  } else if (!before || workState(before) !== "running") return {};
+  }
   // A message of the thread itself is live: the answer that ends a turn joins the parts already shown and adds no item, and a page
   // of older history that fills in the thread brings none above `floor`.
   if (!idle || !at.live) return {};
   const prompt = answeredPrompt(thread, skip);
   if (!prompt) return {};
+  // A hold a later prompt took over is judged here too.
+  const was = hold || !before ? undefined : workState(before);
+  if (!hold && was !== "running" && (was === "waiting" || !answeredAbove(channel, prompt, floor)))
+    return {};
   const { ended, stopped } = since(channel, thread, prompt, floor, own);
   if (stopped) return {};
   if (ended) return ended.live ? { done: prompt } : {};
@@ -190,17 +207,15 @@ function endOf(
   return { done: prompt };
 }
 
-/** The threads of `channel` that hold a message above `floor`. */
-function liveThreads({ messages, threadOf }: Channel, floor: number): ReadonlySet<string> {
-  const live = new Set<string>();
+/** Each thread's newest position in `channel`, by the thread's key. */
+function latest({ messages, threadOf }: Channel): ReadonlyMap<string, number> {
+  const found = new Map<string, number>();
   // The messages are in position order.
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (!message || message.position <= floor) break;
+  for (const message of messages) {
     const thread = threadOf.get(message.key);
-    if (thread !== undefined) live.add(thread);
+    if (thread !== undefined) found.set(thread, message.position);
   }
-  return live;
+  return found;
 }
 
 const position = (change: Change): number =>
@@ -211,7 +226,8 @@ const position = (change: Change): number =>
       : 0;
 
 /**
- * What changed between `old` and `now` that the owner is told of, or no longer. A message above its channel's `seen` is live. `raised` are
+ * What changed between `old` and `now` that the owner is told of, or no longer. A message is news above its thread's position in `seen`,
+ * or, for a thread with none, above its channel's in `heads`. `raised` are
  * the requests whose notification may be on screen; `again` are requests that waited before and wait again (the bot refused a reply, an
  * answer from a notification was not sent), raised whatever their position. `held` is what the call before returned; a hold of a thread
  * that is gone, unlisted or a removed bot's is not returned again.
@@ -220,25 +236,28 @@ export function changes(
   old: ReadingState,
   now: ReadingState,
   known: {
-    readonly seen: ReadonlyMap<Hex, number>;
+    /** The newest message judged of each thread, by channel and thread. */
+    readonly seen: ReadonlyMap<string, number>;
+    readonly heads: ReadonlyMap<Hex, number>;
     readonly raised: ReadonlySet<string>;
     readonly again: ReadonlySet<string>;
     readonly held: Held;
   },
 ): { readonly changes: Change[]; readonly held: Held } {
-  const { seen, raised, again } = known;
+  const { seen, heads, raised, again } = known;
   const found: Change[] = [];
   const held = new Map<string, Message>();
   const open = new Set<string>();
   for (const id of listedChannels(now)) {
     const channel = now.channels.get(id);
     if (!channel) continue;
-    const floor = seen.get(id) ?? Number.NEGATIVE_INFINITY;
-    const live = liveThreads(channel, floor);
+    const newestOf = latest(channel);
     const inChannel: Change[] = [];
     for (const thread of channel.threads.values()) {
       if (!thread.root || !isSession(thread)) continue;
       const place = { channel: id, thread: thread.key };
+      const key = holdKey(place);
+      const floor = seen.get(key) ?? heads.get(id) ?? Number.NEGATIVE_INFINITY;
       if (turnState(thread) === "waiting") {
         for (const item of thread.items) {
           if (item.item !== "message" || thread.requests.get(item.key)?.is !== "open") continue;
@@ -247,13 +266,12 @@ export function changes(
             inChannel.push({ is: "waiting", place, request: item });
         }
       }
-      const key = holdKey(place);
       const end = endOf(channel, thread, {
         before: old.channels.get(id)?.threads.get(thread.key),
         hold: known.held.get(key),
         own: now.ownApps,
         floor,
-        live: live.has(thread.key),
+        live: (newestOf.get(thread.key) ?? floor) > floor,
         gone: thread.bot !== undefined && now.goneBots.has(thread.bot),
       });
       if (end.hold) held.set(key, end.hold);
@@ -269,12 +287,21 @@ export function changes(
   };
 }
 
-/** Each listed channel's newest position: what `seen` holds after a pass. */
-export function newest(reading: ReadingState): Map<Hex, number> {
-  return new Map(
-    listedChannels(reading).flatMap((id) => {
-      const last = reading.channels.get(id)?.messages.at(-1);
-      return last ? [[id, last.position] as const] : [];
-    }),
-  );
+/** What `seen` holds after a pass: `seen`, with each thread's newest position as `reading` has it. A position never goes down. */
+export function newest(
+  reading: ReadingState,
+  seen: ReadonlyMap<string, number> = new Map(),
+): Map<string, number> {
+  const out = new Map(seen);
+  for (const id of listedChannels(reading)) {
+    const channel = reading.channels.get(id);
+    if (!channel) continue;
+    for (const [thread, position] of latest(channel)) {
+      // A thread with no opening message is judged by no one, and stays unjudged.
+      if (!channel.threads.get(thread)?.root) continue;
+      const key = holdKey({ channel: id, thread });
+      if (position > (out.get(key) ?? -1)) out.set(key, position);
+    }
+  }
+  return out;
 }

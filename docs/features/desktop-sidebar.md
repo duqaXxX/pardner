@@ -38,7 +38,8 @@ The functions of this page:
   of its id, and a count when threads in it wait for the person.
 - A dot stands on a channel that holds a session with a reply you have not read, and on a closed section that hides
   such a channel. It counts what the [sessions board](desktop-requests.md) marks unread, a session its list has yet to
-  show included: an ended session, on this Mac, until you open its thread. A reply of a session still running or waiting lights no dot.
+  show included: an ended session, on this Mac, until you open its thread. A reply of a session still running or waiting, or set `Done`,
+  lights no dot.
 - The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
   choice to the one above; a reconnection does not move it.
 - A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar

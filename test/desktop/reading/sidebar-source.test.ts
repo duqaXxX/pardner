@@ -85,3 +85,38 @@ test("a source nobody asks holds nothing of what was read after a reset or a sto
     assert.equal(source.get().names.channels.size, 0, end);
   }
 });
+
+test("a channel is marked while a thread of it is on its way, and every channel while the start is", () => {
+  const link = fakeLink();
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  for (const [position, channel] of [1, 5].entries())
+    link.reading({
+      is: "delivered",
+      views: [
+        {
+          do: "message",
+          position,
+          channel: filled(channel, 32),
+          sender: filled(2, 32),
+          name: filled(channel, 16),
+          epoch: filled(3, 32),
+          time: 1,
+          kind: 1,
+          blobs: [],
+          again: false,
+          text: JSON.stringify({ markdown: "hi" }),
+        },
+      ],
+    });
+  const marked = () => source.get().channels.map((entry) => entry.coming === true);
+  assert.deepEqual(marked(), [true, true], "none was told: everything is");
+  const coming = (channels: Uint8Array[]) =>
+    link.reading({ is: "coming", value: { do: "coming", all: false, channels } as never });
+  coming([filled(5, 32)]);
+  assert.deepEqual(marked(), [false, true]);
+  const before = source.get().channels;
+  coming([filled(5, 32)]);
+  assert.equal(source.get().channels, before, "told again, nothing changes");
+  link.reading({ is: "unreached" });
+  assert.deepEqual(marked(), [false, false], "no read ends: what is held is all there is to say");
+});

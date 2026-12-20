@@ -132,7 +132,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     return () => removeEventListener("pagehide", stop);
   }, [panels, viewer]);
   const { card, stores, notes, composers, files, presence, opens, openReply, menus } =
-    useThreadWiring({ host, reading, link: shell.link, viewer, deletions });
+    useThreadWiring({ host, reading, link: shell.link, viewer, deletions, marks: shell.marks });
   const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
   const { target, take } = useWantedRow(shell, subject, wanted);
   const open = useSyncExternalStore(reading.subscribe, () =>

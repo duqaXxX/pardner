@@ -3,8 +3,9 @@
  * session waiting for the owner. It is an item of the sidebar's keys (`data-nav`), chosen while the board is in the centre.
  */
 import { useSyncExternalStore } from "react";
+import { Counting } from "../../shared/components/counting.tsx";
 import { Badge } from "../../shared/components/pill.tsx";
-import type { ReadingStore } from "../../shared/reading/store.ts";
+import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { waitingTotal } from "./board.ts";
 import "./board.css";
 
@@ -19,9 +20,11 @@ export function SessionsEntry({
   /** A second press does not close the board. */
   onOpen(): void;
 }) {
-  const waiting = useSyncExternalStore(store.subscribe, () =>
-    waitingTotal(store.snapshot().reading),
-  );
+  // No number while a thread it would count is on its way.
+  const waiting = useSyncExternalStore(store.subscribe, () => {
+    const { reading, history } = store.snapshot();
+    return isComing(history) ? undefined : waitingTotal(reading);
+  });
   return (
     <button
       type="button"
@@ -35,7 +38,7 @@ export function SessionsEntry({
         <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1" />
       </svg>
       <span className="pd-board-entry-name">Sessions</span>
-      {waiting > 0 && <Badge count={waiting} />}
+      {waiting === undefined ? <Counting /> : waiting > 0 && <Badge count={waiting} />}
     </button>
   );
 }

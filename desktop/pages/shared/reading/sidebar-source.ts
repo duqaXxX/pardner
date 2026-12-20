@@ -3,13 +3,13 @@
  * nothing of a message. A part keeps its object while it does not change, so that a memoised row of a channel renders only when its count does.
  */
 import { waiting } from "./derived.ts";
-import { personIcon, personName, type ReadingState } from "./reading.ts";
+import { personIcon, personName } from "./reading.ts";
 import type { SidebarChannel, SidebarSnapshot, SidebarSource } from "./sidebar-types.ts";
-import type { ReadingSnapshot, ReadingStore } from "./store.ts";
+import { isComing, type ReadingSnapshot, type ReadingStore } from "./store.ts";
 
 /** The held channels but the Panels one, by id (the model's map holds them in the order it met them), each entry and the list kept from `old` where nothing differs. */
 function channelsOf(
-  reading: ReadingState,
+  { reading, history }: ReadingSnapshot,
   old: readonly SidebarChannel[],
 ): readonly SidebarChannel[] {
   const held = new Map(old.map((entry) => [entry.id, entry]));
@@ -18,8 +18,11 @@ function channelsOf(
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((channel) => {
       const count = waiting(channel);
+      const coming = isComing(history, channel.id);
       const entry = held.get(channel.id);
-      return entry?.waiting === count ? entry : { id: channel.id, waiting: count };
+      return entry?.waiting === count && (entry.coming === true) === coming
+        ? entry
+        : { id: channel.id, waiting: count, ...(coming && { coming }) };
     });
   const same = next.length === old.length && next.every((entry, i) => entry === old[i]);
   return same ? old : next;
@@ -31,7 +34,7 @@ function sidebarOf(snapshot: ReadingSnapshot, old: SidebarSnapshot | undefined):
   const name = personName(reading.names);
   const icon = personIcon(reading.names);
   const next: SidebarSnapshot = {
-    channels: channelsOf(reading, old?.channels ?? []),
+    channels: channelsOf(snapshot, old?.channels ?? []),
     erased: reading.erased,
     startEnded: history.startEnded,
     names: reading.names,

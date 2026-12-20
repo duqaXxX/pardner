@@ -1,5 +1,7 @@
 /* The small spinner (`ProgressView().controlSize(.small)`). */
 .pd-spinner {
+  display: inline-block;
+  flex: none;
   width: 16px;
   height: 16px;
   border: 2px solid var(--color-line);
