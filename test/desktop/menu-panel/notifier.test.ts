@@ -178,8 +178,20 @@ function rig() {
     await taken(link, reading, { is: "delivered", views: views as never });
     await ticks();
   }
-  async function tell(is: "loaded" | "reset" | "unreached"): Promise<void> {
-    await taken(link, reading, { is });
+  async function tell(is: "loaded" | "states" | "reset" | "unreached"): Promise<void> {
+    // `loaded` carries each channel's newest header, as the link tells it.
+    const heads = new Map(
+      (deck.views as { channel: Uint8Array; position?: number }[]).flatMap((v) =>
+        v.position === undefined
+          ? []
+          : [[Buffer.from(v.channel).toString("hex"), v.position] as const],
+      ),
+    );
+    await taken(
+      link,
+      reading,
+      (is === "loaded" ? { is, value: { heads, passed: heads } } : { is }) as never,
+    );
     await ticks();
   }
   /** Delivers `views` again, as a new connection's start set does. */
@@ -221,7 +233,13 @@ function rig() {
     id,
     waiting,
     ids: () => added.map((note) => note.id),
-    load: () => tell("loaded"),
+    /** The start set as the link tells it: `loaded`, then every open thread on screen. */
+    async load() {
+      await tell("loaded");
+      await tell("states");
+    },
+    /** `loaded` alone: the open threads are still to come. */
+    loadedAlone: () => tell("loaded"),
     reset: () => tell("reset"),
     unreached: () => tell("unreached"),
     async gate(next: Events["link:gate"]) {
@@ -930,4 +948,16 @@ test("a second press while the answer is on its way sends nothing more", async (
   r.notifier.press(found.id, "second");
   assert.equal(r.sent.length, 1);
   assert.deepEqual(r.mains, [{ channel: ONE_ID, thread: keyOf(found.root) }]);
+});
+
+test("a thread still on its way at `loaded` keeps its notification, and is judged once the states are told", async () => {
+  const r = rig();
+  const found = await r.waiting();
+  await r.load();
+  await r.reset();
+  r.centre.delivered = [found.id];
+  await r.loadedAlone();
+  assert.deepEqual(r.removed, [], "its thread may still come");
+  await r.again(r.deck.views);
+  assert.deepEqual(r.added, [], "and it is no news when it does");
 });

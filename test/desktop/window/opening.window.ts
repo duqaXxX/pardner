@@ -15,7 +15,7 @@ import { A, ALICE, B, cand, done, found, nameOf, say } from "../search/rig.ts";
 import { focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
-import { calls, devices, names, open, openedOn, paired, tell } from "./shell.ts";
+import { arrived, calls, devices, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -334,6 +334,7 @@ async function ready() {
       [B, "ops"],
     ]),
     { is: "loaded" },
+    arrived,
   );
   await serve(
     A,
@@ -892,6 +893,25 @@ test("a hit on a call that a fold hides opens the fold, then reveals and marks t
   await panelMarking("l14");
 });
 
+test("a result of a thread the channel's filter hides ticks the thread's status for that channel", async () => {
+  await ready();
+  await clickCard(9);
+  const marked = {
+    ...threaded(90, { kind: 11, thread: ROOT, re: ROOT, content: { state: "done" } }),
+    field: { slot: "state", senderKind: "app" },
+  };
+  // The first turn alone, ended: a request, or a prompt still to answer, would have the thread drawn whatever its state.
+  const turn = sessionViews().filter((view) => [2, 7, 9, 12].includes(view.position));
+  await serveThread(ROOT, [...turn, marked]);
+  // One row: the list is too short to scroll it to its top.
+  await page.until(
+    `document.querySelector(${literal(`${PANEL} [data-row="a7"].pd-found`)}) !== null`,
+  );
+  await page.until(
+    `document.querySelector('.pd-channel-header [data-chip="state"]').title === "Status: All"`,
+  );
+});
+
 test("a request of the thread opens at its row", async () => {
   await ready();
   await clickCard(11);
@@ -996,7 +1016,12 @@ test("a typed word's thread opens in the conversation at its prompt's block, mar
   await page.until(`document.querySelector(".pd-results") === null`);
   assert.equal(await text("#pd-header h1"), "#dev");
   await serveThread(WORD, wordViews());
-  // The word's prompt is the first row of the list, which cannot go further up than its day word: its mark is what says it was reached.
+  // The word's prompt is below the channel's floor, so the pages load down to it, as to any hit: its mark is what says it was reached.
+  await serve(
+    A,
+    range(41, 60).filter((p) => p !== 45 && p !== 46),
+    41,
+  );
   await waitFor(
     "the word's block marked",
     async () => (await geometry(45))?.marked === true,
@@ -1024,6 +1049,7 @@ test("a thread request taken by its panel is not repeated when the panel draws a
       [B, "ops"],
     ]),
     { is: "loaded" },
+    arrived,
   );
   await tell(page, deliver(...sessionViews()));
   await page.until(`document.querySelector('${PANEL} [data-row="m6"]') !== null`);

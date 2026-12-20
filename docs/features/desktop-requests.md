@@ -118,11 +118,17 @@ The functions of this page:
   the sidebar, and `Go to #channel` in the panel, leave it.
 - The header says `Sessions` and, beside it, how many wait and run and in how many channels, or
   `Nothing waiting, nothing running`.
-- The groups are `Waiting for you`, `Running`, `Recent` and `Ended`, each only when it has a row. `Waiting for you`
-  and `Running` show their count; `Recent` shows one once the history reaches back past six hours in every
-  channel; `Ended` shows one once every older session is loaded.
-- Ten ended rows show. The link under them reads `Show more` while older sessions are still loading and
-  `Show N more` once all are, and it goes when pressed.
+- The groups are `Waiting for you`, `Running`, `Active`, `To verify` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
+  that waits or runs is in its group whatever its [status](desktop-thread.md); any other is in the group of its status.
+- `Active` and `To verify` are never folded, the newest activity first, and hold every thread of their status, however
+  old.
+- A count is said only when every thread it would count has arrived. While a thread is on its way (all of them until
+  the app has downloaded every thread that is not `Done`), a small spinner stands in place of the number: beside the
+  headings, in the header, on the `Sessions` entry, on the channel's row of the sidebar and on a closed section that
+  holds it. A row already there is drawn and answered as usual. An app that cannot reach the relay shows the numbers
+  of what it holds.
+- `Done` is folded each time the board is shown: its heading alone, with no count. A press opens it on its 20 newest rows, and `Show 20 more` adds 20, downloading older
+  pages of history when they are needed, with a spinner while they come.
 - A row opens its thread in the panel beside the board, whatever its channel, and the board stays; a thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead. The panel's
   `Go to #channel` leaves the board for that channel with the thread open. Leaving by a channel of the sidebar
@@ -130,16 +136,15 @@ The functions of this page:
 - The up and down arrows move the selected row, Return opens it, and Escape closes the panel; the board stays. The
   list has the keyboard when the board appears; a button of the thread's panel that holds it keeps it when the
   rows appear.
-- With no session the board says `No sessions yet`, with a line on how to start one and a `Go to #channel` button for
-  the first channel; a spinner stands in its place while the first pages are read.
-- The first time the board is opened its spinner stays until its first read ends, and the rows then appear at
-  once; the reads that follow show their spinner at the end of the list. While the link is not loaded, not
-  connected or stopped, the board draws the rows it holds instead, and after a restart of the relay during the
-  first read the spinner returns.
-- The board asks the older pages of every channel it lists, the one you just left included, when its end is on
-  screen. It does not follow the channel choice while it is on, and leaving it asks the channel then shown again.
-  A channel that arrives while the board is open is asked too, by the end of the list: the ended rows wait for its
-  first page, so nothing is folded and the end is drawn, also where more than ten ended rows were folded.
+- With no session and no older history left to read the board says `No sessions yet`, with a line on how to start one and a `Go to #channel` button for
+  the first channel; a spinner stands in its place while the first pages are read and while a thread is still on its
+  way.
+- The first time the board is opened its spinner stays until its first read ends, and the rows then appear at once.
+  While the link is not loaded, not connected or stopped, the board draws the rows it holds instead, and after a
+  restart of the relay during the first read the spinner returns.
+- The board downloads the first page of every channel it lists, and older pages only for the rows of `Done` you have
+  opened. It does not follow the channel choice while it is on, and leaving it asks the channel then shown again. A
+  channel that arrives while `Done` is open is read too.
 - The clocks of the rows stop when the board is left.
 
 ## A session's row on the Electron app's board opens its thread and answers an approval
@@ -151,10 +156,13 @@ The functions of this page:
 
 ### Details
 
-- A row shows the state's icon, the title, the sections and `#channel`, the bot, the detail, a pill, its buttons and
-  its time. On a row that offers `Allow` or `Run` the detail runs across the row and the buttons stand on a last line
-  under it, so what is run is read before them. Each word of a row is one line: a line break in a tool's name or a command shows as a space, `↵` or
-  `[U+XXXX]`, so nothing after it can hide from you before you press `Allow`.
+- A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
+  row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
+  the row's buttons, the tag of a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) and the time. On a row that offers `Allow` or `Run` the
+  detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
+  click on the row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a
+  tool's name or a command shows as a space, `↵` or `[U+XXXX]`, so nothing after it can hide from you before you press
+  `Allow`.
 - A press on the title, on the time or on any empty part of the row opens the thread. `#channel` leaves the board for
   the channel with the session's thread open (a thread with its own window stays there). The detail of a permission or a shell
   command opens the request's card in a popover under it, about 440 points wide with its command whole and selectable,
@@ -176,8 +184,10 @@ The functions of this page:
 - `Stop` is on a row that waits or runs and sends `/stop` to the session's bot; it is off while the thread cannot take commands (see [the composer](desktop-composer.md)).
 - A running row whose bot the relay says is not connected stays in `Running` and in its count, with the pill `Bot offline`,
   the still mark of a `Queued` row, and no detail, no running time and no `Stop`. They come back with the bot.
-- With the panel open the pill of a row with no answer to give goes where the row is narrow, before the detail does, and
-  `Stop` is its square alone.
+- `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
+  names that prompt. A text of the bot written after it is no sign of it.
+- With the panel open the status tag stays; the pill of a row with no answer to give goes where the row is narrow,
+  before the detail does, which keeps about eight characters, and `Stop` is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers
   nothing and gives it no keyboard, so the Return that follows does nothing; a button of the popover's card that already
   had the keyboard from Tab is pressed by Return.
@@ -191,7 +201,9 @@ The functions of this page:
 
 ### Details
 
-- An ended session with a reply you have not read has its title in semibold and a blue dot before it.
+- A session that neither waits nor runs and is not `Done`, with a reply you have not read, has its title in semibold
+  and a blue dot before it. Setting a session `Done` marks what it holds read on this Mac. Taken back, it shows the dot
+  only for a reply written while it was `Done`.
 - A thread is read when the panel draws it, on the sessions board or in a channel, and again at each new reply
   while it stays open. The row of the thread the panel draws shows no dot.
 - This Mac alone remembers what is read: it is not synced, and a mark is kept for 30 days.

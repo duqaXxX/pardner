@@ -107,6 +107,12 @@ export const arrangement = (
   },
 });
 
+/** What the link tells once no thread is on its way; a page that heard nothing of it shows a spinner where it counts. */
+export const arrived: Reading = {
+  is: "coming",
+  value: { do: "coming", all: false, channels: [] },
+};
+
 /** The answer to a channel's page: nothing older is left. */
 export const answered = (channel: Hex): Reading => ({
   is: "page",

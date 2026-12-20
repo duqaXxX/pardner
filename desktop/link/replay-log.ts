@@ -55,8 +55,17 @@ export class ReplayLog {
   readonly #usages = new Map<string, Valued>();
   #arrangement: Valued | undefined;
   #profileWrite: Valued | undefined;
-  /** `loaded` and `unreached`, in the order each was last heard. */
-  readonly #marks = new Set<"loaded" | "unreached">();
+  /** `loaded`, `states` and `unreached`, in the order each was last heard. */
+  readonly #marks = new Set<"loaded" | "states" | "unreached">();
+  /**
+   * Each channel's newest position: what `loaded` carried, raised by every message told since. A window opened late is told of nothing below
+   * it as new (whole-threads design 4).
+   */
+  readonly #heads = new Map<string, number>();
+  /** Where the pass that led to the last `loaded` ended. */
+  #passed: unknown;
+  /** The newest `coming`. */
+  #coming: Reading | undefined;
 
   /** Takes one event as it is told to the pages. A `page` and a `found` answer one page's own ask: they are never kept. */
   take(event: Reading): void {
@@ -70,6 +79,8 @@ export class ReplayLog {
         this.#usages.clear();
         this.#arrangement = this.#profileWrite = undefined;
         this.#marks.clear();
+        this.#heads.clear();
+        this.#passed = this.#coming = undefined;
         break;
       case "delivered":
         for (const view of event.views) this.#view(view as unknown as View);
@@ -99,7 +110,26 @@ export class ReplayLog {
       case "profile-write":
         this.#profileWrite = event;
         break;
-      case "loaded":
+      case "coming":
+        this.#coming = event;
+        break;
+      case "loaded": {
+        const { heads, passed } = (event.value ?? {}) as unknown as {
+          heads?: ReadonlyMap<string, number>;
+          passed?: ReadonlyMap<string, number>;
+        };
+        for (const [channel, position] of heads ?? []) this.#raise(channel, position);
+        this.#passed = passed;
+        this.#marks.delete(event.is);
+        this.#marks.add(event.is);
+        break;
+      }
+      case "reached":
+        // What said that no read ends: a failed dial, and a refusal the link dialled again after.
+        this.#marks.delete("unreached");
+        this.#said.delete("refused");
+        break;
+      case "states":
       case "unreached":
         this.#marks.delete(event.is);
         this.#marks.add(event.is);
@@ -130,8 +160,20 @@ export class ReplayLog {
       ...(views.length > 0
         ? [{ is: "delivered" as const, views: views as unknown as Json[] }]
         : []),
+      ...(this.#coming ? [this.#coming] : []),
       // Last: a page asks its first history at `loaded`, over the messages it already holds.
-      ...[...this.#marks].map((is) => ({ is })),
+      ...[...this.#marks].map((is) =>
+        is === "loaded"
+          ? {
+              is,
+              value: {
+                do: is,
+                heads: new Map(this.#heads),
+                passed: this.#passed,
+              } as unknown as Json,
+            }
+          : { is },
+      ),
     ];
   }
 
@@ -144,14 +186,28 @@ export class ReplayLog {
       };
       this.#channels.set(key, held);
       held.messages.set(view.position, view);
+      this.#raise(key, view.position);
     } else if (view.do !== "deletion") {
-      // A new incarnation asks the start set again: a `loaded` heard before it says nothing of this one.
-      if (view.do === "incarnation" && view.changed) this.#marks.delete("loaded");
+      // A new incarnation asks the start set again: a `loaded` and a `states` heard before it say nothing of this one.
+      if (view.do === "incarnation" && view.changed) {
+        this.#marks.delete("loaded");
+        this.#marks.delete("states");
+        // And everything is on its way again, at positions that may be lower than the ones before.
+        this.#heads.clear();
+        this.#coming = {
+          is: "coming",
+          value: { do: "coming", all: true, channels: [] } as unknown as Json,
+        };
+      }
       this.#said.set(view.do, view);
     } else if (view.scope === "channel") {
       this.#channels.delete(hex(view.channel));
       this.#erased.set(hex(view.channel), view);
     } else this.#remove(view.channel, view.covered, false);
+  }
+
+  #raise(channel: string, position: number): void {
+    if (position > (this.#heads.get(channel) ?? -1)) this.#heads.set(channel, position);
   }
 
   #remove(channel: Uint8Array, refs: DeletionView["covered"], keepingStates: boolean): void {

@@ -5,6 +5,9 @@ import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
 export interface Given {
   channel: Hex;
   open?: string;
+  unread?: string[];
+  /** The threads that have their own window. */
+  detached?: string[];
   light?: Events["link:light"];
   present?: Hex[] | null;
   bots?: Hex[];
@@ -13,4 +16,6 @@ export interface Given {
   paged?: boolean;
   /** A second list beside the column, as the thread panel stands: its head, then the channel's messages as rows of the thread `thread`. */
   panel?: { thread: string };
+  /** The column is given what a session's state is written through, as the app's window gives it. */
+  states?: boolean;
 }

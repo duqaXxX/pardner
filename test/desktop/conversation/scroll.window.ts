@@ -448,9 +448,9 @@ const asked = (n: number) => waitFor(`page ${n}`, async () => (await asks()) >= 
 /** The link's floor, which each answered page moves down. */
 let floor = 0;
 
-/** The column asking the older history of the talk's channel, which the link has loaded. */
-async function paged(talk: Talk) {
-  floor = 10_000;
+/** The column asking the older history of the talk's channel, which the link has loaded and holds from `from` on. */
+async function paged(talk: Talk, from = talk.views[0]?.position ?? 0) {
+  floor = from;
   await column(talk, { paged: true }, { floor });
   await tell({ is: "loaded" });
 }
@@ -468,7 +468,7 @@ async function answer({
   moves?: boolean;
 } = {}) {
   if (moves) {
-    floor -= 10;
+    floor = Math.min(floor - 1, older?.views[start]?.position ?? floor);
     await page.set({ floor });
   }
   if (older) await tell(delivered(older, start));
@@ -516,6 +516,159 @@ test("a page that arrives under the reader at the top leaves the row in view whe
   const moved = (await offset(body(first))) - was;
   assert.ok(Math.abs(moved) < 1, `moved ${moved} px`);
   assert.ok((await gap()) > 100);
+});
+
+/** A talk whose running thread stands at 1, then `n` messages from 100 on: what is held below the channel's floor. */
+function gapped(n: number) {
+  const talk = new Talk();
+  talk.position = 100;
+  return { talk, root: talk.prompt, recent: fill(talk, n) };
+}
+
+/** The list's rows in the order they stand: the older row, then each message's key. */
+const order = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(".pd-list .pd-older, .pd-list .pd-block")].map((el) => el.classList.contains("pd-older") ? "older" : el.dataset.message)`,
+  );
+
+test("what is held below the floor is drawn above the older row when it runs, and else once the pages reach it", async () => {
+  const { talk, root, recent } = gapped(3);
+  const old = from(10);
+  const idle = old.said("an idle old message");
+  await paged(talk, 100);
+  await tell(delivered(old));
+  await opened();
+  assert.deepEqual(await order(), [keyOf(root), "older", ...recent.map(keyOf)]);
+  await asked(2);
+  const older = from(5);
+  fill(older, 1);
+  await answer({ older, done: false });
+  await page.until(has(block(idle)));
+  assert.equal(
+    (await order()).indexOf("older"),
+    1,
+    "the row stands at the floor, under the thread",
+  );
+  assert.equal((await order())[0], keyOf(root));
+});
+
+test("an old message below the floor is also drawn when its thread is open, unread or in its own window", async () => {
+  const { talk, root, recent } = gapped(3);
+  const old = from(10);
+  const [open, unread, detached] = [old.said("one"), old.said("two"), old.said("three")];
+  old.said("four");
+  await paged(talk, 100);
+  await tell(delivered(old));
+  await opened();
+  assert.deepEqual(await order(), [keyOf(root), "older", ...recent.map(keyOf)]);
+  await show({
+    paged: true,
+    open: keyOf(open),
+    unread: [keyOf(unread)],
+    detached: [keyOf(detached)],
+  });
+  await page.until(has(block(detached)));
+  assert.deepEqual(await order(), [
+    keyOf(root),
+    ...[open, unread, detached].map(keyOf),
+    "older",
+    ...recent.map(keyOf),
+  ]);
+});
+
+test("a page that arrives under the older row leaves what is below it where it was", async () => {
+  const { talk, recent } = gapped(25);
+  await paged(talk, 100);
+  await opened();
+  await scrollTo(0);
+  await asked(2);
+  await page.until(has(SPINNER));
+  const first = recent[0] as Ref;
+  const was = await offset(body(first));
+  const older = from(10);
+  const added = fill(older, 60);
+  await answer({ older });
+  await page.until(has(block(added[0] as Ref)));
+  await frames(page);
+  const moved = (await offset(body(first))) - was;
+  assert.ok(Math.abs(moved) < 1, `moved ${moved} px`);
+});
+
+test("a thread brought to the top above the older row does not have page after page asked", async () => {
+  const { talk, root } = gapped(25);
+  await paged(talk, 100);
+  await opened();
+  await reveal(root);
+  await page.until(atTop(root));
+  await asked(2);
+  const older = from(40);
+  const added = fill(older, 40);
+  await answer({ older });
+  await page.until(has(block(added[0] as Ref)));
+  await frames(page);
+  await frames(page);
+  assert.equal(await asks(), 2, "the row stayed on screen and asked no more");
+});
+
+/** The older row kept quiet under a running thread brought to the top, over a screenful: the second page asked has landed. */
+async function quiet() {
+  const { talk, root } = gapped(3);
+  await paged(talk, 100);
+  await opened();
+  await reveal(root);
+  await asked(2);
+  const older = from(60);
+  const added = fill(older, 30);
+  await answer({ older });
+  await page.until(has(block(added[0] as Ref)));
+  await frames(page);
+  await frames(page);
+  assert.equal(await asks(), 2);
+}
+
+const askedMore = () =>
+  waitFor("a page asked by the row on screen", async () => (await asks()) > 2);
+
+test("an older row kept quiet asks once the list grew past what is under it, which could not scroll it off", async () => {
+  await quiet();
+  const under = await page.eval<number>(`${LIST}.scrollHeight`);
+  const chrome = await page.eval<number>(`window.innerHeight - ${LIST}.clientHeight`);
+  await page.resize(800, under + chrome + 100);
+  await askedMore().finally(() => page.resize(800, 600));
+});
+
+test("an older row kept quiet asks once what is under it shrank, which could not scroll it off", async () => {
+  await quiet();
+  // The messages under it take no height, as a block that folds would, and their number stays.
+  await page.eval(
+    `void document.querySelectorAll(".pd-list .pd-older ~ *").forEach((el) => (el.style.display = "none"))`,
+  );
+  await askedMore();
+});
+
+test("the older row reached from the threads above it, at the list's bottom edge, asks once", async () => {
+  const { talk } = gapped(25);
+  const old = from(10);
+  const kept = fill(old, 30);
+  await paged(talk, 100);
+  await tell(delivered(old));
+  await opened();
+  await show({ paged: true, unread: kept.map(keyOf) });
+  await page.until(has(block(kept[29] as Ref)));
+  await frames(page);
+  await scrollTo(0);
+  assert.equal(await asks(), 1);
+  await scrollTo(
+    await page.eval<number>(`${LIST}.scrollTop + ${offsetOf(OLDER)} - ${LIST}.clientHeight + 8`),
+  );
+  await asked(2);
+  const older = from(60);
+  const added = fill(older, 30);
+  await answer({ older });
+  await page.until(has(block(added[0] as Ref)));
+  await frames(page);
+  await frames(page);
+  assert.equal(await asks(), 2, "the row stayed at the edge and asked no more");
 });
 
 /** The hosted top row. */

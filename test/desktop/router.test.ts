@@ -793,7 +793,7 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
     const payload = {
       marker: event,
       ...(event === "link:channels" && { outboxes: {}, undelivered: {} }),
-      ...(event === "link:reading" && { is: "loaded" }),
+      ...(event === "link:reading" && { is: "reset" }),
     };
     // The phase and the gate are `publishPhase`'s by type; their routing by kind is the same code.
     h.router.deliver(event as never, payload as never);

@@ -167,3 +167,21 @@ test("writers row 11: a note of the link's is the field message of its thread's 
     assert.deepEqual(content, { note: text });
   }
 });
+
+test("writers row 11: a state of the link's is the field message of its thread's root, sent by this device", {
+  timeout: 300_000,
+}, async (t) => {
+  const { app, channel, root, sent, self } = await paired(t);
+  const rootRef = { device: Buffer.from(root.device, "hex"), name: Buffer.from(root.name, "hex") };
+  const name = toHex(fieldName(app.platform, rootRef, "state"));
+  for (const state of ["done", "active"] as const) {
+    const made = await sent({ is: "state", channel, thread: root, state });
+    assert.equal(made.header.kind, 11);
+    assert.equal(made.header.to, undefined);
+    assert.deepEqual(hexRef(made.header.thread), root);
+    assert.deepEqual(hexRef(made.header.re), { device: toHex(self), name });
+    assert.deepEqual(made.header.sender, self);
+    const { thread: _header, ...content } = made.content; // `body` adds the header's thread
+    assert.deepEqual(content, { state });
+  }
+});

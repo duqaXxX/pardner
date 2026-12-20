@@ -14,6 +14,7 @@ in the viewer, described in [files](desktop-files.md).
 The functions of this page:
 
 - [The Electron app shows a channel's messages by day, each thread with a summary under its message](#the-electron-app-shows-a-channels-messages-by-day-each-thread-with-a-summary-under-its-message)
+- [The Electron app's channel shows the threads of the statuses you tick](#the-electron-apps-channel-shows-the-threads-of-the-statuses-you-tick)
 - [The Electron app shows the message that started a session as the session's title](#the-electron-app-shows-the-message-that-started-a-session-as-the-sessions-title)
 - [The Electron app opens a channel on its newest message and loads older ones at the top](#the-electron-app-opens-a-channel-on-its-newest-message-and-loads-older-ones-at-the-top)
 - [The Electron app draws a message's Markdown and asks before it opens a link](#the-electron-app-draws-a-messages-markdown-and-asks-before-it-opens-a-link)
@@ -44,12 +45,38 @@ The functions of this page:
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the time of the last reply, and `Running`
   or `Waiting for you`, or `Bot offline` while the session runs and its bot is not connected. A thread between people has
-  no avatar and no state. A dot stands before the replies of a session that has ended with a reply you have not
-  read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
+  no avatar and no run state. Beside a session's summary stands a tag for [the thread's status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done)
+  when it is `To verify` or `Done`, and a right click on the block offers `Status`. A dot stands before the replies of a session that has ended, is not `Done` and has a
+  reply you have not read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
 - A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an
   Apple silicon Mac with Electron 45.6.1, 2026-12-08).
+
+## The Electron app's channel shows the threads of the statuses you tick
+
+- Test suite: `test/desktop/conversation/filter.window.ts`, `test/desktop/conversation/state-filter.test.ts`, `test/desktop/window/opening.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The channel's header has a filter button, three lines that narrow. Its menu, headed `Status`, holds the three
+  [statuses](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done), each with a tick, and the last tick cannot be taken off. `Active` and `To verify` are ticked at each
+  launch. The button is filled while the ticks differ from those, and its tooltip names them
+  (`Status: Active, To verify`, `Status: All`).
+- A session's thread whose status is not ticked is hidden, its opening message and summary. A thread that runs or waits
+  for you is shown whatever is ticked, and so is everything that is no session: a text between people, a typed word's
+  answer.
+- A `Done` thread that is shown is dimmed.
+- The button shows a dot when a thread it hides has a reply you have not read. A `Done` thread has none.
+- A thread you open from the sessions board or from a search result, and the channel opened on it by `#channel`, tick
+  its status for that channel.
+- The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
+  `Active` and `To verify`.
+- The filter works on what is loaded. While the threads loaded are hidden and the list does not fill the column, the
+  app loads older pages.
 
 ## The Electron app shows the message that started a session as the session's title
 
@@ -97,6 +124,11 @@ The functions of this page:
 - While older messages may exist, reaching the top asks for them, with a spinner that a screen reader says as
   `Loading older messages`. The message in view stays where it is as they appear above it. When the first message
   is held the row goes.
+- The app also holds, whole, the old threads that are not `Done`, for their
+  [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done), while the channel's
+  messages between them and the recent ones are missing. The channel does not draw them in place, so the list has no holes:
+  each appears when the pages reach it. Above the row that loads older messages stand only those whose thread
+  runs or waits, has an unread reply, is open or has its own window.
 
 ## The Electron app draws a message's Markdown and asks before it opens a link
 
@@ -256,7 +288,9 @@ off in a channel the link stopped sending in. `← Results` stands before the na
   `Copy` for a file, a message that cannot be read and a bot's body that is not text. On a word, which the click
   selects, or on a selection, `Copy` of the selected text stands before `Copy as Markdown`.
 - `Copy as Markdown` on a segment of an answer takes the whole answer.
-- Where your devices may delete it, `Delete…` or `Delete Thread…` follows. A call's line, a fold and a preview
+- A right click on a session's block, its opening message or its summary, offers
+  [`Status`](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) first.
+- Where your devices may delete the message, `Delete…` or `Delete Thread…` follows. A call's line, a fold and a preview
   offer `Delete…` of their exchange alone.
 - A menu answered after its message left the channel does nothing.
 

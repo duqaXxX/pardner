@@ -10,7 +10,13 @@ import { toHex } from "../../src/protocol/bytes.ts";
 import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
-import { type FieldSlot, fieldDraft, fieldName, fieldSlot } from "../../src/protocol/fields.ts";
+import {
+  type FieldSlot,
+  fieldDraft,
+  fieldName,
+  fieldSlot,
+  type WorkState,
+} from "../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import type { AppEffect, MessageView } from "../../src/protocol/index.ts";
@@ -25,6 +31,10 @@ import {
   type Reference,
   sealMessage,
 } from "../../src/protocol/messages.ts";
+
+/** How many replies a thread of these tests holds: more than one screen of it. */
+const MANY = 10;
+
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { encodeProfile } from "../../src/protocol/profile.ts";
 import { platform } from "../relay/support.ts";
@@ -121,6 +131,45 @@ function world(second?: Keyed) {
   return { s, epoch, home, say, prompt, bot, inSpace, state, put };
 }
 type World = ReturnType<typeof world>;
+
+/** A `state` field of `by`'s in the thread rooted at `root`, sealed with its value, or with a content this app does not know. */
+let states = 4000;
+function stateField(w: World, by: Keyed, root: Reference, value: WorkState | { raw: string }) {
+  const draft = fieldDraft(platform, by.id, root, {
+    slot: "state",
+    state: typeof value === "string" ? value : "active",
+  });
+  assert.ok(draft.ok);
+  const n = ++states;
+  const position = w.s.wire.put(
+    4,
+    signedBy(
+      by,
+      sealMessage(
+        platform,
+        w.epoch.key,
+        {
+          channel: w.s.channel,
+          counter: n,
+          epoch: w.epoch.id,
+          sender: by.id,
+          run: fill(4, 16),
+          incarnation: w.s.wire.incarnation,
+          time: 1_700_000_000_000,
+          kind: 11,
+          name: named(n),
+          thread: root,
+          re: draft.value.re as Reference,
+        },
+        { files: [], content: typeof value === "string" ? draft.value.content : value.raw },
+      ),
+    ),
+  );
+  return { position, ref: { device: by.id, name: named(n) } satisfies Reference };
+}
+
+/** The owner closes the thread rooted at `root` (thread state design 2): a thread with no state is `Active`, and the link holds its digest. */
+const closed = (w: World, root: Reference) => stateField(w, w.s.alice.first, root, "done");
 
 /** The app link of `w` and its relay's side: the `get`s are left to the test, `serve` answers them as the relay does. */
 function app(w: World, over: Parameters<typeof rig>[1] = {}) {
@@ -433,21 +482,23 @@ test("a page cut between a prompt and its answer holds the prompt: the answer is
   const w = world();
   const p = w.prompt();
   w.bot(5, { re: p.ref, thread: p.ref });
+  const state = closed(w, p.ref);
   const last = Array.from({ length: 99 }, () => w.say());
   const a = app(w);
   a.launch();
-  // The thread is answered, so the start holds none of it; the newest 100 are the 99 texts and the answer, and the prompt is the 101st.
+  // The thread is answered and `done`, so nothing of it but its state is held before a page; the newest 100 are the 99 texts and the answer, and the prompt is the 101st.
   const r = a.link.page(w.s.channel, 1);
   assert.ok(typeof r === "object");
   const fx = a.settle(r.effects, 1);
   const list = asked(fx);
-  assert.equal(list.length, 101);
+  assert.equal(list.length, 102);
   assert.equal(list[0], p.position, "the prompt the answer names, first");
   assert.equal(list[1], p.position + 1);
+  assert.equal(list[2], state.position, "and its state: the whole thread");
   assert.equal(list.at(-1), last.at(-1)?.position);
 });
 
-test("a thread's page keeps to the thread's members, asks its root at once and moves the thread's floor, not the channel's [model L14]", () => {
+test("a thread's page asks the whole thread and nothing of the channel, moves the thread's floor, not the channel's, and leaves nothing older [model L14, whole threads]", () => {
   const w = world();
   const root = w.say();
   const members = Array.from({ length: 150 }, () => w.say({ thread: root.ref }));
@@ -464,24 +515,12 @@ test("a thread's page keeps to the thread's members, asks its root at once and m
   const r = a.link.page(channel, 1, root.ref);
   assert.ok(typeof r === "object");
   const fx = a.settle(r.effects, 1);
-  assert.deepEqual(
-    asked(fx),
-    [root.position, ...nth(members, 50, 150)],
-    "the root and the newest 100 members",
-  );
+  assert.deepEqual(asked(fx), [root.position, ...nth(members, 0, 150)]);
   const done = a.serve(fx, 1);
-  assert.equal(views(done).length, 101);
-  assert.deepEqual(pages(done), [{ page: r.page, done: false, root: root.ref }]);
-  assert.equal(a.link.floor(channel, root.ref), members[50]?.position);
+  assert.equal(views(done).length, 151);
+  assert.deepEqual(pages(done), [{ page: r.page, done: true, root: root.ref }]);
+  assert.equal(a.link.floor(channel, root.ref), 0);
   assert.equal(a.link.floor(channel), head, "the channel's floor did not move");
-  const next = a.link.page(channel, 2, root.ref);
-  assert.ok(typeof next === "object");
-  const rest = a.serve(a.settle(next.effects, 2), 2);
-  assert.deepEqual(
-    views(rest).map((v) => v.position),
-    nth(members, 0, 50),
-  );
-  assert.equal(pages(rest)[0]?.done, true);
 });
 
 test("a channel's page also holds the root a message names by its thread, below the floor [model L14, design 5.2 row 14]", () => {
@@ -529,7 +568,7 @@ test("a page's get and an outbox submit in flight are answered each by its own r
   assert.equal(pages(done).length, 1);
 });
 
-test("the follow's whole message of a thread not held whole fetches the thread whole, once [model L5]", () => {
+test("a live message of a thread the screens do not hold asks the whole thread, once, and is told with it [model L5, whole threads]", () => {
   const w = world();
   const root = w.say();
   const old = Array.from({ length: 3 }, () => w.say({ thread: root.ref }));
@@ -539,18 +578,19 @@ test("the follow's whole message of a thread not held whole fetches the thread w
   const from = w.s.wire.items.length;
   const fresh = w.say({ thread: root.ref });
   const fx = a.give(w.s.wire.push(from), 5);
-  assert.deepEqual(
-    views(fx).map((v) => v.position),
-    [fresh.position],
-    "the follow's message is told at once",
-  );
+  assert.deepEqual(views(fx), [], "nothing of the thread before the rest of it");
   assert.deepEqual(asked(fx), [root.position, ...old.map((m) => m.position)]);
   const done = a.serve(fx, 5);
-  assert.equal(views(done.slice(fx.length)).length, 4, "the thread's older messages join");
+  assert.deepEqual(
+    views(done).map((v) => v.position),
+    [root.position, ...old.map((m) => m.position), fresh.position],
+    "the thread together, in position order",
+  );
   const n = w.s.wire.items.length;
   w.say({ thread: root.ref });
   const more = a.give(w.s.wire.push(n), 6);
-  assert.deepEqual(asked(more), [], "a thread held whole is not asked again");
+  assert.deepEqual(asked(more), [], "a thread on the screens is not asked again");
+  assert.equal(views(more).length, 1, "and its next message is told at once");
 });
 
 test("a state that names a thread working has it fetched whole once the state is read; a bot out of the log, a root of another bot and the state before an unreadable newest are decided by the stubs and the log [model L15]", () => {
@@ -560,6 +600,7 @@ test("a state that names a thread working has it fetched whole once the state is
   w.bot(5, { re: root.ref, thread: root.ref }); // answered: open by no prompt
   const other = w.say({ kind: 2, to: second.id }); // a root of another bot, answered by it
   w.put(second, w.s.channel, w.epoch, { kind: 5, re: other.ref, thread: other.ref });
+  const otherClosed = closed(w, other.ref);
   const working = (...roots: Reference[]) =>
     encodeState({
       folder: "/work/a",
@@ -576,14 +617,15 @@ test("a state that names a thread working has it fetched whole once the state is
   const done = a.serve(first);
   assert.deepEqual(
     asked(done),
-    [newest, older, root.position, root.position + 1],
-    "the state before the one that does not read, then the thread its state names: the root of another bot is left",
+    [newest, older, root.position, root.position + 1, otherClosed.position],
+    "the state before the one that does not read, then the thread its state names: the root of another bot is left, and after `loaded` its state alone is asked",
   );
   assert.equal(has(done, "loaded"), true);
   // The same state of a bot the log no longer names counts for nothing.
   const gone = world();
   const r2 = gone.prompt();
   gone.bot(5, { re: r2.ref, thread: r2.ref });
+  const r2Closed = closed(gone, r2.ref);
   const st = gone.state(
     encodeState({
       folder: "/work/a",
@@ -595,7 +637,7 @@ test("a state that names a thread working has it fetched whole once the state is
   gone.s.entry(gone.s.alice.remove(gone.s.log, gone.s.bot));
   const b = app(gone);
   const fx = b.launch();
-  assert.deepEqual(asked(fx), [st], "the state is asked, and names nothing");
+  assert.deepEqual(asked(fx), [st, r2Closed.position], "the state is asked, and names nothing");
   assert.equal(has(fx, "loaded"), true);
 });
 
@@ -748,7 +790,7 @@ test("a drop while a relay restart's asking again is unanswered gives nothing ba
   );
 });
 
-test("a thread that lost members to a drop is held whole no more: the next message of it fetches them again [model L5, design 5.4]", () => {
+test("a thread a drop took is asked whole again by its next message [model L5, design 5.4, whole threads]", () => {
   const w = world();
   const root = w.say();
   const old = Array.from({ length: 3 }, () => w.say({ thread: root.ref }));
@@ -768,7 +810,8 @@ test("a thread that lost members to a drop is held whole no more: the next messa
     [root.position, ...old.map((m) => m.position), from],
     "the dropped members are asked again",
   );
-  assert.equal(views(fx).at(0)?.position, fresh.position);
+  assert.deepEqual(views(fx), []);
+  assert.equal(views(a.serve(fx, 6)).at(-1)?.position, fresh.position);
 });
 
 /** `frames` with the message at `position` as the relay sends it once it erased it: its tombstone, whole. */
@@ -888,23 +931,21 @@ test("a relay restart drops the asks and the page of the old incarnation: nothin
   assert.equal(typeof a.link.page(w.s.channel, 60_001), "object", "no page is in flight any more");
 });
 
-test("a relay restart forgets which threads were held whole: a message of a thread the new start does not take fetches it whole [row 2]", () => {
+test("a relay restart asks what the screens hold again with the rest of its thread, what was written meanwhile included [row 2, whole threads]", () => {
   const w = world();
-  const root = w.prompt(); // open: held whole at the start
+  const root = w.prompt(); // open: on the screens after the start
   const a = app(w);
   a.launch();
   a.drop(1);
   const answer = w.bot(5, { re: root.ref }); // placed while away: the thread is closed in the new pass
+  closed(w, root.ref);
   w.s.wire.incarnation = fill(8, 16);
-  a.serve(a.connect(60_000, 0, a.stubs), 60_000);
+  const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
+  assert.ok(views(done).some((v) => v.position === answer.position));
   const from = w.s.wire.items.length;
   const next = w.say({ thread: root.ref });
   const fx = a.give(w.s.wire.push(from), 61_000);
-  assert.deepEqual(
-    asked(fx),
-    [answer.position],
-    "the thread's other messages are asked: it is held whole no more",
-  );
+  assert.deepEqual(asked(fx), [], "the thread is whole on the screens");
   assert.equal(
     views(fx).some((v) => v.position === next.position),
     true,
@@ -1137,7 +1178,7 @@ test("a relay restart that cuts the start set's get after a got still tells that
   );
 });
 
-test("a relay restart that cuts a page's get after a got tells that message, and the page ends undone [rows 18, 24]", () => {
+test("a relay restart that cuts a page's get after a got tells nothing of it, and the page ends undone [rows 18, 24]", () => {
   const w = world();
   for (let i = 0; i < 250; i++) w.say();
   const a = app(w);
@@ -1155,11 +1196,9 @@ test("a relay restart that cuts a page's get after a got tells that message, and
   const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
   assert.equal(a.link.loaded, true);
   assert.deepEqual(
-    views(done)
-      .filter((v) => v.position === firstPos)
-      .map((v) => v.again),
-    [false],
-    "the message heard before the cut reaches the screens, as new",
+    views(done).filter((v) => v.position === firstPos),
+    [],
+    "what waited is forgotten: the page is asked again",
   );
   const ended = [...cut, ...done].filter((e) => e.do === "page");
   assert.deepEqual(
@@ -1293,7 +1332,7 @@ test("a drop gives back no message whose fetch is still in flight: the fetch tel
   const a = app(w);
   a.launch();
   const from = w.s.wire.items.length;
-  w.say({ thread: root.ref }); // the follow brings a member: the thread is fetched whole
+  const fresh = w.say({ thread: root.ref }); // the follow brings a member: the thread is fetched whole
   const fx = a.give(w.s.wire.push(from), 5);
   const [get] = gets(fx);
   assert.ok(get, "the thread is fetched");
@@ -1305,7 +1344,7 @@ test("a drop gives back no message whose fetch is still in flight: the fetch tel
   const gone = a.link.drop(w.s.channel, w.s.wire.items.length);
   const after = a.give([{ type: "result", request: get.request, code: 0 }], 7);
   const told = views(after).map((v) => v.position);
-  assert.deepEqual(told, pos, "the fetch tells what it fetched");
+  assert.deepEqual(told, [...pos, fresh.position], "the thread is told whole");
   const refs = gone.map((r) => toHex(r.name));
   for (const v of views(after))
     assert.equal(refs.includes(toHex(v.name)), false, "nothing given back is told after the drop");
@@ -1427,14 +1466,14 @@ test("a start batch the relay refused moves no floor: after a restart the floor 
 
 // An accepted case (ledger rows 13 and 26): two relay restarts before `loaded` leave the messages the first restart's silent asks never got back
 // out of what the link holds. The screens still hold them (they empty a changed incarnation's channels until U4); the link forgets them.
-test("two relay restarts before loaded: the link forgets the held messages the first restart's unanswered silent asks were to bring back [accepted, rows 13 and 26]", () => {
+test("two relay restarts before loaded: what the screens hold is asked again after the second [rows 13 and 26, whole threads]", () => {
   const w = world();
   for (let i = 0; i < 250; i++) w.say();
   const a = app(w);
   a.launch();
   const page = a.link.page(w.s.channel, 1);
   assert.ok(typeof page === "object");
-  a.serve(page.effects, 1);
+  const held = views(a.serve(page.effects, 1)).map((v) => v.name);
   a.drop(2);
   w.s.wire.incarnation = fill(8, 16);
   a.connect(60_000, 0, a.stubs); // the first restart: its silent asks are left unanswered
@@ -1443,7 +1482,11 @@ test("two relay restarts before loaded: the link forgets the held messages the f
   a.serve(a.connect(120_000, 0, a.stubs), 120_000);
   assert.equal(a.link.loaded, true);
   const gone = a.link.drop(w.s.channel, w.s.wire.items.length);
-  assert.deepEqual(gone, [], "the page held before is no longer held by the link");
+  assert.deepEqual(
+    hexes(gone).sort(),
+    held.map(toHex).sort(),
+    "the page held before is held still",
+  );
 });
 
 test("[row 29] a drop while a follow's fetch is in flight keeps the file key of the message the fetch then tells and holds", () => {
@@ -1480,6 +1523,7 @@ test("a drop keeps the root a held member's `thread` names, and lets go of the r
   const w = world();
   const root = w.prompt(); // a session thread started long ago
   w.bot(5, { re: root.ref, thread: root.ref }); // answered: not open by the stubs
+  closed(w, root.ref);
   const old = Array.from({ length: 300 }, () => w.say());
   const members = Array.from({ length: 30 }, () => w.say({ thread: root.ref })); // its newest activity
   for (let i = 0; i < 20; i++) w.say();
@@ -1514,6 +1558,7 @@ test("back on the channel after a drop, the root a held member names is still he
   const w = world();
   const root = w.prompt();
   w.bot(5, { re: root.ref, thread: root.ref });
+  closed(w, root.ref);
   for (let i = 0; i < 300; i++) w.say();
   for (let i = 0; i < 30; i++) w.say({ thread: root.ref });
   for (let i = 0; i < 20; i++) w.say();
@@ -1542,9 +1587,13 @@ test("a drop keeps a prompt below `upTo` whose answer line is held above it, and
   w.bot(5, { re: prompt.ref }); // its answer, below the floor too
   const part = w.prompt();
   w.bot(5, { re: part.ref });
+  for (const t of [plain, prompt, part]) closed(w, t.ref);
   for (let i = 0; i < 300; i++) w.say();
   const line = w.bot(5, { re: prompt.ref }); // an answer line of the first prompt, newest
-  const piece = w.bot(4, { re: { device: w.s.bot.id, name: answerName(platform, part.ref) } }); // a part that names `part`'s answer
+  const piece = w.bot(4, {
+    re: { device: w.s.bot.id, name: answerName(platform, part.ref) },
+    thread: part.ref,
+  }); // a part of `part`'s answer, as the bot writes it
   const a = app(w);
   a.launch();
   const channel = w.s.channel;
@@ -1601,33 +1650,29 @@ test("a thread whose root stays under its held members keeps its whole mark: the
   assert.equal(asked(fx).includes(root.position), false, "the thread is held whole still");
 });
 
-test("a drop keeps what a message still in flight names: the root a held page brought is not given back under the fetch [design 5.4, closure]", () => {
+test("a drop takes a thread whole or not at all: one message at or above `upTo` keeps all of it [design 5.4, whole threads]", () => {
   const w = world();
   const root = w.say(); // a closed thread root
   const olds = Array.from({ length: 2 }, () => w.say({ thread: root.ref }));
   for (let i = 0; i < 99; i++) w.say();
-  const newer = w.say({ thread: root.ref }); // in the first page: its closure holds the root, not the members before it
+  const newer = w.say({ thread: root.ref });
   const a = app(w);
   a.launch();
   const channel = w.s.channel;
   const page = a.link.page(channel, 1);
   assert.ok(typeof page === "object");
   a.serve(a.settle(page.effects, 1), 1);
-  const from = w.s.wire.items.length;
-  w.say({ thread: root.ref }); // the follow asks the thread's older members, which are not held
-  const [get] = gets(a.give(w.s.wire.push(from), 6));
-  assert.ok(get, "the thread's members are fetched");
+  const names = [root, ...olds, newer].map((x) => toHex(x.ref.name));
+  const some = hexes(a.link.drop(channel, newer.position));
   assert.deepEqual(
-    get.positions.map((p) => p.position),
-    olds.map((m) => m.position),
+    names.filter((n) => some.includes(n)),
+    [],
   );
-  const gone = hexes(a.link.drop(channel, w.s.wire.items.length));
-  assert.equal(
-    gone.includes(toHex(root.ref.name)),
-    false,
-    "the root of the members in flight stays",
+  const all = hexes(a.link.drop(channel, w.s.wire.items.length));
+  assert.deepEqual(
+    names.filter((n) => all.includes(n)),
+    names,
   );
-  assert.equal(gone.includes(toHex(newer.ref.name)), true, "what nothing in flight names goes");
 });
 
 /** A field message of `by`'s of `slot` in the thread rooted at `root` (thread fields design 4), in `e` (the channel's first epoch unless told). */
@@ -1677,37 +1722,24 @@ function pageAll(a: ReturnType<typeof app>, channel: Bytes, now = 1) {
   }
 }
 
-test("thread fields 6.1: a channel's page that asks a thread's root asks, in the same batch, the newest field message of each slot and sender of it, and nothing older or of another root [model L12, thread fields]", () => {
-  const { w, root, f, request, withdrawn, stray, reply } = fielded();
+test("thread fields 6.1: a channel's page that asks a message of a thread asks the whole thread, every field of it [model thread fields, whole threads]", () => {
+  const { w, root, f, request, withdrawn, reply } = fielded();
   const a = app(w);
   a.launch();
   const r = a.link.page(w.s.channel, 1);
   assert.ok(typeof r === "object");
   const fx = a.settle(r.effects, 1);
   const list = asked(fx);
-  assert.equal(list.includes(root.position), true, "the reply names the root by its thread");
-  for (const p of newestFields(f))
-    assert.equal(list.includes(p), true, `the field at ${p} is asked`);
-  for (const [what, p] of [
-    ["the older title", f.title1.position],
-    ["the ordinary edit", withdrawn.position],
-    ["the request", request.position],
-    ["a field name of another root", stray.position],
-  ] as const)
-    assert.equal(list.includes(p), false, `${what} is not asked`);
-  assert.equal(
-    gets(fx).length,
-    1,
-    "one get: the screens hear of the root and of its fields together",
-  );
+  const thread = [root, f.title1, ...Object.values(f), request, withdrawn].map((x) => x.position);
+  for (const p of thread) assert.equal(list.includes(p), true, `${p} is asked`);
+  assert.equal(gets(fx).length, 1, "one get: the screens hear of the thread together");
   const done = a.serve(fx, 1);
   const told = views(done).map((v) => v.position);
-  for (const p of [root.position, ...newestFields(f), reply.position])
-    assert.equal(told.includes(p), true);
+  for (const p of [...thread, reply.position]) assert.equal(told.includes(p), true);
   assert.ok(at(done, "page") > done.findLastIndex((e) => e.do === "deliver"), "with the page");
 });
 
-test("thread fields 6.1: a page the relay refused after the root's got holds the root alone; the next page keeps the held root under it and asks its newest fields [model L12, thread fields; row 7]", () => {
+test("thread fields 6.1: a page the relay refused after the root's got tells nothing of the thread; the next page asks what it lacks [row 7, whole threads]", () => {
   const { w, root, f, reply } = fielded();
   const a = app(w);
   a.launch();
@@ -1720,22 +1752,20 @@ test("thread fields 6.1: a page the relay refused after the root's got holds the
     2,
   );
   assert.deepEqual(pages(refused), [{ page: r.page, done: false, root: undefined }]);
-  assert.deepEqual(
-    views(refused).map((v) => v.position),
-    [root.position],
-    "the root is held, none of its fields",
-  );
+  assert.deepEqual(views(refused), [], "no part of a thread is told");
   const next = a.link.page(w.s.channel, 3);
   assert.ok(typeof next === "object");
-  const list = asked(a.settle(next.effects, 3));
+  const fx = a.settle(next.effects, 3);
+  const list = asked(fx);
   assert.equal(list.includes(root.position), false, "the root is held");
   assert.equal(list.includes(reply.position), true, "the page is asked again");
-  for (const p of newestFields(f))
-    assert.equal(list.includes(p), true, `the field at ${p} is asked`);
-  assert.equal(list.includes(f.title1.position), false);
+  for (const p of newestFields(f)) assert.equal(list.includes(p), true);
+  const told = views(a.serve(fx, 3)).map((v) => v.position);
+  for (const p of [root.position, reply.position, ...newestFields(f)])
+    assert.equal(told.includes(p), true);
 });
 
-test("thread fields 6.1: a thread's page asks its root with the newest field of each slot and sender, and no older field below its newest 100 members [model L14, thread fields]", () => {
+test("thread fields 6.1: a thread's page asks the whole thread, the superseded fields too [model L14, whole threads]", () => {
   const w = world();
   const root = w.say();
   const old = field(w, w.s.bot, root.ref, "title");
@@ -1748,11 +1778,11 @@ test("thread fields 6.1: a thread's page asks its root with the newest field of 
   assert.ok(typeof r === "object");
   assert.deepEqual(asked(a.settle(r.effects, 1)), [
     root.position,
+    old.position,
     title.position,
     note.position,
-    ...nth(members, 20, 120),
+    ...nth(members, 0, 120),
   ]);
-  assert.equal(old.position < title.position, true);
 });
 
 test("thread fields 6.2: a thread taken whole holds every field message of its root: open at the start, and fetched by a live message [model L5, thread fields]", () => {
@@ -1781,28 +1811,22 @@ test("thread fields 6.2: a thread taken whole holds every field message of its r
   ]);
 });
 
-test("thread fields 6.3: a drop that keeps a root keeps the newest held field of each slot and sender of it; the older title, the ordinary edit and a field name of another root go, and a drop that lets the root go lets its fields go [model L6, thread fields]", () => {
-  const { w, root, f, withdrawn, stray, reply } = fielded();
+test("thread fields 6.3: a drop keeps a thread's fields with it, or lets every one go [model L6, whole threads]", () => {
+  const { w, root, f, request, withdrawn, stray, reply } = fielded();
   const a = app(w);
   a.launch();
   pageAll(a, w.s.channel);
   const channel = w.s.channel;
   const name = (x: { ref: Reference }) => toHex(x.ref.name);
+  const thread = [reply, root, ...Object.values(f), request, withdrawn];
   const gone = hexes(a.link.drop(channel, reply.position));
-  for (const x of [root, f.title2, f.settings, f.note, f.noteOther])
-    assert.equal(gone.includes(name(x)), false, "kept with the reply's root");
-  for (const x of [withdrawn, stray]) assert.equal(gone.includes(name(x)), true, "dropped");
-  assert.equal(
-    gone.includes(name(f.title1)),
-    false,
-    "the older title was never asked: a field is no message of a page (6.6)",
-  );
+  for (const x of thread) assert.equal(gone.includes(name(x)), false, "kept with the reply");
+  assert.equal(gone.includes(name(stray)), false, "it names the field the titles name: one thread");
   const all = hexes(a.link.drop(channel, w.s.wire.items.length));
-  for (const x of [reply, root, f.title2, f.settings, f.note, f.noteOther])
-    assert.equal(all.includes(name(x)), true, "dropped with the root");
+  for (const x of thread) assert.equal(all.includes(name(x)), true, "dropped with the thread");
 });
 
-test("thread fields 6.3: a drop while a page that asks the root is in flight keeps the field held before it: once the page is told, the root and its title are held [thread fields, a drop mid-page]", () => {
+test("thread fields 6.3: a drop while a page that asks a thread is in flight keeps all of it: once the page is told, the root and its title are held [a drop mid-page]", () => {
   const w = world();
   const root = w.say();
   for (let i = 0; i < 150; i++) w.say();
@@ -1811,29 +1835,26 @@ test("thread fields 6.3: a drop while a page that asks the root is in flight kee
   a.launch();
   const from = w.s.wire.items.length;
   const title = field(w, w.s.bot, root.ref, "title");
-  a.give(w.s.wire.push(from), 5); // held alone (6.4)
+  assert.deepEqual(views(a.give(w.s.wire.push(from), 5)), [], "a title alone brings nothing");
   const r = a.link.page(w.s.channel, 6);
   assert.ok(typeof r === "object");
   const fx = a.settle(r.effects, 6);
   assert.equal(asked(fx).includes(root.position), true);
-  assert.equal(
-    asked(fx).includes(title.position),
-    false,
-    "held: the newest of its slot and sender",
-  );
+  assert.equal(asked(fx).includes(title.position), true, "the title comes with its thread");
   const gone = hexes(a.link.drop(w.s.channel, title.position + 1));
-  assert.equal(gone.includes(toHex(title.ref.name)), false, "the root in flight keeps its field");
+  assert.equal(gone.includes(toHex(title.ref.name)), false);
   const done = a.serve(fx, 7);
-  assert.equal(
-    views(done).some((v) => v.position === root.position),
-    true,
-  );
+  for (const p of [root.position, title.position])
+    assert.equal(
+      views(done).some((v) => v.position === p),
+      true,
+    );
   const again = a.link.page(w.s.channel, 8);
   assert.ok(typeof again === "object");
   assert.equal(asked(a.settle(again.effects, 8)).includes(title.position), false, "still held");
 });
 
-test("thread fields 6.4: a live field message fetches no thread: without its root it is held alone and the page that brings the root asks no older field of its slot and sender; with the root held it is held alone; a kind 11 that is no field still fetches its thread [model L5, thread fields]", () => {
+test("thread fields 6.4: a live field message asks no thread: of a thread not held it is let go and comes with the thread; of a thread held it is told at once; a kind 11 that is no field still asks its thread [model L5, whole threads]", () => {
   const w = world();
   const root = w.say();
   const old = field(w, w.s.bot, root.ref, "title");
@@ -1847,11 +1868,7 @@ test("thread fields 6.4: a live field message fetches no thread: without its roo
   let from = w.s.wire.items.length;
   const title = field(w, w.s.bot, root.ref, "title");
   const live = a.give(w.s.wire.push(from), 5);
-  assert.deepEqual(
-    views(live).map((v) => v.position),
-    [title.position],
-    "told at once",
-  );
+  assert.deepEqual(views(live), [], "not told alone");
   assert.deepEqual(asked(live), [], "the thread is not fetched");
   const r = a.link.page(w.s.channel, 6);
   assert.ok(typeof r === "object");
@@ -1859,11 +1876,8 @@ test("thread fields 6.4: a live field message fetches no thread: without its roo
   const list = asked(fx);
   assert.equal(list.includes(root.position), true);
   assert.equal(list.includes(settings.position), true);
-  assert.equal(
-    list.includes(old.position),
-    false,
-    "the title held is the newest of its slot and sender",
-  );
+  for (const p of [old.position, title.position])
+    assert.equal(list.includes(p), true, "every field of the thread");
   a.serve(fx, 6);
   from = w.s.wire.items.length;
   const work = field(w, w.s.bot, root.ref, "work");
@@ -1902,7 +1916,7 @@ test("thread fields 6.5: after a relay restart the start set asks again what the
     assert.equal(list.includes(p), true, `the held ${p} is asked again`);
   assert.equal(list.includes(title.position), true, "the title written while the relay was down");
   assert.equal(list.includes(note.position), true, "and the other app's new note");
-  assert.equal(list.includes(f.title1.position), false);
+  assert.equal(list.includes(f.title1.position), true, "the thread whole");
   const done = a.serve(fx, 60_000);
   assert.deepEqual(
     views(done)
@@ -1914,7 +1928,7 @@ test("thread fields 6.5: after a relay restart the start set asks again what the
   assert.equal(has(done, "loaded"), true);
 });
 
-test("thread fields 6.6: a title written on each old thread and a note are no seed of the channel's newest page and take none of its 100 places: no old root is asked; paging back brings each root with its newest fields, never a superseded one, and ends [model thread fields 6 point 6]", () => {
+test("thread fields 6.6: a title written on each old thread and a note are no seed of the channel's newest page and take none of its 100 places: no old root is asked; paging back brings each thread whole and ends [model thread fields 6 point 6]", () => {
   const w = world();
   const roots = Array.from({ length: 30 }, () => w.say());
   const first = roots[0] as (typeof roots)[number];
@@ -1945,14 +1959,14 @@ test("thread fields 6.6: a title written on each old thread and a note are no se
   assert.deepEqual(asked(fx2), [
     ...roots.map((x) => x.position),
     ...texts.slice(0, 50),
+    superseded.position,
     ...titles.map((x) => x.position),
     note.position,
   ]);
-  assert.equal(asked(fx2).includes(superseded.position), false);
   assert.deepEqual(
     pages(a.serve(fx2, 2)).map((p) => p.done),
     [true],
-    "the superseded title left as a stub does not leave a page to ask",
+    "nothing is left to ask",
   );
   const last = a.link.page(w.s.channel, 3);
   assert.ok(typeof last === "object");
@@ -1964,7 +1978,7 @@ test("thread fields 6.6: a title written on each old thread and a note are no se
   );
 });
 
-test("thread fields 6.6: a drop does not follow a field's thread: a note written now and held keeps no old root below the bound, which goes with its field there; paging back asks the root and its title, not the held note [model thread fields 6 point 6]", () => {
+test("thread fields 6.6: a note written now keeps its whole thread below the bound [whole threads]", () => {
   const w = world();
   const root = w.say();
   const title = field(w, w.s.bot, root.ref, "title");
@@ -1979,12 +1993,7 @@ test("thread fields 6.6: a drop does not follow a field's thread: a note written
     [note.position],
   );
   const gone = hexes(a.link.drop(w.s.channel, (texts[0] as (typeof texts)[number]).position));
-  for (const x of [root, title])
-    assert.equal(gone.includes(toHex(x.ref.name)), true, "only the held note names the root");
-  assert.equal(gone.includes(toHex(note.ref.name)), false, "above the bound");
-  const r = a.link.page(w.s.channel, 6);
-  assert.ok(typeof r === "object");
-  assert.deepEqual(asked(a.settle(r.effects, 6)), [root.position, title.position]);
+  for (const x of [root, title, note]) assert.equal(gone.includes(toHex(x.ref.name)), false);
 });
 
 test("thread fields 6.6: a thread's page takes no field as a seed, and 100 ordinary messages over a superseded field are the channel's last page: told done, and the next asks nothing [model thread fields 6 point 6]", () => {
@@ -1998,7 +2007,7 @@ test("thread fields 6.6: a thread's page takes no field as a seed, and 100 ordin
   const thread = a.link.page(w.s.channel, 1, root.ref);
   assert.ok(typeof thread === "object");
   const fx = a.settle(thread.effects, 1);
-  assert.deepEqual(asked(fx), [root.position, title.position], "not the older title");
+  assert.deepEqual(asked(fx), [root.position, old.position, title.position]);
   a.serve(fx, 1);
   const r = a.link.page(w.s.channel, 2);
   assert.ok(typeof r === "object");
@@ -2082,4 +2091,329 @@ test("thread fields 5: the app's outbox sends a field draft as any message, and 
   assert.equal(h.kind, 11);
   assert.deepEqual(h.thread, root.ref);
   assert.equal(fieldSlot(platform, h), "note");
+});
+
+// Thread state (design 5): after `loaded` the link reads every thread's state, then the digest of each that is not `done`.
+
+/**
+ * Seven threads whose root prompts were answered, all older than the first page: `open` (no state: MANY + 2 replies, one more that
+ * names the first of them, two titles), `shut` (`done`), `checked` (`verify`), `odd` (a value this app does not know), `botted` (a
+ * `done` its bot wrote), `back` (`done` by the app, then `active` by another of alice's) and `gone` (`verify`, then deleted).
+ */
+function stated() {
+  const other = keyed(); // a second app of alice's
+  const w = world(other);
+  const thread = () => {
+    const root = w.prompt();
+    return { ...root, answer: w.bot(5, { re: root.ref, thread: root.ref }) };
+  };
+  const [open, shut, checked, odd, botted, back, gone] = [
+    thread(),
+    thread(),
+    thread(),
+    thread(),
+    thread(),
+    thread(),
+    thread(),
+  ];
+  const titles = [field(w, w.s.bot, open.ref, "title"), field(w, w.s.bot, open.ref, "title")];
+  const replies = Array.from({ length: MANY + 2 }, () => w.say({ thread: open.ref }));
+  const naming = w.say({ thread: open.ref, re: (replies[0] as { ref: Reference }).ref });
+  const me = w.s.alice.first;
+  const state = {
+    shut: stateField(w, me, shut.ref, "done"),
+    checked: stateField(w, me, checked.ref, "verify"),
+    odd: stateField(w, me, odd.ref, { raw: '{"state":"later"}' }),
+    botted: stateField(w, w.s.bot, botted.ref, "done"),
+    back: stateField(w, me, back.ref, "done"),
+    backOther: stateField(w, other, back.ref, "active"),
+    gone: stateField(w, me, gone.ref, "verify"),
+  };
+  deletes(w, [gone.ref]);
+  for (let i = 0; i < 150; i++) w.say();
+  const t = { open, shut, checked, odd, botted, back, gone };
+  const { gone: _, ...read } = state;
+  const stateAt = Object.values(read).map((x) => x.position);
+  // `open` whole: its root, its answer, both titles and every reply.
+  const openThread = [open, open.answer, ...titles, ...replies, naming].map((x) => x.position);
+  const threadsAt = [
+    ...openThread,
+    ...[checked, odd, botted, back].flatMap((x) => [x.position, x.answer.position]),
+  ];
+  return { w, other, t, titles, replies, naming, state, stateAt, openThread, threadsAt };
+}
+const sorted = (positions: number[]) => [...positions].sort((a, b) => a - b);
+/** The relay answers the `get`s in `fx` and no other: each position whole and result 0, or result `code` alone. */
+const answers = (a: ReturnType<typeof app>, w: World, fx: AppEffect[], code: 0 | 1 = 0, now = 1) =>
+  gets(fx).flatMap((g) =>
+    a.give(
+      [
+        ...(code ? [] : g.positions.map((p) => w.s.wire.got(g.request, p.position))),
+        { type: "result", request: g.request, code },
+      ],
+      now,
+    ),
+  );
+const told = (fx: AppEffect[]) => fx.filter((e) => e.do === "states").length;
+
+test("thread state 5.1, 5.2, 5.5 and 5.6: loaded does not wait; then the newest state of each sender of every thread, then each thread not done for an app, whole, then states [model, thread state 5, whole threads]", () => {
+  const { w, state, stateAt, threadsAt } = stated();
+  const a = app(w);
+  const first = a.start();
+  assert.equal(has(first, "loaded"), true, "nothing of an old thread is in the start set");
+  assert.deepEqual(sorted(asked(first)), sorted(stateAt), "the states alone, none of the deleted");
+  const second = answers(a, w, first);
+  assert.equal(told(second), 0, "the open threads are owed");
+  assert.deepEqual(sorted(asked(second)), sorted(threadsAt));
+  const done = a.serve(second, 1);
+  assert.deepEqual(
+    sorted(views(done).map((v) => v.position)),
+    sorted([...stateAt.filter((p) => p !== state.shut.position), ...threadsAt]),
+    "the done thread's state is read and let go: it comes with its thread",
+  );
+  assert.equal(told(done), 1);
+  assert.ok(at(done, "states") > done.findLastIndex((e) => e.do === "deliver"));
+});
+
+test("thread state 5.2: states is never told when the relay refuses an ask of the states or of the digests; the digests are asked all the same", () => {
+  for (const refused of ["states", "digests"] as const) {
+    const { w, t } = stated();
+    const a = app(w);
+    const first = a.start();
+    const second = answers(a, w, first, refused === "states" ? 1 : 0);
+    assert.ok(asked(second).includes(t.open.position), `${refused}: the digests are asked`);
+    if (refused === "states")
+      assert.ok(asked(second).includes(t.shut.position), "a state not held leaves its thread open");
+    const done = answers(a, w, second, refused === "digests" ? 1 : 0);
+    assert.equal(told([...second, ...done, ...a.serve(done, 1)]), 0, refused);
+  }
+});
+
+test("thread state 5.2: states waits for a digest that a page already asked", () => {
+  const { w, t } = stated();
+  const a = app(w);
+  const first = a.start();
+  const page = a.link.page(w.s.channel, 1, t.open.ref);
+  assert.ok(typeof page === "object");
+  const paged = a.settle(page.effects, 1);
+  const second = answers(a, w, first);
+  assert.equal(asked(second).includes(t.open.position), false, "the page asks it");
+  const rest = answers(a, w, second);
+  assert.equal(told([...rest, ...a.serve(rest, 1)]), 0, "the page's get is owed");
+  assert.equal(told(answers(a, w, paged)), 1);
+});
+
+test("thread state 5.3: a drop keeps every thread not done whole and lets a done one go whole [whole threads]", () => {
+  const { w, t, state, stateAt, threadsAt } = stated();
+  const a = app(w);
+  a.launch();
+  pageAll(a, w.s.channel);
+  const gone = hexes(a.link.drop(w.s.channel, w.s.wire.items.length));
+  const nameAt = (position: number) => {
+    const item = w.s.wire.items[position];
+    assert.ok(item?.kind === 4);
+    const m = decodeMessage(item.signed);
+    assert.ok(m.ok);
+    return toHex(m.value.header.name);
+  };
+  for (const p of [...threadsAt, ...stateAt.filter((p) => p !== state.shut.position)])
+    assert.equal(gone.includes(nameAt(p)), false, `position ${p} stays`);
+  for (const p of [t.shut.position, t.shut.answer.position, state.shut.position])
+    assert.equal(gone.includes(nameAt(p)), true, `${p} of the done thread goes`);
+});
+
+test("thread state 5.4: a state that arrives live asks the thread it opens, whole, and nothing for one that stays done or is held; a thread it closes goes at the next drop", () => {
+  const { w, t, state } = stated();
+  const a = app(w);
+  a.launch();
+  const me = w.s.alice.first;
+  const push = (root: Reference, value: WorkState) => {
+    const from = w.s.wire.items.length;
+    stateField(w, me, root, value);
+    return a.give(w.s.wire.push(from), 6);
+  };
+  const again = w.s.wire.items.length;
+  assert.deepEqual(asked(push(t.shut.ref, "done")), [], "still done");
+  const opened = push(t.shut.ref, "active");
+  assert.deepEqual(
+    sorted(asked(opened)),
+    sorted([t.shut.position, t.shut.answer.position, state.shut.position, again]),
+  );
+  assert.ok(views(a.serve(opened, 6)).some((v) => v.position === t.shut.position));
+  assert.deepEqual(asked(push(t.open.ref, "done")), [], "nothing to ask, and nothing dropped yet");
+  assert.deepEqual(asked(push(t.gone.ref, "active")), [], "a deleted thread");
+  const gone = hexes(a.link.drop(w.s.channel, w.s.wire.items.length));
+  assert.equal(gone.includes(toHex(t.open.ref.name)), true, "closed: the drop lets it go");
+  assert.equal(gone.includes(toHex(t.shut.ref.name)), false, "open: it stays");
+});
+
+test("thread state 5.4: a state that arrives live while the open threads are asked asks its own", () => {
+  const { w, t, state } = stated();
+  const a = app(w);
+  const second = answers(a, w, a.start());
+  const from = w.s.wire.items.length;
+  stateField(w, w.s.alice.first, t.shut.ref, "verify");
+  const live = a.give(w.s.wire.push(from), 6);
+  assert.deepEqual(
+    sorted(asked(live)),
+    sorted([t.shut.position, t.shut.answer.position, state.shut.position]),
+  );
+  assert.ok(second);
+});
+
+test("thread state 5.7: after a relay restart states is told again, with the states written meanwhile and the digests they open, and nothing of the round the restart cut", () => {
+  const { w, t } = stated();
+  const a = app(w);
+  const first = a.start();
+  assert.ok(asked(first).length, "the restart cuts the ask of the states");
+  a.drop(1);
+  stateField(w, w.s.alice.first, t.shut.ref, "active");
+  w.s.wire.incarnation = fill(8, 16);
+  const fx = a.connect(60_000, 0, a.stubs);
+  assert.equal(told(fx), 0);
+  const done = a.serve(fx, 60_000);
+  assert.equal(told(done), 1);
+  assert.ok(views(done).some((v) => v.position === t.shut.position));
+  a.drop(60_001);
+  w.s.wire.incarnation = fill(9, 16);
+  const again = a.serve(a.connect(120_000, 0, a.stubs), 120_000);
+  assert.equal(told(again), 1, "told once per start");
+  assert.equal(views(again).length, 0, "what is held is not told twice");
+});
+
+/**
+ * `count` threads, each no longer than its digest, then more channel messages than a page holds: by default open ones, more than
+ * the window's gets can ask at once; with `done` each closed by its state.
+ */
+function crowded({ count = 130, replies = MANY - 1, done = false, after = 120 } = {}) {
+  const w = world();
+  const threads = Array.from({ length: count }, () => {
+    const root = w.prompt();
+    w.bot(5, { re: root.ref, thread: root.ref }); // answered: the start set leaves it
+    for (let i = 0; i < replies; i++) w.say({ thread: root.ref });
+    if (done) stateField(w, w.s.alice.first, root.ref, "done");
+    return root;
+  });
+  const lines = Array.from({ length: after }, () => w.say());
+  return { w, threads, lines };
+}
+/** The relay answers one `get` whole: what the link does then. */
+const answerOne = (a: ReturnType<typeof app>, w: World, g: Sent<"get">) =>
+  a.give(
+    [
+      ...g.positions.map((p) => w.s.wire.got(g.request, p.position)),
+      { type: "result", request: g.request, code: 0 },
+    ],
+    1,
+  );
+
+test("thread state 5.2: a page and a search asked while digests wait their turn go before them: the first screen does not wait for old threads [thread state 8]", () => {
+  const { w, lines } = crowded();
+  const a = app(w);
+  const [one, two] = gets(a.start());
+  assert.ok(one && two);
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  assert.deepEqual(asked(a.settle(page.effects, 1)), [], "the window is full");
+  const next = asked(answerOne(a, w, one));
+  assert.ok(next.includes(lines.at(-1)?.position as number), "the page's get takes the slot");
+  const search = a.link.searchOpen(1, [lines[0]?.position as number], 1);
+  assert.ok(typeof search === "object");
+  assert.deepEqual(asked(a.settle(search.effects, 1)), [], "the window is full");
+  assert.deepEqual(asked(answerOne(a, w, two)), [lines[0]?.position], "then the search's");
+});
+
+test("thread state 5.2: a page asked while states wait their turn goes before them", () => {
+  const { w, lines } = crowded({ count: 1100, replies: 0, done: true });
+  const a = app(w);
+  const [one] = gets(a.start());
+  assert.ok(one);
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  assert.deepEqual(asked(a.settle(page.effects, 1)), [], "the window is full");
+  assert.ok(asked(answerOne(a, w, one)).includes(lines.at(-1)?.position as number));
+});
+
+test("thread state 5.2: a page of a thread whose digest waits its turn brings it forward and ends after its messages", () => {
+  const { w, threads } = crowded();
+  const oldest = threads[0] as (typeof threads)[number];
+  const a = app(w);
+  const [one] = gets(a.start());
+  assert.ok(one);
+  const page = a.link.page(w.s.channel, 1, oldest.ref);
+  assert.ok(typeof page === "object");
+  const paged = a.settle(page.effects, 1);
+  assert.equal(has(paged, "page"), false, "its messages are owed");
+  const next = answerOne(a, w, one);
+  assert.ok(asked(next).includes(oldest.position), "its digest's get takes the slot");
+  assert.equal(has(next, "page"), false);
+  const done = a.serve([...paged, ...next], 1);
+  assert.ok(views(done).some((v) => v.position === oldest.position));
+  const root = done.findIndex(
+    (e) => e.do === "deliver" && e.out.do === "message" && e.out.position === oldest.position,
+  );
+  assert.ok(at(done, "page") > root);
+});
+
+test("thread state 5.2: a live message of a thread whose digest waits its turn brings the digest forward", () => {
+  const { w, threads } = crowded();
+  const oldest = threads[0] as (typeof threads)[number];
+  const a = app(w);
+  const [one] = gets(a.start());
+  assert.ok(one);
+  const from = w.s.wire.items.length;
+  w.say({ thread: oldest.ref });
+  assert.deepEqual(asked(a.give(w.s.wire.push(from), 6)), [], "the window is full");
+  assert.ok(asked(answerOne(a, w, one)).includes(oldest.position));
+});
+
+test("thread state 5.2: a page whose messages another page or a live message already brought forward ends after them all the same", () => {
+  for (const by of ["a page", "a live message"] as const) {
+    const { w, threads } = crowded();
+    const [t0, t1] = threads as [(typeof threads)[number], (typeof threads)[number]];
+    const a = app(w);
+    assert.ok(gets(a.start()).length);
+    if (by === "a page") {
+      const page = a.link.page(w.s.channel, 1, t0.ref);
+      assert.ok(typeof page === "object");
+      a.settle(page.effects, 1);
+    } else {
+      const from = w.s.wire.items.length;
+      w.say({ thread: t0.ref });
+      a.give(w.s.wire.push(from), 6);
+    }
+    const page = a.link.page(w.s.channel, 7, t1.ref);
+    assert.ok(typeof page === "object");
+    assert.equal(has(a.settle(page.effects, 7), "page"), false, by);
+  }
+});
+
+test("thread state 5.2: a page waits for the states of its own threads, not for every thread's", () => {
+  const { w } = crowded({ count: 1100, replies: 0, done: true, after: 0 });
+  const a = app(w);
+  const [one] = gets(a.start());
+  assert.ok(one);
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  a.settle(page.effects, 1);
+  const [own] = gets(answerOne(a, w, one));
+  assert.ok(own);
+  assert.equal(has(answerOne(a, w, own), "page"), true);
+});
+
+test("thread state 5.3: a channel whose last page says nothing older is left is held whole: a drop takes nothing of a thread set done afterwards, which no page would ask again", () => {
+  const w = world();
+  const root = w.prompt();
+  w.bot(5, { re: root.ref, thread: root.ref });
+  const a = app(w);
+  a.launch();
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  const ended = a.serve(a.settle(page.effects, 1), 1).find((e) => e.do === "page");
+  assert.ok(ended?.do === "page" && ended.done);
+  assert.equal(a.link.floor(w.s.channel), 0);
+  const from = w.s.wire.items.length;
+  stateField(w, w.s.alice.first, root.ref, "done");
+  a.serve(a.give(w.s.wire.push(from), 6), 6);
+  assert.deepEqual(a.link.drop(w.s.channel, a.link.floor(w.s.channel)), []);
 });

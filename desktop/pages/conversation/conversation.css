@@ -51,6 +51,11 @@
   background: var(--color-select);
 }
 
+/* A `Done` thread: its opening message and summary are dimmed, its band is not. */
+.pd-block[data-done] > * {
+  opacity: 0.55;
+}
+
 /* What stands under a message hangs on its text's column. */
 .pd-block-word,
 .pd-block-thread {
@@ -96,6 +101,15 @@
   border: 0;
   background: transparent;
   text-align: left;
+}
+
+/* The summary and, beside it, the tag of the session's status. */
+.pd-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-gap);
+  max-width: 100%;
 }
 
 /* A reply not read, as the sidebar and the sessions board mark it. */

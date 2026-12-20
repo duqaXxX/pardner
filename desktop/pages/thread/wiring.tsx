@@ -23,6 +23,7 @@ import { activeBotsOf } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { threadStatus } from "../shared/state/control.tsx";
 import type { ThreadLink } from "../shell/state.ts";
 
 /** The link's state as a page holds it, of which the thread's parts read `ThreadLink`. */
@@ -38,6 +39,7 @@ export function useThreadWiring({
   link,
   viewer,
   deletions,
+  marks,
   sending,
 }: {
   host: HostApi;
@@ -46,6 +48,7 @@ export function useThreadWiring({
   /** What a click on a file or on a call's path opens in. */
   viewer: Viewer;
   deletions: Deletions;
+  marks: ReadMarks;
   /** Hears a send of a channel's own composer that opens a thread, in a window that has one. */
   sending?: ComposersDeps["sending"];
 }) {
@@ -59,8 +62,8 @@ export function useThreadWiring({
 
   // One controller for each place the window has shown, and the stores they read their world from.
   const stores = useMemo(() => ({ reading, link }), [reading, link]);
-  // What a thread's head writes its note through.
-  const notes = useMemo(() => ({ host, link }), [host, link]);
+  // What a thread's note and state are written through: the head writes both, a channel's summary and a board's row the state.
+  const notes = useMemo(() => ({ host, link, marks }), [host, link, marks]);
   const [composers] = useState(() =>
     createComposers({
       host,
@@ -112,6 +115,7 @@ export function useThreadWiring({
       return list ? personDevices(list) : new Set<Hex>();
     },
     onDelete: deletions.request,
+    status: threadStatus(reading, notes),
   };
 
   return {

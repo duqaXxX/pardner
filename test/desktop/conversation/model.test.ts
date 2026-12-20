@@ -75,7 +75,7 @@ test("the line goes when the bot starts or answers", () => {
   assert.equal(line(talk, prompt), undefined, "started");
 });
 
-test("a word the bot answered with a tell text draws no line", () => {
+test("a word's line goes with the bot's start, not with a text of the bot after it", () => {
   const talk = new Talk();
   talk.answer();
   const word = talk.typed("@bot /model opus");
@@ -85,14 +85,9 @@ test("a word the bot answered with a tell text draws no line", () => {
   };
   assert.notEqual(of(), undefined, "no sign of the bot yet");
   talk.say("tell", "Model set to opus.");
-  assert.equal(of(), undefined, "the bot answered it");
-});
-
-test("an old answered root whose answer is not on the page draws nothing", () => {
-  const talk = new Talk();
-  const prompt = talk.prompted("old");
-  talk.put(4, BOT, { markdown: "a later part" }, { re: [BOT, 200], thread: prompt });
-  assert.equal(line(talk, prompt), undefined);
+  assert.notEqual(of(), undefined, "no start names it yet");
+  talk.put(3, BOT, {}, { re: word });
+  assert.equal(of(), undefined, "started");
 });
 
 test("a bot that is not among the person's active bots draws nothing", () => {

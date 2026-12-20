@@ -1,18 +1,15 @@
-// The sessions board's model (sessions board design 3, 4.2 and 9): the groups and their order, the chip,
-// the detail and the time of each row, the horizon that cuts the ended group, Recent's completeness, the counts and the header's words, over
+// The sessions board's model (sessions board design 3, 4.2 and 9, thread state design 6): the groups and their order, the chip,
+// the detail and the time of each row, the horizon that cuts the done group, the counts and the header's words, over
 // synthetic channels. The words of a time are `reading/naming.test.ts`'s.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { OutboxItem } from "../../../desktop/host-interface.ts";
 import {
   type Board,
   boardInputs,
   buildBoard,
-  endedCount,
   listedChannels,
   moved,
-  recentIsComplete,
-  regrouped,
-  showMoreWords,
   unreadChannels,
   unreadThreads,
   visible,
@@ -30,6 +27,7 @@ import { LIMIT, shownLine, toolSubject } from "../../../desktop/pages/requests/c
 import { codePoints, shown } from "../../../desktop/pages/shared/markdown/marks.ts";
 import type { BotsPresence } from "../../../desktop/pages/shared/presence.ts";
 import { waiting } from "../../../desktop/pages/shared/reading/derived.ts";
+import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import { setOwn, takeArrangement } from "../../../desktop/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
@@ -52,16 +50,12 @@ import {
 } from "./deck.ts";
 import { loadedMarks, marksHost } from "./marks-host.ts";
 
-const HOUR = 3600;
 const NOW = at(1000);
-/** A day after the deck's first minutes: its ended rows are older than Recent's six hours. */
-const LATER = at(1000 + 86_400);
 
 interface Options {
   channels?: string[];
   done?: string[];
   floors?: [string, number][];
-  now?: number;
   marks?: Parameters<typeof buildBoard>[0]["marks"];
   drawn?: string;
 }
@@ -72,7 +66,6 @@ function built(deck: Deck, options: Options = {}): Board {
     reading: deck.reading,
     channels,
     history: { done: new Set(options.done ?? channels), floors: new Map(options.floors ?? []) },
-    now: options.now ?? LATER,
     ...(options.marks && { marks: options.marks }),
     ...(options.drawn !== undefined && { drawn: options.drawn }),
   });
@@ -91,6 +84,13 @@ const endedAt = (seconds: number): RowTime => ({ is: "ended", at: at(seconds) })
 
 const placeOf = (ref: Ref, channel: string) => `${channel}/${keyOf(ref)}`;
 
+/** An ended session marked done. */
+function done(deck: Deck, title: string, channel: number, start: number, end: number): Ref {
+  const root = deck.ended(title, channel, start, end);
+  deck.state(root, channel, "done", end);
+  return root;
+}
+
 // MARK: the groups and their order
 
 test("the groups hold the threads that wait, run and end", () => {
@@ -106,19 +106,19 @@ test("the groups hold the threads that wait, run and end", () => {
   const board = built(deck);
   assert.deepEqual(titles(board.waiting), ["alpha", "beta"], "the one waiting longest first");
   assert.deepEqual(titles(board.running), ["delta", "gamma"], "the longest turn first");
-  assert.deepEqual(titles(board.ended), ["zeta", "epsilon"], "the newest last reply first");
+  assert.deepEqual(titles(board.active), ["zeta", "epsilon"], "the newest last reply first");
   assert.deepEqual(
     board.waiting.map((row) => row.group),
     ["waiting", "waiting"],
   );
   assert.deepEqual(times(board.running), [turn(50), turn(100)]);
   assert.deepEqual(times(board.waiting), [waitedAt(10), waitedAt(20)]);
-  assert.deepEqual(times(board.ended), [endedAt(40), endedAt(30)]);
+  assert.deepEqual(times(board.active), [endedAt(40), endedAt(30)]);
   assert.deepEqual(chips(board.running), ["Running", "Running"]);
-  assert.deepEqual(chips(board.ended), ["Ended", "Ended"]);
+  assert.deepEqual(chips(board.active), ["Ended", "Ended"]);
   assert.equal(board.running[0]?.bot, BOT_ID);
-  assert.equal(board.ended[0]?.channel, ONE_ID);
-  assert.equal(board.ended[0]?.place, `${ONE_ID}/${board.ended[0]?.thread}`);
+  assert.equal(board.active[0]?.channel, ONE_ID);
+  assert.equal(board.active[0]?.place, `${ONE_ID}/${board.active[0]?.thread}`);
 });
 
 test("rows of every channel join one order, and a tie keeps the list's order", () => {
@@ -126,8 +126,8 @@ test("rows of every channel join one order, and a tie keeps the list's order", (
   deck.ended("in-two", TWO, 0, 50);
   deck.ended("in-one", ONE, 1, 50);
   deck.ended("newer-in-two", TWO, 2, 60);
-  assert.deepEqual(titles(built(deck).ended), ["newer-in-two", "in-one", "in-two"]);
-  assert.deepEqual(titles(built(deck, { channels: [TWO_ID, ONE_ID] }).ended), [
+  assert.deepEqual(titles(built(deck).active), ["newer-in-two", "in-one", "in-two"]);
+  assert.deepEqual(titles(built(deck, { channels: [TWO_ID, ONE_ID] }).active), [
     "newer-in-two",
     "in-two",
     "in-one",
@@ -141,7 +141,7 @@ test("a prompt never run, or answered as a word, is no session", () => {
   const word = deck.prompt("word", ONE, 2);
   deck.send(5, ONE, BOT, { markdown: "ok", session: false }, 3, { re: word, thread: word });
   const board = built(deck);
-  assert.deepEqual([...board.waiting, ...board.running, ...board.ended], []);
+  assert.deepEqual([...board.waiting, ...board.running, ...board.active], []);
 });
 
 test("the listed channels are the reading's by id, without the Panels one", () => {
@@ -154,11 +154,55 @@ test("the listed channels are the reading's by id, without the Panels one", () =
   const board = buildBoard({
     reading,
     history: { done: new Set([ONE_ID, TWO_ID]), floors: new Map() },
-    now: LATER,
   });
   assert.deepEqual(titles(board.waiting), ["in-two", "in-one"]);
   assert.equal(board.waitingTotal, 2);
   assert.equal(waitingTotal(reading), 2);
+});
+
+// MARK: the groups of a thread at rest
+
+test("a thread at rest is in the group of its state; one that waits or runs is not", () => {
+  const deck = new Deck();
+  deck.ended("none written", ONE, 0, 10);
+  deck.state(deck.ended("checked", ONE, 2, 20), ONE, "verify", 900);
+  done(deck, "closed", ONE, 4, 30);
+  deck.state(deck.ended("from a newer app", ONE, 6, 40), ONE, "shipped", 900);
+  deck.state(deck.waiting("asks", bash("x"), ONE, 8, 50), ONE, "done", 900);
+  const running = deck.prompt("turning", ONE, 60);
+  deck.start(running, ONE, 61);
+  deck.state(running, ONE, "verify", 900);
+  const board = built(deck);
+  assert.deepEqual(titles(board.active), ["from a newer app", "none written"]);
+  assert.deepEqual(titles(board.verify), ["checked"]);
+  assert.deepEqual(titles(board.done), ["closed"]);
+  assert.deepEqual(titles(board.waiting), ["asks"]);
+  assert.deepEqual(titles(board.running), ["turning"]);
+  assert.deepEqual(
+    [...board.active, ...board.verify, ...board.done].map((row) => row.group),
+    ["active", "active", "verify", "done"],
+  );
+});
+
+test("a state picked on this device moves the row before it is read back", () => {
+  const deck = new Deck();
+  const root = deck.ended("picked", ONE, 0, 10);
+  const item: OutboxItem = {
+    name: hexOf(0x77, 16),
+    kind: 11,
+    thread: refOfKey(keyOf(root)),
+    re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
+    content: JSON.stringify({ state: "done" }).padEnd(32),
+    state: "waiting",
+    files: [],
+  };
+  const board = buildBoard({
+    reading: deck.reading,
+    history: { done: new Set([ONE_ID]), floors: new Map() },
+    outboxes: { [ONE_ID]: [item] },
+  });
+  assert.deepEqual(titles(board.done), ["picked"]);
+  assert.deepEqual(board.active, []);
 });
 
 // MARK: running, queued and the turn's start
@@ -168,12 +212,12 @@ test("a session whose newest prompt is sent is queued in running, after a turn",
   deck.prompt("later", ONE, 0);
   const busy = deck.prompt("busy", ONE, 1);
   deck.start(busy, ONE, 5);
-  const board = built(deck, { now: NOW });
+  const board = built(deck);
   assert.deepEqual(titles(board.running), ["busy", "later"]);
   assert.deepEqual(chips(board.running), ["Running", "Queued"]);
   assert.deepEqual(board.running[1]?.time, waitedAt(0));
   assert.equal(timeWords(waitedAt(0), NOW), "16 min ago");
-  assert.deepEqual(board.ended, []);
+  assert.deepEqual(board.active, []);
 });
 
 test("queued rows are ordered by the time their prompt was sent, the oldest first", () => {
@@ -238,7 +282,7 @@ test("the running group is turns, rows with no turn, then queued rows, in any or
 test("a queued prompt counts from when it was sent", () => {
   const deck = new Deck();
   deck.prompt("again", ONE, 900, deck.ended("old", ONE, 0, 10));
-  const row = built(deck, { now: NOW }).running[0];
+  const row = built(deck).running[0];
   assert.equal(row?.chip, "Queued");
   assert.deepEqual(row?.time, waitedAt(900));
 });
@@ -248,29 +292,34 @@ test("an older prompt still running keeps the row running whatever is queued", (
   const root = deck.prompt("busy", ONE, 0);
   deck.start(root, ONE, 10);
   deck.prompt("more", ONE, 20, root);
-  const row = built(deck, { now: NOW }).running[0];
+  const row = built(deck).running[0];
   assert.equal(row?.chip, "Running");
   assert.deepEqual(row?.time, turn(10));
 });
 
-test("a root held without its answer but settled by the bot is no queued row", () => {
+test("a prompt no start names is queued, whatever title or text the bot wrote after it", () => {
   const deck = new Deck();
   const root = deck.prompt("Reply with ok", ONE, 0);
   deck.send(1, ONE, BOT, { say: "title", markdown: "Reply with ok" }, 600, { thread: root });
-  const board = built(deck);
-  assert.deepEqual(board.running, []);
-  assert.deepEqual(chips(board.ended), ["Ended"]);
-  assert.equal(board.summary, "Nothing waiting, nothing running");
+  assert.deepEqual(chips(built(deck).running), ["Queued"]);
+  const word = new Deck();
+  const thread = word.ended("old", ONE, 0, 10);
+  const asked = word.prompt("/model opus", ONE, 900, thread);
+  word.send(1, ONE, BOT, { say: "tell", markdown: "Model set to opus." }, 901, { thread });
+  assert.deepEqual(chips(built(word).running), ["Queued"]);
+  word.start(asked, ONE, 902);
+  word.answer(asked, thread, ONE, 903);
+  assert.deepEqual(built(word).running, []);
+  assert.deepEqual(chips(built(word).active), ["Ended"]);
 });
 
-test("a word the bot answered in the thread is no queued row", () => {
+test("a prompt to another bot queues nothing of the session", () => {
   const deck = new Deck();
   const root = deck.ended("old", ONE, 0, 10);
-  deck.prompt("/model opus", ONE, 900, root);
-  deck.send(1, ONE, BOT, { say: "tell", markdown: "Model set to opus." }, 901, { thread: root });
+  deck.send(2, ONE, ALICE, { text: "and you" }, 900, { to: 9, thread: root });
   const board = built(deck);
   assert.deepEqual(board.running, []);
-  assert.deepEqual(chips(board.ended), ["Ended"]);
+  assert.deepEqual(chips(board.active), ["Ended"]);
 });
 
 test("the turn counts from the newest running prompt's start", () => {
@@ -328,7 +377,7 @@ test("the ended chip comes from the newest prompt", () => {
   const third = deck.prompt("third", ONE, 23, recovered);
   deck.start(third, ONE, 24);
   deck.answer(third, recovered, ONE, 25);
-  const rows = byTitle(built(deck).ended);
+  const rows = byTitle(built(deck).active);
   assert.equal(rows.get("cut")?.chip, "Interrupted");
   assert.equal(rows.get("later-not-read")?.chip, "Not run");
   assert.equal(rows.get("recovered")?.chip, "Ended");
@@ -595,10 +644,10 @@ function floored() {
   deck.send(14, ONE, ALICE, undefined, 0);
   deck.waiting("old open root", bash("x"), ONE, 1, 2);
   const floorOne = deck.floor(ONE, 100);
-  deck.ended("one-150", ONE, 140, 150);
-  deck.ended("one-210", ONE, 205, 210);
+  done(deck, "one-150", ONE, 140, 150);
+  done(deck, "one-210", ONE, 205, 210);
   const floorTwo = deck.floor(TWO, 200);
-  deck.ended("two-250", TWO, 240, 250);
+  done(deck, "two-250", TWO, 240, 250);
   const floors: [string, number][] = [
     [ONE_ID, deck.position(floorOne)],
     [TWO_ID, deck.position(floorTwo)],
@@ -611,7 +660,7 @@ test("the horizon is the newest floor time, which an open root below it does not
   const board = built(deck, { done: [], floors });
   assert.equal(board.horizon, at(200));
   assert.equal(board.horizonChannel, TWO_ID);
-  assert.deepEqual(titles(board.ended), ["two-250", "one-210"]);
+  assert.deepEqual(titles(board.done), ["two-250", "one-210"]);
   assert.deepEqual(titles(board.waiting), ["old open root"]);
 });
 
@@ -620,44 +669,44 @@ test("a row hidden below the horizon shows once its channel is done", () => {
   const afterTwo = built(deck, { done: [TWO_ID], floors });
   assert.equal(afterTwo.horizon, at(100));
   assert.equal(afterTwo.horizonChannel, ONE_ID);
-  assert.deepEqual(titles(afterTwo.ended), ["two-250", "one-210", "one-150"]);
+  assert.deepEqual(titles(afterTwo.done), ["two-250", "one-210", "one-150"]);
   const every = built(deck, { done: [ONE_ID, TWO_ID], floors });
   assert.equal(every.horizon, undefined);
   assert.equal(every.horizonChannel, undefined);
-  assert.equal(every.ended.length, 3);
+  assert.equal(every.done.length, 3);
 });
 
 test("a row at the horizon exactly is shown", () => {
   const deck = new Deck();
   const floor = deck.floor(ONE, 100);
-  deck.ended("edge", ONE, 90, 100);
-  deck.ended("below", ONE, 90, 99);
+  done(deck, "edge", ONE, 90, 100);
+  done(deck, "below", ONE, 90, 99);
   const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
-  assert.deepEqual(titles(built(deck, { channels: [ONE_ID], done: [], floors }).ended), ["edge"]);
+  assert.deepEqual(titles(built(deck, { channels: [ONE_ID], done: [], floors }).done), ["edge"]);
 });
 
-test("a listed channel with no floor yet leaves no ended row", () => {
+test("a listed channel with no floor yet leaves no done row", () => {
   const { deck, floors } = floored();
   const one = floors.slice(0, 1);
   const board = built(deck, { done: [], floors: one });
-  assert.deepEqual(board.ended, []);
+  assert.deepEqual(board.done, []);
   assert.equal(board.horizonChannel, undefined);
   assert.equal(board.horizon, undefined);
   assert.equal(board.waiting.length, 1);
   const two = floors.slice(1);
-  assert.deepEqual(built(deck, { done: [TWO_ID], floors: two, now: NOW }).recent, []);
-  assert.equal(built(deck, { done: [ONE_ID, TWO_ID], now: NOW }).recent.length, 3);
+  assert.deepEqual(built(deck, { done: [TWO_ID], floors: two }).done, []);
+  assert.equal(built(deck, { done: [ONE_ID, TWO_ID] }).done.length, 3);
 });
 
 test("a floor above every held message is no floor time", () => {
   const deck = new Deck();
-  deck.ended("only", ONE, 0, 10);
+  done(deck, "only", ONE, 0, 10);
   const options = {
     channels: [ONE_ID],
     done: [],
     floors: [[ONE_ID, 10_000]] as [string, number][],
   };
-  assert.deepEqual(built(deck, options).ended, []);
+  assert.deepEqual(built(deck, options).done, []);
 });
 
 test("a floor tie keeps the channel listed first", () => {
@@ -674,14 +723,26 @@ test("a floor tie keeps the channel listed first", () => {
 
 test("a listed channel with nothing read lacks its floor unless it is done", () => {
   const deck = new Deck();
-  deck.ended("here", ONE, 0, 10);
+  done(deck, "here", ONE, 0, 10);
   const none = hexOf(0x44, 32);
-  const done = built(deck, { channels: [none, ONE_ID] });
-  assert.deepEqual(titles(done.ended), ["here"]);
+  const whole = built(deck, { channels: [none, ONE_ID] });
+  assert.deepEqual(titles(whole.done), ["here"]);
   const lacking = built(deck, { channels: [none, ONE_ID], done: [ONE_ID] });
-  assert.deepEqual(lacking.ended, []);
+  assert.deepEqual(lacking.done, []);
   assert.equal(lacking.horizonChannel, undefined);
   assert.equal(lacking.horizon, undefined);
+});
+
+test("the horizon cuts no row of the other groups", () => {
+  const { deck, floors } = floored();
+  deck.ended("open below", ONE, 1, 3);
+  deck.state(deck.ended("checked below", ONE, 4, 5), ONE, "verify", 900);
+  const board = built(deck, { done: [], floors });
+  assert.deepEqual(titles(board.active), ["open below"]);
+  assert.deepEqual(titles(board.verify), ["checked below"]);
+  assert.deepEqual(titles(built(deck, { done: [], floors: floors.slice(0, 1) }).active), [
+    "open below",
+  ]);
 });
 
 test("the waiting total is the sum of the channels' badges", () => {
@@ -808,7 +869,7 @@ function replied(markdown: string) {
   const root = deck.prompt("ask", ONE, 0);
   deck.start(root, ONE, 1);
   deck.answer(root, root, ONE, 20, markdown);
-  return built(deck).ended[0]?.detail;
+  return built(deck).active[0]?.detail;
 }
 
 test("an ended row's reply drops its block marks and its inline marks", () => {
@@ -852,9 +913,9 @@ test("an ended row says the newest reply, and one with no reply none", () => {
   const again = deck.prompt("again", ONE, 30, root);
   deck.start(again, ONE, 31);
   deck.answer(again, root, ONE, 40, "Two.");
-  assert.equal(built(deck).ended[0]?.detail?.text, "Two.");
+  assert.equal(built(deck).active[0]?.detail?.text, "Two.");
   deck.cut(deck.prompt("silent", TWO, 0), TWO, 5);
-  assert.equal(byTitle(built(deck).ended).get("silent")?.detail, undefined);
+  assert.equal(byTitle(built(deck).active).get("silent")?.detail, undefined);
 });
 
 test("an ended row's reply is marked as prose, a marker never cut", () => {
@@ -868,311 +929,63 @@ test("an ended row's reply is marked as prose, a marker never cut", () => {
 test("a row whose thread did not change keeps its detail", () => {
   const deck = new Deck();
   deck.ended("ask", ONE, 0, 10);
-  const first = built(deck).ended[0]?.detail;
+  const first = built(deck).active[0]?.detail;
   deck.ended("other", TWO, 20, 30);
-  assert.equal(byTitle(built(deck).ended).get("ask")?.detail, first);
+  assert.equal(byTitle(built(deck).active).get("ask")?.detail, first);
 });
 
-// MARK: Show N more
+// MARK: the folded Done group
 
-function endedSessions(count: number): Deck {
+function sessions(count: number, value?: string): Deck {
   const deck = new Deck();
-  for (let n = 0; n < count; n++) deck.ended(`e${n}`, ONE, n * 10, n * 10 + 5);
+  for (let n = 0; n < count; n++) {
+    const root = deck.ended(`e${n}`, ONE, n * 10, n * 10 + 5);
+    if (value) deck.state(root, ONE, value, 900);
+  }
   return deck;
 }
 
-test("the ended group shows its ten newest and counts the rest", () => {
-  const board = built(endedSessions(13));
-  assert.equal(board.ended.length, 13);
-  assert.equal(board.endedHidden, 3);
-  assert.deepEqual(titles(visible(board, false)), [
-    "e12",
-    "e11",
-    "e10",
-    "e9",
-    "e8",
-    "e7",
-    "e6",
-    "e5",
-    "e4",
-    "e3",
-  ]);
-  assert.equal(visible(board, true).length, 13);
+test("the open groups are never folded, the newest first", () => {
+  const board = built(sessions(12));
+  assert.equal(visible(board, 0).length, 12);
+  assert.equal(visible(board, 0)[0]?.title, "e11");
 });
 
-test("ten ended rows or fewer have nothing to show", () => {
-  const board = built(endedSessions(10));
-  assert.equal(board.endedHidden, 0);
-  assert.equal(showMoreWords(board, true), undefined);
-  assert.equal(showMoreWords(board, false), undefined);
-  assert.equal(endedCount(board, false), 10);
-  assert.equal(built(endedSessions(11)).endedHidden, 1);
-  assert.equal(built(new Deck()).endedHidden, 0);
-  assert.equal(showMoreWords(built(new Deck()), false), undefined);
+test("no done row is on screen while Done is folded, and open it shows as many as asked", () => {
+  const deck = sessions(13, "done");
+  deck.ended("open", ONE, 500, 510);
+  const board = built(deck);
+  assert.deepEqual(titles(visible(board, 0)), ["open"]);
+  assert.deepEqual(titles(visible(board, 2)), ["open", "e12", "e11"]);
+  assert.equal(visible(board, 20).length, 14);
 });
 
-test("the Ended count and the link carry numbers only when the history has no more", () => {
-  const board = built(endedSessions(13));
-  assert.equal(endedCount(board, true), undefined);
-  assert.equal(showMoreWords(board, true), "Show more");
-  assert.equal(endedCount(board, false), 13);
-  assert.equal(showMoreWords(board, false), "Show 3 more");
-});
-
-// MARK: the Recent group
-
-/** Ended sessions in `ONE`, `s0`, `s1`..., each last answered `ago` seconds before `LATER`. */
-function recentDeck(ago: number[]): Deck {
+test("the rows on screen are waiting, running, active, to verify, then done", () => {
   const deck = new Deck();
-  ago.forEach((seconds, n) => {
-    const answered = 1000 + 86_400 - seconds;
-    deck.ended(`s${n}`, ONE, answered - 30, answered);
-  });
-  return deck;
-}
-
-test("the sessions that ended in the last six hours are Recent, the older ones Ended", () => {
-  const board = built(recentDeck([1800, 5 * HOUR + 59 * 60, 6 * HOUR + 60, 20 * HOUR]));
-  assert.deepEqual(titles(board.recent), ["s0", "s1"]);
-  assert.deepEqual(titles(board.ended), ["s2", "s3"]);
-  assert.deepEqual(
-    [...board.recent, ...board.ended].map((row) => row.group),
-    ["recent", "recent", "ended", "ended"],
-  );
-  assert.deepEqual(chips(board.recent), ["Ended", "Ended"]);
-  assert.deepEqual(board.recent[0]?.time, { is: "ended", at: LATER - 1_800_000 });
-});
-
-test("a session exactly six hours old is Recent, one second more is Ended", () => {
-  const board = built(recentDeck([6 * HOUR, 6 * HOUR + 1]));
-  assert.deepEqual(titles(board.recent), ["s0"]);
-  assert.deepEqual(titles(board.ended), ["s1"]);
-  assert.deepEqual(titles(built(recentDeck([-3 * HOUR])).recent), ["s0"], "a reply after now");
-});
-
-test("a row crosses from Recent to Ended as time passes with no message", () => {
-  const deck = new Deck();
-  deck.ended("crossing", ONE, 0, 100);
-  const before = built(deck, { now: at(100 + 5 * HOUR + 59 * 60) });
-  const after = built(deck, { now: at(100 + 6 * HOUR + 60) });
-  assert.deepEqual(titles(before.recent), ["crossing"]);
-  assert.deepEqual(before.ended, []);
-  assert.deepEqual(after.recent, []);
-  assert.deepEqual(titles(after.ended), ["crossing"]);
-  assert.deepEqual(before.recent[0]?.time, after.ended[0]?.time);
-});
-
-test("a regrouped board moves the older rows and reads completeness again", () => {
-  const deck = new Deck();
-  const floor = deck.floor(ONE, 0);
-  deck.ended("crossing", ONE, 10, 100);
-  deck.ended("fresh", ONE, 6 * HOUR, 6 * HOUR + 30);
-  const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
-  const options = { channels: [ONE_ID], done: [], floors, now: at(5 * HOUR + 100) };
-  const early = built(deck, options);
-  assert.deepEqual(titles(early.recent), ["fresh", "crossing"]);
-  assert.equal(early.recentComplete, false);
-  assert.equal(early.recentCount, undefined);
-  const crossed = regrouped(early, at(6 * HOUR + 160));
-  assert.deepEqual(titles(crossed.recent), ["fresh"]);
-  assert.deepEqual(titles(crossed.ended), ["crossing"]);
-  assert.equal(crossed.ended[0]?.group, "ended");
-  assert.equal(crossed.recent[0], early.recent[0], "a row that keeps its group keeps its object");
-  assert.equal(crossed.recentComplete, true);
-  assert.equal(crossed.recentCount, 1);
-  assert.equal(crossed.summary, early.summary);
-});
-
-test("a regrouped board at its own time or an earlier one is itself", () => {
-  const deck = new Deck();
-  deck.ended("crossing", ONE, 0, 100);
-  const board = built(deck, { now: at(100 + 7 * HOUR) });
-  assert.deepEqual(titles(board.ended), ["crossing"]);
-  assert.equal(regrouped(board, at(100)), board);
-  assert.equal(regrouped(board, at(100 + 7 * HOUR)), board);
-});
-
-test("Recent rows are the most recent first across channels, a tie by the list", () => {
-  const deck = new Deck();
-  deck.ended("old-in-one", ONE, 0, 400);
-  deck.ended("tie-in-two", TWO, 1, 500);
-  deck.ended("tie-in-one", ONE, 2, 500);
-  deck.ended("new-in-two", TWO, 3, 600);
-  const board = built(deck, { now: NOW });
-  assert.deepEqual(titles(board.recent), ["new-in-two", "tie-in-one", "tie-in-two", "old-in-one"]);
-  assert.deepEqual(board.ended, []);
-});
-
-test("Recent is never folded, and Ended's fold counts only its own rows", () => {
-  const recent = Array.from({ length: 12 }, (_, n) => 600 + n * 1200);
-  const older = Array.from({ length: 11 }, (_, n) => 7 * HOUR + n * HOUR);
-  const board = built(recentDeck([...recent, ...older]));
-  assert.equal(board.recent.length, 12);
-  assert.equal(board.ended.length, 11);
-  assert.equal(board.endedHidden, 1);
-  assert.equal(endedCount(board, false), 11);
-  assert.equal(showMoreWords(board, false), "Show 1 more");
-  assert.equal(visible(board, false).length, 22);
-  assert.equal(visible(board, true).length, 23);
-});
-
-test("the rows on screen are waiting, running, recent, then ended", () => {
-  const deck = recentDeck([HOUR, 9 * HOUR]);
+  done(deck, "d", ONE, 30, 40);
+  deck.state(deck.ended("v", ONE, 20, 25), ONE, "verify", 900);
+  deck.ended("a", ONE, 10, 15);
   deck.waiting("w", bash("x"), ONE, 0, 1);
   deck.start(deck.prompt("r", ONE, 2), ONE, 3);
-  assert.deepEqual(titles(visible(built(deck), true)), ["w", "r", "s0", "s1"]);
-  assert.deepEqual(titles(visible(built(deck), false)), ["w", "r", "s0", "s1"]);
-});
-
-test("the Recent count is the total only when its set is complete", () => {
-  const deck = new Deck();
-  const floor = deck.floor(ONE, 100);
-  deck.ended("fresh", ONE, 200, 300);
-  const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
-  const now = at(100 + HOUR);
-  const partial = built(deck, { channels: [ONE_ID], done: [], floors, now });
-  assert.equal(partial.recentComplete, false);
-  assert.equal(partial.recentCount, undefined);
-  assert.deepEqual(titles(partial.recent), ["fresh"]);
-  const whole = built(deck, { channels: [ONE_ID], now });
-  assert.equal(whole.recentComplete, true);
-  assert.equal(whole.recentCount, 1);
-});
-
-// MARK: Recent's completeness
-
-test("Recent is complete from the horizon, the floors and the threads with no root", () => {
-  const six = NOW - 6 * HOUR * 1000;
-  const far = NOW - 7 * HOUR * 1000;
-  const complete = (horizon?: number, lacks = false, unrooted?: number) =>
-    recentIsComplete(horizon, lacks, unrooted, NOW);
-  assert.equal(complete(), true);
-  assert.equal(complete(undefined, true), false);
-  assert.equal(complete(far, true), false);
-  assert.equal(complete(six - 1), true);
-  assert.equal(complete(six), true, "a row at the horizon exactly is held");
-  assert.equal(complete(six + 1), false);
-  assert.equal(complete(NOW), false);
-  assert.equal(complete(NOW + 3_600_000), false);
-  assert.equal(complete(undefined, false, six - 1), true);
-  assert.equal(complete(undefined, false, six), false, "a reply exactly six hours back is recent");
-  assert.equal(complete(far, false, NOW), false);
-  assert.equal(complete(far, false, NOW + 3_600_000), false);
-  assert.equal(complete(NOW, false, far), false);
-});
-
-/** A root sent before the loaded pages: not held. */
-const UNHELD: Ref = [ALICE, 0xee];
-
-function continued(deck: Deck, channel: number, root: Ref, seconds: number): void {
-  const again = deck.prompt("continue", channel, seconds, root);
-  deck.start(again, channel, seconds + 1);
-  deck.answer(again, root, channel, seconds + 60);
-}
-
-test("Recent is not complete while a thread with no root has a message within six hours", () => {
-  const deck = new Deck();
-  const floor = deck.floor(ONE, 3 * HOUR);
-  continued(deck, ONE, UNHELD, 7 * HOUR);
-  const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
-  const options = { channels: [ONE_ID], done: [], floors };
-  const board = built(deck, { ...options, now: at(10 * HOUR) });
-  assert.equal(board.recentComplete, false);
-  assert.equal(board.recentCount, undefined);
-  assert.deepEqual(board.recent, []);
-  const complete = (seconds: number) =>
-    built(deck, { ...options, now: at(seconds) }).recentComplete;
-  assert.equal(complete(13 * HOUR + 60), false, "exactly six hours back: still recent");
-  assert.equal(complete(13 * HOUR + 61), true);
-  assert.equal(regrouped(board, at(13 * HOUR + 60)).recentComplete, false);
-  assert.equal(regrouped(board, at(13 * HOUR + 61)).recentComplete, true);
-});
-
-test("a field message of a thread with no root does not hold Recent back (thread fields design 7)", () => {
-  const deck = new Deck();
-  const floor = deck.floor(ONE, 3 * HOUR);
-  for (const body of [{ title: "Fix it" }, undefined])
-    deck.send(11, ONE, BOT, body, 7 * HOUR, {
-      thread: UNHELD,
-      re: [BOT, 0xf0],
-      field: { slot: "title", senderKind: "bot" },
-    });
-  const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
-  const board = built(deck, { channels: [ONE_ID], done: [], floors, now: at(10 * HOUR) });
-  assert.equal(board.recentComplete, true);
-});
-
-test("Recent is complete when the root of the continued thread is held", () => {
-  const deck = new Deck();
-  const floor = deck.floor(ONE, 3 * HOUR);
-  const root = deck.ended("opened", ONE, 6 * HOUR, 6 * HOUR + 60);
-  continued(deck, ONE, root, 7 * HOUR);
-  const floors: [string, number][] = [[ONE_ID, deck.position(floor)]];
-  const board = built(deck, { channels: [ONE_ID], done: [], floors, now: at(10 * HOUR) });
-  assert.equal(board.recentComplete, true);
-  assert.deepEqual(titles(board.recent), ["opened"]);
-  assert.equal(board.recentCount, 1);
-});
-
-test("a thread with no root in a channel that is done does not hold Recent back", () => {
-  const deck = new Deck();
-  continued(deck, ONE, UNHELD, 7 * HOUR);
-  const board = built(deck, { channels: [ONE_ID], now: at(10 * HOUR) });
-  assert.equal(board.recentComplete, true);
-  assert.equal(board.recentCount, 0);
-});
-
-test("one channel not done with such a thread holds Recent back whatever the others reach", () => {
-  const deck = new Deck();
-  const floorOne = deck.floor(ONE, 0);
-  const floorTwo = deck.floor(TWO, 0);
-  continued(deck, TWO, UNHELD, 7 * HOUR);
-  const floors: [string, number][] = [
-    [ONE_ID, deck.position(floorOne)],
-    [TWO_ID, deck.position(floorTwo)],
-  ];
-  const complete = (done: string[]) =>
-    built(deck, { done, floors, now: at(10 * HOUR) }).recentComplete;
-  assert.equal(complete([]), false);
-  assert.equal(complete([TWO_ID]), true);
-  assert.equal(complete([ONE_ID]), false);
-});
-
-test("the board reads completeness from the floors of the channels not done", () => {
-  const deck = new Deck();
-  const a = deck.floor(ONE, 0);
-  const b = deck.floor(TWO, 10_000);
-  const floors: [string, number][] = [
-    [ONE_ID, deck.position(a)],
-    [TWO_ID, deck.position(b)],
-  ];
-  const complete = (seconds: number, done: string[] = [], some = floors) =>
-    built(deck, { done, floors: some, now: at(seconds) }).recentComplete;
-  assert.equal(complete(10_000 + 5 * HOUR), false);
-  assert.equal(complete(10_000 + 6 * HOUR), true);
-  assert.equal(complete(10_000 + 5 * HOUR, [TWO_ID]), true);
-  assert.equal(complete(10_000 + 5 * HOUR, [ONE_ID, TWO_ID]), true);
-  assert.equal(complete(1_000_000, [], floors.slice(0, 1)), false);
+  assert.deepEqual(titles(visible(built(deck), 20)), ["w", "r", "a", "v", "d"]);
 });
 
 // MARK: what the history's board go reads
 
-test("the board go reads the listed channels, the ended sessions and the horizon", () => {
+test("the board go reads the listed channels, the done sessions loaded and the horizon", () => {
   const { deck, floors } = floored();
-  deck.ended("fresh", ONE, 1000 + 86_400 - 90, 1000 + 86_400 - 60);
+  deck.ended("open", ONE, 500, 510);
   const history = { done: new Set<string>(), floors: new Map(floors) };
-  assert.deepEqual(boardInputs({ reading: deck.reading, history, now: LATER }), {
+  assert.deepEqual(boardInputs({ reading: deck.reading, history }), {
     channels: [ONE_ID, TWO_ID],
-    shownEnded: 3,
-    recent: 1,
-    recentComplete: true,
+    shownDone: 2,
     horizonChannel: TWO_ID,
   });
 });
 
 // MARK: the unread dot
 
-test("only an ended row with a reply not read is unread, never the drawn thread's", async () => {
+test("only a row at rest with a reply not read is unread, never the drawn thread's", async () => {
   const deck = new Deck();
   deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10);
   deck.start(deck.prompt("gamma", ONE, 4), ONE, 100);
@@ -1181,26 +994,29 @@ test("only an ended row with a reply not read is unread, never the drawn thread'
   const marks = await loadedMarks(marksHost(), () => 1000);
   const unread = (rows: readonly Row[]) => rows.map((row) => row.unread);
   const board = built(deck, { marks });
-  assert.deepEqual(unread(board.ended), [true, true]);
+  assert.deepEqual(unread(board.active), [true, true]);
   assert.deepEqual(unread([...board.waiting, ...board.running]), [false, false]);
-  assert.deepEqual(unread(built(deck).ended), [false, false], "a window with no marks");
+  assert.deepEqual(unread(built(deck).active), [false, false], "a window with no marks");
   marks.markRead(TWO_ID, deck.thread(zeta, TWO));
-  assert.deepEqual(unread(built(deck, { marks }).ended), [false, true]);
+  assert.deepEqual(unread(built(deck, { marks }).active), [false, true]);
   const drawn = placeOf(epsilon, ONE_ID);
-  assert.deepEqual(unread(built(deck, { marks, drawn }).ended), [false, false]);
+  assert.deepEqual(unread(built(deck, { marks, drawn }).active), [false, false]);
   assert.equal(marks.isUnread(ONE_ID, deck.thread(epsilon, ONE)), true, "the board marks nothing");
 });
 
-test("a Recent row carries the unread dot as an Ended one does", async () => {
-  const deck = recentDeck([HOUR]);
+test("a row of each state but `Done` carries the unread dot", async () => {
+  const deck = new Deck();
+  deck.state(deck.ended("checked", ONE, 0, 10), ONE, "verify", 900);
+  done(deck, "closed", ONE, 2, 20);
   const marks = await loadedMarks(marksHost(), () => 1000);
+  const board = built(deck, { marks });
   assert.deepEqual(
-    built(deck, { marks }).recent.map((row) => row.unread),
-    [true],
+    [...board.verify, ...board.done].map((row) => row.unread),
+    [true, false],
   );
 });
 
-test("the title is bold while a session waits or runs, and for an ended one not read", async () => {
+test("the title is bold while a session waits or runs, and for one at rest not read", async () => {
   const deck = new Deck();
   deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10);
   deck.start(deck.prompt("gamma", ONE, 4), ONE, 100);
@@ -1210,8 +1026,8 @@ test("the title is bold while a session waits or runs, and for an ended one not 
   marks.markRead(ONE_ID, deck.thread(read, ONE));
   const board = built(deck, { marks });
   assert.deepEqual([...board.waiting, ...board.running].map(isBold), [true, true]);
-  assert.deepEqual(titles(board.ended), ["zeta", "epsilon"]);
-  assert.deepEqual(board.ended.map(isBold), [true, false]);
+  assert.deepEqual(titles(board.active), ["zeta", "epsilon"]);
+  assert.deepEqual(board.active.map(isBold), [true, false]);
 });
 
 test("the channels the sidebar marks unread are those with a row the board marks", async () => {
@@ -1232,19 +1048,19 @@ test("the channels the sidebar marks unread are those with a row the board marks
 // MARK: the keyboard's selection
 
 test("the selection moves across the groups and holds at the ends", () => {
-  const deck = endedSessions(12);
+  const deck = sessions(12, "done");
   deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10);
   deck.start(deck.prompt("gamma", ONE, 4), ONE, 100);
   const board = built(deck);
-  const rows = visible(board, false).map((row) => row.place);
+  const rows = visible(board, 10).map((row) => row.place);
   assert.equal(rows.length, 12);
-  assert.equal(visible(board, true).length, 14);
+  assert.equal(visible(board, 20).length, 14);
   assert.equal(moved(rows[0], 1, rows), rows[1]);
   assert.equal(moved(rows[1], 1, rows), rows[2]);
   assert.equal(moved(rows[2], -1, rows), rows[1]);
   assert.equal(moved(rows[0], -1, rows), rows[0]);
   assert.equal(moved(rows[11], 1, rows), rows[11]);
-  const hidden = board.ended[11]?.place;
+  const hidden = board.done[11]?.place;
   for (const step of [1, -1]) {
     assert.equal(moved(undefined, step, rows), rows[0]);
     assert.equal(moved(hidden, step, rows), rows[0], "a row folded away is no selection");
@@ -1263,7 +1079,6 @@ const seen = (deck: Deck, told?: BotsPresence): Board =>
   buildBoard({
     reading: deck.reading,
     history: { done: new Set([ONE_ID, TWO_ID]), floors: new Map() },
-    now: LATER,
     ...(told && { presence: told }),
   });
 

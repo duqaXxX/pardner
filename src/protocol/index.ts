@@ -20,9 +20,10 @@ import { buildAdd, buildRemove, type SignedEntry } from "./device-builders.ts";
 import { type DeviceKeys, foldLog, idKey, type LoggedEntry, namedDevices } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import { buildEpoch, type EpochClock, tickEpoch } from "./epochs.ts";
-import { type FieldSlot, fieldSlot } from "./fields.ts";
+import { type FieldSlot, fieldSlot, readField } from "./fields.ts";
 import { openBlob, SEAL_OVERHEAD } from "./files.ts";
 import { encodeFrame, GET_MAX } from "./frames.ts";
+import { Gate, type GateLink, type Held, isOpened, withAgain } from "./gate.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
 import { makeSeal, sealKey, seals, soleHolders, startOf, starts } from "./keeper.ts";
 import { EXPORTER_LABEL } from "./labels.ts";
@@ -31,7 +32,6 @@ import { type Effect, Link, type LinkOptions, type Persist } from "./link.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import { encodeMemberEntry, isOnlyMember, spaceNonce } from "./member-log.ts";
 import {
-  answerName,
   botOnly,
   decodeMessage,
   KIND_ARRANGEMENT,
@@ -65,14 +65,13 @@ import {
   toPut,
 } from "./outbox.ts";
 import {
-  closureOf,
   fallbacks,
   membersOf,
   newestFields,
   openThreads,
   pageOf,
-  pageRoots,
   startSet,
+  threadsOf,
 } from "./paging.ts";
 import { checkPairingProof, shortForm } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
@@ -306,7 +305,12 @@ export type AppEffect =
   | { do: "write"; outbox: AppOutbox }
   | { do: "store-failed" }
   /** The start set is answered and the rest duties have run (design 4.3 point 5): what the screens show at the start is complete. */
-  | { do: "loaded" }
+  /** `heads` is each channel's newest header, by its hex id, now; `passed`, where the pass that led here ended. */
+  | { do: "loaded"; heads: ReadonlyMap<string, number>; passed: ReadonlyMap<string, number> }
+  /** What the screens do not have yet (whole-threads design 4): `all` until the start has ended, and the channels in which a message waits for the rest of its thread. Told when it changes. */
+  | { do: "coming"; all: boolean; channels: readonly Bytes[] }
+  // Every thread's state is read and every thread not `done` is on the screens: once after `loaded`, unless the relay refused one of the asks.
+  | { do: "states" }
   /** A page `page` asked by `AppLink.page` is answered, after its messages: `done` when nothing older is left to ask in that channel (or, with `root`, thread). A page a relay restart cuts is told ended with `done: false` and no floor moved. */
   | { do: "page"; page: number; channel: Bytes; root?: Reference; done: boolean }
   | FoundEffect
@@ -392,12 +396,6 @@ export interface Unopened {
   last?: number;
 }
 
-/** A conversation message the screens hold: its header, and whether the view they were told of it was opened (a view unopened is told again when it opens, 4.2). */
-interface Held {
-  h: MessageHeader;
-  opened: boolean;
-}
-
 /** The `get`s that complete together (the start set's step, a page, a thread fetched whole): their messages are told at the last answer, then `done` runs. */
 interface Batch {
   left: number;
@@ -405,6 +403,7 @@ interface Batch {
   views: AppEffect[];
   heard: Map<number, Held>; // the positions heard, held by the screens once the batch is told: a `get` asked again does not tell them twice
   start: boolean;
+  background?: true; // old threads' states and the threads that are not `done`: its `get`s wait for every other one, until another batch needs one of its positions
   refused?: true; // a `get` of it was answered with a code but 0
   done?: (answered: boolean) => void; // `answered`: every `get` of the batch was answered 0
 }
@@ -445,14 +444,6 @@ export type PageAnswer =
 /** Whether `e` tells the screens the message at `position`. */
 const isViewAt = (e: AppEffect, position: number): boolean =>
   e.do === "deliver" && e.out.do === "message" && e.out.position === position;
-
-/** The view `e` of a message with its `again` set: whether the screens were told it before. */
-const withAgain = (e: AppEffect, again: boolean): AppEffect =>
-  e.do === "deliver" && e.out.do === "message" ? { ...e, out: { ...e.out, again } } : e;
-
-/** Whether `e` tells a message opened: its text is there. */
-const isOpened = (e: AppEffect): boolean =>
-  e.do === "deliver" && e.out.do === "message" && e.out.text !== undefined;
 
 /**
  * The device's connection to the relay for the app: `Link`'s calls, with effects the app's driver
@@ -523,17 +514,21 @@ export class AppLink {
   #searchLast: number | undefined; // the highest run number seen: a run number never comes back once passed or stopped (design 4.3)
   #searchAsk: { left: Set<number>; request?: number } | undefined;
   #searchSinks = new Set<number>();
-  #onScreen = new Map<number, Held>(); // the conversation messages the screens hold, by position: held once their view is told, at the end of the batch that asked them
-  #again = new Map<number, boolean | undefined>(); // the positions asked again at the first rest after a relay restart (5.5): `opened` for one the screens held, which is asked silently; `undefined` for one heard into a batch the restart cut, which they were never told
-  #silent = new Map<number, boolean>(); // those asked silently, by whether the screens' view was opened: a view that differs from it is told again
+  #fetched = new Map<number, Held>(); // the conversation messages the relay gave, by position: from the end of the batch that asked them, or as they arrived
+  #gate = new Gate(this.#gateLink()); // what of them the screens are told, and when (whole-threads design)
+  #passed: ReadonlyMap<string, number> = new Map(); // each channel's newest header where the pass ended
+  #started = false; // the start's asks are all answered under this incarnation
+  #comingTold = "false "; // what a page that has heard no `coming` takes: everything
   #floors = new Map<string, number>(); // `channel` and `channel thread` -> the floor: every message of it at or above is held, field messages apart (5.2, 5.3)
   #start = 0; // the head at the first rest: the floor of a channel no page moved
-  #wholes = new Set<string>(); // `channel thread` of the threads held whole (4.3 point 4)
   #paging = new Set<string>(); // `channel` and `channel thread` with a page in flight
   #pages = 0; // the pages asked: their numbers
   #states = new Map<string, Latest<ChannelState>>(); // channel -> the newest state each bot wrote in it that reads (4.8)
-  #answers = new WeakMap<Stub, string>(); // the name a prompt's answer has, made once; a rewind's new stubs let the old go
   #slots = new WeakMap<Stub, FieldSlot | null>(); // the slot of a field message, read from its header once (thread fields design 6)
+  // Thread state (design 5): after `loaded` the states are asked, then the threads not `done`, whole.
+  #stateStep = 0; // 0 not asked yet under this incarnation, 1 the states asked, 2 the open threads asked, 3 both answered
+  #done = new Set<number>(); // the positions of the `state` fields that read `done`
+  #byApps = new WeakMap<Stub, boolean>(); // whether an app device wrote a message, once the log says
   #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop, a rewind and any reading state but reading and rest clear it
   // An own tree or profile took no part, or an entry was dropped (sections design 3.2, person profile design 3.2): one flag per kind, until the next act on it
   #notApplied = { [KIND_ARRANGEMENT]: false, [KIND_PERSON_NAME]: false };
@@ -989,7 +984,7 @@ export class AppLink {
       this.#sweep();
     }
     if (!tail.length) out.push(...this.#fetch(now), ...this.#flush(now), ...this.#keep(now)); // a held `persist` forbids any other call of the link
-    return [
+    return this.#gated(now, [
       ...out,
       ...this.#notes.splice(0),
       ...retried,
@@ -1003,7 +998,65 @@ export class AppLink {
       ...this.#listing(),
       ...this.#outboxTold(),
       ...(tail.length ? tail : this.#own()),
-    ];
+    ]);
+  }
+
+  #gateLink(): GateLink {
+    return {
+      channels: () => this.#link.reading.channels(),
+      heads: (channel) => this.#link.reading.headers(channel),
+      held: (position) => this.#fetched.get(position),
+      forget: (position) => {
+        this.#fetched.delete(position);
+      },
+      covered: (h) =>
+        this.#link.reading.deleted.covers(
+          h.channel,
+          { sender: h.sender, name: h.name, re: h.re },
+          h.thread,
+        ),
+      asked: (position) => this.#batchOf.has(position),
+      conversation: (channel) => !this.#link.reading.channel(channel)?.space,
+      isField: (h) => fieldSlot(this.#platform, h) !== undefined,
+      opens: (position, h) => this.#opens(position, h),
+    };
+  }
+
+  /** Whether the message at `position` asks for its thread: any but a field, and a state of a thread it leaves open. */
+  #opens(position: number, h: MessageHeader): boolean {
+    const slot = fieldSlot(this.#platform, h);
+    if (slot === undefined) return true;
+    if (slot !== "state" || !h.thread || this.#done.has(position)) return false;
+    const key = refKey(h.thread);
+    const thread = this.#statedThreads(h.channel).find((t) => refKey(t.root) === key);
+    return !!thread && this.#openToOwner(thread);
+  }
+
+  /**
+   * The list as the screens get it: each message once its thread is whole (whole-threads design 4), what the threads that wait lack
+   * asked, and `coming` when it changes. A `persist` or a `write` stays last, and no `get` goes with it.
+   */
+  #gated(now: number, all: AppEffect[]): AppEffect[] {
+    const last = all.at(-1);
+    const closing = last?.do === "persist" || last?.do === "write" ? last : undefined;
+    const { effects, lacks, urgent } = this.#gate.pass(
+      closing ? all.slice(0, -1) : all,
+      this.#stateStep === 1,
+    );
+    // What a `get` owes in the background of a thread that now waits goes before the rest of it.
+    for (const p of urgent) delete this.#batchOf.get(p)?.background;
+    if (lacks.length && this.#phase > 0) {
+      this.#ask(lacks, false);
+      if (!closing) effects.push(...this.#fetch(now));
+    }
+    const channels = this.#gate.waitingIn;
+    const coming = `${this.#started} ${channels.map(toHex).join()}`;
+    if (coming !== this.#comingTold) {
+      this.#comingTold = coming;
+      effects.push({ do: "coming", all: !this.#started, channels });
+    }
+    if (closing) effects.push(closing);
+    return effects;
   }
 
   /** What a rest settles (design 4.3 point 5): at `loaded`, and at each rest after it, never at the rest of a first pass, whose space, profiles and names are stubs still. */
@@ -1055,23 +1108,22 @@ export class AppLink {
       this.#waiting.clear();
       this.#fileKeys.clear(); // the history is read again and opens each body once more
       this.#states.clear();
-      this.#again = new Map([...this.#onScreen].map(([p, held]) => [p, held.opened]));
-      this.#onScreen.clear();
-      // What was asked, and which threads were held whole, belongs to the old incarnation: the start set chooses again from the new stubs.
-      // A message heard into a batch the restart cuts was not told: it is asked again as new, and a page of them ends undone (5.5).
-      for (const batch of new Set(this.#asks.map((a) => a.batch))) {
-        for (const p of batch.heard.keys()) this.#again.set(p, undefined);
-        batch.done?.(false);
-      }
+      this.#fetched.clear();
+      this.#gate.rewind();
+      this.#started = false;
+      // What was asked belongs to the old incarnation: the start set chooses again from the new stubs.
+      // The states too: a batch cut below moves them no further.
+      this.#stateStep = 0;
+      this.#done.clear();
+      // A page whose batch the restart cuts ends undone (5.5).
+      for (const batch of new Set(this.#asks.map((a) => a.batch))) batch.done?.(false);
       this.#asks = [];
       // The search's waiting ask and its run belong to the old incarnation too; its requests answer `unanswered` already and stay sinks until then (search design 3.2).
       if (this.#searchRun !== undefined)
         this.#notes.push({ do: "found", run: this.#searchRun, stopped: true });
       this.#searchRun = this.#searchAsk = undefined;
       this.#batchOf.clear();
-      this.#silent.clear();
       this.#paging.clear();
-      this.#wholes.clear();
       this.#loaded = false; // the start set is chosen again at the rest of the pass, and the rest duties wait for it (5.5)
       this.#phase = 0;
       this.#starting.clear(); // a start sent under the old incarnation is not pending under the new
@@ -1140,10 +1192,8 @@ export class AppLink {
   }
 
   /**
-   * A message the reading gave: its views go where its position was asked, held with the batch's until the batch is answered (5.2), and the screens hold
-   * it from then on; with no batch it is told at once. A position a relay restart asks again silently (5.5) is told only when its view differs from
-   * the one the screens hold (opened against unopened), as a message told again. A whole message the follow brings of a thread not held whole fetches the
-   * thread whole (4.3 point 4), a field message apart.
+   * A message the reading gave: its views go where its position was asked, held with the batch's until the batch is answered (5.2); with no
+   * batch the link has it at once. The gate says when the screens are told it.
    */
   #heard(out: Extract<Out, { do: "message" }>): AppEffect[] {
     // A `get` cut by a dropped connection is asked again whole: a message of it already heard is not heard twice.
@@ -1154,15 +1204,12 @@ export class AppLink {
     if (this.#link.reading.channel(h.channel)?.space) return views;
     const held = { h, opened: views.some(isOpened) };
     if (!batch) {
-      this.#onScreen.set(out.position, held);
-      this.#follow(h);
+      this.#fetched.set(out.position, held);
+      this.#gate.arrived(h.channel, out.position);
       return views;
     }
     batch.heard.set(out.position, held);
-    const screens = this.#silent.get(out.position);
-    this.#silent.delete(out.position);
-    if (screens === undefined) batch.views.push(...views);
-    else if (screens !== held.opened) batch.views.push(...views.map((e) => withAgain(e, true)));
+    batch.views.push(...views);
     return [];
   }
 
@@ -1198,11 +1245,10 @@ export class AppLink {
 
   /**
    * Asks the next page of `channel`, or of the thread rooted at `root` (design 5.2, 5.3): the newest 100 of its messages below the floor that
-   * are not held, field messages apart (thread fields design 6 point 6), with what they name and the newest field messages of the roots it asks or keeps
-   * under it (point 1), in ascending `get`s;
-   * a thread's page keeps to the thread's members and always asks its root. Its messages are told
-   * together when its last `get` is answered, then the `page` effect, whose `done` says nothing older is left. The floor moves down to the page's
-   * lowest message then. A drop asked while it is in flight is the caller's to avoid.
+   * are not held, field messages apart (thread fields design 6 point 6), each with the whole of its thread (whole-threads design 4), in ascending
+   * `get`s. A thread's page asks all that the thread lacks, so it says nothing older is left. Its messages are told together when its last `get` is
+   * answered, then the `page` effect, whose `done` says so. The floor moves down to the page's lowest message then, and to 0 when nothing older is
+   * left. A drop asked while it is in flight is the caller's to avoid.
    */
   page(channel: Bytes, now: number, root?: Reference): PageAnswer {
     const r = this.#link.reading;
@@ -1213,26 +1259,22 @@ export class AppLink {
     const key = root ? `${idKey(channel)} ${refKey(root)}` : idKey(channel);
     if (this.#paging.has(key)) return "busy";
     const floor = this.floor(channel, root);
-    const asked = (p: number) => this.#onScreen.has(p) || this.#batchOf.has(p);
+    // What another batch asks is not held yet: the page takes it for its own and ends after that batch.
     const page = pageOf(
       heads,
       floor,
-      asked,
-      (p) => this.#answerOf(p),
+      (p) => this.#gate.answered(channel, p),
       (s) => this.#isField(s),
       root,
     );
-    // Thread fields design 6 point 1: with each root the page asks or keeps under it, the newest field of each slot and sender it does not hold, in the same batch.
-    const roots = pageRoots(heads, page.positions, asked);
-    const fields = newestFields(heads, roots, (s) => this.#slotOf(s)).filter(
-      (s) => !asked(s.position),
-    );
     const id = ++this.#pages;
     this.#paging.add(key);
-    this.#ask([...page.positions, ...fields.map((s) => s.position)], false, (answered) => {
+    this.#askAll(this.#gate.owing(channel, page.positions), (answered) => {
       this.#paging.delete(key);
       // A page the relay refused moves nothing and says nothing is left to ask of it.
-      if (answered && page.lowest !== undefined)
+      // With nothing older left, everything is held: a floor left higher would let a drop take what no page asks again.
+      if (answered && page.done) this.#floors.set(key, 0);
+      else if (answered && page.lowest !== undefined)
         this.#floors.set(key, Math.min(floor, page.lowest));
       this.#notes.push({
         do: "page",
@@ -1246,11 +1288,11 @@ export class AppLink {
   }
 
   /**
-   * Lets go of what `channel` holds below `upTo` (design 5.4; the space is refused as `page` refuses it) and makes `upTo` its floor, or leaves the floor where it is when that is higher: the messages leave this link's `#waiting` and file keys and the
-   * list of them is given back for the screens to drop. A message whose `get` is in flight is not held yet and stays, with its file keys. A thread open by the stubs or named working stays, and so does one in `keep`, the roots the
-   * screens show running or waiting: a thread is dropped only once it is idle. What the messages it keeps name stays too, the closure of 5.2 walked down
-   * from them (the root a member's `thread` names, a field's excepted by thread fields design 6 point 6, the prompt a `re` or an answer name names), so a row held never loses its root. A root that stays, held or asked,
-   * keeps the newest held field message of each slot and sender of it (thread fields design 6 point 3). Asking the pages again delivers them again.
+   * Lets go of what `channel` holds below `upTo` (design 5.4; the space is refused as `page` refuses it) and makes `upTo` its floor, or leaves the
+   * floor where it is when that is higher: the messages leave this link's `#waiting` and file keys and the list of them is given back for the
+   * screens to drop. A thread stays or goes whole (whole-threads design 4). One stays that is open by the stubs, named working or not `done`,
+   * one in `keep` (the roots the screens show running or waiting), one with a message being asked, and one with a message held at or above
+   * `upTo`. A message whose `get` is in flight is not held yet and stays, with its file keys. Asking the pages again delivers them again.
    */
   drop(channel: Bytes, upTo: number, keep: readonly Reference[] = []): Reference[] {
     if (!this.#loaded) return []; // a relay restart's asking again has not given back what the screens hold
@@ -1261,49 +1303,32 @@ export class AppLink {
     const roots = new Set([...openThreads(heads).keys(), ...keep.map(refKey)]);
     for (const s of this.#workingRoots(channel))
       roots.add(refKey({ device: s.h.sender, name: s.h.name }));
-    // What stays: an open or working thread, the messages held at or above `upTo` or being asked, and what each names (5.2's closure, 5.4).
     const seeds = heads.filter(
       (s) =>
         [{ device: s.h.sender, name: s.h.name }, s.h.thread, s.h.re].some(
           (x) => x && roots.has(refKey(x)),
         ) ||
         this.#batchOf.has(s.position) ||
-        (s.position >= upTo && this.#onScreen.has(s.position)),
+        (s.position >= upTo && this.#fetched.has(s.position)),
     );
-    const stays = closureOf(
-      heads,
-      upTo,
-      seeds,
-      () => true,
-      (p) => this.#answerOf(p),
-      (s) => this.#isField(s),
-    );
-    // Thread fields design 6 point 3: a root that stays, held or being asked, keeps the newest held field of each slot and sender of it.
-    const kept = new Set(
-      heads
-        .filter(
-          (s) =>
-            stays.has(s.position) &&
-            (this.#onScreen.has(s.position) || this.#batchOf.has(s.position)),
-        )
-        .map((s) => refKey({ device: s.h.sender, name: s.h.name })),
-    );
-    const shown = heads.filter((s) => this.#onScreen.has(s.position));
-    for (const s of newestFields(shown, kept, (x) => this.#slotOf(x))) stays.add(s.position);
+    for (const thread of this.#statedThreads(channel))
+      if (this.#openToOwner(thread)) seeds.push(...thread.members);
+    const stays = new Set<number>();
+    for (const s of seeds)
+      if (!stays.has(s.position))
+        for (const p of this.#gate.thread(channel, s.position)) stays.add(p);
     const gone: Reference[] = [];
     const dropped = new Set<number>();
-    for (const [position, { h }] of this.#onScreen) {
-      if (position >= upTo || stays.has(position) || !bytesEqual(h.channel, channel)) continue;
-      this.#onScreen.delete(position);
+    for (const [position, { h }] of this.#fetched) {
+      if (stays.has(position) || !bytesEqual(h.channel, channel)) continue;
+      this.#fetched.delete(position);
+      this.#gate.remove(position);
       dropped.add(position);
       gone.push({ device: h.sender, name: h.name });
-      // A thread that lost a member is held whole no more: the follow fetches it again when it writes.
-      for (const x of [{ device: h.sender, name: h.name }, h.thread, h.re])
-        if (x) this.#wholes.delete(`${k} ${refKey(x)}`);
     }
     // A message heard into a batch still open is told and held at its end, with its files: its keys stay.
     const held = [
-      ...this.#onScreen.values(),
+      ...this.#fetched.values(),
       ...this.#asks.flatMap((a) => [...a.batch.heard.values()]),
     ];
     const used = new Set<string>();
@@ -1388,15 +1413,6 @@ export class AppLink {
     this.#searchRun = this.#searchAsk = undefined;
   }
 
-  #answerOf(prompt: Stub): string {
-    let name = this.#answers.get(prompt);
-    if (name === undefined) {
-      name = idKey(answerName(this.#platform, { device: prompt.h.sender, name: prompt.h.name }));
-      this.#answers.set(prompt, name);
-    }
-    return name;
-  }
-
   #isField(s: Stub): boolean {
     return this.#slotOf(s) !== undefined;
   }
@@ -1412,10 +1428,18 @@ export class AppLink {
 
   /**
    * Asks `positions`, ascending, in `get`s of at most 256 that complete together (design 5.2); a position already asked is not asked again. `done` runs
-   * after the batch's messages are told, and a start batch (4.3 points 4 and 5) takes the start set to its next step.
+   * after the batch's messages are told, and a start batch (4.3 points 4 and 5) takes the start set to its next step. A `background` batch is sent
+   * after every other; a batch that is not takes out of the background the one that asks a position of its own.
    */
-  #ask(positions: Iterable<number>, start: boolean, done?: (answered: boolean) => void): void {
-    const list = [...new Set(positions)].filter((p) => !this.#batchOf.has(p)).sort((a, b) => a - b);
+  #ask(
+    positions: Iterable<number>,
+    start: boolean,
+    done?: (answered: boolean) => void,
+    background?: true,
+  ): void {
+    const all = [...new Set(positions)];
+    if (!background) for (const p of all) delete this.#batchOf.get(p)?.background;
+    const list = all.filter((p) => !this.#batchOf.has(p)).sort((a, b) => a - b);
     const batch: Batch = {
       left: Math.ceil(list.length / GET_MAX),
       positions: list,
@@ -1423,6 +1447,7 @@ export class AppLink {
       heard: new Map(),
       start,
       ...(done && { done }),
+      ...(background && { background }),
     };
     for (let i = 0; i < list.length; i += GET_MAX)
       this.#asks.push({ positions: list.slice(i, i + GET_MAX), batch });
@@ -1432,7 +1457,7 @@ export class AppLink {
 
   #finish(batch: Batch): void {
     this.#notes.push(...batch.views);
-    for (const [position, held] of batch.heard) this.#onScreen.set(position, held);
+    for (const [position, held] of batch.heard) this.#fetched.set(position, held);
     for (const p of batch.positions) this.#batchOf.delete(p);
     batch.done?.(!batch.refused);
     if (batch.start) this.#advance();
@@ -1445,26 +1470,26 @@ export class AppLink {
   #fetch(now: number): AppEffect[] {
     const sent: Effect[] = [];
     let flying = this.#asks.filter((a) => a.request !== undefined).length + this.#searchSinks.size; // the search's one get in flight takes a slot of the window until its answer, a stopped run's too
-    for (let i = 0; i < this.#asks.length; ) {
-      const ask = this.#asks[i] as Ask;
-      if (ask.request !== undefined) {
-        i += 1;
-        continue;
+    const send = (background: boolean): void => {
+      while (flying < GET_WINDOW) {
+        const ask = this.#asks.find(
+          (a) => a.request === undefined && !!a.batch.background === background,
+        );
+        if (!ask) return;
+        const got = this.#link.get(ask.positions, now);
+        if (got === "busy") return;
+        if (got === "bad-input") {
+          this.#answeredGet(ask, 1); // leaves the queue
+          continue;
+        }
+        flying += 1;
+        ask.request = got.request;
+        sent.push(...got.effects);
+        this.#asked.set(got.request, (code) => this.#answeredGet(ask, code));
       }
-      if (flying >= GET_WINDOW) break;
-      const got = this.#link.get(ask.positions, now);
-      if (got === "busy") break;
-      if (got === "bad-input") {
-        this.#answeredGet(ask, 1); // leaves the queue at `i`
-        continue;
-      }
-      flying += 1;
-      i += 1;
-      ask.request = got.request;
-      sent.push(...got.effects);
-      this.#asked.set(got.request, (code) => this.#answeredGet(ask, code));
-    }
-    // The search's one batch goes after every page ask (design 3.5): the loop above leaves one unsent only for a full window or a link not ready, which stop the search's too.
+    };
+    send(false);
+    // The search's one batch goes after every page ask (design 3.5), and before the background's: the line above leaves a page's unsent only for a full window or a link not ready, which stop the search's too.
     // It goes only when no search get is in flight, a stopped run's included, so a page waits behind one search get at most however fast the runs change.
     const search = this.#searchAsk;
     if (search && search.request === undefined && !this.#searchSinks.size && flying < GET_WINDOW) {
@@ -1475,8 +1500,10 @@ export class AppLink {
         search.request = got.request;
         this.#searchSinks.add(got.request);
         sent.push(...got.effects);
+        flying += 1;
       }
     }
+    send(true);
     return sent.flatMap((fx) => this.#reduce(fx));
   }
 
@@ -1485,18 +1512,22 @@ export class AppLink {
     ask.request = undefined;
     if (code === "unanswered") return;
     this.#asks.splice(this.#asks.indexOf(ask), 1);
-    if (code !== 0) ask.batch.refused = true;
+    if (code !== 0) {
+      ask.batch.refused = true;
+      this.#gate.refused(ask.positions);
+    } else for (const p of ask.positions) if (!ask.batch.heard.has(p)) this.#gate.none(p);
     if (--ask.batch.left === 0) this.#finish(ask.batch);
   }
 
   /**
    * What the first rest under an incarnation asks (design 4.3 points 3 and 4, 5.5), chosen from the stubs: the space, each channel's newest name and each bot's
-   * newest state, the open threads whole, the own stubs the outbox holds (read back), and what the screens hold already, asked again silently; with each root
-   * among them, the newest field message of each slot and sender the screens do not hold (thread fields design 6 point 5).
+   * newest state, the open threads, the own stubs the outbox holds (read back), and what the screens hold already; each with the whole of its
+   * thread (whole-threads design 4).
    */
   #startSet(): void {
     const r = this.#link.reading;
     this.#start = r.cursor;
+    this.#passed = this.#newestHeads();
     this.#floors.clear();
     const owed = new Set(
       [...this.#boxes.channels().flatMap((c) => this.#boxes.items(c)), ...this.#boxes.names].map(
@@ -1506,13 +1537,7 @@ export class AppLink {
     // Only a position the reading holds as a stub can be asked: a message the relay erased since is a tombstone now.
     const stubs = new Set(r.channels().flatMap((c) => r.headers(c).map((s) => s.position)));
     const positions = new Set<number>();
-    this.#silent.clear();
-    for (const [p, opened] of this.#again) {
-      if (!stubs.has(p) || this.#onScreen.has(p)) continue;
-      positions.add(p);
-      if (opened !== undefined) this.#silent.set(p, opened);
-    }
-    this.#again.clear();
+    for (const p of this.#gate.told) if (stubs.has(p) && !this.#fetched.has(p)) positions.add(p);
     for (const channel of r.channels()) {
       const heads = r.headers(channel);
       const space = r.channel(channel)?.space === true;
@@ -1522,17 +1547,9 @@ export class AppLink {
         if (bytesEqual(s.h.sender, this.#self) && owed.has(idKey(s.h.name)))
           positions.add(s.position);
     }
-    // Thread fields design 6 point 5: each root asked or asked again comes with the newest field of each slot and sender the screens do not hold, one written while the relay was away included.
-    for (const channel of r.channels()) {
-      const heads = r.headers(channel);
-      const roots = new Set(
-        heads
-          .filter((s) => positions.has(s.position))
-          .map((s) => refKey({ device: s.h.sender, name: s.h.name })),
-      );
-      for (const s of newestFields(heads, roots, (x) => this.#slotOf(x)))
-        if (!this.#onScreen.has(s.position)) positions.add(s.position);
-    }
+    for (const channel of r.channels())
+      if (!r.channel(channel)?.space)
+        for (const p of this.#gate.owing(channel, [...positions])) positions.add(p);
     // The screens hold what they held once the relay answered it: a channel's floor is where the run of held messages below its head begins (5.2), the head when the newest is not held.
     // A field stub not asked is no message of a page and does not end the run (thread fields design 6 point 6).
     const floors = new Map<string, number>();
@@ -1551,14 +1568,24 @@ export class AppLink {
     });
   }
 
-  /** The threads of `threads` in `channel` not held whole yet are held whole from now on: their members the screens do not hold join `positions`. */
+  /** What the threads `threads` of `channel` lack joins `positions`. */
   #whole(channel: Bytes, threads: Map<string, Stub[]>, positions: Set<number>): void {
-    for (const [root, members] of threads) {
-      const k = `${idKey(channel)} ${root}`;
-      if (this.#wholes.has(k)) continue;
-      this.#wholes.add(k);
-      for (const s of members) if (!this.#onScreen.has(s.position)) positions.add(s.position);
-    }
+    for (const members of threads.values())
+      for (const p of this.#gate.owing(
+        channel,
+        members.map((s) => s.position),
+      ))
+        positions.add(p);
+  }
+
+  #newestHeads(): Map<string, number> {
+    const r = this.#link.reading;
+    return new Map(
+      r.channels().flatMap((c) => {
+        const last = r.headers(c).at(-1);
+        return last ? [[toHex(c), last.position] as const] : [];
+      }),
+    );
   }
 
   /** The start set's next step once the asks of the one before are answered (4.3 points 4 and 5): the states before a newest that does not read, the threads a state names working, then `loaded`. */
@@ -1579,10 +1606,10 @@ export class AppLink {
         this.#ask(positions, true);
       } else {
         this.#loaded = true;
-        this.#silent.clear();
-        this.#notes.push({ do: "loaded" });
+        this.#notes.push({ do: "loaded", heads: this.#newestHeads(), passed: this.#passed });
         // A push may have put the reading back to `reading` while the start set was asked: its next rest settles what a rest does.
         if (this.#link.reading.state === "rest") this.#atRest();
+        this.#askStates();
       }
     }
   }
@@ -1630,20 +1657,152 @@ export class AppLink {
   }
 
   /**
-   * A whole message of a thread not held whole: the thread is asked whole, and held so from now on (4.3 point 4); the first rest has chosen the start set already.
-   * A field message fetches no thread (thread fields design 6 point 4): it is held alone, and without its root it waits for the page that brings the root.
+   * The threads of `channel` whose state is read (thread state design 5): each root with a `to` and no `thread`, with its messages. None
+   * in a space, and none a held deletion covers (point 6).
    */
-  #follow(h: MessageHeader): void {
-    const root = h.thread ?? h.re;
-    const k = `${idKey(h.channel)} ${root && refKey(root)}`;
-    if (!root || this.#phase === 0 || this.#wholes.has(k) || fieldSlot(this.#platform, h)) return;
-    this.#wholes.add(k);
-    this.#ask(
-      membersOf(this.#link.reading.headers(h.channel), root)
-        .map((s) => s.position)
-        .filter((p) => !this.#onScreen.has(p)),
-      false,
+  #statedThreads(channel: Bytes): StatedThread[] {
+    const r = this.#link.reading;
+    if (r.channel(channel)?.space) return [];
+    return [...threadsOf(r.headers(channel))].flatMap(([key, members]) => {
+      const { h } = members.find(
+        (s) => refKey({ device: s.h.sender, name: s.h.name }) === key,
+      ) as Stub;
+      const root = { device: h.sender, name: h.name };
+      const gone = r.deleted.covers(
+        channel,
+        { sender: h.sender, name: h.name, re: h.re },
+        h.thread,
+      );
+      return gone ? [] : [{ root, members }];
+    });
+  }
+
+  /** The newest `state` field message of each sender of `thread` among those `among` takes. */
+  #stateFields({ root, members }: StatedThread, among: (s: Stub) => boolean = () => true): Stub[] {
+    return newestFields(members.filter(among), new Set([refKey(root)]), (s) => {
+      const slot = this.#slotOf(s);
+      return slot === "state" ? slot : undefined;
+    });
+  }
+
+  /**
+   * Whether `thread` is open to the owner (thread state design 2 and 5 point 5): the newest `state` field by position that an app
+   * device wrote is not one that read `done`. With none, or one not read, it is open.
+   */
+  #openToOwner({ root, members }: StatedThread): boolean {
+    const key = refKey(root);
+    const state = members.findLast(
+      (s) =>
+        s.h.thread && refKey(s.h.thread) === key && this.#slotOf(s) === "state" && this.#byApp(s),
     );
+    return !state || !this.#done.has(state.position);
+  }
+
+  #byApp(s: Stub): boolean {
+    let app = this.#byApps.get(s);
+    if (app === undefined) {
+      const r = this.#link.reading;
+      const epoch = r.channel(s.h.channel)?.epochs.find((e) => bytesEqual(e.id, s.h.epoch));
+      const kind = epoch && senderKind(this.#platform, epoch, [r.devices], s.h.sender);
+      if (!kind) return false; // the log may name its sender later
+      app = kind === "app";
+      this.#byApps.set(s, app);
+    }
+    return app;
+  }
+
+  /**
+   * Asks what of `positions` is not asked yet, and calls `done` once all of them are answered, those another batch is asking included:
+   * `false` when the relay refused one of the gets.
+   */
+  #askAll(
+    positions: readonly number[],
+    done: (answered: boolean) => void,
+    background?: true,
+  ): void {
+    const others = new Set(positions.flatMap((p) => this.#batchOf.get(p) ?? []));
+    let left = others.size + 1;
+    let all = true;
+    const one = (answered: boolean) => {
+      all &&= answered;
+      if (--left === 0) done(all);
+    };
+    for (const batch of others) {
+      const before = batch.done;
+      batch.done = (answered) => {
+        before?.(answered);
+        one(answered);
+      };
+    }
+    this.#ask(positions, false, one, background);
+  }
+
+  /** Thread state design 5 points 1 and 2: the newest state of each sender of every thread, then the threads not `done`. */
+  #askStates(): void {
+    this.#stateStep = 1;
+    const positions = this.#link.reading
+      .channels()
+      .flatMap((c) => this.#statedThreads(c).flatMap((t) => this.#stateFields(t)))
+      .map((s) => s.position)
+      .filter((p) => !this.#fetched.has(p));
+    positions.sort((a, b) => b - a);
+    const lots: number[][] = [];
+    for (let i = 0; i < positions.length; i += GET_MAX) lots.push(positions.slice(i, i + GET_MAX));
+    this.#askLots(lots, (answered) => {
+      // A batch a relay restart cut ends here too, and moves nothing.
+      if (this.#stateStep === 1) this.#askOpen(answered);
+    });
+  }
+
+  /**
+   * Asks each of `lots` as a background batch of its own, so that a page waits for the ones it needs and no other, and calls `done`
+   * once every one is answered: `false` when the relay refused one of the gets. With no lot, at once.
+   */
+  #askLots(lots: readonly number[][], done: (answered: boolean) => void): void {
+    let left = lots.length;
+    let all = true;
+    const one = (answered: boolean) => {
+      all &&= answered;
+      if (--left === 0) done(all);
+    };
+    if (!left) done(true);
+    for (const lot of lots) this.#askAll(lot, one, true);
+  }
+
+  /**
+   * Thread state design 5 point 2: every thread open to the owner, whole, the newest threads first and some at a time, so that the screens
+   * fill as they are answered; then `states`, unless the relay refused one of the gets, `statesAnswered` for those before.
+   */
+  #askOpen(statesAnswered: boolean): void {
+    this.#stateStep = 2;
+    const threads = this.#link.reading
+      .channels()
+      .flatMap((c) =>
+        this.#statedThreads(c)
+          .filter((t) => this.#openToOwner(t))
+          .map((t) =>
+            this.#gate
+              .owing(
+                c,
+                t.members.map((s) => s.position),
+              )
+              .sort((a, b) => a - b),
+          ),
+      )
+      .filter((t) => t.length)
+      .sort((a, b) => (b.at(-1) as number) - (a.at(-1) as number));
+    const lots: number[][] = [];
+    for (const thread of threads) {
+      const lot = lots.at(-1);
+      if (lot && lot.length < GET_MAX) lot.push(...thread);
+      else lots.push([...thread]);
+    }
+    this.#askLots(lots, (answered) => {
+      if (this.#stateStep !== 2) return;
+      this.#stateStep = 3;
+      this.#started = true;
+      if (statesAnswered && answered) this.#notes.push({ do: "states" });
+    });
   }
 
   // A log read by a recovery connection, as the devices it names; the rest of an outcome crosses as it is.
@@ -1697,7 +1856,7 @@ export class AppLink {
         const opened = this.#open(message, position, key, true);
         if (!opened.length) continue;
         const batch = this.#asks.find((a) => a.batch.heard.has(position))?.batch;
-        const held = batch?.heard.get(position) ?? this.#onScreen.get(position);
+        const held = batch?.heard.get(position) ?? this.#fetched.get(position);
         if (held) held.opened = true;
         if (!batch) fx.push(...opened);
         else {
@@ -1742,6 +1901,12 @@ export class AppLink {
     if (body.ok && h.kind === KIND_PROFILE && home && bytesEqual(h.channel, home)) {
       this.#profiles.take(position, h, body.value.content);
       this.#touched.set(idKey(h.sender), h.sender);
+    }
+    // A thread's state that reads `done` closes it for what the link holds (thread state design 5).
+    if (body.ok && fieldSlot(this.#platform, h) === "state") {
+      const read = readField("state", body.value.content);
+      if (read.ok && read.value.slot === "state" && read.value.state === "done")
+        this.#done.add(position);
     }
     // A channel's state is a conversation channel's: the newest of each bot that reads names the threads at work (4.8).
     if (body.ok && h.kind === KIND_STATE && !r.channel(h.channel)?.space) {
@@ -2038,7 +2203,8 @@ export class AppLink {
     const hit = (h: MessageHeader) =>
       bytesEqual(h.channel, channel) &&
       (d.scope === "channel" || names.has(refKey({ device: h.sender, name: h.name })));
-    for (const [position, { h }] of this.#onScreen) if (hit(h)) this.#onScreen.delete(position);
+    for (const [position, { h }] of this.#fetched) if (hit(h)) this.#fetched.delete(position);
+    this.#gate.erase(hit);
     for (const batch of new Set(this.#asks.map((a) => a.batch))) {
       const held = [...batch.heard].filter(([, { h }]) => hit(h)).map(([p]) => p);
       for (const p of held) batch.heard.delete(p);
@@ -3008,6 +3174,12 @@ export class AppLink {
       ...(slot && { field: { slot, ...(kind && { senderKind: kind }) } }),
     };
   }
+}
+
+/** A thread whose state the link reads: its root, and the messages that are its own (`threadsOf`). */
+interface StatedThread {
+  root: Reference;
+  members: Stub[];
 }
 
 /** The ids of the recovery keys a log named, in the order it named them; the last is the current one. */

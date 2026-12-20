@@ -38,7 +38,8 @@ The functions of this page:
   of its id, and a count when threads in it wait for the person.
 - A dot stands on a channel that holds a session with a reply you have not read, and on a closed section that hides
   such a channel. It counts what the [sessions board](desktop-requests.md) marks unread, a session its list has yet to
-  show included: an ended session, on this Mac, until you open its thread. A reply of a session still running or waiting lights no dot.
+  show included: an ended session, on this Mac, until you open its thread. A reply of a session still running or waiting, or set `Done`,
+  lights no dot.
 - The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
   choice to the one above; a reconnection does not move it.
 - A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar
@@ -164,8 +165,10 @@ a place of its own.
 
 ### Details
 
-Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered,
-or the start is read and there is no channel, or no read will end. It fades in 0.2 s and does not come back while
+Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered and
+every thread that is not `Done` has arrived, or the start is read and there is no channel, or no read will end. A thread
+the relay refuses to send does not hold the cover: its channel keeps a spinner in place of its counts. A relay that accepts a
+request for the first page or for a thread's messages and never answers it does hold the cover. It fades in 0.2 s and does not come back while
 the page lives; a page that is loaded again covers itself again.
 
 ## The Electron app says when the relay answers with another key and offers to pair again

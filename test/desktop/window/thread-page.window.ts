@@ -167,7 +167,7 @@ test("it draws the thread panel whole, with its actions and no close button, und
   const [menu] = (await calls(page, "popMenu")) as { items: { id?: string; is: string }[] }[];
   assert.deepEqual(
     menu?.items.map((item) => item.id ?? item.is),
-    ["attach", "separator", "delete"],
+    ["submenu", "separator", "attach", "separator", "delete"],
   );
   assert.deepEqual(
     buttons.filter((name) => /Close|Search/.test(name)),
@@ -248,7 +248,7 @@ test("asked from the keyboard, the menu opens under its button and not at the po
   );
 });
 
-test("a thread the person cannot delete still has its menu, with `Attach` alone", async () => {
+test("a thread the person cannot delete still has its menu, with `Status` and `Attach`", async () => {
   await open(new Talk());
   await page.emit("link:devices", { ...devices(), rows: [] });
   await frames(page);
@@ -257,7 +257,7 @@ test("a thread the person cannot delete still has its menu, with `Attach` alone"
   const [menu] = (await calls(page, "popMenu")) as { items: { id?: string; is: string }[] }[];
   assert.deepEqual(
     menu?.items.map((item) => item.id ?? item.is),
-    ["attach"],
+    ["submenu", "separator", "attach"],
   );
 });
 

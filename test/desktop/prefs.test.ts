@@ -418,3 +418,29 @@ test("an open usage box is a bot's id of 64 hex digits, and nothing else", () =>
   assert.equal(takes([bot.slice(2)]), false);
   assert.equal(takes(bot), false);
 });
+
+test("a channel's state filter is merged channel by channel, told while the app runs and never written", async () => {
+  const file = join(fresh(), "prefs.json");
+  const [one, two] = ["cd".repeat(32), "ef".repeat(32)] as const;
+  const prefs = createPrefs(file);
+  await prefs.set({ stateFilters: { [one]: ["done"] } });
+  const both = { [one]: ["done"], [two]: ["active", "verify"] } as const;
+  assert.deepEqual(
+    (await prefs.set({ stateFilters: { [two]: ["active", "verify"] } })).stateFilters,
+    both,
+  );
+  assert.deepEqual((await prefs.get()).stateFilters, both);
+  assert.equal("stateFilters" in JSON.parse(readFileSync(file, "utf8")), false, "never stored");
+  const next = await createPrefs(file).get();
+  assert.equal(next.stateFilters, undefined);
+  assert.equal(next.appearance, "System", "the file is read, not given up");
+});
+
+test("a state filter names channels and states, one tick at least", () => {
+  const takes = (stateFilters: unknown) => REQUESTS["prefs:set"].arg.is({ stateFilters });
+  const channel = "cd".repeat(32);
+  assert.equal(takes({ [channel]: ["active", "verify", "done"] }), true);
+  assert.equal(takes({ [channel]: [] }), false);
+  assert.equal(takes({ [channel]: ["shipped"] }), false);
+  assert.equal(takes({ general: ["done"] }), false);
+});

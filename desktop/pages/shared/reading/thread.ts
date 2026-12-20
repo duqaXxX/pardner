@@ -5,6 +5,7 @@
  * decides what is shown (invariant 1): only the session's bot starts, cuts, answers and asks here, and a reply counts only from a device whose
  * prompt the bot started or one of the person's own.
  */
+import type { WorkState } from "../../../../src/protocol/fields.ts";
 import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
   type FileInfo,
@@ -169,6 +170,11 @@ export interface Thread {
   readonly note?: ThreadNote;
   /** The newest note of an app device did not open or does not read on this device: an older readable one may stand in `note`, and no note is written over it. */
   readonly noteUnreadable?: true;
+  /**
+   * What the newest state of an app device says (thread state design 2), `unknown` when it does not open or does not read on this device: no older
+   * one stands behind it. Absent with no state written, which is `active`.
+   */
+  readonly state?: WorkState | "unknown";
   /** The words the app itself sent in this thread that change a value, by their message. */
   readonly sentWords: ReadonlyMap<string, string>;
   /** The `usage` of the bot's `work` slot when one reads, else the newest `usage` among this thread's works' ends that carries a cost: the thread's line. */
@@ -632,7 +638,8 @@ export class ThreadDraft {
 
   /**
    * A field message of the thread (thread fields design 7), in position order: the newest that reads, of the thread's bot for its three slots and of an
-   * app device for the note, wins over the ordinary messages. One that does not read changes nothing but the note's `noteUnreadable`.
+   * app device for the note, wins over the ordinary messages. One that does not read changes nothing but the note's `noteUnreadable`. The state is the
+   * newest an app device wrote, read or not (thread state design 2).
    */
   takeField(m: Message): void {
     const { field } = m;
@@ -646,6 +653,11 @@ export class ThreadDraft {
         this.#set("note", { text: field.value.note, sender, position, time });
         this.#set("noteUnreadable", undefined);
       }
+      return;
+    }
+    if (field.slot === "state") {
+      if (field.senderKind !== "app") return;
+      this.#set("state", field.value?.slot === "state" ? field.value.state : "unknown");
       return;
     }
     const value = field.value;
@@ -881,19 +893,11 @@ export function queued(thread: Thread): ReadonlySet<string> {
 }
 
 /**
- * Whether the bot has not taken the prompt yet: it is sent (no start, no answer) and the thread holds nothing of the bot after it. A word typed in
- * the thread gets a `tell` text and no start, so it stays sent for good: the bot's text under it says it was taken. The opening prompt is settled
- * instead: a page can hold a root whose start and answer are not on it.
+ * Whether the bot has not read the prompt: it is sent, and no start, answer, cut or not-read names it. The bot writes a start for every
+ * prompt it reads, words and commands included (`BotReader` of `src/protocol`), and a thread on the screens is whole.
  */
 export function awaitsBot(thread: Thread, prompt: Ref): boolean {
-  const key = refKey(prompt);
-  if (thread.prompts.get(key) !== "sent") return false;
-  if (thread.root && key === thread.root.key) return thread.settlement === undefined;
-  const at = thread.items.findIndex((item) => item.item === "message" && item.key === key);
-  if (at < 0) return true;
-  return !thread.items
-    .slice(at + 1)
-    .some((item) => item.item !== "message" || item.sender === thread.bot);
+  return thread.prompts.get(refKey(prompt)) === "sent";
 }
 
 /** Whether `m` is a work's end of the session's bot: the line under a reply, which is no reply itself. */

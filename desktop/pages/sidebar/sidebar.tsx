@@ -29,8 +29,10 @@ import { actQueue } from "./model/acts.ts";
 import { afterDone, keptEdit, liveEdit, type SectionEdit } from "./model/menus.ts";
 import {
   channelsSpaced,
+  comingOf,
   countsOf,
   creatingLine,
+  holdsComing,
   holdsUnread,
   homeOf,
   refusalLine,
@@ -89,6 +91,7 @@ export function Sidebar(props: SidebarProps) {
     [snapshot.channels, arrangement.sections],
   );
   const counts = useMemo(() => countsOf(snapshot.channels), [snapshot.channels]);
+  const coming = useMemo(() => comingOf(snapshot.channels), [snapshot.channels]);
   const visible = visibleSections(tree, open);
   const line = sectionsLine(arrangement);
   const creating = creatingLine(channels?.creating, snapshot.channels);
@@ -295,6 +298,7 @@ export function Sidebar(props: SidebarProps) {
       name={rowName(names.channels, id)}
       chosen={chosen === id}
       waiting={counts.get(id) ?? 0}
+      counting={coming.has(id)}
       unread={unread?.has(id) ?? false}
       depth={depth}
       actions={actions}
@@ -332,6 +336,7 @@ export function Sidebar(props: SidebarProps) {
                   depth={group.depth}
                   folded={isFolded}
                   waiting={isFolded ? waitingSum(tree, group.id, counts) : undefined}
+                  counting={isFolded && holdsComing(tree, group.id, coming)}
                   unread={isFolded && unread !== undefined && holdsUnread(tree, group.id, unread)}
                   actions={actions}
                 />

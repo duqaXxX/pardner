@@ -568,7 +568,7 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
   }
 }
 
-/** The link's tag of a field message, with the value of `content`; `undefined` for a tag that names no slot of the four. */
+/** The link's tag of a field message, with the value of `content`; `undefined` for a tag that names no slot. */
 function readFieldTag(tag: unknown, content: string | undefined): MessageField | undefined {
   if (!isRecord(tag) || !FIELD_SLOTS.includes(tag.slot as FieldSlot)) return undefined;
   const slot = tag.slot as FieldSlot;

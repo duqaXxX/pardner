@@ -7,7 +7,7 @@ import type { ArgOf, Events, HostApi, Prefs } from "../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../composer/model/control.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import { createAnswers } from "../requests/cards/store.ts";
-import { type ReadingStore, startReading } from "../shared/reading/store.ts";
+import { isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
 import { type NotifyPrefs, startNotifier } from "./model/notifier.ts";
 import { panelBoard, panelIcon } from "./model/panel.ts";
 
@@ -82,12 +82,17 @@ function dropAtUnpairing(link: PanelLink, drop: () => void): void {
 /** Tells the menu bar item its face, its count and whether a channel can be made, at each change, from the first the gate is known. */
 function tellIcon(host: HostApi, reading: ReadingStore, link: PanelLink): void {
   let told: string | undefined;
+  // What the icon last said of the sessions, the face before any connection at first.
+  let last: Pick<ArgOf<"panel:state">, "face" | "waiting"> = { face: "offline", waiting: 0 };
   const tell = () => {
     const { gate, light, devices } = link.get();
     if (gate === undefined) return;
-    const board = panelBoard(reading.snapshot().reading, Date.now());
+    const { reading: read, history } = reading.snapshot();
+    const icon = panelIcon(panelBoard(read), gate, light);
+    // While a thread is on its way a count may lack it: the icon keeps its last state. A link that is not connected is said at once.
+    if (icon.face === "offline" || !isComing(history)) last = icon;
     const state: ArgOf<"panel:state"> = {
-      ...panelIcon(board, gate, light),
+      ...last,
       canCreate: gate === "paired" && (devices?.rows.length ?? 0) > 0,
     };
     const key = JSON.stringify(state);

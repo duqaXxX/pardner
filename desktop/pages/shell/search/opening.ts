@@ -8,6 +8,7 @@
 import type { Reveal, RevealedRow, RevealRequest } from "../../shared/column/reveal.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { messageAt } from "../../shared/reading/derived.ts";
+import { drawnPositions, type Reach } from "../../shared/reading/drawn.ts";
 import { type Hex, type Ref, refOfKey } from "../../shared/reading/ids.ts";
 import type { Clock } from "./clock.ts";
 import type { Opening } from "./results.ts";
@@ -25,9 +26,9 @@ export interface Drawn {
   readonly key: string;
 }
 
-/** The rows `channel` draws, oldest first: the messages of its timeline, each by its key, as the conversation lists them. */
-export const drawnRows = (channel: Channel): Drawn[] =>
-  channel.timeline.flatMap((position) => {
+/** The rows `channel` draws with its pages at `reach`, oldest first, each by its key: not those the conversation keeps for the person alone (unread, open, own window), so that a hit on one loads the pages down to it. */
+export const drawnRows = (channel: Channel, reach: Reach): Drawn[] =>
+  drawnPositions(channel, reach).flatMap((position) => {
     const message = messageAt(channel, position);
     return message ? [{ position, key: message.key }] : [];
   });

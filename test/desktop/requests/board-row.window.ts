@@ -21,7 +21,6 @@ before(async () => {
 });
 after(() => page.close());
 
-const NOW = at(60);
 const ROW = ".pd-board-row";
 /** The height of a row with an answer to give: title, channel, request and buttons, each on its line. A command with a notice takes a line more. */
 const ANSWERING = 98;
@@ -36,15 +35,13 @@ interface Look {
   away?: boolean;
 }
 
-/** The board's rows of `deck`, each in a column `width` wide, read at `NOW`. */
+/** The board's rows of `deck`, each in a column `width` wide. */
 async function rows(deck: Deck, { noBot, ...look }: Look = {}): Promise<void> {
   await page.load("board.html", { send: { is: "queued", name: QUEUED } });
   await page.until("document.documentElement.dataset.ready === 'true'");
   await page.emit("link:devices", devices({ bot: !noBot }));
   await tell(page, { is: "delivered", views: deck.views as never }, names([[ONE_ID, "#alpha"]]));
-  await page.eval(
-    `void showBoardRows(${literal({ now: NOW, width: 900, compact: false, ...look })})`,
-  );
+  await page.eval(`void showBoardRows(${literal({ width: 900, compact: false, ...look })})`);
   await page.until(`document.querySelector(${literal(ROW)}) !== null`);
   await page.eval("document.fonts.ready.then(() => true)");
   await released();
@@ -423,8 +420,11 @@ test("the popover closes when the row's request changes, and does not come back"
   await page.until(`document.querySelector(${literal(POPOVER)}) === null`);
   await frames(page);
   assert.equal(await exists(POPOVER), false, "it does not open again for the new request");
-  assert.equal(await page.text(DETAIL), " \u00b7 ls /tmp");
+  assert.equal(await page.text(DETAIL), "ls /tmp");
 });
+
+/** The height of a row with its title, its sections, channel and bot, and its detail, each on a line. */
+const THREE_LINES = 62;
 
 // MARK: hostile words
 
@@ -451,6 +451,16 @@ test("a tool name with a line break cannot take the command or Allow off the row
     await page.eval(`getComputedStyle(document.querySelector(".pd-board-lead")).whiteSpace`),
     "nowrap",
   );
+});
+
+test("the title, the channel with the bot and the detail stand on three lines, each under the one before", async () => {
+  await rows(waiting(bash("ls")));
+  const title = await box(".pd-board-title");
+  const where = await box(".pd-board-where");
+  const detail = await box(DETAIL);
+  assert.ok(title.bottom <= where.y + 0.5, "the channel is under the title");
+  assert.ok(where.bottom <= detail.y + 0.5, "the detail is under the channel");
+  assert.ok(Math.abs(where.x - detail.x) < 1, "they start together");
 });
 
 test("a long title, a long channel and a long bot name are cut with an ellipsis; the buttons and the time stand whole", async () => {
@@ -495,7 +505,7 @@ test("the pill of a row with no answer gives way where the panel leaves it narro
   assert.equal(await page.style(`${ROW} .pd-board-pill`, "display"), "none");
   await rows(waiting(bash("ls")), { compact: true, width: 560 + 24, noBot: true });
   assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none", "Stop alone");
-  assert.equal((await box(ROW)).height, 48, "a row with no answer is one line high");
+  assert.equal((await box(ROW)).height, THREE_LINES, "a row with no answer is three lines high");
 });
 
 test("with the panel open Stop is its square alone, 28 wide, and its word is its title", async () => {

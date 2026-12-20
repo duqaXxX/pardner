@@ -31,7 +31,7 @@ export interface ScrollerProps {
 
 /** What is read of the list before a commit changes it. */
 interface Kept {
-  /** The first rows in view, and how far under the list's top the content of each starts. */
+  /** The rows to hold, the first in view, and how far under the list's top the content of each starts. */
   readonly anchors?: readonly { readonly key: string; readonly offset: number }[] | undefined;
   /** Puts the selection back. */
   readonly selection?: (() => void) | undefined;
@@ -117,11 +117,21 @@ export class Scroller extends Component<ScrollerProps> {
 
   private inView(): NonNullable<Kept["anchors"]> {
     const list = this.list.current as HTMLDivElement;
-    const { top } = list.getBoundingClientRect();
+    const { top, bottom } = list.getBoundingClientRect();
     const rows = this.drawn();
-    const first = rows.findIndex(
-      (row) => contentOf(row).getBoundingClientRect().bottom > top + 0.5,
-    );
+    const seen = (row: Element) => contentOf(row).getBoundingClientRect().bottom > top + 0.5;
+    // Older rows arrive under the older-messages row, which may have others above it (a channel's running threads): what is in
+    // view under it is what must not move.
+    const older = (this.rows.current as HTMLDivElement).querySelector(".pd-older");
+    let first = older
+      ? rows.findIndex(
+          (row) =>
+            older.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING &&
+            seen(row) &&
+            row.getBoundingClientRect().top < bottom,
+        )
+      : -1;
+    if (first < 0) first = rows.findIndex(seen);
     if (first < 0) return [];
     return rows.slice(first, first + (this.props.holds ?? 1)).map((row) => ({
       key: row.dataset.row as string,

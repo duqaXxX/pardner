@@ -17,9 +17,10 @@ The functions of this page:
 - [The Electron app gives a thread a window of its own](#the-electron-app-gives-a-thread-a-window-of-its-own)
 - [The Electron app's thread column shows the session's title and data at its head](#the-electron-apps-thread-column-shows-the-sessions-title-and-data-at-its-head)
 - [The Electron app's thread column keeps a note on a thread](#the-electron-apps-thread-column-keeps-a-note-on-a-thread)
+- [The Electron app gives a thread a status: Active, To verify or Done](#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
 - [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
-- [The Electron app's thread column stays at its end and loads older replies at the top](#the-electron-apps-thread-column-stays-at-its-end-and-loads-older-replies-at-the-top)
+- [The Electron app's thread column stays at its end](#the-electron-apps-thread-column-stays-at-its-end)
 - [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
 - [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
 - [The Electron app shows a hook that failed under the call or the agent it ran for](#the-electron-app-shows-a-hook-that-failed-under-the-call-or-the-agent-it-ran-for)
@@ -58,9 +59,9 @@ The functions of this page:
   window, and any number of threads can have one. The window opens 640 wide and as high as the main window, can be
   made as small as 320 by 400, has a title bar with the session's title, the channel and the bot, and is listed in
   the Window menu. A session title longer than 80 characters is cut there.
-- The window does what the column does: the head with its note, the replies, requests, the activity row with Stop and
+- The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
   its tasks, and the composer. Its head has no magnifier and no close button. Its `…`
-  menu is always there: `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
+  menu is always there: `Status` for a session, `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
   window opened from it (a reply, a table, a file, the composer) opens on its screen.
 - Opening a detached thread raises its window: from its summary, its row on the sessions board, a search result,
   which also scrolls the window to the row and marks it, a notification and the menu bar panel. The board's and the
@@ -87,9 +88,10 @@ The functions of this page:
 ### Details
 
 - The head holds the session's title on one line, once the bot has sent one.
-- Its `…` button (`Thread actions`) offers [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a
+- Its `…` button (`Thread actions`) offers, for a session, [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done),
+  then [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a
   device of the person wrote the opening message, `Delete Thread…`. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
-  once the app holds the opening message, and before the `ⓘ` the magnifier `Search in this thread`, which opens
+  once the app holds the opening message, before the `ⓘ` the status tag of a `To verify` or `Done` thread (in the right column with the panel selector the tag ends the title's line under it), and before them the magnifier `Search in this thread`, which opens
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
@@ -110,7 +112,7 @@ The functions of this page:
   shown once, by the name in the bot's model list. A thread set to
   `Off` shows none. An advisor that ranks below the session's model is shown although Claude Code does not attach it.
 - The title, the `settings`, the session line and the cost each come from the newest
-  [field message](../architecture/turns.md#a-threads-field-messages) of the thread's bot, which the app holds whenever
+  [field message](../architecture/field-messages.md#a-threads-field-messages) of the thread's bot, which the app holds whenever
   it holds the opening message, so they do not depend on how much of the thread is loaded. A value with no readable
   field message, as in a thread of an older bot, is read from the bot's messages the app holds.
 
@@ -161,6 +163,34 @@ The functions of this page:
   `A newer note cannot be read on this device.` and is not saved.
 - The note is no message of the thread: it draws no row and counts as no reply.
 
+## The Electron app gives a thread a status: Active, To verify or Done
+
+- Test suite: `test/desktop/thread/state.window.ts`, `test/desktop/conversation/state.window.ts`, `test/desktop/shared/state.test.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/protocol/app-link-paged.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet: right click a session with a real pointer and pick `To verify` on one Mac with the bot off, then open the channel on a second Mac: the thread shows `To verify` under its opening message and in its head
+
+### Details
+
+- A session's thread is `Active`, `To verify` or `Done`. A thread nobody has set is `Active`.
+- You change it from a menu: a right click on the session's block in the channel, on its row of the sessions board or
+  on its opening message in the thread column offers `Status`, and so does the thread's `…` button. The three values
+  are listed with the current one checked, and a pick saves it.
+- A tag says `To verify` or `Done`: beside the thread's summary under the opening message, in the thread's head and on
+  the thread's row of the sessions board. It is no button, and an `Active` thread has none.
+- The status is yours to set. A message, a command, an answer to a request or the end of a run leaves it as it is, so a
+  `Done` thread you write in stays `Done`. The bot does not see it, and it can be set while the bot is offline or
+  removed.
+- A picked value shows at once, offline too, and is sent when the link is back.
+- A pick that cannot be sent, or that the relay refuses, says `Not saved.` where the tag stands, and the thread keeps
+  its saved value. It stays until your next pick.
+- While the newest status cannot be read on this Mac, there is no tag and `Status` is disabled.
+- A thread that is no session (a message between people, or a typed word's) has no status.
+- After the first screen, the app downloads every thread's status and, whole, each thread that is not `Done`, however
+  old it is.
+- A thread appears only once all its messages have arrived, in a channel, in the panel and on the board, so what is
+  said of it (its status, its replies, `Waiting for you`) is read from the whole of it.
+
 ## The Electron app's thread column lists the opening message and the replies by day
 
 - Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/rows/thread-rows.test.ts`
@@ -199,7 +229,7 @@ The functions of this page:
 - A scheduled run opens with `Scheduled task started at HH:mm`.
 - A request is a [card that answers it](desktop-requests.md#the-electron-app-answers-a-bots-request-with-a-card-of-its-type).
 
-## The Electron app's thread column stays at its end and loads older replies at the top
+## The Electron app's thread column stays at its end
 
 - Test suite: `test/desktop/thread/list-scroll.window.ts`, `test/desktop/column/follow.test.ts`
 - Probe: n/a: the app does not use the SDK
@@ -210,8 +240,7 @@ The functions of this page:
 
 - A thread opens at its newest reply; a short one starts under the top. While the end is in view the list stays
   there, and a reader who scrolled up is not moved.
-- While older replies may exist, reaching the top asks for them. They appear between the opening message and the
-  replies held: the first reply in view stays where it is, so the opening message leaves the view upward.
+- A thread is drawn with all its replies or not at all, so reaching the top of the column loads nothing more.
 - A test paints a thread of 1,000 rows in under 3 s, a limit with room for a slow CI runner (153 ms on an
   Apple silicon Mac with Electron 45.6.1, 2026-12-09).
 
@@ -227,6 +256,7 @@ The functions of this page:
 - A message and an answer offer what they offer in
   [the conversation](desktop-conversation.md#the-electron-apps-context-menus-copy-a-message-and-offer-its-deletion),
   with `Delete Thread…` on the opening message. Text is selected one message at a time, as there.
+- On a session's thread the opening message offers [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) first; no other message does.
 - A bot's notice offers `Copy` of its whole text and the deletion.
 - A call, a fold, a preview and a request offer `Delete…` of their exchange alone.
 - A scheduled run's line, a count of messages that cannot be read, a day word and the count of replies have no

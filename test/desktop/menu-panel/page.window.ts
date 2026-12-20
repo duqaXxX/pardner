@@ -28,7 +28,7 @@ import {
 import { freeze, pressAt, release } from "../window/held-timer.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { calls, devices, frames, names, PREFS, tell } from "../window/shell.ts";
+import { arrived, calls, devices, frames, names, PREFS, tell } from "../window/shell.ts";
 
 let page: Page;
 before(async () => {
@@ -102,6 +102,7 @@ async function paired(deck: Deck = new Deck(), fixtures: Fixtures = {}): Promise
   await page.emit("link:light", "connected");
   await page.emit("link:devices", devices());
   await deliver(deck);
+  await tell(page, arrived);
   await page.until(has(".pd-panel-header"));
   await page.eval("document.fonts.ready.then(() => true)");
   await released();
@@ -392,7 +393,6 @@ test("a running row is three lines: the title and the time, the channel and the 
   assert.ok(detail.top >= stop.bottom - 1, "the activity is under Stop");
   assert.ok(near(detail.left, title.left), "the activity is under the title's words");
   assert.ok(near(detail.right, time.right), "the activity has the line's whole width");
-  assert.equal(await page.style(".pd-board-sep", "display"), "none", "no leading dot");
   assert.equal(await page.text(".pd-board-channel"), "#demo");
   assert.equal(await page.text(".pd-board-bot bdi"), "Carol (DEV)");
   assert.deepEqual(await unusable(".pd-board-channel"), []);
@@ -450,7 +450,6 @@ for (const [kind, request, words] of [
     assert.ok(near(first.left, title.left), "the buttons start under the title's words");
     assert.ok(level(first, second) && level(first, stop), "the three buttons are on one line");
     assert.ok(first.right <= second.left && second.right <= stop.left, "in their order");
-    assert.equal(await page.style(".pd-board-sep", "display"), "none", "no leading dot");
     assert.equal(await page.text(".pd-board-bot bdi"), "Carol (DEV)");
     assert.deepEqual(
       await page.eval(
@@ -853,6 +852,7 @@ test("the panel's box names a bot with no valid login", async () => {
 
 test("the menu bar item is told the face, the count and whether a channel can be made, once for each change", async () => {
   await load();
+  await tell(page, arrived);
   await frames(page);
   assert.deepEqual(await states(), [], "nothing before the gate is known");
   const told = async (state: object) => {
@@ -880,6 +880,18 @@ test("the menu bar item is told the face, the count and whether a channel can be
   await deliver(deck);
   await frames(page);
   assert.equal((await states()).length, count, "nothing changed for the icon");
+
+  // While a thread is on its way the item keeps what it last said, and the panel counts nothing.
+  await tell(page, { is: "coming", value: { do: "coming", all: true, channels: [] } });
+  deck.waiting("and this", bash("ls"), ONE, 7, 9);
+  await deliver(deck);
+  await frames(page);
+  assert.equal((await states()).length, count, "kept while a thread is on its way");
+  assert.equal(await page.text(".pd-panel-header span"), "");
+  assert.equal(await exists(".pd-panel-header .pd-spinner"), true);
+  await tell(page, arrived);
+  await told({ face: "waiting", waiting: 2, canCreate: true });
+  assert.equal(await exists(".pd-panel-header .pd-spinner"), false);
 
   await page.emit("link:light", "unreached");
   await told({ face: "offline", waiting: 0, canCreate: true });

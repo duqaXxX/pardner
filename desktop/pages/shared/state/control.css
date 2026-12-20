@@ -1,0 +1,25 @@
+/* The tag of a thread's status: a capsule of the pill's height, in the summary, in the thread's head and on the board's row. */
+.pd-state-control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+}
+
+.pd-state {
+  height: var(--pill-height);
+  padding: 0 var(--space-gap);
+  border-radius: 999px;
+  background: var(--color-raised);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: var(--pill-height);
+  white-space: nowrap;
+}
+
+.pd-state-failed {
+  color: var(--color-del-text);
+  font-size: 12px;
+  white-space: nowrap;
+}

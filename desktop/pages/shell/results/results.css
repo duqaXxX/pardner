@@ -160,6 +160,25 @@
   white-space: nowrap;
 }
 
+/* A chip that is an icon: a button of the header like its others, filled while its choice is not the usual one. */
+.pd-results-chip[data-icon] {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  color: var(--color-muted);
+}
+
+.pd-results-chip[data-icon]:hover {
+  color: var(--color-text);
+}
+
+.pd-results-chip[data-icon][data-marked] {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+}
+
 .pd-results-chip-scope {
   padding-right: 4px;
 }
@@ -183,6 +202,13 @@
 .pd-results-chip-menu {
   right: auto;
   left: 0;
+}
+
+.pd-results-chip-heading {
+  padding: 4px 8px 2px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .pd-results-chip-choice {

@@ -218,12 +218,12 @@ test("the head's Delete Thread… follows the device list, beside the note", asy
     return menu.items.map((item) => item.label);
   };
   // `Detach` is the main window's, with or without a deletion to offer (#115); a separator has no label.
-  const offered = ["Detach", undefined, "Delete Thread…"];
+  const offered = ["Status", undefined, "Detach", undefined, "Delete Thread…"];
   assert.deepEqual(await labels(), offered);
   const all = devices();
   await page.emit("link:devices", { ...all, rows: all.rows.filter((r) => r.kind === "bot") });
   await frames(page);
-  assert.deepEqual(await labels(), ["Detach"]);
+  assert.deepEqual(await labels(), ["Status", undefined, "Detach"]);
   assert.equal(await count(page, `${PANEL} [aria-label="Note"]`), 1);
   await page.emit("link:devices", all);
   await frames(page);

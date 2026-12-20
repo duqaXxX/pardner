@@ -1,11 +1,13 @@
 /**
  * A channel as a conversation, oldest at the top: the fault line, then the list of the channel's own
  * messages with a separator at each day, under a row that asks the older ones. A spinner stands for the list until the channel's first go
- * ends, over what is being sent to the channel. Every message is in the document: nothing is drawn lazily
- * or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right
+ * ends, over what is being sent to the channel. Every message the list draws is in the document, none lazily or virtualised: it draws no
+ * thread the state filter hides, and an old thread below the floor only while something asks for it, above that row. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right
  * click `shared/column/context-menu.ts`'s.
  */
-import { Fragment, type MouseEvent, type ReactNode, useSyncExternalStore } from "react";
+import { Fragment, type MouseEvent, type ReactNode, useMemo, useSyncExternalStore } from "react";
+import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { OutboxItem } from "../../host-interface.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
 import { useFirstGo } from "../shared/column/first-go.ts";
@@ -18,15 +20,20 @@ import type { FileStore } from "../shared/files/store.ts";
 import { type BotsPresence, runsAway } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
 import { messageAt } from "../shared/reading/derived.ts";
+import { drawnPositions, reached } from "../shared/reading/drawn.ts";
 import type { History } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { dayLabels } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { isSession } from "../shared/reading/thread.ts";
 import { channelJoins, opensThread } from "../shared/rows/grouping.ts";
 import { offlineBot } from "../shared/rows/sender.ts";
+import type { StateSources } from "../shared/state/control.tsx";
+import { stateView } from "../shared/state/state.ts";
 import { type BlockProps, MessageBlock } from "./block.tsx";
 import { promptQueued, sendersOf } from "./model.ts";
+import { hiddenByState } from "./state-filter.ts";
 import "./conversation.css";
 
 export interface ConversationProps {
@@ -36,6 +43,8 @@ export interface ConversationProps {
   open: string | undefined;
   /** The keys of the threads with a reply not read, none when absent. */
   unread?: ReadonlySet<string> | undefined;
+  /** The keys of the threads that have their own window, none when absent. */
+  detached?: ReadonlySet<string> | undefined;
   presence: BotsPresence;
   /** The link stopped sending in this channel. */
   faulted: boolean;
@@ -49,8 +58,12 @@ export interface ConversationProps {
   /** The requests to bring a thread's message to the top. */
   reveal?: Reveal | undefined;
   menus: Menus;
+  /** What a session's status is shown and written through under its message; without it no status tag. */
+  states?: StateSources | undefined;
   /** What is being sent to the channel, under its messages. */
   pending?: ReactNode;
+  /** The thread states the channel shows; every thread when absent. */
+  shown?: readonly WorkState[] | undefined;
 }
 
 function Messages({
@@ -58,6 +71,7 @@ function Messages({
   reading,
   open,
   unread,
+  detached,
   presence,
   files,
   opens,
@@ -67,21 +81,92 @@ function Messages({
   reveal,
   pending,
   older,
+  floor,
   onContextMenu,
-}: Omit<ConversationProps, "reading" | "channel" | "faulted" | "menus"> & {
+  state,
+  shown,
+  outbox,
+}: Omit<ConversationProps, "reading" | "channel" | "faulted" | "menus" | "states"> & {
+  state: BlockProps["state"];
+  /** This device's messages on their way in the channel: a state picked here stands before it is read back. */
+  outbox: readonly OutboxItem[] | undefined;
   onContextMenu(event: MouseEvent): void;
   channel: Channel;
   reading: ReadingState;
   /** Where the channel's older messages stand: `first` once its first one is held. */
   older: "first" | "asking" | "more";
+  /** Where the channel's pages stand (`HistoryState.floors`). */
+  floor: number | undefined;
 }) {
   const day = useToday();
-  const messages = channel.timeline.flatMap((position) => messageAt(channel, position) ?? []);
+  const reach = { floor, done: older === "first" };
+  // Below the floor, also the threads the person has a reason to find here: unread, open, or in a window of their own (`#channel`).
+  const keeps = (key: string) =>
+    key === open || (unread?.has(key) ?? false) || (detached?.has(key) ?? false);
+  const loaded = drawnPositions(channel, reach, keeps).flatMap(
+    (position) => messageAt(channel, position) ?? [],
+  );
+  const messages = shown
+    ? loaded.filter(
+        (message) => !hiddenByState(channel.threads.get(message.key), channel, shown, outbox),
+      )
+    : loaded;
+  // The older-messages row stands at the floor: what lies under it has no gap, what stands above it was not reached.
+  const below = messages.findIndex((message) => reached(reach, message.position));
+  const at = below < 0 ? messages.length : below;
+  // Counted over what is loaded, the hidden threads too: a page the filter hides whole still has the row ask the next one.
+  const under = loaded.filter((message) => reached(reach, message.position)).length;
   const days = dayLabels(
     messages.map((message) => message.time),
     Date.now(),
   );
-  const joins = channelJoins(channel, open);
+  const joins = channelJoins(channel, open, messages);
+  const rows = messages.map((message, index) => {
+    const thread = channel.threads.get(message.key);
+    const bot = thread?.bot;
+    return (
+      <Fragment key={message.key}>
+        {days[index] !== undefined && <div className="pd-day">{days[index]}</div>}
+        <MessageBlock
+          channel={channel.id}
+          message={message}
+          thread={thread}
+          senders={sendersOf(message, thread, reading)}
+          // Under the older-messages row a message keeps its head.
+          joins={index !== at && joins.has(message.position)}
+          selected={opensThread(message, channel, open)}
+          queued={promptQueued(message, thread)}
+          unread={unread?.has(message.key) ?? false}
+          offline={offlineBot(message, thread, presence, reading)}
+          away={thread !== undefined && runsAway(thread, presence)}
+          folder={bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder}
+          today={day}
+          files={files}
+          state={state}
+          opens={opens}
+          onOpenThread={onOpenThread}
+          onOpenReply={onOpenReply}
+          done={
+            thread !== undefined && isSession(thread) && stateView(thread, outbox).state === "done"
+          }
+        />
+      </Fragment>
+    );
+  });
+  if (pages && older !== "first")
+    // Keyed, so that the row stays the one it was where the floor moves it.
+    rows.splice(
+      at,
+      0,
+      <OlderRow
+        key="older"
+        pages={pages}
+        channel={channel.id}
+        rows={under}
+        gap={at > 0}
+        asking={older === "asking"}
+      />,
+    );
   return (
     <Scroller
       channel={channel.id}
@@ -89,45 +174,14 @@ function Messages({
       reveal={reveal}
       onContextMenu={onContextMenu}
     >
-      {pages && older !== "first" && (
-        <OlderRow
-          pages={pages}
-          channel={channel.id}
-          rows={channel.timeline.length}
-          asking={older === "asking"}
-        />
-      )}
-      {messages.map((message, at) => {
-        const thread = channel.threads.get(message.key);
-        const bot = thread?.bot;
-        return (
-          <Fragment key={message.key}>
-            {days[at] !== undefined && <div className="pd-day">{days[at]}</div>}
-            <MessageBlock
-              channel={channel.id}
-              message={message}
-              thread={thread}
-              senders={sendersOf(message, thread, reading)}
-              joins={joins.has(message.position)}
-              selected={opensThread(message, channel, open)}
-              queued={promptQueued(message, thread)}
-              unread={unread?.has(message.key) ?? false}
-              offline={offlineBot(message, thread, presence, reading)}
-              away={thread !== undefined && runsAway(thread, presence)}
-              folder={bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder}
-              today={day}
-              files={files}
-              opens={opens}
-              onOpenThread={onOpenThread}
-              onOpenReply={onOpenReply}
-            />
-          </Fragment>
-        );
-      })}
+      {rows}
       {pending}
     </Scroller>
   );
 }
+
+/** A subscription that says nothing, for a column with no status tag. */
+const NO_LINK = () => () => {};
 
 /** The column of the channel `channel`: its messages, a spinner while they are first read (over the rows on their way), or nothing while the reading does not hold it. */
 export function Conversation({
@@ -135,14 +189,24 @@ export function Conversation({
   channel: id,
   faulted,
   menus,
+  states,
   ...rest
 }: ConversationProps) {
   const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
+  // One object while what it holds is the same: a block is drawn again when it is another.
+  const state = useMemo(() => states && { store, sources: states }, [store, states]);
   const channel = reading.channels.get(id);
+  const outbox = useSyncExternalStore(
+    states?.link.subscribe ?? NO_LINK,
+    () => states?.link.get().channels?.outboxes[id],
+  );
   const older = useSyncExternalStore(store.subscribe, () => {
     const { done, asking } = store.snapshot().history;
     return done.has(id) ? "first" : asking.has(id) ? "asking" : "more";
   });
+  const floor = useSyncExternalStore(store.subscribe, () =>
+    store.snapshot().history.floors.get(id),
+  );
   const loaded = useSyncExternalStore(store.subscribe, () => store.snapshot().history.loaded);
   // No go is left to wait for: it ended, its first message is held, or none will end.
   const ended = useSyncExternalStore(store.subscribe, () => {
@@ -177,9 +241,12 @@ export function Conversation({
           <Messages
             key={id}
             {...rest}
+            state={state}
+            outbox={outbox}
             channel={channel}
             reading={reading}
             older={older}
+            floor={floor}
             onContextMenu={popMenu}
           />
         ))}

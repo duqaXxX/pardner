@@ -18,12 +18,11 @@ import {
   takeArrangement,
 } from "../../../desktop/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
-import { at, BOT, BOT_ID, bash, Deck, ONE, ONE_ID, PANELS, TWO, TWO_ID } from "../requests/deck.ts";
+import { BOT, BOT_ID, bash, Deck, ONE, ONE_ID, PANELS, TWO, TWO_ID } from "../requests/deck.ts";
 
 type Light = Events["link:light"];
 
-const NOW = at(1000);
-const board = (reading: ReadingState) => panelBoard(reading, NOW);
+const board = (reading: ReadingState) => panelBoard(reading);
 const icon = (
   reading: ReadingState,
   light: Light | undefined = "connected",
@@ -190,7 +189,7 @@ test("a running row whose bot goes offline says so, and the icon stays running",
   const deck = new Deck();
   deck.start(deck.prompt("write the docs", ONE, 0), ONE, 1);
   const at = (present: string[]) =>
-    panelBoard(deck.reading, NOW, { light: "connected", present, activeBots: new Set([BOT_ID]) });
+    panelBoard(deck.reading, { light: "connected", present, activeBots: new Set([BOT_ID]) });
   assert.deepEqual(
     at([]).running.map((row) => row.chip),
     ["Bot offline"],

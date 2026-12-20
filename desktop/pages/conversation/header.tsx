@@ -1,20 +1,25 @@
 /**
  * The channel's header: `#name` and, after it, the folder's path below the bot's root with what new threads start with
- * (`channelFacts`), on one line, with `← Results` before the name while the search's list waits; then the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
+ * (`channelFacts`), on one line, with `← Results` before the name while the search's list waits; then the filter button of the threads' statuses, the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
  * panel has its button while the column offers it. A narrow column cuts the facts before the name.
  */
 import { useSyncExternalStore } from "react";
-import type { HostApi } from "../../host-interface.ts";
+import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { HostApi, OutboxItem } from "../../host-interface.ts";
 import type { Offered, Panel, Side } from "../panels/column/side.ts";
 import { type ChannelFacts, channelFacts } from "../settings/channel-model.ts";
 import { Button } from "../shared/components/button.tsx";
+import { WORK_STATES } from "../shared/reading/field-content.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { STATE_WORDS } from "../shared/state/state.ts";
 import { FactValues } from "../shared/usage/fact-values.tsx";
+import { ChipMenu } from "../shell/results/chip-menu.tsx";
 import { RESULTS_BACK } from "../shell/search/words.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
+import { filterWords, hiddenByState, isUnchanged } from "./state-filter.ts";
 import "./header.css";
 
 const PANELS: readonly { panel: Panel; label: string; glyph: string }[] = [
@@ -43,6 +48,7 @@ export function ChannelHeader({
   shown,
   onPanel,
   onBack,
+  filter,
 }: {
   channel: Hex;
   source: SidebarSource;
@@ -59,7 +65,23 @@ export function ChannelHeader({
   onPanel(panel: Panel): void;
   /** `← Results`: the search's list waits behind it; without it the button is not drawn. */
   onBack?: (() => void) | undefined;
+  /** The states the conversation shows, and the threads with a reply not read, for the dot of one it hides. */
+  filter: {
+    shown: readonly WorkState[];
+    unread: ReadonlySet<string>;
+    outbox: readonly OutboxItem[] | undefined;
+    onToggle(state: WorkState): void;
+  };
 }) {
+  const hidesUnread = useSyncExternalStore(reading.subscribe, () => {
+    const held = reading.snapshot().reading.channels.get(channel);
+    return (
+      held !== undefined &&
+      [...filter.unread].some((key) =>
+        hiddenByState(held.threads.get(key), held, filter.shown, filter.outbox),
+      )
+    );
+  });
   const name = useSyncExternalStore(source.subscribe, () => bareChannelName(channel, source.get()));
   // One string, not the object: a snapshot that is a new object each time never settles. JSON keeps any character of the facts whole.
   const facts = useSyncExternalStore(reading.subscribe, () => {
@@ -109,6 +131,31 @@ export function ChannelHeader({
           </>
         )}
       </span>
+      <ChipMenu
+        chip="state"
+        text={filterWords(filter.shown)}
+        heading="Status"
+        marked={!isUnchanged(filter.shown)}
+        icon={
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              d="M2 4h12M4.5 8h7M6.5 12h3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        }
+        ticks
+        dot={hidesUnread ? "Unread reply in a hidden thread" : undefined}
+        choices={WORK_STATES.map((state) => ({
+          key: state,
+          label: STATE_WORDS[state],
+          checked: filter.shown.includes(state),
+          onSelect: () => filter.onToggle(state),
+        }))}
+      />
       {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, glyph }) => (
         <Button
           key={panel}

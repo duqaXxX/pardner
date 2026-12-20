@@ -112,6 +112,14 @@ export const showsEmptyRow = (tree: Tree, group: Group): boolean =>
 export const countsOf = (held: readonly SidebarChannel[]): ReadonlyMap<Hex, number> =>
   new Map(held.map((channel) => [channel.id, channel.waiting]));
 
+/** The channels whose count may lack a thread that is on its way. */
+export const comingOf = (held: readonly SidebarChannel[]): ReadonlySet<Hex> =>
+  new Set(held.flatMap((channel) => (channel.coming ? [channel.id] : [])));
+
+/** Whether the section or one under it holds such a channel: its folded header says no number. */
+export const holdsComing = (tree: Tree, section: string, coming: ReadonlySet<Hex>): boolean =>
+  subtreeOf(tree, section).some((group) => group.channels.some((channel) => coming.has(channel)));
+
 /** What a folded section hides: the waiting counts of its channels and its subsections', none while that is zero. */
 export function waitingSum(
   tree: Tree,

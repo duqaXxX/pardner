@@ -18,7 +18,6 @@ import type { Stub } from "./reading.ts";
 
 // The conversation kinds of 6.4's table the rules below read.
 const KIND_PROMPT = 2;
-const KIND_PART = 4;
 const KIND_ANSWER = 5;
 const KIND_CUT = 6;
 const KIND_UNREAD = 7;
@@ -42,19 +41,29 @@ export const membersOf = (heads: readonly Stub[], root: Reference): Stub[] => {
 };
 
 /**
+ * Every root of a channel (a header with a `to` and no `thread`) by its `refKey`, with the messages of its thread as `membersOf` has them,
+ * found in one pass over `heads`.
+ */
+export function threadsOf(heads: readonly Stub[]): Map<string, Stub[]> {
+  const roots = new Map<string, Stub[]>();
+  for (const s of heads) if (s.h.to && !s.h.thread) roots.set(rootKey(s), []);
+  for (const s of heads) {
+    const { thread, re } = s.h;
+    for (const key of new Set([rootKey(s), thread && refKey(thread), re && refKey(re)]))
+      if (key) roots.get(key)?.push(s);
+  }
+  return roots;
+}
+
+/**
  * The threads of a channel that are open by their headers, by the root's `refKey` (4.3 point 4): the root has a `to` (the thread's bot)
  * and the thread holds a prompt no answer, cut or not-read notice of that bot names, or a request of that bot no edit of that bot names.
  * Wider than the fold on purpose: a reply closes nothing, and the fold alone decides a thread's state over the messages it is given.
  */
 export function openThreads(heads: readonly Stub[]): Map<string, Stub[]> {
-  const roots = new Map<string, Stub[]>();
-  for (const s of heads) if (s.h.to && !s.h.thread) roots.set(rootKey(s), []);
+  const roots = threadsOf(heads);
   const [ended, edited] = [new Set<string>(), new Set<string>()];
-  for (const s of heads) {
-    const { h } = s;
-    const own = rootKey(s);
-    for (const key of new Set([own, h.thread && refKey(h.thread), h.re && refKey(h.re)]))
-      if (key) roots.get(key)?.push(s);
+  for (const { h } of heads) {
     if (h.re && [KIND_ANSWER, KIND_CUT, KIND_UNREAD].includes(h.kind))
       ended.add(idKey(h.sender) + refKey(h.re));
     if (h.re && h.kind === KIND_EDIT) edited.add(idKey(h.sender) + refKey(h.re));
@@ -134,28 +143,7 @@ export function newestFields(
   return [...newest.values()];
 }
 
-/**
- * The roots a page asks or keeps under it (thread fields design 6 point 1), as `refKey`s: each message at `positions`, and each root `held`
- * holds that one of them names by its `thread`.
- */
-export function pageRoots(
-  heads: readonly Stub[],
-  positions: readonly number[],
-  held: (position: number) => boolean,
-): Set<string> {
-  const asked = new Set(positions);
-  const at = new Map(heads.map((s) => [rootKey(s), s]));
-  const roots = new Set<string>();
-  for (const s of heads) {
-    if (!asked.has(s.position)) continue;
-    roots.add(rootKey(s));
-    const top = s.h.thread && at.get(refKey(s.h.thread));
-    if (top && held(top.position)) roots.add(rootKey(top));
-  }
-  return roots;
-}
-
-/** What a page asks (5.2, 5.3), the lowest position of its newest messages (the new floor) and whether nothing older is left to ask. */
+/** The newest messages a page asks for (5.2, 5.3), the lowest position of them (the new floor) and whether nothing older is left to ask. */
 export interface Page {
   positions: number[];
   lowest: number | undefined;
@@ -163,72 +151,27 @@ export interface Page {
 }
 
 /**
- * `seeds` and what they name, and so on down, among the messages below `floor` that `asks` takes (5.2's closure): what a message's `re`
- * names (directly, or the prompt whose answer a part names) and, when `threads` is set, the root it names by its `thread`, unless `isField`
- * says it is a field message (thread fields design 6 point 6). A page walks it from its newest messages and a drop from the messages it
- * keeps (5.4). Positions, the seeds' included.
- */
-export function closureOf(
-  heads: readonly Stub[],
-  floor: number,
-  seeds: readonly Stub[],
-  asks: (s: Stub) => boolean,
-  answerOf: (prompt: Stub) => string,
-  isField: (s: Stub) => boolean,
-  threads = true,
-): Set<number> {
-  const positions = new Set(seeds.map((s) => s.position));
-  const byRef = new Map(heads.filter((s) => s.position < floor).map((s) => [rootKey(s), s]));
-  const answers = new Map<string, Stub>();
-  let filled = false; // the prompts' answer names are made once, at the first part
-  const named = (s: Stub): (Stub | undefined)[] => {
-    const { re, thread, kind } = s.h;
-    if (kind === KIND_PART && !filled) {
-      filled = true;
-      for (const p of heads)
-        if (p.h.kind === KIND_PROMPT && p.position < floor) answers.set(answerOf(p), p);
-    }
-    const at = (r: Reference | undefined) => (r ? byRef.get(refKey(r)) : undefined);
-    // A field's root comes with the root's own page (thread fields design 6 point 6): a field held today keeps no old root, and a page never brings one.
-    const root = threads && !isField(s) ? at(thread) : undefined;
-    return [at(re), re ? answers.get(idKey(re.name)) : undefined, root];
-  };
-  const queue = [...seeds];
-  for (let s = queue.shift(); s; s = queue.shift())
-    for (const n of named(s))
-      if (n && asks(n) && !positions.has(n.position)) {
-        positions.add(n.position);
-        queue.push(n);
-      }
-  return positions;
-}
-
-/**
- * The page of a channel, or of the thread rooted at `root`: the newest `PAGE` messages below `floor` that `held` does not hold, with
- * the messages their `re` names (directly, or the prompt whose answer a part names) and, in a channel, the root each names by its
- * `thread`, and so on down, below the floor. A thread's page keeps to the thread's members and always asks its root. Ascending, so that a named message is
- * taken before what names it and a deletion's closure through `re` is fed in order (A2). `answerOf` gives the name a prompt's answer has.
- * A field message (`isField`) takes none of the `PAGE` places and leaves nothing older to ask: it comes with its root (thread fields design 6 point 6).
+ * The page of a channel, or of the thread rooted at `root`: the newest `count` messages below `floor` that `held` does not hold, as
+ * positions, ascending. The link asks each with the whole of its thread (whole-threads design 4). A field message (`isField`) takes none
+ * of the `count` places and leaves nothing older to ask: it comes with its thread (thread fields design 6 point 6).
  */
 export function pageOf(
   heads: readonly Stub[],
   floor: number,
   held: (position: number) => boolean,
-  answerOf: (prompt: Stub) => string,
   isField: (s: Stub) => boolean,
   root?: Reference,
+  count = PAGE,
 ): Page {
   const members = root && new Set(membersOf(heads, root).map((s) => s.position));
-  const asks = (s: Stub) => !held(s.position) && (!members || members.has(s.position));
-  const below = heads.filter((s) => s.position < floor && asks(s) && !isField(s));
-  const newer = below.slice(-PAGE);
-  const lowest = newer[0]?.position;
-  const positions = closureOf(heads, floor, newer, asks, answerOf, isField, !members);
-  const top = root && members && heads.find((s) => rootKey(s) === refKey(root));
-  if (top && asks(top)) positions.add(top.position);
-  return {
-    positions: [...positions].sort((a, b) => a - b),
-    lowest,
-    done: below.length <= PAGE,
-  };
+  const below = heads.filter(
+    (s) =>
+      s.position < floor &&
+      !held(s.position) &&
+      (!members || members.has(s.position)) &&
+      !isField(s),
+  );
+  const positions = below.slice(-count).map((s) => s.position);
+  // A thread's page brings the whole thread: nothing of it is left to ask.
+  return { positions, lowest: positions[0], done: !!root || below.length <= count };
 }

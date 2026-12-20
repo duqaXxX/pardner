@@ -32,7 +32,7 @@ export function ThreadPanel({
   ...list
 }: Omit<ThreadListProps, "reveal"> & {
   menus: Menus;
-  /** What the head's note is written through. */
+  /** What the head's note and state are written through. */
   notes: NoteSources;
   /** The head's close button, which a thread's own window has none of. */
   onClose?: () => void;

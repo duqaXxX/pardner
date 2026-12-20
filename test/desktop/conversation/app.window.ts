@@ -81,8 +81,10 @@ test("the header is the title row alone above its line, 54 high in both themes",
     assert.equal(title.left - header.left, 20);
   }
   assert.deepEqual(
-    await page.eval(`[...document.querySelectorAll("#pd-header button")].map((e) => e.ariaLabel)`),
-    ["Files on the bot machine", "Channel actions"],
+    await page.eval(
+      `[...document.querySelectorAll("#pd-header button")].map((e) => e.ariaLabel ?? e.textContent)`,
+    ),
+    ["Status: Active, To verify", "Files on the bot machine", "Channel actions"],
   );
   assert.equal(await page.style(ACTIONS, "app-region"), "no-drag");
 });

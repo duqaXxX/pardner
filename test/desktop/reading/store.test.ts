@@ -9,6 +9,7 @@ import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import {
   type HistoryDoor,
   type HistoryFeed,
+  isComing,
   type ReadingStore,
   startReading,
 } from "../../../desktop/pages/shared/reading/store.ts";
@@ -736,11 +737,31 @@ test("loaded, unreached and a reset say where the start stands", () => {
   assert.equal(history().startEnded, false, "a channel with no page shown yet");
   link.reading({ is: "unreached" });
   assert.deepEqual([history().stopped, history().startEnded], [true, true]);
+  assert.equal(isComing(history()), false, "no read ends: what is held is all there is to say");
+  link.reading({ is: "reached" });
+  assert.equal(history().stopped, false, "a later dial got there");
+  assert.equal(isComing(history()), true, "what is on its way is counted no more as whole");
   link.reading({ is: "reset" });
   assert.deepEqual(
     [history().loaded, history().stopped, history().startEnded],
     [false, false, false],
   );
+});
+
+test("`states` says the link holds them, until a reset or a changed incarnation", () => {
+  const { link, store } = started();
+  const stated = () => store.snapshot().history.stated;
+  link.reading({ is: "loaded" });
+  assert.equal(stated(), false);
+  link.reading({ is: "states" });
+  assert.equal(stated(), true);
+  link.reading(delivered({ do: "incarnation", changed: false }));
+  assert.equal(stated(), true);
+  link.reading(delivered({ do: "incarnation", changed: true }));
+  assert.equal(stated(), false);
+  link.reading({ is: "states" });
+  link.reading({ is: "reset" });
+  assert.equal(stated(), false);
 });
 
 test("a view that ends the connection stops the reads, and a changed incarnation asks the start set again", () => {
@@ -833,6 +854,7 @@ test("what the history writes reaches the snapshot: with its event as one notifi
   assert.equal(told, 1, "the write and the fold of one batch");
   assert.equal(store.snapshot().history.boardAsking, true);
   link.reading({ is: "loaded" });
+  link.reading({ is: "coming", value: { do: "coming", all: false, channels: [] } });
   assert.equal(store.snapshot().history.startEnded, false);
   told = 0;
   link.reading({ is: "page", value: {} });
@@ -849,6 +871,26 @@ test("what the history writes reaches the snapshot: with its event as one notifi
   const stopped = store.snapshot();
   history.door().write({ done: new Set([CHANNEL]) });
   assert.equal(store.snapshot(), stopped, "a page answered after stop() writes nothing");
+});
+
+test("the start waits for the threads on their way, not for a channel that still lacks one", () => {
+  const history = recording();
+  const link = fakeLink();
+  const store = startReading(link.host, { messages: true, pages: true }, (door) => ({
+    ...history.make(door),
+    get shown() {
+      return CHANNEL;
+    },
+  }));
+  link.reading(delivered(view(ALICE, 0)));
+  link.reading({ is: "loaded" });
+  history.door().write({ answered: new Set([CHANNEL]) });
+  assert.equal(store.snapshot().history.startEnded, false, "threads are on their way");
+  // A thread the relay refuses leaves its channel waiting, and must not hold the cover.
+  const lacking = { do: "coming", all: false, channels: [Buffer.from(CHANNEL, "hex")] };
+  link.reading({ is: "coming", value: lacking as never });
+  assert.equal(store.snapshot().history.startEnded, true);
+  store.stop();
 });
 
 test("a reset empties the whole of the history's state, whatever its pages left in it", () => {
@@ -869,6 +911,10 @@ test("a reset empties the whole of the history's state, whatever its pages left 
   link.reading({ is: "reset" });
   assert.deepStrictEqual(store.snapshot().history, {
     loaded: false,
+    stated: false,
+    coming: { all: true, channels: new Set() },
+    heads: new Map(),
+    passed: new Map(),
     stopped: false,
     startEnded: false,
     asking: new Set(),

@@ -31,7 +31,8 @@
 .pd-older {
   display: flex;
   justify-content: center;
-  min-height: 1px;
+  /* The spinner's height, also without it: the row can stand between messages, which its height would move. */
+  min-height: 16px;
 }
 
 /* A day's word centred between two rules. */

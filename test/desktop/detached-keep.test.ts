@@ -133,7 +133,7 @@ test("the main window leaving a channel keeps every row of both detached threads
   w.page(w.first.root);
   w.page(w.second.root);
   const before = [w.held(w.first.members), w.held(w.second.members)];
-  assert.deepEqual(before, [101, 101], "a page of each thread, its root with it");
+  assert.deepEqual(before, [251, 251], "a page of a thread brings it whole, its root with it");
   w.detach(w.first.root);
   w.detach(w.second.root);
   const leave = leaving(w);
@@ -142,22 +142,17 @@ test("the main window leaving a channel keeps every row of both detached threads
   assert.equal(w.held(w.own), 100, "the channel's scrolled page went");
 });
 
-test("a drop beside a detached thread's page in flight loses no row of it, and its next page still loads older rows", async () => {
+test("a drop beside a detached thread's page in flight loses no row of it", async () => {
   const w = world();
   w.page(w.first.root);
-  w.page(w.second.root);
   w.detach(w.first.root);
   w.detach(w.second.root);
   const leave = leaving(w);
-  const inFlight = w.ask(w.first.root);
+  const inFlight = w.ask(w.second.root);
   await leave();
   inFlight.answer();
-  assert.equal(w.held(w.first.members), 201, "the page held and the one in flight");
-  assert.equal(w.held(w.second.members), 101);
-  w.page(w.first.root);
-  assert.equal(w.held(w.first.members), 251, "the oldest page, after the drop");
-  w.page(w.second.root);
-  assert.equal(w.held(w.second.members), 201, "the other window pages on too");
+  assert.equal(w.held(w.first.members), 251, "the thread held");
+  assert.equal(w.held(w.second.members), 251, "and the one that was on its way");
 });
 
 test("only the dropped channel's detached threads are added to what the page keeps, each once", async () => {

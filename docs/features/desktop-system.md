@@ -34,6 +34,9 @@ The functions of this page:
 | An amber dot | A session runs and none waits for you |
 | A red dot and a number | The number of sessions that wait for you, as the panel lists them |
 
+While a thread is still on its way to the app, the item keeps its last state: at the app's start, the dimmed mascot.
+The panel shows a spinner in place of its numbers meanwhile.
+
 - `Menu bar item` in [Settings](desktop-settings.md), General, shows or removes it. It is `Yes` by default.
 - The mascot beside a dot is black or white by the Mac's appearance, also when `Appearance` differs from it. The app
   reads the Mac's appearance each time it draws the item.
@@ -88,14 +91,16 @@ The functions of this page:
 | Body | The tool and its command or file (with what else the request holds said before a command or a file, and after a tool's name that stands alone), the command, the first question, or the session that holds the folder | `Done`, with the time from the turn's start to the bot's last reply when the bot says when the turn began |
 | Buttons | `Allow` and `Deny`, `Run` and `Don’t run`, or `Send anyway` and `Don’t send`; none for the other requests | None |
 
-- A request is notified when it reaches the app while the app runs. What is already there at a start or after a new
-  connection raises nothing.
+- A request is notified when it reaches the app while the app runs, one written while the connection was down
+  included. What is already there at a start of the app, after `Retry`, a change of the relay's address or a restart of the
+  link process raises nothing.
 - A word of the bot (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass-permissions`, `/status` and the rest)
   notifies no `Work done`: no work of the agent ends with its answer. Neither do `/context`, `/usage` (also as
   `/cost` or `/stats`) and `/compact`, which report on the session or compact it. Any other command of the agent's
   own, a skill among them, does, and so does a `!command` you run, whose output the agent answers. One you decline
   with `Don’t run` notifies none.
-- `Work done` comes at the answer. When a background task outlives the turn, it waits for the message with which the bot
+- `Work done` comes at the answer, also for a turn that ran while the Mac was disconnected and whose answer the app
+  only reads afterwards. A session that was waiting for you and was answered elsewhere notifies nothing. When a background task outlives the turn, it waits for the message with which the bot
   closes the work after the task's report, and none comes if the bot never writes that message
   (see [the thread](desktop-thread.md)).
 - A request's notification is removed once the request no longer waits, and when the Mac stops being paired. `Work

@@ -403,3 +403,35 @@ test("the open usage boxes go in one write, and with none open nothing is writte
   await turn();
   assert.equal(writes.length, 1);
 });
+
+test("a filter changed is written for its channel alone", async () => {
+  const { layout, writes } = settings({ ...PREFS, stateFilters: { [TWO]: ["done"] } });
+  await turn();
+  layout.filterStates(ONE, ["active"]);
+  assert.deepEqual(layout.get().stateFilters, { [ONE]: ["active"], [TWO]: ["done"] });
+  await turn();
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ stateFilters: { [ONE]: ["active"] } }],
+  );
+});
+
+test("a filter changed before the settings are read stands over the one they hold, beside the others", async () => {
+  const columns = { sidebar: 300 };
+  const { layout, writes } = settings({
+    ...PREFS,
+    columns,
+    stateFilters: { [ONE]: ["verify"], [TWO]: ["done"] },
+  });
+  layout.filterStates(ONE, ["active", "verify", "done"]);
+  await turn();
+  assert.deepEqual(layout.get().stateFilters, {
+    [ONE]: ["active", "verify", "done"],
+    [TWO]: ["done"],
+  });
+  assert.deepEqual(layout.get().columns, columns, "the file's widths are still heard");
+  assert.deepEqual(
+    writes.map((write) => write.change),
+    [{ stateFilters: { [ONE]: ["active", "verify", "done"] } }],
+  );
+});

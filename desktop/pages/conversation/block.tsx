@@ -10,10 +10,18 @@ import type { FileStore } from "../shared/files/store.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { type Message, refOf } from "../shared/reading/message.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
-import { isWord, showsSummary, type Thread, unsettledNote } from "../shared/reading/thread.ts";
+import type { ReadingStore } from "../shared/reading/store.ts";
+import {
+  isSession,
+  isWord,
+  showsSummary,
+  type Thread,
+  unsettledNote,
+} from "../shared/reading/thread.ts";
 import type { Reply } from "../shared/rows/line.ts";
 import { MessageBody, MessageRow, Note } from "../shared/rows/message.tsx";
 import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
+import { type StateSources, StateTag } from "../shared/state/control.tsx";
 import { Answered } from "./answered.tsx";
 import { type Senders, sameSenders } from "./model.ts";
 import { Summary } from "./summary.tsx";
@@ -21,6 +29,12 @@ import { TitledPrompt } from "./titled.tsx";
 
 /** Told of each block that renders, by its message's key. Only React's profiling build calls it, which the app is not built with. */
 export const BlockRenders = createContext<ProfilerOnRenderCallback>(() => {});
+
+/** The reading a status is read from and what it is written through. */
+export interface BlockState {
+  readonly store: ReadingStore;
+  readonly sources: StateSources;
+}
 
 export interface BlockProps {
   channel: Hex;
@@ -30,6 +44,8 @@ export interface BlockProps {
   joins: boolean;
   /** The message's thread is the open one. */
   selected: boolean;
+  /** The session under the message is marked `Done`: it is drawn dimmed. */
+  done?: boolean | undefined;
   queued: boolean;
   /** The session under the message has a reply not read. */
   unread: boolean;
@@ -42,6 +58,8 @@ export interface BlockProps {
   /** The day and the time zone its times are written in: either changed, they are written again. */
   today: string;
   files: FileStore;
+  /** What the session's state is shown and written through; without it the summary has no status tag. One object, or every block renders again. */
+  state?: BlockState | undefined;
   /** What opens a file in the viewer. One object until the device list changes, or every block renders again. */
   opens?: Openers | undefined;
   onOpenThread(thread: { channel: Hex; root: string }): void;
@@ -85,6 +103,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
         data-message={message.key}
         data-joins={joins || undefined}
         data-selected={selected || undefined}
+        data-done={props.done || undefined}
       >
         <MessageRow
           message={message}
@@ -143,14 +162,24 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           // No sign of the bot yet keeps the summary, which opens the thread: a first turn with no text can be reached.
           <div className="pd-block-thread" data-note={note !== undefined || undefined}>
             {note !== undefined && <Note>{note}</Note>}
-            <Summary
-              away={away}
-              thread={session}
-              bot={senders.session}
-              open={selected}
-              unread={props.unread}
-              onOpen={() => props.onOpenThread({ channel, root: session.key })}
-            />
+            <div className="pd-summary-row">
+              <Summary
+                away={away}
+                thread={session}
+                bot={senders.session}
+                open={selected}
+                unread={props.unread}
+                onOpen={() => props.onOpenThread({ channel, root: session.key })}
+              />
+              {props.state && isSession(session) && (
+                <StateTag
+                  store={props.state.store}
+                  sources={props.state.sources}
+                  channel={channel}
+                  thread={session.key}
+                />
+              )}
+            </div>
           </div>
         )}
       </div>

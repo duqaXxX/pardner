@@ -4,10 +4,11 @@
  * then (`menus.ts`). The event is not cancelled: selecting the word under the pointer is Chromium's default action of it, and Electron
  * draws no menu of its own.
  */
-import type { HostApi } from "../../../host-interface.ts";
+import type { HostApi, MenuItem } from "../../../host-interface.ts";
 import type { Ask } from "../deletion/ask.ts";
 import type { Hex } from "../reading/ids.ts";
 import type { ReadingState } from "../reading/reading.ts";
+import type { ThreadStatus } from "../state/control.tsx";
 import { actsOf, menuOf, type Spot } from "./menus.ts";
 import { selectedText, unitOf } from "./selection.ts";
 
@@ -18,6 +19,8 @@ export interface Menus {
   devices(): ReadonlySet<Hex>;
   /** Opens the question of a deletion. */
   onDelete(ask: Ask): void;
+  /** The threads' `Status` entry; without it no menu offers one. */
+  readonly status?: ThreadStatus;
 }
 
 /** What `target` is on. `of` is the key of the thread whose list it is in; the conversation's list gives none. */
@@ -49,7 +52,7 @@ export async function popRowMenu(
   target: Element,
   channel: Hex,
   reading: () => ReadingState,
-  { host, devices, onDelete }: Menus,
+  { host, devices, onDelete, status }: Menus,
   /** The key of the thread whose list `target` is in. */
   thread?: string,
 ): Promise<void> {
@@ -61,9 +64,16 @@ export async function popRowMenu(
   // The default action, the word's selection, comes once the event has been heard.
   await new Promise((resolve) => setTimeout(resolve));
   const acts = actsOf(reading(), channel, spot, devices());
-  const items = acts ? menuOf(acts, unit !== null && selectedText(unit) !== "") : [];
+  if (!acts) return;
+  // The status is the thread's: any row of its block in the conversation, its opening message alone in its own list.
+  const opening = thread === undefined || (spot.is === "message" && spot.key === spot.thread);
+  const entry = opening ? status?.entry(channel, spot.thread) : undefined;
+  const own = menuOf(acts, unit !== null && selectedText(unit) !== "");
+  const between: MenuItem[] = own.length > 0 ? [{ is: "separator" }] : [];
+  const items = entry ? [entry, ...between, ...own] : own;
   if (items.length === 0) return;
   const choice = await host.popMenu({ items }).catch(() => null);
+  if (entry && status?.pick(channel, spot.thread, choice)) return;
   const now = choice === null ? undefined : actsOf(reading(), channel, spot, devices());
   if (!now) return;
   if (choice === "delete") {

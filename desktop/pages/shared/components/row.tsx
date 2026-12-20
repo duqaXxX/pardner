@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Counting } from "./counting.tsx";
 import { Badge } from "./pill.tsx";
 import "./row.css";
 
@@ -8,6 +9,8 @@ export interface RowProps {
   chosen?: boolean;
   /** The sessions waiting for the person, shown as a badge; none, or zero, shows nothing. */
   waiting?: number;
+  /** A thread of the channel is on its way: a spinner stands where the number would. */
+  counting?: boolean;
   /** A reply the person has not read, shown as a dot. */
   unread?: boolean;
   /** A control that shows on the row while the pointer is over it or the keyboard is in it (the `…` menu). */
@@ -29,6 +32,7 @@ export function Row({
   name,
   chosen = false,
   waiting,
+  counting = false,
   unread,
   action,
   nav,
@@ -54,7 +58,11 @@ export function Row({
         </span>
         <bdi className="pd-row-name">{name}</bdi>
         {unread && <UnreadDot />}
-        {waiting !== undefined && waiting > 0 && <Badge count={waiting} />}
+        {counting ? (
+          <Counting />
+        ) : (
+          waiting !== undefined && waiting > 0 && <Badge count={waiting} />
+        )}
       </button>
       {action !== undefined && <div className="pd-row-action">{action}</div>}
     </div>
