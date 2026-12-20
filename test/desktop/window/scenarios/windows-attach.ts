@@ -76,8 +76,11 @@ export default async function (running: Running) {
   router.deliverTo(main.webContents.id, "link:reading", { is: "unreached" });
   await becomes(main, has(COLUMN), true);
   await becomes(main, `document.querySelector(".pd-cover").hasAttribute("data-done")`, true);
-  // The first entry of the menu: `Detach` in the column, `Attach` in the thread's window.
-  running.system.popMenu = async () => 0;
+  // `Detach` in the column, `Attach` in the thread's window, by the index the system counts: a submenu's own entries in its place.
+  running.system.popMenu = async (_window, entries) =>
+    entries
+      .flatMap((entry) => (entry && "items" in entry ? entry.items : [entry]))
+      .findIndex((entry) => entry?.label === "Detach" || entry?.label === "Attach");
 
   /** Detaches the column's thread by its menu: its window, drawn. */
   const detach = async () => {
@@ -98,7 +101,7 @@ export default async function (running: Running) {
     await becomes(window, has(OWN), true);
     return window;
   };
-  /** The window's `Attach`, the first entry of its menu too. */
+  /** The window's `Attach`. */
   const attach = (window: BrowserWindow) =>
     page(window, `document.querySelector('[aria-label="Thread actions"]').click()`);
   /** The thread's window ended: the column's field once it holds `text`. */

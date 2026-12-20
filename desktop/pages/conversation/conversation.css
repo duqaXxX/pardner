@@ -103,7 +103,7 @@
   text-align: left;
 }
 
-/* The summary and, beside it, the control of the session's state, which takes its own press. */
+/* The summary and, beside it, the tag of the session's status. */
 .pd-summary-row {
   display: flex;
   flex-wrap: wrap;

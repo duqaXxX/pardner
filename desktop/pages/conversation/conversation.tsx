@@ -58,7 +58,7 @@ export interface ConversationProps {
   /** The requests to bring a thread's message to the top. */
   reveal?: Reveal | undefined;
   menus: Menus;
-  /** What a session's state is shown and written through under its message; without it no state control. */
+  /** What a session's status is shown and written through under its message; without it no status tag. */
   states?: StateSources | undefined;
   /** What is being sent to the channel, under its messages. */
   pending?: ReactNode;
@@ -180,7 +180,7 @@ function Messages({
   );
 }
 
-/** A subscription that says nothing, for a column with no state control. */
+/** A subscription that says nothing, for a column with no status tag. */
 const NO_LINK = () => () => {};
 
 /** The column of the channel `channel`: its messages, a spinner while they are first read (over the rows on their way), or nothing while the reading does not hold it. */
@@ -193,11 +193,8 @@ export function Conversation({
   ...rest
 }: ConversationProps) {
   const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
-  // One object while what it holds is the same: a block is drawn again when it is another. `menus` is made anew at each render, its host is not.
-  const state = useMemo(
-    () => states && { store, sources: states, menu: menus.host },
-    [store, states, menus.host],
-  );
+  // One object while what it holds is the same: a block is drawn again when it is another.
+  const state = useMemo(() => states && { store, sources: states }, [store, states]);
   const channel = reading.channels.get(id);
   const outbox = useSyncExternalStore(
     states?.link.subscribe ?? NO_LINK,

@@ -1,6 +1,7 @@
 /**
- * A thread's state (thread state design 4) as its control reads and writes it: the value shown, from this device's outbox while a picked value
- * is not read back, else the fold's; whether one may be written; the menu; the message a pick sends; and the refused picks of a thread.
+ * A thread's status (`state` in the protocol, thread state design 4) as the app reads and writes it: the value shown, from this device's outbox
+ * while a picked value is not read back, else the fold's; whether one may be written; the menu; the message a pick sends; and the refused
+ * picks of a thread.
  * No DOM here.
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
@@ -15,11 +16,11 @@ export const STATE_WORDS: Readonly<Record<WorkState, string>> = {
   done: "Done",
 };
 
-/** What a control shows of a thread's state. */
+/** What the screens show of a thread's status. */
 export interface StateView {
   /** The value shown: `active` for a thread with no state and for one whose state is not known. */
   readonly state: WorkState;
-  /** The newest state did not read on this device: the control is off, so that none is written over it. */
+  /** The newest state did not read on this device: `Status` is off, so that none is written over it. */
   readonly locked: boolean;
 }
 
@@ -42,7 +43,7 @@ export function pendingPicks(
   });
 }
 
-/** The state of `thread` as its control shows it: the newest pick on its way, else the thread's own. */
+/** The state of `thread` as the screens show it: the newest pick on its way, else the thread's own. */
 export function stateView(thread: Thread, outbox: readonly OutboxItem[] | undefined): StateView {
   const pending = pendingPicks(outbox, thread.key).at(-1)?.state;
   const locked = thread.state === "unknown";
@@ -50,7 +51,7 @@ export function stateView(thread: Thread, outbox: readonly OutboxItem[] | undefi
   return { state: pending ?? held ?? "active", locked };
 }
 
-/** The control's menu: the three values, `current` checked. */
+/** The `Status` menu: the three values, `current` checked. */
 export const stateItems = (current: WorkState): MenuItem[] =>
   WORK_STATES.map((state) => ({
     is: "item",
@@ -69,7 +70,7 @@ export function stateMessage(
   return thread && { is: "state", channel, thread, state };
 }
 
-/** The names of the refused items of `undelivered` that are states of the thread `key`: its control acknowledges them. */
+/** The names of the refused items of `undelivered` that are states of the thread `key`: its tag acknowledges them. */
 export const refusedStates = (
   undelivered: readonly OutboxItem[] | undefined,
   key: string,

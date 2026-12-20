@@ -1,17 +1,18 @@
 /**
- * The control of a thread's state (thread state design 4): a label with the current value. A press pops the menu of the three values through
- * the host, the current one checked; another one picked is written through `channels:send` and the app's outbox, shown in place of the read
- * value until it is read back. A pick the link or the relay refuses says `Not saved.` beside the label, and the refused item is acknowledged.
- * What was said outlives the control: a row that moves to another group and a thread the filter hides draw it anew.
- * The control is off while the thread's newest state does not read here. The bot has no part in it.
+ * A thread's status (thread state design 4): the `Status` entry of a menu, which writes what is picked, and the tag that says it. The entry
+ * holds the three values, the current one checked; another one picked is written through `channels:send` and the app's outbox, shown in
+ * place of the read value until it is read back. The tag says `To verify` or `Done`, and nothing for `Active`. A pick the link or the relay
+ * refuses says `Not saved.` beside the tag, and the refused item is acknowledged. What was said outlives the tag: a row that moves to
+ * another group and a thread the filter hides draw it anew.
+ * The entry is off while the thread's newest state does not read here. The bot has no part in it.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import type { ChannelsState, HostApi } from "../../../host-interface.ts";
+import type { ChannelsState, HostApi, MenuItem } from "../../../host-interface.ts";
 import type { ReadMarks } from "../../requests/board/read-marks.ts";
-import { menuPoint } from "../../sidebar/keys.ts";
 import { WORK_STATES } from "../reading/field-content.ts";
 import type { Hex } from "../reading/ids.ts";
 import type { ReadingStore } from "../reading/store.ts";
+import { isSession } from "../reading/thread.ts";
 import {
   pendingPicks,
   refusedStates,
@@ -33,11 +34,11 @@ export interface StateSources {
   readonly marks?: Pick<ReadMarks, "markRead">;
 }
 
-/** What the window's controls of one thread know between them, whether or not one of them is drawn. */
+/** What the window knows of one thread's picks, whether or not one of its tags is drawn. */
 interface Said {
   /** `Not saved.` is said. */
   failed: boolean;
-  /** The refusals dealt with; unset until the thread's first control has looked. */
+  /** The refusals dealt with; unset until the thread's first tag has looked. */
   refused?: Set<string>;
   /** The picks seen on their way. */
   readonly seen: Set<string>;
@@ -46,7 +47,7 @@ interface Said {
 
 const saidOf = new WeakMap<ReadingStore, Map<string, Said>>();
 
-/** The record of the thread `id` in `store`'s window, made at its first control. */
+/** The record of the thread `id` in `store`'s window, made at its first use. */
 function said(store: ReadingStore, id: string): Said {
   const threads = saidOf.get(store) ?? new Map<string, Said>();
   saidOf.set(store, threads);
@@ -60,18 +61,69 @@ function say(record: Said, failed: boolean): void {
   for (const listener of record.listeners) listener();
 }
 
-/** The state of the thread `key`, whose opening message is held, and the menu that changes it. */
-export function StateControl({
+/** A thread's status as a menu offers it and writes it. */
+export interface ThreadStatus {
+  /** The `Status` submenu of the thread `key`; none for a thread that is no session, or whose opening message is not held. */
+  entry(channel: Hex, key: string): MenuItem | undefined;
+  /** Writes the value a menu's choice names in the thread `key`; false when the choice is no status. */
+  pick(channel: Hex, key: string, choice: string | null): boolean;
+}
+
+/** The statuses of `store`'s threads, written through `sources`. */
+export function threadStatus(store: ReadingStore, sources: StateSources): ThreadStatus {
+  const { host, link, marks } = sources;
+  const held = (channel: Hex, key: string) =>
+    store.snapshot().reading.channels.get(channel)?.threads.get(key);
+  /** The status as it is when asked: a menu is up for as long as the owner likes. */
+  const now = (channel: Hex, key: string) => {
+    const thread = held(channel, key);
+    if (!thread || thread.root === undefined || !isSession(thread)) return undefined;
+    return stateView(thread, link.get().channels?.outboxes[channel]);
+  };
+  const write = async (channel: Hex, key: string, picked: (typeof WORK_STATES)[number]) => {
+    const shown = now(channel, key);
+    if (!shown || shown.locked) return;
+    const record = said(store, `${channel} ${key}`);
+    say(record, false);
+    const message = picked !== shown.state && stateMessage(channel, key, picked);
+    if (!message) return;
+    const sent = await host.send({ message }).catch(() => undefined);
+    if (sent?.is !== "queued") {
+      say(record, true);
+      return;
+    }
+    const done = picked === "done" ? held(channel, key) : undefined;
+    if (done) marks?.markRead(channel, done);
+  };
+  return {
+    entry(channel, key) {
+      const shown = now(channel, key);
+      return (
+        shown && {
+          is: "submenu",
+          label: "Status",
+          ...(shown.locked && { enabled: false }),
+          items: stateItems(shown.state).filter((item) => item.is !== "submenu"),
+        }
+      );
+    },
+    pick(channel, key, choice) {
+      const picked = WORK_STATES.find((value) => value === choice);
+      if (picked) void write(channel, key, picked);
+      return picked !== undefined;
+    },
+  };
+}
+
+/** The status of the thread `key`, whose opening message is held: `To verify` or `Done`, and whether the last pick was saved. */
+export function StateTag({
   store,
   sources,
-  menu,
   channel,
   thread: key,
 }: {
   store: ReadingStore;
   sources: StateSources;
-  /** What pops the menu of the values. */
-  menu: Pick<HostApi, "popMenu">;
   channel: Hex;
   /** The key of the thread's opening message. */
   thread: string;
@@ -93,7 +145,7 @@ export function StateControl({
     () => record.failed,
   );
 
-  // `Not saved.` is about the last pick and ends with a later one: this control's, or the thread's other one (summary or head), seen as
+  // `Not saved.` is about the last pick and ends with a later one: this tag's thread, picked from any of its menus, seen as
   // a name the outbox has not held before. A state read meanwhile, or a pick told again after a reconnection, is none. This stands before
   // the refusals' effect: a refusal that comes with a later pick is still said.
   const picks = pendingPicks(outbox, key)
@@ -107,7 +159,7 @@ export function StateControl({
   }, [picks, record]);
 
   useEffect(() => {
-    // The refusals already there when the window's first control of the thread appears are old news: acknowledged, and nothing is said.
+    // The refusals already there when the window's first tag of the thread appears are old news: acknowledged, and nothing is said.
     const first = record.refused === undefined;
     const known = record.refused ?? new Set<string>();
     record.refused = known;
@@ -118,50 +170,17 @@ export function StateControl({
     void host.acknowledgeUndelivered({ channel, names }).catch(() => {});
   }, [undelivered, host, channel, key, record]);
 
-  if (!thread) return null;
-  const { state, locked } = stateView(thread, outbox);
-
-  /** The view as it is when asked rather than when last drawn: the menu is up for as long as the owner likes. */
-  const now = () => {
-    const at = held();
-    return at && stateView(at, link.get().channels?.outboxes[channel]);
-  };
-  /** `at` for a menu asked from the keyboard, which the pointer may be nowhere near; without one it opens at the pointer. */
-  const pick = async (at?: { x: number; y: number }) => {
-    const shown = now();
-    if (!shown || shown.locked) return;
-    const items = stateItems(shown.state);
-    const choice = await menu.popMenu({ items, ...(at && { at }) }).catch(() => null);
-    const picked = WORK_STATES.find((value) => value === choice);
-    const then = now();
-    if (!picked || !then || then.locked) return;
-    say(record, false);
-    const message = picked !== then.state && stateMessage(channel, key, picked);
-    if (!message) return;
-    const sent = await host.send({ message }).catch(() => undefined);
-    if (sent?.is !== "queued") {
-      say(record, true);
-      return;
-    }
-    const done = picked === "done" ? held() : undefined;
-    if (done) sources.marks?.markRead(channel, done);
-  };
+  const state = thread && stateView(thread, outbox).state;
+  const tagged = state !== undefined && state !== "active";
+  if (!tagged && !failed) return null;
 
   return (
     <span className="pd-state-control">
-      <button
-        type="button"
-        className="pd-state"
-        aria-haspopup="menu"
-        aria-label={`State: ${STATE_WORDS[state]}`}
-        disabled={locked}
-        onClick={(event) =>
-          void pick(event.detail === 0 ? menuPoint(event.currentTarget) : undefined)
-        }
-      >
-        {STATE_WORDS[state]}
-        <span aria-hidden="true"> ▾</span>
-      </button>
+      {tagged && (
+        <span className="pd-state" title="Status">
+          {STATE_WORDS[state]}
+        </span>
+      )}
       {failed && (
         <span className="pd-state-failed" role="status">
           Not saved.

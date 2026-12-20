@@ -10,6 +10,7 @@ import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
 import { fakeLink } from "./fake-link.ts";
 import { stillHeld } from "./heap.ts";
 import {
+  ARRIVED,
   CHANNEL,
   channelKey,
   delivered,
@@ -633,6 +634,7 @@ test("a late window asks at the loaded the replay keeps, as the window that hear
     assert.equal(r.source.sent, 0, "the start set is asked again: no page yet");
     assert.equal(r.state().startEnded, false);
     r.link.reading({ is: "loaded" });
+    r.link.reading(ARRIVED);
     await settle();
     assert.equal(r.state().startEnded, true);
   }

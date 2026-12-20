@@ -13,7 +13,7 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { Deck, ONE, ONE_ID } from "../requests/deck.ts";
 import { ask, bash, CARD, focusCard, key, sent } from "../requests/page.ts";
 import { count, rect } from "../rows/page.ts";
-import { BOT, keyOf, type Ref } from "../rows/session.ts";
+import { BOB, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import {
@@ -95,8 +95,8 @@ async function pick(title: string) {
   await page.click(`${CELL} .pd-selector [data-pick="${title}"]`);
 }
 
-/** The words of the header's state filter, a button named by what it says. */
-const FILTER = "State: Active, To verify";
+/** The name of the header's status filter, an icon. */
+const FILTER = "Status: Active, To verify";
 const buttons = () =>
   page.eval<string[]>(
     `[...document.querySelectorAll(".pd-channel-header button")].map((e) => e.ariaLabel ?? e.textContent)`,
@@ -589,6 +589,13 @@ test("under the selector the thread's title and data are two muted lines, 16 px 
     BOT,
     { say: "turn-end", markdown: "4s", session: "Opus · Effort high" },
     { inThread: true },
+  );
+  // `Active` has no tag: a thread to verify has one.
+  talk.put(
+    11,
+    BOB,
+    { state: "verify" },
+    { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
   );
   await open(talk);
   await openThread(talk.prompt);

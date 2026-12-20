@@ -20,7 +20,7 @@ import { DONE_ROWS } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName } from "../../shared/reading/naming.ts";
 import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
-import { StateControl, type StateSources } from "../../shared/state/control.tsx";
+import { type StateSources, StateTag, threadStatus } from "../../shared/state/control.tsx";
 import type { Answers } from "../cards/store.ts";
 import { buildBoard, listedChannels, moved, rowLooks, visible } from "./board.ts";
 import type { ReadMarks } from "./read-marks.ts";
@@ -216,6 +216,14 @@ export function SessionsBoard({
     );
   }
 
+  const popStatus = async ({ channel, thread }: Row) => {
+    const statuses = threadStatus(store, states);
+    const entry = statuses.entry(channel, thread);
+    if (!entry) return;
+    const choice = await menu.popMenu({ items: [entry] }).catch(() => null);
+    statuses.pick(channel, thread, choice);
+  };
+
   let drawn = 0;
   const drawRow = (row: Row) => (
     <SessionRow
@@ -226,15 +234,8 @@ export function SessionsBoard({
       look={look(row)}
       answers={answers}
       stop={stop}
-      control={
-        <StateControl
-          store={store}
-          sources={states}
-          menu={menu}
-          channel={row.channel}
-          thread={row.thread}
-        />
-      }
+      tag={<StateTag store={store} sources={states} channel={row.channel} thread={row.thread} />}
+      onMenu={() => void popStatus(row)}
       onOpen={() => {
         takeKeys();
         setPicked(undefined);

@@ -237,19 +237,23 @@ test("the popover stands under the ⓘ, 420 px wide, with a field of seven rows"
   assert.deepEqual(await problems(page), []);
 });
 
-test("the … offers nothing about the note, and a thread with nothing to delete has no …", async () => {
+test("the … offers nothing about the note, and a thread with nothing to delete has Status alone", async () => {
   const talk = new Talk();
   note(talk, { note: "Old note" });
   await shown(talk);
   await page.click(ACTIONS);
   await page.until("globalThis.__menus.length === 1");
   assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label)"), [
+    "Status",
+    undefined,
     "Delete Thread…",
   ]);
   await page.eval("globalThis.__menus[0].answer(null)");
   const list = devices();
   await shown(talk, { ...list, rows: list.rows.filter((r) => r.kind === "bot") });
-  assert.equal(await count(page, ACTIONS), 0);
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 1");
+  assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label)"), ["Status"]);
   assert.equal(await count(page, INFO), 1);
   assert.deepEqual(await problems(page), []);
 });
@@ -535,8 +539,11 @@ test("a newest note that does not read here keeps an open field up with why, and
   const list = devices();
   await shown(talk, { ...list, rows: list.rows.filter((r) => r.kind === "bot") });
   assert.equal(await count(page, ".pd-thread-head"), 1);
-  assert.equal(await count(page, ACTIONS), 0);
   assert.equal(await count(page, INFO), 0);
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 1");
+  assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label)"), ["Status"]);
+  await page.eval("globalThis.__menus[0].answer(null)");
   assert.deepEqual(await problems(page), []);
 });
 

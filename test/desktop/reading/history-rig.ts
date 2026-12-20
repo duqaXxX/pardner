@@ -200,12 +200,18 @@ export interface Rig {
   rows(channel: Hex): number;
 }
 
+/** The link's word that the threads on their way at the start have arrived: the cover waits for it. */
+export const ARRIVED: Reading = { is: "coming", value: { do: "coming", all: false, channels: [] } };
+
 export function rig(options: { loaded?: boolean } = {}): Rig {
   const link = fakeLink();
   const source = new FakeHistory(link);
   const { page, floor, drop } = source;
   const store = startReading({ ...link.host, page, floor, drop }, { messages: true, pages: true });
-  if (options.loaded ?? true) link.reading({ is: "loaded" });
+  if (options.loaded ?? true) {
+    link.reading({ is: "loaded" });
+    link.reading(ARRIVED);
+  }
   const state = () => store.snapshot().history;
   return {
     link,

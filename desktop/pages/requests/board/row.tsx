@@ -1,6 +1,6 @@
 /**
  * A session's row of the board in three lines: the title with the dot of an unread reply, the sections, `#channel` and bot, and the detail,
- * between the state's icon and the pill, the buttons, the state control and the time. The whole row opens the thread; the detail of an approval
+ * between the state's icon and the pill, the buttons, the status tag and the time. The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
  * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
  * a line break in a tool's name cannot take what follows it off the line).
@@ -47,8 +47,10 @@ export interface RowProps {
   answers: Answers;
   /** What Stop sends through (the composer's part); without it Stop is drawn off. */
   stop?: Stopper | undefined;
-  /** The control of the thread's state, before the time; none in the menu bar panel. */
-  control?: ReactNode;
+  /** The tag of the thread's status, before the time; none in the menu bar panel. */
+  tag?: ReactNode;
+  /** A right click on the row; none in the menu bar panel. */
+  onMenu?(): void;
   onOpen(): void;
   onChannel(): void;
   /** The list takes the keyboard. */
@@ -234,7 +236,8 @@ export function SessionRow({
   look,
   answers,
   stop,
-  control,
+  tag,
+  onMenu,
   onOpen,
   onChannel,
   onKeys,
@@ -264,6 +267,7 @@ export function SessionRow({
   );
   return (
     <div className="pd-board-item" data-compact={compact || undefined}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the row's title is its button; the right click adds the status menu */}
       <div
         className="pd-board-row"
         data-place={row.place}
@@ -272,6 +276,12 @@ export function SessionRow({
         aria-current={selected ? "true" : undefined}
         style={{ "--pd-anchor": anchor } as CSSProperties}
         onPointerDownCapture={press}
+        onContextMenu={(event) => {
+          // A request's card in its popover keeps its own right click.
+          if (!onMenu || (event.target as Element).closest("[popover]")) return;
+          event.preventDefault();
+          onMenu();
+        }}
       >
         {/* The whole row is a button, behind what only draws; the title is the one a screen reader finds. */}
         <button
@@ -356,7 +366,7 @@ export function SessionRow({
               </StopButton>
             )}
           </div>
-          {control}
+          {tag}
           <Time row={row} />
         </div>
         {!inline && whole !== undefined && request && (

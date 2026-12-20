@@ -107,8 +107,8 @@ The functions of this page:
 - The header says `Sessions` and, beside it, how many wait and run and in how many channels, or
   `Nothing waiting, nothing running`.
 - The groups are `Waiting for you`, `Running`, `Active`, `To verify` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
-  that waits or runs is in its group whatever its [state](desktop-thread.md); any other is in the group of its state.
-- `Active` and `To verify` are never folded, the newest activity first, and hold every thread of their state, however
+  that waits or runs is in its group whatever its [status](desktop-thread.md); any other is in the group of its status.
+- `Active` and `To verify` are never folded, the newest activity first, and hold every thread of their status, however
   old.
 - A count is said only when every thread it would count has arrived. While a thread is on its way (all of them until
   the app has downloaded every thread that is not `Done`), a small spinner stands in place of the number: beside the
@@ -146,8 +146,8 @@ The functions of this page:
 
 - A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
   row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons, the thread's [state control](desktop-thread.md) and the time. A pick from the control moves the
-  row at once. Each word of a row is one line: a line break in a tool's name or a command shows as a space or `↵`, so
+  the row's buttons, the tag of a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) and the time. A right click on the
+  row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a tool's name or a command shows as a space or `↵`, so
   nothing after it can hide from you before you press `Allow`.
 - A press on the title, on the time or on any empty part of the row opens the thread. `#channel` leaves the board for
   the channel with the session's thread open (a thread with its own window stays there). The detail of a permission or a shell
@@ -162,7 +162,7 @@ The functions of this page:
   the still mark of a `Queued` row, and no detail, no running time and no `Stop`. They come back with the bot.
 - `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
   names that prompt. A text of the bot written after it is no sign of it.
-- With the panel open the row keeps its three lines and the state control; the pill gives way before the command
+- With the panel open the row keeps its three lines and the status tag; the pill gives way before the command
   does, which keeps about eight characters, and `Stop` is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers
   nothing and gives it no keyboard, so the Return that follows does nothing; a button of the popover's card that already

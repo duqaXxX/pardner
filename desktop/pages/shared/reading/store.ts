@@ -35,7 +35,11 @@ export interface HistoryState {
   readonly passed: ReadonlyMap<Hex, number>;
   /** The link reported a state in which no read ends. */
   readonly stopped: boolean;
-  /** Whether the start's cover may go: no read will end, or the start set is answered and there is no channel to show or the shown one's first page is. */
+  /**
+   * Whether the start's cover may go: no read will end, or the start set is answered and there is no channel to show, or the shown one's first
+   * page is answered and the threads on their way at the start have arrived (`coming.all`). A channel that still lacks a thread does not hold
+   * it: the relay may never send one.
+   */
   readonly startEnded: boolean;
   readonly asking: ReadonlySet<string>;
   readonly done: ReadonlySet<string>;
@@ -276,7 +280,8 @@ export function startReading(
     const shown = pages?.shown;
     const startEnded =
       next.stopped ||
-      (next.loaded && (reading.channels.size === 0 || (!!shown && next.answered.has(shown))));
+      (next.loaded &&
+        (reading.channels.size === 0 || (!next.coming.all && !!shown && next.answered.has(shown))));
     const whole: HistoryState = { ...next, startEnded };
     const same = (Object.keys(whole) as (keyof HistoryState)[]).every((k) => whole[k] === held[k]);
     if (reading !== snapshot.reading || !same) snapshot = { reading, history: same ? held : whole };

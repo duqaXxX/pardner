@@ -1,5 +1,5 @@
 /**
- * The channel's filter on its threads' states in the app's own window (thread state design 7): the chip of the header, the threads it
+ * The channel's filter on its threads' states in the app's own window (thread state design 7): the filter button of the header, the threads it
  * hides and dims, its dot, and a thread opened from the board or by `#channel` that ticks its state. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import type { Reading } from "../../../desktop/host-interface.ts";
 import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { Deck, keyOf, ONE, ONE_ID, type Ref, T0 } from "../requests/deck.ts";
-import { bash, has, QUEUED, texts } from "../requests/page.ts";
+import { bash, has, QUEUED } from "../requests/page.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   answered,
@@ -76,18 +76,40 @@ async function tick(label: string): Promise<void> {
   await frames(page);
 }
 
+/** What a button that is an icon is named. */
+const named = (selector: string) =>
+  page.eval<string>(`document.querySelector(${literal(selector)}).getAttribute("aria-label")`);
+
+/** Answers the menu a right click on the block of `root` pops with what the page's `popMenu` fixture names. */
+async function pickStatus(root: Ref): Promise<void> {
+  await page.eval(
+    `void document.querySelector(${literal(`${block(root)} .pd-summary`)}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`,
+  );
+}
+
 const opacity = (selector: string) =>
   page.eval<string>(`getComputedStyle(document.querySelector(${literal(selector)})).opacity`);
 
 test("a Done thread is hidden until Done is ticked, then dimmed; the chip names the ticks and they are kept for the channel", async () => {
   const { deck, open, closed, text } = world();
   await app(deck);
-  assert.equal(await page.text(CHIP), "State: Active, To verify");
+  assert.equal(await named(CHIP), "Status: Active, To verify");
+  assert.equal(await page.eval<boolean>(has(`${CHIP}[data-marked]`)), false, "the usual choice");
   assert.equal(await page.eval<boolean>(has(block(open))), true);
   assert.equal(await page.eval<boolean>(has(block(text))), true, "a text is no session's thread");
   assert.equal(await page.eval<boolean>(has(block(closed))), false);
   await tick("Done");
-  assert.equal(await page.text(CHIP), "State: All");
+  assert.equal(await named(CHIP), "Status: All");
+  assert.equal(await page.eval<boolean>(has(`${CHIP}[data-marked]`)), true);
+  await page.click(CHIP);
+  assert.equal(await page.text(".pd-results-chip-heading"), "Status");
+  // The button stands near the window's right edge: its popup opens leftwards and stays inside.
+  assert.ok(
+    await page.eval<boolean>(
+      `((box) => box.left >= 0 && box.right <= innerWidth)(document.querySelector(".pd-results-chip-menu").getBoundingClientRect())`,
+    ),
+  );
+  await page.click(CHIP);
   assert.equal(await page.eval<boolean>(has(block(closed))), true);
   assert.equal(await opacity(`${block(closed)} > *`), "0.55");
   assert.equal(await opacity(`${block(open)} > *`), "1");
@@ -102,13 +124,13 @@ test("the last tick cannot be taken off", async () => {
   await app(world().deck);
   await tick("To verify");
   await tick("Active");
-  assert.equal(await page.text(CHIP), "State: Active");
+  assert.equal(await named(CHIP), "Status: Active");
 });
 
 test("a thread marked Done from its summary leaves the channel", async () => {
   const { deck, open } = world();
   await app(deck, { popMenu: "done" });
-  await page.click(`${block(open)} .pd-state`);
+  await pickStatus(open);
   await waitFor("the state is sent", async () => (await calls(page, "send")).length === 1);
   await page.emit("link:channels", {
     outboxes: {
@@ -132,7 +154,7 @@ test("a thread marked Done from its summary leaves the channel", async () => {
 test("a Done pick the relay refuses brings the thread back, which says Not saved.", async () => {
   const { deck, open } = world();
   await app(deck, { popMenu: "done" });
-  await page.click(`${block(open)} .pd-state`);
+  await pickStatus(open);
   await waitFor("the state is sent", async () => (await calls(page, "send")).length === 1);
   const item = (state: "waiting" | "refused") => ({
     name: QUEUED,
@@ -186,7 +208,7 @@ test("`#channel` on a Done row of the board ticks Done, and the channel shows th
     `void [...document.querySelectorAll(".pd-board-row")].find((r) => r.textContent.includes("closed")).querySelector(".pd-board-channel").click()`,
   );
   await page.until(has(block(closed)));
-  assert.equal(await page.text(CHIP), "State: All");
+  assert.equal(await named(CHIP), "Status: All");
 });
 
 test("a Done thread opened from the board is shown by its channel afterwards", async () => {
@@ -218,7 +240,7 @@ test("the window opened on a hidden thread's `#channel` ticks its state and brin
     `document.querySelector(${literal(block(closed))}).getBoundingClientRect().top - document.querySelector(${literal(block(closed))}).closest(".pd-list").getBoundingClientRect().top`,
   );
   assert.ok(Math.abs(under) < 40, `the thread is at the top, not ${under} under it`);
-  assert.deepEqual(await texts(page, CHIP), ["State: All"]);
+  assert.deepEqual(await named(CHIP), "Status: All");
 });
 
 test("a page that brings a screenful of rows, all of them hidden, is followed by the next one", async () => {

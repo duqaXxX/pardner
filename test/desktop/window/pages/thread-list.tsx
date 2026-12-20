@@ -17,6 +17,7 @@ import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
 import type { Message } from "../../../../desktop/pages/shared/reading/message.ts";
 import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
 import type { Reply } from "../../../../desktop/pages/shared/rows/line.ts";
+import { threadStatus } from "../../../../desktop/pages/shared/state/control.tsx";
 import { ThreadList } from "../../../../desktop/pages/thread/list.tsx";
 import { ThreadPanel } from "../../../../desktop/pages/thread/panel.tsx";
 import { ReplyRenders } from "../../../../desktop/pages/thread/rows.tsx";
@@ -28,6 +29,8 @@ declare global {
   var __tops: [told: "shown" | "left", channel: Hex, thread?: string][];
   var __revealRow: (to: { channel: Hex; root: string }) => void;
   var __menus: { items: MenuItem[]; answer(choice: string | null): void }[];
+  /** Whether the menus offer the thread's status. */
+  var __status: boolean;
   var __deletions: Ask[];
   var __replies: Reply[];
   interface Window {
@@ -57,6 +60,7 @@ const files = createFileStore(window.host);
 globalThis.__renders = [];
 const measure = (id: string) => void globalThis.__renders.push(id);
 globalThis.__menus = [];
+globalThis.__status = false;
 globalThis.__deletions = [];
 globalThis.__replies = [];
 let devices: ReadonlySet<Hex> = new Set();
@@ -72,8 +76,18 @@ const menus = {
   devices: () => devices,
   onDelete: (ask: Ask) => void globalThis.__deletions.push(ask),
 };
-// The thread's note: no outbox here (the head's window tests hold it).
+// The thread's note and status: no outbox here (the head's window tests hold it).
 const notes = { host: window.host, link: { get: () => ({}), subscribe: () => () => {} } };
+// The `Status` entry only where a test asks for it, so that the other menus are the column's own.
+const statuses = threadStatus(store, notes);
+const withStatus = {
+  ...menus,
+  status: {
+    ...statuses,
+    entry: (channel: Hex, key: string) =>
+      globalThis.__status ? statuses.entry(channel, key) : undefined,
+  },
+};
 const onOpenReply = (reply: Reply) => void globalThis.__replies.push(reply);
 const card = (request: Message) => <div className="test-card">card of {request.key}</div>;
 
@@ -115,7 +129,7 @@ globalThis.showList = ({
             files={files}
             pages={paged ? pages : undefined}
             reveal={reveal}
-            menus={menus}
+            menus={withStatus}
             onOpenReply={replies ? onOpenReply : undefined}
             card={carded ? card : undefined}
             pending={sending}
@@ -127,7 +141,7 @@ globalThis.showList = ({
             thread={thread}
             presence={presence}
             files={files}
-            menus={menus}
+            menus={withStatus}
             notes={notes}
             onOpenReply={onOpenReply}
             onClose={() => {}}

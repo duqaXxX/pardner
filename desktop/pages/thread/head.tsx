@@ -1,6 +1,6 @@
 /**
- * The thread panel's head: the session's title, the session's state, the note's `ⓘ` and the
- * `…` menu of the thread (`Detach` in the main window, `Attach` in the thread's own, the deletion where it is offered), popped through
+ * The thread panel's head: the session's title, the tag of its status, the note's `ⓘ` and the
+ * `…` menu of the thread (`Status`, `Detach` in the main window, `Attach` in the thread's own, the deletion where it is offered), popped through
  * the host, the button that closes it (a thread's own window has none), and the session's data under them. With a panel to switch to, the title and the data are
  * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
  * attribute values.
@@ -20,7 +20,7 @@ import {
 } from "../shared/reading/session-settings.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { isSession } from "../shared/reading/thread.ts";
-import { StateControl } from "../shared/state/control.tsx";
+import { StateTag, threadStatus } from "../shared/state/control.tsx";
 import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
 import { menuPoint } from "../sidebar/keys.ts";
@@ -158,15 +158,20 @@ export function ThreadHead({
   const offered = offerForThread(thread, menus.devices());
   // A note is written on a thread whose opening message is held, and never over one that did not read here: a field open when it locks stays.
   const notable = thread.root !== undefined && (!note.view?.locked || note.open?.is === "edit");
+  const statuses = threadStatus(store, notes);
   /** `at` for a menu asked from the keyboard, which the pointer may be nowhere near; without one it opens at the pointer. */
   const actions = async (at?: { x: number; y: number }) => {
+    const status = statuses.entry(channel, key);
     const items = [
+      ...(status ? [status] : []),
+      ...(status && (onDetach || onAttach || offered) ? [{ is: "separator" as const }] : []),
       ...(onDetach ? [{ is: "item" as const, id: "detach", label: "Detach" }] : []),
       ...(onAttach ? [{ is: "item" as const, id: "attach", label: "Attach" }] : []),
       ...((onDetach || onAttach) && offered ? [{ is: "separator" as const }] : []),
       ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
     ];
     const choice = await menus.host.popMenu({ items, ...(at && { at }) }).catch(() => null);
+    if (statuses.pick(channel, key, choice)) return;
     if (choice === "detach") return onDetach?.();
     if (choice === "attach") return onAttach?.();
     // The thread as it is held when the choice is made, not when the menu opened.
@@ -179,8 +184,9 @@ export function ThreadHead({
       <bdi>{title}</bdi>
     </h2>
   );
-  const state = thread.root !== undefined && isSession(thread) && (
-    <StateControl store={store} sources={notes} menu={menus.host} channel={channel} thread={key} />
+  const session = thread.root !== undefined && isSession(thread);
+  const state = session && (
+    <StateTag store={store} sources={notes} channel={channel} thread={key} />
   );
   const buttons = (
     <>
@@ -210,7 +216,7 @@ export function ThreadHead({
       )}
       {selector === undefined && state}
       {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
-      {(onDetach || onAttach || offered) && (
+      {(session || onDetach || onAttach || offered) && (
         <Button
           kind="icon"
           aria-label="Thread actions"

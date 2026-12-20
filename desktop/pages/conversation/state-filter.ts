@@ -1,6 +1,6 @@
 /**
- * The channel's filter on its threads' states (thread state design 7): which states are shown, which threads it hides and the words of
- * its chip. A thread that runs or waits for the owner is never hidden, so that no request is, and neither is what is no session.
+ * The channel's filter on its threads' statuses (thread state design 7): which ones are shown, which threads it hides and the words of
+ * its button. A thread that runs or waits for the owner is never hidden, so that no request is, and neither is what is no session.
  */
 import type { WorkState } from "../../../src/protocol/fields.ts";
 import type { OutboxItem, Prefs } from "../../host-interface.ts";
@@ -24,9 +24,13 @@ export function toggled(shown: readonly WorkState[], state: WorkState): readonly
   return next.length > 0 ? next : shown;
 }
 
-/** The chip's words: the ticked states by name, or `All`. */
+/** Whether `shown` is what a channel shows before the owner changes it. */
+export const isUnchanged = (shown: readonly WorkState[]): boolean =>
+  shown.length === SHOWN.length && SHOWN.every((state) => shown.includes(state));
+
+/** The button's words, its name and tooltip: the ticked statuses by name, or `All`. */
 export const filterWords = (shown: readonly WorkState[]): string =>
-  `State: ${shown.length === WORK_STATES.length ? "All" : shown.map((state) => STATE_WORDS[state]).join(", ")}`;
+  `Status: ${shown.length === WORK_STATES.length ? "All" : shown.map((state) => STATE_WORDS[state]).join(", ")}`;
 
 /** Whether the filter showing `shown` leaves `thread` out of the channel's conversation. */
 export function hiddenByState(

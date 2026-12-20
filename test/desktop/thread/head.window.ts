@@ -76,14 +76,16 @@ test("the title is the session's newest, on one line as it is marked, and none i
   assert.deepEqual(await problems(page), []);
 });
 
-test("the menu offers Delete Thread… alone where a device of the person wrote the opening message", async () => {
+test("the menu offers Delete Thread… beside Status where a device of the person wrote the opening message", async () => {
   const talk = new Talk();
   await show(page, talk);
   assert.equal(await count(page, ACTIONS), 1);
   await page.click(ACTIONS);
   await page.until("globalThis.__menus.length === 1");
-  assert.deepEqual(await page.eval("globalThis.__menus[0].items"), [
-    { is: "item", id: "delete", label: "Delete Thread…" },
+  assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label ?? i.is)"), [
+    "Status",
+    "separator",
+    "Delete Thread…",
   ]);
   // The question says what the thread does when the choice is made: it runs when the menu opens, and no longer when it answers.
   const from = talk.views.length;
@@ -112,13 +114,15 @@ test("the menu offers Delete Thread… alone where a device of the person wrote 
   assert.deepEqual(await problems(page), []);
 });
 
-test("an opening message of none of the person's devices has the note's ⓘ and no menu", async () => {
+test("an opening message of none of the person's devices has the note's ⓘ and a menu with Status alone", async () => {
   const list = devices();
   await show(page, new Talk(), {
     list: { ...list, rows: list.rows.filter((r) => r.kind === "bot") },
   });
   assert.equal(await count(page, ".pd-thread-head"), 1);
-  assert.equal(await count(page, ACTIONS), 0);
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 1");
+  assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label)"), ["Status"]);
   assert.equal(await count(page, '[aria-label="Note"]'), 1);
 });
 

@@ -12,6 +12,7 @@ import { literal, openPage, type Page } from "./page-driver.ts";
 import {
   answered,
   arrangement,
+  arrived,
   calls,
   choose,
   chosen,
@@ -198,6 +199,9 @@ test("with a channel, the cover waits for the first page of the channel shown", 
   await frames(page);
   assert.equal(await covered(), true, "a page asked is not an answer");
   await tell(page, answered(ONE));
+  await frames(page);
+  assert.equal(await covered(), true, "a thread is still on its way");
+  await tell(page, arrived);
   await uncovered();
 });
 
@@ -339,7 +343,7 @@ test("the channel the arrangement names as the Panels channel leaves the list an
 
 test("the shown channel asks its page when it changes", async () => {
   await three(openedOn(ONE));
-  await tell(page, { is: "loaded" });
+  await tell(page, { is: "loaded" }, arrived);
   await waitFor("the first page", async () => (await calls(page, "page")).length === 1);
   await page.click(`[data-channel="${TWO}"] .pd-row-main`);
   await waitFor("the next page", async () => (await calls(page, "page")).length === 2);

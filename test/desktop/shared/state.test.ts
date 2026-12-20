@@ -1,6 +1,6 @@
 /**
- * A thread's state as its control reads and writes it (thread state design 4): the value shown, from this device's outbox while a picked
- * value is not read back; when the control is off; the menu; the message a pick sends; and the refusals that are this thread's.
+ * A thread's state as the screens read and write it (thread state design 4): the value shown, from this device's outbox while a picked
+ * value is not read back; when `Status` is off; the menu; the message a pick sends; and the refusals that are this thread's.
  * Synthetic content.
  */
 import assert from "node:assert/strict";

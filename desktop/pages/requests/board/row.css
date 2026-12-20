@@ -1,5 +1,5 @@
 /*
- * A session's row of the board: the icon, the title block, the pill, the buttons, the state control and the time. The title block is the
+ * A session's row of the board: the icon, the title block, the pill, the buttons, the status tag and the time. The title block is the
  * title, where the session is and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
  * takes nothing after it off the row.
  */
