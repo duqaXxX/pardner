@@ -22,7 +22,7 @@ import {
   takeViews,
 } from "./reading.ts";
 
-/** Where the reading of the older history stands: a key is a channel's id, or it with a thread's key. */
+/** Where the reading of the older history stands: a key (`keyOf`) is a channel's id, or it with a thread's key or the mark of the reading without `Done`. */
 export interface HistoryState {
   /** The start set is answered, until a relay restart asks again. */
   readonly loaded: boolean;
@@ -44,9 +44,10 @@ export interface HistoryState {
   readonly asking: ReadonlySet<string>;
   readonly done: ReadonlySet<string>;
   readonly answered: ReadonlySet<Hex>;
-  /** The channels whose first go ended on screen, until a reset: their column is drawn, before that it waits. */
-  readonly opened: ReadonlySet<Hex>;
-  readonly floors: ReadonlyMap<Hex, number>;
+  /** The readings of channels (`keyOf`) whose go ended on screen, until a reset or an untick: their column is drawn, before that it waits. */
+  readonly opened: ReadonlySet<string>;
+  /** By reading of a channel (`keyOf`). */
+  readonly floors: ReadonlyMap<string, number>;
   readonly boardAsking: boolean;
   /** A board go ended on the board, until a reset: its rows are drawn, before that it waits. */
   readonly boardOpened: boolean;

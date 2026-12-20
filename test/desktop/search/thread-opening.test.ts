@@ -86,6 +86,7 @@ function make(stand: Partial<OpeningDeps> = {}) {
       for (let i = 0; i < 3 && !settled(); i++) world.pages++;
       return true;
     },
+    column: () => [],
     rows: () => world.rows,
     floor: () => 0,
     shown: () => world.shown,

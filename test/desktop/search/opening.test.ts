@@ -106,6 +106,7 @@ function make(stand: Partial<OpeningDeps> = {}) {
       }
       return true;
     },
+    column: () => [],
     rows: () => world.rows,
     floor: () => world.floor,
     shown: () => world.shown,
@@ -541,6 +542,7 @@ test("U4 cr4 on the real history: a root a reply named, older than the page, doe
   const requests: RevealRequest[] = [];
   const controller = createOpening({
     loadChannel: r.history.loadChannel,
+    column: () => [],
     rows: (id) => rowsOf(r, id),
     floor: (id) => r.store.snapshot().history.floors.get(id),
     shown: () => channel,
@@ -585,6 +587,7 @@ test("a hit on an old opening held below the floor loads the pages down to it [t
   const requests: RevealRequest[] = [];
   const controller = createOpening({
     loadChannel: r.history.loadChannel,
+    column: () => [],
     rows: (id) => rowsOf(r, id),
     floor: (id) => r.store.snapshot().history.floors.get(id),
     shown: () => A,

@@ -14,9 +14,9 @@ import { count } from "../rows/page.ts";
 import { keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
-  answered,
   arrived,
   choose,
+  columnAnswered,
   frames,
   open,
   openedOn,
@@ -84,7 +84,7 @@ test("a channel opened first waits under a spinner, then stands at its end with 
   const late = talk.said("a live message");
   await tell(page, delivered(talk, from));
   await waits("a message delivered during the load");
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(has(block(late)));
   await drawn("the go ended");
   assert.ok(await page.eval(AT_END));
@@ -151,7 +151,7 @@ test("what is on its way is drawn under the spinner, a failure too, and moves in
     ),
     "both rows are in view",
   );
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(has(".pd-block"));
   await drawn("read");
   assert.equal(await count(page, "#pd-conversation .pd-pending"), 2);
@@ -167,13 +167,13 @@ test("a restart in the first go brings the spinner back until the new go ends", 
   // As the link tells it: the incarnation, then the page the restart cut.
   await tell(page, incarnation, {
     is: "page",
-    value: { do: "page", channel: fromHex(CHANNEL_ID), done: false } as unknown as Json,
+    value: { do: "page", channel: fromHex(CHANNEL_ID), done: false, open: true } as unknown as Json,
   });
   await drawn("not loaded: what is held");
   await tell(page, { is: "loaded" });
   await page.until(has(LOADING));
   await waits("the new go");
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(has(".pd-block"));
   await drawn("the new go ended");
 });
@@ -181,14 +181,14 @@ test("a restart in the first go brings the spinner back until the new go ends", 
 test("a reset brings the spinner back until the new go ends", async () => {
   const { talk } = long();
   await opening(talk);
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(has(".pd-block"));
   await tell(page, { is: "reset" });
   await page.until(gone(".pd-block"));
   await tell(page, { is: "loaded" }, delivered(talk));
   await page.until(has(LOADING));
   await waits("the channel is read again");
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(has(".pd-block"));
   await drawn("read again");
 });
@@ -202,7 +202,7 @@ test("a channel left during its first go waits again, one that was opened does n
   await tell(page, link({ is: "add", channel: FIRST }), link({ is: "add", channel: SECOND }));
   await tell(page, { is: "loaded" }, arrived, delivered(talk));
   await page.until(has(LOADING));
-  await tell(page, answered(FIRST));
+  await tell(page, columnAnswered(FIRST));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
 
   // Two switched quickly: the answer of the one left does not end the other's wait.
@@ -213,15 +213,15 @@ test("a channel left during its first go waits again, one that was opened does n
   // The channel left gets a page that leaves older messages: its go ended off screen, and it was not opened.
   await tell(page, {
     is: "page",
-    value: { do: "page", channel: fromHex(CHANNEL_ID), done: false } as unknown as Json,
+    value: { do: "page", channel: fromHex(CHANNEL_ID), done: false, open: true } as unknown as Json,
   });
   await waits("the page of the channel left");
-  await tell(page, answered(SECOND));
+  await tell(page, columnAnswered(SECOND));
   await page.until(gone(LOADING));
 
   await choose(page, CHANNEL_ID);
   await waits("left during its first go");
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(has(".pd-block"));
   await choose(page, FIRST);
   await drawn("opened before");
@@ -240,7 +240,7 @@ test("the panel's `#channel` reaches its message after the spinner", async () =>
   // The reader's input during the wait: the request was made when the reading had the message, and the list takes it.
   await waits("a page asked");
   await page.press("Shift");
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(
     `Math.abs(document.querySelector(${literal(block(root))}).getBoundingClientRect().top - ${LIST}.getBoundingClientRect().top) < 1`,
   );

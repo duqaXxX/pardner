@@ -310,7 +310,7 @@ test("a search lists its candidates, opens a batch and stops", async () => {
   assert.deepEqual(given("searchCandidates")?.slice(0, 2), [{ channel }, { since: 1 }]);
   assert.deepEqual(given("searchOpen")?.slice(0, 2), [1, [4]]);
   assert.deepEqual(given("searchStop"), [1]);
-  assert.deepEqual(given("floor"), [channel, root]);
+  assert.deepEqual(given("floor"), [channel, root, undefined]);
   assert.equal(link.names().at(-1), "floor");
 });
 

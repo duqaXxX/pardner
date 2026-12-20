@@ -195,12 +195,10 @@ test("the floors are read when the board is shown, after pages and after drops",
   r.history.show(CHANNEL);
   await settle();
   assert.equal(r.state().floors.get(CHANNEL), 70);
-  r.source.floors.set(SECOND, 200); // the board pages the other channel, so that this one's drop runs
-  r.source.holdBack = true; // the board's own pages wait: only the drop moves the floor now
-  r.history.showBoard();
+  r.history.show(CHANNEL, false);
   await settle();
   assert.ok(r.source.drops.some((d) => d.channel === CHANNEL));
-  assert.equal(r.state().floors.get(CHANNEL), 90);
+  assert.equal(r.state().floors.get(CHANNEL), r.source.floorAt(CHANNEL), "after the drop");
 });
 
 test("Done opened on a board already read asks the pages it lacks, and none once it holds them", async () => {
@@ -388,26 +386,27 @@ test("a page in flight is awaited by the board, not asked twice", async () => {
   assert.deepEqual(r.source.asked, ALL);
 });
 
-test("entering the board with an open thread keeps it and its place", async () => {
+test("entering the board drops nothing, and the open thread keeps its place", async () => {
   const r = rig();
-  r.source.script = () => [10, true]; // the first message is held: the board does not page the channel, and its drop runs
+  r.source.script = () => [10, true];
   provide(r, [CHANNEL], { perDone: 1000 });
-  r.history.show(CHANNEL);
+  r.history.show(CHANNEL, false);
   await settle();
   r.history.open(threadKey(50));
   await settle();
   r.history.showBoard();
   await settle();
-  assert.deepEqual(r.source.drops[0]?.keep, [ref(50)]);
+  assert.deepEqual(r.source.drops, []);
+  assert.equal(asks(r, CHANNEL + threadKey(50).thread), 1);
 });
 
-test("showing a channel keeps the panel's thread, and closing it drops its own channel", async () => {
+test("unticking Done keeps the panel's thread, and closing it drops its own channel", async () => {
   const r = rig();
   r.history.show(CHANNEL);
   await settle();
   r.history.open(threadKey(50));
   await settle();
-  r.history.show(SECOND);
+  r.history.show(CHANNEL, false);
   await settle();
   assert.equal(r.source.drops.length, 1);
   assert.deepEqual(r.source.drops[0]?.keep, [ref(50)]);
@@ -492,9 +491,9 @@ test("a restart while the board reads a home asks that channel's first page agai
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
-  // The next floor reads of the channel: the one after the page, then the board's home, which waits.
+  // The next floor reads of the channel: the one after the page, both readings', then the board's home, which waits.
   r.source.gateChannel = CHANNEL;
-  r.source.gateCountdown = 2;
+  r.source.gateCountdown = 4;
   r.source.release();
   await settle();
   assert.ok(r.source.gate, "the board reads the home");
@@ -521,18 +520,18 @@ test("a go ending on a done page of the horizon channel is followed by another w
   assert.equal(r.state().boardAsking, false);
 });
 
-test("a channel the board pages takes back the drop held since the board was shown", async () => {
+test("a channel the board paged drops back to its first page when the board is left, not before", async () => {
   const r = rig();
   r.history.wantDone(DONE_ROWS);
   provide(r, [CHANNEL], { perDone: 1000 });
   r.source.script = () => [10, r.source.asked.length >= 8];
   r.source.holdBack = true;
-  r.history.show(CHANNEL);
+  r.history.show(CHANNEL, false);
   await settle();
   r.source.release();
   await settle();
   assert.equal(r.source.asked.length, 2);
-  r.history.showBoard(); // the drop of the channel is held back: its go runs
+  r.history.showBoard(); // the go of the channel runs
   r.source.holdBack = false;
   r.source.release();
   await settle();
@@ -548,14 +547,14 @@ test("a channel the board pages takes back the drop held since the board was sho
 
 test("the board go pages the channel just left with no drop beside its page, which waits for the board to be left", async () => {
   const r = rig();
-  r.history.show(CHANNEL);
+  r.history.show(CHANNEL, false);
   await settle();
   // The rows wanted are never held: the go asks all of its five pages.
   provide(r, [CHANNEL], { perDone: 1000 });
   r.history.wantDone(DONE_ROWS);
   r.source.script = () => [10, r.source.asked.length >= 12];
   const before = r.source.asked.length;
-  r.history.showBoard(); // the drop starts reading the floor, and the go pages the same channel at once
+  r.history.showBoard(); // the go pages the channel just left at once
   await settle();
   assert.ok(r.source.asked.length - before >= 5, `${r.source.asked.length - before} pages`);
   assert.equal(r.source.drops.length, 0);
@@ -567,10 +566,10 @@ test("the board go pages the channel just left with no drop beside its page, whi
   );
 });
 
-test("a leave the board took back while its drop read the floor does not run when the go ends", async () => {
+test("entering the board drops nothing of the channel shown, whose page was its last", async () => {
   const r = rig();
   r.history.wantDone(DONE_ROWS);
-  r.history.show(CHANNEL);
+  r.history.show(CHANNEL, false);
   await settle();
   provide(r, [CHANNEL]);
   r.source.script = () => [10, true]; // the board's one page is the channel's last
@@ -583,54 +582,47 @@ test("a leave the board took back while its drop read the floor does not run whe
   assert.deepEqual(r.source.drops, []);
 });
 
-test("a board go that ends while the leave's drop reads the floor leaves that drop until the board is left", async () => {
+test("a board go that ends while the drop of the last visit reads the floor leaves that drop until the board is left", async () => {
   const r = rig();
+  provide(r, [CHANNEL], { perDone: 1.5 }); // three pages of ten rows give the rows wanted
   r.history.wantDone(DONE_ROWS);
-  r.history.show(CHANNEL);
-  await settle();
-  provide(r, [CHANNEL]);
-  r.source.script = () => [10, true]; // the board's one page is the channel's last: its go ends at once
-  r.source.gateChannel = CHANNEL;
-  r.source.gateCountdown = 1; // the leave's drop reads the floor first
   r.history.showBoard();
   await settle();
-  assert.equal(r.state().boardAsking, false);
-  assert.ok(r.source.gate);
-  r.source.gate?.();
-  await settle();
-  assert.equal(r.source.drops.length, 0, "no drop while the board shows what it paged");
+  assert.equal(r.source.asked.length, 3);
+  r.source.gateChannel = CHANNEL;
+  r.source.gateCountdown = 1; // the leave's drop reads the floor first
   r.history.show(SECOND);
   await settle();
-  assert.deepEqual(
-    r.source.drops.map((d) => d.channel),
-    [CHANNEL],
-  );
-});
-
-test("the left channel's go ending after the board paged it leaves no drop when the board go ends", async () => {
-  const r = rig();
-  r.history.wantDone(DONE_ROWS);
-  const inputs = provide(r, [CHANNEL], { perDone: 1, minus: 10 }); // 20 done rows from the third page
-  r.source.holdBack = true;
-  r.history.show(CHANNEL);
-  await settle();
-  r.source.release();
-  await settle();
-  r.history.showBoard(); // the go of the channel has page 2 in flight: its leave is held back
-  await settle();
-  // The floor read after page 2 is slow: the board, the page's other waiter, waits for it too, and asks page 3 while the go reads on.
-  r.source.gateChannel = CHANNEL;
-  r.source.gateCountdown = 1;
-  r.source.release();
-  await settle();
-  assert.equal(r.source.asked.length, 2);
   assert.ok(r.source.gate);
+  r.history.showBoard();
+  r.history.wantDone(2 * DONE_ROWS);
+  await settle();
+  assert.equal(r.state().boardAsking, false);
   r.source.gate?.();
   await settle();
-  assert.equal(r.source.asked.length, 3);
-  r.source.release(); // page 3: 30 rows, the goal; the board go ends
+  assert.deepEqual(
+    r.source.drops.filter((d) => d.channel === CHANNEL),
+    [],
+    "no drop while the board shows what it paged",
+  );
+  r.history.show(SECOND);
   await settle();
-  assert.equal(r.state().boardAsking, false, `${r.source.asked.length} ${inputs().shownDone}`);
+  assert.equal(r.source.drops.filter((d) => d.channel === CHANNEL).length, 1);
+});
+
+test("the left channel's go ending while the board pages it leaves no drop until the board is left", async () => {
+  const r = rig();
+  r.history.wantDone(DONE_ROWS);
+  provide(r, [CHANNEL], { perDone: 1.5 });
+  r.source.holdBack = true;
+  r.history.show(CHANNEL, false);
+  await settle();
+  r.history.showBoard(); // the go of the channel has a page in flight
+  await settle();
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.equal(r.state().boardAsking, false);
   assert.equal(r.source.drops.length, 0);
   r.history.show(SECOND);
   await settle();
@@ -640,13 +632,12 @@ test("the left channel's go ending after the board paged it leaves no drop when 
   );
 });
 
-test("a page reads the floor after it only while the board shows", async () => {
+test("a channel's last page has the floor after it noted, shown or on the board", async () => {
   const r = rig();
   r.source.script = () => [10, true];
   r.history.show(CHANNEL);
   await settle();
-  // The one noted before the page: it is not read again, though the page moved it to 90.
-  assert.equal(r.state().floors.get(CHANNEL), 100);
+  assert.equal(r.state().floors.get(CHANNEL), 90);
 
   const other = rig();
   other.source.script = () => [10, true];
@@ -690,7 +681,7 @@ test("readsFirstPages holds while a listed channel has no floor, or a go runs wi
   r.source.holdBack = true;
   r.history.showBoard();
   await settle();
-  assert.equal(r.state().floors.size, 2);
+  assert.ok(channels.every((channel) => r.state().floors.has(channel)));
   assert.equal(r.history.readsFirstPages(channels), true, "the go has no first page yet");
   r.source.release();
   await settle();

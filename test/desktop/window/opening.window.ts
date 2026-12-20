@@ -292,18 +292,28 @@ let answered = new Set<number>();
 
 /**
  * Answers the next page asked of `channel` that was not answered: its messages at `positions`, the floor the page leaves and the `page` effect. It waits until the page has asked it, so
- * a page the history has not asked is never answered.
+ * a page the history has not asked is never answered. `asks` is how many are waited for: two of a channel a search opens, by its column
+ * without `Done` and by the search with them.
  */
-async function serve(channel: Hex, positions: number[], floor: number, last = false) {
-  const next = async () =>
-    (await calls(page, "page")).findIndex(
-      (call, at) => (call as { channel: Hex }).channel === channel && !answered.has(at),
-    );
-  await waitFor(`a page of ${channel.slice(0, 2)} asked`, async () => (await next()) >= 0);
-  answered.add(await next());
+async function serve(channel: Hex, positions: number[], floor: number, last = false, asks = 1) {
+  const pending = async () =>
+    (await calls(page, "page"))
+      .map((call, at) => ({ ...(call as { channel: Hex; root?: unknown; open?: true }), at }))
+      .filter((call) => call.channel === channel && !call.root && !answered.has(call.at));
+  await waitFor(
+    `${asks} page(s) of ${channel.slice(0, 2)} asked`,
+    async () => (await pending()).length >= asks,
+  );
+  const waiting = await pending();
   await tell(page, deliver(...positions.map((p) => view(channel, p))));
   await page.set({ floor });
-  await tell(page, { is: "page", value: { do: "page", channel: fromHex(channel), done: last } });
+  for (const { at, open: without } of waiting) {
+    answered.add(at);
+    await tell(page, {
+      is: "page",
+      value: { do: "page", channel: fromHex(channel), done: last, ...(without && { open: true }) },
+    });
+  }
 }
 /** The pages asked so far. */
 const asked = async () => (await calls(page, "page")).length;
@@ -554,7 +564,7 @@ test("U4 cr1: a channel left before its page came is not opened at the old hit w
   assert.equal(await text("#pd-header h1"), "#ops");
   await pick(A);
   // The page of the channel left comes now: nothing is revealed, and showing the channel again opens it at its end.
-  await serve(B, range(10, 39), 10);
+  await serve(B, range(10, 39), 10, false, 2);
   await frames();
   await pick(B);
   await serve(B, range(1, 9), 1, true);
@@ -606,7 +616,7 @@ test("a result of another channel shows that channel", async () => {
   await clickCard(20);
   await page.until(`document.querySelector(".pd-results") === null`);
   assert.equal(await text("#pd-header h1"), "#ops");
-  await serve(B, range(10, 39), 10);
+  await serve(B, range(10, 39), 10, false, 2);
   await marking(20);
 });
 

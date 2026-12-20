@@ -5,6 +5,9 @@
  * when the channel on screen changes, when the search closes (U4 cr3), when the results list is shown again and when the reader scrolls, presses or types before the row lands, and what it asked of the list goes with it. No DOM here: the window gives the rows, the history and
  * the reveal.
  */
+import type { WorkState } from "../../../../src/protocol/fields.ts";
+import type { OutboxItem } from "../../../host-interface.ts";
+import { hiddenByState } from "../../conversation/state-filter.ts";
 import type { Reveal, RevealedRow, RevealRequest } from "../../shared/column/reveal.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { messageAt } from "../../shared/reading/derived.ts";
@@ -33,12 +36,25 @@ export const drawnRows = (channel: Channel, reach: Reach): Drawn[] =>
     return message ? [{ position, key: message.key }] : [];
   });
 
+/** `drawnRows` as the column's filter leaves them: a `Done` thread held and hidden has no row. */
+export const columnRows = (
+  channel: Channel,
+  reach: Reach,
+  shown: readonly WorkState[],
+  outbox: readonly OutboxItem[] | undefined,
+): Drawn[] =>
+  drawnRows(channel, reach).filter(
+    (row) => !hiddenByState(channel.threads.get(row.key), channel, shown, outbox),
+  );
+
 export interface OpeningDeps {
   /** The history's `loadChannel`: pages until `settled` holds or the first message is held. It cannot be cancelled but by `settled`. */
   loadChannel(channel: Hex, settled: () => boolean): Promise<boolean>;
-  /** The rows the channel draws now, oldest first. */
+  /** The rows the column draws now, its filter applied (`columnRows`). */
+  column(channel: Hex): readonly Drawn[];
+  /** The rows of the channel read with its `Done` threads, which `loadChannel` loads, oldest first. */
   rows(channel: Hex): readonly Drawn[];
-  /** Where the channel's pages stand: every message at or above it is held. None before its first page. */
+  /** Where the channel's pages with `Done` stand: every message at or above it is held. None before its first page. */
   floor(channel: Hex): number | undefined;
   /** The channel the centre column shows: none on the board or with nothing chosen. */
   shown(): Hex | undefined;
@@ -177,11 +193,15 @@ export function createOpening(deps: OpeningDeps): OpeningController {
   /** Loads the channel's pages down to `position` and brings its row, or the nearest, to the top of the conversation. */
   async function inChannel(run: Run, position: number): Promise<void> {
     const { channel } = run;
-    const settled = () => !alive(run) || holds(deps.rows(channel), deps.floor(channel), position);
-    await deps.loadChannel(channel, settled);
-    // Nothing is asked of the list or marked after the wait for a run that ended meanwhile (U4 cr3).
-    if (!alive(run)) return end(run);
-    const place = placeOf(deps.rows(channel), position);
+    // A row the column draws already asks no page, and the rows with `Done` may not hold it (channel view paging design, V6).
+    const own = deps.column(channel).find((row) => row.position === position);
+    if (!own) {
+      const settled = () => !alive(run) || holds(deps.rows(channel), deps.floor(channel), position);
+      await deps.loadChannel(channel, settled);
+      // Nothing is asked of the list or marked after the wait for a run that ended meanwhile (U4 cr3).
+      if (!alive(run)) return end(run);
+    }
+    const place = own ? { key: own.key, exact: true } : placeOf(deps.rows(channel), position);
     if (!place) return end(run);
     run.request = requestFor(run, place);
     deps.reveal.to(run.request);

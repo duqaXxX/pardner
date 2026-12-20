@@ -148,10 +148,10 @@ export function createChannels(core: PairingCore): Channels {
         core.connection()?.fetch(bytesOf(channel), bytesOf(blob)) ?? ENDED,
       // The three of the history give the connection's own promise, so that they are answered in the
       // order they reach it: one more `then` on one of them would let a later answer pass it.
-      "history:page": ({ channel, root }) =>
-        core.connection()?.page(bytesOf(channel), root && referenceOf(root)) ?? ENDED,
-      "history:floor": ({ channel, root }) =>
-        core.connection()?.floor(bytesOf(channel), root && referenceOf(root)) ?? null,
+      "history:page": ({ channel, root, open }) =>
+        core.connection()?.page(bytesOf(channel), root && referenceOf(root), open) ?? ENDED,
+      "history:floor": ({ channel, root, open }) =>
+        core.connection()?.floor(bytesOf(channel), root && referenceOf(root), open) ?? null,
       "history:drop": ({ channel, upTo, keep }) =>
         core.connection()?.drop(bytesOf(channel), upTo, keep.map(referenceOf)) as
           | Promise<undefined>

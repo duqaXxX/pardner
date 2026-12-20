@@ -7,12 +7,15 @@ import { after, before, test } from "node:test";
 import type { Reading } from "../../../desktop/host-interface.ts";
 import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
-import { Deck, keyOf, ONE, ONE_ID, type Ref, T0 } from "../requests/deck.ts";
+import { Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "../requests/deck.ts";
 import { bash, has, QUEUED } from "../requests/page.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   answered,
+  arrangement,
+  arrived,
   calls,
+  choose,
   frames,
   names,
   open,
@@ -263,7 +266,8 @@ test("a page that brings a screenful of rows, all of them hidden, is followed by
   const asked = async () => (await calls(page, "page")).length;
   const answer = (): Reading => ({
     is: "page",
-    value: { do: "page", channel: fromHex(ONE_ID), done: false },
+    // The reading without `Done`, the usual filter's.
+    value: { do: "page", channel: fromHex(ONE_ID), done: false, open: true },
   });
   await waitFor("the first page", async () => (await asked()) === 1);
   await tell(page, answer());
@@ -273,4 +277,66 @@ test("a page that brings a screenful of rows, all of them hidden, is followed by
   for (let n = 5; n < 35; n++) add(n);
   await tell(page, { is: "delivered", views: deck.views.slice(before) as never }, answer());
   await waitFor("and the next one", async () => (await asked()) === 3);
+});
+
+test("a channel come back to draws its rows in the first frame, with no spinner and no page asked", async () => {
+  const deck = new Deck();
+  // Thirty-five threads not `Done`, past a go's rows, among as many `Done`, the usual filter.
+  for (let n = 1; n <= 70; n++) {
+    const root = deck.ended(`task ${n}`, ONE, n * 10, n * 10 + 5);
+    if (n % 2 !== 0) deck.state(root, ONE, "done", n * 10 + 6);
+  }
+  deck.send(1, TWO, 2, { text: "elsewhere" }, 800);
+  await open(page, { ...openedOn(ONE_ID), prefs: READ });
+  await paired(page);
+  await page.emit("link:light", "connected"); // on line: a first go that waits shows its spinner
+  await tell(
+    page,
+    { is: "delivered", views: deck.views as never },
+    names([
+      [ONE_ID, "alpha"],
+      [TWO_ID, "beta"],
+    ]),
+    arrangement([]),
+    { is: "loaded" },
+    { is: "states" },
+    arrived,
+  );
+  const asked = async () => (await calls(page, "page")).length;
+  // Older pages are left in the first channel, so a go made again on the way back would ask one.
+  const answer = (channel: string, done: boolean): Reading => ({
+    is: "page",
+    value: { do: "page", channel: fromHex(channel), done, open: true },
+  });
+  await waitFor("the first page", async () => (await asked()) === 1);
+  assert.deepEqual(await calls(page, "page"), [{ channel: ONE_ID, open: true }]);
+  assert.equal(await page.eval<boolean>(has(".pd-channel-loading")), true, "the first go waits");
+  await tell(page, answer(ONE_ID, false));
+  await page.until(has(".pd-block"));
+  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await frames(page);
+  assert.equal(await asked(), 1, "the list fills the column: its top row asks nothing");
+  const rows = await page.eval<number>(`document.querySelectorAll(".pd-block").length`);
+  await choose(page, TWO_ID);
+  await waitFor("the other channel's page", async () => (await asked()) === 2);
+  await tell(page, answer(TWO_ID, true));
+  await page.until(`document.querySelectorAll(".pd-block").length === 1`);
+  await page.click(`[data-channel="${ONE_ID}"] .pd-row-main`);
+  // Read in the first frame that draws the channel again.
+  const drawn = await page.eval<{ rows: number; spinner: boolean }>(
+    `new Promise((resolve) => {
+      const look = () => {
+        if (document.querySelector(".pd-channel-header h1, #pd-header h1")?.textContent !== "#alpha")
+          return requestAnimationFrame(look);
+        const rows = document.querySelectorAll(".pd-block").length;
+        const spinner = document.querySelector(".pd-channel-loading") !== null;
+        if (rows || spinner) resolve({ rows, spinner });
+        else requestAnimationFrame(look);
+      };
+      look();
+    })`,
+  );
+  assert.deepEqual(drawn, { rows, spinner: false });
+  await frames(page);
+  assert.equal(await asked(), 2, "no page is asked on the way back");
 });

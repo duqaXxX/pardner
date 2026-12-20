@@ -17,13 +17,14 @@ import { keepingDetached } from "../../desktop/main/detached.ts";
 import type { Sender } from "../../desktop/main/router.ts";
 import { refKey } from "../../desktop/pages/shared/reading/ids.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
+import { fieldDraft } from "../../src/protocol/fields.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
-import type { MessageHeader, Reference } from "../../src/protocol/messages.ts";
+import { type MessageHeader, type Reference, sealMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { rig } from "../protocol/app-link-rig.ts";
 import { addChannel, scene } from "../protocol/reading-world.ts";
 import { platform } from "../relay/support.ts";
-import { message } from "../relay/world.ts";
+import { fill, signedBy } from "../relay/world.ts";
 
 const FROM: Sender = { id: 1, kind: "main", binding: null };
 
@@ -32,32 +33,50 @@ const inHex = (ref: Reference) => ({ device: toHex(ref.device), name: toHex(ref.
 const keyOf = (ref: Reference) => refKey(inHex(ref));
 
 /**
- * The app's link on a wire of two threads of `replies` each, under 250 later messages of the channel: nothing is open or running, so a
- * drop spares only what it is asked to keep. `drop` is the main window's request on its way to the link, through the wrapper.
+ * The app's link on a wire of two threads of `replies` each, under 125 later ones of one answer each, all set `Done`: nothing is open or
+ * running, so a drop spares only what it is asked to keep. `drop` is the main window's request on its way to the link, through the wrapper.
  */
 function world(replies = 250) {
   const s = scene();
   addChannel(s, spaceNonce(platform, s.alice.id)).epoch();
   const epoch = s.epoch();
   let n = 0;
-  const say = (over: Partial<MessageHeader> = {}): Reference => {
+  const say = (
+    over: Partial<MessageHeader> = {},
+    { from = s.alice.first, content = "{}" } = {},
+  ): Reference => {
     n++;
     const name: Bytes = Uint8Array.from([n >> 8, n & 255, ...new Array(14).fill(7)]);
-    const header = { name, counter: n, incarnation: s.wire.incarnation, ...over };
-    s.wire.put(4, message(s.alice.first, s.channel, epoch, header));
-    return { device: s.alice.first.id, name };
-  };
-  const thread = () => {
-    const root = say();
-    return {
-      root,
-      members: [root, ...Array.from({ length: replies }, () => say({ thread: root }))],
+    const header = {
+      channel: s.channel,
+      counter: n,
+      epoch: epoch.id,
+      sender: from.id,
+      run: fill(4, 16),
+      incarnation: s.wire.incarnation,
+      time: 1_700_000_000_000,
+      kind: 1,
+      name,
+      ...over,
     };
+    s.wire.put(4, signedBy(from, sealMessage(platform, epoch.key, header, { files: [], content })));
+    return { device: from.id, name };
   };
-  const first = thread();
-  const second = thread();
-  const own = Array.from({ length: 250 }, () => say());
-
+  // A thread set `Done`, a prompt, its answer and `more` replies: what a drop takes unless told to keep it, a text between people being
+  // spared by the link. `members` leaves the state apart.
+  const thread = (more: number) => {
+    const root = say({ kind: 2, to: s.bot.id });
+    const answer = say({ kind: 5, re: root, thread: root }, { from: s.bot });
+    const members = [root, answer, ...Array.from({ length: more }, () => say({ thread: root }))];
+    const draft = fieldDraft(platform, s.alice.first.id, root, { slot: "state", state: "done" });
+    assert.ok(draft.ok);
+    const { re, content } = draft.value;
+    say({ kind: 11, thread: root, re: re as Reference }, { content });
+    return { root, members };
+  };
+  const first = thread(replies - 1);
+  const second = thread(replies - 1);
+  const own = Array.from({ length: 125 }, () => thread(0).members).flat();
   const link = rig(s, {}, s.alice.first);
   link.answering(false);
   link.serve(link.connect(0, 0), 0);
@@ -82,7 +101,7 @@ function world(replies = 250) {
   const { handlers } = createChannels({
     env: { hub: new Hub(() => {}) },
     connection: () => ({
-      drop: async (channel: Bytes, upTo: number, keep: Reference[]) => {
+      drop: async (channel: Bytes, upTo: number | undefined, keep: Reference[]) => {
         for (const ref of link.link.drop(channel, upTo, keep)) onScreen.delete(keyOf(ref));
       },
     }),

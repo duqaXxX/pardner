@@ -1,6 +1,7 @@
 /**
- * The paged history on the page's side (paged-history design 5.1 to 5.4): what asks the link for the pages of
- * the channel shown, of the thread open and of the sessions board, and what is let go when the person leaves a channel or closes a thread.
+ * The paged history on the page's side (paged-history design 5.1 to 5.4, channel view paging design): what asks the link for the pages of
+ * the channel shown, of the thread open and of the sessions board, and what is let go when the person unticks `Done`, leaves the board or
+ * closes a thread. A channel is read in two ways, with its `Done` threads and without them: what its column shows.
  * The link holds the floors; this holds the asking. What the screens read of it is in the store's snapshot (`HistoryState`), which is written
  * through the door; the three requests of the link are all it asks.
  *
@@ -16,10 +17,22 @@ import { threadState } from "./thread.ts";
 export interface Key {
   readonly channel: Hex;
   readonly thread?: string;
+  /** The channel read without its `Done` threads. */
+  readonly open?: true;
 }
 
-/** A key as `asking` and `done` of the history's state hold it. */
-export const keyOf = (key: Key): string => key.channel + (key.thread ?? "");
+/** A key as the history's state holds it: a channel's id, alone or with a thread's key or the mark of the reading without `Done`. */
+export const keyOf = (key: Key): string => key.channel + (key.thread ?? (key.open ? "open" : ""));
+
+/** The reading of `channel` that a column showing `Done` threads, or hiding them, is drawn from. */
+export const viewOf = (channel: Hex, done: boolean): Key =>
+  done ? { channel } : { channel, open: true };
+
+/** Whether `id` is the key of one of a channel's two readings, not of a thread. */
+const ofView = (id: string): boolean => {
+  const channel = id.slice(0, 64);
+  return id === channel || id === keyOf(viewOf(channel, false));
+};
 
 /** How many rows the board's `Done` group opens on, and how many more each `Show 20 more` adds. */
 export const DONE_ROWS = 20;
@@ -36,8 +49,11 @@ export interface BoardInputs {
 
 /** What the screens tell the history and ask of it. Every member works detached. */
 export interface History {
-  /** The channel on screen, or none: the one left drops below its first page once its pages are answered, and the one shown asks its first. The panel's thread stays. */
-  show(channel: Hex | undefined): void;
+  /**
+   * The channel on screen, or none, and whether its column shows the `Done` threads. The one shown asks its pages unless that reading was
+   * read already, and the one left keeps what it holds. Hiding `Done` lets every `Done` thread at rest go, but the panel's.
+   */
+  show(channel: Hex | undefined, done?: boolean): void;
   /** The sessions board is on screen: the channel shown is left, and a board go reads the listed channels (`setBoard` comes first). */
   showBoard(): void;
   /** The thread panel opened, or closed: closing drops the thread's pages below its channel's floor. */
@@ -92,51 +108,81 @@ export function paging(
   /** The channel on screen (none on the board), whether the board is, and the thread open in the panel, whatever is shown. */
   let shown: Hex | undefined;
   let onBoard = false;
+  /** The channels whose column shows the `Done` threads: the filter as the screens told it, which outlives a reset. */
+  const shows = new Set<Hex>();
+  /** The readings (`keyOf`) whose go ended since `loaded`: shown again, they hold what they held. */
+  const read = new Set<string>();
+  /** How many times `loaded` was told: a go started under an earlier one read what may lack messages since. */
+  let loads = 0;
   let thread: Key | undefined;
   let board: (() => BoardInputs) | undefined;
   let epoch = 0;
   let over = false;
   /** Each page asked and not answered, by key: the object is also what tells one ask of a key from another. */
   const flights = new Map<string, Flight>();
-  /** Where each channel's floor stood once its first page was answered: what leaving the channel drops below. */
+  /** Where each channel's floor, `Done` threads included, stood once its first page was answered: what leaving the board drops below. */
   const homes = new Map<Hex, number>();
-  /** The drops of channels the person left, waiting for the channel's pages to end; the value is the page they left. */
+  /** The drops of channels the board paged and was left, waiting for the channel's pages to end; the value is where they drop to. */
   const leaves = new Map<Hex, number>();
   /** The channels whose closed thread panel waits to drop the thread's pages. */
   const closes = new Set<Hex>();
+  /** The channels whose `Done` was unticked, waiting to let their `Done` threads go. */
+  const forgets = new Set<Hex>();
   const going = new Set<Hex>();
   /** The channels whose top row appeared while their go ran: one more go starts when it ends, if the row is still on screen. */
   const scrolledDuringGo = new Set<Hex>();
   /** How many instances of each channel's top row are on screen: a list that grew makes the row again before the old one goes. */
   const atTop = new Map<Hex, number>();
-  /** The channel the board go pages now, which no drop touches; and the ones it paged past their home, dropped back when the board is left. */
+  /** The channel the board go pages now, which no drop touches; and the ones it paged past their home, dropped back when the board is left unless their `Done` is ticked. */
   let boardPaging: Hex | undefined;
   const boardPaged = new Set<Hex>();
   /** The rows of `Done` the board shows, none while it is folded: what the board go reads older pages for. */
   let wanted = 0;
 
   const state = () => door.snapshot().history;
+  /** The reading the column of `channel` is drawn from. */
+  const view = (channel: Hex): Key => viewOf(channel, shows.has(channel));
   /** The rows the pages reached: one held below the floor, a thread's for its state, is no part of what was read. */
   const rows = (channel: Hex): number => {
-    const reach = { floor: state().floors.get(channel), done: state().done.has(channel) };
+    const id = keyOf(view(channel));
+    const reach = { floor: state().floors.get(id), done: state().done.has(id) };
     const timeline = door.snapshot().reading.channels.get(channel)?.timeline ?? [];
     return timeline.filter((position) => reached(reach, position)).length;
   };
 
   // MARK: asking
 
-  /** The floor of a channel, none when the link holds none or the request was refused. */
-  async function floorOf(channel: Hex): Promise<number | null> {
+  /** The floor of a reading of a channel, none when the link holds none or the request was refused. */
+  async function floorOf(key: Key): Promise<number | null> {
     try {
-      return await source.floor({ channel });
+      return await source.floor({ channel: key.channel, ...(key.open && { open: true }) });
     } catch {
       return null;
     }
   }
 
-  function note(channel: Hex, floor: number): void {
+  function note(key: Key, floor: number): void {
     const { floors } = state();
-    if (floors.get(channel) !== floor) door.write({ floors: new Map(floors).set(channel, floor) });
+    const id = keyOf(key);
+    if (floors.get(id) !== floor) door.write({ floors: new Map(floors).set(id, floor) });
+  }
+
+  /**
+   * Notes the floors of both readings of `channel`, which a page or a drop of one moves in the other too. A floor 0 without `Done` says
+   * with no page that nothing older is left to ask.
+   */
+  async function noteBoth(channel: Hex, since: number): Promise<void> {
+    const open = await floorOf(viewOf(channel, false));
+    if (since !== epoch) return;
+    const all = await floorOf({ channel });
+    if (since !== epoch || open === null || all === null) return;
+    const id = keyOf(viewOf(channel, false));
+    const { floors, done } = state();
+    const same = floors.get(id) === open && floors.get(channel) === all;
+    door.write({
+      floors: same ? floors : new Map(floors).set(id, open).set(channel, all),
+      done: open === 0 ? added(done, id) : removed(done, id),
+    });
   }
 
   /** The page of `id` is answered: its row goes and whoever waited for it goes on. */
@@ -182,7 +228,7 @@ export function paging(
     };
     flights.set(id, mine);
     door.write({ asking: added(state().asking, id) });
-    const at = { channel: key.channel, ...(root && { root }) };
+    const at = { channel: key.channel, ...(root && { root }), ...(key.open && { open: true }) };
     let before: number | null = null;
     const ask = async () => {
       try {
@@ -190,7 +236,7 @@ export function paging(
         // Ended while the floor was read: by a connection that ended, a restart or `stop()`.
         if (flights.get(id) !== mine) return;
         // Noted before the page's messages arrive: what a channel holds below it is told from what it read.
-        if (!root && before !== null) note(key.channel, before);
+        if (!root && before !== null) note(key, before);
         // A subscriber told of it may have stopped the store.
         if (flights.get(id) !== mine || (await source.page(at)).is === "asked") return;
       } catch {
@@ -205,7 +251,7 @@ export function paging(
     return came;
   }
 
-  /** What an answered page comes to: the channel's floor after it is noted here, before anyone who waits for the page goes on. */
+  /** What an answered page comes to: the channel's floors after it are noted here, before anyone who waits for the page goes on. */
   async function after(
     key: Key,
     at: Parameters<HistorySource["floor"]>[0],
@@ -224,7 +270,9 @@ export function paging(
       }
       if (since !== epoch) return "stuck";
     }
-    if (key.thread === undefined && now !== null) note(key.channel, now);
+    if (key.thread === undefined && (now !== null || how === "done"))
+      await noteBoth(key.channel, since);
+    if (since !== epoch) return "stuck";
     // A page the relay refused, or one a restart cut, moves nothing and says nothing is left: asking again would ask the same.
     return how === "more" && before !== null && now !== null && now >= before ? "stuck" : how;
   }
@@ -232,7 +280,7 @@ export function paging(
   /** The floor of the channel's first page, kept once: a restart while it is read leaves it unread, so that the first page is asked again. */
   async function readHome(channel: Hex, since: number): Promise<void> {
     if (since !== epoch || homes.has(channel)) return;
-    const home = await floorOf(channel);
+    const home = await floorOf({ channel });
     if (since === epoch && home !== null && !homes.has(channel)) homes.set(channel, home);
   }
 
@@ -246,39 +294,46 @@ export function paging(
     void runGo(channel, goal);
   }
 
-  /** One go of a channel: pages, one after the other, until it has `goal` rows, its first message is held, `PAGES_PER_GO` were asked, or the person left. */
+  /**
+   * One go of a channel: pages of the reading its column shows, one after the other, until it has `goal` rows, its first message is held,
+   * `PAGES_PER_GO` were asked, or the person left. A go belongs to one reading: it stops after its page when the filter changes or
+   * `loaded` is told again.
+   */
   async function runGo(channel: Hex, goal: number): Promise<void> {
     const since = epoch;
+    const told = loads;
+    const key = view(channel);
+    const id = keyOf(key);
+    const current = () => shown === channel && keyOf(view(channel)) === id && loads === told;
     const before = rows(channel);
     let last: End = "stuck";
-    for (let pages = 1; since === epoch && shown === channel && pages <= PAGES_PER_GO; pages++) {
-      last = await older({ channel });
+    for (let pages = 1; since === epoch && current() && pages <= PAGES_PER_GO; pages++) {
+      last = await older(key);
       if (since !== epoch) return;
       // A first page the link refused still ends the cover; one a restart cut (`loaded` is off again) is asked again at `loaded`.
       if (pages === 1 && shown === channel && (last !== "stuck" || state().loaded))
         door.write({ answered: added(state().answered, channel) });
       if (last === "stuck") break;
-      if (pages === 1) await readHome(channel, since);
+      if (pages === 1 && !key.open) await readHome(channel, since);
       if (last === "done" || rows(channel) >= goal) break;
     }
     if (since !== epoch) return;
     going.delete(channel);
     // A go a restart cut is not counted: `loaded` makes it again, and the column waits for that one.
-    if (shown === channel && state().loaded) door.write({ opened: added(state().opened, channel) });
-    // The person left while the first page was on its way: no drop was asked then, since its floor was not known. A channel the board
-    // paged is not written: the board took its leave back, and `releaseBoardPaged` makes it when the board is left.
-    if (shown !== channel && !(onBoard && boardPaged.has(channel))) leave(channel);
+    if (current() && state().loaded) {
+      read.add(id);
+      door.write({ opened: added(state().opened, id) });
+    }
     runDrops();
+    const scrolled = scrolledDuringGo.delete(channel);
+    if (shown !== channel || !state().loaded) return;
+    // The filter changed or the link read again while the go ran: what the column shows now has a go of its own.
+    const now = keyOf(view(channel));
+    if (!read.has(now)) return go(channel, ROWS);
     // Another go when the top row asked meanwhile, or when this one ended on a page that moved the floor and added no row: the row stays
     // on screen, makes no new appearance and nothing else asks. Each page moves the floor or ends the go stuck, so the goes end.
-    const scrolled = scrolledDuringGo.delete(channel);
-    const grew = rows(channel) > before;
-    if (
-      shown === channel &&
-      (atTop.get(channel) ?? 0) > 0 &&
-      !state().done.has(channel) &&
-      (scrolled || (last === "more" && !grew))
-    )
+    const stalled = now === id && last === "more" && rows(channel) <= before;
+    if ((atTop.get(channel) ?? 0) > 0 && !state().done.has(now) && (scrolled || stalled))
       goFurther(channel);
   }
 
@@ -298,9 +353,12 @@ export function paging(
     if (homes.has(channel)) boardPaged.add(channel);
   }
 
-  /** Every channel the board paged past its home goes back to it, but for the one shown now. */
+  /**
+   * Every channel the board paged past its home goes back to it, the one shown now too: leaving a channel drops nothing, so no later
+   * drop would take what the board read there. `leave` spares a channel whose `Done` is ticked.
+   */
   function releaseBoardPaged(): void {
-    for (const channel of boardPaged) if (channel !== shown) leave(channel);
+    for (const channel of boardPaged) leave(channel);
     boardPaged.clear();
   }
 
@@ -360,18 +418,15 @@ export function paging(
       if (since === epoch) await readFloor(channel);
   }
 
-  async function readFloor(channel: Hex): Promise<void> {
-    const since = epoch;
-    const floor = await floorOf(channel);
-    if (since === epoch && floor !== null) note(channel, floor);
-  }
+  const readFloor = (channel: Hex): Promise<void> => noteBoth(channel, epoch);
 
   // MARK: letting go
 
-  /** The channel was left: it drops below its first page, once nothing pages it. */
+  /** The board paged `channel` past its first page: it drops below it, once nothing pages it. Not one whose `Done` is ticked: what was read stays. */
   function leave(channel: Hex): void {
     const home = homes.get(channel);
-    if (home !== undefined) leaves.set(channel, Math.max(leaves.get(channel) ?? 0, home));
+    if (home !== undefined && !shows.has(channel))
+      leaves.set(channel, Math.max(leaves.get(channel) ?? 0, home));
   }
 
   const busy = (channel: Hex): boolean =>
@@ -382,9 +437,12 @@ export function paging(
   /** Every drop whose channel has no page in flight and is paged by no go. */
   function runDrops(): void {
     if (over) return;
-    for (const channel of new Set([...leaves.keys(), ...closes])) {
+    for (const channel of new Set([...leaves.keys(), ...closes, ...forgets])) {
       // Read again at each turn: a restart or `stop()` during one drop's request leaves none of the others to run.
-      if (busy(channel) || !(leaves.has(channel) || closes.has(channel))) continue;
+      if (busy(channel) || !(leaves.has(channel) || closes.has(channel) || forgets.has(channel)))
+        continue;
+      // Before `loaded` a drop gives nothing back: an untick waits for it.
+      if (forgets.has(channel) && !state().loaded) continue;
       const home = leaves.get(channel);
       leaves.delete(channel);
       void letGo(channel, home, closes.delete(channel));
@@ -399,14 +457,37 @@ export function paging(
     return [...kept].flatMap((key) => refOfKey(key) ?? []);
   }
 
-  /** One drop of `channel`: `home` when it was left, `closed` when its thread panel was closed. */
+  /**
+   * `Done` was unticked: every `Done` thread at rest goes, but the panel's, and the reading with them starts anew, so that the channel is
+   * read from its newest message when `Done` is ticked again.
+   */
+  async function forget(channel: Hex, since: number): Promise<void> {
+    homes.delete(channel);
+    read.delete(channel);
+    const { done, opened } = state();
+    const open = keyOf(viewOf(channel, false));
+    door.write({
+      done: new Set([...done].filter((id) => !id.startsWith(channel) || id === open)),
+      opened: removed(opened, channel),
+    });
+    if (since !== epoch) return;
+    try {
+      await source.drop({ channel, keep: keptOf(channel) });
+    } catch {
+      // A request the router refuses lets nothing go.
+    }
+    if (since === epoch) await noteBoth(channel, since);
+  }
+
+  /** One drop of `channel`: an untick's, or `home` when the board was left, `closed` when its thread panel was closed. */
   async function letGo(channel: Hex, home: number | undefined, closed: boolean): Promise<void> {
     const since = epoch;
-    const floor = (await floorOf(channel)) ?? 0;
+    if (forgets.delete(channel)) return forget(channel, since);
+    const floor = (await floorOf({ channel })) ?? 0;
     if (since !== epoch) return;
-    // A leave is taken back when, once the floor is read, the channel is shown again, or the board paged it and is shown
+    // The board's drop is taken back when, once the floor is read, `Done` is ticked, or the board paged it and is shown
     // (`releaseBoardPaged` makes that drop when the board is left). A closed thread's drop is not taken back.
-    const takenBack = shown === channel || (onBoard && boardPaged.has(channel));
+    const takenBack = shows.has(channel) || (onBoard && boardPaged.has(channel));
     // Checked again: a go or a page can start while the floor is read, and avoiding a drop beside a page is left to the
     // link's caller (`page` of `src/protocol/index.ts`). The drop waits once more, but for a leave taken back.
     if (busy(channel)) {
@@ -415,14 +496,15 @@ export function paging(
       return;
     }
     if (takenBack && !closed) return;
-    // What leaving would have dropped is kept when the leave was taken back.
+    // What leaving the board would have dropped is kept when that was taken back.
     const upTo = Math.max(takenBack ? 0 : (home ?? 0), floor);
     // The panel's thread is read now, not when the drop was asked: a drop held back by a go outlives the thread that closed.
     const keep = keptOf(channel);
     // A thread's floor goes back to the channel's, and a channel's above the floor it had: what lies below is not held, so no first message is.
     const { done } = state();
+    const open = keyOf(viewOf(channel, false));
     const left = [...done].filter(
-      (id) => !id.startsWith(channel) || (id === channel && upTo <= floor),
+      (id) => !id.startsWith(channel) || id === open || (id === channel && upTo <= floor),
     );
     if (left.length < done.size) door.write({ done: new Set(left) });
     if (since !== epoch) return;
@@ -431,14 +513,14 @@ export function paging(
     } catch {
       // A request the router refuses lets nothing go.
     }
-    const now = since === epoch ? await floorOf(channel) : null;
-    if (since === epoch && now !== null) note(channel, now);
+    if (since === epoch) await noteBoth(channel, since);
   }
 
   /** A new connection reads the sequence again: nothing asked before it is answered, and nothing held is held. */
   function startOver(): void {
     epoch++;
-    for (const held of [homes, leaves, closes, going, scrolledDuringGo, boardPaged]) held.clear();
+    for (const held of [homes, leaves, closes, forgets, read, going, scrolledDuringGo, boardPaged])
+      held.clear();
     boardPaging = undefined;
     endPages();
   }
@@ -446,22 +528,32 @@ export function paging(
   // MARK: what the screens call
 
   const screens: History = {
-    show(channel) {
-      if (channel === shown && !onBoard) return;
+    show(channel, done = true) {
+      const filtered = channel !== undefined && shows.has(channel) !== done;
+      if (channel === shown && !onBoard && !filtered) return;
+      if (filtered) {
+        if (done) {
+          shows.add(channel);
+          forgets.delete(channel);
+        } else {
+          shows.delete(channel);
+          forgets.add(channel);
+        }
+      }
       const left = shown;
       const fromBoard = onBoard;
       shown = channel;
       onBoard = false;
-      // Taken back before any drop runs: a drop is never asked for the channel on screen.
-      if (channel !== undefined) leaves.delete(channel);
-      if (left !== undefined) leave(left);
       // A board go still running does this when its page ends.
       if (fromBoard && !state().boardAsking) releaseBoardPaged();
-      // Written also when nothing in it changed: `startEnded` reads the channel shown.
-      const { answered } = state();
-      door.write({ answered: left === undefined ? answered : removed(answered, left) });
+      const unread = channel !== undefined && !read.has(keyOf(view(channel)));
+      // Written also when nothing in it changed: `startEnded` reads the channel shown. A reading not asked again is answered already.
+      let { answered } = state();
+      if (left !== undefined && left !== channel) answered = removed(answered, left);
+      if (channel !== undefined && !unread) answered = added(answered, channel);
+      door.write({ answered });
       runDrops();
-      if (channel !== undefined && state().loaded) go(channel, ROWS);
+      if (unread && state().loaded) go(channel, ROWS);
     },
     showBoard() {
       if (onBoard) return;
@@ -469,7 +561,6 @@ export function paging(
       shown = undefined;
       onBoard = true;
       if (left !== undefined) {
-        leave(left);
         door.write({ answered: removed(state().answered, left) });
         runDrops();
       }
@@ -490,7 +581,7 @@ export function paging(
     scrolledToTop(key) {
       const { channel } = key;
       if (key.thread === undefined) atTop.set(channel, (atTop.get(channel) ?? 0) + 1);
-      const id = keyOf(key);
+      const id = keyOf(key.thread === undefined ? view(channel) : key);
       if (!state().loaded || state().done.has(id)) return;
       if (key.thread !== undefined) {
         if (!flights.has(id)) void older(key);
@@ -554,12 +645,16 @@ export function paging(
       if (ends) endPages();
     },
     loaded() {
-      const { answered, opened } = state();
-      if (shown !== undefined && !(answered.has(shown) && opened.has(shown))) go(shown, ROWS);
+      // After a relay restart no reading counts as read, and none holds its first message until a floor or a page says so again.
+      loads++;
+      read.clear();
+      door.write({ done: new Set([...state().done].filter((id) => !ofView(id))) });
+      if (shown !== undefined) go(shown, ROWS);
       if (thread && !state().done.has(keyOf(thread))) void older(thread);
       // Also of a channel never shown: after a relay restart it holds what it held, and nothing else says how far that was read.
       void readFloors();
       if (onBoard) boardGo();
+      runDrops();
     },
     page(effect) {
       if (!isRecord(effect)) return;
@@ -568,7 +663,11 @@ export function paging(
       // A root that does not read names no page: it is not the channel's.
       if (channel === undefined || (effect.root != null && root === undefined)) return;
       const done = effect.done === true;
-      const key = { channel, ...(root && { thread: refKey(root) }) };
+      const key: Key = {
+        channel,
+        ...(root && { thread: refKey(root) }),
+        ...(effect.open === true && { open: true }),
+      };
       const waited = flights.has(keyOf(key));
       end(keyOf(key), done ? "done" : "more", done);
       // A refusal elsewhere can end an ask before its page lands: what the page brought is drawn only from the floor it left.

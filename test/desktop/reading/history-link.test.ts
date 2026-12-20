@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Reading } from "../../../desktop/host-interface.ts";
+import { DONE_ROWS } from "../../../desktop/pages/shared/reading/history.ts";
 import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
 import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
 import { fakeLink } from "./fake-link.ts";
@@ -29,6 +30,18 @@ import {
 
 const KEY = channelKey(CHANNEL);
 const ALL = [CHANNEL, SECOND, THIRD];
+
+/**
+ * The board pages `CHANNEL`, whose `Done` is not ticked, past its first page (two pages of ten rows give the rows wanted): its first
+ * page ends at 90, and leaving the board drops it.
+ */
+async function boardPaged(r: Rig): Promise<void> {
+  provide(r, [CHANNEL], { perDone: 1 });
+  r.history.wantDone(DONE_ROWS);
+  r.history.showBoard();
+  await settle();
+  assert.equal(r.source.asked.length, 2);
+}
 
 /** Everything the screens can tell the history, one step after the other, until `over` says so. */
 async function everything(r: Rig, over: () => boolean = () => false): Promise<void> {
@@ -263,8 +276,7 @@ test("a page whose effect came before the request was answered is not refused by
 
 test("a drop whose floor is refused goes up to the page left, and a refused drop throws nothing", async () => {
   const r = rig();
-  r.history.show(CHANNEL);
-  await settle();
+  await boardPaged(r);
   r.source.floorRejects = true;
   r.history.show(undefined);
   await settle();
@@ -274,23 +286,21 @@ test("a drop whose floor is refused goes up to the page left, and a refused drop
   );
 
   const other = rig();
-  other.history.show(CHANNEL);
-  await settle();
+  await boardPaged(other);
   other.source.dropRejects = true;
   other.history.show(undefined);
   await settle();
   assert.equal(other.source.drops.length, 1);
 });
 
-test("a channel shown again while its drop reads the floor keeps what leaving it would have dropped", async () => {
+test("a channel shown with Done while its drop reads the floor keeps what leaving the board would have dropped", async () => {
   // A leave alone is not made; with a closed thread in the same drop, it is made up to the channel's own floor, not the first page's.
   for (const [closed, expected] of [
     [false, []],
-    [true, [60]],
+    [true, [70]],
   ] as const) {
     const r = rig();
-    r.history.show(CHANNEL);
-    await settle();
+    await boardPaged(r);
     r.source.holdBack = true;
     if (closed) {
       r.history.open(threadKey(1)); // its page is in flight: the drops of the close and of the leave wait for it together
@@ -324,7 +334,7 @@ test("a thread that waits for the owner is kept by a drop", async () => {
   assert.equal(thread && threadState(thread), "waiting");
   r.history.show(CHANNEL);
   await settle();
-  r.history.show(undefined);
+  r.history.show(CHANNEL, false);
   await settle();
   assert.deepEqual(r.source.drops[0]?.keep, [waiting]);
 });
@@ -369,7 +379,7 @@ test("the go of the old connection marks no answer and ends no go of the new one
   assert.equal(r.source.asked.length, 7, "one old page, the new go of three, one more of three");
 });
 
-test("a restart asks the shown channel's pages anew, and leaving it drops below the new first page", async () => {
+test("a restart asks the shown channel's pages anew", async () => {
   const r = rig();
   r.history.show(CHANNEL);
   await settle();
@@ -379,6 +389,15 @@ test("a restart asks the shown channel's pages anew, and leaving it drops below 
   r.link.reading({ is: "loaded" });
   await settle();
   assert.equal(r.source.asked.length, asked + 3);
+});
+
+test("after a restart leaving the board drops below the new first page", async () => {
+  const r = rig();
+  await boardPaged(r);
+  r.link.reading({ is: "reset" });
+  r.source.floors.set(CHANNEL, 200);
+  r.link.reading({ is: "loaded" });
+  await settle();
   r.history.show(undefined);
   await settle();
   assert.deepEqual(
@@ -389,31 +408,36 @@ test("a restart asks the shown channel's pages anew, and leaving it drops below 
 
 test("a home read across a restart is not the new connection's", async () => {
   const r = rig();
+  r.source.holdBack = true;
+  provide(r, [CHANNEL], { perDone: 1 });
+  r.history.wantDone(DONE_ROWS);
+  r.history.showBoard();
+  await settle();
+  // The floor after the page, both readings', then the board's home, which waits.
   r.source.gateChannel = CHANNEL;
-  // The floors before and after the first page, then the home, which waits.
-  r.source.gateCountdown = 3;
-  r.history.show(CHANNEL);
+  r.source.gateCountdown = 4;
+  r.source.holdBack = false;
+  r.source.release();
   await settle();
   assert.ok(r.source.gate);
   r.link.reading({ is: "reset" });
-  r.source.floors.set(CHANNEL, 40);
+  r.source.floors.set(CHANNEL, 200);
   r.source.gate?.();
   await settle();
-  r.source.floors.set(CHANNEL, 100);
   r.link.reading({ is: "loaded" });
   await settle();
   r.history.show(undefined);
   await settle();
   assert.deepEqual(
     r.source.drops.map((d) => d.upTo),
-    [90],
+    [190],
   );
 });
 
 test("a go cut while it read the home ends no go of the new connection", async () => {
   const r = rig();
   r.source.gateChannel = CHANNEL;
-  r.source.gateCountdown = 3;
+  r.source.gateCountdown = 5; // the floors around the first page, then the home
   r.history.show(CHANNEL);
   await settle();
   assert.ok(r.source.gate);
@@ -432,12 +456,12 @@ test("a go cut while it read the home ends no go of the new connection", async (
 
 test("a drop of the old connection clears no first message the new one read", async () => {
   const r = rig();
-  r.history.show(CHANNEL);
-  await settle();
+  await boardPaged(r);
   r.source.gateChannel = CHANNEL;
   r.source.gateCountdown = 1;
   r.history.show(undefined);
   await settle();
+  assert.ok(r.source.gate, "the drop reads the floor");
   r.link.reading({ is: "reset" });
   r.link.reading({ is: "loaded" });
   r.source.script = () => [10, true];
