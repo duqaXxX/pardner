@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DONE_ROWS } from "../../../desktop/pages/shared/reading/history.ts";
 import { taken } from "./fake-link.ts";
 import {
   ARRIVED,
@@ -14,6 +15,7 @@ import {
   ELSEWHERE,
   pageEvent,
   promptThread,
+  provide,
   type Rig,
   ref,
   rig,
@@ -378,33 +380,37 @@ test("a restart cuts a page and the first page is asked again at loaded", async 
   assert.ok(r.source.asked.length >= 2);
 });
 
-test("a restart after the first page asks nothing and redraws nothing", async () => {
+test("after a relay restart the shown channel is read again at loaded, and what was read stays", async () => {
   const r = rig();
   r.history.show(CHANNEL);
   await settle();
   const asked = r.source.asked.length;
-  const { reading } = r.store.snapshot();
+  const held = positions(r) ?? [];
   r.link.reading(
     delivered({ do: "incarnation", changed: true, first: false }, { do: "rest", first: false }),
   );
+  assert.equal(r.source.asked.length, asked, "nothing is asked while the link is not loaded");
   r.link.reading({ is: "loaded" });
   await settle();
-  assert.equal(r.source.asked.length, asked, "the page answered before is held");
-  assert.equal(r.store.snapshot().reading, reading, "what the window reads was not touched");
+  // The column holds its rows already: the go ends on its first page.
+  assert.equal(r.source.asked.length, asked + 1);
+  assert.ok(held.every((position) => positions(r)?.includes(position)));
+  assert.equal(r.state().opened.has(CHANNEL), true);
 });
 
 // MARK: 5.4, memory
 
-test("leaving a channel drops below its first page, sparing the threads that run or wait", async () => {
+test("leaving a channel drops nothing, and unticking Done drops what is at rest, sparing the threads that run or wait", async () => {
   const r = rig();
   const running = await promptThread(r, true);
   r.history.show(CHANNEL);
   await settle();
-  assert.equal(r.source.asked.length, 3);
-  assert.equal(r.source.floorAt(CHANNEL), 70);
   r.history.show(undefined);
   await settle();
-  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, upTo: 90, keep: [running] }]);
+  assert.deepEqual(r.source.drops, []);
+  r.history.show(CHANNEL, false);
+  await settle();
+  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, keep: [running] }]);
 });
 
 test("an idle thread is not kept", async () => {
@@ -413,20 +419,12 @@ test("an idle thread is not kept", async () => {
   r.source.script = () => [10, true];
   r.history.show(CHANNEL);
   await settle();
-  r.history.show(undefined);
+  r.history.show(CHANNEL, false);
   await settle();
   assert.deepEqual(r.source.drops[0]?.keep, []);
 });
 
-test("the drop waits for a page in flight, and nothing is dropped when no page was answered", async () => {
-  const refused = rig();
-  refused.source.outcome = "refused";
-  refused.history.show(CHANNEL);
-  await settle();
-  refused.history.show(undefined);
-  await settle();
-  assert.equal(refused.source.drops.length, 0, "no page was answered: nothing below a first page");
-
+test("the drop of an untick waits for a page in flight", async () => {
   const r = rig();
   r.source.script = () => [40, false];
   r.history.show(CHANNEL);
@@ -436,7 +434,7 @@ test("the drop waits for a page in flight, and nothing is dropped when no page w
   r.history.scrolledToTop(KEY);
   await settle();
   assert.equal(r.source.held.length, 1);
-  r.history.show(undefined);
+  r.history.show(CHANNEL, false);
   await settle();
   assert.equal(r.source.drops.length, 0, "a drop is not asked while a page is in flight");
   r.source.holdBack = false;
@@ -445,7 +443,7 @@ test("the drop waits for a page in flight, and nothing is dropped when no page w
   assert.equal(r.source.drops.length, 1);
 });
 
-test("opening a channel again asks its pages again", async () => {
+test("opening a channel again asks nothing, and ticking Done again after an untick reads it anew", async () => {
   const r = rig();
   r.source.script = () => [30, false];
   r.history.show(CHANNEL);
@@ -454,18 +452,23 @@ test("opening a channel again asks its pages again", async () => {
   await settle();
   r.history.show(CHANNEL);
   await settle();
-  assert.equal(r.source.asked.length, 2);
+  assert.equal(r.source.asked.length, 1);
+  r.history.show(CHANNEL, false);
+  await settle();
+  assert.equal(asks(r, { channel: CHANNEL, thread: "open" }), 1, "the reading without Done");
+  r.history.show(CHANNEL, true);
+  await settle();
+  assert.equal(asks(r, KEY), 2);
   assert.equal(r.holdsFirst(KEY), false);
 });
 
-test("the drop clears the first-message flag of what lies below the new floor", async () => {
+test("unticking Done clears the first-message flag of the reading with it", async () => {
   const r = rig();
   r.source.script = () => [10, true];
   r.history.show(CHANNEL);
   await settle();
   assert.equal(r.holdsFirst(KEY), true);
-  r.source.floors.set(CHANNEL, 50); // scrolled further up than the first page: leaving drops up to 90
-  r.history.show(undefined);
+  r.history.show(CHANNEL, false);
   await settle();
   assert.equal(r.holdsFirst(KEY), false);
 });
@@ -601,56 +604,64 @@ test("a reset ends a page a waiter is still waiting for", async () => {
 
 // MARK: a drop held back, a connection that ends, a first page answered late
 
-test("a drop deferred by a go does not run once the channel is shown again", async () => {
+test("a drop deferred by a go does not run once Done is ticked again", async () => {
   const r = rig();
   r.source.holdBack = true;
   r.history.show(CHANNEL);
   await settle();
-  r.source.release();
-  await settle();
-  assert.equal(r.source.asked.length, 2, "the home is set");
-  r.history.show(ELSEWHERE); // a peek at another channel
-  r.history.show(CHANNEL); // and back, while page 2 is on its way
+  r.history.show(CHANNEL, false);
+  r.history.show(CHANNEL, true);
   r.source.holdBack = false;
   r.source.release();
   await settle();
-  assert.deepEqual(
-    r.source.drops.filter((d) => d.channel === CHANNEL),
-    [],
-  );
+  assert.deepEqual(r.source.drops, []);
 });
 
-test("a drop that read its floor is not sent beside the page of the channel shown again", async () => {
+/**
+ * The board pages `CHANNEL`, whose Done is not ticked, past its first page, and is left while the floor read of the drop it then asks
+ * waits (`r.source.gate`).
+ */
+async function boardLeft(): Promise<Rig> {
   const r = rig();
+  r.source.script = () => [10, r.source.asked.length >= 2];
+  provide(r, [CHANNEL], { perDone: 1000 });
+  r.history.wantDone(DONE_ROWS);
+  r.history.showBoard();
+  await settle();
+  assert.equal(r.source.asked.length, 2);
+  r.source.gateChannel = CHANNEL;
+  r.source.gateCountdown = 1;
+  r.history.show(ELSEWHERE);
+  await settle();
+  assert.ok(r.source.gate, "the drop reads the floor");
+  return r;
+}
+const dropsOf = (r: Rig) => r.source.drops.filter((d) => d.channel === CHANNEL);
+
+test("a drop that read its floor is not sent once Done is ticked meanwhile", async () => {
+  const r = await boardLeft();
   r.history.show(CHANNEL);
   await settle();
-  r.source.holdBack = true;
-  r.history.show(ELSEWHERE); // the drop starts: nothing pages the channel, and its floor is read
-  r.history.show(CHANNEL); // and a page of the channel is on its way before the floor is
+  r.source.gate?.();
   await settle();
-  assert.equal(asks(r, KEY), 4);
-  const ofChannel = () => r.source.drops.filter((d) => d.channel === CHANNEL);
-  assert.deepEqual(ofChannel(), []);
-  r.source.holdBack = false;
-  r.source.release();
-  await settle();
-  assert.deepEqual(ofChannel(), [], "the leave was taken back");
+  assert.deepEqual(dropsOf(r), [], "the drop was taken back");
 });
 
 test("a leave held back by a page asked while it read the floor runs when the page ends", async () => {
-  const r = rig();
-  r.history.show(CHANNEL);
-  await settle();
+  const r = await boardLeft();
   r.source.script = () => [10, true];
   r.source.holdBack = true;
-  r.history.show(undefined);
   const loading = r.history.loadChannel(CHANNEL, () => false);
+  // The channel's first message is held by the board's last page: a page of its thread keeps it busy.
+  r.history.open(threadKey(50));
   await settle();
-  assert.deepEqual(r.source.drops, []);
+  r.source.gate?.();
+  await settle();
+  assert.deepEqual(dropsOf(r), []);
   r.source.release();
-  assert.equal(await loading, true);
+  await loading;
   await settle();
-  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, upTo: 90, keep: [] }]);
+  assert.deepEqual(dropsOf(r), [{ channel: CHANNEL, upTo: 90, keep: [ref(50)] }]);
 });
 
 test("a closed thread's drop held back by a go started while it read the floor runs when the go ends", async () => {
@@ -715,7 +726,7 @@ test("a connection that ends for good releases the pages in flight", async () =>
   }
 });
 
-test("a first page answered after leaving is let go", async () => {
+test("a first page answered after leaving is kept", async () => {
   const r = rig();
   r.source.holdBack = true;
   r.history.show(CHANNEL);
@@ -724,7 +735,7 @@ test("a first page answered after leaving is let go", async () => {
   r.source.holdBack = false;
   r.source.release();
   await settle();
-  assert.ok(r.source.drops.some((d) => d.channel === CHANNEL));
+  assert.deepEqual(r.source.drops, []);
 });
 
 // MARK: a scroll to the top during a go

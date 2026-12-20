@@ -15,9 +15,9 @@ import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { PAINT_LIMIT_MS } from "../window/paint-limit.ts";
 import {
-  answered,
   calls,
   choose,
+  columnAnswered,
   devices,
   frames,
   names,
@@ -584,7 +584,7 @@ test("the window's column asks the older history from its top row, until the fir
   await app(new Talk());
   const SPINNER = `.pd-older [aria-label="Loading older messages"]`;
   await page.until(has(SPINNER));
-  await tell(page, answered(CHANNEL_ID));
+  await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(gone(".pd-older"));
 });
 

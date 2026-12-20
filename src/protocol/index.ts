@@ -312,7 +312,7 @@ export type AppEffect =
   // Every thread's state is read and every thread not `done` is on the screens: once after `loaded`, unless the relay refused one of the asks.
   | { do: "states" }
   /** A page `page` asked by `AppLink.page` is answered, after its messages: `done` when nothing older is left to ask in that channel (or, with `root`, thread). A page a relay restart cuts is told ended with `done: false` and no floor moved. */
-  | { do: "page"; page: number; channel: Bytes; root?: Reference; done: boolean }
+  | { do: "page"; page: number; channel: Bytes; root?: Reference; open?: true; done: boolean }
   | FoundEffect
   | { do: "outbox"; channel: Bytes; items: OutboxView[] }
   | { do: "channel-refused"; channel: Bytes; code: number }
@@ -1237,8 +1237,14 @@ export class AppLink {
   /**
    * The floor of `channel`, or of its thread `root`: every message of it at or above is held (design 5.2, 5.3), a field message apart, which comes with
    * its root (thread fields design 6 point 6); the head at the start while no page moved it. The app reads it to choose where a drop goes up to.
+   * With `open`, the floor of the channel read without its `Done` threads (channel view paging design, V1), computed from the headers at each
+   * read and never stored: after the newest loose message the relay has not answered, 0 when every one is answered.
    */
-  floor(channel: Bytes, root?: Reference): number {
+  floor(channel: Bytes, root?: Reference, open?: boolean): number {
+    if (open) {
+      const lacks = this.#loose(channel).findLast((s) => !this.#gate.answered(channel, s.position));
+      return lacks ? lacks.position + 1 : 0;
+    }
     const k = idKey(channel);
     return (root && this.#floors.get(`${k} ${refKey(root)}`)) ?? this.#floors.get(k) ?? this.#start;
   }
@@ -1248,17 +1254,18 @@ export class AppLink {
    * are not held, field messages apart (thread fields design 6 point 6), each with the whole of its thread (whole-threads design 4), in ascending
    * `get`s. A thread's page asks all that the thread lacks, so it says nothing older is left. Its messages are told together when its last `get` is
    * answered, then the `page` effect, whose `done` says so. The floor moves down to the page's lowest message then, and to 0 when nothing older is
-   * left. A drop asked while it is in flight is the caller's to avoid.
+   * left. A drop asked while it is in flight is the caller's to avoid. With `open`, a page of the channel read without its `Done` threads
+   * (V1): the newest 100 loose messages not answered. It moves no floor, that one being read from the headers.
    */
-  page(channel: Bytes, now: number, root?: Reference): PageAnswer {
+  page(channel: Bytes, now: number, root?: Reference, open?: boolean): PageAnswer {
     const r = this.#link.reading;
-    const heads = r.headers(channel);
+    const heads = open ? this.#loose(channel) : r.headers(channel);
     const view = r.channel(channel);
     if (!this.#loaded) return "not-ready";
     if (!view || view.space || (root && !membersOf(heads, root).length)) return "bad-input";
-    const key = root ? `${idKey(channel)} ${refKey(root)}` : idKey(channel);
+    const key = `${idKey(channel)}${root ? ` ${refKey(root)}` : open ? " open" : ""}`;
     if (this.#paging.has(key)) return "busy";
-    const floor = this.floor(channel, root);
+    const floor = this.floor(channel, root, open);
     // What another batch asks is not held yet: the page takes it for its own and ends after that batch.
     const page = pageOf(
       heads,
@@ -1273,14 +1280,16 @@ export class AppLink {
       this.#paging.delete(key);
       // A page the relay refused moves nothing and says nothing is left to ask of it.
       // With nothing older left, everything is held: a floor left higher would let a drop take what no page asks again.
-      if (answered && page.done) this.#floors.set(key, 0);
-      else if (answered && page.lowest !== undefined)
+      const moves = answered && !open; // the floor without `Done` is read from the headers
+      if (moves && page.done) this.#floors.set(key, 0);
+      else if (moves && page.lowest !== undefined)
         this.#floors.set(key, Math.min(floor, page.lowest));
       this.#notes.push({
         do: "page",
         page: id,
         channel,
         ...(root && { root }),
+        ...(open && { open: true as const }),
         done: answered && page.done,
       });
     });
@@ -1293,13 +1302,16 @@ export class AppLink {
    * screens to drop. A thread stays or goes whole (whole-threads design 4). One stays that is open by the stubs, named working or not `done`,
    * one in `keep` (the roots the screens show running or waiting), one with a message being asked, and one with a message held at or above
    * `upTo`. A message whose `get` is in flight is not held yet and stays, with its file keys. Asking the pages again delivers them again.
+   * The loose messages at or above the floor of the channel read without its `Done` threads stay too (channel view paging design, V2). With
+   * no `upTo` it takes all else it may, and the floor goes above the newest message, so that the next page starts there.
    */
-  drop(channel: Bytes, upTo: number, keep: readonly Reference[] = []): Reference[] {
+  drop(channel: Bytes, upTo?: number, keep: readonly Reference[] = []): Reference[] {
     if (!this.#loaded) return []; // a relay restart's asking again has not given back what the screens hold
     const view = this.#link.reading.channel(channel);
     if (!view || view.space) return []; // as `page` refuses: the space is held whole and has no floor
     const heads = this.#link.reading.headers(channel);
     const k = idKey(channel);
+    const to = upTo ?? (heads.at(-1)?.position ?? 0) + 1;
     const roots = new Set([...openThreads(heads).keys(), ...keep.map(refKey)]);
     for (const s of this.#workingRoots(channel))
       roots.add(refKey({ device: s.h.sender, name: s.h.name }));
@@ -1309,8 +1321,11 @@ export class AppLink {
           (x) => x && roots.has(refKey(x)),
         ) ||
         this.#batchOf.has(s.position) ||
-        (s.position >= upTo && this.#fetched.has(s.position)),
+        (s.position >= to && this.#fetched.has(s.position)),
     );
+    const loose = this.#loose(channel);
+    const reached = this.floor(channel, undefined, true);
+    seeds.push(...loose.filter((s) => s.position >= reached));
     for (const thread of this.#statedThreads(channel))
       if (this.#openToOwner(thread)) seeds.push(...thread.members);
     const stays = new Set<number>();
@@ -1342,7 +1357,7 @@ export class AppLink {
       else this.#waiting.delete(at);
     }
     for (const key of this.#floors.keys()) if (key.startsWith(`${k} `)) this.#floors.delete(key);
-    this.#floors.set(k, Math.max(upTo, this.floor(channel))); // never down: the messages between were not all held
+    this.#floors.set(k, Math.max(to, this.floor(channel))); // never down: the messages between were not all held
     return gone;
   }
 
@@ -1696,6 +1711,28 @@ export class AppLink {
         s.h.thread && refKey(s.h.thread) === key && this.#slotOf(s) === "state" && this.#byApp(s),
     );
     return !state || !this.#done.has(state.position);
+  }
+
+  /**
+   * The loose messages of `channel` (channel view paging design, V1): of no thread (no root with a `to` among the messages linked to them), and
+   * neither a thread's field nor what the start set asks by its kind. No thread's state decides whether they are read.
+   */
+  #loose(channel: Bytes): Stub[] {
+    const heads = this.#link.reading.headers(channel);
+    const threaded = new Set<number>();
+    for (const [key, members] of threadsOf(heads)) {
+      const root = members.find(
+        (s) => refKey({ device: s.h.sender, name: s.h.name }) === key,
+      ) as Stub;
+      for (const p of this.#gate.thread(channel, root.position)) threaded.add(p);
+    }
+    return heads.filter(
+      (s) =>
+        !threaded.has(s.position) &&
+        !this.#isField(s) &&
+        s.h.kind !== KIND_STATE &&
+        s.h.kind !== KIND_CHANNEL_NAME,
+    );
   }
 
   #byApp(s: Stub): boolean {

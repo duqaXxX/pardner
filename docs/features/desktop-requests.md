@@ -143,8 +143,8 @@ The functions of this page:
   While the link is not loaded, not connected or stopped, the board draws the rows it holds instead, and after a
   restart of the relay during the first read the spinner returns.
 - The board downloads the first page of every channel it lists, and older pages only for the rows of `Done` you have
-  opened. It does not follow the channel choice while it is on, and leaving it asks the channel then shown again. A
-  channel that arrives while `Done` is open is read too.
+  opened. It does not follow the channel choice while it is on, and leaving it asks the channel then shown only if that
+  channel was not read yet. A channel that arrives while `Done` is open is read too.
 - The clocks of the rows stop when the board is left.
 
 ## A session's row on the Electron app's board opens its thread and answers an approval

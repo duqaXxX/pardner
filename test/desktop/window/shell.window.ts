@@ -10,12 +10,12 @@ import { section as sectionId } from "../sidebar/given.ts";
 import { computed } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import {
-  answered,
   arrangement,
   arrived,
   calls,
   choose,
   chosen,
+  columnAnswered,
   devices,
   frames,
   names,
@@ -195,10 +195,10 @@ test("with a channel, the cover waits for the first page of the channel shown", 
     "the page of the channel shown",
     async () => (await calls(page, "page")).length > 0,
   );
-  assert.deepEqual(await calls(page, "page"), [{ channel: ONE }], "the lowest id's");
+  assert.deepEqual(await calls(page, "page"), [{ channel: ONE, open: true }], "the lowest id's");
   await frames(page);
   assert.equal(await covered(), true, "a page asked is not an answer");
-  await tell(page, answered(ONE));
+  await tell(page, columnAnswered(ONE));
   await frames(page);
   assert.equal(await covered(), true, "a thread is still on its way");
   await tell(page, arrived);
@@ -347,7 +347,10 @@ test("the shown channel asks its page when it changes", async () => {
   await waitFor("the first page", async () => (await calls(page, "page")).length === 1);
   await page.click(`[data-channel="${TWO}"] .pd-row-main`);
   await waitFor("the next page", async () => (await calls(page, "page")).length === 2);
-  assert.deepEqual(await calls(page, "page"), [{ channel: ONE }, { channel: TWO }]);
+  assert.deepEqual(await calls(page, "page"), [
+    { channel: ONE, open: true },
+    { channel: TWO, open: true },
+  ]);
 });
 
 test("the bar asks for pairing again only while another key answers and the relay is not reached", async () => {

@@ -12,12 +12,12 @@ import { linkEvents } from "../../reading/sidebar-link.ts";
 import { literal, openPage, type Page } from "../../window/page-driver.ts";
 import { PAINT_LIMIT_MS } from "../../window/paint-limit.ts";
 import {
-  answered,
   arrangement,
   arrived,
   calls,
   choose,
   chosen,
+  columnAnswered,
   frames,
   names,
   open,
@@ -90,7 +90,7 @@ async function first(event = linkEvents()) {
     arrived,
   );
   await waitFor("the page asked", async () => (await calls(page, "page")).length === 1);
-  await tell(page, answered(ONE));
+  await tell(page, columnAnswered(ONE));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
   await openSections(page);
   return event;

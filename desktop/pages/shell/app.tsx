@@ -158,11 +158,14 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     }
   }
 
+  const stateFilters = useSyncExternalStore(layout.subscribe, () => layout.get().stateFilters);
+  // What the column hides is not read either, so the history follows the filter.
+  const showsDone = shown !== undefined && shownStates(stateFilters, shown).includes("done");
   // On the board no history call follows `shown` (a channel arriving or a deletion moves it): the board's own pages are asked instead,
-  // and leaving it shows the channel again, also the one that was left, whose pages the board's go had cleared.
+  // and leaving it shows the channel again, also the one that was left.
   useEffect(() => {
-    if (paired && !onBoard) pages?.show(shown);
-  }, [pages, paired, shown, onBoard]);
+    if (paired && !onBoard) pages?.show(shown, showsDone);
+  }, [pages, paired, shown, onBoard, showsDone]);
   useEffect(() => {
     if (!paired || !onBoard || !pages) return;
     pages.setBoard(() => boardInputs(reading.snapshot()));
@@ -176,7 +179,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   useEffect(() => openSent.screen(onBoard ? undefined : shown), [openSent, shown, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
   const { threadWindows } = shell;
-  const stateFilters = useSyncExternalStore(layout.subscribe, () => layout.get().stateFilters);
   // A thread opened from the board, from a search result or by `#channel` is shown by its channel: its state is ticked there.
   const unhide = useCallback(
     ({ channel, root }: { channel: Hex; root: string }): boolean => {
@@ -203,6 +205,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     choose,
     setOnBoard,
     unhide,
+    filter: (channel) => ({
+      shown: shownStates(stateFilters, channel),
+      outbox: link.channels?.outboxes[channel],
+    }),
   });
   const panel = useSyncExternalStore(thread.subscribe, thread.panel);
   const target = useSyncExternalStore(thread.subscribe, thread.target);

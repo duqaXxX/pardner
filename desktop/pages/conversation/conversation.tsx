@@ -21,7 +21,7 @@ import { type BotsPresence, runsAway } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
 import { messageAt } from "../shared/reading/derived.ts";
 import { drawnPositions, reached } from "../shared/reading/drawn.ts";
-import type { History } from "../shared/reading/history.ts";
+import { type History, keyOf, viewOf } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { dayLabels } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
@@ -200,20 +200,22 @@ export function Conversation({
     states?.link.subscribe ?? NO_LINK,
     () => states?.link.get().channels?.outboxes[id],
   );
+  // The pages of a column that hides `Done` are not those of one that shows it (channel view paging design).
+  const view = keyOf(viewOf(id, rest.shown?.includes("done") ?? true));
   const older = useSyncExternalStore(store.subscribe, () => {
     const { done, asking } = store.snapshot().history;
-    return done.has(id) ? "first" : asking.has(id) ? "asking" : "more";
+    return done.has(view) ? "first" : asking.has(view) ? "asking" : "more";
   });
   const floor = useSyncExternalStore(store.subscribe, () =>
-    store.snapshot().history.floors.get(id),
+    store.snapshot().history.floors.get(view),
   );
   const loaded = useSyncExternalStore(store.subscribe, () => store.snapshot().history.loaded);
   // No go is left to wait for: it ended, its first message is held, or none will end.
   const ended = useSyncExternalStore(store.subscribe, () => {
     const { stopped, opened, done } = store.snapshot().history;
-    return stopped || opened.has(id) || done.has(id);
+    return stopped || opened.has(view) || done.has(view);
   });
-  const loading = useFirstGo(id, {
+  const loading = useFirstGo(view, {
     loaded,
     online: rest.presence.light === "connected",
     ended: ended || rest.pages === undefined,

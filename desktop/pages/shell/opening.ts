@@ -4,13 +4,15 @@
  * list drops a row it does not draw, with no retry.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { OutboxItem } from "../../host-interface.ts";
 import type { Reveal, RevealRequest } from "../shared/column/reveal.ts";
-import type { History } from "../shared/reading/history.ts";
+import { type History, keyOf, viewOf } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { realClock } from "./search/clock.ts";
 import type { MainSearch } from "./search/main.ts";
-import { createOpening, drawnRows } from "./search/opening.ts";
+import { columnRows, createOpening, drawnRows } from "./search/opening.ts";
 import type { Opening } from "./search/results.ts";
 import { threadWay } from "./search/thread-place.ts";
 import type { Shell } from "./state.ts";
@@ -48,6 +50,7 @@ export function useOpening({
   choose,
   setOnBoard,
   unhide,
+  filter,
 }: {
   search: MainSearch;
   /** What the results store holds to be taken. */
@@ -64,10 +67,17 @@ export function useOpening({
   setOnBoard(on: boolean): void;
   /** Has the channel's filter show the thread; true when it was hidden, and is drawn only after this commit. */
   unhide(thread: { channel: Hex; root: string }): boolean;
+  /** The states the column of a channel shows, and what this device is sending there. */
+  filter(channel: Hex): {
+    shown: readonly WorkState[];
+    outbox: readonly OutboxItem[] | undefined;
+  };
 }): void {
   // Read when a thread opens: the controller is made once for the window.
   const shows = useRef(unhide);
   shows.current = unhide;
+  const filtered = useRef(filter);
+  filtered.current = filter;
   const { results } = search;
   /** The channel on the column, written with each commit and read by an opening that waits for pages. */
   const place = useRef<Hex>(undefined);
@@ -78,6 +88,15 @@ export function useOpening({
       createOpening({
         loadChannel: async (channel, settled) =>
           pages ? pages.loadChannel(channel, settled) : false,
+        column: (channel) => {
+          const held = reading.snapshot().reading.channels.get(channel);
+          const { floors, done } = reading.snapshot().history;
+          const { shown: states, outbox } = filtered.current(channel);
+          const view = keyOf(viewOf(channel, states.includes("done")));
+          return held
+            ? columnRows(held, { floor: floors.get(view), done: done.has(view) }, states, outbox)
+            : [];
+        },
         rows: (channel) => {
           const held = reading.snapshot().reading.channels.get(channel);
           const { floors, done } = reading.snapshot().history;

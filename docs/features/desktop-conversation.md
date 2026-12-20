@@ -55,7 +55,7 @@ The functions of this page:
 
 ## The Electron app's channel shows the threads of the statuses you tick
 
-- Test suite: `test/desktop/conversation/filter.window.ts`, `test/desktop/conversation/state-filter.test.ts`, `test/desktop/window/opening.window.ts`
+- Test suite: `test/desktop/conversation/filter.window.ts`, `test/desktop/conversation/state-filter.test.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/reading/channel-view.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -75,8 +75,11 @@ The functions of this page:
   its status for that channel.
 - The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
   `Active` and `To verify`.
-- The filter works on what is loaded. While the threads loaded are hidden and the list does not fill the column, the
-  app loads older pages.
+- While `Done` is not ticked, the app does not download the channel's `Done` threads. Ticking it shows a spinner while
+  the channel is read with them, from its newest message; unticking it lets the `Done` threads go from memory, but the
+  one open in the panel. A search and the sessions board can still download `Done` threads.
+- The other statuses work on what is loaded. While the threads loaded are hidden and the list does not fill the column,
+  the app loads older pages.
 
 ## The Electron app shows the message that started a session as the session's title
 
@@ -104,7 +107,7 @@ The functions of this page:
 
 ## The Electron app opens a channel on its newest message and loads older ones at the top
 
-- Test suite: `test/desktop/conversation/scroll.window.ts`, `test/desktop/conversation/loader.window.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/reading/history.test.ts`
+- Test suite: `test/desktop/conversation/scroll.window.ts`, `test/desktop/conversation/loader.window.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/reading/history.test.ts`, `test/desktop/reading/channel-view.test.ts`, `test/desktop/reading/channel-view-random.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -116,9 +119,11 @@ The functions of this page:
 - The first time a channel is opened, a spinner that a screen reader says as `Loading messages` stands for the
   list until its first read ends (30 messages, the channel's first one, five pages, or a page the relay refuses),
   and the list then appears at once. The rows of what is being sent to the channel, and of what was not sent or
-  delivered, show under the spinner. A channel read once shows no spinner again. While the link is not loaded,
+  delivered, show under the spinner. A channel read once shows no spinner again, except when you tick `Done` on it. While the link is not loaded,
   not connected or stopped, the column draws what it holds instead. A restart of the relay during the first
   read, or an emptied connection, brings the spinner back.
+- A channel you come back to draws what it showed, older messages included, and asks for nothing while the window stays open. After a restart of
+  the relay the channel on screen is read again, and the others when you next show them.
 - While the end is in view, the list stays there as messages arrive, an answer grows or the window gets shorter.
   A reader who scrolled up is not moved; scrolling back to the end follows again.
 - While older messages may exist, reaching the top asks for them, with a spinner that a screen reader says as

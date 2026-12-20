@@ -14,6 +14,7 @@ import {
   arrived,
   calls,
   chosen,
+  columnAnswered,
   frames,
   names,
   open,
@@ -77,7 +78,8 @@ async function app(
     { is: "loaded" },
     arrived,
     ...(stated ? [{ is: "states" } as const] : []),
-    ...done.map(answered),
+    // Both readings: the column reads without the `Done` threads, the board with them.
+    ...done.flatMap((channel) => [answered(channel), columnAnswered(channel)]),
     // A link with a thread on its way has not stopped.
     ...(coming ? [] : [{ is: "unreached" } as const]),
   );
@@ -460,6 +462,8 @@ async function opening(before: () => Promise<void> = async () => {}): Promise<vo
     { is: "loaded" },
     arrived,
     { is: "states" },
+    columnAnswered(ONE_ID),
+    // The board reads with the `Done` threads.
     answered(ONE_ID),
   );
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);

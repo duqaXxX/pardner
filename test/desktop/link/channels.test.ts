@@ -400,8 +400,22 @@ test("history:drop, floor and page reach the link and are answered in the order 
   assert.deepEqual(await Promise.all(asks), [undefined, 12, { is: "asked", page: 3 }]);
   assert.deepEqual(answered, ["drop", "floor", "page"]);
   assert.deepEqual(given("drop"), [filled(1, 32), 5, [refBytes]]);
-  assert.deepEqual(given("floor"), [filled(1, 32), refBytes]);
+  assert.deepEqual(given("floor"), [filled(1, 32), refBytes, undefined]);
   assert.deepEqual([given("page")?.[0], given("page")?.[2]], [filled(1, 32), undefined]);
+});
+
+test("the channel read without its `Done` threads and a drop with no `upTo` reach the link as they are", async () => {
+  const { ask, given } = linked({
+    drop: () => [],
+    floor: () => 12,
+    page: () => ({ page: 3, effects: [] }),
+  });
+  await ask("history:drop", { channel, keep: [] });
+  await ask("history:floor", { channel, open: true });
+  await ask("history:page", { channel, open: true });
+  assert.deepEqual(given("drop"), [filled(1, 32), undefined, []]);
+  assert.deepEqual(given("floor"), [filled(1, 32), undefined, true]);
+  assert.deepEqual(given("page")?.slice(2), [undefined, true]);
 });
 
 test("with no connection a page is ended, a floor null and a drop nothing", async () => {

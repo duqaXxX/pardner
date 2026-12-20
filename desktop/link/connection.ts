@@ -418,9 +418,9 @@ export class RelayConnection {
    * the answer's number, come as events: later, once the relay answered, or before this call's answer
    * when there is nothing to ask the relay for.
    */
-  page(channel: Bytes, root?: Reference): Promise<Paged> {
+  page(channel: Bytes, root?: Reference, open?: boolean): Promise<Paged> {
     return this.#call<Paged>({ is: "ended" }, (answer) => {
-      const asked = this.#link.page(channel, this.#time(), root);
+      const asked = this.#link.page(channel, this.#time(), root, open);
       if (typeof asked === "string") return answer({ is: "refused", why: asked });
       this.#perform(asked.effects);
       answer({ is: "asked", page: asked.page });
@@ -428,12 +428,14 @@ export class RelayConnection {
   }
 
   /** The floor of `channel` or of its thread `root`: every message at or above it is held, field messages apart. Null once the connection ended. */
-  floor(channel: Bytes, root?: Reference): Promise<number | null> {
-    return this.#call<number | null>(null, (answer) => answer(this.#link.floor(channel, root)));
+  floor(channel: Bytes, root?: Reference, open?: boolean): Promise<number | null> {
+    return this.#call<number | null>(null, (answer) =>
+      answer(this.#link.floor(channel, root, open)),
+    );
   }
 
-  /** Lets go of what `channel` holds below `upTo`, except the threads of `keep`; what went is told as `dropped`. */
-  drop(channel: Bytes, upTo: number, keep: Reference[]): Promise<void> {
+  /** Lets go of what `channel` holds below `upTo`, or all a drop may with none, except the threads of `keep`; what went is told as `dropped`. */
+  drop(channel: Bytes, upTo: number | undefined, keep: Reference[]): Promise<void> {
     return this.#call<void>(undefined, (answer) => {
       const gone = this.#link.drop(channel, upTo, keep);
       if (gone.length) this.#tell({ do: "dropped", channel, gone });

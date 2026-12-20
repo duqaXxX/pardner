@@ -119,6 +119,12 @@ export const answered = (channel: Hex): Reading => ({
   value: { do: "page", channel: fromHex(channel), done: true },
 });
 
+/** The page of a channel's column, which reads without the `Done` threads under the filter a window opens with. */
+export const columnAnswered = (channel: Hex): Reading => ({
+  is: "page",
+  value: { do: "page", channel: fromHex(channel), done: true, open: true },
+});
+
 /** Opens every section of the sidebar by its header, subsections included, once some section is drawn: a window opens with all of them closed. */
 export async function openSections(page: Page): Promise<void> {
   await page.until(`document.querySelector(".pd-side-fold") !== null`);

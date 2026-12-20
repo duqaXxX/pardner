@@ -63,7 +63,7 @@ const address = text(255, 1);
 const relayKey = text(200, 1);
 const person = text(256, 1);
 const inChannel = object({ channel: id });
-const inPlace = object({ channel: id, root: maybe(ref) });
+const inPlace = object({ channel: id, root: maybe(ref), open: maybe(flag) }); // `open`: the channel read without its `Done` threads
 const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most))); // absent keeps it
 // The sessions board's read marks: by `<channel>/<thread>`, a thread's key being its opening message's sender and
 // name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
@@ -543,7 +543,7 @@ export const REQUESTS = {
   "history:floor": toLink("floor", inPlace),
   "history:drop": toLink(
     "drop",
-    object({ channel: id, upTo: int(0, 2 ** 40), keep: list(ref, MAX_KEPT) }),
+    object({ channel: id, upTo: maybe(int(0, 2 ** 40)), keep: list(ref, MAX_KEPT) }),
   ),
   "search:candidates": toLink(
     "searchCandidates",

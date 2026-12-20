@@ -81,13 +81,15 @@ export function pageEvent(key: Key, done: boolean, id = 1): Reading {
     page: id,
     channel: fromHex(key.channel),
     ...(root && { root }),
+    ...(key.open && { open: true as const }),
     done,
   };
   return { is: "page", value: effect } as unknown as Reading;
 }
 
 type Arg = Parameters<ReadingHost["page"]>[0];
-const keyOfArg = (at: Arg): string => at.channel + (at.root ? refKey(at.root) : "");
+const keyOfArg = (at: Arg): string =>
+  at.channel + (at.root ? refKey(at.root) : at.open ? "open" : "");
 
 export class FakeHistory {
   /** Each key's floor: the position below which a page asks next. A key's starts at 100. */
@@ -146,8 +148,10 @@ export class FakeHistory {
     this.#count();
     this.drops.push(argument);
     if (this.dropRejects) throw new Error("refused");
-    // A drop raises the channel's floor to the page it names, as the link's does.
-    this.floors.set(argument.channel, Math.max(this.floorAt(argument.channel), argument.upTo));
+    // A drop raises the channel's floor to the page it names, as the link's does. With none it goes above the newest message: past
+    // any position of these scripts.
+    const upTo = argument.upTo ?? Number.MAX_SAFE_INTEGER;
+    this.floors.set(argument.channel, Math.max(this.floorAt(argument.channel), upTo));
     return undefined;
   };
 
@@ -172,7 +176,8 @@ export class FakeHistory {
       if (this.moves) this.floors.set(key, floor - Math.max(rows, 1));
       if (views.length) this.#link.reading(delivered(...views));
       const thread = at.root && { thread: refKey(at.root) };
-      this.#link.reading(pageEvent({ channel: at.channel, ...thread }, done, id));
+      const open = at.open && { open: true as const };
+      this.#link.reading(pageEvent({ channel: at.channel, ...thread, ...open }, done, id));
     };
     if (this.holdBack) this.held.push(answer);
     else answer();
