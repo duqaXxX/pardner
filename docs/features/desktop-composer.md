@@ -48,7 +48,9 @@ The functions of this page:
   the system's emoji panel, and, in a channel, `Mention a bot`. Recording a video or an audio message and the list of
   commands are drawn off, each saying that it is not available yet.
 - In a thread's own window the composer is compact: the tools above are not shown while you are not using it. They
-  appear while the field, a tool or a chip holds the focus, and stay while the draft has text, a file or a ticked item.
+  appear while the field, a tool or a chip holds the focus, and stay after it had it until the focus goes to another
+  element of the window: a window that loses the focus keeps them, so that windows side by side do not move when you
+  switch between them. They also stay while the draft has text, a file or a ticked item.
   The session's settings, the hint, `Write in a window` and `Send` are always shown. Tab from the empty field reaches
   the first tool. At the least window width, where the row wraps onto two lines, the composer is a line shorter at rest
   and grows when you click into the field. The tools also stay shown while the

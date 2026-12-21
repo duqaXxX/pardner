@@ -500,6 +500,30 @@ test("the tools show while the card holds the focus, and Tab from the empty fiel
   );
 });
 
+test("a focus lost with the window keeps the tools; one lost inside the window hides them again", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await open(talk);
+  await page.click(FIELD);
+  assert.equal(await toolsShown(), true, "the field has the focus");
+  try {
+    await page.eval("document.hasFocus = () => false, document.activeElement.blur()");
+    await frames(page);
+    assert.equal(
+      await toolsShown(),
+      true,
+      "the window lost the focus: the composer is still in use",
+    );
+    await page.eval(`delete document.hasFocus, document.querySelector(${literal(FIELD)}).focus()`);
+    await page.eval("document.hasFocus = () => true, document.activeElement.blur()");
+    await page.until(
+      `getComputedStyle(document.querySelector(${literal(TOOLS)})).display === "none"`,
+    );
+  } finally {
+    await page.eval("delete document.hasFocus");
+  }
+});
+
 test("a draft keeps the tools shown without the focus: text, a file and an item, until it is gone", async () => {
   const talk = new Talk();
   talk.answer();
