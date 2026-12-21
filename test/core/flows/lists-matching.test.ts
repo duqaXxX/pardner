@@ -39,29 +39,30 @@ test("a session is found by the start of its id the list shows", () => {
   assert.deepEqual(matching(sessions, "1b4b42a0-0000"), [first]);
 });
 
-const upper = (text: string): string => text.toUpperCase();
+/** A chat's code span: not the backticks of the memory chat, so that a test sees it is the chat's that wrote. */
+const coded = (text: string): string => `<${text}>`;
 
 test("a bind that no session can start in says why, before anything about old folders", () => {
-  const missing = new DirectoryMissing("/work/app");
+  const missing = new DirectoryMissing("/work/app", coded);
   assert.equal(
-    boundText("/work/app", missing, ["/work/old"], upper),
-    texts.fill(texts.BIND_UNAVAILABLE, { directory: "/WORK/APP", reason: missing.message }),
+    boundText("/work/app", missing, ["/work/old"], coded),
+    texts.fill(texts.BIND_UNAVAILABLE, { directory: "</work/app>", reason: missing.message }),
   );
 });
 
 test("a bind with no thread in another folder says only where the channel is bound", () => {
   assert.equal(
-    boundText("/work/app", null, [], upper),
-    texts.fill(texts.BIND_OK, { directory: "/WORK/APP" }),
+    boundText("/work/app", null, [], coded),
+    texts.fill(texts.BIND_OK, { directory: "</work/app>" }),
   );
 });
 
 test("a bind names each old folder its threads keep working in, in code", () => {
   assert.equal(
-    boundText("/work/app", null, ["/work/a", "/work/b"], upper),
+    boundText("/work/app", null, ["/work/a", "/work/b"], coded),
     texts.fill(texts.BIND_OK_ELSEWHERE, {
-      directory: "/WORK/APP",
-      old: "`/WORK/A`, `/WORK/B`",
+      directory: "</work/app>",
+      old: "</work/a>, </work/b>",
     }),
   );
 });

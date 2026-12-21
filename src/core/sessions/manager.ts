@@ -533,7 +533,9 @@ export class SessionManager {
    */
   async unavailable(directory: string): Promise<DirectoryUnavailable | null> {
     try {
-      await checkDirectory(directory, trustedBy(this.deps.agent), this.names);
+      await checkDirectory(directory, trustedBy(this.deps.agent), this.names, (text) =>
+        this.deps.chat.code(text, "notice"),
+      );
     } catch (error) {
       if (error instanceof DirectoryUnavailable) return error;
       throw error;

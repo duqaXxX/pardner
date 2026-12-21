@@ -64,7 +64,9 @@ The functions of this page:
 - The window of a thread whose channel or first message the app no longer has stays off, with `Reading this thread…`, until you close it; the window of a channel that was removed opens normally with an empty draft.
 - In a thread's composer, Escape that dismisses the paragraph menu also closes the thread panel; the draft is kept. A thread's own window stays open.
 - Pasted text is plain text: the formatting of what you copy is dropped. A text with a character that carries more
-  than 30 combining marks is not added, and the card says so.
+  than 30 combining marks is not added, and the card says so. A character you cannot see (a zero-width space, a
+  bidirectional control, a tag character) is written in the draft as its number, `[U+200B]`, so that what you read is what is sent;
+  a joiner or a variation selector inside an emoji or inside an Arabic, Syriac or Indic word stays as it is.
 - A notice above the field says why the last action did not go; the next edit takes it away, and its `Close` button
   does too.
 - What you type is kept in the Electron app's main process, in memory only and never on disk, so the draft is still
@@ -123,8 +125,8 @@ The functions of this page:
   red button close it and send nothing: the text, its formatting, its files and its pictures stay in the composer.
 - The window opens for any message the bot reads as a prompt. A text that starts with `/` followed by a character, or
   with `!` (after any blanks), is a word or a shell command and goes as it did; `/` alone and `/` followed by a blank,
-  as in `/ fix it`, are prompts, and so is any message with files, whatever its text, since the bot never reads such a
-  message as a word. The window does not open for a text with no mention or for a message in a thread. A bot that
+  as in `/ fix it`, are prompts (a prompt takes ticked items), and so is any message with files, whatever its text, since the bot never reads such a
+  message as a word. A word or a shell command with a ticked item is refused with `A command takes no ticked items`, also behind a blank or a picture chip that no longer holds a file. The window does not open for a text with no mention or for a message in a thread. A bot that
   needs its first set-up gets the set-up window alone. The window has a place of its own: a set-up or a channel's
   settings left open does not hold it back. A second send of the same channel and bot raises the open window, and its
   `Send` is from then on that composer's; a send for another channel or bot opens its window in place of the open one,
@@ -168,8 +170,8 @@ The functions of this page:
   italic, with a `Tab` key cap, on up to two lines.
 - Tab, or the right arrow, puts the guess in the field as typed text; Return then sends it. A guess that begins with
   `/` or `!` is sent as a word of the daemon or as a shell command.
-- No guess shows while a message of yours in the thread is still on its way, or when the guess has a character with
-  more than 30 combining marks.
+- No guess shows while a message of yours in the thread is still on its way, when the guess has a character with
+  more than 30 combining marks, or when it holds a character you cannot see (see [pasted text](#the-electron-apps-composer-takes-your-text-and-sends-it-with-return)).
 
 ## The Electron app's composer formats your text
 

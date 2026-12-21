@@ -32,6 +32,8 @@ import {
   sel,
 } from "../../../../desktop/pages/composer/field/model.ts";
 import { restored } from "../../../../desktop/pages/composer/field/parse.ts";
+import { STACK_NOTICE, stackRefused } from "../../../../desktop/pages/composer/model/notice.ts";
+import { STACK_LIMIT } from "../../../../desktop/pages/shared/markdown/marks.ts";
 import { md, state } from "./rig.ts";
 
 const key = (name: string, more: Partial<KeyInfo> = {}): KeyInfo => ({
@@ -162,6 +164,40 @@ test("a pasted text loses its U+FFFC, and one that is only chips and blanks is n
   assert.deepEqual(pasted([], "￼"), { is: "none" });
   // A blank text is a text: only the chips made it empty.
   assert.deepEqual(pasted([], "  "), { is: "text", text: "  " });
+});
+
+test("a pasted or dropped text has its hidden code points written as numbers, which are then the text sent", () => {
+  assert.deepEqual(pasted([], "a\u{E0041}b\u200Bc"), {
+    is: "text",
+    text: "a[U+E0041]b[U+200B]c",
+  });
+  assert.deepEqual(pasted([], "x\u202Ey\u2060\uFEFF\u0000"), {
+    is: "text",
+    text: "x[U+202E]y[U+2060][U+FEFF][U+0000]",
+  });
+  // A text of nothing else is a text, not nothing: the owner sees what was in it.
+  assert.deepEqual(pasted([], "\u{E0041}"), { is: "text", text: "[U+E0041]" });
+  // A picture's text beside it is judged the same way.
+  assert.deepEqual(pasted([{ type: "image/png" }], "a\u200Bb"), { is: "text", text: "a[U+200B]b" });
+  // Written once, written for good.
+  const once = pasted([], "a\u{E0041}b");
+  assert.deepEqual(once.is === "text" && pasted([], once.text), once);
+});
+
+test("a pasted text keeps what emoji, scripts, blanks and line ends need, and the line ends of a pasted CR LF or CR", () => {
+  for (const text of [
+    "\u{1F468}\u200D\u{1F469} \u2764\uFE0F 1\uFE0F\u20E3",
+    "\u0645\u06CC\u200C\u062E \u05E9\u05DC\u05D5\u05DD",
+    "a\u00A0b\u3000c\td\ne",
+  ])
+    assert.deepEqual(pasted([], text), { is: "text", text }, JSON.stringify(text));
+  assert.deepEqual(pasted([], "a\r\nb\rc"), { is: "text", text: "a\nb\nc" });
+});
+
+test("a pasted text with a stack of marks past the limit is left for the card to refuse, not written over", () => {
+  const stack = `e${"\u0301".repeat(STACK_LIMIT + 1)}\u200B`;
+  assert.deepEqual(pasted([], stack), { is: "text", text: stack });
+  assert.equal(stackRefused(stack), STACK_NOTICE);
 });
 
 test("a paste is judged with the Characters it would join, and not across a line end", () => {

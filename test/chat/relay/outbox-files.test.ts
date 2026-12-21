@@ -168,7 +168,7 @@ test(
     const row = JSON.stringify({ thread: "t", say: "file", markdown: "" });
     const answer = JSON.stringify({ thread: "t", markdown: "" });
     assert.equal(await first.outbox.queueFile(r.channel, draft(row, "a.txt")), "queued");
-    assert.equal(await first.outbox.queueFile(r.channel, draft(answer, "b.txt")), "queued");
+    assert.equal(await first.outbox.queueFile(r.channel, draft(answer, "b`.txt")), "queued");
     assert.equal(await first.outbox.queueFile(r.channel, draft("{}", "kept.txt")), "queued");
     const before = first.queued();
     await first.stop();
@@ -187,11 +187,11 @@ test(
       assert.deepEqual(JSON.parse(now[0]?.content as string), {
         thread: "t",
         say: "tell",
-        markdown: texts.FILE_LOST.replace("{name}", "a.txt"),
+        markdown: texts.FILE_LOST.replace("{file}", "`a.txt`"),
       });
       assert.deepEqual(JSON.parse(now[1]?.content as string), {
         thread: "t",
-        markdown: texts.FILE_LOST.replace("{name}", "b.txt"),
+        markdown: texts.FILE_LOST.replace("{file}", "``b`.txt``"),
       });
       assert.equal(now[2]?.files.length, 1, "a message whose blob file is there keeps its file");
       assert.deepEqual(blobsOf(r.dir), [idOf(before[2])]);
@@ -331,7 +331,7 @@ test(
       const [message] = (await r.held()).messages;
       const body = r.body(message as { signed: Uint8Array });
       assert.deepEqual(body, {
-        markdown: texts.SHARE_REFUSED.replace("{path}", "src/a.ts").replace(
+        markdown: texts.SHARE_REFUSED.replace("{path}", "`src/a.ts`").replace(
           "{error}",
           "it is too large for the relay",
         ),
@@ -425,7 +425,7 @@ test(
       const [message] = (await r.held()).messages;
       assert.deepEqual(r.body(message as { signed: Uint8Array }), {
         say: "tell",
-        markdown: texts.SHARE_REFUSED.replace("{path}", "a.txt").replace(
+        markdown: texts.SHARE_REFUSED.replace("{path}", "`a.txt`").replace(
           "{error}",
           "it is too large for the relay",
         ),

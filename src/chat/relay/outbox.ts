@@ -43,6 +43,7 @@ import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
 import { BlobFiles } from "./blob-files.ts";
 import { toHex } from "./hex.ts";
+import { codeSpan } from "./markup.ts";
 import { type Pairing, SIGN } from "./pairing.ts";
 import type { Store } from "./store.ts";
 
@@ -58,7 +59,7 @@ const EMPTY = new Uint8Array(0); // the `blob` of a file in the outbox: its byte
 /** What `queueFile` says: the message is in the outbox, or why the file did not get there (design G 3.5). */
 export type FileSent = "queued" | "too-large" | "refused" | "not-queued";
 
-const lostText = (name: string) => fill(texts.FILE_LOST, { name });
+const lostText = (name: string) => fill(texts.FILE_LOST, { file: codeSpan(name) });
 /** Why the relay did not take a file, as the owner reads it in `SHARE_REFUSED`. */
 export const TOO_LARGE_FOR_RELAY = "it is too large for the relay";
 export const NOT_TAKEN_BY_RELAY = "the relay did not take it";
@@ -67,7 +68,7 @@ export const NOT_SENT = "the bot could not send it";
 const reasonOf = (code: number | undefined) =>
   code === 8 ? TOO_LARGE_FOR_RELAY : code === undefined ? NOT_SENT : NOT_TAKEN_BY_RELAY;
 export const refusedText = (name: string, code: number | undefined) =>
-  fill(texts.SHARE_REFUSED, { path: name, error: reasonOf(code) });
+  fill(texts.SHARE_REFUSED, { path: codeSpan(name), error: reasonOf(code) });
 /** The panels whose answer is a list or a result, not a file the owner knows by name. */
 type ListPanel =
   | "files"

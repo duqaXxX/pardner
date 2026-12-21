@@ -12,7 +12,6 @@ import type { TerminalRequest, ThreadRef } from "../../chat/seam.ts";
 import { systemClock } from "../../clock.ts";
 import { shellQuote } from "../../text.ts";
 import { quoted } from "../reply/words.ts";
-import { commandShown } from "../sessions/directory.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
@@ -144,7 +143,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
       await talk.tell(ref, texts.TERMINAL_NOT_STARTED);
       return;
     }
-    const shown = (command: string) => commandShown(command, (text) => chat.escape(text, "notice"));
+    const shown = (command: string) => chat.code(command, "notice");
     const continuing = agent.words.terminalContinue;
     if (session.busy && continuing === null) {
       await talk.tell(

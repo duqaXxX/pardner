@@ -124,26 +124,43 @@ test("a guess that is no text is no guess", () => {
   for (const bad of [1, null, { a: 1 }, ["x"]]) assert.equal(guess(bad), undefined);
 });
 
-test("a hostile guess stays a text: markup, a direction override and a stack of marks", () => {
+test("a hostile guess stays a text: markup is text and a stack of marks hides the whole guess", () => {
   const markup = `<img src=x onerror="alert(1)"><script>x</script>&amp; [a](javascript:x)`;
   const made = suggestion(where(hinted(conversation(), markup), threadPlace(MINE)), "", []);
   assert.equal(made?.text, markup, "what Tab puts in the field is the bot's text, untouched");
   assert.equal(made?.shown, markup, "and what is drawn is the same characters as a text node");
-  const bidi = "run \u202Etset\u2069 \u2066x";
-  const drawn = suggestion(where(hinted(conversation(), bidi), threadPlace(MINE)), "", []);
-  assert.equal(drawn?.text, bidi);
-  assert.doesNotMatch(
-    drawn?.shown ?? "",
-    /[\u202A-\u202E\u2066-\u2069]/u,
-    "a direction control is written as its number",
-  );
-  assert.match(drawn?.shown ?? "", /U\+202E/u);
-  assert.equal(typeof drawn?.shown, "string");
   assert.equal(
     guess(`e${"\u0301".repeat(STACK_LIMIT + 1)}<b>x</b>`),
     undefined,
     "a stack of marks hides the whole guess",
   );
+});
+
+test("a guess that holds a hidden code point is not offered: what Tab would put in the field is what is drawn", () => {
+  for (const hidden of [
+    "run \u202Etset\u2069 \u2066x",
+    "run the tests\u{E0049}\u{E0067}",
+    "run\u{E0041}tests",
+    "a\u200Bb",
+    "a\u2060b",
+    "a\uFEFFb",
+    "a\u0000b",
+    "a\rb",
+  ])
+    assert.equal(guess(hidden), undefined, JSON.stringify(hidden));
+});
+
+test("a guess with an emoji, a script's joiner, a blank or a right to left text is offered as it is", () => {
+  for (const text of [
+    "ship \u{1F468}\u200D\u{1F469} \u2764\uFE0F",
+    "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+    "run\u00A0the\u3000tests\ttwice\nthen stop",
+    "\u05E9\u05DC\u05D5\u05DD \u0645\u0631\u062D\u0628\u0627",
+  ]) {
+    const made = suggestion(where(hinted(conversation(), text), threadPlace(MINE)), "", []);
+    assert.equal(made?.text, text, JSON.stringify(text));
+    assert.equal(made?.shown, text, JSON.stringify(text));
+  }
 });
 
 test("no model file of the composer reaches a markup path", () => {

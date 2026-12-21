@@ -9,10 +9,11 @@ import { type TestContext, test } from "node:test";
 import type { ThreadRef, ThreadSettings } from "../../../src/chat/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { say } from "../../support/plain-agent.ts";
 import { HoldWorld } from "./hold-world.ts";
-import { PLAIN_NAMES } from "./messages-world.ts";
+import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
 import { ModeAgent } from "./mode-agent.ts";
 
 const LIMIT = { timeout: 8000 };
@@ -107,7 +108,7 @@ test(
       assert.equal(
         lastInChannel(world),
         fill(named(texts.DEFAULTS_UNKNOWN_ADVISOR, PLAIN_NAMES), {
-          advisor: typed,
+          advisor: ticked(typed),
           known: "off, big, small",
           kept: texts.DEFAULTS_KEPT,
         }),
@@ -143,7 +144,7 @@ test(
     assert.equal(
       lastInChannel(world),
       fill(named(texts.DEFAULTS_UNKNOWN_ADVISOR, PLAIN_NAMES), {
-        advisor: "default",
+        advisor: ticked("default"),
         known: "off",
         kept: texts.DEFAULTS_KEPT,
       }),
@@ -384,7 +385,7 @@ test(
     await world.says("/advisor opsu", ref.thread);
     assert.deepEqual(told(world, ref), {
       text: fill(named(texts.DEFAULTS_UNKNOWN_ADVISOR, PLAIN_NAMES), {
-        advisor: "opsu",
+        advisor: ticked("opsu"),
         known: "off, big, small",
         kept: texts.THREAD_KEPT,
       }),
@@ -623,5 +624,27 @@ test(
     const plain = await worldOf(t, { advisor: false });
     await plain.world.says("/guide");
     assert.doesNotMatch(plain.world.chat.texts(plain.world.channel).at(-1) ?? "", /advisor/);
+  },
+);
+
+test(
+  "a refused advisor shows what the owner typed as the chat's code span, the word as the agent's",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({
+      models: true,
+      live: true,
+      plan: true,
+      words: WORDS,
+      advisor: true,
+    });
+    const world = await MessagesWorld.make(t, { agent, marked: true });
+    await world.opened("hello");
+    await world.says("/advisor my_opsu*");
+    assertMarked(world.inChannel().at(-1) ?? "", ["my_opsu*"]);
+    await world.says("/advisor big small");
+    const hint = world.inChannel().at(-1) ?? "";
+    assertMarked(hint, []);
+    assert.ok(hint.startsWith("`/advisor` takes one value"), hint);
   },
 );

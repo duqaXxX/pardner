@@ -181,6 +181,16 @@ test("the config dir is quoted as the folder is, and a brace in it fills as writ
   assert.equal(execFileSync("sh", ["-c", `printf %s ${word}`], { encoding: "utf8" }), configDir);
 });
 
+test("a config dir with a brace and a line break is read back whole by a shell", () => {
+  const configDir = join(tmp, "my login {x}\nsecond");
+  const { terminal } = new ClaudeBackend({ home, configDir }).words;
+  assert.ok(terminal !== null);
+  const line = fill(terminal, { directory: "/srv/alice/app", session: "0000-id" });
+  assert.equal(line.includes("\n"), false, line);
+  const word = /CLAUDE_CONFIG_DIR=(.*) claude/.exec(line)?.[1] ?? "";
+  assert.equal(execFileSync("bash", ["-c", `printf %s ${word}`], { encoding: "utf8" }), configDir);
+});
+
 test(
   "the owner's variables go to a thread's session and not to the daemon's own",
   LIMIT,

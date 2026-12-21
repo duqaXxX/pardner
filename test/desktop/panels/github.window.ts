@@ -550,6 +550,22 @@ test("text from GitHub is text: no element, the hidden code points as their numb
   assert.equal(await page.eval("window.__hit === undefined"), true);
 });
 
+test("a title's hidden code points are written as numbers, as they will be in the prompt, and a joiner of an emoji is not", async () => {
+  const hidden = "Crash\u{E0049}\u200Bx";
+  const emoji = "Ship \u{1F468}\u200D\u{1F469} \u2764\uFE0F";
+  await listed({
+    ...LIST,
+    prs: [{ ...PULL, title: hidden }],
+    issues: [{ ...ISSUE, title: emoji }],
+    commits: [{ ...COMMIT, subject: hidden }],
+  });
+  assert.deepEqual(await texts(`${ROW} .pd-github-title`), ["Crash[U+E0049][U+200B]x"]);
+  await tab("Issues");
+  assert.deepEqual(await texts(`${ROW} .pd-github-title`), [emoji]);
+  await tab("Commits");
+  assert.deepEqual(await texts(`${ROW} .pd-github-title`), ["Crash[U+E0049][U+200B]x"]);
+});
+
 test("a label's pill is tinted with its own colour and stays readable in both themes; anything but six hex digits is neutral", async () => {
   const colours = ["000000", "ffffff", "fef2c0", "d73a4a"];
   const labels = [...colours, "red"].map((color) => ({ name: color, color }));

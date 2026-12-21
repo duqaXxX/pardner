@@ -108,7 +108,7 @@ test("a relay that takes no file answers SHARE_REFUSED with its reason, and the 
     const [a] = answers(r);
     assert.equal(
       JSON.parse(a?.draft.content ?? "{}").markdown,
-      texts.SHARE_REFUSED.replace("{path}", "src/a.ts").replace("{error}", why),
+      texts.SHARE_REFUSED.replace("{path}", "`src/a.ts`").replace("{error}", why),
     );
     assert.equal(a?.draft.files, undefined);
     assert.equal(r.store.saved.decided.size, 2);
@@ -142,7 +142,7 @@ test("a click whose file the bot could not keep is answered with the sentence, n
   const [a] = answers(r);
   assert.equal(
     JSON.parse(a?.draft.content ?? "{}").markdown,
-    texts.SHARE_REFUSED.replace("{path}", "src/a.ts").replace(
+    texts.SHARE_REFUSED.replace("{path}", "`src/a.ts`").replace(
       "{error}",
       "the bot could not send it",
     ),

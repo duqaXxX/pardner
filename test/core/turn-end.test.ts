@@ -27,6 +27,7 @@ import {
 } from "../../src/core/turn-end.ts";
 import { type Json, sdkRecords } from "../support/fixtures.ts";
 import { git, gitInit } from "../support/git-layouts.ts";
+import { ticked } from "../support/memory-chat/marking.ts";
 import { repositoryAt } from "../support/repositories.ts";
 
 // 2026-09-23 21:00 in Europe/Berlin (UTC+2 in September).
@@ -85,7 +86,7 @@ test("status fields list the turn-end message s values one per line", () => {
     folder: "/work/personal/app",
   });
   // Bypass and the folder are left out: the status's Mode and Directory lines show them.
-  assert.deepEqual(formatStatusFields(data, NOW), [
+  assert.deepEqual(formatStatusFields(data, NOW, ticked), [
     "Model: `claude-opus-5-5`",
     "Effort: `high`",
     "Branch: `main`",
@@ -110,16 +111,18 @@ for (const [delta, shown, name] of [
 
 test("status fields name the advisor after the model, and only when one is set", () => {
   const data = fields({ model: "Haiku 4.5", advisor: "Opus 5.5", effort: "high" });
-  assert.deepEqual(formatStatusFields(data, NOW), [
+  assert.deepEqual(formatStatusFields(data, NOW, ticked), [
     "Model: `Haiku 4.5`",
     "Advisor: `Opus 5.5`",
     "Effort: `high`",
   ]);
-  assert.deepEqual(formatStatusFields(fields({ model: "Haiku 4.5" }), NOW), ["Model: `Haiku 4.5`"]);
+  assert.deepEqual(formatStatusFields(fields({ model: "Haiku 4.5" }), NOW, ticked), [
+    "Model: `Haiku 4.5`",
+  ]);
 });
 
 test("status fields leave out what is not known", () => {
-  assert.deepEqual(formatStatusFields(fields(), NOW), []);
+  assert.deepEqual(formatStatusFields(fields(), NOW, ticked), []);
 });
 
 test("session tokens sum every model", () => {
@@ -361,18 +364,18 @@ test("status fields write the account with its plan, last", () => {
     account: "alice@example.com",
     accountPlan: "Claude Max",
   });
-  assert.deepEqual(formatStatusFields(data, NOW), [
+  assert.deepEqual(formatStatusFields(data, NOW, ticked), [
     "Model: `claude-opus-5-5`",
     "Account: `alice@example.com (Claude Max)`",
   ]);
-  assert.deepEqual(formatStatusFields(fields({ account: "alice@example.com" }), NOW), [
+  assert.deepEqual(formatStatusFields(fields({ account: "alice@example.com" }), NOW, ticked), [
     "Account: `alice@example.com`",
   ]);
 });
 
 test("status fields write a default effort with the level it ran at", () => {
   const data = fields({ effort: "auto", effortObserved: "medium" });
-  assert.deepEqual(formatStatusFields(data, NOW), ["Effort: `auto (medium)`"]);
+  assert.deepEqual(formatStatusFields(data, NOW, ticked), ["Effort: `auto (medium)`"]);
 });
 
 test("a work's length is written as the terminal writes it", () => {

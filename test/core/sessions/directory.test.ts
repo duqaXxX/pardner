@@ -6,11 +6,21 @@ import { test } from "node:test";
 import type { AgentBackend, Repository } from "../../../src/agent/seam.ts";
 import { parseCommand } from "../../../src/core/commands.ts";
 import {
+  checkDirectory,
   resolveDirectory,
   strictVerdictBy,
+  terminalLine,
   trustedBy,
+  untrustedLines,
   verdictBy,
 } from "../../../src/core/sessions/directory.ts";
+import {
+  DirectoryMissing,
+  DirectoryUnreadable,
+  DirectoryUntrusted,
+} from "../../../src/core/sessions/errors.ts";
+import * as texts from "../../../src/core/texts.ts";
+import { assertMarked } from "../../support/memory-chat/marking.ts";
 
 /** Only what `trustedBy` reads of a back end. */
 function agent(folderTrust: boolean, folderTrusted?: (folder: string) => Promise<boolean>) {
@@ -116,4 +126,55 @@ test("/bind takes a folder with a space at an end in the `./` and `/` forms the 
   // The plain forms read as other folders: the reason for the forms above.
   assert.equal(bound("trail "), "missing");
   assert.equal(bound(" lead"), "missing");
+});
+
+// A folder is shown as the chat's own code span: the template holds no backticks around it, and
+// no escape reaches the value.
+const MARKED = (text: string): string => `<c>${text}</c>`;
+const FOLDER = "/work/my_project";
+const NAMES: texts.Names = {
+  agent: "Plain",
+  author: "Plain",
+  cli: "plain",
+  chat: "Chat",
+  examples: "`/echo hello`",
+  login: "signin",
+  logout: "signout",
+  newSession: ["restart"],
+};
+
+test("the directory errors write the folder with the chat's code and no backtick of their own around it", () => {
+  const missing = new DirectoryMissing(FOLDER, MARKED).message;
+  assert.equal(missing, texts.fill(texts.DIRECTORY_MISSING, { directory: MARKED(FOLDER) }));
+  assertMarked(missing, [FOLDER]);
+  const unreadable = new DirectoryUnreadable(FOLDER, MARKED).message;
+  assert.equal(unreadable, texts.fill(texts.DIRECTORY_UNREADABLE, { directory: MARKED(FOLDER) }));
+  assertMarked(unreadable, [FOLDER]);
+  const untrusted = new DirectoryUntrusted(FOLDER, NAMES, MARKED).message;
+  assertMarked(untrusted, [FOLDER]);
+  assert.ok(untrusted.includes(`\`${NAMES.cli}\``), "the agent's command stays in its backticks");
+});
+
+test("checkDirectory hands its code to the error it throws", async () => {
+  await assert.rejects(
+    checkDirectory(join(tmpdir(), "pardner-test-no-such-folder"), async () => true, NAMES, MARKED),
+    (error: unknown) =>
+      error instanceof DirectoryMissing &&
+      error.message.includes(`<c>${join(tmpdir(), "pardner-test-no-such-folder")}</c>`),
+  );
+});
+
+test("the terminal line and the lines of the repositories to trust write each shell line with the chat's code", () => {
+  const line = terminalLine(
+    "cd {directory} && plain --resume {session}",
+    "/work/a b",
+    "id-1",
+    MARKED,
+  );
+  assert.equal(line, "Terminal: <c>cd '/work/a b' && plain --resume id-1</c>");
+  const lines = untrustedLines("cd {directory} && plain", ["/work/x", "/work/y`z"], NAMES, MARKED);
+  assert.deepEqual(lines.slice(1), [
+    "<c>cd /work/x && plain</c>",
+    "<c>cd '/work/y`z' && plain</c>",
+  ]);
 });

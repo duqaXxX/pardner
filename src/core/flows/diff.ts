@@ -34,7 +34,6 @@ import { usable } from "../files/listing.ts";
 import { relativeTo } from "../files/paths.ts";
 import { realpathLoose } from "../files/read.ts";
 import type { TurnEdits } from "../sessions/changes.ts";
-import { commandShown } from "../sessions/directory.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import type { DiffFlow } from "./contract.ts";
@@ -69,9 +68,7 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
     const waiting = usable((await agent.untrustedRepository?.(directory)) ?? null);
     const template = agent.words.trust;
     if (waiting === null || template === null) return { refusal: texts.DIFF_NOT_A_REPOSITORY };
-    const command = commandShown(fill(template, { directory: shellQuote(waiting.key) }), (text) =>
-      chat.escape(text, "notice"),
-    );
+    const command = chat.code(fill(template, { directory: shellQuote(waiting.key) }), "notice");
     return { refusal: fill(named(texts.DIFF_UNTRUSTED, names), { command }) };
   }
 
@@ -89,7 +86,7 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
     };
   }
 
-  const shown = (path: string): string => chat.escape(path, "notice");
+  const code = (path: string): string => chat.code(path, "notice");
 
   /**
    * What the turns of `ref`'s live session edited, as files of `repository`: one entry per turn
@@ -218,7 +215,7 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
     | "gone"
     | null
   > {
-    const path = shown(pick.path);
+    const path = code(pick.path);
     const limit = chat.fileLimit ?? 0;
     const turns = await turnsOf(ref, repository);
     let text: string;
@@ -315,7 +312,7 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
       await talk.tell(
         ref,
         fill(named(texts.DIFF_FILE_REFUSED, names), {
-          path: shown(pick.path),
+          path: code(pick.path),
           error: error.name,
         }),
       );

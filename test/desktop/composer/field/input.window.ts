@@ -240,6 +240,19 @@ test("a paste is cancelled and its text goes in through the model: HTML makes no
   assert.equal(await text(), "x y");
 });
 
+test("a paste and a drop write the hidden code points of their text as numbers in the field, which is what the draft holds", async () => {
+  await mount();
+  await send("paste", { types: { "text/plain": "a\u{E0041}b\u200Bc" } });
+  assert.equal(await text(), "a[U+E0041]b[U+200B]c");
+  assert.equal((await seen()).changes.at(-1)?.text, "a[U+E0041]b[U+200B]c");
+  await mount();
+  await send("drop", { types: { "text/plain": "d\u202Ee" } });
+  assert.equal(await text(), "d[U+202E]e");
+  // An emoji's joiner is no hiding.
+  await send("paste", { types: { "text/plain": "\u{1F468}\u200D\u{1F469}" } });
+  assert.match(await text(), /\u{1F468}\u200D\u{1F469}$/u);
+});
+
 test("a pasted file goes to the card and never into the field; a picture with text beside it is the text", async () => {
   await mount();
   await send("paste", { files: ["a.pdf"], types: { "text/plain": "a.pdf" } });

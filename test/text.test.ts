@@ -1,7 +1,8 @@
 /** Strings as Python treated them: its whitespace and its order, where JavaScript's differ. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { blank, compareCodePoints, isSpace, PY_SPACE, strip } from "../src/text.ts";
+import { blank, compareCodePoints, isSpace, PY_SPACE, shellQuote, strip } from "../src/text.ts";
 
 // Every character `str.isspace()` holds true for (CPython 3.12), and no other.
 const PYTHON_SPACES = [
@@ -48,4 +49,31 @@ test("strings sort by code point where an array sort goes by UTF-16 unit", () =>
   assert.deepEqual([astral, bmp, "a", "B"].toSorted(compareCodePoints), ["B", "a", bmp, astral]);
   assert.equal(compareCodePoints("a", "ab"), -1);
   assert.equal(compareCodePoints("ab", "ab"), 0);
+});
+
+test("a word with a control character or a line break is quoted on one line and a shell reads it back whole", () => {
+  for (const word of [
+    "a\nb",
+    "a\r\nb",
+    "tab\there",
+    "bell\x07x",
+    "it's\nhere",
+    "back\\slash\nx",
+    "esc\x1b[31mx",
+    "nel\u0085x",
+    "sep\u2028x",
+    "sep\u2029x",
+  ]) {
+    const quoted = shellQuote(word);
+    assert.doesNotMatch(quoted, /[\p{Cc}\u2028\u2029]/u, JSON.stringify(word));
+    const read = execFileSync("bash", ["-c", `printf %s ${quoted}`], { timeout: 10_000 });
+    assert.equal(read.toString("utf8"), word, JSON.stringify(word));
+  }
+});
+
+test("a word with no control character is quoted as before", () => {
+  assert.equal(shellQuote("/work/project"), "/work/project");
+  assert.equal(shellQuote("a b"), "'a b'");
+  assert.equal(shellQuote("it's"), `'it'"'"'s'`);
+  assert.equal(shellQuote(""), "''");
 });

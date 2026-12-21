@@ -2,7 +2,7 @@
  * What a send does (composer design 2): which of the five cases a draft is in and the kind each gives, the checks
  * in their order, and the message the page hands to `composer:send` (without its files: the main process adds them).
  */
-import { composedWith, type Outgoing } from "../../../composer-rules.ts";
+import { composedWith, isCommand, type Outgoing } from "../../../composer-rules.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
 import { availabilityOf, sessionBot, type Where } from "./availability.ts";
 import { assemble, type Draft, type DraftPiece } from "./outgoing.ts";
@@ -113,7 +113,7 @@ export function plan(context: Context, draft: Draft): Plan {
     );
   const items = draft.refs ?? [];
   // The command would reach the bot with the items' lines in it.
-  if (items.length > 0 && /^[/!]/.test(draft.text)) return refuse(REFUSED_NOTICES.commandWithItems);
+  if (items.length > 0 && isCommand(draft.text)) return refuse(REFUSED_NOTICES.commandWithItems);
   // `/bind` is the channel's: a thread says so, and a channel's bare one is answered with the settings window, where the folders are listed.
   if (where.is === "prompt" && BIND.test(draft.text)) {
     if (place.thread !== undefined) return refuse(REFUSED_NOTICES.bindInThread);
@@ -125,6 +125,8 @@ export function plan(context: Context, draft: Draft): Plan {
   const text = composedWith(draft.text, items);
   const made = assemble(text, draft.markers, draft.pieces, where.is === "prompt");
   if (made.is === "refused") return refuse(made.line);
+  // Asked again as the bot reads the text: a dead picture's chip is dropped by `assemble`, and a command behind it is one.
+  if (items.length > 0 && isCommand(made.text)) return refuse(REFUSED_NOTICES.commandWithItems);
   const thread = place.thread === undefined ? undefined : refOfKey(place.thread);
   // A thread whose key names no reference must not become a message to the channel's top level.
   if (place.thread !== undefined && thread === undefined) return { is: "nothing" };

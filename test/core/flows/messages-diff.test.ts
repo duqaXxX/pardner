@@ -8,12 +8,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { ThreadRef } from "../../../src/chat/seam.ts";
+import { ChatError, type ThreadRef } from "../../../src/chat/seam.ts";
 import { Cancelled } from "../../../src/core/sessions/tasks.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { shellQuote } from "../../../src/text.ts";
 import { commitAll } from "../../support/files.ts";
 import { committed } from "../../support/git-layouts.ts";
+import { assertMarked } from "../../support/memory-chat/marking.ts";
 import { call, say } from "../../support/plain-agent.ts";
 import { MessagesWorld, WithFolderTrust } from "./messages-world.ts";
 
@@ -21,7 +22,7 @@ import { MessagesWorld, WithFolderTrust } from "./messages-world.ts";
 async function repositoryWorld(
   t: Parameters<typeof MessagesWorld.make>[0],
   trust = true,
-  options: { fits?: number; noUnshare?: boolean } = {},
+  options: { fits?: number; noUnshare?: boolean; fileLimit?: number; marked?: boolean } = {},
 ) {
   const agent = new WithFolderTrust();
   const world = await MessagesWorld.make(t, { agent, diff: true, ...options });
@@ -109,6 +110,20 @@ test("a repository the owner has not trusted is refused with the line that asks 
   assert.ok(line.includes("has not trusted this repository"), line);
   assert.ok(line.includes(`cd ${shellQuote(repo)} && plain`), line);
   assert.deepEqual(world.chat.threadLists(), []);
+});
+
+test("the line that asks for the trust is the chat's code span, written once", async (t) => {
+  const agent = new WithFolderTrust();
+  const world = await MessagesWorld.make(t, { agent, diff: true, marked: true });
+  const repo = committed(join(world.folder, "repo"));
+  writeFileSync(join(repo, "src.txt"), "one\ntwo\n");
+  commitAll(repo);
+  world.state.bind(world.channel, repo);
+  const ref = await world.opened("the first task");
+  writeFileSync(join(repo, "src.txt"), "changed\n");
+  await world.says("/diff", ref.thread);
+  await world.settle();
+  assertMarked(world.shown(ref).at(-1) ?? "", [`cd ${shellQuote(repo)} && plain`]);
 });
 
 test("a clean tree has nothing to list", async (t) => {
@@ -370,6 +385,57 @@ test("a diff over what the chat takes as one file is told and not shared", async
     world.shown(ref).at(-1),
     "The diff of `src.txt` is over 300 bytes, the most shared as one file in Memory chat.",
   );
+});
+
+test("each refusal of a picked file shows its path as the chat's code span, written once", async (t) => {
+  const { world, repo, ref } = await repositoryWorld(t, true, { fileLimit: 300, marked: true });
+  writeFileSync(join(repo, "my_blob.bin"), Buffer.from([0, 1, 2, 0]));
+  writeFileSync(join(repo, "my_large*.txt"), "a long line of text\n".repeat(100));
+  writeFileSync(join(repo, "src.txt"), "changed\n");
+  await world.says("/diff", ref.thread);
+  await world.settle();
+  const { message } = listOf(world, ref);
+  const picker = world.chat.as("alice");
+  const lastLine = () => world.shown(ref).at(-1) ?? "";
+
+  await picker.picksFile(message, "my_blob.bin");
+  await world.settle();
+  assert.match(lastLine(), /is binary/);
+  assertMarked(lastLine(), ["my_blob.bin"]);
+
+  await picker.picksFile(message, "my_large*.txt");
+  await world.settle();
+  assert.match(lastLine(), /is over 300 bytes/);
+  assertMarked(lastLine(), ["my_large*.txt"]);
+
+  world.chat.addShared = () => {
+    throw new ChatError("file_rejected");
+  };
+  await picker.picksFile(message, "src.txt");
+  await world.settle();
+  assert.match(lastLine(), /did not take the diff/);
+  assertMarked(lastLine(), ["src.txt"]);
+
+  commitAll(repo, "later");
+  await picker.picksFile(message, "src.txt");
+  await world.settle();
+  assert.match(lastLine(), /no longer differs/);
+  assertMarked(lastLine(), ["src.txt"]);
+});
+
+test("a file whose diff git cannot read is told with its path as the chat's code span", async (t) => {
+  const { world, repo, ref } = await repositoryWorld(t, true, { marked: true });
+  writeFileSync(join(repo, "src.txt"), "changed\n");
+  await world.says("/diff", ref.thread);
+  await world.settle();
+  const { message } = listOf(world, ref);
+  rmSync(join(repo, ".git"), { recursive: true, force: true });
+  await world.chat.as("alice").picksFile(message, "src.txt");
+  await world.settle();
+  // The list is drawn again after the refusal, with its own sentence last.
+  const line = world.shown(ref).find((shown) => /git could not read the diff/.test(shown));
+  assert.ok(line !== undefined, world.shown(ref).join("\n"));
+  assertMarked(line, ["src.txt"]);
 });
 
 // --- a diff shown in the list's own message

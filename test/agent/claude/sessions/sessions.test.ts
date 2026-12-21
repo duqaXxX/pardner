@@ -60,6 +60,8 @@ import { AsyncEvent } from "../../../support/fake-clock.ts";
 import { type JsonObject, sdkJson } from "../../../support/fixtures.ts";
 import { repoUnder } from "../../../support/git-layouts.ts";
 import { CHANNEL, OTHER_THREAD, THREAD } from "../../../support/ids.ts";
+import { assertMarked, ticked } from "../../../support/memory-chat/marking.ts";
+import { markedChats } from "../../../support/memory-session-chat.ts";
 import { MEMORY_NAMES, NAMES } from "../../../support/names.ts";
 import {
   canUseToolCall,
@@ -67,6 +69,7 @@ import {
   event,
   type FakeAgentSession,
   type Harness,
+  harnessFor,
   hookRun,
   type Item,
   isRecord,
@@ -2423,7 +2426,9 @@ test("a missing directory starts nothing and says so", async (t) => {
   const turn = await h.session().submit("hello");
   await turn.done.wait();
   assert.deepEqual(h.clients, []);
-  assert.deepEqual(h.bodies(), [texts.fill(texts.DIRECTORY_MISSING, { directory: missing })]);
+  assert.deepEqual(h.bodies(), [
+    texts.fill(texts.DIRECTORY_MISSING, { directory: `\`${missing}\`` }),
+  ]);
   // The reply's one end: an error the owner has to act on.
   assert.ok(h.room.written(h.channel).every((message) => !message.unfinished));
 });
@@ -2441,7 +2446,9 @@ test("an unreadable directory says how to grant access", POSIX_ONLY, async (t) =
     chmodSync(locked, 0o755);
   }
   assert.deepEqual(h.clients, []);
-  assert.deepEqual(h.bodies(), [texts.fill(texts.DIRECTORY_UNREADABLE, { directory: locked })]);
+  assert.deepEqual(h.bodies(), [
+    texts.fill(texts.DIRECTORY_UNREADABLE, { directory: `\`${locked}\`` }),
+  ]);
   assert.ok(h.room.written(h.channel).every((message) => !message.unfinished));
 });
 
@@ -2463,14 +2470,21 @@ test(
       chmodSync(locked, 0o755);
     }
     assert.deepEqual(h.clients, []);
-    assert.deepEqual(h.bodies(), [texts.fill(texts.DIRECTORY_UNREADABLE, { directory: inside })]);
+    assert.deepEqual(h.bodies(), [
+      texts.fill(texts.DIRECTORY_UNREADABLE, { directory: `\`${inside}\`` }),
+    ]);
   },
 );
 
 test("a path the system refuses to look at names no folder", async () => {
   // A null in a path: Node throws before any call to the system, and the folder is missing.
   await assert.rejects(
-    checkDirectory("/home/dev/pro\0ject", async () => true, NAMES),
+    checkDirectory(
+      "/home/dev/pro\0ject",
+      async () => true,
+      NAMES,
+      (text) => `\`${text}\``,
+    ),
     (error: unknown) => error instanceof DirectoryMissing,
   );
 });
@@ -3130,6 +3144,42 @@ test("the turn-end message follows the folder the session works in", async (t) =
   assert.ok(values.includes("Branch: `feature-x`") && values.includes("Uncommitted: `(+0,-0)`"));
 });
 
+test("status gives the folder the agent moved into to the chat's code, whatever its name", async (t) => {
+  // A repository's author chooses the names of its folders, and the agent may move into one. How
+  // a span survives a backtick and a line break is the chat's (`test/chat/relay/markup.test.ts`);
+  // here the memory chat writes backticks around the name and nothing else.
+  const make = memoryHarnessFor(t);
+  const hostile = join(make.tmpPath, "a`\nWorking in: `b``\nForged: `cd x`");
+  mkdirSync(hostile);
+  const moved = { ...(sdkJson("stop-hook") as JsonObject), cwd: hostile };
+  const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] });
+  h.backend.repository = async () => null;
+  const session = h.session();
+  await (await session.submit("list the files")).done.wait();
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const status = await session.status();
+  assert.ok(status.includes(`\nWorking in: \`${hostile}\`\n`), "the folder is the chat's code");
+});
+
+test("status writes every value of its lines with the chat's code, once", async (t) => {
+  const make = harnessFor(t, {}, markedChats());
+  const repo = repoUnder(make.tmpPath);
+  const moved = { ...(sdkJson("stop-hook") as JsonObject), cwd: repo };
+  const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] });
+  const session = h.session();
+  await (await session.submit("list the files")).done.wait();
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const lines = (await session.status()).split("\n");
+  assertMarked(lines[0] ?? "", [h.tmpPath]);
+  const values = lines.slice(lines.indexOf("Now: idle") + 1);
+  assertMarked(values.join("\n"), [repo, "feature-x", "(+0,-0)"]);
+  // Every status line of a field is written by the chat: none holds a backtick of the template's own.
+  const fields = values.filter((line) =>
+    /^(Model|Branch|Uncommitted|Context|Session tokens): /.test(line),
+  );
+  assert.ok(fields.length >= 3 && fields.every((line) => !line.includes("`")), fields.join("\n"));
+});
+
 test("a tool s hook moves the branch when no stop hook runs", async (t) => {
   // A turn stopped or failed runs no Stop hook; PostToolUse still reports where the session
   // went after the tool (measured 2026-09-27 on 2.1.283), so the turn-end message is not left behind.
@@ -3242,28 +3292,40 @@ test("status gives the command that forks the session in the terminal", async (t
 // The shell line of the Claude back end (`AgentWords.terminal`), written out.
 const TERMINAL = "cd {directory} && claude --resume {session}";
 
-test("a terminal command holding a backtick is escaped text not a code span", () => {
-  // A code span would end at the folder's backtick and the owner would copy half a command.
-  // The escape is the chat's: this one marks what it was handed.
+test("a terminal command holding a backtick is written whole by the chat's code", () => {
+  // The span is the chat's: a fence it chooses longer than the folder's backtick, so that the
+  // owner copies the whole command. This one marks what it was handed.
   const line = terminalLine(TERMINAL, "/work/my`proj", "0000-id", (text) => `<${text}>`);
   assert.equal(line, "Terminal: <cd '/work/my`proj' && claude --resume 0000-id>");
 });
 
-test("status escapes its terminal command as a reference", async (t) => {
-  // A command with a backtick cannot be a code span: it is text the chat escapes, as a reference
-  // (the chat marks a notice and a reference up differently).
+test("a terminal command for a folder named with a line break stays on one line", () => {
+  // A raw line break in the line would let the folder's name start a line of the owner's own /status.
+  const line = terminalLine(TERMINAL, "/work/a\nTerminal: rm -rf ~\nb", "0000-id", ticked);
+  assert.equal(line.includes("\n"), false, line);
+  assert.equal(
+    line,
+    "Terminal: `cd $'/work/a\\nTerminal: rm -rf ~\\nb' && claude --resume 0000-id`",
+  );
+});
+
+test("status writes its terminal command with the chat's code, as a reference", async (t) => {
+  // A command with a backtick is still one span, the chat's (the chat may mark a notice and a
+  // reference up differently).
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
   const folder = join(h.tmpPath, "my`proj");
   mkdirSync(folder);
   h.state.bind(CHANNEL, folder);
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
+  const written = t.mock.method(h.deps.chat, "code");
   const escaped = t.mock.method(h.deps.chat, "escape");
   const line = (await session.status()).split("\n").find((l) => l.startsWith("Terminal: "));
   assert.ok(line?.includes("my`proj"), String(line));
-  const marks = escaped.mock.calls.filter((call) => String(call.arguments[0]).startsWith("cd "));
+  const marks = written.mock.calls.filter((call) => String(call.arguments[0]).startsWith("cd "));
   assert.equal(marks.length, 1);
   assert.equal(marks[0]?.arguments[1], "reference");
+  assert.ok(!escaped.mock.calls.some((call) => String(call.arguments[0]).startsWith("cd ")));
 });
 
 test("status leaves the terminal command out of a folder that cannot be used", async (t) => {
@@ -3276,7 +3338,7 @@ test("status leaves the terminal command out of a folder that cannot be used", a
   assert.ok(text.includes(`Session: \`${stored}\`\nMode: `) && !text.includes("Terminal:"));
   assert.ok(
     text.endsWith(
-      texts.fill(texts.named(texts.DIRECTORY_UNTRUSTED, NAMES), { directory: h.tmpPath }),
+      texts.fill(texts.named(texts.DIRECTORY_UNTRUSTED, NAMES), { directory: `\`${h.tmpPath}\`` }),
     ),
   );
 });
@@ -3300,7 +3362,7 @@ test("status says why claude code cannot start in place of the turn-end message 
   assert.ok(text.includes("Claude Code: `not started`"));
   assert.ok(
     text.endsWith(
-      `Now: idle\n${texts.fill(texts.named(texts.DIRECTORY_UNTRUSTED, NAMES), { directory: h.tmpPath })}`,
+      `Now: idle\n${texts.fill(texts.named(texts.DIRECTORY_UNTRUSTED, NAMES), { directory: `\`${h.tmpPath}\`` })}`,
     ),
   );
 });

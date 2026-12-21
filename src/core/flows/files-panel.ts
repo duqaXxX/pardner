@@ -370,6 +370,12 @@ export function panelOpen(deps: FlowDeps) {
     }
     // The record of the session's calls is found from the thread's own folder, not the one listed.
     const touched = place.thread ? touchedBy(deps, place.directory, place.session) : undefined;
-    return readForOwner(place.folder, path, limit, touched);
+    return readForOwner(
+      place.folder,
+      path,
+      limit,
+      (text) => deps.chat.code(text, "notice"),
+      touched,
+    );
   };
 }

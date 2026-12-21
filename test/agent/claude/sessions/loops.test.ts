@@ -17,12 +17,15 @@ import { cadence, cadenceOf } from "../../../../src/core/sessions/loops.ts";
 import type { ThreadSession } from "../../../../src/core/sessions/session.ts";
 import { type JsonObject, sdkJson, sdkRecords } from "../../../support/fixtures.ts";
 import { CHANNEL, THREAD } from "../../../support/ids.ts";
+import { assertMarked } from "../../../support/memory-chat/marking.ts";
 import type { MemoryChatOptions } from "../../../support/memory-chat.ts";
+import { markedChats } from "../../../support/memory-session-chat.ts";
 import type { Harness } from "../../../support/sessions.ts";
 import {
   canUseToolCall,
   END_OF_STREAM,
   event,
+  harnessFor,
   hookRun,
   type Item,
   isResult,
@@ -107,6 +110,28 @@ test("the session keeps the jobs the agent lists, and /status names them", async
   ]);
   const status = await session.status();
   assert.ok(status.includes("\nLoop `every minute`: check the build"), status);
+});
+
+test("/status shows the cadence of a loop as the chat's code span and its prompt as escaped text", async (t) => {
+  // A cron written as the model chose it has no plain reading and is shown as written.
+  const cron = "0 9 * * 1-5";
+  const h = harnessFor(
+    t,
+    {},
+    markedChats(),
+  )({
+    turns: [
+      withStopHook(sdkMessages("tools"), {
+        ...WITH_JOB,
+        session_crons: [{ id: "a", schedule: cron, recurring: true, prompt: "check_the build" }],
+      }),
+    ],
+  });
+  const session = h.session();
+  await (await session.submit("/loop 5m go")).done.wait();
+  const line = (await session.status()).split("\n").find((l) => l.startsWith("Loop "));
+  assert.equal(line, `Loop <c>${cron}</c>: <e>check_the build</e>`);
+  assertMarked(line ?? "", [cron]);
 });
 
 test("a long prompt is shortened to one line in /status", async (t) => {

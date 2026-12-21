@@ -353,7 +353,7 @@ waited for, at a message's end or at the turn's.
 session was not closed meanwhile, the last await of `ThreadSession.status`) and shows it on a
 `Title:` line after the session lines. As the last line it shows `Prompt:` and the stored
 `rootPrompt`, as the owner wrote it in the form the agent receives a message; an empty one is left
-out. Each piece goes through `ChatProvider.escape` as `words`. A chat escapes its control characters there and leaves the owner's marks live. The text is
+out. Each piece goes through `ChatProvider.escape` as `words`. The relay chat writes `&`, `<` and `>` as character references there and leaves the owner's marks live. The text is
 wrapped first (`quote.quoted`, lines past 1000 characters, cut after the last whitespace of a
 piece, else at a grapheme boundary) and each piece is prefixed with `> `. The quote is last
 because a line after it would read as part of it, and every piece carries its own mark because

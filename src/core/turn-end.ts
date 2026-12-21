@@ -681,8 +681,14 @@ export function valueWithDetail(field: TurnEndField): string {
 
 /**
  * The turn-end message's values as `/status` lines, one per field; bypass and the folder are left out,
- * since the status's Mode and Directory lines already show them.
+ * since the status's Mode and Directory lines already show them. `code` is the chat's, for each value:
+ * a branch or a model comes from a repository or a session's report, and a daemon-made value is
+ * written the same way.
  */
-export function formatStatusFields(data: TurnEndFields, now: number): string[] {
-  return turnEndFields(data, now).map((field) => `${field.label}: \`${valueWithDetail(field)}\``);
+export function formatStatusFields(
+  data: TurnEndFields,
+  now: number,
+  code: (text: string) => string,
+): string[] {
+  return turnEndFields(data, now).map((field) => `${field.label}: ${code(valueWithDetail(field))}`);
 }

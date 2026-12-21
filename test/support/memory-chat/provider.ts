@@ -958,6 +958,10 @@ export class MemoryProvider implements ChatProvider {
     return text;
   }
 
+  code(text: string, _markup: Markup): string {
+    return `\`${text}\``;
+  }
+
   channelName(channel: string, _markup: Markup): string {
     return `#${channel}`;
   }

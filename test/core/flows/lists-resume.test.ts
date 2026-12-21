@@ -10,6 +10,7 @@ import { logger } from "../../../src/core/flows/talk.ts";
 import { oneLine } from "../../../src/core/reply/words.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { PLAIN_CAPABILITIES, PlainAgent } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
@@ -49,7 +50,7 @@ test("with no target the sessions are listed newest first, with the thread they 
   const ref = await world.word();
   await world.flows.resume.word(ref, "");
   const [list] = world.chat.lists();
-  assert.equal(list?.title, fill(texts.RESUME_LIST, { directory: world.app }));
+  assert.equal(list?.title, fill(texts.RESUME_LIST, { directory: ticked(world.app) }));
   assert.equal(list?.list.type, "sessions");
   if (list?.list.type !== "sessions") return;
   assert.equal(list.list.folder, world.app);
@@ -104,7 +105,7 @@ test("a target that two sessions start with is ambiguous and resumes nothing", a
   await world.flows.resume.word(ref, "aaaaaaaa");
   assert.equal(world.state.thread(ref.channel, ref.thread), null);
   assert.deepEqual(world.said().slice(-1), [
-    fill(texts.RESUME_AMBIGUOUS, { directory: world.app, target: "aaaaaaaa" }),
+    fill(texts.RESUME_AMBIGUOUS, { directory: ticked(world.app), target: ticked("aaaaaaaa") }),
   ]);
 });
 
@@ -115,9 +116,23 @@ test("an unknown target, and an id too short to be one, name no session", async 
   await world.flows.resume.word(ref, "bbbbbbb");
   assert.equal(world.state.thread(ref.channel, ref.thread), null);
   assert.deepEqual(world.said().slice(-2), [
-    fill(texts.RESUME_NONE, { directory: world.app, target: "nothing-like-it" }),
-    fill(texts.RESUME_NONE, { directory: world.app, target: "bbbbbbb" }),
+    fill(texts.RESUME_NONE, { directory: ticked(world.app), target: ticked("nothing-like-it") }),
+    fill(texts.RESUME_NONE, { directory: ticked(world.app), target: ticked("bbbbbbb") }),
   ]);
+});
+
+test("the list's title and the answers to a target show the folder and the typed name as the chat's code span", async (t) => {
+  const world = await ListsWorld.build(t, new PlainAgent(), true);
+  await world.bound(world.app);
+  world.remember(world.app, FIRST, "Fix the turn-end message", 1_000);
+  world.remember(world.app, SECOND, "Fix the turn-end message", 3_000);
+  const ref = await world.word();
+  await world.flows.resume.word(ref, "");
+  assertMarked(world.chat.lists()[0]?.title ?? "", [world.app]);
+  for (const target of ["aaaaaaaa", "nothing_like*it"]) {
+    await world.flows.resume.word(ref, target);
+    assertMarked(world.said().slice(-1)[0] ?? "", [world.app, target]);
+  }
 });
 
 test("a pick resumes the session into the thread the list names and takes the list away", async (t) => {

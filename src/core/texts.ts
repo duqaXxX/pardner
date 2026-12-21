@@ -124,16 +124,16 @@ export const LOGOUT_ON_HOST = naming(
     "It is never done from {chat}.",
 );
 export const DIRECTORY_MISSING =
-  "The directory `{directory}` no longer exists. Restore it to keep using this thread, or, in " +
+  "The directory {directory} no longer exists. Restore it to keep using this thread, or, in " +
   "the channel, bind another folder with `/bind <path>` and send a new message to start a " +
   "session there.";
 export const DIRECTORY_UNTRUSTED = naming(
-  "{agent} has not been trusted in `{directory}`, so its hooks and settings would run " +
+  "{agent} has not been trusted in {directory}, so its hooks and settings would run " +
     "without asking. Open `{cli}` there in the terminal once and accept the trust dialog, then " +
     "send your message again.",
 );
 export const DIRECTORY_UNREADABLE =
-  "macOS does not let pardner read `{directory}`. Grant access in System Settings, " +
+  "macOS does not let pardner read {directory}. Grant access in System Settings, " +
   `Privacy & Security, Full Disk Access (see ${setupGuide(SETUP_SECTIONS.protectedFolders)}).`;
 export const SESSION_GONE = naming(
   "This thread's session no longer exists: {agent} deleted it or cannot find it. Send a " +
@@ -148,7 +148,7 @@ export const OPEN_TOP_LEVEL =
   "Opening a file belongs to one session: send `/open` inside its thread.";
 export const OPEN_NEEDS_PATH = "Send `/open` with the path of a file, as in `/open src/app.ts`.";
 export const OPEN_NOT_OPENABLE =
-  "`{path}` is not a file this session read, created or changed, or inside its folder.";
+  "{path} is not a file this session read, created or changed, or inside its folder.";
 // Shown only by a chat that cannot share a file into a thread.
 export const OPEN_UNAVAILABLE = naming("{chat} cannot show a file here, so `/open` does nothing.");
 // The Files panel's refusals: a channel or thread the daemon keeps no record of, a folder gone, and a
@@ -248,16 +248,19 @@ export const ISSUE_ANSWER_REFUSED =
 export const ISSUE_ANSWER_LOST =
   "The issue was created, but the bot lost its answer when it stopped. " +
   "Check the repository before creating it again.";
-// What the model reads when it asks the daemon to share a file into the thread. `{path}` is the
-// path it sent (`SHARE_DONE`: the file's path from the folder); `{size}` the most the chat takes as one file; `{error}` the chat's own code.
-export const SHARE_DONE = "`{path}` was shared into the thread.";
-export const SHARE_NOT_A_FILE = "`{path}` is not a file inside this session's folder.";
+// What the model reads when it asks the daemon to share a file into the thread, and what the owner
+// reads of `/open`. `{path}` is the path it sent (`SHARE_DONE`: the file's path from the folder)
+// written as the chat's code span, so the template holds no backtick around it; `{size}` the most
+// the chat takes as one file; `{error}` the chat's own code.
+export const SHARE_DONE = "{path} was shared into the thread.";
+export const SHARE_NOT_A_FILE = "{path} is not a file inside this session's folder.";
 export const SHARE_TOO_LARGE =
-  "`{path}` is larger than {size}, the most that can be shared as one file.";
-export const SHARE_EMPTY = "`{path}` is empty: there is nothing to share.";
-export const SHARE_STOPPED = "The session was stopped before `{path}` was shared.";
-export const SHARE_REFUSED = "`{path}` could not be shared: {error}.";
-export const FILE_LOST = "`{name}` could not be sent: the bot lost its copy when it stopped.";
+  "{path} is larger than {size}, the most that can be shared as one file.";
+export const SHARE_EMPTY = "{path} is empty: there is nothing to share.";
+export const SHARE_STOPPED = "The session was stopped before {path} was shared.";
+export const SHARE_REFUSED = "{path} could not be shared: {error}.";
+// `{file}` is the file's name written as the chat's code span.
+export const FILE_LOST = "{file} could not be sent: the bot lost its copy when it stopped.";
 export const TAG_TOP_LEVEL =
   "A tag belongs to one session: send `/tag <name>` or `/untag` inside its thread.";
 // Shown only by a chat that cannot tag a thread.
@@ -511,25 +514,25 @@ export const GOAL_STILL_ACTIVE = "◎ Goal still active: {condition}";
 export const GOAL_STILL_ACTIVE_CLEAR = "◎ Goal still active: {condition} · `/{clear}` drops it";
 export const NO_OUTPUT = naming("_Done. {agent} returned no text._");
 export const BIND_OK =
-  "Bound this channel to `{directory}`. The next message starts a new session there.";
+  "Bound this channel to {directory}. The next message starts a new session there.";
 // An old thread's session keeps the folder it was created in; `{old}` names each of them
-// (comma-separated, backticked).
+// (comma-separated, each written by the chat's code).
 export const BIND_OK_ELSEWHERE =
-  "Bound this channel to `{directory}`. New messages start sessions there; existing threads " +
+  "Bound this channel to {directory}. New messages start sessions there; existing threads " +
   "keep working in {old}, where their sessions live.";
 export const BIND_UNAVAILABLE =
-  "Bound this channel to `{directory}`, but no session can start there yet. {reason}";
+  "Bound this channel to {directory}, but no session can start there yet. {reason}";
 // Shown, ephemeral, before every prompt in a thread whose folder differs from the channel's.
 export const OLD_THREAD_FOLDER = naming(
-  "This session works in `{old}`, the folder it was created in: {agent} resumes a session " +
-    "only there. New messages in the channel use `{new}`.",
+  "This session works in {old}, the folder it was created in: {agent} resumes a session " +
+    "only there. New messages in the channel use {new}.",
 );
 export const BIND_MISSING =
-  "`{path}` does not exist. Give the path of an existing folder under `{root}`, for example " +
+  "{path} does not exist. Give the path of an existing folder under `{root}`, for example " +
   "`/bind my-project`.";
-export const BIND_FILE = "`{path}` is a file, not a folder.";
+export const BIND_FILE = "{path} is a file, not a folder.";
 export const BIND_OUTSIDE =
-  "`{path}` is outside `{root}`, the folder `/bind` binds under. Give its path relative to " +
+  "{path} is outside `{root}`, the folder `/bind` binds under. Give its path relative to " +
   "that folder, for example `/bind my-project`.";
 export const SESSION_CLOSED =
   "Nothing was done: this session closed while it ran (idle for a while, or the daemon " +
@@ -549,7 +552,7 @@ export const BIND_NO_LIST_TRUST = naming(
   "{agent} starts a session only in a folder it trusts: open the folder once in the terminal " +
     "with `{cli}` and accept the trust dialog first.",
 );
-export const BIND_ALREADY = "This channel is already bound to `{directory}`.";
+export const BIND_ALREADY = "This channel is already bound to {directory}.";
 export const UNBIND_OK =
   "The channel's folder is removed. Threads keep working in their own folders; a new thread " +
   "waits for `/bind`.";
@@ -578,15 +581,16 @@ export const DEFAULTS_ONE_VALUE =
 export const DEFAULTS_ONE_VALUE_ADVISOR =
   "`{word}` takes one value: `{word} <model>`, or `{word} off`.";
 // The refusals of a value, said for the channel's defaults and for a thread's own settings: `{kept}`
-// is what stays as it was.
+// is what stays as it was; `{model}`, `{effort}` and `{advisor}` are what the owner typed, written as
+// the chat's code span.
 export const DEFAULTS_UNKNOWN_MODEL = naming(
-  "`{model}` is not one of the models {agent} lists here: {known}. {kept}",
+  "{model} is not one of the models {agent} lists here: {known}. {kept}",
 );
 export const DEFAULTS_UNKNOWN_EFFORT =
-  "`{effort}` is not an effort level that applies here: {levels}. {kept}";
+  "{effort} is not an effort level that applies here: {levels}. {kept}";
 export const DEFAULTS_NO_EFFORT = "{model} takes no effort level. {kept}";
 export const DEFAULTS_UNKNOWN_ADVISOR = naming(
-  "`{advisor}` is not one of the models {agent} lists here: {known}. {kept}",
+  "{advisor} is not one of the models {agent} lists here: {known}. {kept}",
 );
 export const DEFAULTS_KEPT = "The default is unchanged.";
 // What `/model` and `/effort` typed in a thread answer; the line carries the thread's settings.
@@ -796,14 +800,14 @@ export const DIFF_CLEAN = "No changes: the working tree matches HEAD.";
 export const DIFF_FAILED = "git could not list the changes, or took too long.";
 export const DIFF_TITLE = "Changed files";
 export const DIFF_STALE = "That list belongs to another session. Send `/diff` again.";
-// A file picked from a list. `{path}` is the file, shown as written.
-export const DIFF_FILE_GONE = "`{path}` no longer differs from HEAD.";
-export const DIFF_FILE_BINARY = "`{path}` is binary: git shows no text diff for it.";
+// A file picked from a list. `{path}` is the file, written as the chat's code span.
+export const DIFF_FILE_GONE = "{path} no longer differs from HEAD.";
+export const DIFF_FILE_BINARY = "{path} is binary: git shows no text diff for it.";
 export const DIFF_FILE_TOO_LARGE = naming(
-  "The diff of `{path}` is over {limit} bytes, the most shared as one file in {chat}.",
+  "The diff of {path} is over {limit} bytes, the most shared as one file in {chat}.",
 );
-export const DIFF_FILE_FAILED = "git could not read the diff of `{path}`.";
-export const DIFF_FILE_REFUSED = naming("{chat} did not take the diff of `{path}`: {error}.");
+export const DIFF_FILE_FAILED = "git could not read the diff of {path}.";
+export const DIFF_FILE_REFUSED = naming("{chat} did not take the diff of {path}: {error}.");
 export const DIFF_VIEW_GONE = "That view is no longer available. Send `/diff` again.";
 // `/rewind`'s answers.
 export const REWIND_TOP_LEVEL = "`/rewind` works inside a session's thread, not in the channel.";
@@ -933,7 +937,7 @@ export const SHELL_FIRST_PROMPT =
   "Send this session its first prompt before a shell command: the session starts with it.";
 /** The effort the turn-end message shows for a model a turn reported takes none. */
 export const EFFORT_NOT_SUPPORTED = "not supported";
-export const STATUS = "Directory: `{directory}`\nSession: `{session}`";
+export const STATUS = "Directory: {directory}\nSession: `{session}`";
 // The session's title, when the agent has one, and the root as the owner wrote it before the daemon
 // titled it (`rootPrompt`). `quote` is that text, each line marked as quoted.
 export const STATUS_TITLE = "Title: {title}";
@@ -944,8 +948,8 @@ export const STATUS_STATE = naming("Mode: `{mode}`\n{agent}: `{version}`\nNow: {
 // terminal gets an id of its own and a row there (sessions reference, read 2026-10-04; the
 // picker listing such a fork measured on CLI 2.1.282). `claude --resume <id>` finds a session
 // from any folder since 2.1.223 (same reference): the `cd` chooses where the fork works and
-// whose picker lists it. `directory` arrives quoted for the shell, and `command` as a code
-// span, or escaped as plain text when it holds a backtick.
+// whose picker lists it. `directory` arrives quoted for the shell, and `command` as the chat's
+// code span, whatever the line holds.
 export const STATUS_TERMINAL = "Terminal: {command}";
 // Under it, while a turn or background work runs here: the terminal would branch the session.
 export const STATUS_TERMINAL_TURN =
@@ -980,8 +984,8 @@ export const LOOP_STOPPED = new Named(
 );
 export const LOOP_PAUSED =
   "Scheduled loop paused{runs}: it resumes with your next message in this thread";
-export const STATUS_LOOP = "Loop `{cadence}`: {prompt}";
-export const STATUS_WORKING = "Working in: `{directory}`";
+export const STATUS_LOOP = "Loop {cadence}: {prompt}";
+export const STATUS_WORKING = "Working in: {directory}";
 // The count `/status` adds to a session's row.
 export const RUNNING = "⏳ {counts}";
 // The terminal's words for a task that outlives its turn (`· 1 shell still running`, Claude Code
@@ -990,7 +994,7 @@ export const STILL_RUNNING = "{counts} still running";
 export const ACTIVITY_BUSY = "running a turn, {queued} queued";
 // `/status` sent to the channel (top-level, or a thread that holds no session): the channel's
 // folder, then one line per live session, each with a link to its thread.
-export const STATUS_CHANNEL_HEADER = "Directory: `{directory}`";
+export const STATUS_CHANNEL_HEADER = "Directory: {directory}";
 export const STATUS_CHANNEL_EMPTY = "No session in this channel.";
 // The threads past `STATUS_ROWS`, the oldest by their last message.
 export const STATUS_CHANNEL_MORE = "+{count} older, not listed";
@@ -1007,7 +1011,7 @@ export const STATUS_CHANNEL_BYPASS = " · ⚡ bypass permissions on";
 export const STATUS_CHANNEL_PLAN = " · ⏸ plan mode on";
 // The channel line of a channel whose folder `/unbind` removed.
 export const STATUS_CHANNEL_NO_FOLDER = "Directory: no folder";
-export const STATUS_CHANNEL_FOLDER = " · folder `{directory}`";
+export const STATUS_CHANNEL_FOLDER = " · folder {directory}";
 export const STATUS_CHANNEL_LINK_FALLBACK = "thread `{thread_ts}`";
 export const HELP_OWN = "**pardner**";
 export const HELP_RULE =
@@ -1090,7 +1094,8 @@ export const RULE_NO_ARGUMENT = "This word takes nothing after it.";
 export const RULE_TAG = "A tag is 1 to 40 letters, digits, `.`, `_` or `-`.";
 export const RULE_BYPASS = "Say `on` or `off` after it.";
 export const RULE_PARDNER = "Say `update` or `restart` after it, or nothing.";
-export const HELP_NO_MATCH = "No command matches `{query}`.";
+// `{query}` is what the owner typed, written as the chat's code span.
+export const HELP_NO_MATCH = "No command matches {query}.";
 export const HELP_AGENT = naming(
   "\n**{agent}** (this session, now). Any other `/name args` runs that command; " +
     "these words above come first.",
@@ -1105,7 +1110,7 @@ export const APPROVAL_UNPOSTED = naming(
 );
 export const APPROVAL_GONE =
   "This request is no longer pending: the turn ended or pardner restarted.";
-export const RESUME_LIST = "Sessions in `{directory}`, newest first:";
+export const RESUME_LIST = "Sessions in {directory}, newest first:";
 // Shown only by an agent that keeps no list of its sessions.
 export const RESUME_UNLISTED = naming(
   "{agent} keeps no list of its sessions, so `/resume` has nothing to pick from.",
@@ -1122,13 +1127,13 @@ export const RESUME_NO_LIST =
   "Name the session to resume: `/resume <id>` with at least {min} characters of its id, or " +
   "`/resume <name>`.";
 export const RESUME_NONE =
-  "No session in `{directory}` has the id or name `{target}`: `/resume` lists them.";
+  "No session in {directory} has the id or name {target}: `/resume` lists them.";
 // `RESUME_NONE` and `RESUME_AMBIGUOUS` for a chat with no list to send the owner to.
-export const RESUME_NONE_NO_LIST = "No session in `{directory}` has the id or name `{target}`.";
+export const RESUME_NONE_NO_LIST = "No session in {directory} has the id or name {target}.";
 export const RESUME_AMBIGUOUS_NO_LIST =
-  "More than one session in `{directory}` is named or starts with `{target}`: type more of its id.";
+  "More than one session in {directory} is named or starts with {target}: type more of its id.";
 export const RESUME_AMBIGUOUS =
-  "More than one session in `{directory}` is named or starts with `{target}`: pick one from " +
+  "More than one session in {directory} is named or starts with {target}: pick one from " +
   "`/resume`.";
 export const RESUME_STALE = "This list is out of date: send `/resume` again for a current one.";
 export const RESUME_GONE =

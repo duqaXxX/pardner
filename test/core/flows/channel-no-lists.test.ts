@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ID_PREFIX_MIN } from "../../../src/core/flows/resume.ts";
 import * as texts from "../../../src/core/texts.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { FakeUpdatesHost } from "../../support/updates.ts";
 import { MessagesWorld, PLAIN_NAMES, WithFolderTrust } from "./messages-world.ts";
 
@@ -23,6 +24,18 @@ test("`/bind` alone says what it needs, under its prompt, and posts no list", LI
   assert.deepEqual(answered(world), [["notice", line, prompt.id]]);
   assert.equal(world.chat.lists().length, 0);
 });
+
+test(
+  "`/bind` alone writes the root raw between its backticks, never escaped or marked",
+  LIMIT,
+  async (t) => {
+    const world = await MessagesWorld.make(t, { noChannelLists: true, marked: true });
+    await world.says("/bind");
+    const shown = world.inChannel().at(-1) ?? "";
+    assert.ok(shown.includes(`\`${world.folder}\``));
+    assertMarked(shown, []);
+  },
+);
 
 test("`/resume` alone says what it needs, under its prompt", LIMIT, async (t) => {
   const world = await MessagesWorld.make(t, { noChannelLists: true });
@@ -79,6 +92,17 @@ test("`/resume` alone reads no session file when it cannot offer them", LIMIT, a
 });
 
 test(
+  "`/resume <name>` without lists shows the folder and the name as the chat's code span",
+  LIMIT,
+  async (t) => {
+    const world = await MessagesWorld.make(t, { noChannelLists: true, marked: true });
+    await world.sessions.bind(world.channel, world.folder);
+    await world.says("/resume nothing_by*this");
+    assertMarked(world.inChannel().at(-1) ?? "", [world.folder, "nothing_by*this"]);
+  },
+);
+
+test(
   "`/resume <name>` that matches nothing does not send the owner to a list",
   LIMIT,
   async (t) => {
@@ -86,8 +110,8 @@ test(
     await world.sessions.bind(world.channel, world.folder);
     await world.says("/resume nothing-by-this-name");
     const line = fill(texts.RESUME_NONE_NO_LIST, {
-      directory: world.folder,
-      target: "nothing-by-this-name",
+      directory: ticked(world.folder),
+      target: ticked("nothing-by-this-name"),
     });
     assert.equal(world.inChannel().at(-1), line);
     assert.ok(!line.includes("`/resume`"));

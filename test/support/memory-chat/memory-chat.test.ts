@@ -611,3 +611,10 @@ test("a call that rejects after its signal aborted is handled and the caller is 
     process.off("unhandledRejection", note);
   }
 });
+
+test("the memory chat writes a code span as backticks around the text and nothing else", async () => {
+  const { provider } = await built();
+  assert.equal(provider.code("/work/app", "notice"), "`/work/app`");
+  assert.equal(provider.code("a`b\nc", "reference"), "`a`b\nc`");
+  assert.equal(provider.code("", "notice"), "``");
+});

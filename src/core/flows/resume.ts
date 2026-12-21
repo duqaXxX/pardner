@@ -44,6 +44,7 @@ export interface Resuming extends ResumeFlow {
 export function resuming(deps: FlowDeps, talk: Talk): Resuming {
   const { agent, chat, sessions, state, names } = deps;
   const inNotice = (text: string): string => chat.escape(text, "notice");
+  const code = (text: string): string => chat.code(text, "notice");
 
   /**
    * The list has done its job once a session is resumed from it. With `remove`, the
@@ -198,7 +199,7 @@ export function resuming(deps: FlowDeps, talk: Talk): Resuming {
             held: stored.length - free.length,
             thread: ref,
           },
-          fill(texts.RESUME_LIST, { directory }),
+          fill(texts.RESUME_LIST, { directory: code(directory) }),
         );
         return;
       }
@@ -215,7 +216,7 @@ export function resuming(deps: FlowDeps, talk: Talk): Resuming {
             : texts.RESUME_NONE_NO_LIST;
         await talk.inChannel(
           channel,
-          fill(template, { directory: inNotice(directory), target: inNotice(target) }),
+          fill(template, { directory: code(directory), target: code(target) }),
           answers,
         );
         return;

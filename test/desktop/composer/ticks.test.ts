@@ -237,6 +237,44 @@ test("a line terminator in a path or an address adds no line: each becomes one s
   );
 });
 
+test("a hidden code point in a title, a subject, a path or an address is written as its number in the lines, as the panel draws it", () => {
+  assert.equal(
+    referenceLines([
+      { is: "issue", number: 4, title: "Fix\u{E0049}\u{E0067}\u200Bx", url: "https://x/\u2060" },
+      { is: "commit", sha: "0123456789abcdef", subject: "s\u{E0041}", in: "sub\u202Edir" },
+      path("/w/a\u200Bb"),
+    ]),
+    "Files: /w/a[U+200B]b\nIssue #4 Fix[U+E0049][U+E0067][U+200B]x: https://x/[U+2060]\nCommit 0123456 in sub[U+202E]dir: s[U+E0041]",
+  );
+  // What an emoji, a script or a right to left text needs is no hiding.
+  const kept = "Ship \u{1F468}\u200D\u{1F469} \u2764\uFE0F \u0645\u06CC\u200C\u062E \u3000x";
+  assert.equal(
+    referenceLines([{ is: "pull", number: 1, title: kept, url: "" }]),
+    `Pull request #1 ${kept}`,
+  );
+});
+
+test("an @ that starts a word is written with a backslash, so that Claude Code reads no file or resource mention in a title, a subject or a path", () => {
+  const lines = referenceLines([
+    { is: "issue", number: 4, title: "see @/etc/hosts and @~/x", url: "" },
+    path("/w/x @~"),
+    path("@secret"),
+    { is: "commit", sha: "0123456789abcdef", subject: "@secret (@a) ,@b @@c @srv:res" },
+  ]) as string;
+  assert.doesNotMatch(lines, /(^|[^\\\p{L}\p{N}_])@/u);
+  assert.equal(
+    lines,
+    "Files: /w/x \\@~, \\@secret\nIssue #4 see \\@/etc/hosts and \\@~/x\nCommit 0123456 \\@secret (\\@a) ,\\@b \\@\\@c \\@srv:res",
+  );
+});
+
+test("an @ inside a word, or one already written with a backslash, is left as it is", () => {
+  assert.equal(
+    referenceLines([{ is: "issue", number: 4, title: "mail a@b, or \\@x", url: "https://u@h/4" }]),
+    "Issue #4 mail a@b, or \\@x: https://u@h/4",
+  );
+});
+
 test("the lines follow the text after a blank line; blanks alone leave the lines alone; no item, no change", () => {
   assert.equal(composedWith("Fix these", [path("/w/a")]), "Fix these\n\nFiles: /w/a");
   assert.equal(composedWith("  \n", [path("/w/a")]), "Files: /w/a");
@@ -428,7 +466,20 @@ test("a message too long with its lines is not sent and keeps its items", async 
 test("a command takes no ticked items: nothing is sent and the text and the chips stay", async () => {
   for (const place of [PANEL, THREAD_PANEL]) {
     for (const tick of ITEMS) {
-      for (const command of ["/stop", "!ls"]) {
+      // The bot strips the blanks of `PY_SPACE` before it looks for a word or a `!`, so a command behind a blank is one.
+      // A dead picture chip (U+FFFC) before the command is dropped when the message is made, so the bot reads the command.
+      for (const command of [
+        "/stop",
+        "!ls",
+        " !ls",
+        " /stop",
+        "\u3000!ls",
+        "\n/stop",
+        "\uFFFC!ls",
+        // `/bind` is the channel's own, but a command with items is refused before it is asked.
+        "/bind x",
+        "/bind",
+      ]) {
         const r = rig();
         const c = await r.of(place);
         c.address(mini);
@@ -444,6 +495,18 @@ test("a command takes no ticked items: nothing is sent and the text and the chip
         assert.equal(c.get().text, command);
       }
     }
+  }
+});
+
+test("a text that starts with `/ ` or holds a command after its first line is a prompt and takes its items", async () => {
+  for (const text of ["/ not a word", "see /stop", "a\n!ls"]) {
+    const r = rig();
+    const c = await r.of(PANEL);
+    c.address(mini);
+    r.type(c, text, mini);
+    await r.tick(c, path("/w/a.ts"));
+    await r.send(c);
+    assert.equal(r.calls[0]?.message.text, `${text}\n\nFiles: /w/a.ts`, text);
   }
 });
 
@@ -778,6 +841,33 @@ test("the store answers stale when the items the page wrote are not the draft's,
   assert.equal(r.calls.length, 0);
   assert.deepEqual(r.state(PANEL).refs?.items, [a, b]);
   assert.equal(send([a, b]).is, "sent");
+});
+
+test("the store refuses a command with ticked items, as the page does, and keeps the draft", () => {
+  for (const text of ["!ls", " !ls", "/stop", " /stop", "\u3000/stop", "\uFFFC!ls"]) {
+    const r = rig();
+    const a = path("/w/a.ts");
+    r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: a, on: true });
+    const { generation } = r.state(PANEL);
+    r.drafts.set(MAIN, { place: PANEL, generation, text, label: mini, markers: [] });
+    const answer = r.drafts.send(MAIN, {
+      place: PANEL,
+      generation,
+      // What a page that did not check would send: the command with the items' lines in it.
+      message: {
+        is: "prompt",
+        channel: CHANNEL_ID,
+        bot: mini,
+        text: composedWith(text.replaceAll("\uFFFC", ""), [a]),
+      },
+      files: [],
+      refs: [a],
+    });
+    assert.equal(answer.is, "refused", JSON.stringify(text));
+    assert.equal(r.calls.length, 0, JSON.stringify(text));
+    assert.equal(r.state(PANEL).text, text);
+    assert.deepEqual(r.state(PANEL).refs?.items, [a]);
+  }
 });
 
 test("the store answers stale for items written on a draft that holds none", () => {

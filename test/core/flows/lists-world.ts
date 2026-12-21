@@ -31,6 +31,7 @@ import type { ThreadSession } from "../../../src/core/sessions/session.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import { type Names, namesOf } from "../../../src/core/texts.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
+import { marking } from "../../support/memory-chat/marking.ts";
 import {
   type MemoryChat,
   memoryChat,
@@ -119,6 +120,10 @@ class Faulty implements ChatProvider {
     return this.#inner.escape(text, markup);
   }
 
+  code(text: string, markup: Markup): string {
+    return this.#inner.code(text, markup);
+  }
+
   channelName(channel: string, markup: Markup): string {
     return this.#inner.channelName(channel, markup);
   }
@@ -198,15 +203,22 @@ export class ListsWorld {
     this.channel = parts.channel;
   }
 
-  /** A world with an unbound channel. */
-  static async build(t: TestContext, agent: PlainAgent = new PlainAgent()): Promise<ListsWorld> {
+  /**
+   * A world with an unbound channel; `marked` makes the chat mark what `escape` and `code` write
+   * (`<e>..</e>`, `<c>..</c>`: see `marking`).
+   */
+  static async build(
+    t: TestContext,
+    agent: PlainAgent = new PlainAgent(),
+    marked = false,
+  ): Promise<ListsWorld> {
     const folder = mkdtempSync(join(tmpdir(), "pardner-test-lists-"));
     const root = realpathSync(folder);
     mkdirSync(join(root, "app"));
     mkdirSync(join(root, "docs"));
     const chat = memoryChat();
     const clock = new FakeClock();
-    const provider = await chat.build({
+    const built = await chat.build({
       variables: {},
       allowedRoot: root,
       scratchDir: join(root, "scratch"),
@@ -216,6 +228,7 @@ export class ListsWorld {
         throw new Error("the memory chat never reads the core");
       },
     });
+    const provider = marked ? marking(built) : built;
     const faulty = new Faulty(provider);
     const state = new StateStore(join(root, "state.json"), {
       modules: STATE_MODULES,

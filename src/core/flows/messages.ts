@@ -175,8 +175,8 @@ export function messages(
     const record = state.channel(channel);
     if (record?.directory == null || session.directory === record.directory) return null;
     return fill(named(texts.OLD_THREAD_FOLDER, names), {
-      old: chat.escape(session.directory, "notice"),
-      new: chat.escape(record.directory, "notice"),
+      old: chat.code(session.directory, "notice"),
+      new: chat.code(record.directory, "notice"),
     });
   }
 

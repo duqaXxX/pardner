@@ -9,7 +9,9 @@ import { test } from "node:test";
 import { SessionClosed } from "../../../src/core/sessions/errors.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { shellQuote } from "../../../src/text.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
+import { PlainAgent } from "../../support/plain-agent.ts";
 import { ListsWorld } from "./lists-world.ts";
 import { WithFolderTrust } from "./messages-world.ts";
 
@@ -19,7 +21,7 @@ test("a path inside the root binds the channel and says so", async (t) => {
   const world = await ListsWorld.build(t);
   await world.flows.bind.to(world.channel, world.app);
   assert.equal(world.state.channel(world.channel)?.directory, world.app);
-  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: world.app })]);
+  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: ticked(world.app) })]);
 });
 
 test("a bind names the repositories below the folder that still need the agent's trust", async (t) => {
@@ -32,11 +34,22 @@ test("a bind names the repositories below the folder that still need the agent's
   await world.flows.bind.to(world.channel, world.app);
   assert.deepEqual(world.said(), [
     [
-      fill(texts.BIND_OK, { directory: world.app }),
+      fill(texts.BIND_OK, { directory: ticked(world.app) }),
       texts.named(texts.UNTRUSTED_REPOSITORIES, world.names),
       `\`cd ${shellQuote(join(world.app, "lib"))} && plain\``,
       `\`cd ${shellQuote(join(world.app, "my repo"))} && plain\``,
     ].join("\n"),
+  ]);
+});
+
+test("a bind names the repositories to trust as the chat's code spans", async (t) => {
+  const agent = new WithFolderTrust();
+  const world = await ListsWorld.build(t, agent, true);
+  mkdirSync(join(world.app, "my lib", ".git"), { recursive: true });
+  await world.flows.bind.to(world.channel, world.app);
+  assertMarked(world.said().slice(-1)[0] ?? "", [
+    world.app,
+    `cd ${shellQuote(join(world.app, "my lib"))} && plain`,
   ]);
 });
 
@@ -46,7 +59,7 @@ test("a bind where every repository below is trusted says the bind alone", async
   mkdirSync(join(world.app, "lib", ".git"), { recursive: true });
   agent.trusted.add(join(world.app, "lib"));
   await world.flows.bind.to(world.channel, world.app);
-  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: world.app })]);
+  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: ticked(world.app) })]);
 });
 
 test("a typed path binds a folder deeper than the list shows", async (t) => {
@@ -71,8 +84,8 @@ test("a path outside the root binds nothing and says where the root is", async (
   await world.flows.bind.to(world.channel, "../..");
   assert.equal(world.state.channel(world.channel), null);
   assert.deepEqual(world.said(), [
-    fill(texts.BIND_OUTSIDE, { path: "/", root: world.root }),
-    fill(texts.BIND_OUTSIDE, { path: "../..", root: world.root }),
+    fill(texts.BIND_OUTSIDE, { path: ticked("/"), root: world.root }),
+    fill(texts.BIND_OUTSIDE, { path: ticked("../.."), root: world.root }),
   ]);
 });
 
@@ -84,8 +97,8 @@ test("a path that names no folder binds nothing and says why", async (t) => {
   await world.flows.bind.to(world.channel, "notes.txt");
   assert.equal(world.state.channel(world.channel), null);
   assert.deepEqual(world.said(), [
-    fill(texts.BIND_MISSING, { path: "missing", root: world.root }),
-    fill(texts.BIND_FILE, { path: "notes.txt" }),
+    fill(texts.BIND_MISSING, { path: ticked("missing"), root: world.root }),
+    fill(texts.BIND_FILE, { path: ticked("notes.txt") }),
   ]);
 });
 
@@ -93,7 +106,7 @@ test("a typed bind to the folder already bound says it bound it again", async (t
   const world = await ListsWorld.build(t);
   await world.bound(world.app);
   await world.flows.bind.to(world.channel, world.app);
-  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: world.app })]);
+  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: ticked(world.app) })]);
 });
 
 test("a typed bind while a session works changes nothing and says why", async (t) => {
@@ -115,7 +128,7 @@ test("a bind names the folders the channel's old threads keep working in", async
   world.sessions.open(thread.channel, thread.thread);
   await world.flows.bind.to(world.channel, world.docs);
   assert.deepEqual(world.said().slice(-1), [
-    fill(texts.BIND_OK_ELSEWHERE, { directory: world.docs, old: `\`${world.app}\`` }),
+    fill(texts.BIND_OK_ELSEWHERE, { directory: ticked(world.docs), old: ticked(world.app) }),
   ]);
 });
 
@@ -130,19 +143,16 @@ test("a bind names every old folder still in use, in code and in order", async (
   const second = await world.word("start");
   world.sessions.open(second.channel, second.thread); // a thread in `docs`
   await world.flows.bind.to(world.channel, notes);
-  const old = [world.app, world.docs]
-    .toSorted()
-    .map((folder) => `\`${folder}\``)
-    .join(", ");
+  const old = [world.app, world.docs].toSorted().map(ticked).join(", ");
   assert.deepEqual(world.said().slice(-1), [
-    fill(texts.BIND_OK_ELSEWHERE, { directory: notes, old }),
+    fill(texts.BIND_OK_ELSEWHERE, { directory: ticked(notes), old }),
   ]);
 });
 
 test("a bind with no thread in another folder says only where the channel is bound", async (t) => {
   const world = await ListsWorld.build(t);
   await world.flows.bind.to(world.channel, world.docs);
-  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: world.docs })]);
+  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: ticked(world.docs) })]);
 });
 
 test("the list holds the folders a session can start in and the channel's own", async (t) => {
@@ -170,7 +180,7 @@ test("a pick binds the channel, says so and takes the list away", async (t) => {
     { type: "folder", channel: world.channel, path: world.app, list: list?.message },
   ]);
   assert.deepEqual(world.chat.lists(), []);
-  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: world.app })]);
+  assert.deepEqual(world.said(), [fill(texts.BIND_OK, { directory: ticked(world.app) })]);
 });
 
 test("a pick of the folder already bound says so and leaves the list", async (t) => {
@@ -180,7 +190,9 @@ test("a pick of the folder already bound says so and leaves the list", async (t)
   const [list] = world.chat.lists();
   await world.chat.as(OWNER).picks(list?.message ?? "", world.app);
   assert.equal(world.chat.lists().length, 1);
-  assert.deepEqual(world.said().slice(-1), [fill(texts.BIND_ALREADY, { directory: world.app })]);
+  assert.deepEqual(world.said().slice(-1), [
+    fill(texts.BIND_ALREADY, { directory: ticked(world.app) }),
+  ]);
 });
 
 test("a pick while a session works changes nothing and leaves the list", async (t) => {
@@ -201,7 +213,9 @@ test("a pick from an old list binds where it says, and the one bound meanwhile i
   const [list] = world.chat.lists();
   await world.flows.bind.to(world.channel, world.docs); // after the list was posted
   await world.chat.as(OWNER).picks(list?.message ?? "", world.docs);
-  assert.deepEqual(world.said().slice(-1), [fill(texts.BIND_ALREADY, { directory: world.docs })]);
+  assert.deepEqual(world.said().slice(-1), [
+    fill(texts.BIND_ALREADY, { directory: ticked(world.docs) }),
+  ]);
   await world.chat.as(OWNER).picks(list?.message ?? "", world.app);
   assert.equal(world.state.channel(world.channel)?.directory, world.app);
   assert.deepEqual(world.chat.lists(), []);
@@ -224,7 +238,7 @@ test("a pick is not trusted: a folder outside the root binds nothing", async (t)
   assert.equal(world.chat.lists().length, 1);
   assert.deepEqual(
     world.said().slice(1), // after the list's own line
-    paths.map((path) => fill(texts.BIND_OUTSIDE, { path, root: world.root })),
+    paths.map((path) => fill(texts.BIND_OUTSIDE, { path: ticked(path), root: world.root })),
   );
 });
 
@@ -282,11 +296,58 @@ for (const how of ["typed", "picked"] as const) {
       });
     }
     const reason = fill(texts.named(texts.DIRECTORY_UNTRUSTED, world.names), {
-      directory: world.docs,
+      directory: ticked(world.docs),
     });
     assert.deepEqual(world.said().slice(-1), [
-      fill(texts.BIND_UNAVAILABLE, { directory: world.docs, reason }),
+      fill(texts.BIND_UNAVAILABLE, { directory: ticked(world.docs), reason }),
     ]);
     assert.equal(world.state.channel(world.channel)?.directory, world.docs);
   });
 }
+
+test("a typed bind shows each folder as the chat's code span, the old ones too", async (t) => {
+  const world = await ListsWorld.build(t, new PlainAgent(), true);
+  await world.bound(world.app);
+  const thread = await world.word("start");
+  world.sessions.open(thread.channel, thread.thread);
+  await world.flows.bind.to(world.channel, world.docs);
+  const [bound] = world.said().slice(-1);
+  assertMarked(bound ?? "", [world.docs, world.app]);
+  await world.flows.bind.to(world.channel, world.docs);
+  assertMarked(world.said().slice(-1)[0] ?? "", [world.docs]);
+  await world.flows.picks.picked({
+    type: "folder",
+    channel: world.channel,
+    path: world.docs,
+    list: "msg-none",
+  });
+  assertMarked(world.said().slice(-1)[0] ?? "", [world.docs]);
+});
+
+test("a typed path that binds nothing shows the path as the chat's code span and the root as it is", async (t) => {
+  const world = await ListsWorld.build(t, new PlainAgent(), true);
+  writeFileSync(join(world.root, "notes.txt"), "x");
+  for (const path of ["missing", "notes.txt", "../.."]) {
+    await world.flows.bind.to(world.channel, path);
+    const shown = world.said().slice(-1)[0] ?? "";
+    assertMarked(shown, [path]);
+  }
+  const [missing, , outside] = world.said();
+  // The root is the daemon's own value: raw in its backticks, never escaped.
+  assert.ok(missing?.includes(`\`${world.root}\``));
+  assert.ok(outside?.includes(`\`${world.root}\``));
+});
+
+test("a bind to a folder no session can start in shows the folder once in the notice and once in its reason", async (t) => {
+  const agent = new Distrusting();
+  const world = await ListsWorld.build(t, agent, true);
+  agent.refused.add(world.docs);
+  await world.flows.bind.to(world.channel, "docs");
+  const shown = world.said().slice(-1)[0] ?? "";
+  assertMarked(shown, [world.docs]);
+  assert.equal(
+    shown.split(`<c>${world.docs}</c>`).length,
+    3,
+    "the notice and the reason each write it",
+  );
+});

@@ -10,6 +10,7 @@ import { helpText } from "../../../src/core/commands.ts";
 import { type GuideOffer, guideText } from "../../../src/core/guide.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { goalChanged, hold, PLAIN_COMMANDS, type PlainAgent } from "../../support/plain-agent.ts";
 import {
@@ -55,7 +56,7 @@ test("/help in the channel lists the daemon's words and says where the agent's c
   const world = await MessagesWorld.make(t);
   await world.says("/help");
   assert.deepEqual(world.inChannel().slice(1), [
-    helpText(null, "", identity, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
+    helpText(null, "", identity, ticked, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
   ]);
   assert.ok(world.inChannel().at(-1)?.includes(named(texts.HELP_UNBOUND, PLAIN_NAMES)));
   // The plain agent keeps no record of trust: nothing in the list says its folders are trusted.
@@ -69,13 +70,23 @@ test("/help in a session's thread adds the commands the session offers, less tho
   await world.says("/help", ref.thread);
   assert.equal(
     world.shown(ref).at(-1),
-    helpText(PLAIN_COMMANDS, "", identity, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
+    helpText(PLAIN_COMMANDS, "", identity, ticked, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
   );
   await world.says("/help count", ref.thread);
   assert.equal(
     world.shown(ref).at(-1),
-    helpText(PLAIN_COMMANDS, "count", identity, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
+    helpText(PLAIN_COMMANDS, "count", identity, ticked, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
   );
+});
+
+test("/help writes a command's usage and a query nothing matches as the chat's code span, written once", async (t) => {
+  const world = await MessagesWorld.make(t, { marked: true });
+  const ref = await world.opened();
+  await world.says("/help count", ref.thread);
+  const usage = world.shown(ref).at(-1) ?? "";
+  assertMarked(usage, ["/count <text>"]);
+  await world.says("/help zz_no*match", ref.thread);
+  assertMarked(world.shown(ref).at(-1) ?? "", ["zz_no*match"]);
 });
 
 test("/help for an agent with no commands lists none", async (t) => {
@@ -83,7 +94,10 @@ test("/help for an agent with no commands lists none", async (t) => {
   const ref = await world.opened();
   await world.says("/help", ref.thread);
   const answer = world.shown(ref).at(-1) ?? "";
-  assert.equal(answer, helpText(null, "", identity, PLAIN_NAMES, false, UNSERVED, NO_TRUST));
+  assert.equal(
+    answer,
+    helpText(null, "", identity, ticked, PLAIN_NAMES, false, UNSERVED, NO_TRUST),
+  );
   assert.ok(!answer.includes(named(texts.HELP_AGENT, PLAIN_NAMES)));
   assert.ok(!answer.includes(named(texts.HELP_UNBOUND, PLAIN_NAMES)));
 });
@@ -92,7 +106,7 @@ test("a mistyped word gets the full list", async (t) => {
   const world = await MessagesWorld.make(t);
   await world.says("/bypass-permissions maybe");
   assert.deepEqual(world.inChannel().slice(1), [
-    helpText(null, "", identity, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
+    helpText(null, "", identity, ticked, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
   ]);
 });
 
@@ -152,7 +166,7 @@ test("/help and /guide in a channel bound to no folder are answered there, and s
   assert.deepEqual(
     world.chat.texts(free).filter((line) => !line.startsWith("/")),
     [
-      helpText(null, "", identity, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
+      helpText(null, "", identity, ticked, PLAIN_NAMES, true, UNSERVED, NO_TRUST),
       guideText(PLAIN_NAMES, PLAIN_OFFER),
     ],
   );
@@ -301,7 +315,7 @@ test("/bind with a folder binds the channel, and alone offers the folders", asyn
   assert.equal(world.state.channel(world.channel)?.directory, join(world.folder, "docs"));
   assert.equal(
     world.inChannel().at(-1),
-    fill(texts.BIND_OK, { directory: join(world.folder, "docs") }),
+    fill(texts.BIND_OK, { directory: ticked(join(world.folder, "docs")) }),
   );
   await world.says("/bind");
   const lists = world.chat.lists();
@@ -422,8 +436,22 @@ test("/bypass-permissions in a thread whose folder is gone says so, and stores n
   const before = world.state.thread(ref.channel, ref.thread)?.bypass;
   rmSync(world.folder, { recursive: true });
   await world.says("/bypass-permissions on", ref.thread);
-  assert.equal(world.shown(ref).at(-1), fill(texts.DIRECTORY_MISSING, { directory: world.folder }));
+  assert.equal(
+    world.shown(ref).at(-1),
+    fill(texts.DIRECTORY_MISSING, { directory: `\`${world.folder}\`` }),
+  );
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass, before);
+});
+
+test("a thread whose folder is gone shows the folder as the chat's code span, written once", async (t) => {
+  const world = await MessagesWorld.make(t, { agent: new WithBypass(), marked: true });
+  const ref = await world.opened();
+  const session = world.sessions.get(ref.channel, ref.thread);
+  assert.ok(session !== null);
+  await session.close();
+  rmSync(world.folder, { recursive: true });
+  await world.says("/bypass-permissions on", ref.thread);
+  assertMarked(world.shown(ref).at(-1) ?? "", [world.folder]);
 });
 
 test("a word that took effect is marked on the message only where the chat has reactions", async (t) => {

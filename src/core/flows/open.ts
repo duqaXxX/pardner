@@ -22,17 +22,20 @@ export function touchedBy(deps: FlowDeps, folder: string, session: string | null
 
 /**
  * The file `path` of `folder` as the owner opened it, or the sentence that says why not: a regular
- * file inside the folder, or one `touched` says a call of the session named (`openPath`).
+ * file inside the folder, or one `touched` says a call of the session named (`openPath`). The
+ * path in the sentence is written with `code`, the chat's (`ChatProvider.code`).
  */
 export async function readForOwner(
   folder: string,
   path: string,
   limit: number,
+  code: (text: string) => string,
   touched?: (resolved: string) => Promise<boolean>,
 ): Promise<OpenedFile | { readonly refusal: string }> {
   try {
     const opened = await openPath(folder, folder, path, limit, touched);
-    if (opened.content.length === 0) return { refusal: fill(texts.SHARE_EMPTY, { path }) };
+    if (opened.content.length === 0)
+      return { refusal: fill(texts.SHARE_EMPTY, { path: code(path) }) };
     const title = await titleIn(folder, opened.target, path);
     return {
       name: posix.basename(title),
@@ -41,9 +44,12 @@ export async function readForOwner(
       modified: opened.modified,
     };
   } catch (error) {
-    if (error instanceof NotAFile) return { refusal: fill(texts.OPEN_NOT_OPENABLE, { path }) };
+    if (error instanceof NotAFile)
+      return { refusal: fill(texts.OPEN_NOT_OPENABLE, { path: code(path) }) };
     if (error instanceof TooLarge) {
-      return { refusal: fill(texts.SHARE_TOO_LARGE, { path, size: sizeText(limit) }) };
+      return {
+        refusal: fill(texts.SHARE_TOO_LARGE, { path: code(path), size: sizeText(limit) }),
+      };
     }
     throw error;
   }
@@ -58,6 +64,12 @@ export function openFile(deps: FlowDeps): NonNullable<ChatInbound["openFile"]> {
       return { refusal: named(texts.OPEN_UNAVAILABLE, deps.names) };
     }
     const { directory } = stored;
-    return readForOwner(directory, path, limit, touchedBy(deps, directory, stored.sessionId));
+    return readForOwner(
+      directory,
+      path,
+      limit,
+      (text) => deps.chat.code(text, "notice"),
+      touchedBy(deps, directory, stored.sessionId),
+    );
   };
 }
