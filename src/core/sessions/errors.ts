@@ -12,9 +12,10 @@ export class DirectoryUnavailable extends Error {
   }
 }
 
+/** `code` writes the folder as the chat's code span (`ChatProvider.code`): the message is built with no chat in reach. */
 export class DirectoryMissing extends DirectoryUnavailable {
-  constructor(directory: string) {
-    super(directory, texts.fill(texts.DIRECTORY_MISSING, { directory }));
+  constructor(directory: string, code: (text: string) => string) {
+    super(directory, texts.fill(texts.DIRECTORY_MISSING, { directory: code(directory) }));
     this.name = "DirectoryMissing";
   }
 }
@@ -24,8 +25,11 @@ export class DirectoryMissing extends DirectoryUnavailable {
  * its settings with no trust dialog.
  */
 export class DirectoryUntrusted extends DirectoryUnavailable {
-  constructor(directory: string, names: texts.Names) {
-    super(directory, texts.fill(texts.named(texts.DIRECTORY_UNTRUSTED, names), { directory }));
+  constructor(directory: string, names: texts.Names, code: (text: string) => string) {
+    super(
+      directory,
+      texts.fill(texts.named(texts.DIRECTORY_UNTRUSTED, names), { directory: code(directory) }),
+    );
     this.name = "DirectoryUntrusted";
   }
 }
@@ -35,8 +39,8 @@ export class DirectoryUntrusted extends DirectoryUnavailable {
  * started by launchd does not inherit the Terminal's permission, and the CLI fails to start.
  */
 export class DirectoryUnreadable extends DirectoryUnavailable {
-  constructor(directory: string) {
-    super(directory, texts.fill(texts.DIRECTORY_UNREADABLE, { directory }));
+  constructor(directory: string, code: (text: string) => string) {
+    super(directory, texts.fill(texts.DIRECTORY_UNREADABLE, { directory: code(directory) }));
     this.name = "DirectoryUnreadable";
   }
 }

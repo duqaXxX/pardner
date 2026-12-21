@@ -40,6 +40,7 @@ import { type Clock, realClock } from "./connection.ts";
 import { fromHex, referenceOf, toHex } from "./hex.ts";
 import { type Inbound, questionsOf } from "./inbound.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
+import { codeSpan, markupSafe } from "./markup.ts";
 import type { Order } from "./order.ts";
 import { NOT_SENT, NOT_TAKEN_BY_RELAY, type Outbox, TOO_LARGE_FOR_RELAY } from "./outbox.ts";
 import { type Owner, ownerAlone, turnEndContent } from "./turn-end.ts";
@@ -767,7 +768,8 @@ export class RelayProvider implements ChatProvider {
     };
   }
 
-  escape = (text: string) => text;
+  escape = markupSafe;
+  code = (text: string) => codeSpan(text);
   channelName = (channel: string) => channel.slice(0, 8);
   openedAt = () => null;
 

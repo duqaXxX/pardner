@@ -8,7 +8,7 @@ import { referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { Pill } from "../../shared/components/pill.tsx";
 import { Link } from "../../shared/markdown/inline.tsx";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
+import { showHidden, shown } from "../../shared/markdown/marks.ts";
 import { address, type GithubCommit, type GithubPill } from "./list.ts";
 
 /** What a row's box reads and writes (`useTicks`). */
@@ -44,7 +44,7 @@ export function Row({
   children: ReactNode;
 }) {
   const on = ticked(item);
-  const heading = shownInProse(title);
+  const heading = showHidden(title);
   return (
     <li className="pd-github-row" data-ticked={on || undefined}>
       <input

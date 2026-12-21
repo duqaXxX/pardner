@@ -10,6 +10,7 @@ import { ago, STATUS_ROWS } from "../../../src/core/flows/status.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { shellQuote } from "../../../src/text.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { call, die, hold, PlainAgent } from "../../support/plain-agent.ts";
 import {
@@ -22,7 +23,8 @@ import {
   WithPlan,
 } from "./messages-world.ts";
 
-const header = (directory: string): string => fill(texts.STATUS_CHANNEL_HEADER, { directory });
+const header = (directory: string): string =>
+  fill(texts.STATUS_CHANNEL_HEADER, { directory: ticked(directory) });
 const linkTo = (thread: string): string =>
   fill(texts.STATUS_CHANNEL_LINK_FALLBACK, { thread_ts: thread });
 
@@ -145,8 +147,28 @@ test("a row says bypass, and the folder of a thread the channel left behind", as
     lines[1],
     fill(texts.STATUS_CHANNEL_ROW, { link: linkTo(ref.thread), activity: idle }) +
       texts.STATUS_CHANNEL_BYPASS +
-      fill(texts.STATUS_CHANNEL_FOLDER, { directory: world.folder }),
+      fill(texts.STATUS_CHANNEL_FOLDER, { directory: ticked(world.folder) }),
   );
+});
+
+test("the channel's status shows the folders as the chat's code span, never marked twice", async (t) => {
+  const world = await MessagesWorld.make(t, { agent: new WithBypass(), marked: true });
+  await world.opened("one");
+  const docs = join(world.folder, "docs");
+  mkdirSync(docs);
+  world.state.bind(world.channel, docs);
+  await world.says("/status");
+  assertMarked(world.inChannel().at(-1) ?? "", [docs, world.folder]);
+});
+
+test("a thread's status shows its folder as the chat's code span and its session id as it is", async (t) => {
+  const world = await MessagesWorld.make(t, { marked: true });
+  const ref = await world.opened("one");
+  const session = world.sessions.get(ref.channel, ref.thread);
+  assert.ok(session !== null);
+  const status = await session.status();
+  assertMarked(status.split("\n").slice(0, 1).join("\n"), [world.folder]);
+  assert.ok(status.includes("Session: `plain-session-1`"), status);
 });
 
 test("a row says plan in place of bypass while the session plans", async (t) => {
@@ -221,6 +243,21 @@ test("a thread's /status names the repositories below its folder that still need
   assert.equal(lines[at + 1], `\`cd ${shellQuote(join(world.folder, "lib"))} && plain\``);
   agent.trusted.add(join(world.folder, "lib"));
   assert.ok(!(await session.status()).includes(lines[at] ?? ""), "trusted since: not named");
+});
+
+test("a thread's /status writes the terminal line and the repositories to trust as the chat's code spans", async (t) => {
+  const agent = new WithFolderTrust();
+  const world = await MessagesWorld.make(t, { agent, marked: true });
+  const lib = join(world.folder, "my lib");
+  mkdirSync(join(lib, ".git"), { recursive: true });
+  const ref = await world.opened("one");
+  const session = world.sessions.get(ref.channel, ref.thread);
+  assert.ok(session !== null);
+  const status = await session.status();
+  assertMarked(status, [
+    `cd ${shellQuote(world.folder)} && plain --resume plain-session-1`,
+    `cd ${shellQuote(lib)} && plain`,
+  ]);
 });
 
 test("the turn-end message and /status say git is not trusted for a repository the agent does not cover", async (t) => {
@@ -387,7 +424,9 @@ test("for an agent with no terminal the thread's /status shows no such line", as
   const status = await session.status();
   assert.ok(!status.includes("--resume"), status);
   assert.ok(
-    status.startsWith(fill(texts.STATUS, { directory: world.folder, session: "plain-session-1" })),
+    status.startsWith(
+      fill(texts.STATUS, { directory: ticked(world.folder), session: "plain-session-1" }),
+    ),
     status,
   );
 });

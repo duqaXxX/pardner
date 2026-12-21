@@ -11,6 +11,7 @@ import type { ThreadRef, ThreadSettings } from "../../../src/chat/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
+import { ticked } from "../../support/memory-chat/marking.ts";
 import { hold, plainModel, say } from "../../support/plain-agent.ts";
 import { HoldWorld } from "./hold-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
@@ -116,7 +117,7 @@ test(
     await world.says("/model opsu", ref.thread);
     assert.deepEqual(told(world, ref), {
       text: fill(named(texts.DEFAULTS_UNKNOWN_MODEL, PLAIN_NAMES), {
-        model: "opsu",
+        model: ticked("opsu"),
         known: "default, standard, big, small",
         kept: texts.THREAD_KEPT,
       }),
@@ -125,7 +126,7 @@ test(
     await world.says("/effort turbo", ref.thread);
     assert.deepEqual(told(world, ref), {
       text: fill(texts.DEFAULTS_UNKNOWN_EFFORT, {
-        effort: "turbo",
+        effort: ticked("turbo"),
         levels: "default, brief, full",
         kept: texts.THREAD_KEPT,
       }),

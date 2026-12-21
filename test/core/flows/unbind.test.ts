@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { SessionClosed } from "../../../src/core/sessions/errors.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
+import { ticked } from "../../support/memory-chat/marking.ts";
 import { hold, type PlainAgent } from "../../support/plain-agent.ts";
 import { MessagesWorld } from "./messages-world.ts";
 import { ModeAgent } from "./mode-agent.ts";
@@ -112,7 +113,7 @@ test("/bind after /unbind binds again, to the last folder too", LIMIT, async (t)
   const world = await MessagesWorld.make(t);
   await world.says("/unbind");
   await world.says(`/bind ${world.folder}`);
-  assert.equal(world.inChannel().at(-1), fill(texts.BIND_OK, { directory: world.folder }));
+  assert.equal(world.inChannel().at(-1), fill(texts.BIND_OK, { directory: ticked(world.folder) }));
   assert.equal(world.state.channel(world.channel)?.directory, world.folder);
   await world.says("hello");
   await world.settle();
@@ -126,7 +127,10 @@ test("/status says no folder, and each thread line names its own folder", LIMIT,
   await world.says("/status");
   const [header, row = ""] = world.inChannel().at(-1)?.split("\n") ?? [];
   assert.equal(header, texts.STATUS_CHANNEL_NO_FOLDER);
-  assert.ok(row.includes(fill(texts.STATUS_CHANNEL_FOLDER, { directory: world.folder })), row);
+  assert.ok(
+    row.includes(fill(texts.STATUS_CHANNEL_FOLDER, { directory: ticked(world.folder) })),
+    row,
+  );
 });
 
 test("/resume in a channel with no folder gets the UNBOUND notice", LIMIT, async (t) => {
@@ -192,7 +196,7 @@ test(
     await world.says(`/bind ${docs}`);
     assert.equal(
       world.inChannel().at(-1),
-      fill(texts.BIND_OK_ELSEWHERE, { directory: docs, old: `\`${world.folder}\`` }),
+      fill(texts.BIND_OK_ELSEWHERE, { directory: ticked(docs), old: ticked(world.folder) }),
     );
   },
 );

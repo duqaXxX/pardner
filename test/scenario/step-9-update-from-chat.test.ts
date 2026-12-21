@@ -49,7 +49,11 @@ test("the check at start and the click: install while a turn goes on, then the s
   ];
   await world.start();
   await world.settle();
-  assert.deepEqual(views(world).slice(0, 1), ["view pardner version --json"], "checked at start");
+  assert.deepEqual(
+    views(world).slice(0, 1),
+    ["view pardner version --json -g"],
+    "checked at start",
+  );
 
   // A turn is running when the owner updates.
   world.script(say("Working"), hold());

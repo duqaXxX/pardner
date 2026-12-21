@@ -1518,7 +1518,9 @@ export class ThreadSession {
       this.predecessor = null;
     }
     await cancellable(
-      checkDirectory(this.directory, trustedBy(this.deps.agent), this.names),
+      checkDirectory(this.directory, trustedBy(this.deps.agent), this.names, (text) =>
+        this.deps.chat.code(text, "notice"),
+      ),
       signal,
     );
     // Another process updating pardner (another instance on the copy, or the terminal's
@@ -3063,18 +3065,23 @@ export class ThreadSession {
     if (title !== null) void this.title.refresh();
     // The daemon closed the session (shutdown, an idle close) while this call was reading it.
     if (this.closedFlag && !gone) throw new SessionClosed();
-    const fields = data === null ? [] : formatStatusFields(data, this.now());
+    const fields =
+      data === null
+        ? []
+        : formatStatusFields(data, this.now(), (text) => this.deps.chat.code(text, "reference"));
     const here = this.workingDirectory;
     if (data !== null && here && here !== this.directory) {
       // The branch and the changes below describe this folder, not the thread's own.
-      fields.unshift(texts.fill(texts.STATUS_WORKING, { directory: here }));
+      fields.unshift(
+        texts.fill(texts.STATUS_WORKING, { directory: this.deps.chat.code(here, "reference") }),
+      );
     }
     const running = this.runningKindsOf();
     if (running) fields.push(texts.fill(texts.STATUS_BACKGROUND, { counts: running }));
     for (const job of this.scheduledJobs) {
       fields.push(
         texts.fill(texts.STATUS_LOOP, {
-          cadence: cadenceOf(job),
+          cadence: this.deps.chat.code(cadenceOf(job), "reference"),
           prompt: this.deps.chat.escape(promptOf(job), "reference"),
         }),
       );
@@ -3083,14 +3090,17 @@ export class ThreadSession {
       ? texts.fill(texts.ACTIVITY_BUSY, { queued: this.queue.size })
       : texts.ACTIVITY_IDLE;
     const head = [
-      texts.fill(texts.STATUS, { directory: this.directory, session: sessionId || "new" }),
+      texts.fill(texts.STATUS, {
+        directory: this.deps.chat.code(this.directory, "reference"),
+        session: sessionId || "new",
+      }),
     ];
     // Left out with a folder the line above cannot use: its `cd` would fail there.
     const terminal = this.deps.agent.words.terminal;
     if (sessionId && usable && terminal !== null)
       head.push(
         terminalLine(terminal, this.directory, sessionId, (text) =>
-          this.deps.chat.escape(text, "reference"),
+          this.deps.chat.code(text, "reference"),
         ),
         ...this.terminalWarnings(),
       );
@@ -3134,7 +3144,7 @@ export class ThreadSession {
         this.deps.agent,
         this.directory,
         this.names,
-        (text) => this.deps.chat.escape(text, "reference"),
+        (text) => this.deps.chat.code(text, "reference"),
         also,
       );
     } catch (error) {
@@ -3506,6 +3516,7 @@ export class ThreadSession {
           limit,
           path,
           signal,
+          (text) => this.deps.chat.code(text, "notice"),
         ),
     };
   }

@@ -650,7 +650,7 @@ export interface ThreadChat {
  * The two ways the daemon writes its own words: a `notice` is a small line (`ThreadChat.tell`
  * and `rewrite`, `ChannelChat.notice` and `rewrite`), a `reference` is Markdown at full size
  * (`say`). A chat may mark each up differently, so a name that goes into either is escaped for
- * it (`ChatProvider.escape`), a channel is written for it (`ChatProvider.channelName`) and a link
+ * it (`ChatProvider.escape`; a value shown as typed is written as a code span, `ChatProvider.code`, never escaped), a channel is written for it (`ChatProvider.channelName`) and a link
  * is written for it (`ThreadChat.link`). `words` is a third kind that only `ChatProvider.escape`
  * takes: text the owner wrote, drawn inside a reference shown to the owner alone, as written: its
  * formatting, mentions and code live. A chat escapes only what would mis-render there.
@@ -1717,6 +1717,14 @@ export interface ChatProvider {
   channel(channel: string): ChannelChat;
   /** `text` made safe to stand inside a line of `markup`, where it is shown as written. */
   escape(text: string, markup: Markup): string;
+  /**
+   * `text` as one inline code span in the chat's markup, for a value the daemon shows as typed (a
+   * folder, a file name, a branch): drawn as written, with nothing in the text able to end the span
+   * or break it across lines. `code("")` is one blank span. A span is not written with `escape`,
+   * which writes a text for a line of prose and would show its own escapes inside a span. A chat
+   * may mark each kind up differently, as for `escape`.
+   */
+  code(text: string, markup: Markup): string;
   /**
    * The channel as the chat writes it inside a line of `markup`, so that the owner can tell which
    * one it is. Never rejects.

@@ -13,6 +13,7 @@ import {
   type TickedItem,
   type TickedSource,
 } from "./host-interface.ts";
+import { showHidden } from "./pages/shared/markdown/marks.ts";
 
 const MIB = 1024 * 1024;
 
@@ -57,12 +58,15 @@ export const placeKey = ({ channel, thread, panel }: PlaceRef): string =>
 // `` `/model x` `` is none.
 const COMMAND = new RegExp(`^[${PY_SPACE}]*(?:!|/[^${PY_SPACE}])`);
 
+/** Whether the bot reads `text` as a word or a shell command: the one definition the page and the main process share. */
+export const isCommand = (text: string): boolean => COMMAND.test(text);
+
 /**
  * Whether the message window is asked for a labelled message of a channel's composer: for any message with files (the bot reads it
  * literally, never as a word, `literal` of `src/chat/relay/inbound.ts`) and for a text that is no word and no shell command.
  * The composer asks it of the message it would send, and the main process again of the draft when the window's Send comes.
  */
-export const startsThread = (text: string, files: boolean): boolean => files || !COMMAND.test(text);
+export const startsThread = (text: string, files: boolean): boolean => files || !isCommand(text);
 
 // The words the bot answers itself, with no turn of the agent: its own (`WORD` of `src/core/commands.ts`, and `bypass`, the alias the
 // app's buttons send) and the settings words. Some are its own only with nothing after them: followed by text they go to the agent.
@@ -258,6 +262,19 @@ const flat = (text: string) =>
     .filter(Boolean)
     .join(" ");
 
+// Claude Code turns `@path` and `@server:resource` in a prompt into the file's content or the resource, before the model reads it. Its
+// docs (code.claude.com/docs/en/common-workflows, "Reference files and directories", read 2026-12-21) name the syntax and not where an `@`
+// starts one. Measured on 2.1.353, one haiku turn with no tools in a scratch folder, twelve spellings of a file name: only an `@` after
+// a blank was expanded; one after `(`, `,`, `"`, a backtick or another `@`, a full width `＠` and `\@` were not. So each `@` that no
+// letter, digit or `_` precedes gets a backslash, which reads as the markdown escape it is, and one inside a word (`a@b`) stays.
+const MENTION = /(?<![\p{L}\p{N}_\\])@/gu;
+
+/**
+ * A line of the items' lines as it reaches the agent: one line, no `@` that starts a mention and every hidden code point written as its
+ * number, so that the owner who sees the line sees what a stranger wrote.
+ */
+const safe = (line: string): string => showHidden(flat(line).replace(MENTION, "\\@"));
+
 /** A title or a subject after `head`, as one line whatever gh gave. */
 function titled(head: string, title: string): string {
   const one = flat(title).trim();
@@ -289,8 +306,8 @@ export function referenceLines(items: readonly TickedItem[]): string | undefined
     else others.push(itemLine(item));
   }
   const lines = [...(paths.length > 0 ? [`Files: ${paths.join(", ")}`] : []), ...others];
-  // A file's name and an address are flattened as a title is.
-  return lines.length === 0 ? undefined : lines.map(flat).join("\n").replaceAll("\uFFFC", "");
+  // A file's name and an address are made safe as a title is.
+  return lines.length === 0 ? undefined : lines.map(safe).join("\n").replaceAll("\uFFFC", "");
 }
 
 /** The message as it is sent: the text, then the items' lines after a blank line. */

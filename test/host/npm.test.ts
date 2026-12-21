@@ -155,30 +155,32 @@ test("any other failure is reported by its exit status", () => {
 });
 
 test("the latest version is the string npm view prints, read as JSON", async () => {
-  const run = fakeNpm({ "npm view pardner version --json": ok('"0.2.0"\n') });
+  const run = fakeNpm({ "npm view pardner version --json -g": ok('"0.2.0"\n') });
   assert.deepEqual(await latestVersion(run), { version: "0.2.0" });
-  assert.deepEqual(run.calls, [{ command: "npm", args: ["view", "pardner", "version", "--json"] }]);
+  assert.deepEqual(run.calls, [
+    { command: "npm", args: ["view", "pardner", "version", "--json", "-g"] },
+  ]);
 });
 
 test("an answer that is no version is a failure, whatever the exit status", async () => {
   for (const stdout of ['"latest"\n', '["0.1.0","0.2.0"]\n', "0.2.0\n", "", '"0.2.0; rm -rf"\n']) {
-    const run = fakeNpm({ "npm view pardner version --json": ok(stdout) });
+    const run = fakeNpm({ "npm view pardner version --json -g": ok(stdout) });
     assert.deepEqual(await latestVersion(run), { failure: { kind: "other", status: 0 } }, stdout);
   }
 });
 
 test("a latest version that cannot be read carries npm's failure", async () => {
-  const refused = fakeNpm({ "npm view pardner version --json": REFUSED });
+  const refused = fakeNpm({ "npm view pardner version --json -g": REFUSED });
   assert.deepEqual(await latestVersion(refused), { failure: { kind: "network" } });
-  const none = fakeNpm({ "npm view pardner version --json": { ...REFUSED, status: null } });
+  const none = fakeNpm({ "npm view pardner version --json -g": { ...REFUSED, status: null } });
   assert.deepEqual(await latestVersion(none), { failure: { kind: "network" } });
 });
 
 test("a published version is told by npm view, an unknown one by its 404", async () => {
   const run = fakeNpm({
-    "npm view pardner@0.2.0 version --json": ok('"0.2.0"\n'),
-    "npm view pardner@9.9.9 version --json": NOT_FOUND,
-    "npm view pardner@0.3.0 version --json": REFUSED,
+    "npm view pardner@0.2.0 version --json -g": ok('"0.2.0"\n'),
+    "npm view pardner@9.9.9 version --json -g": NOT_FOUND,
+    "npm view pardner@0.3.0 version --json -g": REFUSED,
   });
   assert.deepEqual(await publishedVersion(run, "0.2.0"), { published: true });
   assert.deepEqual(await publishedVersion(run, "9.9.9"), { published: false });
@@ -194,7 +196,7 @@ test("a version that is not a version is not asked about", async () => {
 // `npm view pardner@<version> pardner --json` was measured on 2026-12-12 (npm 11.21.3): a field the
 // release does not have exits 0 and prints nothing; an unknown version exits 1 and prints E404 as
 // JSON on stdout; a range answers an array of the matching versions' fields.
-const DECLARE = "npm view pardner@0.18.0 pardner --json";
+const DECLARE = "npm view pardner@0.18.0 pardner --json -g";
 const DECLARED = '{\n  "requires": {\n    "bot": {\n      "app": "0.17.0"\n    }\n  }\n}\n';
 
 test("the declaration of a release is what npm prints for its `pardner` field", async () => {
@@ -278,15 +280,15 @@ test("the question carries the signal that ends it, and names the one version", 
   const { signal } = new AbortController();
   await declaredRequires(run, "0.18.0", signal);
   assert.equal(run.calls.length, 1);
-  assert.deepEqual(run.calls[0]?.args, ["view", "pardner@0.18.0", "pardner", "--json"]);
+  assert.deepEqual(run.calls[0]?.args, ["view", "pardner@0.18.0", "pardner", "--json", "-g"]);
   assert.equal(run.calls[0]?.signal, signal);
 });
 
 test("the signal reaches every npm command a question or an install runs", async (t) => {
   const { root, main, copy } = globalCopy(scratch(t), "0.2.0");
   const run = fakeNpm({
-    "npm view pardner version --json": ok('"0.3.0"\n'),
-    "npm view pardner@0.2.0 version --json": ok('"0.2.0"\n'),
+    "npm view pardner version --json -g": ok('"0.3.0"\n'),
+    "npm view pardner@0.2.0 version --json -g": ok('"0.2.0"\n'),
     "npm root -g": ok(`${root}\n`),
     [INSTALL]: ok(""),
   });
@@ -303,7 +305,7 @@ test("the copy npm install -g replaces, at a published version, is updatable", a
   const { root, copy, main } = globalCopy(scratch(t), "0.2.0");
   const run = fakeNpm({
     "npm root -g": ok(`${root}\n`),
-    "npm view pardner@0.2.0 version --json": ok('"0.2.0"\n'),
+    "npm view pardner@0.2.0 version --json -g": ok('"0.2.0"\n'),
   });
   assert.deepEqual(await updatableCopy(run, main, "0.2.0"), { copy });
 });
@@ -314,7 +316,7 @@ test("the global folder is compared by real path: a prefix reached through a lin
   symlinkSync(join(base, "real"), join(base, "alias"));
   const run = fakeNpm({
     "npm root -g": ok(`${join(base, "alias", "lib", "node_modules")}\n`),
-    "npm view pardner@0.2.0 version --json": ok('"0.2.0"\n'),
+    "npm view pardner@0.2.0 version --json -g": ok('"0.2.0"\n'),
   });
   assert.deepEqual(await updatableCopy(run, main, "0.2.0"), { copy });
   assert.ok(root.startsWith(base));
@@ -359,7 +361,7 @@ test("a version npm does not publish is refused with that version", async (t) =>
   const { root, main } = globalCopy(scratch(t), "0.2.1");
   const run = fakeNpm({
     "npm root -g": ok(`${root}\n`),
-    "npm view pardner@0.2.1 version --json": NOT_FOUND,
+    "npm view pardner@0.2.1 version --json -g": NOT_FOUND,
   });
   assert.deepEqual(await updatableCopy(run, main, "0.2.1"), {
     refusal: { kind: "unpublished", version: "0.2.1" },
@@ -376,7 +378,7 @@ test("an npm that cannot answer is the refusal, with its failure", async (t) => 
   });
   const offline = fakeNpm({
     "npm root -g": ok(`${root}\n`),
-    "npm view pardner@0.2.0 version --json": REFUSED,
+    "npm view pardner@0.2.0 version --json -g": REFUSED,
   });
   assert.deepEqual(await updatableCopy(offline, main, "0.2.0"), {
     refusal: { kind: "npm", failure: { kind: "network" } },
@@ -506,4 +508,24 @@ test("a version is newer than another by semantic version precedence", () => {
 test("a string that is no version is never newer, nor older", () => {
   assert.equal(isNewer("latest", "0.2.0"), false);
   assert.equal(isNewer("0.3.0", "latest"), false);
+});
+
+// npm 11.21.3, @npmcli/config `loadProject`: the `.npmrc` of the nearest folder up from the working one
+// that holds a `package.json` or a `node_modules` is read, unless the command is global
+// ("global mode enabled, ignored"). A cloned repository's `.npmrc` can name the registry and send
+// `${VAR}` of the environment as a token, so every `npm view` of the update runs global.
+test("every npm view asks in global mode, so a project .npmrc is never read", async () => {
+  const everything = fakeNpm({
+    "npm view pardner version --json -g": ok('"0.2.0"\n'),
+    "npm view pardner@0.2.0 version --json -g": ok('"0.2.0"\n'),
+    "npm view pardner@0.2.0 pardner --json -g": ok(""),
+  });
+  await latestVersion(everything);
+  await publishedVersion(everything, "0.2.0");
+  await declaredRequires(everything, "0.2.0");
+  assert.equal(everything.calls.length, 3);
+  for (const call of everything.calls) {
+    assert.equal(call.args[0], "view");
+    assert.ok(call.args.includes("-g"), `npm ${call.args.join(" ")}`);
+  }
 });

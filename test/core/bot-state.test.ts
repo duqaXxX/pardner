@@ -284,7 +284,7 @@ test("two checks of one channel in flight, the older finishing last, leave the n
   const newer = check();
   assert.equal(answers.length, 2, "both checks run");
   // The newer saw the folder gone; the older, which started before, saw it still there.
-  answers[1]?.(new DirectoryMissing(w.folder));
+  answers[1]?.(new DirectoryMissing(w.folder, (text) => `\`${text}\``));
   await newer;
   answers[0]?.(null);
   await older;
@@ -341,7 +341,7 @@ test("a check asked for supersedes one in flight, and so does another folder; th
   await settledTurn();
   const asking = source.channel(w.channel, true, take);
   assert.equal(asked.length, 2, "a check asked for starts its own");
-  asked[1]?.answer(new DirectoryMissing(w.folder));
+  asked[1]?.answer(new DirectoryMissing(w.folder, (text) => `\`${text}\``));
   await asking;
   asked[0]?.answer(null);
   await resting;

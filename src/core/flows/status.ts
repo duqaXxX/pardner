@@ -96,7 +96,7 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     }
     const directory = live?.directory ?? stored.directory;
     if (directory !== channelDirectory) {
-      line += fill(texts.STATUS_CHANNEL_FOLDER, { directory });
+      line += fill(texts.STATUS_CHANNEL_FOLDER, { directory: chat.code(directory, "notice") });
     }
     return line;
   }
@@ -144,7 +144,7 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     const lines = [
       record.directory === null
         ? texts.STATUS_CHANNEL_NO_FOLDER
-        : fill(texts.STATUS_CHANNEL_HEADER, { directory: record.directory }),
+        : fill(texts.STATUS_CHANNEL_HEADER, { directory: chat.code(record.directory, "notice") }),
     ];
     const live = new Map(
       sessions.sessionsOf(channel).map((session) => [session.threadId, session]),

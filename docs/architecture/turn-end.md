@@ -150,8 +150,8 @@ warnings follow it (`ThreadSession.terminalWarnings`). For a back end with a log
 its own (`CLAUDE_CONFIG_DIR`) the command carries `CLAUDE_CONFIG_DIR=<folder>` before `claude`,
 since `AgentBackend.words` is built from the folder the back end resolved. The folder is the
 thread's own, quoted for the shell; the id is stored from the
-first turn's `session_started` event, so the line shows during that turn too. A command holding a
-backtick is written as escaped text, since a code span cannot hold one, and the line is left out
+first turn's `session_started` event, so the line shows during that turn too. The line is written
+with `ChatProvider.code`, which lengthens the span's fence around any backtick in it, and is left out
 when the folder cannot be used (`DirectoryUnavailable`). It starts the thread's agent process when
 none is running, since the model and the context come from it (the context usage is answered before
 a session's first turn and during a turn; measured: "Usage before first turn"). The session tokens

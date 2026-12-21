@@ -4,6 +4,7 @@
  * plain functions the events use (which key the card is asked about, which clipboard part wins, where a drop lands). The page's
  * events and the DOM are `input.ts`; this file is tested in Node with a fake event source.
  */
+import { exceedsLimit, showHidden } from "../../shared/markdown/marks.ts";
 import {
   ATOM,
   collapsed,
@@ -168,7 +169,8 @@ function namesOnly(files: readonly { name?: string }[], text: string): boolean {
 /**
  * What a clipboard or a drag holds that the field takes: a file that is no picture, or a picture with no text beside it, goes to the
  * card as files (a file's own name beside it is no text, whatever the file, and a picture copied from a page or a
- * sheet comes with its text, which wins); else the text without any U+FFFC, which only a chip may be. A text of nothing but chips and blanks is none.
+ * sheet comes with its text, which wins); else the text without any U+FFFC, which only a chip may be, and with each hidden code point
+ * written as its number (`showHidden`). A text of nothing but chips and blanks is none.
  */
 export function pasted(files: readonly { type: string; name?: string }[], text: string): Pasted {
   if (
@@ -178,7 +180,9 @@ export function pasted(files: readonly { type: string; name?: string }[], text: 
     return { is: "files" };
   const rest = text.replaceAll(ATOM, "");
   if (rest === "" || (rest !== text && rest.trim() === "")) return { is: "none" };
-  return { is: "text", text: rest };
+  // The hidden code points are written as numbers in the draft itself, so that the field draws what is sent. A text with a stack of marks past the
+  // limit is left whole for the card to refuse (its notice), not written over.
+  return { is: "text", text: exceedsLimit(rest) ? rest : showHidden(rest.replace(/\r\n?/g, "\n")) };
 }
 
 /**

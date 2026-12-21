@@ -87,7 +87,7 @@ export async function untrustedNotice(
   agent: AgentBackend,
   folder: string,
   names: texts.Names,
-  escapeMarkup: (text: string) => string,
+  code: (text: string) => string,
   also: Repository | null = null,
 ): Promise<string[]> {
   const untrusted = agent.untrustedRepository?.bind(agent);
@@ -98,34 +98,36 @@ export async function untrustedNotice(
       : await untrustedRepositories(folder, repositoryBy(agent), untrusted);
   const keys = found.map((repository) => repository.key);
   if (also !== null && !keys.includes(also.key)) keys.unshift(also.key);
-  return untrustedLines(agent.words.trust ?? "{directory}", keys, names, escapeMarkup);
+  return untrustedLines(agent.words.trust ?? "{directory}", keys, names, code);
 }
 
 /**
  * Rejects with the `DirectoryUnavailable` that keeps a session from starting in `directory`,
- * the first found in the order the owner can act on: missing, unreadable, untrusted.
+ * the first found in the order the owner can act on: missing, unreadable, untrusted. `code` is the
+ * chat's, for the folder in the message (`ChatProvider.code`).
  */
 export async function checkDirectory(
   directory: string,
   trusted: (folder: string) => Promise<boolean>,
   names: texts.Names,
+  code: (text: string) => string,
 ): Promise<void> {
   // One stat and one directory open on a local folder, as a session start always made them.
   // A folder the daemon is not let into is unreadable at either: at the stat when a folder
   // above it is closed, at the open when it is closed itself. Both say `DirectoryUnreadable`.
   try {
-    if (!(await stat(directory)).isDirectory()) throw new DirectoryMissing(directory);
+    if (!(await stat(directory)).isDirectory()) throw new DirectoryMissing(directory, code);
     await (await opendir(directory)).close();
   } catch (error) {
-    const code = errorCode(error);
-    if (code === "EACCES" || code === "EPERM") throw new DirectoryUnreadable(directory);
+    const errno = errorCode(error);
+    if (errno === "EACCES" || errno === "EPERM") throw new DirectoryUnreadable(directory, code);
     // A path with a null in it is one Node refuses to look at: it names no folder.
-    if (code !== undefined && (ABSENT.has(code) || code === "ERR_INVALID_ARG_VALUE")) {
-      throw new DirectoryMissing(directory);
+    if (errno !== undefined && (ABSENT.has(errno) || errno === "ERR_INVALID_ARG_VALUE")) {
+      throw new DirectoryMissing(directory, code);
     }
     throw error;
   }
-  if (!(await trusted(directory))) throw new DirectoryUntrusted(directory, names);
+  if (!(await trusted(directory))) throw new DirectoryUntrusted(directory, names, code);
 }
 
 /** Whether `path` is `root` or lies under it. */
@@ -165,19 +167,19 @@ export function resolveDirectory(
 /**
  * The `/status` line with the command that forks a session in the terminal (the agent's
  * `words.terminal`, `template`), run from the thread's folder, where `/resume` in its channel
- * then finds the fork. `escapeMarkup` is the chat's, for a reference (`ChatProvider.escape`).
+ * then finds the fork. `code` is the chat's (`ChatProvider.code`), for a reference.
  */
 export function terminalLine(
   template: string,
   directory: string,
   sessionId: string,
-  escapeMarkup: (text: string) => string,
+  code: (text: string) => string,
 ): string {
   const command = texts.fill(template, {
     directory: shellQuote(directory),
     session: sessionId,
   });
-  return texts.fill(texts.STATUS_TERMINAL, { command: commandShown(command, escapeMarkup) });
+  return texts.fill(texts.STATUS_TERMINAL, { command: code(command) });
 }
 
 /** The repositories `untrustedLines` names at most; the rest are counted. */
@@ -191,21 +193,14 @@ export function untrustedLines(
   template: string,
   roots: readonly string[],
   names: texts.Names,
-  escapeMarkup: (text: string) => string,
+  code: (text: string) => string,
 ): string[] {
   if (roots.length === 0) return [];
   const lines = roots
     .slice(0, UNTRUSTED_ROWS)
-    .map((root) =>
-      commandShown(texts.fill(template, { directory: shellQuote(root) }), escapeMarkup),
-    );
+    .map((root) => code(texts.fill(template, { directory: shellQuote(root) })));
   if (roots.length > UNTRUSTED_ROWS) {
     lines.push(texts.fill(texts.UNTRUSTED_MORE, { count: roots.length - UNTRUSTED_ROWS }));
   }
   return [texts.named(texts.UNTRUSTED_REPOSITORIES, names), ...lines];
-}
-
-/** A shell line as a code span, which cannot hold a backtick: such a line is plain text, escaped. */
-export function commandShown(command: string, escapeMarkup: (text: string) => string): string {
-  return command.includes("`") ? escapeMarkup(command) : `\`${command}\``;
 }

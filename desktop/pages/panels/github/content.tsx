@@ -4,7 +4,7 @@
  */
 
 import { Button } from "../../shared/components/button.tsx";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
+import { showHidden, shown } from "../../shared/markdown/marks.ts";
 import { Sentence } from "../column/sentence.tsx";
 import type { PanelPlace } from "../exchange/exchange.ts";
 import {
@@ -195,7 +195,7 @@ export function Listed({
                   ...(list.selected !== undefined && { in: list.selected }),
                 }}
                 title={one.subject}
-                spoken={`${shown(one.sha.slice(0, 7))} ${shownInProse(one.subject)}`}
+                spoken={`${shown(one.sha.slice(0, 7))} ${showHidden(one.subject)}`}
                 ticks={ticks}
                 open={openCommit && (() => openCommit(one, list, place))}
               >

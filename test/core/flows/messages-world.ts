@@ -41,6 +41,7 @@ import { type Names, namesOf } from "../../../src/core/texts.ts";
 import { UsageCache } from "../../../src/core/turn-end.ts";
 import { Updates } from "../../../src/core/updates.ts";
 import { type AsyncEvent, FakeClock } from "../../support/fake-clock.ts";
+import { marking } from "../../support/memory-chat/marking.ts";
 import { type MemoryChat, memoryChat, OWNER } from "../../support/memory-chat.ts";
 import { NO_SYNC } from "../../support/no-sync.ts";
 import {
@@ -456,6 +457,8 @@ function variant(
 }
 
 export interface WorldOptions {
+  /** The chat marks what `escape` and `code` write (`<e>..</e>`, `<c>..</c>`): see `marking`. */
+  readonly marked?: boolean;
   /** The agent: the plain one by default. */
   readonly agent?: AgentBackend;
   /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
@@ -693,7 +696,7 @@ export class MessagesWorld {
         ...(options.images === true && { lineImages: true }),
         ...(options.botState === true && { botState: true }),
       });
-    const provider = await chat.build({
+    const built = await chat.build({
       variables: {},
       allowedRoot: folder,
       scratchDir: join(folder, "scratch"),
@@ -703,6 +706,7 @@ export class MessagesWorld {
         throw new Error("the memory chat never reads the core");
       },
     });
+    const provider = options.marked === true ? marking(built) : built;
     const attempts = { count: 0 };
     const world = new MessagesWorld(
       folder,

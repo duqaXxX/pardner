@@ -51,6 +51,7 @@ export function defaultsWord(
 export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
   const { agent, chat, names, sessions, state } = deps;
   const inNotice = (text: string): string => chat.escape(text, "notice");
+  const code = (text: string): string => chat.code(text, "notice");
   const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
   /**
@@ -83,10 +84,11 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
   ): Choice | string {
     if (/\s/.test(argument)) {
       const hint = kind === "advisor" ? texts.DEFAULTS_ONE_VALUE_ADVISOR : texts.DEFAULTS_ONE_VALUE;
-      return fill(hint, { word: inNotice(word) });
+      // The agent's own word, as the template's backticks hold it.
+      return fill(hint, { word });
     }
     const { models } = sessions;
-    const typed = inNotice(argument);
+    const typed = code(argument);
     if (kind === "advisor") {
       // A question in a thread: its state, nothing set.
       if (argument === "") return current;

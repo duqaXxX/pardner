@@ -9,6 +9,7 @@ import { guideText } from "../../src/core/guide.ts";
 import * as texts from "../../src/core/texts.ts";
 import { fill, named } from "../../src/core/texts.ts";
 import { shellQuote } from "../../src/text.ts";
+import { ticked } from "../support/memory-chat/marking.ts";
 import { hold, say } from "../support/plain-agent.ts";
 import { NAMES, World } from "./world.ts";
 
@@ -34,7 +35,7 @@ test("/status in the channel lists the folder and the live sessions, and in a th
     [
       // A notice, small as the daemon's own lines are (the owner, 2026-10-19).
       "notice",
-      `${fill(texts.STATUS_CHANNEL_HEADER, { directory: world.folder })}\n${texts.STATUS_CHANNEL_EMPTY}`,
+      `${fill(texts.STATUS_CHANNEL_HEADER, { directory: ticked(world.folder) })}\n${texts.STATUS_CHANNEL_EMPTY}`,
     ],
   ]);
 
@@ -47,7 +48,10 @@ test("/status in the channel lists the folder and the live sessions, and in a th
   // The clock is the daemon's: the session answered a moment ago.
   const since = fill(texts.STATUS_CHANNEL_SINCE, { ago: "just now" });
   assert.deepEqual(channelLines(world).slice(-1), [
-    ["notice", `${fill(texts.STATUS_CHANNEL_HEADER, { directory: world.folder })}\n${row}${since}`],
+    [
+      "notice",
+      `${fill(texts.STATUS_CHANNEL_HEADER, { directory: ticked(world.folder) })}\n${row}${since}`,
+    ],
   ]);
 
   // In the thread it answers the session, in a message of the thread (this chat has no line for
@@ -58,7 +62,7 @@ test("/status in the channel lists the folder and the live sessions, and in a th
     [
       "reference",
       [
-        fill(texts.STATUS, { directory: world.folder, session: id }),
+        fill(texts.STATUS, { directory: ticked(world.folder), session: id }),
         fill(texts.STATUS_TERMINAL, {
           // The folder is quoted for a shell where it needs it, as a Windows path does.
           command: `\`cd ${shellQuote(world.folder)} && plain --resume ${id}\``,
@@ -228,11 +232,11 @@ test("/bind binds the channel to a folder by its path, or from the list of folde
 
   await world.owner.says(world.channel, "/bind other");
   assert.deepEqual(channelLines(world).slice(-1), [
-    ["notice", fill(texts.BIND_OK, { directory: other })],
+    ["notice", fill(texts.BIND_OK, { directory: ticked(other) })],
   ]);
   await world.owner.says(world.channel, "/bind ../elsewhere");
   assert.deepEqual(channelLines(world).slice(-1), [
-    ["notice", fill(texts.BIND_OUTSIDE, { path: "../elsewhere", root: world.root })],
+    ["notice", fill(texts.BIND_OUTSIDE, { path: ticked("../elsewhere"), root: world.root })],
   ]);
 
   // The agent keeps no record of trust: every folder under the root is offered, under the title
@@ -249,14 +253,16 @@ test("/bind binds the channel to a folder by its path, or from the list of folde
   await world.until(
     () =>
       channelLines(world).some(
-        ([, text]) => text === fill(texts.BIND_ALREADY, { directory: other }),
+        ([, text]) => text === fill(texts.BIND_ALREADY, { directory: ticked(other) }),
       ),
     "the answer to the pick",
   );
   assert.equal(await world.owner.picks(list?.message as string, third), true);
   await world.until(
     () =>
-      channelLines(world).some(([, text]) => text === fill(texts.BIND_OK, { directory: third })),
+      channelLines(world).some(
+        ([, text]) => text === fill(texts.BIND_OK, { directory: ticked(third) }),
+      ),
     "the bind",
   );
   // The list is withdrawn through the channel: no thread is asked for from its message id.
@@ -277,7 +283,7 @@ test("/resume lists the folder's sessions, a pick resumes one in a thread and th
 
   await world.owner.says(world.channel, "/resume");
   const list = world.chat.lists().at(-1);
-  assert.equal(list?.title, fill(texts.RESUME_LIST, { directory: world.folder }));
+  assert.equal(list?.title, fill(texts.RESUME_LIST, { directory: ticked(world.folder) }));
   assert.deepEqual(
     list?.list.type === "sessions" ? list.list.sessions.map((s) => [s.id, s.title]) : null,
     [["plain-old", "An older talk"]],

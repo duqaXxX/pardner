@@ -13,6 +13,7 @@ import { logger } from "../../../src/core/flows/talk.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { hold, PlainAgent } from "../../support/plain-agent.ts";
 import { MessagesWorld, NoCommands, PLAIN_NAMES, tells } from "./messages-world.ts";
@@ -89,7 +90,7 @@ test("a word is read in the plain text when the typed text carries marks", async
   const world = await MessagesWorld.make(t);
   const ref = { channel: world.channel, thread: "root-2" };
   await world.send({ ref, id: "root-2", topLevel: true, text: "`/status`", plain: "/status" });
-  const header = fill(texts.STATUS_CHANNEL_HEADER, { directory: world.folder });
+  const header = fill(texts.STATUS_CHANNEL_HEADER, { directory: ticked(world.folder) });
   assert.ok(
     world.inChannel().some((line) => line.startsWith(header)),
     "the word was answered in the channel",
@@ -237,13 +238,25 @@ test("a reply in a thread whose folder is not the channel's any more says so on 
   mkdirSync(docs);
   world.state.bind(world.channel, docs);
   const expected = fill(named(texts.OLD_THREAD_FOLDER, PLAIN_NAMES), {
-    old: world.folder,
-    new: docs,
+    old: ticked(world.folder),
+    new: ticked(docs),
   });
   await world.says("go on", ref.thread);
   await world.says("again", ref.thread);
   assert.equal(world.shown(ref).filter((line) => line === expected).length, 2);
   assert.deepEqual(await world.prompts(), ["first", "go on", "again"]);
+});
+
+test("the old-folder notice shows both folders as the chat's code span, written once", async (t) => {
+  const world = await MessagesWorld.make(t, { marked: true });
+  const ref = await world.opened();
+  const docs = join(world.folder, "docs");
+  mkdirSync(docs);
+  world.state.bind(world.channel, docs);
+  await world.says("go on", ref.thread);
+  const notice = world.shown(ref).find((line) => line.startsWith("This session works in"));
+  assert.ok(notice !== undefined, "the notice is shown");
+  assertMarked(notice, [world.folder, docs]);
 });
 
 // --- The order of a thread's messages

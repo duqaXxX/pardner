@@ -219,6 +219,7 @@ export function wordFlow(
         limit,
         target,
         deps.stopped,
+        (text) => chat.code(text, "notice"),
         touchedBy(
           deps,
           session.directory,
@@ -264,6 +265,7 @@ export function wordFlow(
           commands,
           query,
           (text) => chat.escape(text, "reference"),
+          (text) => chat.code(text, "reference"),
           names,
           agent.capabilities.commands,
           unserved,

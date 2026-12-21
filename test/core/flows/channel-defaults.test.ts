@@ -11,6 +11,7 @@ import { test } from "node:test";
 import type { AgentBackend } from "../../../src/agent/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { PLAIN_MODELS, PlainAgent } from "../../support/plain-agent.ts";
 import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
@@ -73,7 +74,7 @@ test(
     assert.equal(
       last(world),
       fill(named(texts.DEFAULTS_UNKNOWN_MODEL, PLAIN_NAMES), {
-        model: "opsu",
+        model: ticked("opsu"),
         known: "default, standard, big, small",
         kept: texts.DEFAULTS_KEPT,
       }),
@@ -108,7 +109,7 @@ test(
     assert.equal(
       last(world),
       fill(texts.DEFAULTS_UNKNOWN_EFFORT, {
-        effort: "turbo",
+        effort: ticked("turbo"),
         levels: "default, brief, full",
         kept: texts.DEFAULTS_KEPT,
       }),
@@ -131,7 +132,7 @@ test("with no list known a level is checked against the agent's own levels", LIM
   assert.equal(
     last(world),
     fill(texts.DEFAULTS_UNKNOWN_EFFORT, {
-      effort: "turbo",
+      effort: ticked("turbo"),
       levels: "default, brief, full",
       kept: texts.DEFAULTS_KEPT,
     }),
@@ -432,3 +433,20 @@ test("a value typed with a mark or a mention is drawn as the chat escapes it", L
   assert.equal(stored(world)?.model, "<!here>", "stored as typed");
   assert.ok(String(sent(world)[0]?.[0]).includes("&lt;!here>"), "drawn escaped");
 });
+
+test(
+  "a refusal shows what the owner typed as the chat's code span, the word as the agent's",
+  LIMIT,
+  async (t) => {
+    const world = await MessagesWorld.make(t, { agent: agentOf(), marked: true });
+    await world.opened();
+    await world.says("/model my_opsu*");
+    assertMarked(last(world) ?? "", ["my_opsu*"]);
+    await world.says("/effort tur_bo");
+    assertMarked(last(world) ?? "", ["tur_bo"]);
+    // The word is the agent's own, between the template's backticks and filled as it is.
+    await world.says("/model big with high effort");
+    assertMarked(last(world) ?? "", []);
+    assert.ok(last(world)?.startsWith("`/model` takes one value"), last(world));
+  },
+);

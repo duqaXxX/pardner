@@ -22,25 +22,25 @@ import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
  * The answer to a bind: what keeps a session from starting in the folder, if anything
  * (`BIND_UNAVAILABLE` keeps priority: what would stop every session there matters more than
  * where an existing thread's session lives), else the old folders existing threads keep working
- * in, if any. `inNotice` makes a folder safe to stand inside the notice.
+ * in, if any. `code` is the chat's, for a folder shown as typed (`ChatProvider.code`).
  */
 export function boundText(
   directory: string,
   unavailable: DirectoryUnavailable | null,
   oldFolders: readonly string[],
-  inNotice: (text: string) => string,
+  code: (text: string) => string,
 ): string {
   if (unavailable !== null) {
     return fill(texts.BIND_UNAVAILABLE, {
-      directory: inNotice(directory),
+      directory: code(directory),
       reason: unavailable.message,
     });
   }
   if (oldFolders.length === 0) {
-    return fill(texts.BIND_OK, { directory: inNotice(directory) });
+    return fill(texts.BIND_OK, { directory: code(directory) });
   }
-  const old = oldFolders.map((folder) => `\`${inNotice(folder)}\``).join(", ");
-  return fill(texts.BIND_OK_ELSEWHERE, { directory: inNotice(directory), old });
+  const old = oldFolders.map(code).join(", ");
+  return fill(texts.BIND_OK_ELSEWHERE, { directory: code(directory), old });
 }
 
 /** A folder picked from the list, and what follows `/bind <folder>`. */
@@ -67,7 +67,7 @@ export function stateOf(unavailable: DirectoryUnavailable | null): ChannelBind["
 
 export function binding(deps: FlowDeps, talk: Talk): Binding {
   const { agent, chat, sessions, state, names, allowedRoot } = deps;
-  const inNotice = (text: string): string => chat.escape(text, "notice");
+  const code = (text: string): string => chat.code(text, "notice");
 
   /**
    * An answer to a bind, with the channel's folder as stored and its state, when it has one. The
@@ -119,18 +119,14 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
     const resolved = resolveDirectory(path, allowedRoot);
     if ("directory" in resolved) return resolved.directory;
     const refusal = REFUSALS[resolved.refused];
-    await reply(
-      channel,
-      fill(refusal, { path: inNotice(path), root: inNotice(allowedRoot) }),
-      answers,
-    );
+    await reply(channel, fill(refusal, { path: code(path), root: allowedRoot }), answers);
     return null;
   };
 
   /** The repositories below `directory` still to trust; a failed lookup is logged and names none. */
   const untrusted = async (directory: string): Promise<string[]> => {
     try {
-      return await untrustedNotice(agent, directory, names, inNotice);
+      return await untrustedNotice(agent, directory, names, code);
     } catch (error) {
       if (isCancelled(error)) throw error;
       logger.warning(`could not look for repositories to trust: ${errorName(error)}`);
@@ -155,7 +151,7 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
     const below = unavailable === null ? await untrusted(directory) : [];
     await reply(
       channel,
-      [boundText(directory, unavailable, oldFolders, inNotice), ...below].join("\n"),
+      [boundText(directory, unavailable, oldFolders, code), ...below].join("\n"),
       answers,
       { directory, unavailable },
       directory,
@@ -176,8 +172,7 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
     async list(channel, answers) {
       const picker = chat.channel(channel);
       if (!chat.capabilities.channelLists || picker.offer === undefined) {
-        const root = inNotice(allowedRoot);
-        const line = fill(texts.BIND_NO_LIST, { root });
+        const line = fill(texts.BIND_NO_LIST, { root: allowedRoot });
         const trust = agent.capabilities.folderTrust ? named(texts.BIND_NO_LIST_TRUST, names) : "";
         await talk.inChannel(channel, [line, trust].filter(Boolean).join(" "), answers);
         return;
@@ -215,7 +210,7 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
       if (record !== null && record.directory === directory) {
         await reply(
           channel,
-          fill(texts.BIND_ALREADY, { directory: inNotice(directory) }),
+          fill(texts.BIND_ALREADY, { directory: code(directory) }),
           undefined,
           undefined,
           directory,

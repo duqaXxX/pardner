@@ -58,13 +58,19 @@ export function classifyFailure(result: CommandResult): NpmFailure {
   return { kind: "other", status: result.status };
 }
 
-/** The version `npm view` printed for `args`, or why there is none. */
+/**
+ * The version `npm view` printed for `args`, or why there is none. Global (`-g`), here and in `declaredRequires`: npm reads the
+ * `.npmrc` of the nearest folder up from the working one that holds a `package.json` or a `node_modules` (a cloned repository's,
+ * which can name the registry and send `${VAR}` of the environment as a token), except in global mode (npm's docs, "Per-project
+ * config file"; @npmcli/config 11.21.3 `loadProject`: "global mode enabled, ignored"). The owner's own `~/.npmrc` still applies,
+ * whatever folder the owner types `pardner update` in.
+ */
 async function viewed(
   run: RunAsync,
   args: readonly string[],
   signal: AbortSignal | undefined,
 ): Promise<{ version: string } | { failure: NpmFailure; result: CommandResult }> {
-  const result = await run("npm", ["view", ...args, "version", "--json"], signal);
+  const result = await run("npm", ["view", ...args, "version", "--json", "-g"], signal);
   if (result.status !== 0) return { failure: classifyFailure(result), result };
   try {
     const parsed: unknown = JSON.parse(result.stdout);
@@ -117,7 +123,12 @@ export async function declaredRequires(
   signal?: AbortSignal,
 ): Promise<Declaration> {
   if (!isVersion(version)) return { kind: "unknown" };
-  const result = await run("npm", ["view", `pardner@${version}`, "pardner", "--json"], signal);
+  // `-g`: see `viewed`.
+  const result = await run(
+    "npm",
+    ["view", `pardner@${version}`, "pardner", "--json", "-g"],
+    signal,
+  );
   if (result.status !== 0) return { kind: "unknown" };
   if (result.stdout.trim() === "") return readDeclaration(undefined, version);
   try {

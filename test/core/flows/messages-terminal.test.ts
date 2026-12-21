@@ -8,6 +8,7 @@ import { test } from "node:test";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { shellQuote } from "../../../src/text.ts";
+import { assertMarked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { hold, PlainAgent, saved, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
@@ -53,6 +54,21 @@ test("/terminal during a turn cuts it with no interrupt and gives the continuing
   await world.settle();
   assert.equal(agent.starts.at(-1)?.resume, id);
   assert.ok(world.shown(ref).some((line) => line.includes("Back here.")));
+});
+
+test("/terminal gives the continuing line as the chat's code span, whatever the folder is named", async (t) => {
+  const agent = new PlainAgent({ terminal: true });
+  const world = await MessagesWorld.make(t, { agent, marked: true });
+  const ref = await world.opened();
+  await world.says("/terminal", ref.thread);
+  await world.settle();
+  const id = world.state.thread(ref.channel, ref.thread)?.sessionId;
+  assert.ok(id);
+  const command = fill(agent.words.terminal ?? "", {
+    directory: shellQuote(world.folder),
+    session: id,
+  });
+  assertMarked(world.shown(ref).at(-1) ?? "", [command]);
 });
 
 test("a message beside a terminal that runs a turn waits under the notice", async (t) => {

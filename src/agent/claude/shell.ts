@@ -4,7 +4,9 @@
  * Claude Code 2.1.296, 2.1.302 and 2.1.306, read 2026-10-24). Sent with a turn, so the session
  * answers it, as the terminal does with `respondToBashCommands` at its default (settings
  * reference, read 2026-10-24); the owner's own value of that setting is not readable through the
- * SDK.
+ * SDK. The output is written with `&`, `<` and `>` as entities, as the terminal writes it (measured
+ * on 2.1.354, 2026-12-21), so that printed text cannot close the tags and pass for the owner's own
+ * words; the command stays as typed, as the terminal sends it.
  */
 import type { PromptContent, ShellMode, ShellRun } from "../seam.ts";
 import { sessionEnvironment } from "./session.ts";
@@ -12,6 +14,12 @@ import { sessionEnvironment } from "./session.ts";
 // Claude Code's default for a foreground Bash command (environment variables page,
 // `BASH_DEFAULT_TIMEOUT_MS`, "default: 120000", read 2026-10-24).
 export const DEFAULT_TIMEOUT_MS = 120_000;
+
+const ENTITIES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+
+/** `output` as the terminal writes it between the tags: one pass, so an `&` is escaped once. */
+const entities = (output: string): string =>
+  output.replace(/[&<>]/g, (char) => ENTITIES[char] as string);
 
 /** What the terminal would add for `run`; a run that did not end by itself says so in its stderr. */
 export function shellPrompt(run: ShellRun): PromptContent {
@@ -30,7 +38,7 @@ export function shellPrompt(run: ShellRun): PromptContent {
     { type: "text", text: `<bash-input>${run.command}</bash-input>` },
     {
       type: "text",
-      text: `<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>`,
+      text: `<bash-stdout>${entities(stdout)}</bash-stdout><bash-stderr>${entities(stderr)}</bash-stderr>`,
     },
   ];
 }

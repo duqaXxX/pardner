@@ -235,9 +235,9 @@ test("the declaration of a version is asked of npm for that version alone, with 
   assert.deepEqual(await host.declaration("9.9.9", signal), { kind: "unknown" });
   assert.deepEqual(await host.declaration("^0.3.0", signal), { kind: "unknown" });
   assert.deepEqual(machine.npm, [
-    ["view", "pardner@0.3.1", "pardner", "--json"],
-    ["view", "pardner@0.3.1", "pardner", "--json"],
-    ["view", "pardner@9.9.9", "pardner", "--json"],
+    ["view", "pardner@0.3.1", "pardner", "--json", "-g"],
+    ["view", "pardner@0.3.1", "pardner", "--json", "-g"],
+    ["view", "pardner@9.9.9", "pardner", "--json", "-g"],
   ]);
   for (const given of machine.npmSignals) assert.equal(given, signal);
 });

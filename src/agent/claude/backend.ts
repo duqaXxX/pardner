@@ -141,7 +141,11 @@ export const WORDS: AgentWords = Object.freeze({
  */
 function wordsFor(configDir: string | undefined): AgentWords {
   if (configDir === undefined) return WORDS;
-  const folder = shellQuote(configDir).replaceAll("{", `'"{"'`);
+  const quoted = shellQuote(configDir);
+  // In the `$'...'` form (a folder with a line break) `'"{"'` would end the string; `\x7b` is the brace there.
+  const folder = quoted.startsWith("$'")
+    ? quoted.replaceAll("{", "\\x7b")
+    : quoted.replaceAll("{", `'"{"'`);
   const environment = `CLAUDE_CONFIG_DIR=${folder} `;
   return Object.freeze({
     ...WORDS,

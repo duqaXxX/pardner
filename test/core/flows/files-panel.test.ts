@@ -29,6 +29,7 @@ import { fill } from "../../../src/core/texts.ts";
 import { GIT_TIMEOUT } from "../../../src/core/turn-end.ts";
 import type { FakeClock } from "../../support/fake-clock.ts";
 import { addWorktree, commitAt, git, gitAt, gitInit } from "../../support/git-layouts.ts";
+import { ticked } from "../../support/memory-chat/marking.ts";
 import { MessagesWorld, WithFolderTrust } from "./messages-world.ts";
 
 const SECOND = 1000;
@@ -854,14 +855,14 @@ test("a file of the channel's folder opens from the panel with no thread, and no
   ]) {
     assert.equal(
       refused(await world.inbound.panelOpen?.(about, path)),
-      fill(texts.OPEN_NOT_OPENABLE, { path }),
+      fill(texts.OPEN_NOT_OPENABLE, { path: ticked(path) }),
       path,
     );
   }
   writeFileSync(join(work, "empty.txt"), "");
   assert.equal(
     refused(await world.inbound.panelOpen?.(about, "empty.txt")),
-    fill(texts.SHARE_EMPTY, { path: "empty.txt" }),
+    fill(texts.SHARE_EMPTY, { path: ticked("empty.txt") }),
   );
   writeFileSync(join(work, "big.txt"), "x".repeat(1001));
   assert.match(refused(await world.inbound.panelOpen?.(about, "big.txt")) ?? "", /larger than/);
@@ -889,7 +890,7 @@ test("with a thread a file opens from the folder the panel lists, and the sessio
   assert.ok(called && "content" in called);
   assert.equal(
     refused(await world.inbound.panelOpen?.(about, join(outside, "uncalled.txt"))),
-    fill(texts.OPEN_NOT_OPENABLE, { path: join(outside, "uncalled.txt") }),
+    fill(texts.OPEN_NOT_OPENABLE, { path: ticked(join(outside, "uncalled.txt")) }),
   );
   // The record is found from the thread's own folder, not the working folder.
   assert.ok(asked.length >= 2 && asked.every((line) => line.startsWith(`${work} `)));

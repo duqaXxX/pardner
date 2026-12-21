@@ -52,7 +52,7 @@ The functions of this page:
 - The composer at the panel's foot is a draft of its own. `Send to` picks `New thread` or one of the bot's sessions,
   and starts on the open thread.
 - A ticked file is a chip over the field, and its absolute path on the bot's machine goes under the message's text,
-  as `Files: …`.
+  as `Files: …`. A path is sent as it is on disk, except that a line break in it becomes a blank, a character you cannot see is written as its number, `[U+200B]`, and an `@` that starts a word is sent as `\@`. A message that starts with `/` or `!` takes no ticked file.
 - Moving `Send to` moves the ticks, and the typed text and the files into a draft that has none.
 - What the panel sent and has not been delivered is listed at its foot.
 

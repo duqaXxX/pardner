@@ -152,12 +152,12 @@ function world(t: { after(fn: () => void): void }, setup: Setup = {}): World {
   }
   const calls: string[] = [];
   const answers: string[] = [];
-  const view = (version: string) => `npm view pardner@${version} version --json`;
+  const view = (version: string) => `npm view pardner@${version} version --json -g`;
   const run: RunAsync = async (command, args) => {
     const line = `${command} ${args.join(" ")}`;
     calls.push(line);
     if (line === "npm root -g") return ok(`${root}\n`);
-    if (line === "npm view pardner version --json") return setup.latest ?? ok(`"${LATEST}"\n`);
+    if (line === "npm view pardner version --json -g") return setup.latest ?? ok(`"${LATEST}"\n`);
     if (line === view(INSTALLED)) {
       return setup.published === false
         ? { status: 1, stdout: "", stderr: "npm error code E404\n" }
@@ -223,7 +223,7 @@ test("--check prints the installed and the latest version and installs nothing",
   assert.equal(await answerUpdate({ kind: "update", check: true, yes: false }, output, w.host), 0);
   assert.equal(output.stdout, `pardner ${INSTALLED} · latest ${LATEST}\n`);
   assert.equal(output.stderr, "");
-  assert.deepEqual(w.calls, ["npm view pardner version --json"]);
+  assert.deepEqual(w.calls, ["npm view pardner version --json -g"]);
 });
 
 test("--check says so when the latest version cannot be had, and answers 1", async (t) => {
@@ -264,8 +264,8 @@ test("update installs after a yes, then restarts every running instance on the c
   assert.equal(output.stderr, "");
   assert.deepEqual(w.calls, [
     "npm root -g",
-    `npm view pardner@${INSTALLED} version --json`,
-    "npm view pardner version --json",
+    `npm view pardner@${INSTALLED} version --json -g`,
+    "npm view pardner version --json -g",
     "ask Update? [y/N] ",
     `npm install -g pardner@${LATEST}`,
     "restart default",

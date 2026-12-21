@@ -18,6 +18,7 @@ import {
   composedWith,
   type Entry,
   FILES_TOO_BIG,
+  isCommand,
   isSendable,
   LIMITS,
   type Outgoing,
@@ -530,6 +531,9 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         items.every((item, i) => sameItem(item, refs[i] as TickedItem));
       if (generation !== draft.generation || !written)
         return { is: "stale", generation: draft.generation };
+      // The page refuses it too: a command takes no items, which the bot would run inside the command's text. The draft's text and the
+      // page's own (a dead picture's chip is gone from it) are both asked.
+      if (items.length > 0 && (isCommand(draft.text) || isCommand(message.text))) return refused();
       const files = carried(draft, ids);
       if (files === undefined) return refused();
       const names = uniqueNames(files.map((file) => file.name));

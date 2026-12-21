@@ -396,8 +396,9 @@ export function isPrefixAlone(text: string): boolean {
  * The daemon's words, then every command the session offers now (null: not bound yet) except
  * those its thread refuses (`refusedInThread`), keeping only the lines whose name or description
  * contains `query`, ignoring case. With no query, the rule that tells a command from a text comes
- * first. `escapeMarkdown` is the chat provider's escape for a markdown block; `names` fill the
- * texts that name the agent and the chat. An agent with no commands of its own
+ * first. `escapeMarkdown` is the chat provider's escape for a markdown block and `code` its code
+ * span (`ChatProvider.code`), which writes each usage and the query nothing matched; `names` fill
+ * the texts that name the agent and the chat. An agent with no commands of its own
  * (`agentCommands` false) has none listed, and no line about where they are listed. An agent that
  * keeps no record of trust (`folderTrust` false) has a `/bind` line that speaks of none.
  */
@@ -405,6 +406,7 @@ export function helpText(
   commands: readonly CommandInfo[] | null,
   query: string,
   escapeMarkdown: (text: string) => string,
+  code: (text: string) => string,
   names: texts.Names,
   agentCommands = true,
   unserved: ReadonlySet<string> = new Set(),
@@ -422,7 +424,7 @@ export function helpText(
   const offered = (commands ?? []).filter((c) => !refused.has(c.name.toLowerCase()));
   const session = offered
     .toSorted((a, b) => compareCodePoints(a.name, b.name))
-    .map((command) => commandParts(command, escapeMarkdown))
+    .map((command) => commandParts(command, code))
     .filter(([usage, description]) => keep(`${usage} ${description}`))
     .map(([usage, description]) => `${usage} ${escapeMarkdown(description)}`.replace(TRAILING, ""));
   // The rule heads the whole list; a search shows its matches alone.
@@ -433,7 +435,7 @@ export function helpText(
     lines.push(texts.named(texts.HELP_AGENT, names), ...session);
   }
   if (query && own.length === 0 && session.length === 0) {
-    lines.push(texts.fill(texts.HELP_NO_MATCH, { query }));
+    lines.push(texts.fill(texts.HELP_NO_MATCH, { query: code(query) }));
   }
   return lines.join("\n");
 }
@@ -518,19 +520,18 @@ export function oneLine(description: string): string {
 }
 
 /**
- * `/name hint` and the description as written, cut to one short line; not escaped. The
- * description is third-party text, and a cut can fall inside its own code span: the caller
- * escapes it before showing it (`helpText`).
+ * `/name hint` written with `code`, the chat's code span (the hint comes from a command file of
+ * the repository, so it is shown as typed and whatever it holds stays in the span), and the
+ * description as written, cut to one short line; not escaped. The description is third-party
+ * text, and a cut can fall inside its own code span: the caller escapes it before showing it
+ * (`helpText`).
  */
 export function commandParts(
   command: CommandInfo,
-  escapeMarkdown: (text: string) => string,
+  code: (text: string) => string,
 ): [usage: string, description: string] {
   const plain = `${COMMAND_PREFIX}${command.name} ${command.argumentHint}`.replace(TRAILING, "");
-  // A code span cannot hold a backtick: such a usage is plain text, escaped.
-  const usage = plain.includes("`") ? escapeMarkdown(plain) : `\`${plain}\``;
-  const description = oneLine(command.description);
-  return [usage, description];
+  return [code(plain), oneLine(command.description)];
 }
 
 /** A candidate with the other names that run it: they rank the command and are never shown. */
@@ -626,7 +627,7 @@ export function commandPool(
       (c): Candidate => ({
         name: c.name,
         usage: `${COMMAND_PREFIX}${c.name} ${c.argumentHint}`.replace(TRAILING, ""),
-        description: commandParts(c, (plain) => plain)[1],
+        description: oneLine(c.description),
         group: "agent",
         text: text(c.name),
         aliases: c.aliases,

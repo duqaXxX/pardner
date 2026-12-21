@@ -13,20 +13,21 @@ import type { ThreadRef } from "../../../src/chat/seam.ts";
 import { sizeText } from "../../../src/core/guide.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
+import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { PlainAgent } from "../../support/plain-agent.ts";
 import { MessagesWorld } from "./messages-world.ts";
 
 const LIMIT = 100;
 
 /** A world, a thread with a session, a folder of its own outside the session's, and the agent's record. */
-async function opening(t: Parameters<typeof MessagesWorld.make>[0]) {
+async function opening(t: Parameters<typeof MessagesWorld.make>[0], marked = false) {
   const agent = new PlainAgent();
   const asked: string[] = [];
   agent.touched = async (folder, session, path) => {
     asked.push(`${folder} ${session} ${path}`);
     return path === "";
   };
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: LIMIT });
+  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: LIMIT, marked });
   const ref = await world.opened();
   const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-elsewhere-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
@@ -58,7 +59,7 @@ test("a file outside the folder opens when a call of the session named it, and n
   const file = join(elsewhere, "notes.txt");
   writeFileSync(file, "notes");
   const before = await world.inbound.openFile?.(ref, file);
-  assert.equal(refused(before), fill(texts.OPEN_NOT_OPENABLE, { path: file }));
+  assert.equal(refused(before), fill(texts.OPEN_NOT_OPENABLE, { path: ticked(file) }));
   assert.equal(asked.length, 1);
   const sessionId = world.state.thread(ref.channel, ref.thread)?.sessionId;
   assert.equal(asked[0], `${world.folder} ${sessionId} ${file}`);
@@ -85,7 +86,7 @@ test("a link inside the folder to a file outside it is refused unless that file 
   // `touched` is asked for the link's own text, which no call named: refused.
   assert.equal(
     refused(await world.inbound.openFile?.(ref, "link.txt")),
-    fill(texts.OPEN_NOT_OPENABLE, { path: "link.txt" }),
+    fill(texts.OPEN_NOT_OPENABLE, { path: ticked("link.txt") }),
   );
 });
 
@@ -95,16 +96,16 @@ test("a directory, a missing file and an agent with no record are refused; a fil
   writeFileSync(join(world.folder, "empty.txt"), "");
   assert.equal(
     refused(await world.inbound.openFile?.(ref, "big.txt")),
-    fill(texts.SHARE_TOO_LARGE, { path: "big.txt", size: sizeText(LIMIT) }),
+    fill(texts.SHARE_TOO_LARGE, { path: ticked("big.txt"), size: sizeText(LIMIT) }),
   );
   assert.equal(
     refused(await world.inbound.openFile?.(ref, "empty.txt")),
-    fill(texts.SHARE_EMPTY, { path: "empty.txt" }),
+    fill(texts.SHARE_EMPTY, { path: ticked("empty.txt") }),
   );
   for (const path of [".", "missing.txt", elsewhere]) {
     assert.equal(
       refused(await world.inbound.openFile?.(ref, path)),
-      fill(texts.OPEN_NOT_OPENABLE, { path }),
+      fill(texts.OPEN_NOT_OPENABLE, { path: ticked(path) }),
       path,
     );
   }
@@ -119,7 +120,7 @@ test("a record the agent cannot read keeps the file refused", async (t) => {
   const path = join(elsewhere, "a.txt");
   assert.equal(
     refused(await world.inbound.openFile?.(ref, path)),
-    fill(texts.OPEN_NOT_OPENABLE, { path }),
+    fill(texts.OPEN_NOT_OPENABLE, { path: ticked(path) }),
   );
 });
 
@@ -194,7 +195,30 @@ test("typed /open that fails the rule answers as the click does", async (t) => {
   await world.settle();
   const path = join(elsewhere, "x.txt");
   assert.ok(
-    world.shown(ref).includes(fill(texts.OPEN_NOT_OPENABLE, { path })),
+    world.shown(ref).includes(fill(texts.OPEN_NOT_OPENABLE, { path: ticked(path) })),
     world.shown(ref).join("\n"),
   );
+});
+
+test("the owner's refusals show the path as the chat's code span, written once", async (t) => {
+  const { world, ref, elsewhere } = await opening(t, true);
+  writeFileSync(join(world.folder, "empty_file.txt"), "");
+  writeFileSync(join(world.folder, "big_file.txt"), "x".repeat(LIMIT + 1));
+  for (const path of [
+    "missing_file*.txt",
+    join(elsewhere, "x.txt"),
+    "empty_file.txt",
+    "big_file.txt",
+  ]) {
+    const answer = refused(await world.inbound.openFile?.(ref, path));
+    assert.ok(answer !== null, path);
+    assertMarked(answer, [path]);
+  }
+});
+
+test("typed /open shows the path of its refusal as the chat's code span, written once", async (t) => {
+  const { world, ref } = await opening(t, true);
+  await world.says("/open missing_file*.txt", ref.thread);
+  await world.settle();
+  assertMarked(world.shown(ref).at(-1) ?? "", ["missing_file*.txt"]);
 });

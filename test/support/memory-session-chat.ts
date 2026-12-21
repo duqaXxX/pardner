@@ -6,6 +6,7 @@
  */
 import { ChatError } from "../../src/chat/seam.ts";
 import { CHANNEL, THREAD } from "./ids.ts";
+import { marking } from "./memory-chat/marking.ts";
 import { type MemoryChatOptions, memoryChat, OWNER } from "./memory-chat.ts";
 import type { ChatSetup } from "./sessions.ts";
 import { SettledClock } from "./settle.ts";
@@ -16,6 +17,18 @@ import { SettledClock } from "./settle.ts";
  * the memory chat starts from it: a block turns on what it reads.
  */
 export const RELAY_SET: MemoryChatOptions = { threadOpen: false, loopCard: false };
+
+/** `memoryChats` with a chat that marks what `escape` and `code` write (`marking`). */
+export function markedChats(options: MemoryChatOptions = {}): ChatSetup {
+  const inner = memoryChats(options);
+  return {
+    make: (backend, harness) => {
+      const made = inner.make(backend, harness);
+      return { ...made, chat: marking(made.chat) };
+    },
+    reset: () => inner.reset(),
+  };
+}
 
 /** The memory chats of one test: every harness it makes shares one room. */
 export function memoryChats(options: MemoryChatOptions = {}): ChatSetup {

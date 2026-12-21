@@ -7,8 +7,12 @@
 /** The most scalars one Character draws after its first (UAX #15, the Stream-Safe Text Format). */
 export const STACK_LIMIT = 30;
 
-/** `command` is `code` for a text a shell runs: there every carriage return is written, the one before a line feed too, and U+202F. */
-export type Rule = "command" | "code" | "prose";
+/**
+ * `command` is `code` for a text a shell runs: there every carriage return is written, the one before a line feed too, and U+202F.
+ * `sent` is for a text that goes to the agent as the owner's own words: every hidden code point is written, blanks stay, and so do
+ * the joiners and variation selectors where an emoji or a script needs them (`sentWritten`, which `marked` asks instead of `hides`).
+ */
+export type Rule = "command" | "code" | "prose" | "sent";
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const HIDDEN = /^[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]$/u;
@@ -53,6 +57,95 @@ function isHidden(cp: number): boolean {
   if (cp < 0x80) return (cp < 0x20 && cp !== 9 && cp !== 10 && cp !== 13) || cp === 0x7f;
   const character = String.fromCodePoint(cp);
   return cp === 0x3164 || cp === 0xffa0 || HIDDEN.test(character) || OTHER_BLANK.test(character);
+}
+
+/** Whether `cp` draws as nothing or as a control, in a text the owner sends: `isHidden` without the blanks. */
+function isUnseen(cp: number): boolean {
+  if (cp < 0x80 || (cp >= 0xd800 && cp <= 0xdfff)) return isHidden(cp);
+  return cp === 0x3164 || cp === 0xffa0 || HIDDEN.test(String.fromCodePoint(cp));
+}
+
+const isSelector = (cp: number): boolean => cp >= 0xfe00 && cp <= 0xfe0f;
+const isJoiner = (cp: number): boolean => cp === 0x200c || cp === 0x200d;
+// The classes that decide a joiner or a selector, from the engine's own tables (`\p{...}`: Unicode 17.0 on Node 26.15.1, ICU 78.3, read with
+// `process.versions.unicode` on 2026-12-21). `Emoji` is a superset of the bases in Unicode's emoji-variation-sequences.txt, the exact table.
+const EMOJI = /^\p{Emoji}$/u;
+const KEYCAP_BASE = /^[0-9#*]$/;
+const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
+// What a joiner may follow in an emoji sequence: a pictograph, or the skin tone that comes after one.
+const BEFORE_JOINER = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
+// The scripts whose words need a joiner or a non-joiner: Arabic and Syriac, and the Indic scripts. `Script_Extensions`, not `Script`, so that
+// the marks these scripts share (a Persian vowel sign is `Inherited`) count; a letter, or a mark that follows one, is asked.
+const NEEDS_JOINER = new RegExp(
+  `^[${[
+    "Arab",
+    "Syrc",
+    "Deva",
+    "Beng",
+    "Guru",
+    "Gujr",
+    "Orya",
+    "Taml",
+    "Telu",
+    "Knda",
+    "Mlym",
+    "Sinh",
+  ]
+    .map((script) => `\\p{scx=${script}}`)
+    .join("")}]$`,
+  "u",
+);
+const LETTER = /^\p{L}$/u;
+const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u;
+
+/**
+ * Which scalars of `cps` a text that is sent writes as numbers (`Rule` `sent`). Every hidden one, but a few that emoji and scripts cannot
+ * do without, and those only where they do their job, since a run of them draws as nothing and can carry bytes:
+ * - a text or emoji selector (U+FE0E, U+FE0F), once, right after a character with the `Emoji` property (a digit, `#` or `*` only when
+ *   U+20E3 follows: a keycap), or between that and a zero width joiner (a heart on fire, a rainbow flag);
+ * - a zero width joiner between two pictographs (the second after the first's selector, or the first's skin tone), and a zero width joiner
+ *   or non-joiner between two letters of a script that needs one (Arabic, Syriac, the Indic scripts), once in a row.
+ * Anything else is written: the other selectors (U+FE00 to U+FE0D, U+E0100 to U+E01EF, the Mongolian ones), the marks of a right to left
+ * text, the tags, a joiner between two Latin letters.
+ * Accepted: a joiner between two letters of those scripts is one bit a gap that no test can tell from the real use, since a Persian word
+ * needs it; a few hidden bits in a word of that script are the price, and a text with a long run of them is no word the owner sent.
+ */
+function sentWritten(cps: readonly number[]): boolean[] {
+  const out = cps.map(
+    (cp, at) => isDirection(cp) || isUnseen(cp) || (cp === 13 && cps[at + 1] !== 10),
+  );
+  const is = (pattern: RegExp, at: number): boolean => {
+    const cp = cps[at];
+    return cp !== undefined && pattern.test(String.fromCodePoint(cp));
+  };
+  const scriptLetter = (at: number, pattern: RegExp): boolean =>
+    is(pattern, at) && is(NEEDS_JOINER, at);
+  for (let at = 0; at < cps.length; ) {
+    const first = cps[at] as number;
+    if (!isSelector(first) && !isJoiner(first)) {
+      at++;
+      continue;
+    }
+    let end = at + 1;
+    while (end < cps.length && (isSelector(cps[end] as number) || isJoiner(cps[end] as number)))
+      end++;
+    const emojiSelector = first === 0xfe0e || first === 0xfe0f;
+    let fits = false;
+    if (end - at === 2) {
+      // A selector, then a joiner.
+      fits =
+        emojiSelector && cps[at + 1] === 0x200d && is(PICTOGRAPH, at - 1) && is(PICTOGRAPH, end);
+    } else if (end - at === 1 && emojiSelector) {
+      fits = is(EMOJI, at - 1) && (!is(KEYCAP_BASE, at - 1) || cps[end] === 0x20e3);
+    } else if (end - at === 1 && isJoiner(first)) {
+      fits =
+        (first === 0x200d && is(BEFORE_JOINER, at - 1) && is(PICTOGRAPH, end)) ||
+        (scriptLetter(at - 1, LETTER_OR_MARK) && scriptLetter(end, LETTER));
+    }
+    if (fits) out.fill(false, at, end);
+    at = end;
+  }
+  return out;
 }
 
 function isDirection(cp: number): boolean {
@@ -132,6 +225,9 @@ export function exceedsLimit(text: string): boolean {
  */
 export function marked(pieces: readonly { text: string; rule: Rule }[]): string[] {
   const all = pieces.map((piece) => codePoints(piece.text));
+  const sent = pieces.map((piece, index) =>
+    piece.rule === "sent" ? sentWritten(all[index] ?? []) : undefined,
+  );
   const excess = excessRanges(all.length === 1 ? (all[0] ?? []) : all.flat());
   // Only a text with an excess pays for the run lookahead: whether each scalar is a mark that collapses.
   const collapses =
@@ -139,7 +235,7 @@ export function marked(pieces: readonly { text: string; rule: Rule }[]): string[
       ? []
       : all.flatMap((cps, index) => {
           const rule = pieces[index]?.rule ?? "prose";
-          return cps.map((cp) => isMark(cp) && !hides(rule, cp));
+          return cps.map((cp, at) => isMark(cp) && !(sent[index]?.[at] ?? hides(rule, cp)));
         });
   let offset = 0;
   let next = 0;
@@ -163,7 +259,7 @@ export function marked(pieces: readonly { text: string; rule: Rule }[]): string[
         // Only a carriage return looks ahead, into the next piece when it ends its own.
         const after =
           cp === 13 ? (cps[at + 1] ?? all.slice(index + 1).find((p) => p.length)?.[0]) : 0;
-        out.push(write(cp, hides(rule, cp, after)));
+        out.push(write(cp, sent[index]?.[at] ?? hides(rule, cp, after)));
       }
       offset++;
     }
@@ -189,4 +285,19 @@ export function shownCommand(command: string): string {
 /** `text` with only the direction controls written as numbers, and the marks past the 30th counted. */
 export function shownInProse(text: string): string {
   return marked([{ text, rule: "prose" }])[0] ?? "";
+}
+
+/**
+ * `text` with every hidden code point written as its number, as it goes to the agent: the joiners and variation selectors that emoji and
+ * scripts need stay, and so do blanks, tabs and line ends. What is drawn is what is sent, so the owner sees what a stranger wrote.
+ */
+export function showHidden(text: string): string {
+  if (!BEYOND_PLAIN.test(text)) return text;
+  return marked([{ text, rule: "sent" }])[0] ?? "";
+}
+
+/** Whether `text` holds a code point that `showHidden` writes as a number (a text with a stack of marks past the limit is not asked). */
+export function holdsHidden(text: string): boolean {
+  if (!BEYOND_PLAIN.test(text)) return false;
+  return sentWritten(codePoints(text)).some(Boolean);
 }

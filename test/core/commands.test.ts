@@ -18,6 +18,7 @@ import { guideText } from "../../src/core/guide.ts";
 import * as texts from "../../src/core/texts.ts";
 import { sdkJson } from "../support/fixtures.ts";
 import { EVERYTHING_OFFERED } from "../support/guide-offer.ts";
+import { ticked } from "../support/memory-chat/marking.ts";
 import { PLAIN_NAMES } from "./flows/messages-world.ts";
 
 const CLEARS = PLAIN_NAMES.newSession;
@@ -31,7 +32,7 @@ function markdownEscape(text: string): string {
 }
 
 function helpOf(commands: readonly CommandInfo[] | null, query = ""): string {
-  return helpText(commands, query, markdownEscape, PLAIN_NAMES);
+  return helpText(commands, query, markdownEscape, ticked, PLAIN_NAMES);
 }
 
 /** A command as the session's list holds it: what the agent module makes of the SDK's raw entry. */
@@ -162,11 +163,12 @@ test("help lists the daemon words and every session command", () => {
 });
 
 test("help leaves out the words the agent or the chat cannot serve", () => {
-  const all = helpText(null, "", (text) => text, PLAIN_NAMES);
+  const all = helpText(null, "", (text) => text, ticked, PLAIN_NAMES);
   const fewer = helpText(
     null,
     "",
     (text) => text,
+    ticked,
     PLAIN_NAMES,
     true,
     new Set([WORD.bypass, "open"]),
@@ -185,8 +187,8 @@ test("help leaves out the words the agent or the chat cannot serve", () => {
 test("help speaks of trust in the /bind line only for an agent that keeps a record of it", () => {
   const bindLine = (text: string): string =>
     text.split("\n").find((line) => line.startsWith("`/bind")) ?? "";
-  const trusting = helpText(null, "", (text) => text, PLAIN_NAMES);
-  const open = helpText(null, "", (text) => text, PLAIN_NAMES, true, new Set(), false);
+  const trusting = helpText(null, "", (text) => text, ticked, PLAIN_NAMES);
+  const open = helpText(null, "", (text) => text, ticked, PLAIN_NAMES, true, new Set(), false);
   assert.ok(bindLine(trusting).includes("trusts"));
   assert.ok(bindLine(open) !== "" && !bindLine(open).includes("trust"));
   assert.deepEqual(
@@ -249,7 +251,7 @@ test("help filters by name or description", () => {
 
 test("help says when nothing matches", () => {
   const text = helpOf([command("compact", "x")], "zzz");
-  assert.ok(text.includes(texts.fill(texts.HELP_NO_MATCH, { query: "zzz" })));
+  assert.ok(text.includes(texts.fill(texts.HELP_NO_MATCH, { query: ticked("zzz") })));
 });
 
 test("the guide and the help explain every word of the daemon", () => {
@@ -344,14 +346,26 @@ test("the filter reads the description as written", () => {
   assert.ok(helpOf(commands, "a_b").includes("`/remote`"));
 });
 
-test("a hint with a backtick cannot break the line", () => {
-  // A code span cannot hold a backtick: such a usage is shown escaped, as plain text.
-  const text = helpOf([command("x", "d", { argumentHint: "[`file`]" })]);
-  assert.ok(text.split("\n").includes("/x \\[\\`file\\`\\] d"));
+test("a usage is written whole by the chat's code, a hint with a backtick included", () => {
+  const marked = (text: string): string => `<c>${text}</c>`;
+  const lines = helpText(
+    [command("x", "d", { argumentHint: "[`file`]" })],
+    "",
+    markdownEscape,
+    marked,
+    PLAIN_NAMES,
+  ).split("\n");
+  assert.ok(lines.includes("<c>/x [`file`]</c> d"), lines.join("\n"));
+});
+
+test("a query nothing matches is shown as the chat's code", () => {
+  const marked = (text: string): string => `<c>${text}</c>`;
+  const text = helpText([command("x", "d")], "a`b", markdownEscape, marked, PLAIN_NAMES);
+  assert.ok(text.includes(texts.fill(texts.HELP_NO_MATCH, { query: "<c>a`b</c>" })), text);
 });
 
 test("a description is cut by code points, never inside an emoji", () => {
-  const [, description] = commandParts(command("x", `${"a".repeat(98)}😀😀😀`), markdownEscape);
+  const [, description] = commandParts(command("x", `${"a".repeat(98)}😀😀😀`), ticked);
   assert.equal(description, `${"a".repeat(98)}😀…`);
 });
 
@@ -369,13 +383,13 @@ test("login and logout are answered on the host, whatever their case", () => {
 
 test("an agent with no commands of its own has none listed, refused or run on the host", () => {
   const listed = recordedCommands().slice(0, 2);
-  const help = helpText(listed, "", markdownEscape, PLAIN_NAMES, false);
+  const help = helpText(listed, "", markdownEscape, ticked, PLAIN_NAMES, false);
   // The daemon's own words and the rule that tells them from a text, and nothing of the agent's.
   assert.ok(help.includes(texts.HELP_OWN) && help.includes(texts.HELP_RULE));
   assert.ok(!help.includes(texts.named(texts.HELP_AGENT, PLAIN_NAMES)));
   assert.ok(listed.every((entry) => !help.includes(`/${entry.name}`)));
   assert.ok(
-    !helpText(null, "", markdownEscape, PLAIN_NAMES, false).includes(
+    !helpText(null, "", markdownEscape, ticked, PLAIN_NAMES, false).includes(
       texts.named(texts.HELP_UNBOUND, PLAIN_NAMES),
     ),
   );

@@ -88,9 +88,33 @@ export function len(text: string): number {
   return count;
 }
 
-/** `shlex.quote`: the word as one shell argument, quoted only when it needs to be. */
+const ANSI_C: Record<string, string> = {
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+  "\\": "\\\\",
+  "'": "\\'",
+};
+
+/**
+ * `shlex.quote`: the word as one shell argument, quoted only when it needs to be. A word with a control character or a line
+ * break is written in the `$'...'` form (ANSI-C quoting, which bash and zsh read, bash manual 3.1.2.4), so that the line the
+ * owner is shown, and copies, never holds a raw line break: a folder named with one cannot start a line of its own.
+ */
 export function shellQuote(word: string): string {
   if (word === "") return "''";
   if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word)) return word;
+  if (/[\p{Cc}\u2028\u2029]/u.test(word)) {
+    const written = word.replace(/[\p{Cc}\u2028\u2029\\']/gu, (char) => {
+      // A character past ASCII is written as its UTF-8 bytes, which every bash reads (bash 3.2, the Mac's own, has no `\u`).
+      return (
+        ANSI_C[char] ??
+        [...new TextEncoder().encode(char)]
+          .map((byte) => `\\x${byte.toString(16).padStart(2, "0")}`)
+          .join("")
+      );
+    });
+    return `$'${written}'`;
+  }
   return `'${word.replaceAll("'", "'\"'\"'")}'`;
 }

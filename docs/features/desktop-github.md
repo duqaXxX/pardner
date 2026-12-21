@@ -160,7 +160,8 @@ The functions of this page:
 - A box on each row ticks the item. A ticked item is a chip over the field (`PR #18`, `Issue #4`, a short hash), and
   its line goes under the message's text: `Pull request #18 <title>: <address>`, `Issue #4 <title>: <address>` or
   `Commit <short hash> <subject>`. The session runs in the channel's folder, so a commit of a subfolder's repository
-  names the subfolder: `Commit <short hash> in <subfolder>: <subject>`.
+  names the subfolder: `Commit <short hash> in <subfolder>: <subject>`. A title, a subject or an address is
+  sent as GitHub shows it, with three changes: a line break becomes a blank, a character you cannot see is written as its number, `[U+200B]`, and an `@` that starts a word is sent as `\@`, so that a name in a title is not read as a file for the session to open. A message that starts with `/` or `!` takes no ticked item.
 - Ticks go with the bot and the repository they came from, so another panel's ticks are dropped when you switch to this
   one, and a subfolder's ticks when the lists of another subfolder arrive.
 
