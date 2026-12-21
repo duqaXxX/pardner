@@ -36,7 +36,7 @@ export default async function (running: Running) {
 
   // None open and none closed before: the window opens as any thread's does, as high as the main window.
   const a = await open(k1);
-  const first = { height: a.getSize()[1], main: running.window.getSize()[1] };
+  const first = { height: a.getSize()[1], main: running.window.getSize()[1], work: work.height };
   const defaultWidth = a.getSize()[0];
   const placedA = place(a, 40, 40, 480, 420);
   const b = await open(k2);

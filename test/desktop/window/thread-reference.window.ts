@@ -28,7 +28,7 @@ let at: Record<
   | "seventh",
   Rect
 > & {
-  first: { height: number; main: number };
+  first: { height: number; main: number; work: number };
   zoomed: { bounds: Rect; normal: Rect };
   dropped: { bounds: Rect; second: Rect; width: number };
 };
@@ -54,8 +54,12 @@ test("the scenario ran to its end", () => {
   );
 });
 
-test("with no thread window to follow, a window is as high as the main window", () => {
-  assert.equal(at.first.height, at.first.main, JSON.stringify(at.first));
+// A window is as high as the main window, cut to the screen's work area (a runner's screen is shorter than the main window) and never below its least.
+const LEAST_HEIGHT = 400;
+const highAs = (main: number, area: number) => Math.max(LEAST_HEIGHT, Math.min(main, area));
+
+test("with no thread window to follow, a window is as high as the main window, cut to the screen", () => {
+  assert.equal(at.first.height, highAs(at.first.main, at.first.work), JSON.stringify(at.first));
 });
 
 test("with none focused, a window takes the size of the newest and opens 20 points down and right", () => {
@@ -86,7 +90,7 @@ test("a zoomed reference gives its size from before the zoom", () => {
 test("a zoomed reference on another screen gives that screen and the default size, not the remembered rectangle's screen", () => {
   const { bounds, second, width } = at.dropped;
   assert.equal(bounds.width, width, JSON.stringify(at.dropped));
-  assert.equal(bounds.height, at.first.main, JSON.stringify(at.dropped));
+  assert.equal(bounds.height, highAs(at.first.main, second.height), JSON.stringify(at.dropped));
   assert.ok(bounds.x >= second.x && bounds.x + bounds.width <= second.x + second.width);
   assert.ok(bounds.y >= second.y && bounds.y + bounds.height <= second.y + second.height);
 });
