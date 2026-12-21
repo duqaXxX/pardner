@@ -14,6 +14,8 @@ interface MenuState {
   /** The panel's `canCreate`. */
   canCreate: boolean;
   appearance: Appearance;
+  /** How many thread windows are open: `Arrange Thread Windows` is on for two to four of them. */
+  threadWindows: number;
 }
 
 export interface MenuActions {
@@ -24,12 +26,15 @@ export interface MenuActions {
   edit(edit: Events["window:edit"], window: BaseWindow | undefined): void;
   /** Find…: the main window comes forward and its search field takes the keyboard. */
   find(): void;
+  /** Tiles the thread windows on the screen of `window`, the one in front; nothing when they do not fit it. */
+  arrange(window: BaseWindow | undefined): void;
 }
 
 export interface AppMenu {
   paired(on: boolean): void;
   canCreate(on: boolean): void;
   appearance(value: Appearance): void;
+  threadWindows(count: number): void;
 }
 
 const line: MenuItemConstructorOptions = { type: "separator" };
@@ -40,7 +45,12 @@ export function createAppMenu(options: {
   actions: MenuActions;
 }): AppMenu {
   const { set, actions } = options;
-  const state: MenuState = { paired: false, canCreate: false, appearance: "System" };
+  const state: MenuState = {
+    paired: false,
+    canCreate: false,
+    appearance: "System",
+    threadWindows: 0,
+  };
   const creating = () => state.paired && state.canCreate;
 
   /**
@@ -144,7 +154,18 @@ export function createAppMenu(options: {
       {
         label: "Window",
         role: "windowMenu",
-        submenu: [{ role: "minimize" }, { role: "zoom" }, line, { role: "front" }],
+        submenu: [
+          { role: "minimize" },
+          { role: "zoom" },
+          // On by the count of windows alone, which changes only as one opens or closes: the press decides what fits (`windows.ts`).
+          {
+            label: "Arrange Thread Windows",
+            enabled: state.threadWindows >= 2 && state.threadWindows <= 4,
+            click: (_item, window) => actions.arrange(window),
+          },
+          line,
+          { role: "front" },
+        ],
       },
     ]);
 
@@ -159,5 +180,6 @@ export function createAppMenu(options: {
     paired: (on) => change({ paired: on }),
     canCreate: (on) => change({ canCreate: on }),
     appearance: (value) => change({ appearance: value }),
+    threadWindows: (count) => change({ threadWindows: count }),
   };
 }

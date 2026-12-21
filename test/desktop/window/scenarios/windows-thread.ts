@@ -108,6 +108,8 @@ export default async function (running: Running) {
     resizable: one.isResizable(),
     minimisable: one.isMinimizable(),
     listed: !one.excludedFromShownWindowsMenu,
+    // Where the traffic lights stand: set only on a window with a hidden title bar.
+    lights: one.getWindowButtonPosition(),
     replyListed: reply === undefined || !reply.excludedFromShownWindowsMenu,
     heard: await heard(),
     pulled: await page(one, "host.windowContent()"),

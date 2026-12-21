@@ -24,6 +24,8 @@ export function ThreadPanel({
   onDetach,
   onAttach,
   selector,
+  caption,
+  attention,
   composer,
   stop,
   target,
@@ -46,6 +48,10 @@ export function ThreadPanel({
   onAttach?: () => void;
   /** The right column's selector, with a panel to switch to: the head is then the panels' own. */
   selector?: ReactNode;
+  /** The head's channel and bot, given by a thread's own window alone. */
+  caption?: string;
+  /** The head's dot for a thread that needs the owner, given by a thread's own window alone. */
+  attention?: boolean;
   /** Under the activity row (the composer's, P7). */
   composer?: ReactNode;
   /** The activity row's Stop. */
@@ -82,6 +88,8 @@ export function ThreadPanel({
         onDetach={onDetach}
         onAttach={onAttach}
         selector={selector}
+        caption={caption}
+        attention={attention}
         {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
       />
       {search?.open && search.row}

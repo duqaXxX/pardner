@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type BrowserWindow, screen } from "electron";
+import { type BaseWindow, type BrowserWindow, type Rectangle, screen } from "electron";
 import { placeKey } from "../composer-rules.ts";
 import {
   type Content,
@@ -13,6 +13,7 @@ import {
 import { endsPairing } from "./composer-drafts.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
+import { inTileOrder, threadBounds, tileFor } from "./os/thread-place.ts";
 import { CENTRED_WITHIN, cascadeFrom, centredOver, heightIn, placeIn } from "./os/window-place.ts";
 import type { Router } from "./router.ts";
 import { createWindow, logNotLoaded } from "./window.ts";
@@ -97,13 +98,15 @@ export interface Watch {
   ended(id: number): void;
   /** Whether Settings opens, told at each phase: what the menu's items for it follow. */
   paired?(on: boolean): void;
+  /** The set of detached threads changed: how many thread windows are open, for the menu's `Arrange Thread Windows`. */
+  threads?(count: number): void;
 }
 
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
  * whatever its form and beside it one message window (the form `start`), one New issue window, one of a reply, a table, a file or a
  * thread for each value it shows (`digestOf`), one of a composer for each place (centred over the window it is placed by).
- * The others open on that window's screen (`placeOnScreen`): the main one, or the thread's window that asked (`anchorOf`). Each is made by `createWindow`, so
+ * The others open on that window's screen (`placeOnScreen`): the main one, or the thread's window that asked (`anchorOf`); a thread's window follows the thread window used last instead. Each is made by `createWindow`, so
  * each has the same page process, lock-down and router registration. `showMain` also answers the
  * window it raised, the main one (which the app's start needs) unless its target is a detached thread. Leaving the paired screen shows the main window when it
  * is closed or minimised.
@@ -123,6 +126,11 @@ export function createWindows(options: {
   showMain(target?: MainTarget): Promise<BrowserWindow>;
   /** The threads that have their own window, in the order detached. */
   detached(): DetachedThread[];
+  /**
+   * `Arrange Thread Windows` (#571): the open thread windows that are not minimised, in full screen or zoomed, and on the screen of the
+   * window in front, are tiled on that screen's work area. The set is read at the press; nothing happens when the tiles do not fit.
+   */
+  arrange(front: BaseWindow | undefined): void;
   /** Whether a composer's window of the place is open. */
   composerOpen(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one. */
@@ -164,6 +172,9 @@ export function createWindows(options: {
   let issueWindow: { window: BrowserWindow; place: string } | undefined;
   // The detached set, by window id in the order detached, each with what `values` keys its window by.
   const threads = new Map<number, DetachedThread & { window: BrowserWindow; value: string }>();
+  // The thread window the owner focused last, by id, and the normal bounds of the last one closed, kept while the app runs (#571, D3).
+  let focused: number | undefined;
+  let remembered: Rectangle | undefined;
   const contents = createContentStore();
   const helds = createContentStore<Held>();
 
@@ -229,20 +240,48 @@ export function createWindows(options: {
   };
 
   /**
+   * The normal bounds of the thread window the owner focused last, else of the newest in the set; a window that is closing has none.
+   * `getNormalBounds`, not `getBounds`: a zoomed or full-screen window's are its screen's.
+   */
+  const referenceBounds = () => {
+    const last = focused === undefined ? undefined : threads.get(focused);
+    const reference =
+      last !== undefined && !last.window.isDestroyed()
+        ? last
+        : [...threads.values()].findLast(({ window }) => !window.isDestroyed());
+    return reference?.window.getNormalBounds();
+  };
+
+  /**
    * A window opens on the screen its `anchor` is on (`anchorOf`, P10 design 4.10): centred, New
    * issue under the top, and the next of a reply, a table or a file beside the newest one of its kind
    * on that screen. With no anchor, or a minimised one, the system places it, unless there is one
-   * to stand beside.
+   * to stand beside. A thread's window takes the screen and size of the thread window used last, or
+   * of the one closed last, except that a zoomed one used last gives its screen alone and a zoomed one closed last gives nothing (`threadBounds`).
    */
   const placeOnScreen = (
     window: BrowserWindow,
     kind: WindowKind,
     anchor: BrowserWindow | undefined,
   ) => {
+    // A thread's window follows the one the owner placed last (#571); with none to follow it is placed as any other. A zoomed reference
+    // gives its screen alone: the window opens there at the default size, placed as the old path places it.
+    const displays = screen.getAllDisplays();
+    const areas = displays.map((display) => display.workArea);
+    const follow =
+      kind === "thread"
+        ? threadBounds({ reference: referenceBounds(), remembered, areas })
+        : undefined;
+    if (follow?.bounds !== undefined) {
+      window.setBounds(follow.bounds);
+      return;
+    }
     const on =
-      anchor === undefined || anchor.isDestroyed() || anchor.isMinimized()
-        ? undefined
-        : screen.getDisplayMatching(anchor.getBounds());
+      follow !== undefined
+        ? displays[areas.indexOf(follow.screen)]
+        : anchor === undefined || anchor.isDestroyed() || anchor.isMinimized()
+          ? undefined
+          : screen.getDisplayMatching(anchor.getBounds());
     const size = window.getSize() as [number, number];
     const spec = WINDOWS[kind];
     if (on !== undefined && "least" in spec) {
@@ -269,6 +308,11 @@ export function createWindows(options: {
   };
 
   const detached = () => [...threads.values()].map(({ channel, thread }) => ({ channel, thread }));
+  /** The main window and the menu hear the set. */
+  const tellDetached = () => {
+    router.deliver("threads:detached", detached());
+    watch?.threads?.(threads.size);
+  };
 
   /**
    * The window `id`'s thread leaves the set, if it is in it, and no later ask finds that window: one that is closing is raised no more.
@@ -278,9 +322,10 @@ export function createWindows(options: {
     const held = threads.get(id);
     if (held === undefined) return undefined;
     threads.delete(id);
+    if (focused === id) focused = undefined;
     cascades.delete(held.window);
     if (values.get(held.value) === held.window) values.delete(held.value);
-    router.deliver("threads:detached", detached());
+    tellDetached();
     return held;
   };
 
@@ -301,13 +346,19 @@ export function createWindows(options: {
   ) => {
     const id = window.webContents.id;
     threads.set(id, { channel, thread, window, value });
-    router.deliver("threads:detached", detached());
+    tellDetached();
     // The red button and Command-W, which attach with the main window open or minimised. A `destroy` sends no `close`, and the page's
     // own close has left the set before this hears it.
     window.on("close", () => {
+      // Written whatever released the window before: `attach` and the page's `close` have, so no held thread is seen here.
+      remembered = window.getNormalBounds();
       const held = release(id);
       const main = one.get("main");
       if (held !== undefined && main !== undefined && !main.isDestroyed()) toColumn(held);
+    });
+    // The reference of the next one (#571). A window being closed is focused again by macOS after it left the set: it is not kept.
+    window.on("focus", () => {
+      if (threads.has(id)) focused = id;
     });
     // A blank window would keep the thread detached.
     window.webContents.on("render-process-gone", () => {
@@ -388,7 +439,7 @@ export function createWindows(options: {
     byId.set(id, window);
     if (OF_PAIRING.has(kind)) ofPairing.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
-    // As high as the main window, its title bar counted; `placeOnScreen` keeps it on its screen.
+    // As high as the main window, unless `placeOnScreen` finds the size of a thread window to follow; it keeps the window on its screen.
     const main = one.get("main");
     if (kind === "thread" && main !== undefined && !main.isDestroyed())
       window.setSize(window.getSize()[0] ?? 0, main.getSize()[1] ?? 0);
@@ -518,6 +569,27 @@ export function createWindows(options: {
     await shown;
   }
 
+  const arrange = (front: BaseWindow | undefined) => {
+    if (front === undefined || front.isDestroyed()) return;
+    const on = screen.getDisplayMatching(front.getBounds());
+    const set = [...threads.values()]
+      .map(({ window }) => window)
+      .filter(
+        (window) =>
+          !window.isDestroyed() &&
+          !window.isMinimized() &&
+          !window.isFullScreen() &&
+          !window.isMaximized() &&
+          screen.getDisplayMatching(window.getBounds()).id === on.id,
+      );
+    const tiles = tileFor(set.length, on.workArea);
+    if (tiles === undefined) return;
+    // By where each is now, so that windows already placed keep their tiles.
+    const at = new Map(set.map((window) => [window, window.getBounds()]));
+    const ordered = inTileOrder(set, (window) => at.get(window) as Rectangle);
+    for (const [i, window] of ordered.entries()) window.setBounds(tiles[i] as Rectangle);
+  };
+
   const mainOnScreen = () => {
     const main = one.get("main");
     return main !== undefined && !main.isDestroyed() && !main.isMinimized();
@@ -531,6 +603,7 @@ export function createWindows(options: {
     mainOnScreen,
     reveal,
     detached,
+    arrange,
     attach(id) {
       const held = release(id);
       if (held === undefined) return;

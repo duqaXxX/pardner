@@ -8,7 +8,45 @@
   user-select: none;
 }
 
-/* This window has a title bar of its own: the viewer's card leaves no strip for a hidden one. */
-.pd-viewer > .pd-viewer-card {
-  top: 8px;
+/* The window has no title bar: the head's row is its strip, as high as the main window's (32) with the traffic lights over its first
+   80px, and moves the window. The column's row, shared through `ThreadHead`, stays at 44 and is not touched. */
+.pd-thread-window .pd-thread-title-row {
+  height: 32px;
+  padding-left: 80px;
+  -webkit-app-region: drag;
+}
+
+/* A window whose thread is not held yet has no head: an empty strip as high as the head's row moves it. */
+.pd-thread-window > .pd-thread-drag {
+  flex: none;
+  height: 32px;
+  -webkit-app-region: drag;
+}
+
+.pd-thread-window .pd-thread-buttons > * {
+  -webkit-app-region: no-drag;
+}
+
+/* The title keeps its own width, so that the row between it and the buttons is the strip's. The caption is cut first, down to nothing,
+   and then the title. */
+.pd-thread-window .pd-thread-title {
+  flex: 0 1 auto;
+}
+
+.pd-thread-window .pd-thread-caption {
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The mark of a thread that needs the owner, before its title: the window's own title shows a dot only in the Window menu and in Mission Control. */
+.pd-thread-window .pd-thread-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-brand);
 }

@@ -191,6 +191,20 @@ test("the tools are 28 by 28, the send button 38 by 30, and each says what it is
   assert.equal(await page.text(".pd-composer-hint"), "Return to send");
 });
 
+test("the card of the column and of a channel shows every tool at rest: only a thread's own window hides them (#571)", async () => {
+  for (const thread of [true, false]) {
+    await show({ thread });
+    assert.equal(await page.eval(`document.activeElement === document.body`), true, "no focus");
+    assert.deepEqual(
+      await page.eval(
+        `[...document.querySelectorAll(".pd-composer-tools > :not(.pd-composer-end)")].map((e) => getComputedStyle(e).display === "none")`,
+      ),
+      Array(7).fill(false),
+      `thread ${thread}`,
+    );
+  }
+});
+
 test("an enabled tool shows the pointing hand and a disabled one the arrow, a tool not there yet says why", async () => {
   await show();
   assert.equal(await page.style(tool("Attach a file"), "cursor"), "pointer");

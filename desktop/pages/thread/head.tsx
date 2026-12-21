@@ -118,6 +118,8 @@ export function ThreadHead({
   onAttach,
   selector,
   search,
+  caption,
+  attention,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -140,6 +142,10 @@ export function ThreadHead({
   selector?: ReactNode;
   /** The thread's own search (design 2.6): its magnifier stands before the other actions of the Thread tab, pressed while the search's row is open. */
   search?: { open: boolean; onSearch(): void };
+  /** The channel and bot, a lighter line after the title: a thread's own window names them, which its title bar no longer does. */
+  caption?: string | undefined;
+  /** A dot before the title, where the window's own title no longer shows the mark: the thread waits for the owner, or holds a reply not read. */
+  attention?: boolean | undefined;
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -271,7 +277,15 @@ export function ThreadHead({
   return (
     <div className="pd-thread-head">
       <div className="pd-thread-title-row">
+        {attention && (
+          <span className="pd-thread-mark" role="img" aria-label="Needs your attention" />
+        )}
         {heading}
+        {caption && (
+          <span className="pd-thread-caption">
+            <bdi>{caption}</bdi>
+          </span>
+        )}
         <div className="pd-thread-buttons">
           {buttons}
           {onClose && (

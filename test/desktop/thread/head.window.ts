@@ -73,6 +73,7 @@ test("the title is the session's newest, on one line as it is marked, and none i
   assert.ok(title.right <= (await rect(page, CLOSE)).left, "the buttons keep their room");
   assert.equal(await page.style(".pd-thread-title", "text-overflow"), "ellipsis");
   assert.equal((await rect(page, ".pd-thread-title-row")).height, 44);
+  assert.equal(await count(page, ".pd-thread-caption"), 0, "the column does not name its channel");
   assert.deepEqual(await problems(page), []);
 });
 
