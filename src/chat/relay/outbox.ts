@@ -846,21 +846,43 @@ export class Outbox {
         return false;
       case 0:
       case DELETED:
-        // Answered deleted, its chain to a deleted message may run through tombstones, which the closure that drops items does not grow over (design 3.6 point 2): the judge's closure covers it, and it leaves as a dropped item, with its files. Nothing is kept (fed): the relay's answer decides nothing the device hides. Otherwise it stays until the deletion that covers it is read, and goes then without a fault (design 3.6 point 3).
-        if (
-          code === DELETED &&
-          reading.deleted.covers(
+        if (code === DELETED) {
+          const holds = () =>
+            (store.saved.outboxes.get(key) ?? []).some((i) => bytesEqual(i.name, item.name));
+          // Dropped by a deletion read while the submit waited: nothing is left to act on.
+          if (!holds()) return true;
+          // A deletion the reading holds and the outbox has not applied: what the closure that decides what is hidden covers leaves first, fed and silent, as at a deletion read (design 3.6 point 3).
+          const { kept, dropped } = dropCovered(
+            reading.deleted,
             channel,
-            { sender: this.#self, name: item.name, re: item.re },
-            item.thread,
-            true,
-          )
-        ) {
-          const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item);
-          // One write for the item and its chain, so that no stop leaves a part of the chain without the link it runs through. Nothing is fed: a start would not find their chain otherwise.
-          await this.#putAway(key, [item, ...chained]);
-          return true;
+            this.#self,
+            store.saved.outboxes.get(key) ?? [],
+          );
+          if (dropped.length) {
+            for (const i of dropped) this.#dropped.add(toHex(i.name));
+            if (await this.#save((s) => s.outboxes.set(key, kept)))
+              for (const i of dropped) this.#unfile(i.files);
+            this.#land();
+            if (!holds()) return true;
+          }
+          // Only the judge's closure covers it: its chain to a deleted message runs through tombstones, which the closure that drops items does not grow over (design 3.6 point 2). It leaves as not delivered, with its files and the items that name it, in one write, so that no stop leaves a part of the chain without the link it runs through. Nothing is kept (fed): the relay's answer decides nothing the device hides, so a start would not find their chain. The line follows the write and holds no content, and says `item`: what is dropped may be a line's edit or a notice as well as a message.
+          if (
+            reading.deleted.covers(
+              channel,
+              { sender: this.#self, name: item.name, re: item.re },
+              item.thread,
+              true,
+            )
+          ) {
+            const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item);
+            await this.#putAway(key, [item, ...chained]);
+            log(
+              `relay: an item answered deleted, linked to a deletion only through tombstones, not delivered${chained.length ? `, with ${chained.length} that name it` : ""}`,
+            );
+            return true;
+          }
         }
+        // Otherwise it stays until the deletion that covers it is read, and goes then without a fault (design 3.6 point 3).
         this.#sent.set(key, (this.#sent.get(key) ?? new Set<string>()).add(name));
         this.#took();
         return true;

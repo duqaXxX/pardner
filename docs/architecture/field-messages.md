@@ -64,8 +64,9 @@ newest `settings` of the bot's texts.
 
 A thread is here the messages linked to one another by `thread` or by `re`, read from the headers. A
 message of a conversation channel reaches the app's pages only when the relay has answered every
-message of its thread: with the message, with none, or a deletion covers it (`Gate` in
-`src/protocol/gate.ts`). The pages then get the thread in one delivery, in position order. So a row,
+message of its thread, with the message or with none (`Gate` in `src/protocol/gate.ts`). A message
+a deletion covers counts once its `get` is answered or once the link held it, never from its header
+alone. The pages then get the thread in one delivery, in position order. So a row,
 a count or a preview is read from the whole thread, and no value depends on how many messages a page
 asked for.
 

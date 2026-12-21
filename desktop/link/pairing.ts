@@ -436,6 +436,9 @@ export function createPairing(env: LinkEnvironment): Pairing {
         setReachable(true);
         becomePaired();
         await completeJoin(event);
+        // The join may have ended the pairing, or the link shut down: the log belongs to a read of this run.
+        if (run !== mine) return;
+        recordLog(event);
         break;
       case "delivered":
         for (const view of event.views) {
@@ -503,6 +506,17 @@ export function createPairing(env: LinkEnvironment): Pairing {
       return end({ is: "fault", kind: "join-mismatch", advice: JOIN_MISMATCH });
     const { proof: _, ...rest } = state;
     if (save({ ...rest, stage: "paired", device: read.self })) setPhase({ is: "paired" });
+  }
+
+  /** The log this Mac read, which a later recovery on it must find extended (`RecoverOptions.floor`). */
+  function recordLog({ length, last, entries }: Extract<RelayEvent, { do: "devices" }>): void {
+    if (state?.stage !== "paired" && state?.stage !== "recovered") return;
+    const floor = state.log;
+    // The floor only rises. A link store that is lost reads the log again with nothing to hold it to,
+    // so a cut or forked log can reach here: it leaves the floor as it was.
+    const at = floor && entries[floor.length - 1];
+    if (floor && !(at && bytesEqual(at, floor.last) && length > floor.length)) return;
+    save({ ...state, log: { length, last } });
   }
 
   /** The joining screen of a stored join: the string is made again from the kept proof, signed once. */

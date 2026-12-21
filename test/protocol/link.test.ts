@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Fed } from "../../src/protocol/deleted.ts";
 import type { LoggedEpoch } from "../../src/protocol/epochs.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { type Effect, Link, type LinkOptions } from "../../src/protocol/link.ts";
@@ -367,6 +368,19 @@ test("2.1.7 a changed incarnation is persisted before it is delivered; rest pers
     [],
     "nothing changed",
   );
+});
+
+test("2.1.7 a store written before the items: the read fills them, and rest persists them once though no id is new", () => {
+  const first = rig();
+  first.toRest(0);
+  const { ids, head } = first.link.reading.kept;
+  const old: Kept = { ids: ids.slice(), head, putBack: false };
+  const a = rig({ kept: old, stored: { incarnation: first.s.wire.incarnation } }, 0, first);
+  const fx = a.toRest(0);
+  const kept = fx.flatMap((e) => (e.do === "persist" && "kept" in e.what ? [e.what.kept] : []));
+  assert.equal(kept.length, 1, "the items read are written");
+  assert.equal(kept[0]?.items?.length, ids.length);
+  assert.deepEqual(kept[0]?.items, first.link.reading.kept.items);
 });
 
 test("2.1.7 put-back and fault persist, deliver, close and dial no more", () => {
@@ -2357,4 +2371,35 @@ test("relay version 7: a stop is no end the mark follows", () => {
   const a = appRig();
   a.toRest(0);
   assert.deepEqual(marks(a.link.stop(5)), []);
+});
+
+test("store emits a persist of kept only when it differs from what the store holds, the fed names by themselves: one taken out and another kept is a change (stub headers design 2.5)", () => {
+  const a = rig({}, 1);
+  a.toRest(0);
+  assert.deepEqual(a.link.store(), [], "the rest's write holds it all");
+  const fed = a.link.reading.kept.fed as Fed[];
+  fed.push({ channel: a.s.channel, device: a.s.bot.id, name: fill(5, 16) });
+  const [first] = a.link.store();
+  assert.ok(first?.do === "persist" && "kept" in first.what);
+  assert.equal(first.what.kept.fed?.length, 1);
+  assert.deepEqual(dos(a.link.persisted(true, 1)), ["wake"], "nothing held to deliver");
+  assert.deepEqual(a.link.store(), []);
+  // A channel's deletion takes the name out, and another drop keeps a new one: the same count, other names.
+  fed.splice(0, 1, { channel: a.s.channel, device: a.s.bot.id, name: fill(6, 16) });
+  assert.deepEqual(dos(a.link.store()), ["persist"]);
+});
+
+test("a store persist that fails while no connection is up drops nothing: the link stays as it was, and the next rest carries it (stub headers design 2.5)", () => {
+  const a = rig({}, 1);
+  a.toRest(0);
+  a.link.stop(1);
+  (a.link.reading.kept.fed as Fed[]).push({
+    channel: a.s.channel,
+    device: a.s.bot.id,
+    name: fill(5, 16),
+  });
+  assert.deepEqual(dos(a.link.store()), ["persist"]);
+  const failed = a.link.persisted(false, 2);
+  assert.deepEqual(dos(failed), [], "no connection to close, and no wait to start");
+  assert.equal(a.link.state, "stopped");
 });

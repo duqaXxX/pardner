@@ -18,21 +18,31 @@ export const RELAY_BY_HAND =
 export const RELAY_NOTE = "Runs a relay: update it by hand with `pardner update`.";
 
 /**
- * The notice of a relay that is behind the bots (relay version design 6): bot and relay are one package, so a bot on or able to update to
- * a version above the relay's says the relay is to be updated, by hand. The highest of `newer ?? version` over the bots that carry no
- * `build` (a dev pack may hold a version that is not published), skipping what is no version; none when no such bot is above the relay.
+ * The highest version npm has that the bots report: `newer ?? version` over those that carry no `build` (a dev pack may hold a
+ * version that is not published), skipping what is no version.
  */
-export function relayBehind(
+function highestReported(
   bots: readonly Pick<BotVersion, "version" | "newer" | "build">[],
-  relay: string | undefined,
 ): string | undefined {
-  if (relay === undefined) return undefined;
   let highest: string | undefined;
   for (const { version, newer, build } of bots) {
     const candidate = newer ?? version;
     if (build !== undefined || candidate === undefined || !isVersion(candidate)) continue;
     if (highest === undefined || isNewer(candidate, highest)) highest = candidate;
   }
+  return highest;
+}
+
+/**
+ * The notice of a relay that is behind the bots (relay version design 6): bot and relay are one package, so a bot on or able to update to
+ * a version above the relay's says the relay is to be updated, by hand; none when no bot that counts is above the relay.
+ */
+export function relayBehind(
+  bots: readonly Pick<BotVersion, "version" | "newer" | "build">[],
+  relay: string | undefined,
+): string | undefined {
+  if (relay === undefined) return undefined;
+  const highest = highestReported(bots);
   return highest !== undefined && isNewer(highest, relay)
     ? `A bot is on or can update to ${highest}, and the relay is on ${relay}. A relay is updated by hand, on the machine that runs it, with \`pardner update\`.`
     : undefined;
@@ -222,18 +232,24 @@ function appVerdict(
 
 /**
  * What About says of the app's own update, and its button; none for a build that has no updater (the development app). Everything
- * said is the main process's: "signature verified" appears only with an offer, which exists only after the signature check.
+ * said of the release is the main process's: "signature verified" appears only with an offer, which exists only after the signature
+ * check. An updater that found nothing newer than `app` is set against the version the bots report, which comes from npm, a second
+ * source for what the newest release is.
  */
 export function appUpdateView(
   update: AppUpdate | undefined,
   bots: readonly BotVersion[],
   relay: string | undefined,
+  app?: string,
 ): AppUpdateView | undefined {
   if (update === undefined) return undefined;
   const notes: string[] = [];
   if (update.done !== undefined) notes.push(`Updated to ${update.done}.`);
   if (update.swap !== undefined) notes.push(APP_STATES[update.swap]);
   if (update.failure !== undefined) notes.push(APP_STATES[update.failure]);
+  const reported = update.failure === "version" ? highestReported(bots) : undefined;
+  if (reported !== undefined && app !== undefined && isNewer(reported, app))
+    notes.push(`A bot reports that version ${reported} is out, and this app is on ${app}.`);
   let button: UpdateCall | undefined;
   if (update.offer !== undefined) {
     notes.push(`Version ${update.offer.version} is out. Signature verified.`);

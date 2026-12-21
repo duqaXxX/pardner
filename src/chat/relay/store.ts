@@ -102,8 +102,21 @@ function check(saved: Saved): void {
   if (!isBytes(saved.device) || !isBytes(saved.relay)) bad("identity");
   for (const [key, state] of saved.decided)
     if (!text(key) || !DECISIONS.has(state)) bad("decision");
-  const { ids, head, putBack } = saved.kept ?? {};
+  const { ids, items = [], head, putBack } = saved.kept ?? {};
   if (!Array.isArray(ids) || !ids.every(isBytes) || typeof putBack !== "boolean") bad("reading");
+  // What the reading read at each position, absent from a store written before it.
+  const optionalBytes = (v: unknown) => v === undefined || isBytes(v);
+  if (
+    !Array.isArray(items) ||
+    !items.every(
+      (i) =>
+        record(i) &&
+        Number.isInteger(i.kind) &&
+        optionalBytes(i.channel) &&
+        optionalBytes(i.header),
+    )
+  )
+    bad("reading");
   if (head !== undefined) {
     const h = head as { head?: Record<string, unknown>; sig?: unknown };
     const inner = h.head;

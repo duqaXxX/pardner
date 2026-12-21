@@ -21,7 +21,7 @@ import type { ArgOf, RecoveryStep, Results } from "../host-interface.ts";
 import { LINK_FAULT, RECOVERY_QUIT, RETRY } from "./advice.ts";
 import type { RecoveryReading, RelayEvent } from "./connection.ts";
 import type { PairingCore } from "./pairing.ts";
-import { PairingFault, type PairingState } from "./pairing-store.ts";
+import { PairingFault, type PairingLog, type PairingState } from "./pairing-store.ts";
 import { EntryRefused, RecoveryRefused, reason, sentence } from "./problem.ts";
 import { readHex, readRelay } from "./relay-address.ts";
 import { made, makeKeys, none, sheetContext } from "./setup.ts";
@@ -45,8 +45,14 @@ export type RecoveryRefusal = Extract<RecoveryStep, { is: "refused" }>["why"];
 
 /** What a recovery holds in memory only. */
 interface Memory {
-  /** This run's answers, until the reset is stored. */
-  attempt: { key?: Bytes; active: Bytes[]; previous: Bytes[]; keepOthers?: boolean };
+  /** This run's answers, until the reset is stored: `active` and `log` as the person was shown them, `kept` the devices they kept. */
+  attempt: {
+    key?: Bytes;
+    active: Bytes[];
+    previous: Bytes[];
+    kept?: Bytes[];
+    log?: PairingLog;
+  };
   /** This Mac's earlier keys may be active and no id of them was stored; a cancel keeps it. */
   unnamedEarlier: boolean;
   /** The recovery keys the running link opens the past with, by the name each is held under. */
@@ -103,11 +109,15 @@ function stepOf(core: PairingCore): RecoveryStep | undefined {
 }
 
 /** A refusal that stops the connection and puts every recovery key held away (2.2). */
-export async function refuse(core: PairingCore, why: RecoveryRefusal): Promise<void> {
+export async function refuse(
+  core: PairingCore,
+  why: RecoveryRefusal,
+  stored = false,
+): Promise<void> {
   dropRecoveryKeys(core);
   // The phase before the wait, so that nothing acts on the step that was refused.
   const stopped = core.stopConnection();
-  at(core, { is: "refused", why });
+  at(core, { is: "refused", why, ...(stored && { stored: true }) });
   await stopped;
 }
 
@@ -120,10 +130,11 @@ export async function abandonRecovery(core: PairingCore): Promise<string | undef
   if (core.isShutDown) return;
   const state = core.state();
   try {
-    // The file that holds this Mac's earlier device stays, as at a restart: the next attempt can
-    // still name it.
+    // The file that holds this Mac's earlier device or the log it read stays, as at a restart: the
+    // next attempt can still name the one and check the other.
     await core.eraseAll({
-      keepingPairing: state?.intent === "recover" && state.earlier !== undefined,
+      keepingPairing:
+        state?.intent === "recover" && (state.earlier !== undefined || state.log !== undefined),
     });
     core.setPhase({ is: "unpaired" });
   } catch (error) {
@@ -183,6 +194,7 @@ export async function enterKey(core: PairingCore): Promise<void> {
     core.startConnection(state, {
       key: { id, sign: `${ENTERED}.sign` },
       ...(reset && { reset: resetInputs(state) }),
+      ...(state.log && { floor: state.log }),
     });
     core.setPhase({ is: "recovering", step: { is: reset ? "sending" : "reading" } });
   } catch (error) {
@@ -206,8 +218,9 @@ export async function launchRecovery(
 ): Promise<void> {
   if (state.stage === "keys-made") {
     const named = !!state.recovery?.made.length; // the ids of keys made are all the store keeps then
-    // And the earlier device's id, which only the stale file still holds.
-    await core.eraseAll({ keepingPairing: named || state.earlier !== undefined });
+    // And the earlier device's id and the log it read, which only the stale file still holds.
+    const kept = state.earlier !== undefined || state.log !== undefined;
+    await core.eraseAll({ keepingPairing: named || kept });
     core.setPhase({ is: "unpaired", ...(named && { note: "stale-recovery-key" }) });
   } else if (!hasKeys) {
     core.setPhase({ is: "keys-missing" });
@@ -221,8 +234,8 @@ export async function launchRecovery(
   }
 }
 
-/** What of the store a new recovery carries on: this Mac's earlier device and the keys made. */
-function carried(core: PairingCore) {
+/** What of the store a new recovery for `person` carries on: this Mac's earlier device, the keys made and the log it read. */
+function carried(core: PairingCore, person: Bytes) {
   let on: PairingState | undefined;
   try {
     on = core.stores().pairing.load();
@@ -232,9 +245,12 @@ function carried(core: PairingCore) {
   // not carried as one that opens nothing.
   const placed = on?.stage === "recovering" || on?.stage === "recovered";
   const keys = on?.recovery?.made ?? [];
+  // The log stays this person's at every stage; a relay made again is a new person, whose log starts anew.
+  const same = on?.person !== undefined && bytesEqual(on.person, person);
   return {
     earlier: placed ? undefined : (on?.device ?? on?.earlier),
     made: on?.recovery?.reset?.replacement ? keys.slice(0, -1) : keys,
+    log: same ? on?.log : undefined,
   };
 }
 
@@ -290,7 +306,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     if (typeof relay === "string") return { refused: relay };
     const person = readHex(form.person, 32);
     if (!person) return { refused: "person" as const };
-    const { earlier, made: keys } = carried(core);
+    const { earlier, made: keys, log } = carried(core, person);
     at(core, { is: "starting" }); // claimed before the first wait: a second start is refused
     core.cancelRequested = false;
     if (before.is !== "unpaired") {
@@ -302,7 +318,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
         throw error;
       }
     }
-    return { before: before.is, relay, person, earlier, keys };
+    return { before: before.is, relay, person, earlier, keys, log };
   }
 
   async function start(form: ArgOf<"pairing:recover">): Promise<Results["pairing:recover"]> {
@@ -313,7 +329,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     const claimed = await core.inTurn(() => claim(form)).catch(unstarted);
     if ("refused" in claimed || "failed" in claimed) return claimed;
     if (core.isShutDown) return {};
-    const { before, relay, person, earlier, keys } = claimed;
+    const { before, relay, person, earlier, keys, log } = claimed;
     memory.attempt = { active: [], previous: [] };
     // After "removed" the earlier device is not active; from `unpaired` this run's answer stands.
     if (before === "keys-missing") memory.unnamedEarlier = !earlier;
@@ -326,6 +342,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
         person,
         recovery: { made: keys },
         ...(earlier && { earlier }),
+        ...(log && { log }),
         ...none(),
       });
       makeKeys(core);
@@ -340,11 +357,11 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
   /** Step 5 and 6: the new key, if asked for, shown before the reset's inputs are stored and sent. */
   async function answerNewKey(make: boolean): Promise<Results["pairing:answer-new-key"]> {
     const state = core.state();
-    const { key, active, previous, keepOthers } = memory.attempt;
+    const { key, kept, previous, log } = memory.attempt;
     const person = state?.person;
     let recovery = state?.recovery;
     const ready = !core.isShutDown && stepOf(core)?.is === "ask-new-key";
-    if (!ready || !state || !person || !recovery || !key || keepOthers === undefined)
+    if (!ready || !state || !person || !recovery || !key || !kept || !log)
       return { refused: "notReady" };
     core.cancelRequested = false;
     at(core, { is: "starting" }); // no cancel lands while the key is made and written
@@ -390,8 +407,16 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
         EntryRefused,
       );
       const { intent: _, ...rest } = state;
-      const reset = { key, keepOthers, active, previous, ...(replacement && { replacement }) };
-      next = { ...rest, stage: "recovering", proof, recovery: { ...recovery, reset } };
+      const keepOthers = kept.length > 0; // no row ticked is the reset of `Yes`
+      const reset = {
+        key,
+        keepOthers,
+        active: kept,
+        previous,
+        ...(replacement && { replacement }),
+      };
+      // The floor is raised to the log read: every rebuild must extend the log the person answered on.
+      next = { ...rest, stage: "recovering", proof, recovery: { ...recovery, reset }, log };
       core.write(next); // before the first connection that carries the reset
     } catch (error) {
       await abandonRecovery(core);
@@ -401,6 +426,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       core.startConnection(next, {
         key: { id: key, sign: `${ENTERED}.sign` },
         reset: resetInputs(next),
+        floor: log,
       });
     } catch (error) {
       dropRecoveryKeys(core);
@@ -416,15 +442,27 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
   /** The reading connection's log: it is closed before the person answers the first question. */
   async function logRead(read: LogRead): Promise<void> {
     if (stepOf(core)?.is !== "reading") return;
-    const active = read.devices.filter((d) => d.active).map((d) => d.id);
-    Object.assign(memory.attempt, { active, previous: read.recoveries });
+    const listed = read.devices.filter((d) => d.active);
+    const active = listed.map((d) => d.id);
+    const log = { length: read.length, last: read.last };
+    Object.assign(memory.attempt, { active, previous: read.recoveries, log });
     const id = core.state()?.earlier;
-    const row = id && read.devices.find((d) => bytesEqual(d.id, id));
-    const earlier: Extract<RecoveryStep, { is: "ask-devices" }>["earlier"] = row?.active
-      ? { is: "named", shortForm: row.short }
-      : { is: !id && memory.unnamedEarlier ? "unnamed" : "not-active" };
+    const devices = listed.map((d) => ({
+      id: toHex(d.id),
+      kind: d.kind,
+      shortForm: d.short,
+      position: d.position,
+      earlier: id !== undefined && bytesEqual(d.id, id),
+    }));
+    const earlier: Extract<RecoveryStep, { is: "ask-devices" }>["earlier"] = {
+      is: devices.some((d) => d.earlier)
+        ? "named"
+        : !id && memory.unnamedEarlier
+          ? "unnamed"
+          : "not-active",
+    };
     const stopped = core.stopConnection();
-    at(core, { is: "ask-devices", others: active.length, earlier });
+    at(core, { is: "ask-devices", length: read.length, devices, earlier });
     await stopped;
   }
 
@@ -437,9 +475,10 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       await stopped;
       return;
     }
-    if (!("refused" in outcome) || (outcome.refused !== 2 && outcome.refused !== 3)) return;
     // After a reset is stored nothing can be stopped or typed again for another person.
     const stored = core.state()?.stage === "recovering";
+    if ("behind" in outcome) return refuse(core, "older-log", stored);
+    if (!("refused" in outcome) || (outcome.refused !== 2 && outcome.refused !== 3)) return;
     if (outcome.refused === 2) return refuse(core, stored ? "person-gone" : "unknown-person");
     return refuse(core, stored ? "no-longer-current" : "not-current");
   }
@@ -598,9 +637,11 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
 
   return {
     "pairing:recover": start,
-    "pairing:answer-devices": ({ someoneElse }) => {
+    "pairing:answer-devices": ({ kept }) => {
       if (stepOf(core)?.is !== "ask-devices") return false;
-      memory.attempt.keepOthers = !someoneElse;
+      // Only a device the list showed: an id the log read did not name active is never trusted.
+      const chosen = new Set(kept);
+      memory.attempt.kept = memory.attempt.active.filter((id) => chosen.has(toHex(id)));
       at(core, { is: "ask-new-key" });
       return true;
     },
@@ -608,7 +649,8 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     "pairing:another-key": async () => {
       const step = stepOf(core);
       if (step?.is !== "refused") return undefined;
-      if (step.why === "unknown-person" || step.why === "no-longer-current") return undefined;
+      // Another key cannot change the log the relay serves.
+      if (["unknown-person", "no-longer-current", "older-log"].includes(step.why)) return undefined;
       core.cancelRequested = false;
       await enterKey(core);
       return undefined;
@@ -616,7 +658,8 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     "pairing:quit-recovery": () => {
       const step = stepOf(core);
       const why = step?.is === "refused" ? step.why : undefined;
-      if (why !== "no-longer-current" && why !== "person-gone") return false;
+      const stored = why === "older-log" && step?.is === "refused" && step.stored;
+      if (why !== "no-longer-current" && why !== "person-gone" && !stored) return false;
       // Nothing is erased: the keys, the reset and the stage stay for Retry or the next launch.
       core.setPhase({ is: "fault", kind: "failed", advice: RECOVERY_QUIT });
       return true;

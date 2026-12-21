@@ -38,7 +38,7 @@ import { fill, type Named, named } from "../texts.ts";
 import { type GitRead, readGit, runGit } from "../turn-end.ts";
 import { commitDetail, HEAD_BYTES, LIST_BYTES, PATCH_BYTES, type Read } from "./commit-detail.ts";
 import { placeOf, remoteOf, repositoryName } from "./files-panel.ts";
-import { itemDetail } from "./github-item.ts";
+import { ITEM_FILTER, itemDetail } from "./github-item.ts";
 import { type FlowDeps, logger } from "./talk.ts";
 
 /** The most pull requests and the most closed issues one gh run asks for, and the most commits the panel shows. */
@@ -48,6 +48,14 @@ const COMMIT_LIMIT = 30;
 const PAGE_SIZE = 100;
 const PAGES = 3;
 const OPEN_LIMIT = 250;
+/** The most code points of an issue's body a row of the lists holds: the card draws it until the item's own read. */
+const ROW_BODY = 16_000;
+/**
+ * What `issueOf` reads of one entry, as the jq filter gh applies before it prints: a list then fits
+ * `GH_MAX_OUTPUT` whatever the bodies hold. A pull request is its mark alone. `status` is in public
+ * preview, so any shape but an object is none, as `issueOf` takes it.
+ */
+const ISSUE_ROW = `if has("pull_request") then {pull_request: true} else {number, title, state, labels: [.labels[]? | if type == "object" then {name, color} else . end], user: {login: .user.login}, comments, created_at, updated_at, closed_at, body: ((.body // "") | .[0:${ROW_BODY}]), body_cut: ((.body // "" | length) > ${ROW_BODY}), html_url, status: (.status | if type == "object" then {name} else null end)} end`;
 const OPEN_COUNT_QUERY =
   "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(states:OPEN){totalCount}}}";
 /** The time each run has, gh's and git's. */
@@ -175,6 +183,7 @@ const issueOf = (entry: unknown): GithubIssue | null => {
     updatedAt: text(issue.updated_at),
     closedAt: text(issue.closed_at),
     body: text(issue.body),
+    ...(issue.body_cut === true ? { bodyCut: true } : {}),
     url: text(issue.html_url),
     ...(status === "" ? {} : { status }),
   };
@@ -629,13 +638,13 @@ const partsOf = (target: string): { host: string; owner: string; name: string } 
  * boundary: an issue that crosses it between two reads is missed, a case the design accepts). Open
  * pull requests share GitHub's pages, so fewer than `OPEN_LIMIT` come back while more issues are
  * open. `--hostname` is the target's own: `gh api` otherwise follows `GH_HOST`, which `runGh`
- * leaves alone. A failed page fails the list, as a failed `gh issue list` did.
+ * leaves alone. A page that failed leaves the issues of the others, beside the first one's sentence.
  */
 async function openIssues(
   deps: FlowDeps,
   folder: string,
   target: string,
-): Promise<Listed<GithubIssue>> {
+): Promise<{ readonly rows: readonly GithubIssue[]; readonly error?: string } | Refusal> {
   const { host, owner, name } = partsOf(target);
   const pages = await Promise.all(
     Array.from({ length: PAGES }, (_, at) =>
@@ -647,20 +656,25 @@ async function openIssues(
           `repos/${owner}/${name}/issues?state=open&per_page=${PAGE_SIZE}&page=${at + 1}`,
           "--hostname",
           host,
+          "--jq",
+          `map(${ISSUE_ROW})`,
         ],
         issueOf,
       ),
     ),
   );
   for (const page of pages) if ("refusal" in page) return page;
-  for (const page of pages) if ("error" in page) return page;
+  const failed = pages.find((page) => "error" in page);
   const rows = new Map<number, GithubIssue>();
   for (const page of pages) {
     for (const row of "rows" in page ? page.rows : []) {
       if (row !== null && !rows.has(row.number)) rows.set(row.number, row);
     }
   }
-  return { rows: [...rows.values()].slice(0, OPEN_LIMIT) };
+  return {
+    rows: [...rows.values()].slice(0, OPEN_LIMIT),
+    ...(failed && "error" in failed ? { error: failed.error } : {}),
+  };
 }
 
 /**
@@ -678,7 +692,7 @@ async function closedIssues(
   const run = await listed(
     deps,
     folder,
-    ["api", `search/issues?${query}`, "--hostname", host, "--jq", ".items"],
+    ["api", `search/issues?${query}`, "--hostname", host, "--jq", `.items | map(${ISSUE_ROW})`],
     issueOf,
   );
   if (!("rows" in run)) return run;
@@ -754,7 +768,7 @@ export function panelGithub(deps: FlowDeps) {
       ["closed", closed],
       ["commits", local.commits],
     ] as const) {
-      if ("error" in run) errors.push({ source, message: run.error });
+      if ("error" in run && run.error !== undefined) errors.push({ source, message: run.error });
       else if ("refusal" in run) errors.push({ source, message: run.refusal });
     }
     return {
@@ -763,8 +777,10 @@ export function panelGithub(deps: FlowDeps) {
       readAt: Math.floor(deps.now() * 1000),
       prs: "rows" in prs ? prs.rows : [],
       issues: "rows" in issues ? issues.rows : [],
-      // A count beside a list that failed would say how many there are where none is shown.
-      ...(count !== null && "rows" in issues && { openIssues: count }),
+      // A count beside a list that failed, or lacks a page, would say how many there are where they are not all shown.
+      ...(count !== null &&
+        "rows" in issues &&
+        issues.error === undefined && { openIssues: count }),
       // Present when the search answered, empty or not: an app reads its absence with no error as a bot that reads none.
       ...("rows" in closed && { closedIssues: closed.rows }),
       commits: "rows" in local.commits ? local.commits.rows : [],
@@ -883,6 +899,13 @@ const ITEM_FIELDS = {
   pull: "number,title,state,isDraft,author,assignees,labels,milestone,headRefName,baseRefName,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,closingIssuesReferences,body,comments,reviews,files,url",
 } as const;
 
+/** `ITEM_FIELDS` with no comments and no reviews. */
+const bare = (item: "issue" | "pull"): string =>
+  ITEM_FIELDS[item]
+    .split(",")
+    .filter((field) => field !== "comments" && field !== "reviews")
+    .join(",");
+
 /** What a gh run that gave no output means, as the sentence the card shows. */
 function sentenceOf(
   result: GhResult | typeof TIMED_OUT | { readonly error: string },
@@ -914,8 +937,9 @@ async function statusOf(deps: FlowDeps, folder: string, target: string, number: 
  * `ChatInbound.panelGithubItem`: one issue or pull request of the channel's repository, `gh issue
  * view` or `gh pr view` for `origin`'s repository, each run under its own `RUN_SECONDS`. An issue's
  * planning status comes from a REST GET beside it (`gh issue view --json` has no such field, gh 2.92.0),
- * whose failure leaves `status` out. `gh issue view` answers a pull request's number too: that is
- * refused, the answer's kind being the request's. Nothing of the card's text is logged.
+ * whose failure leaves `status` out. An item too large to print even through `ITEM_FILTER` is read
+ * again with no comments and reviews, and says so. `gh issue view` answers a pull request's number
+ * too: that is refused, the answer's kind being the request's. Nothing of the card's text is logged.
  */
 export function panelGithubItem(deps: FlowDeps) {
   return async (
@@ -929,7 +953,7 @@ export function panelGithubItem(deps: FlowDeps) {
     const found = await located(deps, about);
     if ("refusal" in found) return found;
     const { folder, target } = found;
-    const [view, status] = await Promise.all([
+    const read = (...fields: string[]) =>
       ghIn(deps, folder, [
         item === "issue" ? "issue" : "pr",
         "view",
@@ -937,10 +961,14 @@ export function panelGithubItem(deps: FlowDeps) {
         "--repo",
         target,
         "--json",
-        ITEM_FIELDS[item],
-      ]),
+        ...fields,
+      ]);
+    const [whole, status] = await Promise.all([
+      read(ITEM_FIELDS[item], "--jq", ITEM_FILTER),
       item === "issue" ? statusOf(deps, folder, target, number) : "",
     ]);
+    const tooLarge = whole !== TIMED_OUT && !("error" in whole) && whole.kind === "too-large";
+    const view = tooLarge ? await read(bare(item)) : whole;
     const sentence = sentenceOf(view);
     if (sentence !== null) return { refusal: sentence };
     let parsed: unknown;
@@ -959,7 +987,7 @@ export function panelGithubItem(deps: FlowDeps) {
     if (item === "issue" && /\/pull\/\d+$/.test(detail.url)) {
       return { refusal: texts.GITHUB_ITEM_OTHER_KIND };
     }
-    return detail;
+    return tooLarge ? { ...detail, commentsLeftOut: true } : detail;
   };
 }
 

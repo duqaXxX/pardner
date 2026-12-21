@@ -5,7 +5,7 @@
  * and a new issue made by `gh issue create` with the title as one argument and the body on stdin.
  */
 import assert from "node:assert/strict";
-import childProcess, { execFileSync } from "node:child_process";
+import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { CreatedIssue, GithubPanel } from "../../../src/chat/seam.ts";
 import { checksOf } from "../../../src/core/flows/github-panel.ts";
+import { GH_MAX_OUTPUT } from "../../../src/core/github/gh.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
@@ -143,7 +144,7 @@ test("the closed issues are one search for issues alone, the last closed first",
   );
   assert.deepEqual(panel.errors, []);
   const call = gh.calls().find((c) => c.args[1] === CLOSED);
-  assert.deepEqual(call?.args, ["api", CLOSED, "--hostname", "github.com", "--jq", ".items"]);
+  assert.deepEqual(call?.args.slice(0, 5), ["api", CLOSED, "--hostname", "github.com", "--jq"]);
 });
 
 test("a repository with no closed issue sends an empty list, which is not the same as none", async (t) => {
@@ -242,8 +243,9 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
   assert.match(panel.commits[0]?.date ?? "", /^20\d\d-\d\d-\d\dT/);
   // Exactly the design's runs, in the channel's folder, with the design's fields and limits.
   const calls = gh.calls().toSorted((a, b) => a.args.join(" ").localeCompare(b.args.join(" ")));
+  // The text of a `--jq` filter is tested by what it does.
   assert.deepEqual(
-    calls.map((c) => c.args),
+    calls.map((c) => c.args.map((arg, at) => (c.args[at - 1] === "--jq" ? "<filter>" : arg))),
     [
       [
         "api",
@@ -257,10 +259,10 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
         "-f",
         "query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(states:OPEN){totalCount}}}",
       ],
-      ["api", PAGE(1), "--hostname", "github.com"],
-      ["api", PAGE(2), "--hostname", "github.com"],
-      ["api", PAGE(3), "--hostname", "github.com"],
-      ["api", CLOSED, "--hostname", "github.com", "--jq", ".items"],
+      ["api", PAGE(1), "--hostname", "github.com", "--jq", "<filter>"],
+      ["api", PAGE(2), "--hostname", "github.com", "--jq", "<filter>"],
+      ["api", PAGE(3), "--hostname", "github.com", "--jq", "<filter>"],
+      ["api", CLOSED, "--hostname", "github.com", "--jq", "<filter>"],
       [
         "pr",
         "list",
@@ -386,24 +388,164 @@ test("a count that fails or cannot be read leaves the list and its count out of 
   assert.equal((await listed()).openIssues, 0, "zero is a count");
 });
 
-test("a page that fails fails the issues, whichever one, and the count is left out with them", async (t) => {
-  for (const page of [1, 2, 3]) {
-    fakeGh(t, {
-      ...OK,
-      [`api ${PAGE(page)}`]: { code: 1, stderr: "HTTP 502: bad gateway\nmore\n" },
-    });
-    const { agent, work, listed } = await githubWorld(t);
-    trustedRepo(agent, work);
-    const panel = await listed();
-    assert.deepEqual(panel.errors, [
-      {
-        source: "issues",
-        message: fill(texts.GITHUB_RUN_FAILED, { code: 1, line: "HTTP 502: bad gateway" }),
-      },
-    ]);
-    assert.deepEqual([panel.issues, "openIssues" in panel], [[], false]);
-    assert.equal(panel.prs.length, 2);
+test("a page that fails leaves the issues of the others beside its error, with GitHub's count", async (t) => {
+  const failures: [Behavior, string][] = [
+    [
+      { code: 1, stderr: "HTTP 502: bad gateway\nmore\n" },
+      fill(texts.GITHUB_RUN_FAILED, { code: 1, line: "HTTP 502: bad gateway" }),
+    ],
+    [{ flood: "stdout" }, fill(texts.GITHUB_RUN_TOO_LARGE, { size: 16 })],
+    [{ stdout: "not json" }, texts.GITHUB_RUN_UNREADABLE],
+  ];
+  for (const [failed, message] of failures) {
+    for (const page of [1, 2, 3]) {
+      fakeGh(t, {
+        ...OK,
+        ...Object.fromEntries(
+          [1, 2, 3].map((n) => [`api ${PAGE(n)}`, { stdout: JSON.stringify([restIssue(n)]) }]),
+        ),
+        [`api ${PAGE(page)}`]: failed,
+        "api graphql": { stdout: countOf(412) },
+      });
+      const { agent, work, listed } = await githubWorld(t);
+      trustedRepo(agent, work);
+      const panel = await listed();
+      assert.deepEqual(panel.errors, [{ source: "issues", message }]);
+      assert.deepEqual(
+        panel.issues.map((i) => i.number),
+        [1, 2, 3].filter((n) => n !== page),
+      );
+      assert.equal("openIssues" in panel, false, "a count would call the list whole");
+      assert.equal(panel.prs.length, 2);
+    }
   }
+});
+
+test("a failed page with nothing beside it leaves no count: a number over an empty list says nothing", async (t) => {
+  const down = { code: 1, stderr: "HTTP 502: bad gateway\n" };
+  const gh = fakeGh(t, {
+    ...OK,
+    [`api ${PAGE(1)}`]: down,
+    [`api ${PAGE(2)}`]: { stdout: "[]" },
+    [`api ${PAGE(3)}`]: { stdout: "[]" },
+  });
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  const some = await listed();
+  assert.deepEqual([some.issues, "openIssues" in some], [[], false]);
+  gh.behave({
+    ...OK,
+    [`api ${PAGE(1)}`]: down,
+    [`api ${PAGE(2)}`]: down,
+    [`api ${PAGE(3)}`]: down,
+  });
+  const none = await listed();
+  assert.deepEqual([none.issues, "openIssues" in none], [[], false]);
+  assert.deepEqual(
+    none.errors.map((e) => e.source),
+    ["issues"],
+    "one sentence for the list",
+  );
+});
+
+const JQ = spawnSync("jq", ["--version"]).status === 0;
+/** What the bot hands `gh --jq` for the list whose `gh api` run holds `path`. */
+const filterOf = (calls: readonly { args: string[] }[], path: string): string => {
+  const args = calls.find((c) => c.args[1]?.includes(path))?.args ?? [];
+  const at = args.indexOf("--jq");
+  return at < 0 ? "" : (args[at + 1] ?? "");
+};
+/** The filter as jq runs it on `input`: gh runs gojq, which slices a string by code points as jq does. */
+const filtered = (filter: string, input: unknown): string =>
+  execFileSync("jq", ["-c", filter], {
+    input: JSON.stringify(input),
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+test("gh is told to reduce each issue before it prints: the open pages and the closed search", async (t) => {
+  const gh = fakeGh(t, OK);
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  await listed();
+  for (const path of ["page=1", "page=2", "page=3", "search/issues"]) {
+    assert.match(filterOf(gh.calls(), path), /body/, path);
+  }
+});
+
+test("the filter gh runs drops nothing a row reads", { skip: !JQ }, async (t) => {
+  const rows = [
+    restIssue(7, {
+      labels: [{ id: 1, name: "bug", description: "Something is wrong", color: "d73a4a" }],
+      comments: 3,
+      body: "It crashes. <>& \u0001 \u{1F600}",
+      status: { id: 4, name: "In progress", category: "in_progress" },
+      reactions: { total_count: 1 },
+    }),
+    restIssue(8, {
+      labels: ["bug"],
+      user: null,
+      status: "In progress",
+      closed_at: "2026-12-01T00:00:00Z",
+    }),
+    restIssue(9, { pull_request: { url: "https://api.github.com/x" } }),
+    { number: 5, state: "open" },
+  ];
+  const gh = fakeGh(t, { ...OK, api: { stdout: JSON.stringify(rows) } });
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  const raw = await listed();
+  assert.equal(raw.issues.length, 3);
+  const open = filtered(filterOf(gh.calls(), "page=1"), rows);
+  const closed = filtered(filterOf(gh.calls(), "search/issues"), { items: rows });
+  gh.behave({ ...OK, api: { stdout: open }, [`api ${CLOSED}`]: { stdout: closed } });
+  const reduced = await listed();
+  assert.deepEqual(reduced.issues, raw.issues);
+  assert.deepEqual(reduced.closedIssues?.map((i) => i.number).sort(), [5, 7, 8]);
+  assert.ok(!open.includes("Something is wrong") && !open.includes("reactions"));
+});
+
+test("the filter gh runs cuts a long body, and the row says it was cut", {
+  skip: !JQ,
+}, async (t) => {
+  const face = "\u{1F600}";
+  const rows = [
+    restIssue(1, { body: face.repeat(16_000) }),
+    restIssue(2, { body: face.repeat(16_001) }),
+    restIssue(3, { pull_request: {}, body: face.repeat(16_001) }),
+  ];
+  const gh = fakeGh(t, OK);
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  await listed();
+  const open = filtered(filterOf(gh.calls(), "page=1"), rows);
+  assert.ok(open.length < 100_000, "a pull request's body is not carried at all");
+  gh.behave({ ...OK, api: { stdout: open } });
+  const { issues } = await listed();
+  assert.deepEqual(
+    issues.map((i) => [i.number, [...i.body].length, i.bodyCut]),
+    [
+      [1, 16_000, undefined],
+      [2, 16_000, true],
+    ],
+  );
+});
+
+test("a full page of the longest bodies still fits what gh may print", { skip: !JQ }, async (t) => {
+  const gh = fakeGh(t, OK);
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  await listed();
+  // A control character is six bytes of JSON, the most one code point takes; a label name is 50.
+  const rows = Array.from({ length: 100 }, (_, at) =>
+    restIssue(at + 1, {
+      title: "\u0001".repeat(256),
+      body: "\u0001".repeat(65_536),
+      labels: Array.from({ length: 100 }, () => ({ name: "\u0001".repeat(50), color: "d73a4a" })),
+    }),
+  );
+  const open = filtered(filterOf(gh.calls(), "page=1"), rows);
+  assert.ok(Buffer.byteLength(open) < GH_MAX_OUTPUT, String(Buffer.byteLength(open)));
 });
 
 test("the commits are those of the default branch, 30 at most, whatever HEAD is", async (t) => {

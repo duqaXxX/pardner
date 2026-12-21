@@ -238,11 +238,14 @@ function rowKeys(h: Held): RowKeys {
   return keys;
 }
 
-/** A row of the index: the message, its keys, and whether the relay's word (a tombstone's header) or a signed message gave it. */
+/** Where a row of the index comes from: a message read signed (whole, or a `got` that passed its checks), or the relay's word, a stub's header or a tombstone's. */
+export type Origin = "signed" | "stub" | "tombstone";
+
+/** A row of the index: the message, its keys, and its origin. */
 interface Entry {
   h: Held;
   at: string;
-  tomb: boolean;
+  origin: Origin;
 }
 
 /**
@@ -263,11 +266,11 @@ export class ClosureIndex {
     return index;
   }
 
-  /** A row read signed (`tomb` false) or a tombstone's header (`tomb` true). */
-  add(h: Held, tomb = false): void {
+  /** A row, with where it comes from. */
+  add(h: Held, origin: Origin = "signed"): void {
     if (!h.re && !h.thread) return;
     const keys = rowKeys(h);
-    const entry = { h, at: keys.at, tomb };
+    const entry = { h, at: keys.at, origin };
     const put = (index: Map<string, Entry[]>, key: string) => {
       const list = index.get(key);
       if (list) list.push(entry);
@@ -279,9 +282,9 @@ export class ClosureIndex {
   }
 }
 
-/** What a closure reads of the index: `tombs` the headers the relay wrote (the device's own closure reads none). */
+/** What a closure reads of the index: `relayed` the headers the relay wrote, stubs' and tombstones' (the closure that decides what the device hides reads none). */
 export interface ClosureView {
-  tombs?: boolean;
+  relayed?: boolean;
 }
 
 /**
@@ -299,6 +302,8 @@ export class Covered {
   #answers = new Set<string>();
   #platform: Platform;
   #mine: (sender: Bytes) => boolean;
+  #index: ClosureIndex;
+  #relayed: boolean;
 
   constructor(
     platform: Platform,
@@ -309,26 +314,31 @@ export class Covered {
   ) {
     this.#platform = platform;
     this.#mine = mine;
-    const index = Array.isArray(held) ? ClosureIndex.of(held) : (held as ClosureIndex); // the package's rules forbid `instanceof`
-    // Each message that joins is asked for what names it, once: the walk costs the rows that name a covered message.
+    this.#index = Array.isArray(held) ? ClosureIndex.of(held) : (held as ClosureIndex); // the package's rules forbid `instanceof`
+    this.#relayed = view.relayed ?? true;
+    this.#walk(targets.map((t) => [t, refKey(t)]));
+  }
+
+  // Each message that joins is asked for what names it, once: the walk costs the rows that name a covered message.
+  #walk(from: [Reference, string][]): void {
     const walk: { key: string; answer: string }[] = [];
     const join = (m: Reference, key: string) => {
       const answer = this.#put(m, key);
       if (answer !== undefined) walk.push({ key, answer });
     };
-    for (const t of targets) join(t, refKey(t));
-    const { tombs = true } = view;
+    for (const [m, key] of from) join(m, key);
     for (let i = 0; i < walk.length; i++) {
       const { key, answer } = walk[i] as (typeof walk)[number];
       const cover = (list: Entry[] | undefined) => {
         for (const e of list ?? []) {
-          if ((e.tomb && !tombs) || this.#keys.has(e.at) || !this.#mine(e.h.sender)) continue;
+          if (e.origin !== "signed" && !this.#relayed) continue;
+          if (this.#keys.has(e.at) || !this.#mine(e.h.sender)) continue;
           join({ device: e.h.sender, name: e.h.name }, e.at);
         }
       };
-      cover(index.byThread.get(key));
-      cover(index.byRe.get(key));
-      cover(index.byReName.get(answer));
+      cover(this.#index.byThread.get(key));
+      cover(this.#index.byRe.get(key));
+      cover(this.#index.byReName.get(answer));
     }
   }
 
@@ -346,13 +356,31 @@ export class Covered {
   covers(h: Held): boolean {
     const keys = rowKeys(h);
     if (this.#keys.has(keys.at)) return true;
-    const covered =
-      this.#mine(h.sender) &&
-      ((keys.thread !== undefined && this.#keys.has(keys.thread)) ||
-        (keys.re !== undefined &&
-          (this.#keys.has(keys.re) || this.#answers.has(keys.reName as string))));
+    const covered = this.#names(h.sender, keys);
     if (covered) this.#put({ device: h.sender, name: h.name }, keys.at);
     return covered;
+  }
+
+  /**
+   * As `covers`, and a row found covered is walked from as the targets are: a row of the index read before it that names it, or names
+   * what joins after it, joins too. A row read after the rows that name it (pages come newest first) covers them as it joins.
+   */
+  reaches(h: Held): boolean {
+    const keys = rowKeys(h);
+    if (this.#keys.has(keys.at)) return true;
+    const covered = this.#names(h.sender, keys);
+    if (covered) this.#walk([[{ device: h.sender, name: h.name }, keys.at]]);
+    return covered;
+  }
+
+  /** Whether a message of `sender` with these keys names a covered message: by its thread, its `re`, or its `re`'s answer name; `mine` alone. */
+  #names(sender: Bytes, keys: RowKeys): boolean {
+    return (
+      this.#mine(sender) &&
+      ((keys.thread !== undefined && this.#keys.has(keys.thread)) ||
+        (keys.re !== undefined &&
+          (this.#keys.has(keys.re) || this.#answers.has(keys.reName as string))))
+    );
   }
 
   /** A target, or a name fed from a dropped outbox entry (covered by something outside the sequence), joins the closure, so that what names it is covered too (design 3.2). */

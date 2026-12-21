@@ -353,6 +353,25 @@ test("an empty body says so, from the list and from the answer", async () => {
   await says(`${BODY} .pd-item-muted`, "No description.");
 });
 
+test("a body the bot cut in the list says so on the copy, and the answer's replaces it", async () => {
+  await listed(2, { ...LIST, issues: [{ ...LIST.issues[0], bodyCut: true }] });
+  await open();
+  await says(`${BODY} .pd-item-muted`, "This text is cut.");
+  await requests(1);
+  await answers(issueDetail({ closedBy: [] }));
+  await page.until(has(WHO));
+  assert.equal(await count(page, `${BODY} .pd-item-muted`), 0);
+});
+
+test("a thread the bot could not read at all is said to be left out, with the item's page", async () => {
+  await listed();
+  await open();
+  await requests(1);
+  await answers(issueDetail({ comments: [], closedBy: [], commentsLeftOut: true }));
+  await says(`${BODY} .pd-item-muted`, "The comments are too large to show · Open on GitHub");
+  assert.equal(await count(page, WHO), 0);
+});
+
 test("a body and a comment past 16,000 bytes are plain monospace in a box of their own", async () => {
   const most = `**b** ${"a".repeat(15_994)}`;
   const over = `**c** ${"é".repeat(7_998)}`;

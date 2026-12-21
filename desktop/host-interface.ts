@@ -451,7 +451,9 @@ export const REQUESTS = {
   "pairing:retry": toLink("retry", null),
   "pairing:join": toLink("join", object({ address, relayKey, person, name: codePoints(64, 1) })),
   "pairing:recover": toLink("recover", object({ person, address, relayKey })),
-  "pairing:answer-devices": toLink("answerDevices", object({ someoneElse: flag })),
+  // The devices the person kept, of those the list showed: none after `Yes`. The protocol bounds no device count and the link keeps
+  // only the ids it showed, so the shape's bound is an input limit, never one a long list can pass.
+  "pairing:answer-devices": toLink("answerDevices", object({ kept: list(id, 65_536) })),
   "pairing:answer-new-key": toLink("answerNewKey", object({ make: flag })),
   "pairing:another-key": toLink("anotherKey", null),
   "pairing:quit-recovery": toLink("quitRecovery", null),
@@ -995,8 +997,11 @@ export type RecoveryStep =
   | { is: "starting" | "type-key" | "reading" | "ask-new-key" | "sending" | "placed" } // `type-key`: `pairing:key-answer`
   | {
       is: "ask-devices";
-      others: number;
-      earlier: { is: "not-active" | "unnamed" } | { is: "named"; shortForm: string };
+      /** The log's length, and each device it names active, in log order (`position` from 0). */
+      length: number;
+      devices: { id: string; kind: Kind; shortForm: string; position: number; earlier: boolean }[];
+      /** `named`: a row holds this Mac's earlier keys. `unnamed`: they may be active and no id of them was stored. */
+      earlier: { is: "not-active" | "unnamed" | "named" };
     }
   | {
       is: "opening";
@@ -1015,7 +1020,10 @@ export type RecoveryStep =
         | "no-longer-current"
         | "person-gone"
         | "your-new-key"
-        | "not-typed";
+        | "not-typed"
+        | "older-log";
+      /** `older-log` after the reset was stored: nothing can be cancelled, the other reasons say it in their name. */
+      stored?: true;
     };
 interface Epoch {
   channel: string;

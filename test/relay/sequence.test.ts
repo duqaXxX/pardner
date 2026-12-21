@@ -54,6 +54,34 @@ test("6.1: standing carries the id of the current recovery key", async () => {
   assert.deepEqual(w.seq.standing(w.alice.id)?.recoveryId, w.alice.recovery.recoveryId);
 });
 
+test("6.1: standing holds every recovery key the log named, the replaced one with the current", async () => {
+  const w = await enrolled();
+  const fresh = keyed();
+  const newSheet = keyed();
+  const reset = w.alice.entry(
+    w.log(),
+    {
+      kind: "reset",
+      set: [fresh.id],
+      newDevice: {
+        device: fresh.device,
+        proof: makeProof(platform, fresh.sign, w.alice.id, fresh.device),
+      },
+      recovery: newSheet.keys,
+    },
+    w.alice.recovery,
+  );
+  const conn = { ...w.alice.conn(fresh), recovery: w.alice.recovery.recoveryId };
+  assert.equal(w.send(conn, DEVICE, reset).code, Code.accepted);
+  const standing = w.seq.standing(w.alice.id);
+  assert.deepEqual(standing?.recoveryId, newSheet.recoveryId);
+  assert.deepEqual(
+    [...(standing?.recoveries.keys() ?? [])].sort(),
+    [idKey(w.alice.recovery.recoveryId), idKey(newSheet.recoveryId)].sort(),
+  );
+  assert.equal(standing?.recoveries.has(idKey(keyed().recoveryId)), false);
+});
+
 test("6.6: a genesis that is malformed, not signed by its own device or not a genesis places nothing", async () => {
   const r = await rig();
   const alice = person();

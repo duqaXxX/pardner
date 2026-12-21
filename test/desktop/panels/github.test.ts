@@ -43,11 +43,13 @@ const bytes = (value: unknown) =>
   new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
 const at = (iso: string) => Date.parse(iso);
 
-const RECORDED = (
+const CASES = (
   JSON.parse(
     readFileSync(join(import.meta.dirname, "../../chat/relay/panel-answers.json"), "utf8"),
   ) as { cases: { name: string; blob: unknown }[] }
-).cases.find((one) => one.name === "github")?.blob;
+).cases;
+const recorded = (name: string) => CASES.find((one) => one.name === name)?.blob;
+const RECORDED = recorded("github");
 
 const pull = (more: Partial<GithubPull> = {}): GithubPull => ({
   number: 18,
@@ -92,6 +94,16 @@ const list = (more: Record<string, unknown> = {}) => ({
 test("the blob the bot's code writes is read with all it holds", () => {
   assert.ok(RECORDED, "the fixture has a github case");
   assert.deepEqual(readGithub(bytes(RECORDED)), RECORDED);
+});
+
+test("a list with a page that failed keeps the rows it has beside the error, and a cut body says so", () => {
+  const read = readGithub(bytes(recorded("github with a cut body and a page that failed")));
+  assert.ok(read);
+  assert.deepEqual(
+    read.issues.map((one) => [one.number, one.bodyCut]),
+    [[7, true]],
+  );
+  assert.equal(failureOf(read, "issues"), "gh failed (exit 1): HTTP 502: bad gateway");
 });
 
 test("a field an older bot does not send may be left out, and an unknown one is skipped", () => {

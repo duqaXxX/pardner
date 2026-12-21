@@ -223,6 +223,7 @@ const Content = memo(function Content(props: ContentProps) {
         </section>
       )}
       {detail.earlier > 0 && <More words={earlierWords(detail.earlier)} url={url} />}
+      {detail.commentsLeftOut === true && <More words={ITEM_WORDS.commentsLeftOut} url={url} />}
       {detail.comments.map((comment, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: as the checks
         <article key={at}>
@@ -300,7 +301,14 @@ export function ItemCard({
       {detail ? (
         <Content detail={detail} repository={repository} onReference={card.openReference} />
       ) : (
-        issue && <Piece body={issue.body} empty={ITEM_WORDS.noCopyBody} fills />
+        issue && (
+          <Piece
+            body={issue.body}
+            cut={issue.bodyCut === true}
+            empty={ITEM_WORDS.noCopyBody}
+            fills
+          />
+        )
       )}
     </CardFrame>
   );

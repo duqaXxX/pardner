@@ -94,7 +94,6 @@ export async function relayOver<R extends Rig>(
     const held = limits.open("127.0.0.1", () => {});
     assert.ok(held);
     const peer: Peer = {
-      remote: "127.0.0.1",
       held,
       nonce: fill(1, 32),
       binding: fill(2, 32),

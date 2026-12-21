@@ -7,21 +7,37 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
-import { decodeDeviceEntry, encodeDevicePossession, idKey } from "../../src/protocol/device-log.ts";
+import {
+  decodeDeviceEntry,
+  encodeDevicePossession,
+  idKey,
+  type LoggedEntry,
+} from "../../src/protocol/device-log.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { type Effect, Link, type LinkOptions } from "../../src/protocol/link.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
 import { platform } from "../relay/support.ts";
 import { fill, keyed } from "../relay/world.ts";
-import { receivingOf, scene } from "./reading-world.ts";
+import { receivingOf, type Scene, scene } from "./reading-world.ts";
 
 const NONCE = fill(4);
 const BINDING = fill(9);
 
-/** A new device of alice's, not in her log, with her recovery key typed, as a link on the scene's wire. */
-function rig(reset: boolean, trusted: "bot" | "none" | "twice" = "bot", replacement = false) {
+type Floor = NonNullable<NonNullable<LinkOptions["recover"]>["floor"]>;
+
+/**
+ * A new device of alice's, not in her log, with her recovery key typed, as a link on the scene's wire.
+ * `floor` moves the scene's log and answers the floor the link is given, if any.
+ */
+function rig(
+  reset: boolean,
+  trusted: "bot" | "none" | "twice" = "bot",
+  replacement = false,
+  floor?: (s: Scene) => Floor | undefined,
+) {
   const s = scene();
   s.epoch();
+  const given = floor?.(s);
   const fresh = keyed();
   const next = keyed();
   const proof = platform.sign(fresh.sign, encodeDevicePossession(s.alice.id, fresh.device));
@@ -40,6 +56,7 @@ function rig(reset: boolean, trusted: "bot" | "none" | "twice" = "bot", replacem
         ...(replacement && { replacement: next.keys }),
       },
     }),
+    ...(given && { floor: given }),
   };
   const link = new Link({
     who: { ...s.who, self: fresh.id, receiving: receivingOf(fresh) },
@@ -256,7 +273,7 @@ test("a refusal on the recovery connection is told and the next connection is th
   assert.deepEqual(
     dials(a.link.tick(100_000)),
     [],
-    "a refusal 5 counts toward the relay's ban: asked again after ASK, not after the back-off",
+    "a refusal 5 is not worth asking again at once: asked again after ASK, not after the back-off",
   );
   assert.deepEqual(dials(a.link.tick(10 ** 6)), ["3:active"]);
   const gone = rig(true);
@@ -353,4 +370,138 @@ test("recover refuses values of the wrong shape as bad input and the constructor
   ] as unknown as NonNullable<LinkOptions["recover"]>[])
     assert.deepEqual(a.link.recover(bad), { ok: false, error: "bad-input" });
   assert.deepEqual(a.link.recover(ok), { ok: true, value: undefined });
+});
+
+// MARK: the floor: the log this Mac read before
+
+/** The floor of a log as it stands: its length and the id of its last entry. */
+const floorOf = (log: readonly LoggedEntry[]): Floor => ({
+  length: log.length,
+  last: (log.at(-1) as LoggedEntry).id,
+});
+/** A log served whole in one frame, then the end of the request. */
+const served = (entries: { signed: Uint8Array; sig: Uint8Array }[]): Frame[] => [
+  { type: "log", request: 1, entries },
+  { type: "result", request: 1, code: 0 },
+];
+const deviceItems = (s: Scene) => s.wire.items.filter((i) => i.kind === 1);
+
+/** Alice adds a phone and removes the bot; the floor is the log after the removal. */
+function removedBot(reset: boolean) {
+  const phone = keyed();
+  return rig(reset, "bot", false, (s) => {
+    s.entry(s.alice.add(s.log, phone));
+    s.entry(s.alice.remove(s.log, s.bot));
+    return floorOf(s.log);
+  });
+}
+
+test("a log cut before the floor ends the recovery as behind, on a reading and on a reset connection, and sends nothing", () => {
+  for (const reset of [false, true]) {
+    const a = removedBot(reset);
+    if (reset) {
+      a.link.start(0);
+      a.hello(1);
+      a.give(1, [{ type: "refused", reason: 2 }], 1);
+      a.link.closed(1, 2);
+      a.link.tick(1002);
+    } else a.link.start(0);
+    const conn = reset ? 2 : 1;
+    a.hello(conn, 1002);
+    const cut = deviceItems(a.s).slice(0, -1); // the removal of the bot is not served
+    const fx = a.give(conn, served(cut), 1003);
+    assert.deepEqual(outcomes(fx), [{ behind: true }]);
+    assert.deepEqual(a.sent(fx), [], "no reset is built on it");
+    assert.equal(a.link.state, "stopped");
+    assert.deepEqual(
+      [10 ** 4, 10 ** 6, 10 ** 8].flatMap((t) => dials(a.link.tick(t))),
+      [],
+    );
+  }
+});
+
+test("a fork as long as the floor, its last entry signed by the removed bot, ends as behind", () => {
+  const a = removedBot(true);
+  const thief = keyed();
+  const honest = deviceItems(a.s);
+  const proof = platform.sign(thief.sign, encodeDevicePossession(a.s.alice.id, thief.device));
+  assert.ok(proof.ok);
+  const before = a.s.log.slice(0, -1);
+  const fork = a.s.alice.entry(
+    before,
+    { kind: "add", device: thief.device, proof: proof.value },
+    a.s.bot,
+  );
+  a.link.start(0);
+  a.hello(1);
+  a.give(1, [{ type: "refused", reason: 2 }], 1);
+  a.link.closed(1, 2);
+  a.link.tick(1002);
+  a.hello(2, 1002);
+  const fx = a.give(2, served([...honest.slice(0, -1), fork]), 1003);
+  assert.deepEqual(
+    outcomes(fx),
+    [{ behind: true }],
+    "the fork holds entry by entry: only the floor sees it",
+  );
+  assert.deepEqual(a.sent(fx), []);
+});
+
+test("a log grown past the floor is read, and with no floor a cut log is read as it is", () => {
+  const a = rig(false, "bot", false, (s) => {
+    const floor = floorOf(s.log);
+    s.entry(s.alice.add(s.log, keyed()));
+    s.entry(s.alice.remove(s.log, s.bot));
+    return floor;
+  });
+  a.link.start(0);
+  a.hello(1);
+  const [done] = outcomes(a.give(1, a.log(), 1));
+  assert.ok(done && "log" in done);
+  assert.equal(done.log.length, 4);
+  const b = rig(false, "bot", false, (s) => {
+    s.entry(s.alice.remove(s.log, s.bot));
+    return undefined;
+  });
+  b.link.start(0);
+  b.hello(1);
+  const [cut] = outcomes(b.give(1, served(deviceItems(b.s).slice(0, -1)), 1));
+  assert.ok(cut && "log" in cut && cut.log.length === 2);
+});
+
+test("a grown log on the reset connection builds the reset against the whole log", () => {
+  const a = rig(true, "bot", false, (s) => {
+    const floor = floorOf(s.log);
+    s.entry(s.alice.add(s.log, keyed()));
+    return floor;
+  });
+  a.link.start(0);
+  a.hello(1);
+  a.give(1, [{ type: "refused", reason: 2 }], 1);
+  a.link.closed(1, 2);
+  a.link.tick(1002);
+  a.hello(2, 1002);
+  const [submit] = a.sent(a.give(2, a.log(), 1003));
+  assert.ok(submit?.type === "submit");
+  const reset = decodeDeviceEntry(submit.signed);
+  assert.ok(reset.ok && reset.value.kind === "reset" && reset.value.seq === 3);
+});
+
+test("recover refuses a floor of the wrong shape as bad input", () => {
+  const a = rig(false);
+  const key = { id: fill(1), sign: "x" };
+  for (const floor of [
+    { length: 0, last: fill(1) },
+    { length: -1, last: fill(1) },
+    { length: 1.5, last: fill(1) },
+    { length: Number.NaN, last: fill(1) },
+    { length: "2", last: fill(1) },
+    { length: 2, last: new Uint8Array(31) },
+    { length: 2 },
+  ] as unknown as Floor[])
+    assert.deepEqual(a.link.recover({ key, floor }), { ok: false, error: "bad-input" });
+  assert.deepEqual(a.link.recover({ key, floor: { length: 2, last: fill(1) } }), {
+    ok: true,
+    value: undefined,
+  });
 });

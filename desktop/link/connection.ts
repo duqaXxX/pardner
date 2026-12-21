@@ -664,7 +664,7 @@ export class RelayConnection {
       }
       default:
         // The link stops itself after these (`recovery`: the log of a reading, a refusal 2 or 3, a
-        // fault; a 6 marks a put-back): the connection ends and gives the store back.
+        // fault, a log behind the floor; a 6 marks a put-back): the connection ends and gives the store back.
         if (fx.do === "recovery-log" || (fx.do === "recovery" && finishes(fx.outcome)))
           this.#final = true;
         this.#tell(fx);
@@ -777,4 +777,6 @@ export class RelayConnection {
 }
 
 const finishes = (outcome: Extract<AppEffect, { do: "recovery" }>["outcome"]): boolean =>
-  "fault" in outcome || ("refused" in outcome && [2, 3, 6].includes(outcome.refused));
+  "fault" in outcome ||
+  "behind" in outcome ||
+  ("refused" in outcome && [2, 3, 6].includes(outcome.refused));

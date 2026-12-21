@@ -124,6 +124,16 @@ test("a dropdown is its value; a multiple one joins its values with a comma, in 
   );
 });
 
+test("the answer of a one-line field is published on one line", () => {
+  const elements = elementsOf(
+    "name: F\ndescription: d\nbody:\n  - type: input\n    attributes:\n      label: L\n",
+  );
+  assert.equal(
+    bodyOf(elements, { "0": "first\r### Injected\nsecond" }),
+    "### L\n\nfirst ### Injected second",
+  );
+});
+
 test("an element with no label has no heading; a label of several lines is one line", () => {
   assert.equal(
     bodyOf(
@@ -141,6 +151,49 @@ test("an element with no label has no heading; a label of several lines is one l
     ),
     "### A B\n\nx",
   );
+});
+
+test("no label or choice of the form holds a line break of any kind", () => {
+  const form = elementsOf(
+    [
+      "name: F",
+      "description: d",
+      "body:",
+      "  - type: upload",
+      "    attributes:",
+      '      label: "Screens\\rand\\r\\rlogs"',
+      "  - type: input",
+      "    attributes:",
+      '      label: "In\\r\\nfull"',
+      "  - type: dropdown",
+      "    attributes:",
+      '      label: "Pick"',
+      '      options: ["a\\rthree", "b\\nfour"]',
+      "  - type: dropdown",
+      "    attributes:",
+      '      label: "Picks"',
+      "      multiple: true",
+      '      options: ["c\\rfive", "d"]',
+      "  - type: checkboxes",
+      "    attributes:",
+      '      label: "Ticks"',
+      "      options:",
+      '        - label: "e\\rsix"',
+      "",
+    ].join("\n"),
+  );
+  const body = bodyOf(form, { "1": "x", "2": "a\rthree", "3": ["c\rfive", "d"] });
+  assert.equal(
+    body,
+    [
+      "### Screens and logs\n\n_No response_",
+      "### In full\n\nx",
+      "### Pick\n\na three",
+      "### Picks\n\nc five, d",
+      "### Ticks\n\n- [ ] e six",
+    ].join("\n\n"),
+  );
+  assert.ok(!body.includes("\r"));
 });
 
 test("a field the window has no control for, left optional, is _No response_", () => {

@@ -33,7 +33,9 @@ import {
   spaceNonce,
 } from "../../src/protocol/member-log.ts";
 import {
+  decodeHeader,
   decodeMessage,
+  encodeHeader,
   KIND_PROFILE,
   KIND_STATE,
   KIND_USAGE,
@@ -64,7 +66,7 @@ import {
   person,
   signedBy,
 } from "../relay/world.ts";
-import { BINDING, deviceOf, rig } from "./app-link-rig.ts";
+import { BINDING, deviceOf, getsOf, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
   addChannel,
@@ -102,6 +104,38 @@ test("a write of kept carries only the ids after the ones the store confirmed, a
   const second = kept(r.writes.at(-1));
   assert.equal(second.from, n);
   assert.equal(second.ids.length, 1);
+});
+
+test("what was read at each position is written as the ids are, and a store written before it gets them all once, from 0", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  s.wire.put(4, prompt(s, epoch));
+  const r = rig(s);
+  r.connect();
+  const first = kept(r.writes.at(-1));
+  assert.equal(first.itemsFrom, 0);
+  assert.equal(first.items.length, s.wire.items.length);
+  assert.deepEqual(
+    first.items.map((i) => i.kind),
+    s.wire.items.map((i) => i.kind),
+  );
+  const n = s.wire.items.length;
+  s.wire.put(4, prompt(s, epoch, fill(30, 16), 2));
+  r.give(s.wire.push(n), 1);
+  const more = kept(r.writes.at(-1));
+  assert.deepEqual([more.itemsFrom, more.items.length], [n, 1]);
+
+  // A store an app wrote before the items: the ids, no items. The next pass writes them all, once.
+  const ids = [...first.ids, ...more.ids];
+  const old = rig(s, {
+    stored: { ids, head: more.head, putBack: false, fault: false, incarnation: s.wire.incarnation },
+  });
+  old.connect();
+  const filled = old.writes.filter((w) => w.kept.items.length > 0);
+  assert.equal(filled.length, 1, "written once");
+  assert.equal(kept(filled[0]).itemsFrom, 0);
+  assert.deepEqual(kept(filled[0]).items, [...first.items, ...more.items]);
+  assert.deepEqual(kept(filled[0]).ids, [], "and no id again");
 });
 
 test("a failed write is asked again from the same count: the ids it may have appended are written over", () => {
@@ -615,6 +649,7 @@ test("device pairing 4.2 the devices effect: every device the log names, at the 
     person: s.alice.id,
     length: 2,
     last: s.log[1]?.id,
+    entries: s.log.map((e) => e.id),
     self: s.bot.id,
     devices: [
       {
@@ -637,6 +672,39 @@ test("device pairing 4.2 the devices effect: every device the log names, at the 
       },
     ],
   });
+});
+
+test("device pairing 4.2 a link that remembers no read tells the devices of a cut or forked log; one that remembers its read never rests on them", () => {
+  const s = scene();
+  s.epoch();
+  const phone = keyed();
+  s.entry(s.alice.add(s.log, phone));
+  const before = [...s.log];
+  s.entry(s.alice.remove(s.log, phone)); // the last item on the wire
+  const r = rig(s);
+  assert.equal(devicesOf(r.connect()).at(-1)?.length, 4);
+  const ids = r.writes.flatMap((w) => w.kept.ids);
+  const stored = { ids, head: kept(r.writes.at(-1)).head, putBack: false, fault: false };
+  const removal = s.wire.items.pop();
+  assert.ok(removal?.kind === 1);
+  const fork = s.alice.entry(before, { kind: "remove", device: s.alice.first.id }, phone);
+  for (const [what, served] of [
+    ["cut", []],
+    ["forked", [{ kind: 1, ...fork }]],
+  ] as const) {
+    s.wire.items.push(...served);
+    const fresh = devicesOf(rig(s).connect()).at(-1);
+    assert.equal(fresh?.length, what === "cut" ? 3 : 4, `${what}: read to rest and told`);
+    const again = rig(s, { stored });
+    const fx = again.connect();
+    assert.deepEqual(devicesOf(fx), [], `${what}: never at rest against what was read`);
+    assert.ok(
+      fx.some((e) => e.do === "dial" && e.purpose === "upload") ||
+        again.writes.some((x) => x.kept.putBack),
+      `${what}: give back or put back`,
+    );
+    s.wire.items.splice(s.wire.items.length - served.length);
+  }
 });
 
 test("device pairing 4.2 the devices effect comes again only when the log changed, removed devices kept", () => {
@@ -667,6 +735,64 @@ test("device pairing 4.2 the devices effect comes again only when the log change
     onlyHolder: [],
     short: shortForm(platform, other.keys),
   });
+});
+
+test("a message whose sender the log read at its position does not show active is not shown, by a page or by the follow; one it sent before its removal stays shown", () => {
+  const s = scene();
+  const x = keyed("app");
+  s.entry(s.alice.add(s.log, x));
+  const old = s.epoch(); // x is a recipient
+  let counter = 0;
+  const byX = (n: number) =>
+    s.wire.put(
+      4,
+      message(x, s.channel, old, {
+        kind: 1,
+        name: fill(n, 16),
+        counter: ++counter,
+        incarnation: s.wire.incarnation,
+      }),
+    );
+  byX(41);
+  s.entry(s.alice.remove(s.log, x));
+  s.epoch(); // the next epoch, without x
+  byX(42); // under the epoch x held, placed after its removal
+  const names = (fx: AppEffect[]) => messages(fx).map((m) => toHex(m.name));
+  const r = rig(s);
+  const paged = names(r.connect());
+  assert.ok(paged.includes(toHex(fill(41, 16))), "sent while x was active: shown");
+  assert.equal(paged.includes(toHex(fill(42, 16))), false, "sent after its removal: not shown");
+  const n = s.wire.items.length;
+  byX(43);
+  assert.deepEqual(names(r.give(s.wire.push(n), 5)), [], "nor one the follow brings");
+});
+
+test("a copy of a removed device's message, placed after the removal and read whole before the original's page, takes nothing from it: the original is shown [model L16]", () => {
+  const s = scene();
+  const x = keyed("app");
+  s.entry(s.alice.add(s.log, x));
+  const old = s.epoch(); // x is a recipient
+  const sent = message(x, s.channel, old, {
+    kind: 1,
+    name: fill(41, 16),
+    counter: 1,
+    incarnation: s.wire.incarnation,
+  });
+  s.wire.put(4, sent);
+  s.entry(s.alice.remove(s.log, x));
+  s.epoch(); // the next epoch, without x
+  const r = rig(s);
+  r.answering(false);
+  const names = (fx: AppEffect[]) => messages(fx).map((m) => toHex(m.name));
+  const launched = r.serve(r.connect());
+  assert.equal(r.link.loaded, true);
+  assert.deepEqual(names(launched), [], "the original waits for a page");
+  const from = s.wire.items.length;
+  s.wire.put(4, { ...sent }); // the same bytes again, after the removal, read whole in the follow
+  assert.deepEqual(names(r.give(s.wire.push(from), 5)), [], "the copy is not shown");
+  const page = r.link.page(s.channel, 6);
+  assert.ok(typeof page === "object");
+  assert.deepEqual(names(r.serve(page.effects, 6)), [toHex(fill(41, 16))], "the original is");
 });
 
 test("device pairing 3.4, 3.6 addDevice builds an entry the log accepts and sends nothing", () => {
@@ -4252,6 +4378,78 @@ test("deletion 3.6 a deletion of another device of the person's covers what the 
   );
 });
 
+test("deletion 3.6 a stub relabelled to answer the message the owner deletes widens nothing: the deletion signed names that message alone [model L16]", () => {
+  const signed = (forge: boolean) => {
+    const s = scene();
+    const epoch = s.epoch();
+    const app = s.alice.first;
+    const say = talk(s, epoch);
+    say(app, 21, { kind: 2, to: s.bot.id }); // the message the owner will delete
+    say(app, 23); // an unrelated text, which the owner then answers
+    const filler = say(app, 25); // a message the relay relabels in the light read
+    const r = appRig(s);
+    r.answering(false);
+    // The relabelled stub: its id, and the running hash, hold; its header names 23 as an answer to 21.
+    const opened = r.connect(0, 0, (frames) =>
+      frames.map((f) => {
+        if (!forge || f.type !== "item" || f.position !== filler) return f;
+        const real = s.wire.stub(filler);
+        assert.ok(real.type === "stub");
+        const h = decodeHeader(real.header);
+        assert.ok(h.ok);
+        return {
+          ...real,
+          header: encodeHeader({ ...h.value, name: fill(23, 16), re: refOf(app, 21) }),
+        };
+      }),
+    );
+    // The relay answers every get whole, but leaves the relabelled position out, ending that get with a result other than 0.
+    let todo = getsOf(opened);
+    const all = [...opened];
+    for (let n = 0; todo.length && n < 20; n++) {
+      const next = todo.flatMap((g) => {
+        const skip = forge && g.positions.some((p) => p.position === filler);
+        return r.give(
+          [
+            ...g.positions
+              .filter((p) => !(forge && p.position === filler))
+              .map((p) => s.wire.got(g.request, p.position)),
+            { type: "result", request: g.request, code: skip ? 1 : 0 },
+          ],
+          0,
+        );
+      });
+      all.push(...next);
+      todo = getsOf(next);
+    }
+    assert.equal(
+      all.some((e) => e.do === "deliver" && e.out.do === "fault"),
+      false,
+    );
+    assert.equal(r.link.loaded, true);
+    // The owner answers 23; the relay takes the submit and never answers it, so the item stays queued.
+    const sent = r.link.send(
+      s.channel,
+      { kind: 1, content: "{}", re: refOf(app, 23), name: fill(31, 16) },
+      10,
+    );
+    assert.ok(typeof sent === "object");
+    r.settle(sent.effects, 10);
+    const { effects } = deleted(r, s, [refOf(app, 21)]);
+    const del = itemsOf(outboxes(effects).at(-1), s.channel).find((i) => i.kind === 0);
+    assert.ok(del, "a deletion is queued");
+    const d = decodeDeletion(del.built?.signed as Bytes);
+    assert.ok(d.ok);
+    return named(d.value.targets);
+  };
+  assert.deepEqual(signed(false), [21], "honest stubs");
+  assert.deepEqual(
+    signed(true),
+    [21],
+    "the relabelled stub, never fetched, makes the owner's device sign nothing more",
+  );
+});
+
 test("deletion 3.2 the names the store gave back as fed count: what names one is covered by the next deletion read", () => {
   const s = scene();
   const epoch = s.epoch();
@@ -4274,21 +4472,30 @@ test("deletion 3.2 the names the store gave back as fed count: what names one is
       }),
     ),
   );
+  // What the screens are told the deletion covers, at its read and again as the pages bring what it covers (stub headers design 2.3).
   const covered = (fed: boolean) =>
-    named(
-      deletionViews(
-        appRig(s, {
-          stored: {
-            ids: [],
-            putBack: false,
-            fault: false,
-            ...(fed && { fed: [{ channel: s.channel, device: s.bot.id, name: gone }] }),
-          },
-        }).connect(),
-      )[0]?.covered ?? [],
-    );
+    named([
+      ...new Map(
+        deletionViews(
+          appRig(s, {
+            stored: {
+              ids: [],
+              putBack: false,
+              fault: false,
+              ...(fed && { fed: [{ channel: s.channel, device: s.bot.id, name: gone }] }),
+            },
+          }).connect(),
+        )
+          .flatMap((v) => v.covered)
+          .map((r) => [toHex(r.name), r]),
+      ).values(),
+    ]);
   assert.deepEqual(covered(false), [21], "without the name the part that names it is not covered");
-  assert.deepEqual(covered(true), [21, 22], "with it the part that names it is covered too");
+  assert.deepEqual(
+    covered(true),
+    [21, 22],
+    "with it the part that names it is covered too, once its got passes",
+  );
 });
 
 test("deletion 12.5: a thread deleted by its root alone leaves the screen whole at the click, the members that name no `re` included", () => {
@@ -4766,7 +4973,7 @@ const submittedNames = (fx: AppEffect[]) =>
     return m.value.header.name[0];
   });
 
-test("tombstone headers: an item the relay answered deleted that the judge covers leaves the app's outbox, and the channel goes on [tombstone headers, review row 12]", () => {
+test("tombstone headers: an item the relay answered deleted that the judge alone covers leaves the app's outbox as not delivered, and the channel goes on [tombstone headers, review row 12]", () => {
   const { s, say, erased, outbox } = answeredDeleted();
   const r = appRig(s, { outbox });
   const first = r.connect(0, 0, erased);
@@ -4780,11 +4987,10 @@ test("tombstone headers: an item the relay answered deleted that the judge cover
   );
   assert.deepEqual(fxOf(answered, "channel-fault"), []);
   const told = fxOf(answered, "outbox").flatMap((o) => o.items);
-  assert.ok(told.length > 0, "the screens are told the outbox as it stands");
   assert.deepEqual(
-    told.filter((i) => i.state === "refused"),
-    [],
-    "no screen is told the reply was refused",
+    told.filter((i) => i.state === "refused").map((i) => i.name[0]),
+    [31],
+    "the screens are told the reply was not delivered, once",
   );
   // It is not fed: its name would start a closure, and the relay's answer must decide nothing the device hides.
   // The next read moves the store, whose write carries what the device keeps.
@@ -4805,13 +5011,19 @@ test("tombstone headers: an item the relay answered deleted that the judge cover
   assert.deepEqual(submittedNames(again.connect(0, 0, erased)), [32]);
 });
 
-test("tombstone headers: read signed, the same reply is dropped at the deletion read; an item no deletion covers that is answered deleted stays and stops the channel [tombstone headers, review row 12]", () => {
+test("tombstone headers: read signed, the same reply is dropped once its chain is fetched; an item no deletion covers that is answered deleted stays and stops the channel [tombstone headers, review row 12]", () => {
   const { s, outbox } = answeredDeleted();
   const signed = appRig(s, { outbox });
+  const fx = signed.connect(0, 0);
   assert.deepEqual(
-    submittedNames(signed.connect(0, 0)),
+    submittedNames(fx),
+    [31],
+    "control: at the deletion read the three messages are stubs, the relay's word, so the reply goes out (stub headers design, case A4)",
+  );
+  assert.deepEqual(
+    itemsOf(outboxes(fx).at(-1), s.channel).map((i) => i.name[0]),
     [32],
-    "control: the acting closure covers the reply when the three messages are read signed",
+    "the acting closure covers the reply once a page brings the three messages read signed",
   );
   // No deletion on the wire: a relay at fault answers deleted to the first item, and nothing covers it.
   const bare = scene();
@@ -4848,8 +5060,8 @@ const namesI: [string, (app: Keyed) => Partial<Parameters<Rig["link"]["send"]>[1
   ["its thread", (app) => ({ thread: refOf(app, 31) })],
 ];
 for (const [how, j] of namesI)
-  test(`tombstone headers: an item that names one the judge dropped by ${how} leaves with it, so a start between the two answers leaves no item stuck [tombstone headers, review row 1]`, () => {
-    const { s, erased, outbox } = answeredDeleted((app) => [j(app), {}]);
+  test(`tombstone headers: an item that names one the judge dropped by ${how} leaves with it as not delivered, so a start between the two answers leaves no item stuck [tombstone headers, review row 1]`, () => {
+    const { s, say, erased, outbox } = answeredDeleted((app) => [j(app), {}]);
     const r = appRig(s, { outbox });
     const first = r.connect(0, 0, erased);
     assert.deepEqual(submittedNames(first), [31]);
@@ -4860,6 +5072,23 @@ for (const [how, j] of namesI)
       [33],
       "J leaves with I, before a start can lose its chain",
     );
+    assert.deepEqual(
+      fxOf(answered, "outbox")
+        .flatMap((o) => o.items)
+        .filter((i) => i.state === "refused")
+        .map((i) => i.name[0]),
+      [31, 32],
+      "each is told not delivered, in outbox order",
+    );
+    // Neither name is fed: the next read's write carries what the device keeps.
+    const from = s.wire.items.length;
+    say(s.alice.first, 24);
+    r.give(s.wire.push(from), 60_002);
+    assert.deepEqual(
+      (r.writes.at(-1)?.kept.fed ?? []).filter((f) => f.name[0] === 31 || f.name[0] === 32),
+      [],
+      "no name was kept",
+    );
     // A start again, from the store: J is never sent, whatever the relay would answer it.
     const again = appRig(s, { outbox: left });
     const fx = again.connect(0, 0, erased);
@@ -4869,6 +5098,99 @@ for (const [how, j] of namesI)
       itemsOf(outboxes(fx).at(-1) ?? left, s.channel).map((i) => i.name[0]),
       [33],
       "I and J are both gone",
+    );
+  });
+
+test("tombstone headers: a relay that places a tombstone naming an item of the outbox as an answer to a deleted message, then answers the item deleted, leaves it shown as not delivered [not delivered]", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  const say = talk(s, epoch);
+  const app = s.alice.first;
+  say(app, 21);
+  putDeletion(s, 60, [refOf(app, 21)]);
+  // A message at a new position, which the relay serves as a tombstone whose header is its own invention.
+  const forged = say(app, 40);
+  const forge = (frames: Frame[]): Frame[] =>
+    frames.map((f) =>
+      f.type === "item" && f.position === forged && f.kind === 4
+        ? {
+            type: "item",
+            position: f.position,
+            kind: 5,
+            tombstone: {
+              id: signedId(platform, f.signed),
+              kind: 4,
+              channel: s.channel,
+              header: { sender: app.id, name: fill(31, 16), re: refOf(app, 21) },
+            },
+          }
+        : f,
+    );
+  const r = appRig(s);
+  const read = r.connect(0, 0, forge);
+  assert.deepEqual(fxOf(read, "channel-fault"), [], "the tombstone is judged covered");
+  const sent = post(r, s.channel, { kind: 1, content: "{}", name: fill(31, 16) }, 10);
+  assert.deepEqual(submittedNames(sent.effects), [31], "the deciding closure reads no tombstone");
+  const answered = r.give(results(sent.effects, 12), 11);
+  assert.deepEqual(fxOf(answered, "channel-fault"), []);
+  assert.deepEqual(
+    fxOf(answered, "outbox")
+      .flatMap((o) => o.items)
+      .filter((i) => i.state === "refused")
+      .map((i) => i.name[0]),
+    [31],
+    "shown as not delivered, where it left with no word before",
+  );
+  assert.deepEqual(itemsOf(outboxes(answered).at(-1), s.channel), []);
+  const from = s.wire.items.length;
+  say(app, 24);
+  r.give(s.wire.push(from), 12);
+  assert.deepEqual(
+    (r.writes.at(-1)?.kept.fed ?? []).filter((f) => f.name[0] === 31),
+    [],
+    "its name is not kept: the relay's word decides nothing the device hides",
+  );
+});
+
+// The deletion and the answer 12 in one chunk, in either order: the reading holds the deletion when the answer is
+// acted on, so the deciding closure takes the item first, fed and silent, with the item that names it.
+for (const order of ["deletion first", "answer first"] as const)
+  test(`tombstone headers: an item answered deleted in the chunk that brings the deletion covering it leaves fed and silent, ${order} [not delivered]`, () => {
+    const s = scene();
+    const epoch = s.epoch();
+    const say = talk(s, epoch);
+    const app = s.alice.first;
+    say(app, 21);
+    const r = appRig(s);
+    r.connect();
+    const sent = post(
+      r,
+      s.channel,
+      { kind: 1, content: "{}", re: refOf(app, 21), name: fill(31, 16) },
+      10,
+    );
+    post(r, s.channel, { kind: 1, content: "{}", re: refOf(app, 31), name: fill(32, 16) }, 11);
+    assert.deepEqual(submittedNames(sent.effects), [31], "X is in flight");
+    const from = s.wire.items.length;
+    putDeletion(s, 60, [refOf(app, 21)]);
+    const frames = s.wire.push(from);
+    const res = results(sent.effects, 12);
+    const fx = r.chunk(order === "deletion first" ? [...frames, ...res] : [...res, ...frames], 20);
+    assert.deepEqual(itemsOf(outboxes(fx).at(-1), s.channel), [], "both left the outbox");
+    assert.deepEqual(
+      fxOf(fx, "outbox")
+        .flatMap((o) => o.items)
+        .filter((i) => i.state === "refused"),
+      [],
+      "no screen is told of a refused row",
+    );
+    const next = s.wire.items.length;
+    say(app, 24);
+    r.give(s.wire.push(next), 30);
+    assert.deepEqual(
+      (r.writes.at(-1)?.kept.fed ?? []).map((f) => f.name[0]).sort(),
+      [31, 32],
+      "both names are kept, as a deletion read keeps them",
     );
   });
 

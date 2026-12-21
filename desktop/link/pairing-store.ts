@@ -63,13 +63,19 @@ export interface PairingRemoval {
 export interface PairingReset {
   /** The id of the recovery key typed to start. */
   key: Bytes;
-  /** The answer `No` to "Could someone else have one of your devices?": the active devices stay. */
+  /** Some device is kept besides this one: false after `Yes`, or a list with no row ticked. */
   keepOthers: boolean;
+  /** The devices the person kept of those the log read named active (every one, in a file written before the list). */
   active: Bytes[];
   /** The new recovery key's public keys, 65 bytes each, when the person chose to make one. */
   replacement?: { signing: Bytes; receiving: Bytes };
   /** The ids of the recovery keys the log held before this reset. */
   previous: Bytes[];
+}
+
+export interface PairingLog {
+  length: number;
+  last: Bytes;
 }
 
 export interface PairingRecovery {
@@ -102,6 +108,8 @@ export interface PairingState {
   device?: Bytes;
   /** The device id this Mac held before a recovery began. */
   earlier?: Bytes;
+  /** The person's device log as this Mac last read it: its length and its last entry's id, the floor of a later recovery. */
+  log?: PairingLog;
   /** A device entry made and not yet read back: at most one. */
   pending?: SignedEntry;
   /** Device id to the name a pairing string gave it. */
@@ -127,6 +135,7 @@ const FIELDS = [
   "name",
   "device",
   "earlier",
+  "log",
   "pending",
   "labels",
   "seen",
@@ -232,6 +241,15 @@ function readRemoval(value: unknown): PairingRemoval {
   return { devices, length, left };
 }
 
+function readLog(value: unknown): PairingLog {
+  const m = object(value, "device log", ["length", "last"]);
+  const { length } = m;
+  if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 1) {
+    return refuse("a malformed device log");
+  }
+  return { length, last: sized(m.last, 32, "device log") };
+}
+
 function readRecovery(value: unknown): PairingRecovery {
   const r = object(value, "recovery", ["made"], ["reset"]);
   const made = ids(r.made, "recovery key made");
@@ -266,6 +284,7 @@ function fits(s: PairingState): boolean {
   const recovering = s.stage === "recovering" || s.stage === "recovered" || s.intent === "recover";
   if (s.device !== undefined && s.stage !== "paired") return false;
   if (s.earlier !== undefined && !recovering && s.stage !== "paired") return false;
+  if (s.log !== undefined && !recovering && s.stage !== "paired") return false;
   switch (s.stage) {
     case "keys-made":
       if (s.intent === "recover") {
@@ -331,6 +350,7 @@ export function decodePairing(data: Uint8Array): PairingState {
   if (o.name !== undefined) state.name = text(o.name, "name");
   if (o.device !== undefined) state.device = sized(o.device, 32, "device id");
   if (o.earlier !== undefined) state.earlier = sized(o.earlier, 32, "earlier device id");
+  if (o.log !== undefined) state.log = readLog(o.log);
   if (o.pending !== undefined) state.pending = readEntry(o.pending, "pending entry");
   if (o.removal !== undefined) state.removal = readRemoval(o.removal);
   if (o.recovery !== undefined) state.recovery = readRecovery(o.recovery);

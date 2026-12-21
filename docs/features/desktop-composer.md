@@ -226,8 +226,9 @@ The functions of this page:
   bot to take it is refused with a notice that says how to send it as text.
 - A message on its way is a row above the card with the text as the thread reads it, its files by name and
   `Sending…`, with the share sent while a file uploads. A failed send says `Not sent.` with its reason and
-  `Dismiss`; one the relay refused says `Not delivered.`. The text and the label of a failed message come back into an
-  empty field, and never over what you typed meanwhile.
+  `Dismiss`; one the relay refused says `Not delivered.`, also one the relay answers as deleted when the app cannot
+  see the deletion's link to it. The text and the label of a failed message come back into an empty field, and never
+  over what you typed meanwhile.
 - A press on `Send` or Return sends once, also when the key is held or the button is pressed twice.
 - The first message sent to a bot in a launch, when that bot can be updated, shows a notice over the field once the send is
   out: `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.` It never delays or stops the send.

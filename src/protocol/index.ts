@@ -95,7 +95,7 @@ import {
   readPersonProfile,
   type WalkStep,
 } from "./profile.ts";
-import type { Identity, Kept, Out, Stub } from "./reading.ts";
+import type { Identity, Kept, KeptItem, Out, Stub } from "./reading.ts";
 import type { RecoverOptions } from "./recover.ts";
 import { fail, type PlatformError, type Result } from "./result.ts";
 import { candidatesOf, type SearchCandidate, type SearchFilters } from "./search.ts";
@@ -135,6 +135,8 @@ export interface StoredHead {
 /** What the app's store gives back at launch (design 3.1): every field as the last confirmed write left it. */
 export interface Stored {
   ids: Bytes[];
+  /** What was read at each position from 0, absent or shorter in a store written before it (`Kept.items`). */
+  items?: KeptItem[];
   head?: StoredHead | undefined;
   putBack: boolean;
   /** The names covered outside the relay's sequence (deletion design 3.2), given back as they were stored. */
@@ -145,13 +147,16 @@ export interface Stored {
 
 /**
  * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with only
- * the ids after the `from` the store last confirmed and the whole list of `fed` names, which a deletion of a
+ * the ids after the `from` the store last confirmed, the items after `itemsFrom` likewise (all of them once after a store written
+ * before them), and the whole list of `fed` names, which a deletion of a
  * channel shortens; `incarnation` or `fault` when that is what is asked.
  */
 export interface AppPersist {
   kept: {
     from: number;
     ids: Bytes[];
+    itemsFrom: number;
+    items: KeptItem[];
     head: StoredHead | undefined;
     putBack: boolean;
     fed: Fed[];
@@ -340,6 +345,8 @@ export type AppEffect =
       person: Bytes;
       length: number;
       last: Bytes;
+      /** The id of each entry of the log, in order: what a floor kept of an earlier read is checked against. */
+      entries: Bytes[];
       devices: DeviceView[];
       self: Bytes;
     };
@@ -457,7 +464,12 @@ export class AppLink {
   #rested = false; // a rest was delivered in this call
   #listed = ""; // the device log last told to the app, by length and last id
   #saved: number; // the ids the store confirmed
+  #savedItems: number; // the items the store confirmed, which may be fewer than the ids
   #held: AppPersist | undefined;
+  // The fed names a write the store confirmed holds, and whether a `store` was asked since: the outbox's write waits until every name it
+  // dropped is stored (stub headers design 2.5).
+  #fedStored: Set<string>;
+  #storing = false;
   // Delivered unopened, by channel and epoch, in position order: no key of their epoch yet (4.2).
   #waiting = new Map<string, { message: Message; position: number }[]>();
   // The key and size of each file of a body this run opened, by channel and blob: memory alone, rebuilt as the history is read at each launch, and never across the bridge (crypto.md 8).
@@ -562,11 +574,14 @@ export class AppLink {
     };
     const kept: Kept = {
       ids: s?.ids.slice() ?? [],
+      items: s?.items?.slice() ?? [],
       head,
       putBack: s?.putBack ?? false,
       fed: s?.fed?.slice() ?? [],
     };
     this.#saved = kept.ids.length;
+    this.#savedItems = (kept.items as KeptItem[]).length;
+    this.#fedStored = new Set((kept.fed as Fed[]).map(fedKey));
     this.#boxes = new Boxes(o.outbox);
     this.#run = o.run ?? new Run(platform);
     this.#ownName = o.ownName;
@@ -580,6 +595,7 @@ export class AppLink {
         self: this.#self,
         receiving: RECEIVE,
         light: true, // the first pass is stubs, and the screens' messages are asked by position (design 4.3)
+        active: true, // a message's sender must be active in the log as read at its place, as the bot holds a prompt's
       },
       keys: { kind: "app", signing: o.signing, receiving: o.receiving },
       sign: SIGN,
@@ -643,7 +659,12 @@ export class AppLink {
   persisted(ok: boolean, now: number): AppEffect[] {
     const held = this.#held;
     this.#held = undefined;
-    if (ok && held) this.#saved = held.kept.from + held.kept.ids.length;
+    if (ok && held) {
+      this.#saved = held.kept.from + held.kept.ids.length;
+      this.#savedItems = held.kept.itemsFrom + held.kept.items.length;
+      this.#fedStored = new Set(held.kept.fed.map(fedKey));
+      this.#storing = false;
+    } else if (held) this.#storing = true; // no `store` until a write holds them: the next rest's `persist` is emitted again
     return this.#view(this.#link.persisted(ok, now), now);
   }
   /**
@@ -972,8 +993,22 @@ export class AppLink {
   // A `persist` ends its list: the messages a key opened in this call, then the profiles that changed, go
   // before it (design 3.3). The outbox's `write` ends a list that holds no `persist` (new channel design 3.1).
   #view(effects: Effect[], now: number): AppEffect[] {
-    const out = effects.flatMap((fx) => this.#reduce(fx));
-    const tail = out.at(-1)?.do === "persist" ? out.splice(-1) : [];
+    const closing = effects.at(-1)?.do === "persist" ? effects.slice(-1) : [];
+    const out = effects.slice(0, effects.length - closing.length).flatMap((fx) => this.#reduce(fx));
+    // What a message that passed made a deletion cover, before `kept` is written: the screens hear of it again and the outbox drops it (stub headers design 2.3).
+    for (const g of this.#link.reading.deleted.grown()) {
+      const d = { scope: "messages" as const, name: g.name };
+      this.#cover(g.channel, d, () => true);
+      this.#notes.push(this.#erased(g.channel, d));
+    }
+    // A name the outbox dropped is stored before the outbox's write: by the `persist` that ends this list, or by one asked for it.
+    // After a failed one, the next rest's `persist` carries them.
+    if (!closing.length && !this.#held && !this.#storing && this.#fedUnstored()) {
+      closing.push(...this.#link.store());
+      if (closing.length) this.#storing = true;
+      else this.#fedStored = new Set(this.#link.reading.kept.fed?.map(fedKey)); // the store holds them already
+    }
+    const tail = closing.flatMap((fx) => this.#reduce(fx));
     const retried = this.#retry(); // a key that came opens what waited before the walk is judged and before anything is sent
     const walk = this.#walk();
     const people = this.#personWalk();
@@ -1009,12 +1044,6 @@ export class AppLink {
       forget: (position) => {
         this.#fetched.delete(position);
       },
-      covered: (h) =>
-        this.#link.reading.deleted.covers(
-          h.channel,
-          { sender: h.sender, name: h.name, re: h.re },
-          h.thread,
-        ),
       asked: (position) => this.#batchOf.has(position),
       conversation: (channel) => !this.#link.reading.channel(channel)?.space,
       isField: (h) => fieldSlot(this.#platform, h) !== undefined,
@@ -1242,7 +1271,7 @@ export class AppLink {
    */
   floor(channel: Bytes, root?: Reference, open?: boolean): number {
     if (open) {
-      const lacks = this.#loose(channel).findLast((s) => !this.#gate.answered(channel, s.position));
+      const lacks = this.#loose(channel).findLast((s) => !this.#gate.answered(s.position));
       return lacks ? lacks.position + 1 : 0;
     }
     const k = idKey(channel);
@@ -1270,7 +1299,7 @@ export class AppLink {
     const page = pageOf(
       heads,
       floor,
-      (p) => this.#gate.answered(channel, p),
+      (p) => this.#gate.answered(p),
       (s) => this.#isField(s),
       root,
     );
@@ -1673,21 +1702,20 @@ export class AppLink {
 
   /**
    * The threads of `channel` whose state is read (thread state design 5): each root with a `to` and no `thread`, with its messages. None
-   * in a space, and none a held deletion covers (point 6).
+   * in a space, and none whose root a deletion covers once its message passed (point 6): a stub's header is the relay's word, and its
+   * thread is asked like any other (stub headers design 2.2).
    */
   #statedThreads(channel: Bytes): StatedThread[] {
     const r = this.#link.reading;
     if (r.channel(channel)?.space) return [];
     return [...threadsOf(r.headers(channel))].flatMap(([key, members]) => {
-      const { h } = members.find(
+      const { h, position } = members.find(
         (s) => refKey({ device: s.h.sender, name: s.h.name }) === key,
       ) as Stub;
       const root = { device: h.sender, name: h.name };
-      const gone = r.deleted.covers(
-        channel,
-        { sender: h.sender, name: h.name, re: h.re },
-        h.thread,
-      );
+      const gone =
+        r.passed(position) &&
+        r.deleted.covers(channel, { sender: h.sender, name: h.name, re: h.re }, h.thread);
       return gone ? [] : [{ root, members }];
     });
   }
@@ -1868,6 +1896,8 @@ export class AppLink {
       kept: {
         from: this.#saved,
         ids: k.ids.slice(this.#saved),
+        itemsFrom: this.#savedItems,
+        items: (k.items ?? []).slice(this.#savedItems),
         head: k.head && { n: k.head.head.n, chain: k.head.head.chain, sig: k.head.sig },
         putBack: k.putBack,
         fed: (k.fed ?? []).slice(),
@@ -2207,10 +2237,15 @@ export class AppLink {
     return [this.#erased(channel, d)];
   }
 
+  /** Whether `fed` holds a name no write the store confirmed carried. */
+  #fedUnstored(): boolean {
+    return (this.#link.reading.kept.fed ?? []).some((f) => !this.#fedStored.has(fedKey(f)));
+  }
+
   // The outbox of `channel` as the deletions held leave it, of the items `keep` allows to stay, and the items dropped; a channel's deletion takes its pending names too (invariant 3).
   #cover(
     channel: Bytes,
-    d: Deletion,
+    d: Pick<Deletion, "scope" | "name">,
     keep: (item: OutboxItem) => boolean,
   ): { dropped: OutboxItem[] } {
     const held = this.#boxes.items(channel);
@@ -2233,14 +2268,19 @@ export class AppLink {
 
   // What the screens are told of a deletion: the messages of `channel` it covers that they may hold, its own closure alone. They hold none of them from then on,
   // and none a batch holds is told after it (L4).
-  #erased(channel: Bytes, d: Deletion): AppEffect {
+  #erased(channel: Bytes, d: Pick<Deletion, "scope" | "name">): AppEffect {
     const covered =
       d.scope === "channel" ? [] : this.#link.reading.deleted.members(channel, d.name);
     const names = new Set(covered.map(refKey));
     const hit = (h: MessageHeader) =>
       bytesEqual(h.channel, channel) &&
       (d.scope === "channel" || names.has(refKey({ device: h.sender, name: h.name })));
-    for (const [position, { h }] of this.#fetched) if (hit(h)) this.#fetched.delete(position);
+    // Its `got` was taken and is covered now: the position stays answered, with no message.
+    for (const [position, { h }] of this.#fetched)
+      if (hit(h)) {
+        this.#fetched.delete(position);
+        this.#gate.none(position);
+      }
     this.#gate.erase(hit);
     for (const batch of new Set(this.#asks.map((a) => a.batch))) {
       const held = [...batch.heard].filter(([, { h }]) => hit(h)).map(([p]) => p);
@@ -2727,9 +2767,10 @@ export class AppLink {
     }
   }
 
-  // The write of the app outbox when it changed, at the end of a list that holds no `persist`; none while one is held or after one failed.
+  // The write of the app outbox when it changed, at the end of a list that holds no `persist`; none while one is held or after one failed,
+  // nor while a name it dropped is not stored: a stop between the two would lose what names it (stub headers design 2.5).
   #own(): AppEffect[] {
-    if (!this.#dirty || this.#writing || this.#failed) return [];
+    if (!this.#dirty || this.#writing || this.#failed || this.#fedUnstored()) return [];
     this.#dirty = false;
     this.#writing = this.#boxes.snapshot();
     return [{ do: "write", outbox: this.#writing }];
@@ -3023,14 +3064,23 @@ export class AppLink {
         this.#boxes.items(channel).map((i) => (i === held ? putAgain(held) : i)),
       );
       this.#changed.set(k, channel); // the bar goes back to 0
-    } else if (code === 12 && this.#judgeCovers(channel, held)) {
-      // Answered deleted, and the judge closure covers it (3.6 point 2): its chain to a deleted message runs through a tombstone, which the closure that decides what is hidden does not grow over. It leaves as one a deletion read covers, with nothing fed and no screen told, and the channel goes on. The items of the outbox that name it leave with it: nothing is fed, so a start would not find their chain.
+    } else if (code === 12) {
+      // Answered deleted. The reading may hold a deletion the outbox has not applied yet (read in the same chunk, or a chain a `got` completed): what the closure that decides what is hidden covers leaves first, fed and silent, as at a deletion read (3.6 point 3).
+      const all = this.#boxes.items(channel);
+      const { kept } = dropCovered(this.#link.reading.deleted, channel, this.#self, all);
+      if (kept.length !== all.length) this.#put(channel, kept);
       const items = this.#boxes.items(channel);
-      const gone = [held, ...chainedTo(items, this.#self, held)];
-      this.#put(
-        channel,
-        items.filter((i) => !gone.includes(i)),
-      );
+      const still = items.find((i) => bytesEqual(i.name, item.name));
+      if (still && this.#judgeCovers(channel, still)) {
+        // Only the judge closure covers it (3.6 point 2): its chain to a deleted message runs through tombstones or stubs, the relay's word. It leaves as not delivered, told once, and the channel goes on. The items of the outbox that name it leave with it: nothing is fed, since the relay's answer decides nothing the device hides, so a start would not find their chain.
+        const chained = chainedTo(items, this.#self, still);
+        const gone = items.filter((i) => i === still || chained.includes(i));
+        this.#refused.set(k, [...(this.#refused.get(k) ?? []), ...gone]);
+        this.#put(
+          channel,
+          items.filter((i) => !gone.includes(i)),
+        );
+      } else if (still) this.#stuck.add(k); // sent again at the next rest, until a deletion read covers it
     } else if (code !== 1)
       this.#stuck.add(k); // a result no rule here handles: the next rest asks again
     else {
@@ -3174,6 +3224,7 @@ export class AppLink {
         person: this.#person,
         length: log.length,
         last: last.id,
+        entries: log.map((e) => e.id),
         devices,
         self: this.#self,
       },
@@ -3218,6 +3269,9 @@ interface StatedThread {
   root: Reference;
   members: Stub[];
 }
+
+/** A fed name as one string, to tell the names stored from the ones not yet stored. */
+const fedKey = (f: Fed): string => `${idKey(f.channel)} ${idKey(f.device)} ${idKey(f.name)}`;
 
 /** The ids of the recovery keys a log named, in the order it named them; the last is the current one. */
 const recoveryIds = (platform: Platform, log: readonly LoggedEntry[]): Bytes[] =>

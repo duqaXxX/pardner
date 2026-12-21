@@ -4,6 +4,7 @@
  * references, the comments and their caps, the kind of the answer and the refusals.
  */
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import type {
@@ -12,6 +13,7 @@ import type {
   GithubPullDetail,
 } from "../../../src/chat/seam.ts";
 import { BODY_BYTES, COMMENTS_BYTES } from "../../../src/core/flows/github-item.ts";
+import { GH_MAX_OUTPUT } from "../../../src/core/github/gh.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { setWriter } from "../../../src/log.ts";
@@ -122,6 +124,10 @@ const behaviors = (view: unknown, status: Behavior = { stdout: restIssue(IN_PROG
   "api repos/alice/demo/issues/7": status,
 });
 
+/** The text of a `--jq` filter is tested by what it does. */
+const unfiltered = (args: readonly string[]) =>
+  args.map((arg, at) => (args[at - 1] === "--jq" ? "<filter>" : arg));
+
 async function world(t: Parameters<typeof githubWorld>[0], behave: Record<string, Behavior>) {
   const gh = fakeGh(t, behave);
   const w = await githubWorld(t);
@@ -144,10 +150,10 @@ async function world(t: Parameters<typeof githubWorld>[0], behave: Record<string
 test("an issue is read with gh issue view for the origin's repository and a REST GET for its status, both on github.com", async (t) => {
   const { gh, issue, work } = await world(t, behaviors(issueView()));
   const detail = await issue();
-  const calls = gh.calls().map((call) => call.args);
+  const calls = gh.calls().map((call) => unfiltered(call.args));
   assert.deepEqual(calls.sort(), [
     ["api", "repos/alice/demo/issues/7", "--hostname", "github.com"],
-    ["issue", "view", "7", "--repo", REPO, "--json", ISSUE_FIELDS],
+    ["issue", "view", "7", "--repo", REPO, "--json", ISSUE_FIELDS, "--jq", "<filter>"],
   ]);
   assert.ok(gh.calls().every((call) => call.cwd.startsWith(work) || existsSync(call.cwd)));
   assert.deepEqual(detail, {
@@ -197,8 +203,8 @@ test("a pull request is read with gh pr view and no REST status run", async (t) 
   const { gh, pull } = await world(t, behaviors(pullView()));
   const detail = await pull();
   assert.deepEqual(
-    gh.calls().map((call) => call.args),
-    [["pr", "view", "9", "--repo", REPO, "--json", PULL_FIELDS]],
+    gh.calls().map((call) => unfiltered(call.args)),
+    [["pr", "view", "9", "--repo", REPO, "--json", PULL_FIELDS, "--jq", "<filter>"]],
   );
   assert.equal(detail.item, "pull");
   assert.deepEqual(
@@ -862,4 +868,158 @@ test("nothing of a card's text is logged, a refused one included", async (t) => 
   await issue();
   await ask("pull", 7);
   assert.equal(lines.join("\n").includes("secret-body-text"), false);
+});
+
+const JQ = spawnSync("jq", ["--version"]).status === 0;
+/** The filter the bot hands `gh --jq` for an item's view. */
+async function filterOf(t: Parameters<typeof githubWorld>[0]): Promise<string> {
+  const w = await world(t, behaviors(issueView()));
+  await w.issue();
+  const args = w.gh.calls().find((call) => call.args[0] === "issue")?.args ?? [];
+  const at = args.indexOf("--jq");
+  return at < 0 ? "" : (args[at + 1] ?? "");
+}
+/** What gh prints for `view` once it applied that filter; gh runs gojq, which slices a string by code points as jq does. */
+const reduced = (filter: string, view: unknown): string =>
+  execFileSync("jq", ["-c", filter], {
+    input: JSON.stringify(view),
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+
+/** The card of a view gh printed whole, and of the same view through the filter. */
+async function bothWays(t: Parameters<typeof githubWorld>[0], view: Record<string, unknown>) {
+  const item = "reviews" in view ? "pull" : "issue";
+  const printed = reduced(await filterOf(t), view);
+  const w = await world(t, behaviors(view));
+  const whole = await w.ask(item, view.number as number);
+  w.gh.behave({
+    ...behaviors(view),
+    "issue view": { stdout: printed },
+    "pr view": { stdout: printed },
+  });
+  return { whole, filtered: await w.ask(item, view.number as number), printed };
+}
+
+test("a pending review is left out before the budget counts", { skip: !JQ }, async (t) => {
+  const reviews = [
+    ...Array.from({ length: 8 }, (_, at) =>
+      review(at, "COMMENTED", { body: "r".repeat(60 * 1024) }),
+    ),
+    review(20, "PENDING", { body: "p".repeat(BODY_BYTES), submittedAt: null }),
+  ];
+  const printed = JSON.parse(reduced(await filterOf(t), pullView({ reviews })));
+  assert.equal(printed.reviews.length, 8);
+  assert.equal(
+    printed.reviews.some((one: { left?: true }) => one.left === true),
+    false,
+  );
+});
+
+test("the filter gh runs changes nothing the card shows", { skip: !JQ }, async (t) => {
+  const big = "€".repeat(30_000);
+  const views = [
+    issueView(),
+    issueView({
+      comments: [
+        comment(1, { body: "" }),
+        comment(2, { isMinimized: true, minimizedReason: "SPAM", body: "x".repeat(1000) }),
+        comment(3, { author: null, body: null }),
+        comment(4, { body: big }),
+        comment(5, { body: `${"a".repeat(BODY_BYTES)}b` }),
+        comment(6, { body: "a".repeat(BODY_BYTES) }),
+        comment(7, { body: "a".repeat(BODY_BYTES + 1) }),
+        comment(8, { body: "\u{1F600}".repeat(65_536) }),
+      ],
+    }),
+    issueView({
+      comments: Array.from({ length: 30 }, (_, at) =>
+        comment(at + 1, { body: "z".repeat(60 * 1024) }),
+      ),
+    }),
+    pullView({
+      comments: Array.from({ length: 12 }, (_, at) =>
+        comment(at * 2 + 1, { body: "z".repeat(60 * 1024) }),
+      ),
+      reviews: [
+        review(0, "COMMENTED", { body: "  \n" }),
+        review(2, "APPROVED", { body: "" }),
+        review(4, "COMMENTED", { body: "An old remark." }),
+        review(6, "PENDING", { body: "draft", submittedAt: null }),
+        review(8, "COMMENTED", { isMinimized: true, body: "spam" }),
+        review(14, "CHANGES_REQUESTED", { body: "w".repeat(70_000) }),
+        review(16, "COMMENTED", { body: "" }),
+      ],
+    }),
+    pullView({ comments: [], reviews: [] }),
+  ];
+  for (const view of views) {
+    const { whole, filtered } = await bothWays(t, view);
+    assert.equal(refused(whole), null);
+    assert.deepEqual(filtered, whole);
+  }
+});
+
+test("a thread too long to print whole fits once the filter cut it", { skip: !JQ }, async (t) => {
+  // 90 comments of the longest body, in characters of four bytes: 22 MiB as gh would print them.
+  const body = "\u{1F600}".repeat(65_536);
+  const comments = Array.from({ length: 90 }, (_, at) => comment(at % 59, { body }));
+  const view = issueView({ comments });
+  assert.ok(Buffer.byteLength(JSON.stringify(view)) > GH_MAX_OUTPUT);
+  const printed = reduced(await filterOf(t), view);
+  assert.ok(Buffer.byteLength(printed) < GH_MAX_OUTPUT / 4, String(Buffer.byteLength(printed)));
+});
+
+test("a body the filter left out as too old is never shown, only counted", async (t) => {
+  const comments = [comment(1, { body: "-", left: true }), comment(2)];
+  const { issue } = await world(t, behaviors(issueView({ comments })));
+  const detail = await issue();
+  assert.deepEqual(
+    detail.comments.map((c) => c.body),
+    ["Comment 2"],
+  );
+  assert.equal(detail.earlier, 1);
+});
+
+test("an item still too large to print shows without its comments and reviews, and says so", async (t) => {
+  const huge: Behavior = { flood: "stdout", floodWith: "comments" };
+  const { comments: _c, reviews: _r, ...bare } = pullView();
+  const { comments: _i, ...bareIssue } = issueView();
+  const { gh, issue, pull } = await world(t, {
+    "issue view": { ...huge, stdout: JSON.stringify(bareIssue) },
+    "pr view": { ...huge, stdout: JSON.stringify(bare) },
+    "api repos/alice/demo/issues/7": { stdout: restIssue(IN_PROGRESS) },
+  });
+  const ofIssue = await issue();
+  assert.deepEqual(
+    [ofIssue.title, ofIssue.body, ofIssue.status, ofIssue.closedBy.length],
+    ["Crash on start", "It crashes.\n\nSteps: run it.", "In progress", 2],
+  );
+  assert.deepEqual([ofIssue.comments, ofIssue.earlier, ofIssue.commentsLeftOut], [[], 0, true]);
+  const ofPull = await pull();
+  assert.deepEqual([ofPull.files.length, ofPull.comments, ofPull.commentsLeftOut], [2, [], true]);
+  const views = gh.calls().filter((call) => call.args[0] !== "api");
+  assert.deepEqual(
+    views.filter((call) => call.args[0] === "pr").map((call) => unfiltered(call.args).slice(5)),
+    [
+      ["--json", PULL_FIELDS, "--jq", "<filter>"],
+      ["--json", PULL_FIELDS.replace(",body,comments,reviews,", ",body,")],
+    ],
+  );
+  assert.equal(views.length, 4);
+});
+
+test("an item that cannot be printed even bare is refused, and a run that failed otherwise is not run again", async (t) => {
+  const { gh, ask } = await world(t, {
+    "issue view": { flood: "stdout" },
+    "pr view": { code: 1, stderr: "HTTP 502: bad gateway\n" },
+    "api repos/alice/demo/issues/7": { stdout: restIssue(null) },
+  });
+  assert.equal(refused(await ask("issue", 7)), fill(texts.GITHUB_RUN_TOO_LARGE, { size: 16 }));
+  assert.equal(gh.calls().filter((call) => call.args[0] === "issue").length, 2);
+  assert.equal(
+    refused(await ask("pull", 9)),
+    fill(texts.GITHUB_RUN_FAILED, { code: 1, line: "HTTP 502: bad gateway" }),
+  );
+  assert.equal(gh.calls().filter((call) => call.args[0] === "pr").length, 1);
 });

@@ -178,3 +178,29 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+/* A row of the devices list: the whole row ticks its box, as a Mac's checkbox and its title do. The base sheet
+   names its class for the pointing hand, so it is outside the screens' `pd-pairing-` family, whose rules must
+   reach no element of the paired window. */
+.pd-recovery-tick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+
+.pd-pairing-kind {
+  min-width: 3em;
+  font-weight: 600;
+}
+
+.pd-recovery-tick .pd-pairing-short {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.pd-recovery-tick .pd-pairing-line {
+  font-size: 13px;
+  line-height: 18px;
+}

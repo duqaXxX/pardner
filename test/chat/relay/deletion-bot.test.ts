@@ -665,13 +665,19 @@ test(
   },
 );
 
+/** The line the bot logs for an item the judge's closure alone covers, answered deleted (no text, name or id). */
+const JUDGED =
+  "relay: an item answered deleted, linked to a deletion only through tombstones, not delivered";
+/** A text no line of the log may hold. */
+const SECRET = "a reply text that stays out of the log";
+
 const blobsOf = (dir: string) => {
   const folder = join(dir, "blobs");
   return existsSync(folder) ? readdirSync(folder) : [];
 };
 
 test(
-  "after a start, a part the relay answers deleted, whose chain to the deleted prompt runs through tombstones, leaves the outbox with its file and feeds nothing [tombstone headers, 3.6 point 2]",
+  "after a start, a part the relay answers deleted, whose chain to the deleted prompt runs through tombstones, leaves the outbox as not delivered with its file, logged with no content, and feeds nothing [tombstone headers, 3.6 point 2]",
   DARWIN,
   async () => {
     const r = await rig();
@@ -693,6 +699,17 @@ test(
         return answer;
       },
     });
+    // What the stored outbox holds at the moment each line is logged.
+    const storedAt = new Map<string, string[]>();
+    const log = b.lines.push.bind(b.lines);
+    b.lines.push = (...l: string[]) => {
+      for (const line of l)
+        storedAt.set(
+          line,
+          b.queued().map((i) => toHex(i.name)),
+        );
+      return log(...l);
+    };
     try {
       // Two replies after the prompt, then the prompt's deletion: the relay erases all three, and the bot reads
       // the second and the third as tombstones, which no one signed.
@@ -709,7 +726,7 @@ test(
           device: r.botId,
           name: answerName(platform, { device: r.alice.first.id, name: fromHex(last.name) }),
         },
-        content: JSON.stringify({ say: "say", markdown: "x" }), // names no thread: only its `re` ties it to the deleted prompt
+        content: JSON.stringify({ say: "say", markdown: SECRET }), // names no thread: only its `re` ties it to the deleted prompt
         files: [{ bytes: Uint8Array.of(1, 2, 3), type: "text/plain", name: "a.txt" }],
       };
       assert.equal(await b.outbox.queueFile(r.channel, part), "queued");
@@ -724,6 +741,24 @@ test(
         b.connection.reading.kept.fed?.some((f) => bytesEqual(f.name, name)) ?? false,
         false,
         "its name feeds no closure",
+      );
+      await b.until(() => b.lines.some((l) => l.includes("not delivered")));
+      assert.deepEqual(
+        b.lines.filter((l) => l.includes("not delivered")),
+        [JUDGED],
+        "one line",
+      );
+      const stored = storedAt.get(JUDGED);
+      assert.ok(stored, "the line was seen as it was logged");
+      assert.equal(
+        stored.includes(toHex(name)),
+        false,
+        "logged once the store holds the removal, not before",
+      );
+      assert.deepEqual(
+        b.lines.filter((l) => l.includes(SECRET) || l.includes(toHex(name))),
+        [],
+        "no line holds its text or its name",
       );
     } finally {
       await b.stop();
@@ -836,6 +871,13 @@ test(
       },
     });
     try {
+      // Asked here, where a failure still stops the relay.
+      await a.until(() => a.lines.some((l) => l.includes("not delivered")));
+      assert.deepEqual(
+        a.lines.filter((l) => l.includes("not delivered")),
+        [`${JUDGED}, with 1 that name it`],
+        "one line for I, which counts J",
+      );
       b.connection.start();
       await b.rested();
       await new Promise((s) => setTimeout(s, 500));
@@ -846,5 +888,113 @@ test(
       await b.stop();
       await r.stop();
     }
+  },
+);
+
+/**
+ * The owner deletes the thread a reply goes into while the reply's submit waits: `stage` runs inside that
+ * submit, after the deletion is placed; the reply is sent once the reading is at rest again, and the relay
+ * answers it deleted. A plain message queued behind it lands once the reply's step is over, so every line
+ * that step logs is in by then.
+ */
+async function deletedInFlight(
+  stage: (b: ReturnType<typeof botOn>, name: Uint8Array) => Promise<void>,
+  hold?: (b: ReturnType<typeof botOn>) => void,
+) {
+  const r = await rig();
+  let root: Reference | undefined;
+  const armed = { on: false };
+  const codes: (number | undefined)[] = [];
+  const name = fill(70, 16);
+  const after = fill(71, 16);
+  const b: ReturnType<typeof botOn> = botOn(r, {
+    submit: (real) => async (k, s, g) => {
+      const m = k === 4 ? decodeMessage(s) : undefined;
+      if (!armed.on || !m?.ok || !bytesEqual(m.value.header.name, name)) return real(k, s, g);
+      armed.on = false;
+      await erase(r, 9, [root as Reference]);
+      await stage(b, name);
+      // The deletion is read in a pass, and until the pass is at rest the link sends nothing: the submit would answer `undefined`.
+      await b.until(() => b.connection.reading.sendable);
+      const code = await real(k, s, g);
+      codes.push(code);
+      return code;
+    },
+  });
+  hold?.(b);
+  try {
+    b.connection.start();
+    await b.rested();
+    root = await prompted(r, b);
+    armed.on = true;
+    const reply = { kind: 1, name, thread: root, content: line(SECRET) };
+    assert.equal(await b.outbox.queue(r.channel, reply), true);
+    assert.equal(await b.outbox.queue(r.channel, { kind: 1, name: after, content: line() }), true);
+    assert.equal(await b.outbox.landed([after]), true, "the message behind it lands");
+    assert.deepEqual(codes, [12], "the relay answers the reply deleted");
+    assert.deepEqual(
+      b.lines.filter((l) => l.includes("not delivered")),
+      [],
+      "no line: the deletion read took it",
+    );
+    assert.equal(
+      b.connection.reading.kept.fed?.some((f) => bytesEqual(f.name, name)) ?? false,
+      true,
+      "its name is kept, as a deletion read keeps it",
+    );
+    assert.deepEqual(b.queued(), [], "the outbox is empty");
+  } finally {
+    await b.stop();
+    await r.stop();
+  }
+}
+
+test(
+  "a reply in flight when the owner deletes its thread, dropped by the deletion read during its submit and then answered deleted, leaves with no line and its name kept [not delivered]",
+  DARWIN,
+  () => {
+    // Told when the outbox takes the deletion, inside the reading's pass, so the reply always meets a pass not at rest yet: a poll met one only under load.
+    let read = () => {};
+    const deletion = new Promise<void>((resolve) => (read = resolve));
+    return deletedInFlight(
+      async (b, name) => {
+        await deletion;
+        assert.ok(!b.queued().some((i) => bytesEqual(i.name, name)), "the deletion read took it");
+      },
+      (b) => {
+        const take = b.outbox.take.bind(b.outbox);
+        b.outbox.take = (out) => {
+          take(out);
+          if (out.do === "deletion") read();
+        };
+      },
+    );
+  },
+);
+
+test(
+  "a reply answered deleted while the reading holds the deletion that covers it and the outbox has not applied it yet leaves through that deletion's closure, with no line and its name kept [not delivered]",
+  DARWIN,
+  async () => {
+    const waiting: Parameters<ReturnType<typeof botOn>["outbox"]["take"]>[0][] = [];
+    let holding = false;
+    await deletedInFlight(
+      async (b, name) => {
+        holding = true;
+        await b.until(() => waiting.length === 1);
+        assert.ok(
+          b.queued().some((i) => bytesEqual(i.name, name)),
+          "still held: the outbox was not told",
+        );
+      },
+      (b) => {
+        // The outbox is never told of the deletion: only the reading holds it when the answer comes.
+        const real = b.outbox.take.bind(b.outbox);
+        b.outbox.take = (out) => {
+          if (holding && out.do === "deletion") waiting.push(out);
+          else real(out);
+        };
+      },
+    );
   },
 );

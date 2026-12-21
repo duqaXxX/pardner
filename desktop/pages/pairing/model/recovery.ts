@@ -4,6 +4,7 @@
  * `screen.ts` draws them.
  */
 import type { RecoveryStep } from "../../../host-interface.ts";
+import { kindName } from "../../settings/devices-words.ts";
 import { dated, type Region } from "../../shared/reading/naming.ts";
 import type { FieldName } from "./fields.ts";
 
@@ -64,16 +65,37 @@ export const REFUSALS: Record<
     text: "The relay no longer accepts the recovery key you typed, and this Mac is not one of your devices yet. A recovery on another device may have replaced it.",
     quit: true,
   },
+  // Before a reset is stored; after, `refusal` in `screen.ts` offers Quit and says nothing of what was sent.
+  "older-log": {
+    title: "Your relay sent a different list of your devices",
+    text: "This list of your devices does not match the one this Mac read from this relay before. The relay may have been put back from a copy, or may be hiding a removal. Recover on another device, or ask whoever runs the relay.",
+    cancel: true,
+  },
 };
 
-/** What `No` says: with it, this Mac's earlier keys when they may still be active. */
-export function noLine(earlier: Of<"ask-devices">["earlier"]): string {
-  const line = "Your other devices stay as they are. You can remove any of them later in Devices.";
-  if (earlier.is === "unnamed")
-    return `${line} Your earlier keys on this Mac may still be active; remove them in Devices if so.`;
-  if (earlier.is === "named")
-    return `${line} Your earlier keys on this Mac (${earlier.shortForm}) stay active until you remove them in Devices.`;
-  return line;
+/** What `older-log` adds before a reset is stored: after, the reset may already be on the relay. */
+export const NOTHING_SENT = "Nothing was sent.";
+
+/** The words of the list `No` opens; a row's own are `listRow`'s. */
+export const LIST = {
+  no: "Pick the devices you still have. Pardner removes the others.",
+  title: "Which of your devices do you still have?",
+  leave:
+    "Pardner removes every device you leave unticked. A device you removed earlier must not be in this list: if one is, leave it unticked.",
+  // No row can name this Mac's earlier keys when their id was never stored.
+  unnamed: "Your earlier keys on this Mac may still be active; remove them in Devices if so.",
+  alone: "Continue with this Mac alone",
+};
+
+/** One row of the list: its kind, where it is in the log, and what leaving it out means where that needs saying. */
+export function listRow(row: Of<"ask-devices">["devices"][number], length: number) {
+  const entry = `entry ${row.position + 1} of ${length}`;
+  const note = row.earlier
+    ? "This Mac's earlier keys"
+    : row.kind === "bot"
+      ? "A bot left out is set up again on its machine."
+      : undefined;
+  return { kind: kindName(row.kind), entry, ...(note !== undefined && { note }) };
 }
 
 /** What a key the past still waits on is asked with. */

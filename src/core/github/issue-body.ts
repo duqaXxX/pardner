@@ -13,10 +13,13 @@ export type Refused = { readonly refusal: "required" | "answers" };
 const NO_RESPONSE = "_No response_";
 const INDEX = /^(?:0|[1-9]\d*)$/;
 const answerable = (element: Element) => element.supported && element.type !== "markdown";
-/** `text` on one line: each line trimmed, the empty ones dropped (a pattern for the spaces around a newline backtracks on a long run of them). */
-const oneLine = (text: string) =>
+/**
+ * `text` on one line: each line trimmed, the empty ones dropped (a pattern for the spaces around a
+ * newline backtracks on a long run of them). A carriage return alone ends a line in Markdown too.
+ */
+export const oneLine = (text: string) =>
   text
-    .split("\n")
+    .split(/[\r\n]/)
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .join(" ");
@@ -113,7 +116,14 @@ export function buildBody(
       );
       blocks.push(block(lines.join("\n")));
     } else {
-      const text = (Array.isArray(value) ? value.join(", ") : value).trimEnd();
+      // A dropdown's choices are the template's words, as its labels are; an answer typed is the owner's.
+      const text = (
+        element.type === "dropdown"
+          ? ([value].flat() as string[]).map(oneLine).join(", ")
+          : element.type === "input"
+            ? oneLine(value as string) // a one-line field: a break in a prefilled value would be published, not shown
+            : (value as string)
+      ).trimEnd();
       if (element.type === "textarea" && element.render !== undefined) {
         blocks.push(block(fenced(element.render, text)));
       } else blocks.push(block(text.trim() === "" ? NO_RESPONSE : text));

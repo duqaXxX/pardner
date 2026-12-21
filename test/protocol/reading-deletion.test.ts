@@ -6,9 +6,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
+import { encodeDeletion, type Tombstone } from "../../src/protocol/deletion.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
+import { labelBytes } from "../../src/protocol/labels.ts";
 import {
   answerName,
   decodeMessage,
@@ -464,10 +465,23 @@ test("a deletion in a channel already deleted is not applied, and no world is bu
   assert.equal(r.deletionWorld(t.s.channel), undefined);
 });
 
-test("a deletion that does not decode, or names an unknown channel under a signature that does not hold, is not applied and is no fault; one that holds and names an unknown channel is [unit 3 row 5]", () => {
+test("a deletion that does not decode, or names an unknown channel under a signature that does not hold, is not applied and is no fault; one that holds and names an unknown channel is, and so are bytes that are no deletion's [unit 3 row 5]", () => {
   const garbage = rig();
-  garbage.s.wire.put(6, signedBy(garbage.alice, fill(3, 40)));
-  assert.equal(garbage.read().r.state, "rest");
+  garbage.s.wire.put(
+    6,
+    signedBy(garbage.alice, new Uint8Array([...labelBytes("deletion"), ...fill(3, 40)])),
+  );
+  assert.equal(
+    garbage.read().r.state,
+    "rest",
+    "a deletion's label, then a form this reader does not know",
+  );
+  const unlabelled = rig();
+  unlabelled.s.wire.put(6, signedBy(unlabelled.alice, fill(3, 40)));
+  assert.deepEqual(unlabelled.read().outs.at(-1), {
+    do: "fault",
+    why: "an item that is not of its kind",
+  });
 
   const forged = rig();
   forged.del(9, [forged.ref(forged.alice, 1)], keyed("app"), { channel: fill(8) });
@@ -667,4 +681,144 @@ test("a message item the relay made up, naming a device of the person but not si
     "nor does the judge's closure",
   );
   assert.deepEqual(shown(outs).sort(), [name(1), name(2), name(3)].sort());
+});
+
+/** The frames of a read from 0, the items at `erased` as the relay's tombstones and the item at `at` as `posed` with the id the position holds: what a relay at fault serves. */
+const posing = (
+  t: ReturnType<typeof rig>,
+  erased: number[],
+  at: number,
+  posed: Omit<Tombstone, "id">,
+): Frame[] =>
+  t.frames(erased).map((f) =>
+    f.type === "item" && f.position === at
+      ? ({
+          type: "item",
+          position: at,
+          kind: 5,
+          tombstone: { ...posed, id: f.kind === 5 ? f.tombstone.id : signedId(platform, f.signed) },
+        } as Frame)
+      : f,
+  );
+/** A read again from 0 with what `kept` holds, under another incarnation, as after a restart of the relay. */
+const again = (t: ReturnType<typeof rig>, kept: Kept, frames: Frame[]) => {
+  const r = new Reading(t.who, structuredClone(kept), { incarnation: t.s.wire.incarnation });
+  const outs = play(r, [{ ...t.s.wire.served(), incarnation: fill(77, 16) } as Frame, ...frames]);
+  return { r, outs };
+};
+const NOT_READ = { do: "fault", why: "a tombstone or a stub that is not what was read there" };
+
+test("on a read again from 0, a tombstone where this device read a device, member, deletion or epoch entry, or a message of another header, is a fault", () => {
+  const t = rig();
+  const carol = keyed("app");
+  t.s.entry(t.s.alice.add(t.s.log, carol));
+  const target = t.ref(t.alice, 1);
+  const erased = t.prompt(1);
+  t.prompt(2);
+  const deletion = t.del(9, [target]);
+  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
+  const message = t.prompt(3);
+  const first = t.read([erased]);
+  assert.equal(first.r.state, "rest");
+  assert.equal(first.r.devices.length, 4, "the removal is read");
+  const asTarget = { sender: t.alice.id, name: target.name };
+  const cases: [string, number, Omit<Tombstone, "id">][] = [
+    [
+      "a removal as a deleted message",
+      removal,
+      { kind: 4, channel: t.s.channel, header: asTarget },
+    ],
+    ["a removal as an epoch entry", removal, { kind: 3, channel: t.s.channel }],
+    ["the channel's entry 0", 2, { kind: 4, channel: t.s.channel, header: asTarget }],
+    ["a deletion", deletion, { kind: 4, channel: t.s.channel, header: asTarget }],
+    ["an epoch entry as a message", 3, { kind: 4, channel: t.s.channel, header: asTarget }],
+    [
+      "a message under a deleted one's header",
+      message,
+      { kind: 4, channel: t.s.channel, header: asTarget },
+    ],
+    [
+      "a message under its own header in another channel",
+      message,
+      { kind: 4, channel: fill(8), header: { sender: t.alice.id, name: fill(3, 16) } },
+    ],
+  ];
+  for (const [what, at, posed] of cases) {
+    const { r, outs } = again(t, first.r.kept, posing(t, [erased], at, posed));
+    assert.deepEqual(outs.at(-1), NOT_READ, what);
+    assert.equal(r.state, "fault", what);
+  }
+});
+
+test("on a read again from 0, an epoch entry cannot pass for the tombstone of an epoch of another channel, deleted", () => {
+  const t = rig();
+  const x = addChannel(t.s, fill(5, 16));
+  x.epoch();
+  const live = t.s.epoch(); // the conversation's next epoch
+  const at = t.s.wire.items.length - 1;
+  assert.ok(live);
+  t.del(9, [], t.alice, { channel: x.id }); // channel x is deleted
+  const first = t.read();
+  assert.equal(first.r.state, "rest");
+  const { r, outs } = again(t, first.r.kept, posing(t, [], at, { kind: 3, channel: x.id }));
+  assert.deepEqual(outs.at(-1), NOT_READ);
+  assert.equal(r.channel(t.s.channel)?.epochs.length ?? 0, 1, "the reading stopped there");
+});
+
+test("an honest relay faults nothing on a read again from 0: messages erased since, a thread erased, a channel deleted, under the same incarnation or another", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const a = t.prompt(1);
+  const line = t.say(t.s.bot, 4, { thread: root });
+  const b = t.prompt(2);
+  const first = t.read();
+  t.del(9, [root]);
+  const second = t.read([a, line], structuredClone(first.r.kept));
+  assert.equal(
+    second.r.state,
+    "rest",
+    "a message and a line of its thread erased after they were read whole",
+  );
+  t.del(10, [t.ref(t.alice, 2)]);
+  assert.equal(
+    again(t, second.r.kept, t.frames([a, line, b])).r.state,
+    "rest",
+    "a tombstone read before reproduces itself",
+  );
+  t.del(11, []);
+  const gone = again(t, second.r.kept, t.frames([3, a, line, b]));
+  assert.equal(gone.r.state, "rest", "the channel's epoch and messages erased");
+  assert.equal(gone.r.deleted.deleted(t.s.channel), true);
+  // A restart under the same incarnation reads from 0 too.
+  const same = play(new Reading(t.who, structuredClone(gone.r.kept)), [
+    t.s.wire.served(),
+    ...t.frames([3, a, line, b]),
+  ]);
+  assert.deepEqual(same.at(-1), { do: "rest", first: true });
+});
+
+test("a store written before items were kept is not checked and is filled from the next read, whose kept holds then", () => {
+  const t = rig();
+  const carol = keyed("app");
+  t.s.entry(t.s.alice.add(t.s.log, carol));
+  const erased = t.prompt(1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
+  const first = t.read([erased]);
+  const old: Kept = { ids: first.r.kept.ids, head: first.r.kept.head, putBack: false, fed: [] };
+  const posed = {
+    kind: 4,
+    channel: t.s.channel,
+    header: { sender: t.alice.id, name: fill(1, 16) },
+  };
+  const unchecked = again(t, old, posing(t, [erased], removal, posed));
+  assert.equal(unchecked.r.state, "rest", "nothing kept of the position: a first read's limit");
+  const filled = again(t, old, t.frames([erased]));
+  assert.equal(filled.r.state, "rest");
+  assert.equal(filled.r.kept.items?.length, t.s.wire.items.length, "every position filled");
+  assert.deepEqual(filled.r.kept.items, first.r.kept.items, "as a read with items fills it");
+  assert.deepEqual(
+    again(t, filled.r.kept, posing(t, [erased], removal, posed)).outs.at(-1),
+    NOT_READ,
+  );
 });

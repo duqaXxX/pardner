@@ -9,8 +9,10 @@ import {
   conversations,
   destroyableLine,
   KEEP_KEYS,
+  LIST,
+  listRow,
   missingLine,
-  noLine,
+  NOTHING_SENT,
   REFUSALS,
   short,
   unreadable,
@@ -33,6 +35,8 @@ export type Act =
   | "recover"
   | "keep-devices"
   | "remove-devices"
+  | "devices-back"
+  | "keep-chosen"
   | "make-key"
   | "keep-key"
   | "another-key"
@@ -82,7 +86,18 @@ export type Block =
   /** What belongs to one recovery key the past waits on. */
   | { is: "card"; key: string; blocks: Block[] }
   | { is: "string"; text: string; label: string }
-  | { is: "device"; name: string; shortForm: string; check: string };
+  | { is: "device"; name: string; shortForm: string; check: string }
+  /** A row of the devices list, ticked or not; `label` is what VoiceOver reads of it. */
+  | {
+      is: "tick";
+      id: string;
+      kind: string;
+      shortForm: string;
+      entry: string;
+      note?: string;
+      ticked: boolean;
+      label: string;
+    };
 
 export interface Screen {
   is:
@@ -93,6 +108,7 @@ export interface Screen {
     | "join"
     | "recover"
     | `recovery-${RecoveryStep["is"]}`
+    | "recovery-choose-devices"
     | "needs-new-pairing";
   title: string;
   /** The logo and the name over the title: on every screen but the forms. */
@@ -495,8 +511,12 @@ function missingCard(
   };
 }
 
-function refusal(why: Extract<RecoveryStep, { is: "refused" }>["why"]): Block[] {
-  const { text: said, typeAgain, cancel, quit } = REFUSALS[why];
+function refusal({ why, stored }: Extract<RecoveryStep, { is: "refused" }>): Block[] {
+  const words = REFUSALS[why];
+  const { typeAgain } = words;
+  // A log behind the floor is one reason before and after a reset is stored: what it offers differs.
+  const [cancel, quit] = stored ? [false, true] : [words.cancel, words.quit];
+  const said = why === "older-log" && !stored ? `${words.text} ${NOTHING_SENT}` : words.text;
   const quits = [
     text(
       "Pardner cannot finish this recovery now. Quit Pardner: your recovery key and this Mac's keys stay as they are.",
@@ -525,6 +545,50 @@ function refusal(why: Extract<RecoveryStep, { is: "refused" }>["why"]): Block[] 
   ];
 }
 
+/** The list `No` opens: a row per active device, then `Back` to the question. */
+function devicesList(
+  state: PairingState,
+  step: Extract<RecoveryStep, { is: "ask-devices" }>,
+  ticked: readonly string[],
+): Screen {
+  const rows = step.devices.map((device): Block => {
+    const { kind, entry, note } = listRow(device, step.length);
+    const said = `${kind} ${device.shortForm}, ${entry}`;
+    return {
+      is: "tick",
+      id: device.id,
+      kind,
+      shortForm: device.shortForm,
+      entry,
+      ...(note !== undefined && { note }),
+      ticked: ticked.includes(device.id),
+      label: note === undefined ? said : `${said}. ${note}`,
+    };
+  });
+  const none = !step.devices.some((device) => ticked.includes(device.id));
+  return screen("recovery-choose-devices", LIST.title, [
+    text(LIST.leave),
+    ...rows,
+    ...(step.earlier.is === "unnamed" ? [text(LIST.unnamed)] : []),
+    ...problemOf(state),
+    buttons(
+      CANCEL_RECOVERY,
+      {
+        act: "devices-back",
+        text: "Back",
+        label: "Back to the question",
+        ...(state.working && { disabled: true }),
+      },
+      {
+        act: "keep-chosen",
+        text: none ? LIST.alone : "Continue",
+        prominent: true,
+        ...(state.working && { disabled: true }),
+      },
+    ),
+  ]);
+}
+
 /** The screen of a recovery's step. The key's field is drawn under `type-key`'s line (`pairing.tsx`). */
 function recovery(state: PairingState, step: RecoveryStep): Screen {
   const at = (title: string, blocks: Block[]) => screen(`recovery-${step.is}`, title, blocks);
@@ -543,8 +607,9 @@ function recovery(state: PairingState, step: RecoveryStep): Screen {
         buttons(CANCEL_RECOVERY),
       ]);
     case "ask-devices":
+      if (state.choosing) return devicesList(state, step, state.choosing);
       return at("Could someone else have one of your devices?", [
-        answer({ act: "keep-devices", text: "No", prominent: true }, noLine(step.earlier)),
+        answer({ act: "keep-devices", text: "No", prominent: true }, LIST.no),
         answer(
           { act: "remove-devices", text: "Yes" },
           "Only this device stays. Every other device is removed; pair again each one you still have.",
@@ -620,7 +685,7 @@ function recovery(state: PairingState, step: RecoveryStep): Screen {
       ]);
     }
     case "refused":
-      return at(REFUSALS[step.why].title, refusal(step.why));
+      return at(REFUSALS[step.why].title, refusal(step));
   }
 }
 

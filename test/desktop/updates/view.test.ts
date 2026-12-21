@@ -353,6 +353,44 @@ test("an offer says its version and that the signature was verified, with the dr
   assert.equal(DRAFTS_SENTENCE, "The app restarts; unsent drafts and failed sends are lost.");
 });
 
+test("an updater that finds nothing newer than an app below a bot's version says the bot's, the highest one", () => {
+  const nothing = own({ failure: "version" });
+  const said = (bots: BotVersion[], app: string | undefined = "0.17.0", update = nothing) =>
+    appUpdateView(update, bots, undefined, app)?.notes.filter((note) => note.startsWith("A bot "));
+  const note = (version: string) => [
+    `A bot reports that version ${version} is out, and this app is on 0.17.0.`,
+  ];
+  // The newer version a bot's check found, else the one it runs; the highest of them, compared by number.
+  assert.deepEqual(said([bot({ newer: "0.18.0" })]), note("0.18.0"));
+  assert.deepEqual(said([bot({ version: "0.18.0", newer: undefined })]), note("0.18.0"));
+  assert.deepEqual(
+    said([
+      bot({ newer: "0.100.0" }),
+      bot({ newer: "0.99.0" }),
+      bot({ old: true, newer: "0.18.0" }),
+    ]),
+    note("0.100.0"),
+  );
+  assert.deepEqual(appUpdateView(nothing, [bot()], undefined, "0.17.0")?.notes, [
+    "No newer version of Pardner is available for this Mac.",
+    "A bot reports that version 0.18.0 is out, and this app is on 0.17.0.",
+    `Update key: ${KEY}.`,
+  ]);
+  // Nothing to say: the app is on it or above, no bot, a development pack (a version that may not be published), no version to compare.
+  assert.deepEqual(said([bot({ newer: undefined })]), []);
+  assert.deepEqual(said([bot({ newer: "0.18.0" })], "0.18.0"), []);
+  assert.deepEqual(said([bot({ newer: "0.18.0" })], "0.19.0"), []);
+  assert.deepEqual(said([]), []);
+  assert.deepEqual(said([bot({ build: "abc1234" })]), []);
+  assert.deepEqual(said([bot({ newer: "latest", version: undefined })]), []);
+  assert.deepEqual(appUpdateView(nothing, [bot()], undefined, undefined)?.notes.length, 2);
+  // Only an updater that looked and found nothing newer: not one that could not look, nor one with an offer.
+  for (const failure of ["manifest", "signature", "download"] as const)
+    assert.deepEqual(said([bot()], "0.17.0", own({ failure })), [], failure);
+  assert.deepEqual(said([bot()], "0.17.0", own({ offer: offer() })), []);
+  assert.deepEqual(said([bot()], "0.17.0", own()), []);
+});
+
 test("no offer, no `Signature verified` and no button: a failed check never says the signature held", () => {
   for (const failure of ["manifest", "signature", "version"] as const) {
     const view = appUpdateView(own({ failure }), [bot()], undefined);

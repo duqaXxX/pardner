@@ -19,7 +19,7 @@ import {
 } from "../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
-import type { AppEffect, MessageView } from "../../src/protocol/index.ts";
+import type { AppEffect, AppPersist, MessageView, Stored } from "../../src/protocol/index.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
 import {
   answerName,
@@ -37,6 +37,7 @@ const MANY = 10;
 
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { encodeProfile } from "../../src/protocol/profile.ts";
+import type { KeptItem } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, type Keyed, keyed, message, signedBy } from "../relay/world.ts";
 import { rig } from "./app-link-rig.ts";
@@ -912,6 +913,26 @@ test("a deletion takes the messages it covers out of what the screens hold: a dr
     [kept.ref, kept.answer.ref],
     "the deleted message is none the screens hold",
   );
+});
+
+test("a message the screens held that a deletion read live erases stays answered: the floor read without `Done` stays where it was, and no page asks it again [stub headers design 2.2]", () => {
+  const w = world();
+  w.say();
+  const gone = w.say();
+  w.say();
+  const a = app(w);
+  a.launch();
+  const page = a.link.page(w.s.channel, 1, undefined, true);
+  assert.ok(typeof page === "object", "a page is asked");
+  a.serve(page.effects, 1);
+  assert.equal(a.link.floor(w.s.channel, undefined, true), 0, "every loose message is answered");
+  const from = w.s.wire.items.length;
+  deletes(w, [gone.ref]);
+  a.give(w.s.wire.push(from), 10);
+  assert.equal(a.link.floor(w.s.channel, undefined, true), 0, "the erased one is answered still");
+  const again = a.link.page(w.s.channel, 11, undefined, true);
+  assert.ok(typeof again === "object", "a page is asked");
+  assert.deepEqual(asked(again.effects), [], "the page asks nothing");
 });
 
 test("a message the relay erased while the link was away is no stub: a restart asks only the positions the reading holds as stubs, and reaches loaded [row 1]", () => {
@@ -2185,14 +2206,22 @@ const answers = (a: ReturnType<typeof app>, w: World, fx: AppEffect[], code: 0 |
 const told = (fx: AppEffect[]) => fx.filter((e) => e.do === "states").length;
 
 test("thread state 5.1, 5.2, 5.5 and 5.6: loaded does not wait; then the newest state of each sender of every thread, then each thread not done for an app, whole, then states [model, thread state 5, whole threads]", () => {
-  const { w, state, stateAt, threadsAt } = stated();
+  const { w, t, state, stateAt, threadsAt } = stated();
   const a = app(w);
   const first = a.start();
   assert.equal(has(first, "loaded"), true, "nothing of an old thread is in the start set");
-  assert.deepEqual(sorted(asked(first)), sorted(stateAt), "the states alone, none of the deleted");
+  // The deleted thread's root is a stub, the relay's word: it is asked like any other, and its gots are covered (stub headers design 2.2).
+  assert.deepEqual(
+    sorted(asked(first)),
+    sorted([...stateAt, state.gone.position]),
+    "the states alone",
+  );
   const second = answers(a, w, first);
   assert.equal(told(second), 0, "the open threads are owed");
-  assert.deepEqual(sorted(asked(second)), sorted(threadsAt));
+  assert.deepEqual(
+    sorted(asked(second)),
+    sorted([...threadsAt, t.gone.position, t.gone.answer.position]),
+  );
   const done = a.serve(second, 1);
   assert.deepEqual(
     sorted(views(done).map((v) => v.position)),
@@ -2444,4 +2473,149 @@ test("thread state 5.3: a channel whose last page says nothing older is left is 
   stateField(w, w.s.alice.first, root.ref, "done");
   a.serve(a.give(w.s.wire.push(from), 6), 6);
   assert.deepEqual(a.link.drop(w.s.channel, a.link.floor(w.s.channel)), []);
+});
+
+/** What the store holds after `writes`, each answered `true`: the ids and items from each write's `from`, and the rest from the last. */
+function storedOf(writes: readonly AppPersist[]): Stored {
+  const ids: Bytes[] = [];
+  const items: KeptItem[] = [];
+  let incarnation: Bytes | undefined;
+  for (const p of writes) {
+    ids.length = p.kept.from;
+    ids.push(...p.kept.ids);
+    items.length = p.kept.itemsFrom;
+    items.push(...p.kept.items);
+    incarnation = p.incarnation ?? incarnation;
+  }
+  const last = writes.at(-1)?.kept;
+  return {
+    ids,
+    items,
+    head: last?.head,
+    putBack: false,
+    fed: last?.fed ?? [],
+    incarnation,
+    fault: false,
+  };
+}
+
+const names = (fx: AppEffect[]) => views(fx).map((v) => toHex(v.name));
+const toldCovered = (fx: AppEffect[]) =>
+  fx.flatMap((e) =>
+    e.do === "deliver" && e.out.do === "deletion" ? e.out.covered.map((r) => toHex(r.name)) : [],
+  );
+
+/**
+ * A deletion of `x` placed at the start, `link` answering `x`, and `m` in an open thread the start set holds whole, whose `re` names
+ * `link`'s answer: its chain to the deletion runs through `link`, which no thread of the gate joins to it, so it stays a stub.
+ */
+function throughLink() {
+  const w = world();
+  const x = w.say(); // the message the deletion names
+  const link = w.say({ re: x.ref }); // a stub until a page brings it
+  const root = w.prompt(); // an open thread: the start set holds it whole
+  const m = w.say({
+    thread: root.ref,
+    re: { device: w.s.bot.id, name: answerName(platform, link.ref) },
+  });
+  deletes(w, [x.ref]);
+  return { w, x, link, root, m };
+}
+
+test("a message whose chain to a deletion runs through a stub is shown, and withdrawn when a page brings that message: the screens are told the deletion again (case A1) [model L16]", () => {
+  const { w, x, link, m } = throughLink();
+  const a = app(w);
+  const launched = a.launch();
+  assert.ok(
+    names(launched).includes(toHex(m.ref.name)),
+    "its link is the relay's word: it is shown",
+  );
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  const fx = a.serve(page.effects, 1);
+  assert.ok(toldCovered(fx).includes(toHex(m.ref.name)), "withdrawn");
+  assert.equal(
+    views(fx).some((v) => v.position === link.position || v.position === x.position),
+    false,
+    "the link and the target are covered",
+  );
+  assert.equal(
+    a.link
+      .drop(w.s.channel, w.s.wire.items.length)
+      .some((r) => toHex(r.name) === toHex(m.ref.name)),
+    false,
+    "the screens hold it no more",
+  );
+});
+
+test("an outbox item a page's message makes covered leaves the outbox only once a persist stored its name: a stop between the two writes loses nothing, and the next start drops it again [model L16]", () => {
+  const { w, link } = throughLink();
+  const a = app(w);
+  a.launch();
+  const sent = a.link.send(w.s.channel, { kind: 1, content: "{}", re: link.ref }, 1);
+  assert.ok(typeof sent === "object", "its link is a stub: nothing refuses it");
+  a.settle(sent.effects, 1); // submitted, and never answered: it stays in the outbox
+  const o = toHex(sent.name);
+  const holds = (outbox: (typeof a.outWrites)[number] | undefined) =>
+    (outbox?.channels ?? []).some((c) => c.items.some((i) => toHex(i.name) === o));
+  assert.ok(holds(a.outWrites.at(-1)));
+  a.hold(true); // the store does not answer the outbox's next write: the app stops before it
+  const page = a.link.page(w.s.channel, 2);
+  assert.ok(typeof page === "object");
+  const fx = a.serve(page.effects, 2);
+  const stored = fx.findIndex(
+    (e) => e.do === "persist" && e.what.kept.fed.some((f) => toHex(f.name) === o),
+  );
+  const write = fx.findIndex((e) => e.do === "write" && !holds(e.outbox));
+  assert.ok(stored >= 0, "its name is stored");
+  assert.ok(write > stored, "before the outbox's write that drops it");
+  assert.equal(
+    fx.slice(0, stored).some((e) => e.do === "write"),
+    false,
+    "no write of the outbox before it",
+  );
+  // The stop: the store holds the name, and the outbox it held before.
+  const again = app(w, { stored: storedOf(a.writes), outbox: a.outWrites.at(-2) });
+  assert.ok(holds(a.outWrites.at(-2)));
+  const restarted = again.launch();
+  assert.ok(again.outWrites.length > 0);
+  assert.equal(holds(again.outWrites.at(-1)), false, "dropped again at the deletion read");
+  const submitted = sentFrames(restarted).flatMap((f) => {
+    if (f.type !== "submit") return [];
+    const m = decodeMessage(f.signed);
+    return m.ok ? [toHex(m.value.header.name)] : [];
+  });
+  assert.equal(submitted.includes(o), false, "and never sent");
+});
+
+test("a persist of a dropped item's name that fails keeps the outbox's write held until the next rest's persist stores it (case A16) [model L16]", () => {
+  const { w, link } = throughLink();
+  const a = app(w);
+  a.launch();
+  const sent = a.link.send(w.s.channel, { kind: 1, content: "{}", re: link.ref }, 1);
+  assert.ok(typeof sent === "object");
+  a.settle(sent.effects, 1);
+  const o = toHex(sent.name);
+  const carries = (p: AppPersist) => p.kept.fed.some((f) => toHex(f.name) === o);
+  let failed = false;
+  a.failWrites((p) => {
+    if (failed || !carries(p)) return false;
+    failed = true;
+    return true;
+  });
+  const page = a.link.page(w.s.channel, 2);
+  assert.ok(typeof page === "object");
+  const fx = a.serve(page.effects, 2);
+  assert.ok(failed, "the first persist of the name failed");
+  assert.equal(has(fx, "write"), false, "the outbox's write waits");
+  assert.equal(has(fx, "close"), true, "the link drops the connection");
+  const writes = a.writes.length;
+  const back = a.serve(a.connect(60_000, 0), 60_000);
+  const persisted = back.findIndex((e) => e.do === "persist" && carries(e.what));
+  const write = back.findIndex((e) => e.do === "write");
+  assert.ok(a.writes.length > writes);
+  assert.ok(
+    persisted >= 0 && write > persisted,
+    "the rest's persist carries it, then the write goes",
+  );
 });

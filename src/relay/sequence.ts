@@ -272,11 +272,17 @@ export class Sequence {
     return log !== undefined && this.#view(conn.person, log).active.has(idKey(conn.device));
   }
 
-  /** What a proof is checked against (6.1): the device the log names, removed ones too, and whether it is active, and the current recovery key with its id. Null when the log is not held. */
+  /** What a proof is checked against (6.1): the device the log names, removed ones too, and whether it is active, the current recovery key with its id, and every recovery key the log named, by `idKey` of its id. Null when the log is not held. */
   standing(
     person: Bytes,
     device?: Bytes,
-  ): { device?: DeviceKeys; active: boolean; recovery?: PublicKeys; recoveryId?: Bytes } | null {
+  ): {
+    device?: DeviceKeys;
+    active: boolean;
+    recovery?: PublicKeys;
+    recoveryId?: Bytes;
+    recoveries: ReadonlyMap<string, PublicKeys>;
+  } | null {
     const log = this.devices.get(idKey(person));
     if (!log) return null;
     const view = this.#view(person, log);
@@ -286,6 +292,7 @@ export class Sequence {
       active: key !== undefined && view.active.has(key),
       recovery: view.recoveryKeys,
       recoveryId: view.recovery,
+      recoveries: view.recoveries,
     };
   }
 

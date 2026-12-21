@@ -4,7 +4,7 @@
  * open: the copy of the list it was opened from, the place in it, the items read and the wait before a pending check is asked again.
  * No DOM. Titles, names, labels, bodies and addresses are GitHub's text, as another device gives it.
  */
-import { flag, list as listOf, type Of, type Shape } from "../../../shape.ts";
+import { flag, list as listOf, maybe, type Of, type Shape } from "../../../shape.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
 import { dateTime, elapsed, type Region } from "../../shared/reading/naming.ts";
@@ -82,6 +82,8 @@ const answer = holding({
   comments: every(comment),
   /** How many comments older than the first of `comments` the bot left out. */
   earlier: whole,
+  // Sent only for a thread too large to read at all.
+  commentsLeftOut: maybe(flag),
   // An issue's.
   stateReason: optional,
   status: optional,
@@ -428,6 +430,7 @@ export const ITEM_WORDS = {
   /** Of the list's copy, before the answer. */
   noCopyBody: "This issue has no description.",
   noFiles: "No files changed.",
+  commentsLeftOut: "The comments are too large to show",
 };
 
 const REQUEST_WORDS: PanelWords = {

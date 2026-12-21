@@ -99,6 +99,19 @@ class PlainCovered {
     this.keys.set(refKey(m), m);
     this.answers.add(idKey(answerName(platform, m)));
   }
+  /** After `m` joined: every row of `held` that names `m`, or a row that joined after it, joins too, as the walk from `m` reaches them. */
+  grow(held: readonly Held[], m: Reference): void {
+    const fresh = new PlainCovered([], [m], this.mine);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const h of held) {
+        const at = { device: h.sender, name: h.name };
+        if (this.keys.has(refKey(at)) || !fresh.covers(h)) continue;
+        this.feed(at);
+        grew = true;
+      }
+    }
+  }
 }
 
 const memberKeys = (c: { members(): Reference[] } | PlainCovered) =>
@@ -208,19 +221,19 @@ test("the order rows reach the index changes no closure, and every row is answer
   }
 });
 
-test("the device's view leaves tombstones out, and the judge's and the relay's read them with their thread, over one shared index (B3)", () => {
+test("the device's view leaves the relay's headers out, stubs' and tombstones', and the judge's and the relay's read them with their thread, over one shared index (B3, stub headers design 2.1)", () => {
   for (let seed = 2000; seed < 2000 + CASES / 2; seed++) {
     const rand = seeded(seed);
     const w = world(rand);
     const rows = w.some(w.row, 20);
-    // A tombstone keeps the header's `re` and thread (deletion design 12).
+    // A tombstone keeps the header's `re` and thread (deletion design 12); a stub is a header too.
     const tombs = w.some(w.row, 10).filter((h) => h.re || h.thread);
     const targets = w.some(w.target, 3);
     const index = new ClosureIndex();
     for (const h of rows) index.add(h);
-    for (const h of tombs) index.add(h, true);
+    for (const h of tombs) index.add(h, rand.chance(0.5) ? "stub" : "tombstone");
 
-    const device = new Covered(platform, index, targets, w.mine, { tombs: false });
+    const device = new Covered(platform, index, targets, w.mine, { relayed: false });
     const judge = new Covered(platform, index, targets, w.mine);
     assert.deepEqual(
       memberKeys(device),
@@ -231,6 +244,28 @@ test("the device's view leaves tombstones out, and the judge's and the relay's r
       memberKeys(judge),
       memberKeys(new PlainCovered([...rows, ...tombs], targets, w.mine)),
       `seed ${seed}: judge`,
+    );
+  }
+});
+
+test("a closure that rows reach in any order, each walked from as it joins, ends as the plain closure over them all, and a relayed row is never walked to (stub headers design 2.3)", () => {
+  for (let seed = 5000; seed < 5000 + CASES / 2; seed++) {
+    const rand = seeded(seed);
+    const w = world(rand);
+    const rows = w.some(w.row, 30);
+    const relayed = w.some(w.row, 10).filter((h) => h.re || h.thread);
+    const targets = w.some(w.target, 3);
+    const index = new ClosureIndex();
+    for (const h of relayed) index.add(h, "stub");
+    const closure = new Covered(platform, index, targets, w.mine, { relayed: false });
+    for (const h of rand.shuffle(rows)) {
+      index.add(h);
+      closure.reaches(h);
+    }
+    assert.deepEqual(
+      memberKeys(closure),
+      memberKeys(new PlainCovered(rows, targets, w.mine)),
+      `seed ${seed}`,
     );
   }
 });
@@ -250,7 +285,9 @@ class PlainDeleted {
     const row = thread ? { ...h, thread } : h;
     this.rows.push(row);
     for (const d of this.deletions) {
+      const known = d.closure.size;
       d.closure.covers(row);
+      if (d.closure.size > known) d.closure.grow(this.rows, { device: row.sender, name: row.name });
       d.judge?.covers(row);
     }
   }

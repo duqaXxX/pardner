@@ -95,6 +95,21 @@ test("the bot's answer is decoded in GitHub's order with every field it sent", (
   });
 });
 
+test("the optional fields the bot says the window cannot draw are decoded, and a bot that sends none says none", () => {
+  const read = readTemplates(
+    bytes(recorded("issue-templates with a field the window cannot draw")),
+  );
+  assert.deepEqual(read?.templates[0]?.unfilled, [{ index: 1, label: "Screens and logs" }]);
+  assert.deepEqual(
+    read?.templates[0]?.fields?.map((one) => one.index),
+    [0, 2],
+  );
+  assert.equal(BUG.unfilled, undefined);
+  const blob = recorded("issue-templates") as { templates: Record<string, unknown>[] };
+  const wrong = { ...blob.templates[0], unfilled: [{ index: 1 }] };
+  assert.equal(readTemplates(bytes({ ...blob, templates: [wrong] })), undefined);
+});
+
 test("a locked template has no fields, and an answer with an unknown type or of no shape is no answer", () => {
   const blob = recorded("issue-templates") as { templates: Record<string, unknown>[] };
   const locked: Record<string, unknown> = { ...blob.templates[0], locked: "upload" };

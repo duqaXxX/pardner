@@ -2,6 +2,7 @@
  * What the tests of a channel's two readings are built on (channel view paging design, section 11): the real link on a scripted relay,
  * the real reading store and the column's own pick of rows. Synthetic content.
  */
+import assert from "node:assert/strict";
 import { setImmediate as turn } from "node:timers/promises";
 import { Hub } from "../../../desktop/link/hub.ts";
 import { hiddenByState } from "../../../desktop/pages/conversation/state-filter.ts";
@@ -21,9 +22,19 @@ import type { Reference } from "../../../src/protocol/messages.ts";
 import { fill } from "../../relay/world.ts";
 import { appScreens, bare, type Put, type World } from "./whole-threads-world.ts";
 
-/** Lets every task the history and the scripted relay started run as far as it goes. */
+/** The count of the reading events of an open rig's store, while it holds some it was given and has not taken. */
+const lagging = new Set<{ given: number; taken: number }>();
+
+/**
+ * Lets every task the history and the scripted relay started run as far as it goes, and every store take what it was given: a batch with
+ * a prompt waits for its answer names, which Web Crypto makes off the main thread, so on a loaded machine they can come after any count of turns.
+ */
 export const settle = async (): Promise<void> => {
-  for (let i = 0; i < 200; i++) await turn();
+  const end = Date.now() + 30_000;
+  do {
+    for (let i = 0; i < 200; i++) await turn();
+    assert.ok(Date.now() < end, "a store never took every reading event it was given");
+  } while (lagging.size > 0);
 };
 
 export const shownStates = (done: boolean): readonly WorkState[] =>
@@ -41,11 +52,14 @@ export function open(w: World, options: Options = {}) {
   const drops: { upTo: number | undefined; gone: number }[] = [];
   /** While set, a floor read's answer waits for it. */
   const held: { floor?: Promise<void> | undefined } = {};
+  const fed = { given: 0, taken: 0 };
   const hub = new Hub((m: { is: string; event?: string; payload?: unknown }) => {
     if (m.is !== "event" || m.event !== "link:reading") return;
     const payload = m.payload as { is: string; views?: { do?: string }[] };
     if (payload.is === "delivered")
       step.told += payload.views?.filter((v) => v.do === "message").length ?? 0;
+    fed.given += readings.size;
+    if (fed.given > fed.taken) lagging.add(fed);
     for (const listener of readings) listener(payload as never);
   });
   const x = appScreens(w, {
@@ -130,6 +144,9 @@ export function open(w: World, options: Options = {}) {
     },
     { messages: true, pages: true },
   );
+  store.onValue(() => {
+    if (++fed.taken === fed.given) lagging.delete(fed);
+  });
   const history = () => store.snapshot().history;
   const c = (n: number) => toHex((w.channels[n] as World["channels"][number]).id);
   const viewId = (n: number, done: boolean) => keyOf(viewOf(c(n), done));

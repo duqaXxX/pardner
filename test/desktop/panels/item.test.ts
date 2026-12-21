@@ -151,7 +151,11 @@ const PENDING = { checkList: [check("build", "pending", { completedAt: "" })] };
 // MARK: the answer
 
 test("the blobs the bot's code writes are read with all they hold", () => {
-  for (const name of ["github-item issue", "github-item pull"]) {
+  for (const name of [
+    "github-item issue",
+    "github-item pull",
+    "github-item with a thread too large to show",
+  ]) {
     assert.ok(recorded(name), `the fixture has ${name}`);
     assert.deepEqual(readItem(bytes(recorded(name))), recorded(name), name);
   }

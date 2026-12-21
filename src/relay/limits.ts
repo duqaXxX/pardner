@@ -1,7 +1,6 @@
 /**
  * What a connection may hold and for how long (design 4.4 and 4.6): counts by address, the pool of
- * connections without a proof with its eviction, the recovery pool, the ban on reason 5, and each
- * kind's lifetime. Pure bookkeeping on a clock the caller gives; nothing here touches a socket.
+ * connections without a proof with its eviction, the recovery pool, and each kind's lifetime. Pure bookkeeping on a clock the caller gives; nothing here touches a socket.
  */
 import { randomInt } from "node:crypto";
 import { isIP } from "node:net";
@@ -13,7 +12,6 @@ export const FIGURES = {
   rate: { fine: 30, coarse: 120, windowMs: MINUTE },
   unproven: { fine: 4, coarse: 16, all: 64 },
   recovery: { fine: 2, coarse: 4, all: 4 },
-  ban: { after: 10, windowMs: 10 * MINUTE, forMs: 10 * MINUTE },
   unprovenMs: 10_000,
   recoveryIdleMs: 30_000,
   recoveryTotalMs: 10 * MINUTE,
@@ -88,8 +86,6 @@ export class Limits {
   #f: typeof FIGURES;
   #draw: (n: number) => number;
   #rates = new Map<string, number[]>();
-  #refused = new Map<string, number[]>();
-  #banned = new Map<string, number>();
   #pool = new Set<Held>();
   #inPool = new Map<string, number>();
   #recovery = new Map<string, number>();
@@ -131,13 +127,10 @@ export class Limits {
     (counts.get(w.fine) ?? 0) < fine &&
     (w.coarse === undefined || (counts.get(w.coarse) ?? 0) < coarse);
 
-  /** Whether a new connection from `remote` may go on to TLS: not banned, under its rate (counted when taken). */
+  /** Whether a new connection from `remote` may go on to TLS: under its rate (counted when taken). */
   admit(remote: string | undefined): boolean {
     const now = this.#now();
     const w = whereOf(remote);
-    if ((this.#banned.get(w.fine) ?? 0) > now) return this.drop();
-    this.#banned.delete(w.fine);
-    this.#expire(this.#banned, (until) => until <= now);
     const since = now - this.#f.rate.windowMs;
     this.#expire(this.#rates, (times) => (times.at(-1) ?? 0) <= since);
     const recent = (key: string) => (this.#rates.get(key) ?? []).filter((t) => t > since);
@@ -240,20 +233,6 @@ export class Limits {
     this.#counts.refused++;
   }
 
-  /** A signature or a secret that does not verify: ten in ten minutes from one address ban it for ten minutes. */
-  refusedFive(remote: string | undefined): void {
-    const now = this.#now();
-    const key = whereOf(remote).fine;
-    this.#expire(this.#refused, (times) => (times.at(-1) ?? 0) <= now - this.#f.ban.windowMs);
-    const recent = [...(this.#refused.get(key) ?? []), now].filter(
-      (t) => t > now - this.#f.ban.windowMs,
-    );
-    if (recent.length >= this.#f.ban.after) {
-      this.#renew(this.#banned, key, now + this.#f.ban.forMs);
-      this.#refused.delete(key);
-    } else this.#renew(this.#refused, key, recent);
-  }
-
   /** A connection cut by a limit (4.4, 4.6); returns false, as the refusals that call it do. */
   drop(): false {
     this.#counts.dropped++;
@@ -277,9 +256,9 @@ export class Limits {
     return held.helloAt + this.#f.unprovenMs;
   }
 
-  /** How many keys the counts, the rates, the refusals and the bans hold: what a test checks falls back to none. */
+  /** How many keys the counts and the rates hold: what a test checks falls back to none. */
   get tracked(): number {
-    const maps = [this.#rates, this.#refused, this.#banned, this.#inPool, this.#recovery];
+    const maps = [this.#rates, this.#inPool, this.#recovery];
     return maps.reduce((n, map) => n + map.size, 0);
   }
 

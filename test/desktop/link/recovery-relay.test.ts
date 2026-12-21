@@ -97,8 +97,12 @@ test("a second Mac recovers with the key, removes the first, takes a new key and
     assert.deepEqual(await recovering, {});
     const question = await second.step("ask-devices");
     assert.ok(question.is === "ask-devices");
-    assert.equal(question.others, 1);
-    assert.equal(await second.table["pairing:answer-devices"]({ someoneElse: true }, 1), true);
+    assert.deepEqual(
+      question.devices.map((d) => [d.kind, d.position, d.earlier]),
+      [["app", 0, false]],
+    );
+    assert.equal(question.length, 1);
+    assert.equal(await second.table["pairing:answer-devices"]({ kept: [] }, 1), true);
     const answering = second.table["pairing:answer-new-key"]({ make: true }, 1);
     const next = await second.shownKey();
     assert.notEqual(next, start);

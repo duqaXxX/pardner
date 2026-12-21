@@ -2,8 +2,9 @@
  * What gh printed for one issue or pull request, as the card reads it (design of 2026-12-05,
  * sections 4 and 5): the fields, the references to the other kind of item, and the comments, each
  * body cut at `BODY_BYTES` and all of them at `COMMENTS_BYTES`, the newest kept. The caps count raw
- * UTF-8 bytes. The names are gh's `--json` fields (gh 2.92.0) and, for a reference, the node of
- * cli/cli `api/query_builder.go`.
+ * UTF-8 bytes. `ITEM_FILTER` has gh leave out before it prints what the card could not hold. The
+ * names are gh's `--json` fields (gh 2.92.0) and, for a reference, the node of cli/cli
+ * `api/query_builder.go`.
  */
 import type {
   GithubCheck,
@@ -20,6 +21,21 @@ export const BODY_BYTES = 64 * 1024;
 export const COMMENTS_BYTES = 256 * 1024;
 /** The most checks of a pull request's list; the summary counts all. */
 const CHECKS_LISTED = 100;
+
+/**
+ * The jq filter gh applies to an item's view before it prints it, so that the output fits gh's cap
+ * however long the thread is. Each comment's and review's body is cut one code point past
+ * `BODY_BYTES`, so that `capped` still says it was cut. Of each of the two lists, newest first, an
+ * entry past twice `COMMENTS_BYTES` cannot fit the card: it is marked `left` and keeps of its body
+ * only whether it has text, which is what counting it takes.
+ */
+export const ITEM_FILTER = String.raw`def mark: if test("\\S") then "-" else "" end;
+def bounded: map(select(.state != "PENDING")) | sort_by(.createdAt // .submittedAt) | reverse | [foreach .[] as $one (0;
+  . + (if $one.isMinimized == true then 0 else [($one.body // "" | .[0:${BODY_BYTES + 1}] | utf8bytelength), ${BODY_BYTES}] | min end);
+  if . <= ${2 * COMMENTS_BYTES}
+  then $one | {author: {login: .author.login}, createdAt, submittedAt, isMinimized, url, state, body: (.body // "" | if $one.isMinimized == true then mark else .[0:${BODY_BYTES + 1}] end)}
+  else $one | {createdAt, submittedAt, state, body: (.body // "" | mark), left: true} end)] | reverse;
+.comments |= ((. // []) | bounded) | if has("reviews") then .reviews |= ((. // []) | bounded) else . end`;
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const object = (value: unknown): Record<string, unknown> =>
@@ -43,8 +59,11 @@ function capped(value: string): { text: string; cut: boolean } {
   return { text: bytes.subarray(0, end).toString(), cut: true };
 }
 
+/** A comment of the thread; `left` when `ITEM_FILTER` marked it, so that the card's comments are all newer than it. */
+type Held = GithubComment & { readonly left?: true };
+
 /** One comment, or a review (its `state` set); a minimized one keeps its author and date and no body. */
-function commentOf(entry: unknown, review: boolean): GithubComment {
+function commentOf(entry: unknown, review: boolean): Held {
   const raw = object(entry);
   const minimized = raw.isMinimized === true;
   const body = minimized ? { text: "", cut: false } : capped(text(raw.body));
@@ -56,14 +75,15 @@ function commentOf(entry: unknown, review: boolean): GithubComment {
     cut: body.cut,
     url: review ? "" : text(raw.url),
     ...(review ? { state: text(raw.state) } : {}),
+    ...(raw.left === true ? { left: true } : {}),
   };
 }
 
 /** The newest of `all`, oldest first, whose bodies fit `COMMENTS_BYTES`, and how many older ones were left out. */
-function newest(all: readonly GithubComment[]): { comments: GithubComment[]; earlier: number } {
+function newest(all: readonly Held[]): { comments: GithubComment[]; earlier: number } {
   let used = 0;
   let from = all.length;
-  while (from > 0) {
+  while (from > 0 && all[from - 1]?.left !== true) {
     const next = used + Buffer.byteLength(all[from - 1]?.body ?? "");
     if (next > COMMENTS_BYTES) break;
     used = next;

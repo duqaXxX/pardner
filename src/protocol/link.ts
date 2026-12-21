@@ -4,7 +4,7 @@
  * the give-back on a connection of its own. Sans-I/O: the driver owns the socket, the timer and the
  * store, hands in each event with the time, and performs the returned effects in order.
  */
-import { bytesEqual, isBytes } from "./bytes.ts";
+import { bytesEqual, isBytes, toHex } from "./bytes.ts";
 import type { DeviceKeys } from "./device-log.ts";
 import type { HistorySeal } from "./epochs.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "./frames.ts";
@@ -68,10 +68,10 @@ type Get = Transfer & { size: number }; // the size the signed body declared: no
 const CHUNK = 524_288; // the relay's own: a put-blob chunk and a blob frame (relay `blobs.ts`)
 const REFUSED = 1; // the relay's `refused` result code, for a get the link ends itself
 
-// What `kept` holds that a store write covers: ids and fed names are only appended, and a head is its `n`
-// and chain (a signature is never an identifier, crypto.md 4).
+// What `kept` holds that a store write covers: ids and items are only appended, and a head is its `n` and chain (a signature is
+// never an identifier, crypto.md 4). The fed names by themselves: a channel's deletion takes some out, so a count could stay the same.
 const snap = (k: Kept) =>
-  `${k.ids.length} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()} ${k.fed?.length ?? 0}`;
+  `${k.ids.length} ${k.items?.length ?? 0} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()} ${(k.fed ?? []).map((f) => toHex(f.name) + toHex(f.device) + toHex(f.channel)).join()}`;
 
 /** The device's connection to the relay: events in with the time, effects out; while a `persist` is held every call but `persisted` and `stop` throws. */
 export class Link {
@@ -188,7 +188,7 @@ export class Link {
 
   /**
    * The driver's answer to the last `persist`, which ends its call: the rest of that call and the
-   * frames held follow here. `false` drops the connection and the value is emitted again, except a
+   * frames held follow here. `false` drops the connection, if one is up, and the value is emitted again, except a
    * put-back or fault, whose failed write is not: the driver logs it and the link goes on, since the
    * value is final and nothing more is stored for it.
    */
@@ -200,8 +200,21 @@ export class Link {
     if (ok && "incarnation" in held.what) this.#incarnation = held.what.incarnation;
     if (ok) this.#saved = held.saved;
     if (ok || "putBack" in held.what || "fault" in held.what) this.#drain(conn, now, fx, held.next);
-    else this.#drop(now, fx, true);
+    else if (this.#current(conn)) this.#drop(now, fx, true);
     return this.#finish(fx);
+  }
+
+  /**
+   * A `persist` of `kept` when it differs from what the store holds, for a driver that must store it before a write of its own (stub
+   * headers design 2.5: a dropped outbox item's name before the outbox's write); none when the store holds it already. A failed one is
+   * carried by the next rest's `persist`.
+   */
+  store(): Effect[] {
+    const fx = this.#fx();
+    const k = this.reading.kept;
+    if (snap(k) !== this.#saved)
+      this.#persist({ kept: { ...k, ids: k.ids.slice(), items: k.items?.slice() } }, fx);
+    return fx;
   }
 
   /** The socket `conn` ended for any reason; a token that is not current is ignored. */
@@ -648,7 +661,7 @@ export class Link {
       case "rest": {
         const k = this.reading.kept;
         if (snap(k) !== this.#saved)
-          return this.#persist({ kept: { ...k, ids: k.ids.slice() } }, fx);
+          return this.#persist({ kept: { ...k, ids: k.ids.slice(), items: k.items?.slice() } }, fx);
         [this.#delay, this.#slow] = [this.#c.first, false];
         break;
       }
@@ -656,7 +669,7 @@ export class Link {
         // Not a removal: the device is not in the log yet, or the reset is what the relay still waits for.
         if (this.#recover?.reset && out.reason !== 1) this.#next = "recover";
         this.#slow = [1, 5].includes(out.reason) || (out.reason === 2 && !!this.reading.kept.head);
-        // The secret did not hold (3.5): sent again on the back-off it would earn a ban, so the app is asked for it.
+        // The secret did not hold (3.5): sent again on the back-off it would be refused again, so the app is asked for it.
         if (out.reason === 2 && this.#carried) {
           [this.#enrol, this.#carried] = [undefined, false];
           fx.push({ do: "enrol-refused" });
@@ -688,11 +701,11 @@ export class Link {
     }
     const outs = this.#up ? this.reading.gaveBack(outcome?.code, outcome?.refusal) : [];
     if (recovery) fx.push({ do: "recovery", outcome: recovery });
-    // Retrying cannot change the log of a reading, a refusal 2 or 3 or a fault: the link ends. A refusal 6 puts the relay back, as on the active path.
+    // Retrying cannot change the log of a reading, a refusal 2 or 3, a fault or a log behind the floor: the link ends. A refusal 6 puts the relay back, as on the active path.
     const refused = recovery && "refused" in recovery ? recovery.refused : 0;
     if (refused === 6) outs.push(...this.reading.take({ type: "refused", reason: 6 }));
-    if (recovery && ("log" in recovery || "fault" in recovery || refused === 2 || refused === 3))
-      fx.push(...this.stop(now));
+    const final = recovery && ("log" in recovery || "fault" in recovery || "behind" in recovery);
+    if (final || refused === 2 || refused === 3) fx.push(...this.stop(now));
     else this.#perform(outs, now, fx, (later, at) => this.#drop(at, later, close, refusal));
   }
 

@@ -328,6 +328,39 @@ test("a device id belongs to a paired Mac, an earlier one to a recovery or to a 
   faultFrom({ ...s.join, earlier: device }, "an earlier device while joining");
 });
 
+test("the device log this Mac last read belongs to a paired Mac and to a recovery, and reads back", () => {
+  const s = states();
+  const log = { length: 9, last: bytes(0x4c, 32) };
+  for (const kept of [
+    { ...s.plain, log },
+    { ...s.started, log },
+    { ...s.recovering, log },
+    { ...s.recovered, log },
+  ]) {
+    assert.deepEqual(decodePairing(Buffer.from(encodePairing(kept))), kept, kept.stage);
+  }
+  assert.equal(JSON.parse(encodePairing({ ...s.plain, log })).log.last, hex(0x4c, 32));
+  faultFrom({ ...s.enrolling, log }, "a log while enrolling");
+  faultFrom({ ...s.join, log }, "a log while a join starts");
+  faultFrom({ ...s.joining, log }, "a log while joining");
+  const changes: [string, unknown][] = [
+    ["a length of 0", { length: 0, last: hex(1, 32) }],
+    ["a negative length", { length: -1, last: hex(1, 32) }],
+    ["a length that is no integer", { length: 1.5, last: hex(1, 32) }],
+    ["a length that is a boolean", { length: true, last: hex(1, 32) }],
+    ["a length past a safe integer", { length: 2 ** 53, last: hex(1, 32) }],
+    ["a short id", { length: 2, last: hex(1, 31) }],
+    ["no id", { length: 2 }],
+    ["another field", { length: 2, last: hex(1, 32), extra: 1 }],
+    ["no object", 2],
+  ];
+  for (const [what, value] of changes)
+    fault(
+      edited(s.plain, (o) => Object.assign(o, { log: value })),
+      what,
+    );
+});
+
 test("JSON booleans are not numbers", () => {
   const paired = states().paired;
   fault(

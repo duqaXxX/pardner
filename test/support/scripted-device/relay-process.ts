@@ -46,7 +46,7 @@ const seam = { ...nodeSeam, sync: async (fd) => {
   return nodeSeam.sync(fd);
 } };
 const big = { fine: 1e6, coarse: 1e6, all: 1e6, windowMs: 60_000 };
-const figures = { ...FIGURES, rate: big, recovery: big, ban: { ...FIGURES.ban, after: 1e6 } };
+const figures = { ...FIGURES, rate: big, recovery: big };
 // Exits as src/relay/main.ts does: a held sync's poll must not keep the stopped process alive.
 // The line that counts refused proofs and dropped connections comes each second, not each minute, so a restart's output says whether the relay refused anyone.
 process.exit(await run(["serve", "--dir", ${JSON.stringify(dir)}, "--listen", "127.0.0.1:${port}"], { seam, figures, exec: () => {}, tallyMs: 1000 }));

@@ -326,15 +326,43 @@ const choices = (model: Rig) =>
         : [],
     );
 
-const DEVICES = "Your other devices stay as they are. You can remove any of them later in Devices.";
+const MAC = "1a".repeat(32);
+const BOT = "9c".repeat(32);
+const OLD = "0f".repeat(32);
+type Listed = Extract<RecoveryStep, { is: "ask-devices" }>;
+const devices = (earlier: Listed["earlier"] = { is: "named" }): RecoveryStep => ({
+  is: "ask-devices",
+  length: 9,
+  devices: [
+    { id: MAC, kind: "app", shortForm: "1a1a-1a1a-1a1a-1a1a", position: 1, earlier: false },
+    { id: BOT, kind: "bot", shortForm: "9c9c-9c9c-9c9c-9c9c", position: 4, earlier: false },
+    {
+      id: OLD,
+      kind: "app",
+      shortForm: "0f0f-0f0f-0f0f-0f0f",
+      position: 6,
+      earlier: earlier.is === "named",
+    },
+  ],
+  earlier,
+});
+const ticks = (model: Rig) =>
+  model
+    .screen()
+    .blocks.flatMap((block) =>
+      block.is === "tick"
+        ? [[block.kind, block.shortForm, block.entry, block.note ?? "", block.ticked]]
+        : [],
+    );
+const LIST = "Which of your devices do you still have?";
+const LEAVE =
+  "Pardner removes every device you leave unticked. A device you removed earlier must not be in this list: if one is, leave it unticked.";
 
-test("the devices question says which of this Mac's earlier keys stay active", () => {
-  const asked = (earlier: Extract<RecoveryStep, { is: "ask-devices" }>["earlier"]) =>
-    rig(at({ is: "ask-devices", others: 1, earlier }));
-  const model = asked({ is: "not-active" });
+test("the devices question: Yes removes every other device, No opens the list", () => {
+  const model = rig(at(devices()));
   assert.equal(model.screen().title, "Could someone else have one of your devices?");
   assert.deepEqual(choices(model), [
-    ["No", DEVICES, true],
+    ["No", "Pick the devices you still have. Pardner removes the others.", true],
     [
       "Yes",
       "Only this device stays. Every other device is removed; pair again each one you still have.",
@@ -342,17 +370,124 @@ test("the devices question says which of this Mac's earlier keys stay active", (
     ],
   ]);
   assert.deepEqual(words(model.screen()), ["No", "Yes", "Cancel"]);
-  assert.equal(
-    choices(asked({ is: "unnamed" }))[0]?.[1],
-    `${DEVICES} Your earlier keys on this Mac may still be active; remove them in Devices if so.`,
+  model.model.removeDevices();
+  assert.deepEqual(model.calls("answerDevices"), [{ kept: [] }]);
+  model.model.keepDevices();
+  assert.equal(model.screen().is, "recovery-choose-devices");
+  assert.equal(model.calls("answerDevices").length, 1, "No asks the link nothing");
+});
+
+test("the list has a row per active device in log order, each ticked but this Mac's earlier keys", () => {
+  const model = rig(at(devices()));
+  model.model.keepDevices();
+  const screen = model.screen();
+  assert.equal(screen.title, LIST);
+  assert.deepEqual(lines(screen), [LEAVE]);
+  assert.deepEqual(ticks(model), [
+    ["App", "1a1a-1a1a-1a1a-1a1a", "entry 2 of 9", "", true],
+    [
+      "Bot",
+      "9c9c-9c9c-9c9c-9c9c",
+      "entry 5 of 9",
+      "A bot left out is set up again on its machine.",
+      true,
+    ],
+    ["App", "0f0f-0f0f-0f0f-0f0f", "entry 7 of 9", "This Mac's earlier keys", false],
+  ]);
+  const labels = screen.blocks.flatMap((block) => (block.is === "tick" ? [block.label] : []));
+  assert.deepEqual(labels, [
+    "App 1a1a-1a1a-1a1a-1a1a, entry 2 of 9",
+    "Bot 9c9c-9c9c-9c9c-9c9c, entry 5 of 9. A bot left out is set up again on its machine.",
+    "App 0f0f-0f0f-0f0f-0f0f, entry 7 of 9. This Mac's earlier keys",
+  ]);
+  assert.deepEqual(words(screen), ["Cancel", "Back", "Continue"]);
+  assert.equal(buttons(screen)[1]?.label, "Back to the question");
+});
+
+test("Continue sends the rows ticked, and with none it reads Continue with this Mac alone", async () => {
+  const model = rig(at(devices()));
+  model.model.keepDevices();
+  model.model.tick(BOT);
+  model.model.tick(OLD);
+  assert.deepEqual(
+    ticks(model).map((row) => row[4]),
+    [true, false, true],
   );
+  model.model.keepChosen();
+  assert.deepEqual(model.calls("answerDevices"), [{ kept: [MAC, OLD] }]);
+  await model.answer("answerDevices", true);
+  model.model.tick(MAC);
+  model.model.tick(OLD);
+  assert.deepEqual(words(model.screen()), ["Cancel", "Back", "Continue with this Mac alone"]);
+  model.model.keepChosen();
+  assert.deepEqual(model.calls("answerDevices")[1], { kept: [] });
+});
+
+test("Continue sends once: the list is off until the answer comes, and a refused answer gives it back", async () => {
+  const model = rig(at(devices()));
+  model.model.keepDevices();
+  model.model.tick(BOT);
+  model.model.tick(OLD);
+  model.model.keepChosen();
+  assert.equal(model.model.get().working, true);
   assert.equal(
-    choices(asked({ is: "named", shortForm: "5e5e 5e5e" }))[0]?.[1],
-    `${DEVICES} Your earlier keys on this Mac (5e5e 5e5e) stay active until you remove them in Devices.`,
+    buttons(model.screen()).every((button) => button.text === "Cancel" || button.disabled),
+    true,
+    "Back and Continue are off",
   );
-  model.model.answerDevices(false);
-  model.model.answerDevices(true);
-  assert.deepEqual(model.calls("answerDevices"), [{ someoneElse: false }, { someoneElse: true }]);
+  model.model.keepChosen();
+  model.model.tick(MAC);
+  model.model.backToQuestion();
+  assert.equal(model.screen().is, "recovery-choose-devices", "still the list");
+  assert.deepEqual(
+    ticks(model).map((row) => row[4]),
+    [true, false, true],
+    "a tick does not change what was sent",
+  );
+  assert.deepEqual(model.calls("answerDevices"), [{ kept: [MAC, OLD] }]);
+  await model.reject("answerDevices");
+  assert.equal(model.model.get().working, false);
+  model.model.tick(MAC);
+  assert.deepEqual(
+    ticks(model).map((row) => row[4]),
+    [false, false, true],
+    "a refused answer leaves the list as it was",
+  );
+});
+
+test("Back returns to the question and No opens the list afresh; the next step closes it", () => {
+  const model = rig(at(devices()));
+  model.model.keepDevices();
+  model.model.tick(MAC);
+  model.model.backToQuestion();
+  assert.equal(model.screen().title, "Could someone else have one of your devices?");
+  model.model.keepDevices();
+  assert.deepEqual(
+    ticks(model).map((row) => row[4]),
+    [true, true, false],
+  );
+  model.to(at({ is: "ask-new-key" }));
+  model.to(at(devices()));
+  assert.equal(model.screen().title, "Could someone else have one of your devices?");
+  model.model.tick(MAC);
+  model.model.keepChosen();
+  assert.deepEqual(model.calls("answerDevices"), [], "nothing is ticked or sent off the list");
+});
+
+test("with no earlier id stored the list keeps the line on this Mac's earlier keys; with none active it says nothing", () => {
+  const unnamed = rig(at(devices({ is: "unnamed" })));
+  unnamed.model.keepDevices();
+  assert.deepEqual(lines(unnamed.screen()), [
+    LEAVE,
+    "Your earlier keys on this Mac may still be active; remove them in Devices if so.",
+  ]);
+  assert.deepEqual(
+    ticks(unnamed).map((row) => row[4]),
+    [true, true, true],
+  );
+  const gone = rig(at(devices({ is: "not-active" })));
+  gone.model.keepDevices();
+  assert.deepEqual(lines(gone.screen()), [LEAVE]);
 });
 
 test("the new key question has a line for each answer, and asks the one pressed", () => {
@@ -629,6 +764,30 @@ test("every refusal has Swift's words and its own way on", () => {
   model.model.anotherKey();
   model.model.quitRecovery();
   assert.deepEqual([model.calls("anotherKey").length, model.calls("quitRecovery").length], [1, 1]);
+});
+
+test("a log behind the one this Mac read is refused with its own words: Cancel before a reset is stored, Quit after", () => {
+  const TITLE = "Your relay sent a different list of your devices";
+  const SAID =
+    "This list of your devices does not match the one this Mac read from this relay before. The relay may have been put back from a copy, or may be hiding a removal. Recover on another device, or ask whoever runs the relay.";
+  const before = rig(at({ is: "refused", why: "older-log" })).screen();
+  assert.deepEqual(
+    [before.title, words(before), lines(before)],
+    [TITLE, ["Cancel"], [`${SAID} Nothing was sent.`]],
+  );
+  const after = rig(at({ is: "refused", why: "older-log", stored: true })).screen();
+  assert.deepEqual(
+    [after.title, words(after), lines(after)],
+    [
+      TITLE,
+      ["Quit recovery and keep this Mac as it is"],
+      [
+        SAID,
+        "Pardner cannot finish this recovery now. Quit Pardner: your recovery key and this Mac's keys stay as they are.",
+        KEEP,
+      ],
+    ],
+  );
 });
 
 // MARK: the conversations that stay unreadable

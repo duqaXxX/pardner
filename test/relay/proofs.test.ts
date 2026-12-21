@@ -21,6 +21,7 @@ import { FIGURES, Limits } from "../../src/relay/limits.ts";
 import { Proofs } from "../../src/relay/proofs.ts";
 import { Seals } from "../../src/relay/seals.ts";
 import { createServer } from "../../src/relay/server.ts";
+import { makeProof } from "../protocol/proof.ts";
 import { openAppending, platform, track } from "./support.ts";
 import { enrolled, fill, type Keyed, keyed, person, rig } from "./world.ts";
 
@@ -194,30 +195,25 @@ test("a signature that does not verify is refused with reason 5, a removed devic
   await refusedWith(removed, 1);
 });
 
-test("ten proofs refused with reason 5 ban the address; a reason 2 counts toward nothing (4.4)", async (t) => {
+test("proofs refused with reason 5 close their own connection only: a device at the same address is still served (4.4)", {
+  timeout: 30_000,
+}, async (t) => {
   const r = await enrolled();
   const relay = await relayOf(r);
   t.after(() => relay.server.close());
-  const refused = async (
-    reason: number,
-    over: Parameters<typeof proveActive>[4],
-    by = r.alice.first,
-  ) => {
+  const { head } = headOf(r, relay, 1);
+  for (let i = 0; i < 12; i++) {
     const c = await dial(relay.port);
-    c.send(proveActive(r, c, by, r.alice.id, over, keyed()));
-    await refusedWith(c, reason);
-  };
-  for (let i = 0; i < 9; i++) await refused(5, {});
-  const stranger = await dial(relay.port);
-  stranger.send(proveActive(r, stranger, keyed(), person().id));
-  await refusedWith(stranger, 2);
-  await refused(5, {});
-  const banned = await new Promise<boolean>((resolve) => {
-    const s = tls({ host: "127.0.0.1", port: relay.port, rejectUnauthorized: false });
-    s.on("error", () => resolve(true));
-    s.on("secureConnect", () => resolve(false));
-  });
-  assert.equal(banned, true, "the eleventh connection is destroyed before TLS");
+    c.send(
+      i % 2 === 0
+        ? proveActive(r, c, r.alice.first, r.alice.id, {}, keyed())
+        : proveUpload(r, c, keyed(), head, fill(9, 64)),
+    );
+    await refusedWith(c, 5);
+  }
+  const mine = await dial(relay.port);
+  mine.send(proveActive(r, mine, r.alice.first, r.alice.id));
+  assert.equal((await mine.next()).type, "served");
 });
 
 test("a proof replayed on another connection is refused: its relay nonce and its binding are this connection's (4.2)", async (t) => {
@@ -326,6 +322,7 @@ function proveRecovery(
   newDevice: Keyed,
   over: Record<string, unknown> = {},
   deviceSigner: Keyed = newDevice,
+  recoverySigner: Keyed = r.alice.recovery,
 ): Frame {
   const proof = {
     kind: "recovery" as const,
@@ -339,7 +336,7 @@ function proveRecovery(
     ...over,
   };
   const bytes = encodeProof(proof);
-  const sigs = [r.alice.recovery, deviceSigner].map((k) => platform.sign(k.sign, bytes));
+  const sigs = [recoverySigner, deviceSigner].map((k) => platform.sign(k.sign, bytes));
   assert.ok(sigs[0]?.ok && sigs[1]?.ok);
   return { type: "prove-recovery", proof, recoverySig: sigs[0].value, deviceSig: sigs[1].value };
 }
@@ -399,6 +396,53 @@ test("a proof of recovery names the current recovery key: another's is refused 3
     "two a connection address, the third closes with no answer",
   );
   assert.equal(await within(good.closed, 100), false);
+});
+
+test("a recovery key the person replaced is told it is not current only when the proof's signatures verify against it; any other proof naming a key the log held is refused 5 (6.1)", async (t) => {
+  const r = await enrolled();
+  const fresh = keyed();
+  const newSheet = keyed();
+  const reset = r.alice.entry(
+    r.log(),
+    {
+      kind: "reset",
+      set: [fresh.id],
+      newDevice: {
+        device: fresh.device,
+        proof: makeProof(platform, fresh.sign, r.alice.id, fresh.device),
+      },
+      recovery: newSheet.keys,
+    },
+    r.alice.recovery,
+  );
+  const placed = r.send(
+    { ...r.alice.conn(fresh), recovery: r.alice.recovery.recoveryId },
+    1,
+    reset,
+  );
+  assert.equal(placed.code, 0, "the reset replaces the recovery key");
+  await r.flush();
+  const relay = await relayOf(r);
+  t.after(() => relay.server.close());
+  const told = async (reason: number, over: (c: Dial) => Frame) => {
+    const c = await dial(relay.port);
+    c.send(over(c));
+    await refusedWith(c, reason);
+  };
+  const stranger = keyed();
+  const old = (
+    c: Dial,
+    over: Record<string, unknown> = {},
+    device = fresh,
+    by = r.alice.recovery,
+  ) => proveRecovery(r, c, fresh, over, device, by);
+  await told(3, (c) => old(c));
+  await told(5, (c) => old(c, {}, fresh, stranger));
+  await told(5, (c) => old(c, {}, stranger));
+  await told(5, (c) => old(c, { binding: fill(1, 32) }));
+  await told(5, (c) => old(c, { relayNonce: fill(1, 32) }));
+  // The current key's own refusals are the same answer, so the two cannot be told apart by a bad proof.
+  await told(5, (c) => old(c, { recovery: newSheet.recoveryId }, fresh, stranger));
 });
 
 /** A proof of upload of `head` from `by` on `c`, the relay's signature over the head given. */
@@ -624,7 +668,6 @@ test("a failed-closed decision pauses every connection that exists and every one
   const peer = () => {
     const calls: string[] = [];
     const fake = {
-      remote: "127.0.0.1",
       held: relay.limits.open("127.0.0.1", () => {}) as NonNullable<ReturnType<Limits["open"]>>,
       nonce: fill(1, 32),
       binding: fill(2, 32),
@@ -736,10 +779,12 @@ test("the secret's file stays until the genesis it allowed is on disk (6.6, 3.3)
   assert.equal(existsSync(enrolFile), false);
 });
 
-test("an enrolment with a wrong secret places nothing, its proof is refused as unknown, and ten of them ban the address (6.6, 4.4)", async (t) => {
-  const { r, relay, alice } = await fresh();
+test("an enrolment with a wrong secret places nothing, its proof is refused as unknown, and after twelve of them the right secret still enrols (6.6, 4.4)", {
+  timeout: 30_000,
+}, async (t) => {
+  const { r, relay, secret, alice } = await fresh();
   t.after(() => relay.server.close());
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 12; i++) {
     const c = await dial(relay.port);
     c.send({
       type: "enrol",
@@ -751,12 +796,10 @@ test("an enrolment with a wrong secret places nothing, its proof is refused as u
     await refusedWith(c, 2);
   }
   assert.equal(r.seq.devices.size, 0);
-  const banned = await new Promise<boolean>((resolve) => {
-    const s = tls({ host: "127.0.0.1", port: relay.port, rejectUnauthorized: false });
-    s.on("error", () => resolve(true));
-    s.on("secureConnect", () => resolve(false));
-  });
-  assert.equal(banned, true, "the eleventh connection is destroyed before TLS");
+  const right = await dial(relay.port);
+  right.send({ type: "enrol", secret, signed: alice.genesis.signed, sig: alice.genesis.sig });
+  right.send(proveActive(r, right, alice.first, alice.id));
+  assert.equal((await right.next()).type, "served");
 });
 
 test("a replayed enrolment: the identical genesis is served again and writes nothing; another genesis, even with the right secret, places nothing (6.6)", async (t) => {
