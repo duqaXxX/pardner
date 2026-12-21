@@ -48,7 +48,7 @@ test("a code span holds any text on one line, and the app's reader gives the tex
     const run = pieces[0]?.kind === "paragraph" ? pieces[0].runs : [];
     assert.equal(run.length, 1, name);
     assert.ok(run[0]?.code, name);
-    assert.equal(run[0]?.text, name.replace("\n", "\\n"), name);
+    assert.equal(run[0]?.text, name.replaceAll("\n", "\\n"), name);
   }
 });
 

@@ -3,7 +3,7 @@
  * place, a rule and the button row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
  * writes its children: the field's own code does, through the place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
  */
-import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { shown } from "../../shared/markdown/marks.ts";
@@ -217,6 +217,9 @@ export function Composer({
   const host = useRef<HTMLDivElement>(null);
   // A draft, for which a compact card keeps its tools: text, a file chip or a reference chip.
   const draft = state.text !== "" || state.files.length > 0 || state.refs !== undefined;
+  // A compact card keeps its tools from the first focus until another element of the page takes it: a focus lost with the window,
+  // when `document.hasFocus()` is false, leaves the card in use, so that side by side windows do not move at each switch.
+  const [used, setUsed] = useState(false);
   return (
     <div className="pd-composer" data-window={inWindow || undefined}>
       {isPicking(typing, env) && (
@@ -236,11 +239,18 @@ export function Composer({
           {held}
         </p>
       )}
-      {/* A compact card shows its tools by `:focus-within` or by this mark: they stay mounted, so that Tab from the field reaches the first. */}
+      {/* A compact card shows its tools by `:focus-within` or by these marks: they stay mounted, so that Tab from the field reaches the first. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only follows where the focus is; no action is on it */}
       <div
         className="pd-composer-card"
         data-compact={compact || undefined}
         data-draft={draft || undefined}
+        data-used={used || undefined}
+        onFocus={() => setUsed(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget) && document.hasFocus())
+            setUsed(false);
+        }}
       >
         {/* The region is there before a notice, so that a screen reader holds it when the words come; `key` puts the same words in again. */}
         <div role="status">
