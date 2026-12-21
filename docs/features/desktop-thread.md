@@ -48,7 +48,7 @@ The functions of this page:
 
 ## The Electron app gives a thread a window of its own
 
-- Test suite: `test/desktop/window/thread-windows.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/window/detached.window.ts`, `test/desktop/window/thread-attach.window.ts`, `test/desktop/window/thread-placement.window.ts`, `test/desktop/thread-window-contract.test.ts`, `test/desktop/detached-keep.test.ts`, `test/desktop/conversation/thread-choice.test.ts`
+- Test suite: `test/desktop/window/thread-windows.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/window/detached.window.ts`, `test/desktop/window/thread-attach.window.ts`, `test/desktop/window/thread-placement.window.ts`, `test/desktop/window/thread-reference.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/thread-place.test.ts`, `test/desktop/thread-window-contract.test.ts`, `test/desktop/thread-window-mark.test.ts`, `test/desktop/detached-keep.test.ts`, `test/desktop/conversation/thread-choice.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet: with two displays, detach a thread onto the second one, work in it, then attach it from its menu and by the red button
@@ -56,13 +56,32 @@ The functions of this page:
 ### Details
 
 - `Detach` in the thread's `…` menu opens the thread in a window of its own and closes the column. One thread has one
-  window, and any number of threads can have one. The window opens 640 wide and as high as the main window, can be
-  made as small as 320 by 400, has a title bar with the session's title, the channel and the bot, and is listed in
-  the Window menu. A session title longer than 80 characters is cut there.
+  window, and any number of threads can have one. The first window opens 640 wide and as high as the main window, can be
+  made as small as 320 by 400, and is listed in the Window menu. It has no title bar: the traffic lights stand over
+  the first row of the thread's head, which is 32 points high, shows the session's title and, in a lighter type, the
+  channel and the bot, and moves the window. In a narrow window the channel and the bot are cut first, then the
+  title. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
+  session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
-  its tasks, and the composer. Its head has no magnifier and no close button. Its `…`
+  its tasks, and the composer, whose tools are shown only while you use it (see [the composer](desktop-composer.md)). Its head has no magnifier and no close button. Its `…`
   menu is always there: `Status` for a session, `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
   window opened from it (a reply, a table, a file, the composer) opens on its screen.
+- A new thread window opens at the size and on the screen of the thread window you used last, 20 points down and right
+  of it. The size is the one that window had before it was zoomed or put in full screen. With no thread window open, it
+  takes the size and the place of the one closed last, kept until the app quits. A size too wide or too tall for the
+  screen is cut to it in that direction, and never goes below 320 by 400. A remembered place with less than 64 by 32
+  points on any screen (a display unplugged) is dropped, and the window opens as the first one does; one that hangs
+  over a screen's edge is moved in. A thread window that covers 90% or more of its screen's work area, which includes one
+  larger than the screen in both directions, counts as zoomed: its size is not followed, but its screen is. The new window
+  opens on that screen at the size the first thread window gets (640 wide, as high as the main window), whatever place is
+  remembered. A remembered place that covers 90% of its screen is dropped, and the window opens as the first one does.
+- `Arrange Thread Windows` in the Window menu tiles the thread windows: two side by side, three in columns, four two by
+  two, over the work area of the screen the window in front is on. The windows take the tiles in the order they stand:
+  by the left edge, and two windows at the same left edge from the higher to the lower. With four windows the two highest take the top
+  row and the other two the bottom row, each row from left to right, so a grid already tiled two by two stays as it is. The item is on while two to four thread windows are open, on any screen and in any state. A press leaves out the windows
+  that are minimised, in full screen, zoomed or on another screen. It does nothing when the windows left are not two to
+  four or a tile would be below 320 by 400: on a screen about 800 points high, a grid of four may be too short, and then the item
+  does nothing for four windows there. A window in the tiles counts as placed: it is the size the next new window takes.
 - Opening a detached thread raises its window: from its summary, its row on the sessions board, a search result,
   which also scrolls the window to the row and marks it, a notification and the menu bar panel. The board's and the
   menu bar panel's `#channel` show the channel in the main window and leave the thread where it is.
@@ -71,12 +90,17 @@ The functions of this page:
   the window. What was typed in the composer is there in the column. The scroll position, the open folds, choices on a
   request that were not sent and a note that was not saved are not carried over.
 - A detached thread counts as read while its window is open and not minimised.
+- A window whose thread waits for the owner's answer to a request, or holds a reply not read while the window is
+  minimised, leads its title with `● `, which the Window menu and Mission Control show. A dot before the title in the
+  head marks the same thing, since the window has no title bar to draw it. A reply that arrives in an open window is
+  read at once and marks nothing. The mark adds no notification.
 - The window closes when its thread or channel is deleted and when the pairing ends. Quitting the app closes it
   without attaching, and no thread window comes back at the next start.
 - The window has no search of its own: Command-F goes to the main window's search, where a result in this thread
   raises the window. With the main window closed, Command-F only opens it.
 - While a thread is still loading, and for one deleted while the app was not connected, the window is blank and has
-  no `Attach`; the red button and Command-W do there what they do on any thread window.
+  no `Attach`, but its top 32 points move it like the head's row does; the red button and Command-W do there what they
+  do on any thread window.
 
 ## The Electron app's thread column shows the session's title and data at its head
 

@@ -22,7 +22,7 @@ export const logNotLoaded = (what: string) => (error: unknown) => {
  * loads (its first message may come while it loads). It is the one place a window is made, so the
  * page's process settings are the same for every kind; the contents' refusals come from
  * `lockContents`, which the app applies to every `WebContents` as it is created. A test run keeps
- * the window hidden and awake. `loaded` ends when the page has loaded. The main and Settings windows
+ * the window hidden and awake. `loaded` ends when the page has loaded. The main, Settings and thread's windows
  * have no title bar: their page draws from the top edge, with the traffic lights over it.
  * The menu bar's panel is never shown here, and never throttled (P10
  * design 4.1): its page runs while no window shows. The main window comes back where it was left
@@ -57,6 +57,10 @@ export function createWindow(options: {
           name: "main",
           windowStatePersistence: { displayMode: false },
         }
+      : {}),
+    // A thread's window draws its head's row in the title bar's strip, the traffic lights over it at the main window's place.
+    ...(kind === "thread"
+      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: 9 } }
       : {}),
     // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It is resized down to its least size
     // and is not zoomed: its one width is the one it was drawn for.

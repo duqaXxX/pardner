@@ -79,7 +79,7 @@ test("the scenario ran to its end", () => {
   );
 });
 
-test("a thread's window is 640 wide, as high as the main window, sized and minimised as the owner likes, and listed in the Window menu", () => {
+test("a thread's window is 640 wide, as high as the main window, without a title bar, sized and minimised as the owner likes, and listed in the Window menu", () => {
   const { heard, pulled, keep, height, mainHeight, ...window } = live.first;
   assert.deepEqual(window, {
     url: "app://thread/",
@@ -87,6 +87,7 @@ test("a thread's window is 640 wide, as high as the main window, sized and minim
     resizable: true,
     minimisable: true,
     listed: true,
+    lights: { x: 9, y: 9 },
     replyListed: false,
   });
   assert.equal(height, mainHeight);

@@ -141,7 +141,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 ## The Electron app has an application menu of its own
 
-- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/composer/window.window.ts`
+- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/composer/window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: the menus as macOS draws them, in an `Appearance` that differs from the Mac's too, the keys from a real menu bar, the list of windows in the Window menu and Undo in the field of a save panel; none has been tried yet
@@ -154,7 +154,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All, `Find…` (Command-F) |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
-| `Window` | Minimize, Zoom, Bring All to Front, the main window and each thread's window |
+| `Window` | Minimize, Zoom, `Arrange Thread Windows`, Bring All to Front, the main window and each thread's window |
 
 - There is no Reload, no zoom of the page and no developer tools.
 - `Settings…` and `Devices…` are off unless the Mac is paired. `New Channel…` also needs the device list to be read; with
@@ -164,6 +164,8 @@ The panel shows a spinner in place of its numbers meanwhile.
 - Undo and Redo act on the field with the caret. In a composer they use the
   [composer's own history](desktop-composer.md#the-electron-apps-composer-formats-your-text), and no other field
   changes.
+- `Arrange Thread Windows` is on while two to four thread windows are open, whatever their screens or states, and tiles
+  them as [described with the thread's window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own).
 - `Find…` is on whether or not the Mac is paired. It brings the main window forward, and the search field in its bar
   takes the keyboard ([the message search](desktop-search.md)).
 
@@ -182,10 +184,10 @@ The panel shows a spinner in place of its numbers meanwhile.
 | Settings, a form, a reply, a table, a file | Centred on the screen the main window is on |
 | New issue | 40 points under the top of that screen, centred across |
 | A composer's window | Centred over the main window |
-| A thread's window | Centred on the screen the main window is on, as high as the main window |
-| A second reply, table, file or thread window | 20 points down and right of the one before it |
+| A thread's window | The first one: centred on the screen the main window is on, as high as the main window. Later ones: [at the size and on the screen of a thread window you used](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) |
+| A second reply, table or file window | 20 points down and right of the one before it |
 
-With the main window closed or minimised, macOS places a new window, except for a second reply, table, file or thread window.
+With the main window closed or minimised, macOS places a new window, except for a second reply, table or file window and a thread window with another to follow or one closed before it.
 
 A window opened from [a thread's own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own)
 follows these rules with that window in place of the main one. Its composer's window is also kept whole on that

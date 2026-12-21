@@ -18,6 +18,7 @@ function harness(fail = false) {
     },
     edit: (edit, window) => void done.push(["edit", edit, window]),
     find: () => void done.push(["find"]),
+    arrange: (window) => void done.push(["arrange", window]),
   };
   const menu = createAppMenu({ set: (template) => void drawn.push(template), actions });
   const items = (of: MenuItemConstructorOptions): MenuItemConstructorOptions[] =>
@@ -81,7 +82,7 @@ test("the menu is Swift's, with no Reload, zoom of the page or developer tools",
       ],
     ],
     ["View", ["Appearance", "-", "togglefullscreen"]],
-    ["Window", ["minimize", "zoom", "-", "front"]],
+    ["Window", ["minimize", "zoom", "Arrange Thread Windows", "-", "front"]],
   ]);
   assert.equal(item("close").label, "Close");
   // The role by which macOS lists the app's windows in the menu.
@@ -200,4 +201,39 @@ test("Find… is on whatever the pairing, and a press tells the app to find", ()
   menu.paired(true);
   press("Find…");
   assert.deepEqual(done, [["find"], ["find"]]);
+});
+
+test("Arrange Thread Windows is on for two to four thread windows, whatever their screens or states", () => {
+  const { menu, item } = harness();
+  const on = (count: number) => {
+    menu.threadWindows(count);
+    return item("Arrange Thread Windows").enabled;
+  };
+  assert.equal(item("Arrange Thread Windows").enabled, false, "none at the start");
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(on), [false, false, true, true, true, false, false]);
+});
+
+test("Arrange Thread Windows asks the windows at the press, with the window in front", () => {
+  const { menu, press, done } = harness();
+  menu.threadWindows(3);
+  const front = { is: "the window in front" };
+  press("Arrange Thread Windows", front);
+  press("Arrange Thread Windows");
+  assert.deepEqual(done, [
+    ["arrange", front],
+    ["arrange", undefined],
+  ]);
+});
+
+test("the menu is drawn again when the count of thread windows changes, and not when it does not", () => {
+  const { menu, drawn } = harness();
+  const had = drawn.length;
+  menu.threadWindows(0);
+  assert.equal(drawn.length, had, "none to none");
+  menu.threadWindows(2);
+  assert.equal(drawn.length, had + 1);
+  menu.threadWindows(2);
+  assert.equal(drawn.length, had + 1, "the same count");
+  menu.threadWindows(3);
+  assert.equal(drawn.length, had + 2);
 });

@@ -192,6 +192,140 @@ test("it draws the thread panel whole, with its actions and no close button, und
   assert.equal((await asked("closeWindow")) + (await asked("attachThread")), 0);
 });
 
+test("its head's title row is the strip of the traffic lights, which move the window, with the channel and bot as a caption", async () => {
+  const talk = new Talk();
+  talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
+  talk.answer("Done at last.");
+  await open(talk);
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  const CAPTION = `${ROW} .pd-thread-caption`;
+  await page.resize(640, 600);
+  assert.equal(await page.style(ROW, "height"), "32px");
+  assert.equal(await page.style(ROW, "padding-left"), "80px", "the lights' room");
+  assert.equal(await page.style(ROW, "-webkit-app-region"), "drag");
+  assert.notEqual(await page.style(`${ROW} .pd-thread-title`, "-webkit-app-region"), "no-drag");
+  for (const button of await page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(`${ROW} button`)})].map((b, at) => (b.dataset.at = at, "[data-at='" + at + "']"))`,
+  ))
+    assert.equal(await page.style(`${ROW} ${button}`, "-webkit-app-region"), "no-drag", button);
+  assert.equal(await page.text(CAPTION), "#one · alpha");
+  const widths = `(() => { const box = (s) => document.querySelector(${literal(ROW)} + " " + s);
+    const c = box(".pd-thread-caption"), t = box(".pd-thread-title"), r = document.querySelector(${literal(ROW)});
+    return { caption: c.clientWidth, captionCut: c.scrollWidth > c.clientWidth,
+      title: t.clientWidth, titleCut: t.scrollWidth > t.clientWidth,
+      slack: box(".pd-thread-buttons").getBoundingClientRect().left - c.getBoundingClientRect().right - parseFloat(getComputedStyle(r).columnGap) }; })()`;
+  type Widths = {
+    caption: number;
+    captionCut: boolean;
+    title: number;
+    titleCut: boolean;
+    slack: number;
+  };
+  const wide = await page.eval<Widths>(widths);
+  assert.deepEqual(
+    [wide.captionCut, wide.titleCut],
+    [false, false],
+    "both whole where there is room",
+  );
+  // Short of room for the caption by half, the caption is cut and the title is whole.
+  const room = 640 - wide.slack - wide.caption / 2;
+  await page.resize(Math.round(room), 600);
+  const short = await page.eval<Widths>(widths);
+  assert.equal(short.captionCut, true, "the caption is cut first");
+  assert.equal(short.titleCut, false, "the title is whole");
+  // At the least width of a long title, nothing is left of the caption before the title is cut.
+  await page.resize(320, 600);
+  await page.eval(
+    `document.querySelector(${literal(`${ROW} .pd-thread-title bdi`)}).textContent = "a long title ".repeat(10)`,
+  );
+  const least = await page.eval<Widths>(widths);
+  assert.deepEqual([least.caption, least.titleCut], [0, true]);
+  await page.resize(640, 600);
+});
+
+/** A request of the thread, which is open until it is answered. */
+const request = (talk: Talk) =>
+  talk.put(
+    9,
+    BOT,
+    {
+      thread: ALICE_ID + hexOf(talk.prompt[1], 16),
+      request: {
+        type: "permission",
+        toolName: "Bash",
+        input: { command: "ls" },
+        title: null,
+        description: null,
+        plan: null,
+      },
+      title: "Allow Bash?",
+    },
+    { re: talk.prompt, inThread: true },
+  );
+const MARK = `${HEAD} .pd-thread-mark`;
+
+test("a request waiting for the owner leads the window's title with a dot and shows one beside the head's title", async () => {
+  const talk = new Talk();
+  request(talk);
+  await open(talk);
+  await page.until(`document.title === "● go · #one · alpha"`);
+  assert.equal(await count(page, MARK), 1);
+  assert.equal(
+    await page.style(MARK, "-webkit-app-region"),
+    "drag",
+    "it moves the window with the row",
+  );
+  // Minimised or open, the request still waits.
+  await page.emit("window:minimised", true);
+  await frames(page);
+  assert.equal(await page.eval("document.title"), "● go · #one · alpha");
+  await page.emit("window:minimised", false);
+  await frames(page);
+  assert.equal(await page.eval("document.title"), "● go · #one · alpha");
+});
+
+test("an unread reply marks the title while the window is minimised, and the dot goes when it is open again", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await load(contentOf(talk));
+  await page.emit("window:minimised", true);
+  await replay(talk);
+  await page.until(`document.title === "● go · #one · alpha"`);
+  assert.equal(await count(page, MARK), 1);
+  await page.emit("window:minimised", false);
+  await page.until(`document.title === "go · #one · alpha"`);
+  assert.equal(await count(page, MARK), 0);
+  // The reply is read now: minimised again, the window needs nothing.
+  await page.emit("window:minimised", true);
+  await frames(page);
+  assert.equal(await page.eval("document.title"), "go · #one · alpha");
+});
+
+test("a reply that arrives in an open window marks nothing", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await open(talk);
+  await page.until(`document.title === "go · #one · alpha"`);
+  // Every title the page sets, not the one it has after the reply is read: the mark would show for the moment between the two.
+  await page.eval(`globalThis.__titles = [];
+    const own = Object.getOwnPropertyDescriptor(Document.prototype, "title");
+    Object.defineProperty(document, "title", {
+      configurable: true,
+      get: () => own.get.call(document),
+      set: (value) => (__titles.push(value), own.set.call(document, value)),
+    }); 0`);
+  await arrives(talk, () => talk.part(90, "Later."));
+  await page.until(`document.querySelector("${LIST}").textContent.includes("Later.")`);
+  await frames(page);
+  assert.equal(await page.eval("document.title"), "go · #one · alpha");
+  assert.deepEqual(
+    await page.eval<string[]>("__titles.filter((title) => title.startsWith('●'))"),
+    [],
+    "no title was marked",
+  );
+  assert.equal(await count(page, MARK), 0);
+});
+
 test("its title cuts a long session title at 80 characters, between two of them", async () => {
   const talk = new Talk();
   const called = async (title: string, shown: string) => {
@@ -303,6 +437,114 @@ test("its composer sends to the thread", async () => {
   assert.deepEqual([sent?.place, sent?.message.text], [place, "again"]);
 });
 
+// MARK: the compact composer (#571)
+
+/** What the card's tool row holds apart from its right end: the tools. */
+const TOOLS = ".pd-composer-card .pd-composer-tools > :not(.pd-composer-end)";
+const END = ".pd-composer-card .pd-composer-end";
+const FIELD = ".pd-composer-card .pd-field";
+/** The `display` of each tool, in the row's order. */
+const displays = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(TOOLS)})].map((e) => getComputedStyle(e).display)`,
+  );
+const toolsShown = async () => (await displays()).every((display) => display !== "none");
+const toolsHidden = async () => (await displays()).every((display) => display === "none");
+const composerHeight = () =>
+  page.eval<number>(`document.querySelector(".pd-composer").getBoundingClientRect().height`);
+const blurred = () =>
+  page.eval("document.activeElement?.blur(); document.activeElement === document.body");
+
+test("its composer hides the tools while it is not in use, and keeps the settings, the hint, the expand button and Send", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await open(talk);
+  assert.ok((await displays()).length >= 7, "the tools are there, mounted");
+  assert.equal(await toolsHidden(), true, "not displayed at rest");
+  assert.equal(
+    await page.eval(
+      `[...document.querySelectorAll(${literal(TOOLS)})].some((e) => e.checkVisibility())`,
+    ),
+    false,
+    "and not visible",
+  );
+  for (const kept of [
+    `${END} [aria-label="Send"]`,
+    `${END} .pd-composer-hint`,
+    `${END} [aria-label="Session settings"]`,
+    `${END} [aria-label="Write in a window (⌃G)"]`,
+  ])
+    assert.equal(
+      await page.eval(`document.querySelector(${literal(kept)})?.checkVisibility()`),
+      true,
+      kept,
+    );
+});
+
+test("the tools show while the card holds the focus, and Tab from the empty field reaches the first of them", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await open(talk);
+  await page.click(FIELD);
+  assert.equal(await toolsShown(), true, "the field has the focus");
+  await page.press("Tab");
+  assert.equal(
+    await page.eval(`document.activeElement?.getAttribute("aria-label")`),
+    "Attach a file",
+    "the focus is on the first tool, which is still there",
+  );
+  assert.equal(await toolsShown(), true);
+  await blurred();
+  await page.until(
+    `getComputedStyle(document.querySelector(${literal(TOOLS)})).display === "none"`,
+  );
+});
+
+test("a draft keeps the tools shown without the focus: text, a file and an item, until it is gone", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await open(talk);
+  await page.click(FIELD);
+  await page.type("again");
+  await blurred();
+  await frames(page);
+  assert.equal(await toolsShown(), true, "text");
+  await page.click(FIELD);
+  await page.selectAll();
+  await page.press("Backspace");
+  await blurred();
+  await page.until(
+    `getComputedStyle(document.querySelector(${literal(TOOLS)})).display === "none"`,
+  );
+
+  const draft = (more: Partial<DraftState>) => ({ ...DRAFT, ...more });
+  await open(talk, {
+    draft: draft({ files: [{ id: "f1", name: "a.pdf", type: "application/pdf", size: 5 }] }),
+  });
+  await page.until(has(".pd-file-chip"));
+  assert.equal(await toolsShown(), true, "a file chip");
+  await open(talk, {
+    draft: draft({
+      refs: { source: { bot: BOT_ID, folder: "/w" }, items: [{ is: "path", path: "/w/a.ts" }] },
+    }),
+  });
+  await page.until(has(".pd-ref-chip"));
+  assert.equal(await toolsShown(), true, "an item chip");
+});
+
+test("at the least width the composer is a row shorter at rest than in use", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await open(talk);
+  await page.resize(320, 600);
+  await frames(page);
+  const rest = await composerHeight();
+  await page.click(FIELD);
+  await frames(page);
+  assert.ok((await composerHeight()) > rest, `${rest} at rest`);
+  await page.resize(640, 600);
+});
+
 test("the activity row's Stop stops the thread's session", async () => {
   const talk = new Talk();
   await open(talk);
@@ -399,6 +641,20 @@ test("a deleted channel closes the window, also one deleted before the thread wa
   await until("closeWindow", 1);
 });
 
+test("a window whose thread is not held has a strip that moves it, and none once the panel is drawn", async () => {
+  const talk = new Talk();
+  const STRIP = ".pd-thread-window > .pd-thread-drag";
+  await load(contentOf(talk));
+  await page.until(has(STRIP));
+  assert.equal(await page.style(STRIP, "height"), "32px");
+  assert.equal(await page.style(STRIP, "-webkit-app-region"), "drag");
+  assert.equal(await page.text(STRIP), "", "no text");
+  assert.equal(await page.style(STRIP, "user-select"), "none", "nothing to select");
+  await replay(talk);
+  await page.until(has(`${HEAD} .pd-thread-title-row`));
+  await page.until(gone(STRIP));
+});
+
 test("a window with nothing to draw closes", async () => {
   await load(null);
   await until("closeWindow", 1);
@@ -444,8 +700,11 @@ async function opensCard(selector: string) {
   await page.click(selector);
   await page.until(has(CARD));
   assert.equal(await count(page, ".pd-viewer-thread"), 0, "no thread beside the file");
-  // This window has a title bar of its own: the card leaves no strip for a hidden one.
-  assert.equal(await page.eval(`document.querySelector("${CARD}").getBoundingClientRect().top`), 8);
+  // This window has no title bar either: the card leaves the strip of the traffic lights, as in the main window.
+  assert.equal(
+    await page.eval(`document.querySelector("${CARD}").getBoundingClientRect().top`),
+    32,
+  );
   assert.equal(await page.eval(`document.querySelector(".pd-thread-window").inert`), true);
 }
 

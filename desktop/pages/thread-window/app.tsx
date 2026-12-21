@@ -20,15 +20,18 @@ import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import type { History } from "../shared/reading/history.ts";
-import { refOfKey } from "../shared/reading/ids.ts";
+import { type Hex, refOfKey } from "../shared/reading/ids.ts";
 import { botName, channelName, shownTitle } from "../shared/reading/naming.ts";
+import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import type { Thread as Held } from "../shared/reading/thread.ts";
 import { onReaderInput } from "../shell/opening.ts";
 import { realClock } from "../shell/search/clock.ts";
 import { markRow } from "../shell/search/opening.ts";
 import { openThread } from "../shell/state.ts";
 import { ThreadPanel } from "../thread/panel.tsx";
 import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
+import { isMarked, markedTitle } from "./mark.ts";
 import type { Subject, ThreadShell, WantedRow } from "./state.ts";
 import "./thread-window.css";
 
@@ -39,6 +42,12 @@ function cutTitle(title: string): string {
   // By code points: a cut never halves a character of two units.
   const points = [...title];
   return points.length <= MOST_TITLE ? title : `${points.slice(0, MOST_TITLE - 1).join("")}…`;
+}
+
+/** The channel's and the bot's names, which the window's title ends with and the head's caption is. */
+function captionOf(held: Held, channel: Hex, read: ReadingState): string {
+  const bot = held.bot === undefined ? "" : shownInProse(botName(held.bot, read));
+  return [shownInProse(channelName(channel, read)), bot].filter(Boolean).join(" · ");
 }
 
 /** Resolves once the start set is read, before which no page is asked; never when `given` up. */
@@ -138,21 +147,32 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const open = useSyncExternalStore(reading.subscribe, () =>
     openThread(reading.snapshot().reading, { channel, root: thread }, channel),
   );
+  const caption = useSyncExternalStore(reading.subscribe, () => {
+    const read = reading.snapshot().reading;
+    const held = read.channels.get(channel)?.threads.get(thread);
+    return held && captionOf(held, channel, read);
+  });
   const title = useSyncExternalStore(reading.subscribe, () => {
     const read = reading.snapshot().reading;
     const held = read.channels.get(channel)?.threads.get(thread);
     if (!held) return undefined;
-    const bot = held.bot === undefined ? "" : shownInProse(botName(held.bot, read));
-    const names = [cutTitle(shownTitle(held)), shownInProse(channelName(channel, read)), bot];
-    return names.filter(Boolean).join(" · ");
+    return [cutTitle(shownTitle(held)), captionOf(held, channel, read)].filter(Boolean).join(" · ");
+  });
+  // The read marks are drawn from `shell.marks`, which says through its own subscription that one rose.
+  useSyncExternalStore(shell.marks.subscribe, shell.marks.get);
+  const marked = useSyncExternalStore(reading.subscribe, () => {
+    const held = reading.snapshot().reading.channels.get(channel)?.threads.get(thread);
+    return held !== undefined && isMarked(held, channel, minimised, shell.marks);
   });
   useLayoutEffect(() => {
-    if (title !== undefined) document.title = title;
-  }, [title]);
+    if (title !== undefined) document.title = markedTitle(title, marked);
+  }, [title, marked]);
   const place = { channel, thread };
   return (
     <>
       <div className="pd-thread-window" inert={viewed !== undefined}>
+        {/* Without the panel there is no head row to move the window by, and the title bar is hidden. */}
+        {open === undefined && <div className="pd-thread-drag" />}
         {open !== undefined && (
           <ThreadPanel
             reading={reading}
@@ -170,8 +190,10 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             target={target}
             onTaken={take}
             pending={<PlacePending composers={composers} stores={stores} place={place} />}
-            composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
+            composer={<PlaceComposer composers={composers} stores={stores} place={place} compact />}
             onAttach={() => void host.attachThread().catch(() => {})}
+            {...(caption && { caption })}
+            attention={marked}
           />
         )}
       </div>

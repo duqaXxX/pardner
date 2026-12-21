@@ -44,6 +44,8 @@ export interface ComposerProps {
   expand?: () => void;
   /** This is the composer's own window: the card fills it, Command-Return is the key that sends, and there is no window to open. */
   inWindow?: boolean;
+  /** A thread's own window (#571): the tools are shown only while the card holds the focus or a draft exists; the settings, the hint, the expand button and Send stay. */
+  compact?: boolean;
 }
 
 const NOT_YET = {
@@ -152,7 +154,14 @@ function ReferenceChips({ controller }: { controller: Controller }) {
   return <div className="pd-composer-refs scroll">{refs.items.map(chip)}</div>;
 }
 
-export function Composer({ controller, stores, field, expand, inWindow = false }: ComposerProps) {
+export function Composer({
+  controller,
+  stores,
+  field,
+  expand,
+  inWindow = false,
+  compact = false,
+}: ComposerProps) {
   const state = useComposer(controller);
   const world = useWorld(stores);
   const { place } = controller;
@@ -206,6 +215,8 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
     };
   }, [controller]);
   const host = useRef<HTMLDivElement>(null);
+  // A draft, for which a compact card keeps its tools: text, a file chip or a reference chip.
+  const draft = state.text !== "" || state.files.length > 0 || state.refs !== undefined;
   return (
     <div className="pd-composer" data-window={inWindow || undefined}>
       {isPicking(typing, env) && (
@@ -225,7 +236,12 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
           {held}
         </p>
       )}
-      <div className="pd-composer-card">
+      {/* A compact card shows its tools by `:focus-within` or by this mark: they stay mounted, so that Tab from the field reaches the first. */}
+      <div
+        className="pd-composer-card"
+        data-compact={compact || undefined}
+        data-draft={draft || undefined}
+      >
         {/* The region is there before a notice, so that a screen reader holds it when the words come; `key` puts the same words in again. */}
         <div role="status">
           {state.notice !== undefined && (

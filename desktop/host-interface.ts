@@ -1320,7 +1320,7 @@ export const WINDOWS = {
     hears: names<keyof Events>(`link:gate window:content-changed notify:press ${LIVE}`),
   },
   // A thread's own window (#115): the thread panel, so the main window's requests for a thread, fewer of them (`senderMayCall` narrows
-  // some on the argument). It never drops the older history. Its height is set to the main window's as it opens.
+  // some on the argument). It never drops the older history. Its height is set to the main window's as it opens, unless the size of a thread window is followed.
   thread: {
     ...kind("app://thread", "thread-window", { width: 640, height: 900 }, false),
     // The panel's least width, and a height that holds its head, some rows and the composer.

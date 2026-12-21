@@ -178,6 +178,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       startClosed: (id) => starts.closed(id),
       ended: (id) => previews.close(id),
       paired: (on) => appMenu.paired(on),
+      threads: (count) => appMenu.threadWindows(count),
     },
   });
   // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
@@ -210,6 +211,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         contents[edit]();
         router.deliverTo(contents.id, "window:edit", edit);
       },
+      arrange: (front) => windows.arrange(front),
       find: () => {
         // A window that is still loading, or made by this press, loses an event sent to it, and its page is `inert` until its start cover goes.
         const open = router.has("main");
