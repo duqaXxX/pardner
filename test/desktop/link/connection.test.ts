@@ -46,7 +46,7 @@ const deliver = (kind: string, position = 0): AppEffect => ({
 });
 const rest = (): AppEffect[] => [deliver("rest")];
 const incarnation: AppPersist = {
-  kept: { from: 0, ids: [], head: undefined, putBack: false, fed: [] },
+  kept: { from: 0, ids: [], itemsFrom: 0, items: [], head: undefined, putBack: false, fed: [] },
   incarnation: fill(5, 16),
 };
 const persist: AppEffect = { do: "persist", what: incarnation };
@@ -164,6 +164,7 @@ for (const [name, last] of [
   ["recovery refused 2", { do: "recovery", outcome: { refused: 2 } }],
   ["recovery refused 3", { do: "recovery", outcome: { refused: 3 } }],
   ["recovery refused 6", { do: "recovery", outcome: { refused: 6 } }],
+  ["recovery log behind the floor", { do: "recovery", outcome: { behind: true } }],
 ] as unknown as [string, AppEffect][]) {
   test(`a ${name} ends the connection after the event`, async () => {
     const link = scripted({ start: () => [last, dial()] });
@@ -666,7 +667,9 @@ test("a store of other keys or another relay is refused, and a link that cannot 
 test("a stored put-back is told and nothing is dialled", () => {
   const d = device();
   const first = storeOf(d, fill(4, 65));
-  first.write({ kept: { from: 0, ids: [], head: undefined, putBack: true, fed: [] } });
+  first.write({
+    kept: { from: 0, ids: [], itemsFrom: 0, items: [], head: undefined, putBack: true, fed: [] },
+  });
   first.close();
   const { connection: c, events } = connection({ device: d });
   c.start();

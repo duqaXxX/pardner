@@ -29,7 +29,7 @@ export const GOOD: Record<string, unknown[]> = {
   "pairing:cancel": [{ confirmedUnreachable: true }],
   "pairing:join": [{ address: PERSON.address, relayKey: "04ab", person: "p", name: "Mac" }],
   "pairing:recover": [PERSON],
-  "pairing:answer-devices": [{ someoneElse: false }],
+  "pairing:answer-devices": [{ kept: [ID] }, { kept: [] }],
   "pairing:answer-new-key": [{ make: true }],
   "pairing:give-up": [{ key: ID }],
   "pairing:change-relay": [{ address: PERSON.address }],

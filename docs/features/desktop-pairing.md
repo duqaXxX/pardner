@@ -114,9 +114,17 @@ The functions of this page:
   also by Return, turns on when the check symbol is right; at 53 characters with a wrong one a line says so.
   `Cancel` and Escape decline. The window is protected from capture meanwhile
   ([limit](../limits/relay-chat-app.md#the-recovery-key-and-a-screen-capture)).
-- `Reading your devices` has a `Cancel`. Then `Could someone else have one of your devices?` takes `No` or
-  `Yes`, saying whether this Mac's earlier keys stay active, and `Make a new recovery key?` takes a new key,
-  shown on the sheet and typed back, or keeps the typed one.
+- `Reading your devices` has a `Cancel`. Then `Could someone else have one of your devices?` takes `Yes`,
+  which keeps this Mac alone, or `No`, which opens `Which of your devices do you still have?`: one row per
+  active device of your log, with its kind, its short form and `entry N of L`, each with a box to tick.
+  Every row starts ticked except this Mac's earlier keys, and every device left unticked is removed;
+  `Continue` with no row ticked reads `Continue with this Mac alone`, and `Back` returns to the question.
+  Then `Make a new recovery key?` takes a new key, shown on the sheet and typed back, or keeps the typed one.
+- A paired Mac keeps the length of your device log and the id of its last entry, and updates them only when it
+  reads a log that extends the one it kept. A recovery on that Mac, for the same person id, refuses a log that is shorter or that holds another entry at
+  that position, and so does each connection that sends the recovery, against the log you answered on. The
+  screen is `Your relay sent a different list of your devices`, with `Cancel` and `Nothing was sent.` before
+  the recovery is sent, and `Quit recovery and keep this Mac as it is` after.
 
 ## The Electron app opens the history after a recovery, and says why one cannot go on
 

@@ -28,13 +28,15 @@ import type { Step } from "./upload.ts";
 /**
  * What a recovery is given. `key` is the recovery key the person typed: its id and the name its signing
  * key is held under. With no `reset` the connection reads the log and ends. With one, `proof` is this
- * device's proof of possession, made once, `trusted` the devices a `No` keeps (empty after a `Yes`) and
+ * device's proof of possession, made once, `trusted` the devices the person kept (empty after a `Yes`) and
  * `replacement` the new recovery key's public keys: the set is this device and the trusted ones still
- * active in the log read, so a rebuild never asks again (2.4).
+ * active in the log read, so a rebuild never asks again (2.4). `floor` is the length of the device log
+ * and the id of its last entry as this device last read them: a log that does not extend it is refused.
  */
 export interface RecoverOptions {
   key: { id: Bytes; sign: string };
   reset?: { proof: Bytes; trusted: readonly Bytes[]; replacement?: PublicKeys };
+  floor?: { length: number; last: Bytes };
 }
 
 /** What one recovery connection is built from; `keys` and `sign` are the device's own. */
@@ -49,12 +51,13 @@ const sized = (b: unknown, n: number): boolean => isBytes(b) && b.length === n;
 
 /** Whether `o` has the shape `Link.recover` takes: values of the wrong length would throw later, inside a connection. */
 export function shapedRecover(o: RecoverOptions | undefined): boolean {
-  const { key, reset: r } = o ?? ({} as Partial<RecoverOptions>);
+  const { key, reset: r, floor: f } = o ?? ({} as Partial<RecoverOptions>);
   const keys = (k: Partial<PublicKeys> | undefined) =>
     sized(k?.signing, 65) && sized(k?.receiving, 65);
   return (
     sized(key?.id, 32) &&
     typeof key?.sign === "string" &&
+    (!f || (Number.isSafeInteger(f.length) && f.length >= 1 && sized(f.last, 32))) &&
     (!r ||
       (sized(r.proof, 64) &&
         Array.isArray(r.trusted) &&
@@ -101,7 +104,7 @@ export class Recovery {
       return { send: this.#prove(f.relayNonce) };
     }
     // The relay never answers a recovery proof: a refusal is its whole answer, and ends the connection.
-    // Asked again only after `ask`, as a give-back's refusal is, since a refusal 5 counts toward the relay's ban; a put-back (6) is final.
+    // Asked again only after `ask`, as a give-back's refusal is, since the same proof is refused again; a put-back (6) is final.
     if (f.type === "refused")
       return { done: { slow: f.reason !== 6, recovery: { refused: f.reason } } };
     this.#deadline = now + patience;
@@ -143,7 +146,7 @@ export class Recovery {
   }
 
   #read(): Step {
-    const { who, key, reset, keys } = this.#o;
+    const { who, key, reset, keys, floor } = this.#o;
     const first = this.#log[0];
     const current = currentRecovery(who.platform, this.#log);
     if (
@@ -155,6 +158,10 @@ export class Recovery {
       return end({
         fault: "a log that is not this person's, or whose recovery key is not the one typed",
       });
+    // Each entry names the one before, so the same id at the floor's last position is the same log up to
+    // there. A shorter log, or one that forks, could show active a device this one read removed.
+    const at = floor && this.#log[floor.length - 1];
+    if (floor && !(at && bytesEqual(at.id, floor.last))) return end({ behind: true });
     if (!reset) return end({ log: this.#log });
     const active = activeDevices(who.platform, this.#log);
     const set = [

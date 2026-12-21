@@ -31,6 +31,8 @@ const TEXT = {
   "field-name": "hashed: the name a field message of a thread names, from its root and its slot",
   deletion: "signed: a deletion",
   "personal-space": "hashed: the nonce of the entry 0 of a person's space",
+  "kept-header":
+    "hashed: a message header's sender, name, re and thread, kept by a device beside the id it read",
 } as const;
 
 export type LabelName = keyof typeof TEXT;

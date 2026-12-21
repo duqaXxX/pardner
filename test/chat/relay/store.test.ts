@@ -68,6 +68,27 @@ test("what is kept survives a restart: bytes, maps and sets come back as they we
   assert.deepEqual(again.outboxes.get(channel)?.[0]?.built?.signed, new Uint8Array([1, 2]));
 });
 
+test("what the reading read at each position survives a restart, and a store written before it loads with none", async () => {
+  const { dir, who } = await paired();
+  const store = Store.open(dir, who);
+  const items = [
+    { kind: 1 },
+    { kind: 4, channel: new Uint8Array(32).fill(1), header: new Uint8Array(32).fill(2) },
+  ];
+  await store.change((s) => {
+    s.kept.ids.push(new Uint8Array(32).fill(9), new Uint8Array(32).fill(8));
+    s.kept.items = items;
+  });
+  assert.deepEqual(Store.open(dir, who).saved.kept.items, items);
+  const path = join(dir, "store.json");
+  const written = JSON.parse(readFileSync(path, "utf8")) as { kept: Record<string, unknown> };
+  delete written.kept.items; // as a bot before this change wrote it
+  writeFileSync(path, JSON.stringify(written));
+  const old = Store.open(dir, who).saved.kept;
+  assert.equal(old.items, undefined);
+  assert.equal(old.ids.length, 2);
+});
+
 test("no private key is in the store", async () => {
   const { dir, who } = await paired();
   await Store.open(dir, who).change((s) => s.decided.set("k", "cut"));
@@ -293,6 +314,8 @@ test("C15: a file that parses with an inner field of the wrong type stops the st
     "a decision": { ...good, decided: { $map: [["a", "whatever"]] } },
     ids: { ...good, kept: { ids: [5, "x"], putBack: false } },
     "a head": { ...good, kept: { ids: [], head: 3, putBack: false } },
+    items: { ...good, kept: { ids: [], items: [{ kind: 4, channel: 3 }], putBack: false } },
+    "an item with no kind": { ...good, kept: { ids: [], items: [{}], putBack: false } },
     "an outbox": { ...good, outboxes: { $map: [["c", 7]] } },
     "an outbox item with a file": {
       ...good,

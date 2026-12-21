@@ -94,6 +94,8 @@ const kept = (
   putBack: false,
   // As a write of a link that has none: no list is sent, and the stored one stays.
   fed: undefined as unknown as AppPersist["kept"]["fed"],
+  itemsFrom: 0,
+  items: undefined as unknown as AppPersist["kept"]["items"],
   ...more,
 });
 const write = (store: LinkStore, k: AppPersist["kept"], more: Omit<AppPersist, "kept"> = {}) =>
@@ -137,6 +139,7 @@ test("what is written is given back", () => {
   write(store, kept(3, [id(4)], 4));
   assert.deepEqual(reload(place), {
     ids: [id(1), id(2), id(3), id(4)],
+    items: [],
     head: { n: 4, chain: bytes(9, 32), sig: bytes(8, 64) },
     putBack: false,
     fault: false,
@@ -144,6 +147,63 @@ test("what is written is given back", () => {
     incarnation: bytes(5, 16),
   });
   for (const name of ["link.json", "link-ids"]) assert.equal(mode(path(place, name)), 0o600, name);
+});
+
+const item = (kind: number, channel?: number, header?: number) => ({
+  kind,
+  ...(channel !== undefined && { channel: id(channel) }),
+  ...(header !== undefined && { header: id(header) }),
+});
+const items = (itemsFrom: number, list: ReturnType<typeof item>[]) => ({ itemsFrom, items: list });
+
+test("what was read at each position is given back, appended as the ids are", () => {
+  const place = folder();
+  const store = open(place);
+  write(store, kept(0, [id(1), id(2)], 2, items(0, [item(1), item(4, 5, 6)])));
+  write(store, kept(2, [id(3)], 3, items(2, [item(3, 5)])));
+  write(store, kept(3, [], 3)); // a write with no items leaves the stored ones
+  assert.deepEqual(reload(place)?.items, [item(1), item(4, 5, 6), item(3, 5)]);
+  assert.equal(statSync(path(place, "link-items")).size, 3 * 65);
+  assert.equal(mode(path(place, "link-items")), 0o600);
+});
+
+test("a store written before the items loads with none, and its next write gives them all from 0", () => {
+  const place = folder();
+  write(open(place), kept(0, [id(1), id(2)], 2));
+  edit(place, "link.json", (o) => {
+    delete o.items; // as an app before them wrote it
+  });
+  const loaded = reload(place);
+  assert.deepEqual(loaded?.ids, [id(1), id(2)]);
+  assert.deepEqual(loaded?.items, []);
+  const store = stores[0] as LinkStore;
+  mismatch(
+    () => write(store, kept(2, [], 2, items(1, [item(1)]))),
+    "items from past the stored count",
+  );
+  write(store, kept(2, [], 2, items(0, [item(1), item(4, 5, 6)])));
+  assert.deepEqual(reload(place)?.items, [item(1), item(4, 5, 6)]);
+});
+
+test("an item of another shape is a mismatch, and a short items file gives the whole records it holds", () => {
+  const place = folder();
+  const store = open(place);
+  for (const bad of [
+    { kind: 0 },
+    { kind: 4, channel: bytes(1, 5) },
+    { kind: 4, header: bytes(0, 32) },
+  ])
+    mismatch(
+      () => write(store, kept(0, [id(1)], 1, items(0, [bad as never]))),
+      JSON.stringify(bad),
+    );
+  write(store, kept(0, [id(1), id(2)], 2, items(0, [item(1), item(4, 5, 6)])));
+  truncateSync(path(place, "link-items"), 65 + 10);
+  const loaded = reload(place);
+  assert.deepEqual(loaded?.items, [item(1)]);
+  assert.deepEqual(loaded?.ids, [id(1), id(2)], "the ids stay");
+  write(stores[0] as LinkStore, kept(2, [], 2, items(1, [item(4, 5, 6)])));
+  assert.deepEqual(reload(place)?.items, [item(1), item(4, 5, 6)]);
 });
 
 const fed = (channel: number, name: number) => ({
@@ -264,6 +324,7 @@ test("a store that does not read is a fresh device, which is noted and written o
     ["a count that is no number", (o) => Object.assign(o, { count: "1" })],
     ["a negative count", (o) => Object.assign(o, { count: -1 })],
     ["a count with a fraction", (o) => Object.assign(o, { count: 0.5 })],
+    ["an items count past what the file could hold", (o) => Object.assign(o, { items: 2 ** 47 })],
     ["a flag that is no boolean", (o) => Object.assign(o, { putBack: 0 })],
     ["no incarnation field", (o) => delete o.incarnation],
     ["a short incarnation", (o) => Object.assign(o, { incarnation: "00" })],

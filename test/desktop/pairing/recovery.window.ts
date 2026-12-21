@@ -207,15 +207,33 @@ test("Escape and Cancel decline the entry with no key, and a step that is left w
   assert.equal((await calls(page, "keyAnswer")).length, 1, "the step left answers nothing");
 });
 
-test("the questions ask what is pressed", async () => {
-  await at(
-    { is: "ask-devices", others: 1, earlier: { is: "not-active" } },
-    "Could someone else have one of your devices?",
+const MAC = "1a".repeat(32);
+const BOT = "9c".repeat(32);
+const OLD = "0f".repeat(32);
+const LISTED: RecoveryStep = {
+  is: "ask-devices",
+  length: 9,
+  devices: [
+    { id: MAC, kind: "app", shortForm: "1a1a-1a1a-1a1a-1a1a", position: 1, earlier: false },
+    { id: BOT, kind: "bot", shortForm: "9c9c-9c9c-9c9c-9c9c", position: 4, earlier: false },
+    { id: OLD, kind: "app", shortForm: "0f0f-0f0f-0f0f-0f0f", position: 6, earlier: true },
+  ],
+  earlier: { is: "named" },
+};
+const ticks = () =>
+  page.eval<boolean[]>(
+    `[...document.querySelectorAll(".pd-recovery-tick input")].map((box) => box.checked)`,
   );
+
+test("the questions ask what is pressed", async () => {
+  await at(LISTED, "Could someone else have one of your devices?");
   await press("Yes");
-  assert.deepEqual(await asked("answerDevices"), [{ someoneElse: true }]);
+  assert.deepEqual(await asked("answerDevices"), [{ kept: [] }]);
   await press("No");
-  assert.deepEqual((await asked("answerDevices", 2))[1], { someoneElse: false });
+  await titled("Which of your devices do you still have?");
+  assert.deepEqual(await ticks(), [true, true, false], "this Mac's earlier keys start unticked");
+  await press("Continue");
+  assert.deepEqual((await asked("answerDevices", 2))[1], { kept: [MAC, BOT] });
   await press("Cancel");
   await asked("cancel");
   await step({ is: "ask-new-key" }, "Make a new recovery key?");
@@ -228,6 +246,39 @@ test("the questions ask what is pressed", async () => {
   await step({ is: "refused", why: "not-current" }, "This is not your current recovery key");
   await press("Type the key");
   await asked("anotherKey");
+});
+
+test("the list of devices ticks by keyboard and by its row, and VoiceOver reads each row", async () => {
+  await at(LISTED, "Could someone else have one of your devices?");
+  await press("No");
+  await titled("Which of your devices do you still have?");
+  const names = (await tree()).map((node) => node.name?.value);
+  for (const name of [
+    "App 1a1a-1a1a-1a1a-1a1a, entry 2 of 9",
+    "Bot 9c9c-9c9c-9c9c-9c9c, entry 5 of 9. A bot left out is set up again on its machine.",
+    "App 0f0f-0f0f-0f0f-0f0f, entry 7 of 9. This Mac's earlier keys",
+  ])
+    assert.ok(names.includes(name), name);
+  // The whole row is clicked, so it shows the hand.
+  assert.equal(await page.style(".pd-recovery-tick", "cursor"), "pointer");
+  await page.eval(`void document.querySelector(".pd-recovery-tick input").focus()`);
+  await page.press(" ");
+  await page.until(`!document.querySelector(".pd-recovery-tick input").checked`);
+  await page.press("Tab");
+  await page.press(" ");
+  assert.deepEqual(await ticks(), [false, false, false]);
+  assert.ok((await buttons()).includes("Continue with this Mac alone"));
+  await page.eval(
+    `void document.querySelectorAll(".pd-recovery-tick")[2].setAttribute("data-test", "row")`,
+  );
+  await page.click('[data-test="row"] .pd-pairing-line');
+  await page.until(`document.querySelectorAll(".pd-recovery-tick input")[2].checked`);
+  await press("Continue");
+  assert.deepEqual(await asked("answerDevices"), [{ kept: [OLD] }]);
+  await press("Back");
+  await titled("Could someone else have one of your devices?");
+  await press("No");
+  assert.deepEqual(await ticks(), [true, true, false], "the list opens afresh from the question");
 });
 
 test("a key given up is confirmed first, on its own card", async () => {

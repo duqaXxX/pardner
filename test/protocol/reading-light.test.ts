@@ -12,7 +12,9 @@ import type { Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import {
   answerName,
+  decodeHeader,
   decodeMessage,
+  encodeHeader,
   type MessageHeader,
   type Reference,
 } from "../../src/protocol/messages.ts";
@@ -341,7 +343,7 @@ test("a get answered 0 with a position left is a fault, and one answered 1 or 5 
   );
 });
 
-test("a message passes condition 4 only at the first position of its triple, whatever order the pages come in, and a page asked again delivers again [model L9]", () => {
+test("a message passes condition 4 only where the first message of its triple passed: a replay is dropped after its original, shown in its place when it passes first (case A13), and a page asked again delivers again [model L9, L16]", () => {
   const t = rig();
   t.say(1);
   const original = t.s.wire.items.length - 1;
@@ -357,10 +359,14 @@ test("a message passes condition 4 only at the first position of its triple, wha
     });
     return { r, delivered };
   };
-  assert.deepEqual(check([replay, original]).delivered, [original], "newest first");
+  assert.deepEqual(
+    check([replay, original]).delivered,
+    [replay],
+    "newest first: the replay passed first",
+  );
   assert.deepEqual(check([original, replay]).delivered, [original], "oldest first");
   assert.deepEqual(check([original, original]).delivered, [original, original], "asked again");
-  assert.deepEqual(check([replay, replay]).delivered, [], "the replay alone is never shown");
+  assert.deepEqual(check([replay, replay]).delivered, [replay, replay], "the replay asked again");
 });
 
 test("a whole reading drops a replay and a message that fails 5.6 takes no triple, so its sound copy after it is shown [model L9]", () => {
@@ -391,7 +397,7 @@ test("a whole reading drops a replay and a message that fails 5.6 takes no tripl
   );
 });
 
-test("a stub whose header claims a triple holds it: the sound copy after it is dropped as a replay, which hiding a message already allows (4.5)", () => {
+test("a stub claims no triple, and a got that fails 5.6 claims none: the sound copy after it is shown [model L16]", () => {
   const t = rig();
   t.say(1);
   const original = t.s.wire.items.length - 1;
@@ -401,13 +407,15 @@ test("a stub whose header claims a triple holds it: the sound copy after it is d
   const { r } = t.light();
   assert.equal(r.ask(1, [original, later]).ok, true);
   assert.deepEqual(
-    messages(play(r, [t.s.wire.got(1, original), t.s.wire.got(1, later)])),
-    [],
-    "the first fails 5.6 and the second is a replay",
+    messages(play(r, [t.s.wire.got(1, original), t.s.wire.got(1, later)])).map(
+      (o) => o.do === "message" && o.position,
+    ),
+    [later],
+    "the first fails 5.6, so the second passes first",
   );
 });
 
-test("a deletion read after the stubs covers what their headers name, so a got of a covered message is never delivered [model L4]", () => {
+test("a deletion read after the stubs: a got of a message its own signed header shows covered is never delivered [model L4, L16]", () => {
   const t = rig();
   const p = t.say(1);
   const reply = t.s.wire.items.length;
@@ -430,7 +438,7 @@ test("a deletion read after the stubs covers what their headers name, so a got o
   assert.deepEqual(names(got), ["03"], "the target and the answer named after it are covered");
 });
 
-test("the stubs hold what a deletion's check and its closure read: a target held in another channel is refused, and a message that names a covered one is covered though that one is never fetched [model L1, L4]", () => {
+test("a stub decides nothing a deletion's check or its closure reads: a target held in another channel as a stub alone is applied (case A6), one fetched there is refused, and a message that names a covered one only through a stub is delivered until that stub's got grows the closure [model L1, L4, L16]", () => {
   const t = rig();
   t.say(1);
   t.del(9, [t.ref(1)]);
@@ -439,14 +447,28 @@ test("the stubs hold what a deletion's check and its closure read: a target held
     true,
     "a target nothing holds elsewhere is applied",
   );
-  const u = rig();
-  const other = addChannel(u.s, fill(31, 16));
-  u.s.wire.put(4, message(u.s.alice.first, other.id, other.epoch(), { name: fill(5, 16) }));
-  u.del(9, [u.ref(5)]);
+  // The same target in another channel: read as a stub alone it is the relay's word, fetched it is held.
+  const elsewhere = (fetch: boolean) => {
+    const u = rig();
+    const other = addChannel(u.s, fill(31, 16));
+    const at = u.s.wire.put(
+      4,
+      message(u.s.alice.first, other.id, other.epoch(), { name: fill(5, 16) }),
+    );
+    const { r } = u.light();
+    if (fetch) {
+      assert.equal(r.ask(1, [at]).ok, true);
+      assert.equal(messages(play(r, [u.s.wire.got(1, at)])).length, 1);
+    }
+    const from = u.s.wire.items.length;
+    u.del(9, [u.ref(5)]);
+    return play(r, u.s.wire.push(from)).some((o) => o.do === "deletion");
+  };
+  assert.equal(elsewhere(false), true, "a stub in another channel refuses nothing (case A6)");
   assert.equal(
-    u.light().outs.some((o) => o.do === "deletion"),
+    elsewhere(true),
     false,
-    "a target the stubs hold in another channel is refused, as it is for a whole read",
+    "once fetched, the message held in another channel refuses the deletion, as a whole read does",
   );
   const v = rig();
   v.say(1);
@@ -470,12 +492,27 @@ test("the stubs hold what a deletion's check and its closure read: a target held
   v.del(9, [v.ref(1)]);
   const { r } = v.light();
   assert.equal(r.ask(1, [names]).ok, true);
-  assert.deepEqual(
-    messages(play(r, [v.s.wire.got(1, names)])),
-    [],
-    "covered through a reply nobody fetched",
+  assert.equal(
+    messages(play(r, [v.s.wire.got(1, names)])).length,
+    1,
+    "the reply it names is a stub: nothing covers it yet (case A1)",
   );
-  assert.ok(reply);
+  assert.deepEqual(r.deleted.grown(), [], "no closure grew");
+  assert.equal(r.ask(2, [reply]).ok, true);
+  assert.deepEqual(messages(play(r, [v.s.wire.got(2, reply)])), [], "the reply is covered");
+  const grown = r.deleted.grown();
+  assert.deepEqual(
+    grown.map((g) => toHex(g.name).slice(0, 2)),
+    ["09"],
+    "and the deletion's closure grew to what named it",
+  );
+  assert.deepEqual(
+    r.deleted
+      .members(v.s.channel, fill(9, 16))
+      .map((m) => toHex(m.name).slice(0, 2))
+      .sort(),
+    ["01", "02", "03"],
+  );
 });
 
 test("a tombstone a got brings is judged at the next head: covered it is nothing, one no deletion covers is a fault, and one of a channel deleted since gives none [model L4]", () => {
@@ -543,9 +580,10 @@ test("a channel deleted while a get waited: the follow brings the deletion befor
   assert.deepEqual(kinds(outs), ["deletion", "rest", "rest"]);
 });
 
-test("a stub of the device's own message notes it as its own, for the sweep of a deletion it did not see (4.3 point 3)", () => {
+test("a stub of the device's own message is no row of the sweep until its got passes: then it is owed, covered through a fed name (case A5) [model L16]", () => {
   const t = rig();
   const bot = t.s.bot;
+  const fed = { channel: t.s.channel, device: bot.id, name: fill(5, 16) }; // an outbox item a deletion covered, dropped and fed
   const mine = t.s.wire.items.length;
   t.s.wire.put(
     4,
@@ -554,26 +592,151 @@ test("a stub of the device's own message notes it as its own, for the sweep of a
       name: fill(2, 16),
       counter: 1,
       incarnation: t.s.wire.incarnation,
-      re: { device: t.s.alice.first.id, name: fill(1, 16) },
+      re: { device: bot.id, name: fill(5, 16) },
     }),
   );
   t.say(1);
   t.del(9, [t.ref(1)]);
-  const { r } = t.light();
+  const { r } = t.light(
+    new Reading(t.who, { ids: [], head: undefined, putBack: false, fed: [fed] }),
+  );
+  assert.deepEqual(r.deleted.owed(t.s.channel), [], "its stub is the relay's word");
+  assert.equal(r.ask(1, [mine]).ok, true);
+  assert.deepEqual(
+    messages(play(r, [t.s.wire.got(1, mine)])),
+    [],
+    "covered: it answers a fed name",
+  );
   assert.deepEqual(
     r.deleted.owed(t.s.channel).map((x) => toHex(x.name).slice(0, 2)),
-    [],
-    "what the relay's closure erases is not owed",
+    ["02"],
+    "the relay's closure does not take it: the sweep owes it",
   );
-  assert.equal(
-    r.deleted.covers(t.s.channel, {
-      sender: bot.id,
-      name: fill(2, 16),
-      re: { device: t.s.alice.first.id, name: fill(1, 16) },
-    }),
-    true,
+});
+
+test("a position asked twice is noted once in a reading [model L16]", () => {
+  const t = rig();
+  const p = t.say(1, { kind: 1, to: undefined, re: t.ref(7) });
+  const { r } = t.light();
+  let noted = 0;
+  const note = r.deleted.note.bind(r.deleted);
+  r.deleted.note = (...args: Parameters<typeof note>) => {
+    noted += 1;
+    note(...args);
+  };
+  for (const request of [1, 2]) {
+    assert.equal(r.ask(request, [p]).ok, true);
+    assert.equal(messages(play(r, [t.s.wire.got(request, p)])).length, 1, "delivered each time");
+  }
+  assert.equal(noted, 1);
+});
+
+/** The light read of `t`'s wire with the stub at `position` given `over` its header, as a relay at fault may: its id, and so the running hash, hold. */
+const relabel = (t: ReturnType<typeof rig>, position: number, over: Partial<MessageHeader>) =>
+  t.s.wire.readLight().map((f) => {
+    if (f.type !== "stub" || f.position !== position) return f;
+    const h = decodeHeader(f.header);
+    assert.ok(h.ok);
+    return { ...f, header: encodeHeader({ ...h.value, ...over }) };
+  });
+
+test("a stub relabelled to answer a deleted message, under the key of a real one, hides nothing: the real message is shown once fetched [model L16]", () => {
+  const t = rig();
+  t.say(1); // the message the deletion names
+  const filler = t.say(2, { kind: 1, to: undefined }); // a message whose stub the relay relabels
+  const real = t.say(3); // the message the relabelled stub would hide
+  t.del(9, [t.ref(1)]);
+  const r = new Reading(t.who);
+  const first = play(r, [
+    t.s.wire.served(),
+    ...relabel(t, filler, { name: fill(3, 16), re: t.ref(1) }),
+  ]);
+  assert.equal(fault(first), undefined);
+  assert.equal(r.state, "rest");
+  assert.equal(r.ask(1, [real]).ok, true);
+  assert.deepEqual(names(play(r, [t.s.wire.got(1, real)])), ["03"]);
+  assert.deepEqual(r.deleted.owed(t.s.channel), []);
+});
+
+test("a stub relabelled with the triple of a later message claims nothing: that message, fetched, is shown and nothing faults [model L16]", () => {
+  const fetchLater = (forge: boolean) => {
+    const t = rig();
+    const q = t.say(1); // an old message the relay relabels
+    const m = t.say(2); // the message it would hide
+    const stub = t.s.wire.stub(m);
+    assert.ok(stub.type === "stub");
+    const h = decodeHeader(stub.header);
+    assert.ok(h.ok);
+    const { epoch, run, counter } = h.value;
+    const r = new Reading(t.who);
+    const frames = forge ? relabel(t, q, { epoch, run, counter }) : t.s.wire.readLight();
+    assert.equal(fault(play(r, [t.s.wire.served(), ...frames])), undefined);
+    assert.equal(r.ask(7, [m]).ok, true);
+    const outs = play(r, [t.s.wire.got(7, m), { type: "result", request: 7, code: 0 }]);
+    assert.equal(fault(outs), undefined, "the get was answered whole");
+    return names(outs);
+  };
+  assert.deepEqual(fetchLater(false), ["02"], "honest stubs");
+  assert.deepEqual(fetchLater(true), ["02"], "the relabelled stub, never fetched, decides nothing");
+});
+
+test("a member who deletes a message and sends another under its triple, placed by an honest relay: a light reading that held the first as a stub shows it, one where the first passed drops it, and neither faults (case A14) [model L16]", () => {
+  const app = (fetched: boolean, reuse = true) => {
+    const t = rig();
+    const q = t.say(1, { counter: 50 }); // read as a stub in the first pass
+    const { r } = t.light();
+    if (fetched) {
+      assert.equal(r.ask(1, [q]).ok, true);
+      assert.deepEqual(names(play(r, [t.s.wire.got(1, q)])), ["01"]);
+    }
+    const from = t.s.wire.items.length;
+    // While the app is open: the sender deletes q, then sends p under q's triple, or under a fresh counter.
+    t.del(10, [t.ref(1)]);
+    t.say(2, { counter: reuse ? 50 : 51 }); // p, read whole in the follow
+    const outs = play(r, t.s.wire.push(from));
+    assert.equal(fault(outs), undefined);
+    assert.equal(r.state, "rest");
+    return names(outs);
+  };
+  assert.deepEqual(app(false, false), ["02"], "under a fresh counter");
+  assert.deepEqual(app(false), ["02"], "q's stub claims nothing");
+  assert.deepEqual(app(true), [], "q passed in this reading: p is a replay of its triple");
+});
+
+test("a copy of a removed device's message, placed after the removal and read first, claims nothing: the original is shown in its place [model L16]", () => {
+  const s = scene();
+  const x = keyed("app");
+  s.entry(s.alice.add(s.log, x));
+  const old = s.epoch(); // x is a recipient
+  const sent = message(x, s.channel, old, {
+    kind: 1,
+    name: fill(41, 16),
+    counter: 1,
+    incarnation: s.wire.incarnation,
+  });
+  const original = s.wire.put(4, sent);
+  s.entry(s.alice.remove(s.log, x));
+  s.epoch(); // the next epoch, without x
+  const copy = s.wire.put(4, { ...sent }); // the same bytes again, after the removal
+  const shown = (order: number[], active: boolean) => {
+    const r = new Reading({ ...s.who, light: true, ...(active && { active: true as const }) });
+    play(r, [s.wire.served(), ...s.wire.readLight()]);
+    return order.flatMap((p, i) => {
+      assert.equal(r.ask(i + 1, [p]).ok, true);
+      return messages(play(r, [s.wire.got(i + 1, p)])).map((o) => o.do === "message" && o.position);
+    });
+  };
+  assert.deepEqual(
+    shown([copy, original], true),
+    [original],
+    "the copy fails the place check before it can claim",
   );
-  assert.ok(mine);
+  assert.deepEqual(shown([original, copy], true), [original]);
+  assert.deepEqual(
+    shown([copy, original], false),
+    [copy],
+    "a reader that checks no place: the copy passed first (case A13)",
+  );
 });
 
 test("a stub after the first rest is no answer of this reading: a whole read is asked from the cursor, once, and delivers what the stub named [model L11]", () => {
@@ -695,6 +858,53 @@ test("a got tombstone must name the stub header's channel, else it is a fault [m
   assert.equal(fault(play(honest, [tomb(t.s.channel)])), undefined);
 });
 
+test("a got tombstone must carry the stub header's sender, name, re and thread, else it is a fault: a header of a deleted message cannot cover another", () => {
+  const t = rig();
+  t.say(1);
+  const b = t.say(2, { kind: 1, to: undefined, re: t.ref(1), thread: t.ref(1) });
+  const kept = t.say(3);
+  t.del(9, [t.ref(1), t.ref(2)]);
+  const headerAt = (position: number) => {
+    const m = decodeMessage((t.s.wire.items[position] as { signed: Uint8Array }).signed);
+    assert.ok(m.ok);
+    const h = m.value.header;
+    return { sender: h.sender, name: h.name, re: h.re, thread: h.thread };
+  };
+  const tomb = (position: number, header: ReturnType<typeof headerAt>): Frame => ({
+    type: "got",
+    request: 1,
+    position,
+    kind: 5,
+    tombstone: {
+      id: signedId(platform, (t.s.wire.items[position] as { signed: Uint8Array }).signed),
+      kind: 4,
+      channel: t.s.channel,
+      header,
+    },
+  });
+  const read = (position: number, header: ReturnType<typeof headerAt>) => {
+    const { r } = t.light();
+    assert.equal(r.ask(1, [position]).ok, true);
+    return play(r, [tomb(position, header), t.s.wire.head()]);
+  };
+  const wrong = [{ do: "fault", why: "a got that is not what the position holds" }];
+  const h = headerAt(b);
+  for (const [what, header] of [
+    ["another sender", { ...h, sender: fill(5, 32) }],
+    ["another name", { ...h, name: fill(5, 16) }],
+    ["no re", { ...h, re: undefined }],
+    ["another thread", { ...h, thread: t.ref(7) }],
+    ["no thread", { ...h, thread: undefined }],
+  ] as const)
+    assert.deepEqual(read(b, header), wrong, what);
+  assert.deepEqual(
+    read(kept, { ...headerAt(kept), name: fill(1, 16) }),
+    wrong,
+    "a message no deletion names, under the name of one deleted",
+  );
+  assert.equal(fault(read(b, h)), undefined, "the stub's own header, deleted, faults nothing");
+});
+
 test("the headers a light reading holds are its stubs by channel in position order, a whole message the follow brings joins them, and a rewind forgets them (design 4.3 point 4)", () => {
   const t = rig();
   const at = [t.say(1), t.say(2), t.say(3)];
@@ -722,4 +932,89 @@ test("the headers a light reading holds are its stubs by channel in position ord
   );
   r.take({ type: "served", incarnation: fill(8, 16) });
   assert.deepEqual(r.headers(t.s.channel), [], "another incarnation reads again from the start");
+});
+
+/** What a whole read of `t`'s wire keeps. */
+const keptOfWhole = (t: ReturnType<typeof rig>) => {
+  const whole = new Reading(t.s.who);
+  play(whole, [t.s.wire.served(), ...t.s.wire.read()]);
+  assert.equal(whole.state, "rest");
+  return whole.kept;
+};
+/** The light read of `t`'s wire with the item at `at` replaced by `frame`. */
+const lightWith = (t: ReturnType<typeof rig>, at: number, frame: Frame): Frame[] =>
+  t.s.wire
+    .readLight()
+    .map((f) => ((f.type === "item" || f.type === "stub") && f.position === at ? frame : f));
+/** The tombstone the relay leaves of the message at `at`. */
+const erasedAt = (t: ReturnType<typeof rig>, at: number): Frame => {
+  const signed = (t.s.wire.items[at] as { signed: Uint8Array }).signed;
+  const m = decodeMessage(signed);
+  assert.ok(m.ok);
+  const h = m.value.header;
+  return {
+    type: "item",
+    position: at,
+    kind: 5,
+    tombstone: {
+      id: signedId(platform, signed),
+      kind: 4,
+      channel: t.s.channel,
+      header: { sender: h.sender, name: h.name, re: h.re, thread: h.thread },
+    },
+  };
+};
+
+test("on a light read with what this device kept, a stub where it read a device entry or an epoch entry, or a stub under another message's header, is a fault", () => {
+  const t = rig();
+  const carol = keyed("app");
+  t.s.entry(t.s.alice.add(t.s.log, carol));
+  const a = t.say(1);
+  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
+  const b = t.say(2);
+  const kept = keptOfWhole(t);
+  const header = (t.s.wire.stub(a) as Extract<Frame, { type: "stub" }>).header;
+  const posed = (at: number): Frame => ({
+    type: "stub",
+    position: at,
+    id: signedId(platform, (t.s.wire.items[at] as { signed: Uint8Array }).signed),
+    header,
+  });
+  for (const [what, at] of [
+    ["a removal", removal],
+    ["an epoch entry", 3],
+    ["a message under another's header", b],
+  ] as const) {
+    const r = new Reading(t.who, structuredClone(kept));
+    const outs = play(r, [t.s.wire.served(), ...lightWith(t, at, posed(at))]);
+    assert.deepEqual(
+      fault(outs),
+      { do: "fault", why: "a tombstone or a stub that is not what was read there" },
+      what,
+    );
+  }
+});
+
+test("a light read with what a whole read kept, and a whole read with what a light read kept, fault nothing; a message erased since a light read reproduces its stub", () => {
+  const t = rig();
+  const a = t.say(1);
+  t.say(2);
+  const whole = keptOfWhole(t);
+  const { r } = t.light(new Reading(t.who, structuredClone(whole)));
+  assert.equal(r.state, "rest");
+  assert.equal(r.ask(1, [a]).ok, true);
+  assert.deepEqual(
+    names(play(r, [t.s.wire.got(1, a)])),
+    ["01"],
+    "and its got is checked as before",
+  );
+  const light = t.light().r;
+  assert.deepEqual(light.kept.items, whole.items, "a stub keeps what the signed header gives");
+  const back = new Reading(t.s.who, structuredClone(light.kept));
+  play(back, [t.s.wire.served(), ...t.s.wire.read()]);
+  assert.equal(back.state, "rest");
+  t.del(9, [t.ref(1)]);
+  const after = new Reading(t.who, structuredClone(light.kept));
+  const outs = play(after, [t.s.wire.served(), ...lightWith(t, a, erasedAt(t, a))]);
+  assert.deepEqual(outs.at(-1), { do: "rest", first: true });
 });

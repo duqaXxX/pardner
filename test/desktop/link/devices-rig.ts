@@ -94,6 +94,8 @@ export function effect(length: number, last: SignedEntry, rows: Row[], self = ME
     person: PERSON_ID,
     length,
     last: last.id,
+    // Only the last id is known here: the entries before it stand in as zeros.
+    entries: [...Array.from({ length: length - 1 }, () => new Uint8Array(32)), last.id],
     self: self.id,
     devices: rows.map((r) => ({
       id: r.of.id,

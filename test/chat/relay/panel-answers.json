@@ -153,6 +153,95 @@
       }
     },
     {
+      "name": "github with a cut body and a page that failed",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"github\",\"text\":\"/github\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "github",
+        "session": false
+      },
+      "file": {
+        "name": "github.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "repository": "alice/demo",
+        "defaultBranch": "main",
+        "readAt": 1780000000000,
+        "prs": [
+          {
+            "number": 18,
+            "title": "Add a --version flag",
+            "author": "alice",
+            "updatedAt": "2026-12-02T08:00:00Z",
+            "isDraft": true,
+            "headRefName": "feature",
+            "baseRefName": "main",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "checks": "failing 1",
+            "url": "https://github.com/alice/demo/pull/18"
+          }
+        ],
+        "issues": [
+          {
+            "number": 7,
+            "title": "Crash on start",
+            "state": "OPEN",
+            "labels": [
+              {
+                "name": "bug",
+                "color": "d73a4a"
+              }
+            ],
+            "author": "bob",
+            "comments": 1,
+            "createdAt": "2026-11-30T08:30:00Z",
+            "updatedAt": "2026-12-01T00:00:00Z",
+            "closedAt": "",
+            "body": "It crashes.",
+            "bodyCut": true,
+            "url": "https://github.com/alice/demo/issues/7",
+            "status": "In progress"
+          }
+        ],
+        "closedIssues": [
+          {
+            "number": 5,
+            "title": "Typo in the help",
+            "state": "CLOSED",
+            "labels": [],
+            "author": "carol",
+            "comments": 0,
+            "createdAt": "2026-11-20T08:30:00Z",
+            "updatedAt": "2026-11-29T10:00:00Z",
+            "closedAt": "2026-11-29T10:00:00Z",
+            "body": "",
+            "url": "https://github.com/alice/demo/issues/5"
+          }
+        ],
+        "commits": [
+          {
+            "sha": "e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683",
+            "author": "alice",
+            "date": "2026-09-21T14:14:20Z",
+            "subject": "b.txt"
+          },
+          {
+            "sha": "5c71243fec60d40a740af8f4cda5b59ffde2a63b",
+            "author": "alice",
+            "date": "2026-09-21T14:13:20Z",
+            "subject": "a.txt"
+          }
+        ],
+        "errors": [
+          {
+            "source": "issues",
+            "message": "gh failed (exit 1): HTTP 502: bad gateway"
+          }
+        ]
+      }
+    },
+    {
       "name": "commit",
       "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"commit\",\"sha\":\"e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683\",\"text\":\"/commit\"}",
       "answer": {
@@ -320,6 +409,54 @@
       }
     },
     {
+      "name": "github-item with a thread too large to show",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"issue\",\"number\":7,\"open\":true,\"panel\":\"github-item\",\"text\":\"/github-item\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "github-item",
+        "session": false
+      },
+      "file": {
+        "name": "github-item.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "number": 7,
+        "title": "Crash on start",
+        "state": "OPEN",
+        "author": "bob",
+        "assignees": [
+          "carol"
+        ],
+        "labels": [
+          {
+            "name": "bug",
+            "color": ""
+          }
+        ],
+        "milestone": "v2",
+        "createdAt": "2026-11-30T08:30:00Z",
+        "updatedAt": "2026-12-01T00:00:00Z",
+        "closedAt": "",
+        "url": "https://github.com/alice/demo/issues/7",
+        "body": "It crashes.\n\nSteps: run it.",
+        "bodyCut": false,
+        "comments": [],
+        "earlier": 0,
+        "item": "issue",
+        "stateReason": "",
+        "status": "In progress",
+        "closedBy": [
+          {
+            "number": 9,
+            "repository": "alice/demo",
+            "url": "https://github.com/alice/demo/pull/9"
+          }
+        ],
+        "commentsLeftOut": true
+      }
+    },
+    {
       "name": "issue-templates",
       "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"issue-templates\",\"text\":\"/issue-templates\"}",
       "answer": {
@@ -426,6 +563,58 @@
             "description": "Ask how something works.",
             "title": "[Question] ",
             "body": "## Your question\n\nSay what you tried.\n"
+          }
+        ],
+        "repository": "alice/demo"
+      }
+    },
+    {
+      "name": "issue-templates with a field the window cannot draw",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"issue-templates\",\"text\":\"/issue-templates\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "issue-templates",
+        "session": false
+      },
+      "file": {
+        "name": "issue-templates.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "blank": {
+          "allowed": true,
+          "maintainersOnly": false
+        },
+        "contacts": [],
+        "templates": [
+          {
+            "file": "upload.yml",
+            "oid": "936d7e2bded8899fe00745c6d5ad048f3315231d",
+            "kind": "form",
+            "name": "With an upload",
+            "description": "Has a field this window has no control for.",
+            "fields": [
+              {
+                "index": 0,
+                "type": "input",
+                "label": "Version",
+                "description": "",
+                "required": false
+              },
+              {
+                "index": 2,
+                "type": "textarea",
+                "label": "Notes",
+                "description": "",
+                "required": false
+              }
+            ],
+            "unfilled": [
+              {
+                "index": 1,
+                "label": "Screens and logs"
+              }
+            ]
           }
         ],
         "repository": "alice/demo"

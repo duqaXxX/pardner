@@ -25,7 +25,7 @@ export function AboutPane() {
   const read = versions !== undefined && versions.unread !== true;
   const relays = relaysOf(bots);
   const { relay } = useLink();
-  const own = appUpdateView(versions?.appUpdate, bots, relay?.version);
+  const own = appUpdateView(versions?.appUpdate, bots, relay?.version, versions?.app);
   return (
     <Pane title="About" subtitle="The versions of Pardner on this Mac, your bots and their relays.">
       <div className="pd-settings-field">

@@ -39,11 +39,14 @@ const CONTENT: Content = {
   about: { channel: hexOf(1, 32) },
   repository: "alice/demo",
 };
-const TEMPLATES = (
+const CASES = (
   JSON.parse(
     readFileSync(join(import.meta.dirname, "../../chat/relay/panel-answers.json"), "utf8"),
   ) as { cases: { name: string; blob: Record<string, unknown> }[] }
-).cases.find((one) => one.name === "issue-templates")?.blob as { templates: object[] };
+).cases;
+const recorded = (name: string) =>
+  CASES.find((one) => one.name === name)?.blob as { templates: object[] };
+const TEMPLATES = recorded("issue-templates");
 const OPENED = { number: 21, url: "https://github.com/alice/demo/issues/21" };
 
 const bytes = (value: unknown): Fixtures => ({
@@ -297,6 +300,35 @@ test("hostile names, descriptions, labels, options and the bot's refusal are tex
   assert.match(await page.text(".pd-issue-fields"), /<img src=x/);
   assert.equal(await count(page, ".pd-issue img"), 0);
   assert.deepEqual(await page.eval("globalThis.__hits ?? []"), []);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("an optional field the window cannot draw is shown with its label, as left empty, in its place in the form", async () => {
+  const { templates } = recorded("issue-templates with a field the window cannot draw");
+  const [upload] = templates as [{ unfilled: { index: number; label: string }[] }];
+  const long = "x".repeat(2000);
+  const form = { ...upload, unfilled: [...upload.unfilled, { index: 3, label: long }] };
+  await chooser({ ...TEMPLATES, templates: [form] });
+  await page.click(CARD);
+  await page.until(has(".pd-issue-fields"));
+  assert.deepEqual(await texts(".pd-issue-fields .pd-field-title"), [
+    "Version",
+    "Screens and logs",
+    "Notes",
+    long,
+  ]);
+  assert.deepEqual(await texts(".pd-issue-unfilled .pd-field-hint"), [
+    "Left empty: this field cannot be filled in here.",
+    "Left empty: this field cannot be filled in here.",
+  ]);
+  assert.equal(await count(page, ".pd-issue-unfilled input, .pd-issue-unfilled textarea"), 0);
+  assert.equal(
+    await page.eval(
+      `(() => { const e = document.querySelector(".pd-issue-fields"); return e.scrollWidth <= e.clientWidth; })()`,
+    ),
+    true,
+    "a long label wraps",
+  );
   assert.deepEqual(await problems(page), []);
 });
 

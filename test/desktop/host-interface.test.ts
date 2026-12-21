@@ -1436,3 +1436,13 @@ test("no page's send carries `beside` (#575): the main process alone writes it, 
       assert.equal(senderMayCall(kind, null, "composer:send", composed(beside)), false, kind);
     }
 });
+
+test("the devices kept on a recovery's list are as many as the list showed: the protocol bounds no device count", () => {
+  const kept = (count: number) => ({
+    kept: Array.from({ length: count }, (_, i) => i.toString(16).padStart(64, "0")),
+  });
+  const answer = REQUESTS["pairing:answer-devices"].arg;
+  assert.equal(answer.is(kept(300)), true, "more than 256 ticked rows");
+  assert.equal(answer.is(kept(65_536)), true);
+  assert.equal(answer.is(kept(65_537)), false, "the shape's own bound");
+});

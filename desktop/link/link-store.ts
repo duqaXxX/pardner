@@ -1,9 +1,9 @@
 /**
  * The link's state between launches (P1 design 2.3): the ids the device
- * read, the relay's newest head, the incarnation, a put-back, a fault and the names covered outside
- * the relay's sequence (`fed`). No key. Two files: `link-ids`, only appended, and `link.json`,
- * written whole; its `count` is the truth, so bytes a crash left past it are ignored on load and
- * written over by the next write. A third, `outbox.json`, holds the app's own outbox, written whole
+ * read, what it read at each position (`items`), the relay's newest head, the incarnation, a put-back, a fault and the names covered outside
+ * the relay's sequence (`fed`). No key. Three files: `link-ids` and `link-items`, only appended, and `link.json`,
+ * written whole; its `count` and `items` are the truth, so bytes a crash left past them are ignored on load and
+ * written over by the next write. A fourth, `outbox.json`, holds the app's own outbox, written whole
  * with bytes in base64: the text of the messages waiting to be sent, never a file's.
  */
 import {
@@ -54,9 +54,12 @@ export class StoreClaimed extends StoreError {
 export type LinkStoreNote = "link-store-restarted" | "link-ids-short" | "outbox-restarted";
 
 type Fed = AppPersist["kept"]["fed"][number];
+type Item = AppPersist["kept"]["items"][number];
 /** What `link.json` holds besides the identity. */
 interface State {
   count: number;
+  /** How many records `link-items` holds: 0 in a store written before it, which the link fills again from its next read. */
+  items: number;
   head: Stored["head"];
   putBack: boolean;
   fault: boolean;
@@ -65,6 +68,7 @@ interface State {
 }
 const fresh = (): State => ({
   count: 0,
+  items: 0,
   head: undefined,
   putBack: false,
   fault: false,
@@ -76,13 +80,49 @@ const VERSION = 1;
 const OUTBOX_VERSION = 1;
 const ID = 32;
 const NAME = 16;
-const FILES = ["link.json", "link-ids", "outbox.json", "link.json.tmp", "outbox.json.tmp"];
+// An item's record: its kind, then its channel and its header's digest, 32 zero bytes for one it has not (no id or digest is all zeros).
+const ITEM = 1 + ID + ID;
+const NONE = new Uint8Array(ID);
+const FILES = [
+  "link.json",
+  "link-ids",
+  "link-items",
+  "outbox.json",
+  "link.json.tmp",
+  "outbox.json.tmp",
+];
 
 /** A number of ids a file can hold: its size in bytes stays a whole number. */
 const isCount = (n: unknown): n is number =>
   Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= Number.MAX_SAFE_INTEGER / ID;
+/** A number of items `link-items` can hold: its size in bytes stays a whole number. */
+const isItemCount = (n: unknown): n is number =>
+  Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= Number.MAX_SAFE_INTEGER / ITEM;
 const sized = (value: unknown, size: number): value is Bytes =>
   isBytes(value) && value.length === size;
+
+/** An item as `link-items` holds it. */
+function recordOf(i: Item): Uint8Array {
+  const out = new Uint8Array(ITEM);
+  out[0] = i.kind;
+  out.set(i.channel ?? NONE, 1);
+  out.set(i.header ?? NONE, 1 + ID);
+  return out;
+}
+/** A record of `link-items` as the link takes it back. */
+function itemOf(record: Uint8Array): Item {
+  const value = (at: number) => {
+    const v = record.slice(at, at + ID);
+    return v.every((b) => b === 0) ? undefined : v;
+  };
+  const channel = value(1);
+  const header = value(1 + ID);
+  return {
+    kind: record[0] as number,
+    ...(channel && { channel }),
+    ...(header && { header }),
+  };
+}
 
 /** The file does not read as this store's: it is started again. */
 class Unreadable extends Error {}
@@ -236,11 +276,18 @@ export class LinkStore {
     const whole = Math.floor((bytes?.length ?? 0) / ID);
     if (whole < state.count) this.#note("link-ids-short");
     state.count = whole;
+    // The same for the items, with no note: a position with none is filled again by the next read.
+    const records =
+      state.items > 0 ? readStoreFile(this.#path("link-items"), state.items * ITEM) : undefined;
+    state.items = Math.floor((records?.length ?? 0) / ITEM);
     this.#state = state;
     return {
       ids: Array.from(
         { length: whole },
         (_, i) => new Uint8Array((bytes as Buffer).subarray(i * ID, (i + 1) * ID)),
+      ),
+      items: Array.from({ length: state.items }, (_, i) =>
+        itemOf(new Uint8Array((records as Buffer).subarray(i * ITEM, (i + 1) * ITEM))),
       ),
       head: state.head,
       putBack: state.putBack,
@@ -253,11 +300,16 @@ export class LinkStore {
   #read(data: Uint8Array): State {
     const o = jsonObject(data) ?? unreadable();
     if (o.version !== VERSION || !this.#belongsHere(o)) unreadable();
-    const { count, putBack, fault, head, fed = [] } = o;
-    if (!isCount(count) || typeof putBack !== "boolean" || typeof fault !== "boolean") {
+    const { count, items = 0, putBack, fault, head, fed = [] } = o;
+    if (
+      !isCount(count) ||
+      !isItemCount(items) ||
+      typeof putBack !== "boolean" ||
+      typeof fault !== "boolean"
+    ) {
       return unreadable();
     }
-    const state: State = { ...fresh(), count, putBack, fault };
+    const state: State = { ...fresh(), count, items, putBack, fault };
     if (o.incarnation !== null) state.incarnation = hexed(o.incarnation, 16);
     if (head !== null) {
       if (!isRecord(head) || !isCount(head.n)) return unreadable();
@@ -284,8 +336,11 @@ export class LinkStore {
   write(what: AppPersist): void {
     const path = this.#path("link.json");
     const next = this.#next(what);
-    const { from, ids } = what.kept;
-    if (ids.length > 0 || from < this.#state.count) this.#append(from, Buffer.concat(ids));
+    const { from, ids, itemsFrom, items } = what.kept;
+    if (ids.length > 0 || from < this.#state.count)
+      this.#append("link-ids", ID, from, Buffer.concat(ids));
+    if (items !== undefined && (items.length > 0 || itemsFrom < this.#state.items))
+      this.#append("link-items", ITEM, itemsFrom, Buffer.concat(items.map(recordOf)));
     try {
       writeStoreFile(path, this.#json(next));
     } catch (error) {
@@ -338,36 +393,59 @@ export class LinkStore {
     next.putBack ||= putBack;
     if (!ids.every((id) => sized(id, ID))) refuse("an id that is not 32 bytes");
     next.count = from + ids.length;
+    // A write with no items leaves the stored ones.
+    const { itemsFrom, items } = kept;
+    if (items !== undefined) {
+      if (!isItemCount(itemsFrom) || !Array.isArray(items))
+        return refuse("a write this store does not know");
+      if (itemsFrom > this.#state.items) refuse("items from past the stored count");
+      const valued = (v: unknown) => v === undefined || (sized(v, ID) && !v.every((b) => b === 0));
+      if (
+        !items.every(
+          (i) =>
+            isRecord(i) &&
+            Number.isInteger(i.kind) &&
+            (i.kind as number) > 0 &&
+            (i.kind as number) < 256 &&
+            valued(i.channel) &&
+            valued(i.header),
+        )
+      )
+        refuse("a malformed item");
+      next.items = itemsFrom + items.length;
+    }
     return next;
   }
 
   /**
-   * `bytes` written at id `from` of `link-ids` and flushed, then the file cut to their end. The cut
-   * comes last so that a write that fails before any byte lands leaves the ids already stored (a
-   * failure part-way through a write over stored ids leaves those half replaced: accepted, it was
-   * the loss of them all before); bytes left past `count` by a crash between the two are never read. A write past the file's end would fill the gap with zeros,
+   * `bytes` written at record `from` of `name` (`link-ids`, or `link-items`), records of `size` bytes, and flushed, then the file cut to their end. The cut
+   * comes last so that a write that fails before any byte lands leaves the records already stored (a
+   * failure part-way through a write over stored ones leaves those half replaced: accepted, it was
+   * the loss of them all before); bytes left past the count by a crash between the two are never read. A write past the file's end would fill the gap with zeros,
    * read later as ids the relay never gave: refused.
    */
-  #append(from: number, bytes: Uint8Array): void {
+  #append(name: "link-ids" | "link-items", size: number, from: number, bytes: Uint8Array): void {
+    const what = name === "link-ids" ? "ids" : "items";
     let fd: number;
     try {
       fd = openSync(
-        this.#path("link-ids"),
+        this.#path(name),
         constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW,
         0o600,
       );
     } catch (error) {
-      throw storeFailure("the ids file cannot be opened", error);
+      throw storeFailure(`the ${what} file cannot be opened`, error);
     }
     try {
-      if (fstatSync(fd).size < from * ID) throw new StoreError("a cut past the ids file's end");
+      if (fstatSync(fd).size < from * size)
+        throw new StoreError(`a cut past the ${what} file's end`);
       for (let done = 0; done < bytes.length; ) {
-        const n = writeSync(fd, bytes, done, bytes.length - done, from * ID + done);
+        const n = writeSync(fd, bytes, done, bytes.length - done, from * size + done);
         if (n === 0) throw new Error("the write made no progress");
         done += n;
       }
       fsyncSync(fd);
-      const end = from * ID + bytes.length;
+      const end = from * size + bytes.length;
       if (fstatSync(fd).size > end) {
         ftruncateSync(fd, end);
         fsyncSync(fd);
@@ -375,7 +453,7 @@ export class LinkStore {
     } catch (error) {
       throw error instanceof StoreError
         ? error
-        : storeFailure("the ids file cannot be written", error);
+        : storeFailure(`the ${what} file cannot be written`, error);
     } finally {
       closeSync(fd);
     }
@@ -394,6 +472,7 @@ export class LinkStore {
       version: VERSION,
       ...this.#identityFields(),
       count: s.count,
+      items: s.items,
       putBack: s.putBack,
       fault: s.fault,
       incarnation: s.incarnation ? toHex(s.incarnation) : null,

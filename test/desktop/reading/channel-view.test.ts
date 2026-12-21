@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import type { RevealRequest } from "../../../desktop/pages/shared/column/reveal.ts";
 import { messageAt } from "../../../desktop/pages/shared/reading/derived.ts";
 import {
@@ -448,4 +449,18 @@ test("a thread set `Active` again on another Mac is drawn, and a return asks no 
   await a.show(0);
   assert.equal(a.step.asked, 0);
   assert.ok(a.rows(0, false).includes(dones[3] as number));
+});
+
+test("the rig waits for the answer names of a batch, however many turns Web Crypto takes to make them", async (t) => {
+  const w = world();
+  const prompt = session(w, 0);
+  const real = crypto.subtle.digest.bind(crypto.subtle);
+  // A loaded machine: the digest comes back after more turns than a pass of `settle` takes.
+  t.mock.method(crypto.subtle, "digest", async (...args: Parameters<typeof real>) => {
+    for (let i = 0; i < 1000; i++) await turn();
+    return real(...args);
+  });
+  const a = await started(w);
+  await a.show(0);
+  assert.deepEqual(a.rows(0, false), [prompt.position]);
 });

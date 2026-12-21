@@ -268,6 +268,7 @@ export const devices = (self = fill(9), listed = true, person = PERSON): RelayEv
   person,
   length: 1,
   last: person,
+  entries: [person],
   self,
   devices: listed
     ? [

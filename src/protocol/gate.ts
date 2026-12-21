@@ -28,8 +28,6 @@ export interface GateLink {
   held(position: number): Held | undefined;
   /** Lets go of the message at `position`, which comes again with its thread. */
   forget(position: number): void;
-  /** Whether a deletion covers the message of `h`. */
-  covered(h: MessageHeader): boolean;
   /** Whether a `get` owed or in flight holds `position`. */
   asked(position: number): boolean;
   /** Whether a message of `channel` is the screens' at all: a space's is not. */
@@ -134,7 +132,7 @@ export class Gate {
       if (channel) found.set(toHex(channel), channel);
     }
     for (const [position, channel] of this.#denied)
-      if (this.#link.conversation(channel) && !this.answered(channel, position))
+      if (this.#link.conversation(channel) && !this.answered(position))
         found.set(toHex(channel), channel);
     return [...found].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, c]) => c);
   }
@@ -144,12 +142,9 @@ export class Gate {
     return this.#in(channel).of(position) ?? [position];
   }
 
-  /** Whether the relay has answered `position` of `channel`: with a message, with none, or a deletion covers it. */
-  answered(channel: Bytes, position: number): boolean {
-    if (this.#link.held(position) || this.#none.has(position)) return true;
-    const threads = this.#in(channel);
-    const h = threads.of(position) && threads.header(position);
-    return !!h && this.#link.covered(h);
+  /** Whether the relay has answered `position`: with a message, or with none, a covered one's included. A stub's header never answers it (stub headers design 2.2). */
+  answered(position: number): boolean {
+    return this.#link.held(position) !== undefined || this.#none.has(position);
   }
 
   /** The positions of the threads of `positions` in `channel` that are not answered. */
@@ -161,7 +156,7 @@ export class Gate {
       const thread = this.thread(channel, p);
       if (walked.has(thread)) continue;
       walked.add(thread);
-      for (const q of thread) if (!this.answered(channel, q)) found.push(q);
+      for (const q of thread) if (!this.answered(q)) found.push(q);
     }
     return found;
   }
@@ -174,7 +169,7 @@ export class Gate {
         if (wanted.has(position)) this.#denied.set(position, channel);
   }
 
-  /** A `get` answered 0 gave no message for `position`. */
+  /** A `get` answered 0 gave no message for `position`, or the message it gave is erased by a deletion read since. */
   none(position: number): void {
     this.#none.add(position);
   }
@@ -241,7 +236,7 @@ export class Gate {
     const free: number[] = [];
     const lacks: number[] = [];
     const urgent: number[] = [];
-    const threads = new Map<readonly number[], { channel: Bytes; waiting: number[] }>();
+    const threads = new Map<readonly number[], { waiting: number[] }>();
     for (const position of this.#waiting.keys()) {
       const held = this.#link.held(position);
       if (!held) {
@@ -253,10 +248,10 @@ export class Gate {
       if (!thread) continue; // its header is not known: nothing is known of its thread
       const group = threads.get(thread);
       if (group) group.waiting.push(position);
-      else threads.set(thread, { channel, waiting: [position] });
+      else threads.set(thread, { waiting: [position] });
     }
-    for (const [thread, { channel, waiting }] of threads) {
-      const owed = thread.filter((q) => !this.answered(channel, q));
+    for (const [thread, { waiting }] of threads) {
+      const owed = thread.filter((q) => !this.answered(q));
       if (!owed.length) {
         free.push(...waiting);
         continue;

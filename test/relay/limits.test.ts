@@ -255,28 +255,6 @@ test("a closed recovery connection gives its place back (4.4)", () => {
   }
 });
 
-test("ten reason-5 refusals in ten minutes ban the address for ten minutes, and nine do not (4.4, I6)", () => {
-  const { clock, limits: l } = limits();
-  for (let i = 0; i < 9; i++) l.refusedFive(v4(1));
-  assert.equal(l.admit(v4(1)), true);
-  l.refusedFive(v4(1));
-  assert.equal(l.admit(v4(1)), false);
-  assert.equal(l.admit(v4(2)), true, "only that address");
-  clock.now += 9 * 60_000;
-  assert.equal(l.admit(v4(1)), false);
-  clock.now += 61_000;
-  assert.equal(l.admit(v4(1)), true);
-  // Nine, then a wait past the window, then nine more: the old ones are gone.
-  for (let i = 0; i < 9; i++) l.refusedFive(v4(3));
-  clock.now += 10 * 60_000 + 1;
-  for (let i = 0; i < 9; i++) l.refusedFive(v4(3));
-  assert.equal(l.admit(v4(3)), true);
-  // The ban is of the /64, so a host cannot step round it inside its prefix.
-  for (let i = 0; i < 10; i++) l.refusedFive(v6(5, i));
-  assert.equal(l.admit(v6(5, 99)), false);
-  assert.equal(l.admit(v6(6)), true);
-});
-
 test("the idle and age limits of each kind of connection (4.6)", () => {
   const { clock, limits: l } = limits();
   const h = l.open(v4(1), () => {}) as NonNullable<ReturnType<Limits["open"]>>;
@@ -325,24 +303,10 @@ test("what the limits track falls back to nothing once connections close and win
   }
   assert.ok(l.serve(held[0] as (typeof held)[number], "recovery"));
   for (const h of held) l.close(h);
-  for (let i = 0; i < FIGURES.ban.after; i++) l.refusedFive(v4(500));
-  for (let i = 0; i < FIGURES.ban.after - 1; i++) l.refusedFive(v4(501));
-  assert.equal(l.admit(v4(500)), false, "banned");
   assert.ok(l.tracked > 0);
-  clock.now += Math.max(FIGURES.ban.forMs, FIGURES.ban.windowMs, FIGURES.rate.windowMs) + 1;
-  assert.equal(l.admit(v4(500)), true, "the ban is over");
-  assert.equal(
-    l.tracked,
-    2,
-    "the new connection's rate, and the refusals of 501 until the next refusal sweeps them",
-  );
   clock.now += FIGURES.rate.windowMs + 1;
-  l.admit(v4(900));
-  l.refusedFive(v4(901));
-  clock.now += Math.max(FIGURES.ban.windowMs, FIGURES.rate.windowMs) + 1;
-  l.admit(v4(902));
-  l.refusedFive(v4(902));
-  assert.equal(l.tracked, 2, "the new rate and the new refusal, nothing older");
+  assert.ok(l.admit(v4(900)));
+  assert.equal(l.tracked, 1, "the new connection's rate, nothing older");
 });
 
 test("an address that stops connecting is dropped from the rates without another connection of its own (4.4, 2-C7)", () => {
@@ -354,15 +318,6 @@ test("an address that stops connecting is dropped from the rates without another
   assert.equal(l.tracked, 1);
   for (let i = 0; i < FIGURES.rate.fine; i++) assert.ok(i === 0 || l.admit(v4(1000)));
   assert.equal(l.admit(v4(1000)), false, "an address in the window is still counted");
-});
-
-test("bans that ran out are swept by a connection from a third address, not only by the banned one's own (4.4)", () => {
-  const { clock, limits: l } = limits();
-  for (const n of [600, 601]) for (let i = 0; i < FIGURES.ban.after; i++) l.refusedFive(v4(n));
-  assert.equal(l.tracked, 2, "two bans");
-  clock.now += FIGURES.ban.forMs + 1;
-  assert.ok(l.admit(v4(602)));
-  assert.equal(l.tracked, 1, "only the third address's rate is left");
 });
 
 test("a rate key an address renews moves behind the others, so an older one expires at its own time (4.4)", () => {
@@ -381,7 +336,6 @@ test("section 7: the counts of refused proofs and of dropped connections are tak
   const limits = new Limits(() => 0, { ...FIGURES, rate: { ...FIGURES.rate, fine: 2 } });
   assert.deepEqual(limits.take(), { refused: 0, dropped: 0 });
   limits.refusedProof();
-  limits.refusedFive("127.0.0.1");
   assert.equal(limits.admit("127.0.0.2"), true);
   assert.equal(limits.admit("127.0.0.2"), true);
   assert.equal(limits.admit("127.0.0.2"), false, "past the rate of an address");

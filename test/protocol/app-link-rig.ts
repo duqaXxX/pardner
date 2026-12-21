@@ -43,7 +43,9 @@ const sentOf = (fx: AppEffect[]): Frame[] =>
     return [g.value];
   });
 const sentTypes = (fx: AppEffect[]) => sentOf(fx).map((f) => f.type);
-const getsOf = (fx: AppEffect[]): Get[] => sentOf(fx).filter((f): f is Get => f.type === "get");
+/** The `get`s among the frames `fx` sends. */
+export const getsOf = (fx: AppEffect[]): Get[] =>
+  sentOf(fx).filter((f): f is Get => f.type === "get");
 
 /**
  * An app link on the scene's wire, which reads as the app does: the first pass of an incarnation as stubs, each `get` answered by the rig as the

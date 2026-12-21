@@ -166,6 +166,22 @@ test("the copy of an erased message sent again: identical bytes accepted, anothe
   assert.equal(await w.code(MESSAGE, fresh), 0, "an unrelated message is taken");
 });
 
+test("an erased message frees its slot: a second message under its epoch, sender, run and counter is placed, where one under a taken triple is refused (stub headers design 2.6, case A14) [model]", async () => {
+  const placed = async (erase: boolean) => {
+    const w = await world();
+    await w.sent(w.make.text(1, { counter: 50 }));
+    if (erase) assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+    // Another name, the same epoch, sender, run (the helper's fixed one) and counter.
+    const code = await w.code(MESSAGE, w.make.text(2, { counter: 50 }));
+    return { code, kinds: kinds(w) };
+  };
+  assert.notEqual((await placed(false)).code, 0, "the triple is taken");
+  const { code, kinds: k } = await placed(true);
+  assert.equal(code, 0);
+  assert.equal(k.at(-1), 4, "the second message is live");
+  assert.ok(k.includes(5), "the first is a tombstone");
+});
+
 test("a deletion the relay refuses is answered 1 and places nothing: a target no log names, one of another channel, a deletion, a signer that is not the connection's, a bad signature [model]", async () => {
   const w = await world();
   const o = await w.other();

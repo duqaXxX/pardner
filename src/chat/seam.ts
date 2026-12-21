@@ -1193,7 +1193,10 @@ export interface GithubIssue {
   readonly updatedAt: string;
   /** ISO 8601; empty for an open issue, whose `closedAt` gh sends as null. */
   readonly closedAt: string;
+  /** The first of the body's text: the item's own read has all of it. */
   readonly body: string;
+  /** Present when `body` was cut. */
+  readonly bodyCut?: boolean;
   readonly url: string;
   /** The issue's planning status (`In progress`, `Backlog`); absent when GitHub sends none. */
   readonly status?: string;
@@ -1290,6 +1293,8 @@ interface GithubItemBase {
   readonly comments: readonly GithubComment[];
   /** How many comments, older than the first of `comments`, the cap left out. */
   readonly earlier: number;
+  /** Present when the thread was too large to read at all: `comments` is then empty. */
+  readonly commentsLeftOut?: true;
 }
 
 /** An issue as `ChatInbound.panelGithubItem` reads it. */
@@ -1412,6 +1417,8 @@ export interface IssueTemplate {
   /** Why the window cannot fill it (`upload`, the type of a required field it has no control for; `size`). */
   readonly locked?: string;
   readonly fields?: readonly IssueTemplateField[];
+  /** A form's optional fields the window has no control for, which the issue's body says are left empty; absent when there is none. */
+  readonly unfilled?: readonly { readonly index: number; readonly label: string }[];
 }
 
 /** What the New issue window offers (`ChatInbound.panelIssueTemplates`). */

@@ -6,7 +6,7 @@
  */
 
 import { bytesEqual } from "./bytes.ts";
-import { ClosureIndex, Covered, type Deletion, type Held } from "./deletion.ts";
+import { ClosureIndex, Covered, type Deletion, type Held, type Origin } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import type { Reference } from "./messages.ts";
@@ -23,7 +23,7 @@ interface Channel {
   whole: boolean;
   /** A deletion of the channel made here and not read back: what is read of it is hidden, nothing more (design 3.8, D7). */
   hidden: boolean;
-  /** Who names whom among the messages read signed with a `re` or a thread, and the headers of tombstones, which the relay wrote and no one signed: what the closures grow over. The closure that decides what a device hides, drops, refuses and sweeps reads the messages alone; the judge's and the relay's read the tombstones too. */
+  /** Who names whom among the messages read signed with a `re` or a thread, and the headers of stubs and tombstones, which the relay wrote and no one signed: what the closures grow over. The closure that decides what a device hides, drops, refuses and sweeps reads the messages read signed alone; the judge's and the relay's read the relay's headers too (stub headers design 2.1). */
   index: ClosureIndex;
   /** `closure` is what this device covers; `judge` what a tombstone is judged by, over every row, built when the first tombstone is judged; `relay` what the relay erased, from the targets, `re` and thread (no fed name), built when `owed` first finds a row to ask it of. They grow as rows are noted. `held` is a deletion made here and not read back. */
   deletions: {
@@ -49,6 +49,8 @@ export class Deleted {
   #channels = new Map<string, Channel>();
   // The deletions this device made and has not read back: they outlive a reset, which forgets what was read.
   #local: { channel: Bytes; deletion: Deletion; mine: (sender: Bytes) => boolean }[] = [];
+  // The deletions whose deciding closure a row read signed made grow since the last `grown`, by channel and name.
+  #grown = new Map<string, { channel: Bytes; name: Bytes }>();
 
   /** `fed` is the device's stored list, which this object appends to. */
   constructor(platform: Platform, fed: Fed[]) {
@@ -59,6 +61,7 @@ export class Deleted {
   /** Forgets every deletion read, for a reading that begins again; the stored `fed` and the deletions held stay. */
   reset(): void {
     this.#channels.clear();
+    this.#grown.clear();
     for (const l of this.#local) this.#apply(l.channel, l.deletion, l.mine, true);
   }
 
@@ -106,29 +109,57 @@ export class Deleted {
     return this.#channels.get(idKey(channel))?.whole === true;
   }
 
-  /** A message read signed; `own` is a message of this device, `thread` the root its header names. It grows every closure. */
+  /**
+   * A message read signed (whole, or a `got` that passed); `own` is a message of this device, `thread` the root its header names. It grows
+   * every closure; a deciding closure it grows walks from it to the rows read before it that name it (stub headers design 2.3), the sweep
+   * asks its own rows again, and the deletion is listed by `grown`.
+   */
   note(channel: Bytes, h: Held, own = false, thread?: Reference): void {
     if (!h.re && !thread) return;
     const c = this.#channel(channel);
     const row = thread ? { ...h, thread } : h;
     c.index.add(row);
     for (const d of c.deletions) {
-      d.closure.covers(row);
+      const known = d.closure.size;
+      d.closure.reaches(row);
+      if (d.closure.size > known) {
+        this.#grown.set(`${idKey(channel)} ${idKey(d.name)}`, { channel, name: d.name });
+        c.examined = 0;
+        c.owed.clear();
+      }
       d.judge?.covers(row);
       d.relay?.covers(row);
     }
     if (own) c.own.push(row);
   }
 
-  /** A tombstone's header: the relay's word, kept apart. It grows the judge's closure and the relay's, never the one that decides what the device hides. */
+  /** A stub's header: the relay's word until its `got` passes. It grows the judge's closure and the relay's, never the one that decides what the device hides. */
+  noteStub(channel: Bytes, h: Held): void {
+    this.#relayed(channel, h, "stub");
+  }
+
+  /** A tombstone's header: the relay's word, kept apart as a stub's is. */
   noteTombstone(channel: Bytes, h: Held): void {
+    this.#relayed(channel, h, "tombstone");
+  }
+
+  #relayed(channel: Bytes, h: Held, origin: Origin): void {
     if (!h.re && !h.thread) return;
     const c = this.#channel(channel);
-    c.index.add(h, true);
+    c.index.add(h, origin);
     for (const d of c.deletions) {
       d.judge?.covers(h);
       d.relay?.covers(h);
     }
+  }
+
+  /** The deletions whose deciding closure grew through `note` since the last call and that still stand, which the screens and the outbox hear of again; emptied by the call. */
+  grown(): { channel: Bytes; name: Bytes }[] {
+    const all = [...this.#grown.values()].filter((g) =>
+      this.#channels.get(idKey(g.channel))?.deletions.some((d) => bytesEqual(d.name, g.name)),
+    );
+    this.#grown.clear();
+    return all;
   }
 
   /** A deletion read and checked, at its place: `mine` is the person's devices as the log names them there. A channel already deleted takes nothing more. */
@@ -174,7 +205,9 @@ export class Deleted {
       targets: d.targets,
       base: [...d.targets, ...fed],
       mine,
-      closure: new Covered(this.#platform, c.index, [...d.targets, ...fed], mine, { tombs: false }),
+      closure: new Covered(this.#platform, c.index, [...d.targets, ...fed], mine, {
+        relayed: false,
+      }),
     });
     c.examined = 0; // a closure that grew may cover what was asked before
     c.owed.clear();
@@ -199,7 +232,11 @@ export class Deleted {
         if (read) return this.#judge(c, d).covers(row);
         const known = d.closure.size;
         const covered = d.closure.covers(row);
-        if (d.closure.size > known) c.examined = 0; // a row newly covered may be what an own row named: ask them again
+        if (d.closure.size > known) {
+          // A row newly covered may be what an own row named: ask them again.
+          c.examined = 0;
+          c.owed.clear();
+        }
         return covered;
       })
     );

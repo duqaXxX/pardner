@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Answered } from "../../../desktop/link/sheet.ts";
 import { formatRecoveryKey } from "../../../desktop/recovery-text.ts";
+import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
+import { encodeDevicePossession } from "../../../src/protocol/device-log.ts";
+import type { Frame } from "../../../src/protocol/frames.ts";
 import {
   createRecoveryKey,
   enterRecoveryKey,
@@ -13,6 +16,10 @@ import {
   SIGN,
   showRecoveryKey,
 } from "../../../src/protocol/index.ts";
+import { type RecoverOptions, Recovery } from "../../../src/protocol/recover.ts";
+import { receivingOf, scene } from "../../protocol/reading-world.ts";
+import { platform } from "../../relay/support.ts";
+import { keyed } from "../../relay/world.ts";
 import { fill } from "./driver-rig.ts";
 import {
   launched,
@@ -132,6 +139,56 @@ for (const [name, text, replaced, why] of [
     assert.equal(r.core.platform().sign("recovery.entered.sign", fill(1)).ok, false);
   });
 }
+
+/**
+ * How a reset connection given `floor` ends on `served`, the entries of alice's log in the protocol's own
+ * scene: the floor is what the app stored, the rest is the scene's.
+ */
+function resetOn(
+  served: { signed: Uint8Array; sig: Uint8Array }[],
+  floor: RecoverOptions["floor"],
+  s: ReturnType<typeof scene>,
+) {
+  const fresh = keyed();
+  const proof = platform.sign(fresh.sign, encodeDevicePossession(s.alice.id, fresh.device));
+  assert.ok(proof.ok);
+  const r = new Recovery(
+    {
+      who: { ...s.who, self: fresh.id, receiving: receivingOf(fresh) },
+      keys: fresh.device,
+      sign: fresh.sign,
+      patience: 10 ** 9,
+      key: { id: s.alice.recovery.recoveryId, sign: s.alice.recovery.sign },
+      reset: { proof: proof.value, trusted: [s.bot.id] },
+      ...(floor && { floor }),
+    },
+    0,
+  );
+  r.opened(fill(9));
+  r.frame({ type: "hello", relayNonce: fill(4) } as Frame, 0);
+  r.frame({ type: "log", request: 1, entries: served } as Frame, 0);
+  return r.frame({ type: "result", request: 1, code: 0 } as Frame, 0);
+}
+
+test("a stored recovery's reset connection checks the log the person saw: one longer than an older floor and shorter than that is refused", async () => {
+  const s = scene(); // genesis and the bot's add
+  const older = { length: 1, last: (s.log[0] as LoggedEntry).id };
+  s.entry(s.alice.remove(s.log, s.bot));
+  const seen = { length: s.log.length, last: (s.log.at(-1) as LoggedEntry).id };
+  const r = await launched({ keys: true, state: { ...recovering(), log: seen } });
+  await answerKey(r, START.text);
+  await r.wait((p) => p.is === "recovering" && p.step.is === "sending");
+  const floor = r.link().options.recover?.floor;
+  assert.deepEqual(floor, seen);
+  const cut = s.wire.items.filter((i) => i.kind === 1).slice(0, 2); // the bot's removal is not served
+  assert.deepEqual(resetOn(cut, floor, s), { done: { slow: false, recovery: { behind: true } } });
+  const sent = resetOn(cut, older, s) as { send?: { type: string }[] };
+  assert.equal(
+    sent?.send?.[0]?.type,
+    "submit",
+    "the older floor would have let the cut log through",
+  );
+});
 
 test("a quit while the key is asked is no decline: nothing is erased and nothing is said", async () => {
   const r = await launched({ keys: true, state: recovering() });

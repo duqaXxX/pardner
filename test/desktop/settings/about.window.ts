@@ -172,6 +172,19 @@ test("the app's own update: its keys, the signed version, the sentence beside th
   assert.deepEqual(await problems(page), []);
 });
 
+test("an app that finds nothing newer says the version a bot reports when it is above its own", async () => {
+  await open(page, "About");
+  const appUpdate = { keys: ["1a2b3c4d"], working: false, failure: "version" as const };
+  await page.emit("versions:changed", { ...told(bot({ newer: "0.18.0" })), appUpdate });
+  await page.until("document.querySelector('[data-value=app-update]')");
+  assert.deepEqual(await lines("[data-value=app-update]"), [
+    "No newer version of Pardner is available for this Mac.",
+    "A bot reports that version 0.18.0 is out, and this app is on 0.9.0.",
+    "Update key: 1a2b3c4d.",
+  ]);
+  assert.deepEqual(await problems(page), []);
+});
+
 test("a development build has no update line and no button for the app", async () => {
   await open(page, "About");
   await page.emit("versions:changed", told());

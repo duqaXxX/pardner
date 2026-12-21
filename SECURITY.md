@@ -33,3 +33,56 @@ pardner runs Claude Code on the owner's machine on behalf of one owner, the pers
 Out of scope: what Claude Code does once the owner approves it, and whoever controls the owner's
 device, who controls the machine by design. [docs/setup.md](docs/setup.md) lists the
 settings that protect against that.
+
+## What a relay at fault can still do
+
+These are limits we accept. A report that shows a relay, or whoever runs it, doing more than this
+section says is in scope. If you use a relay that someone else runs, you trust that person this
+far. The relay is meant to be reached over a private network, such as a home network or a VPN,
+and never from the public internet. Nothing in the relay enforces it: whoever runs it chooses the
+address it listens on.
+
+A relay cannot read the content of a message, write one in a person's name or add a device: each
+of these needs a key held by the person's devices or by the person's recovery key. It does see each
+message's header: the channel, the sending device, the time, the kind, the links to the message it
+answers and to its thread, and the files attached. On its own, it can also:
+
+- withhold, delay or drop messages and log entries, which shows as lost messages, as a device that
+  stops reading from the relay with a fault, or as a channel that stops;
+- show different devices the same messages in different orders;
+- deliver a message again, which a bot does not run a second time;
+- show a bot as online or offline when it is not, and report a relay version it does not run,
+  which changes what the app says about updates;
+- keep on screen a message linked to a deleted one through a message the app has not downloaded,
+  by never sending that link;
+- change which messages the app downloads or lets go of, by sending a header that is not the
+  message's own.
+
+Together with whoever holds an unlocked device of a person, a relay can hide that device's
+removal, so that the device goes on reading new messages and driving that person's bots.
+
+A recovery with the recovery key on a Mac that read the person's devices before refuses a device
+log that does not extend the one it read. A Mac with nothing to compare against (a new Mac, one
+whose `pairing.json` is gone, or one that has not read the log since it was updated) trusts the
+list the relay sends. In both cases the person can remove any device on that list: `Yes` to `Could
+someone else have one of your devices?` removes every other device, and `No` lists the active
+devices with a box to tick for each one to keep.
+
+The relay counts connections by address. A client at the same IPv4 address, IPv6 /64 or /56 as
+your devices can keep them from connecting for as long as it keeps trying, and a flood of
+connections from many addresses can make connecting slower or less likely while it lasts. The
+figures, and the detail of the recovery, are in
+[docs/limits/relay-chat-app.md](docs/limits/relay-chat-app.md).
+
+The bot and the app compare what the relay sends with what they read before. Among other cases, a
+device stops reading with a fault on an item whose bytes are not of the kind the relay names, on a
+tombstone or a stub that carries a kind, a channel or a header different from what it read at that
+position, and on an epoch entry placed after the device log or the channel's members moved past
+it. The app shows no message whose sender was removed before the message's place. A header of a
+message it has not downloaded and checked never hides a message, takes an item out of the outbox,
+refuses a reply or widens a deletion's signature. An item the relay answers as deleted, which the
+app or the bot can link to a deletion only through what the relay says, is shown as `Not
+delivered.` in the app for a message, a prompt or a card's answer, and logged by the bot; another
+queued item that answers it leaves the outbox without a line in the app. A position is compared
+with an earlier read on the same device, so there is nothing to compare at a device's first read
+of it, or at its first read after an update from a release without this check.

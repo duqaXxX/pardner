@@ -29,8 +29,10 @@ const ACTS: Record<Act, (pairing: Pairing, key?: string) => void> = {
   retry: (pairing) => pairing.retry(),
   copy: (pairing) => pairing.copy(),
   recover: (pairing) => pairing.recover(),
-  "keep-devices": (pairing) => pairing.answerDevices(false),
-  "remove-devices": (pairing) => pairing.answerDevices(true),
+  "keep-devices": (pairing) => pairing.keepDevices(),
+  "remove-devices": (pairing) => pairing.removeDevices(),
+  "devices-back": (pairing) => pairing.backToQuestion(),
+  "keep-chosen": (pairing) => pairing.keepChosen(),
   "make-key": (pairing) => pairing.answerNewKey(true),
   "keep-key": (pairing) => pairing.answerNewKey(false),
   "another-key": (pairing) => pairing.anotherKey(),
@@ -152,17 +154,40 @@ function Part({ block, pairing }: { block: Block; pairing: Pairing }) {
           <p className="pd-pairing-line">{block.check}</p>
         </div>
       );
+    case "tick":
+      return (
+        <label className="pd-recovery-tick">
+          <input
+            type="checkbox"
+            checked={block.ticked}
+            aria-label={block.label}
+            onChange={() => pairing.tick(block.id)}
+          />
+          <span className="pd-pairing-kind">{block.kind}</span>
+          <span className="pd-pairing-short">{block.shortForm}</span>
+          <span className="pd-pairing-line">{block.entry}</span>
+          {block.note !== undefined && <span className="pd-pairing-line">{block.note}</span>}
+        </label>
+      );
   }
 }
 
 /**
- * A field is known by its name, so that its element stays while lines come and go around it, and a card by its key, so that no focus
- * moves to another key's button; the other blocks by their place.
+ * A field is known by its name, so that its element stays while lines come and go around it, and a card or a ticked row by its key,
+ * so that no focus moves to another key's button or another device's box; the other blocks by their place.
  */
 const Parts = ({ blocks, pairing }: { blocks: readonly Block[]; pairing: Pairing }) =>
   blocks.map((block, at) => (
     <Part
-      key={block.is === "field" ? block.name : block.is === "card" ? block.key : at}
+      key={
+        block.is === "field"
+          ? block.name
+          : block.is === "card"
+            ? block.key
+            : block.is === "tick"
+              ? block.id
+              : at
+      }
       block={block}
       pairing={pairing}
     />

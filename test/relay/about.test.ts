@@ -191,7 +191,6 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
   const held = limits.open("127.0.0.1", () => {});
   assert.ok(held);
   const peer: Peer = {
-    remote: "127.0.0.1",
     held,
     nonce: fill(1, 32),
     binding: fill(2, 32),

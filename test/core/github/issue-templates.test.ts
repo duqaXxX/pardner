@@ -346,6 +346,42 @@ test("a field type the window has no control for: left out when optional, the te
   assert.equal(required[0]?.name, "With upload");
 });
 
+test("the window is told the optional fields it cannot draw, each label on one line, and nothing when there is none", () => {
+  const [mixed, plain, locked] = offered(
+    folder([
+      {
+        name: "a.yml",
+        text: form(
+          "Mixed",
+          '\n  - type: upload\n    attributes:\n      label: "Screens\\rand logs"\n  - type: input\n    attributes:\n      label: One\n  - type: calendar\n    attributes:\n      description: no label',
+        ),
+      },
+      {
+        name: "b.yml",
+        text: form("Plain", "\n  - type: input\n    attributes:\n      label: One"),
+      },
+      {
+        name: "c.yml",
+        text: form(
+          "Locked",
+          "\n  - type: upload\n    attributes:\n      label: A\n  - type: upload\n    attributes:\n      label: B\n    validations:\n      required: true",
+        ),
+      },
+    ]),
+    REPOSITORY,
+  ).templates;
+  assert.deepEqual(mixed?.unfilled, [
+    { index: 0, label: "Screens and logs" },
+    { index: 2, label: "" },
+  ]);
+  assert.deepEqual(
+    mixed?.fields?.map((field) => field.index),
+    [1],
+  );
+  assert.ok(plain && !("unfilled" in plain));
+  assert.ok(locked && !("unfilled" in locked));
+});
+
 test("a template over 64 KiB is left out, or locked when it is a form; a form of over 50 elements is locked", () => {
   const big = `${form("Big")}# ${"x".repeat(64 * 1024)}\n`;
   const read = offered(

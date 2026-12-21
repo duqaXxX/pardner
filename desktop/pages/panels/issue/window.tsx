@@ -50,6 +50,7 @@ export const TEMPLATE_WORDS = {
   openOnGithub: "Open on GitHub",
   required: "Required",
   none: "None",
+  unfilled: "Left empty: this field cannot be filled in here.",
 } as const;
 
 /** A row's name and the line under it, both the repository's text. */
@@ -213,9 +214,21 @@ function Fields({
         );
     }
   };
+  // A field with no control stands in its place, with the label the issue's body gives it.
+  const rows = [...(template.fields ?? []), ...(template.unfilled ?? [])].sort(
+    (a, b) => a.index - b.index,
+  );
   return (
     <div className="scroll pd-issue-scroll pd-issue-fields">
-      {(template.fields ?? []).map((field, at) => {
+      {rows.map((field, at) => {
+        if (field.kind === undefined)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: as the fields
+            <div key={at} className="pd-field-block pd-issue-unfilled">
+              {field.label !== "" && <p className="pd-field-title">{shownInProse(field.label)}</p>}
+              <p className="pd-field-hint">{TEMPLATE_WORDS.unfilled}</p>
+            </div>
+          );
         if (field.kind !== "markdown")
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: a field is its place; the bot's indexes may repeat

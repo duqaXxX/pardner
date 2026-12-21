@@ -20,6 +20,8 @@ export interface Behavior {
   hang?: boolean;
   /** Writes without end on that stream. */
   flood?: "stdout" | "stderr";
+  /** `flood`s only a call with an argument that holds this text; any other gets the answer. */
+  floodWith?: string;
   /** Ends at once, without reading its stdin. */
   skipStdin?: boolean;
   /** Milliseconds between the call being recorded and its answer, so a test can hold one run open while another ends. */
@@ -50,7 +52,7 @@ const finish = (stdin) => {
     setInterval(() => {}, 1000);
     return;
   }
-  if (b.flood) {
+  if (b.flood && (!b.floodWith || args.some((arg) => arg.includes(b.floodWith)))) {
     const chunk = "x".repeat(65536);
     const stream = process[b.flood];
     const write = () => { while (stream.write(chunk)); stream.once("drain", write); };

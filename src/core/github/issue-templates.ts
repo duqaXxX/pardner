@@ -6,6 +6,7 @@
  * is parsed (`yaml-subset.ts`), never logged and never executed.
  */
 import type { IssueTemplate, IssueTemplateField, IssueTemplates } from "../../chat/seam.ts";
+import { oneLine } from "./issue-body.ts";
 import { readFrontMatter, readYaml, YAML_MAX_BYTES, type Yaml, YamlNumber } from "./yaml-subset.ts";
 
 /** The longest file name taken, the most files offered and the most elements of a form. */
@@ -165,6 +166,10 @@ function formOf(file: string, oid: string, text: string): Template | undefined {
     elements.push(element);
   }
   const unfillable = elements.find((element) => !element.supported && element.required);
+  // Published as left empty under their labels, so the window shows them as the body will hold them.
+  const unfilled = elements
+    .filter((element) => !element.supported)
+    .map(({ index, label }) => ({ index, label: oneLine(label) }));
   const title = textOf(data.title);
   return {
     wire: {
@@ -175,7 +180,10 @@ function formOf(file: string, oid: string, text: string): Template | undefined {
       description: textOf(data.description),
       ...(title === "" ? {} : { title }),
       ...(unfillable === undefined
-        ? { fields: elements.filter((element) => element.supported).map(field) }
+        ? {
+            fields: elements.filter((element) => element.supported).map(field),
+            ...(unfilled.length === 0 ? {} : { unfilled }),
+          }
         : { locked: unfillable.type }),
     },
     labels: namesOf(data.labels),

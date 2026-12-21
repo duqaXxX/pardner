@@ -59,6 +59,8 @@ const issue = holding({
   updatedAt: words,
   body: words,
   url: words,
+  // Sent only for a body the bot cut.
+  bodyCut: maybe(flag),
   // A bot of before the cards sends neither date; one with no planning status sends none.
   createdAt: optional,
   closedAt: optional,

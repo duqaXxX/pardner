@@ -162,6 +162,7 @@ select:disabled {
     summary,
     select,
     .pd-issue-box,
+    .pd-recovery-tick,
     input[type="checkbox"],
     input[type="radio"],
     input[type="button"],

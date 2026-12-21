@@ -143,7 +143,7 @@ export class Proofs {
         }
         if (f.type === "enrol" && !enrolled) {
           enrolled = true;
-          this.#enrol(peer, f);
+          this.#enrol(f);
           return true;
         }
         if (f.type === "upload-done" && uploads) return this.#uploadDone(peer, f);
@@ -241,13 +241,12 @@ export class Proofs {
   }
 
   /**
-   * Refuses and closes; reason 5 counts toward the ban (4.4). A refusal that rests on what the
-   * sequence holds, a removal or the current recovery key, waits until everything placed is on disk
-   * (SD 5.3: an answer is never sent from a state a restart could lose).
+   * Refuses and closes. A refusal that rests on what the sequence holds, a removal or the current
+   * recovery key, waits until everything placed is on disk (SD 5.3: an answer is never sent from a
+   * state a restart could lose).
    */
   #refuse(peer: Peer, reason: 1 | 2 | 3 | 5): false {
     this.#d.limits.refusedProof();
-    if (reason === Reason.bad) this.#d.limits.refusedFive(peer.remote);
     if (reason === Reason.removed || reason === Reason.notCurrent) {
       const { rounds } = this.#d.serving as Serving;
       void rounds.wait(rounds.written).then(() => {
@@ -285,17 +284,21 @@ export class Proofs {
     return key;
   }
 
-  /** `prove recovery`: no answer; the connection moves to the recovery pool, and may submit its reset. */
+  /**
+   * `prove recovery`: no answer; the connection moves to the recovery pool, and may submit its reset.
+   * A key the log named and replaced is told "not current" only after the signatures verify against
+   * it, so that a client without the key learns nothing of which key is current.
+   */
   #recovery(peer: Peer, f: Extract<Frame, { type: "prove-recovery" }>): Handler | undefined {
     const { proof } = f;
     const found = (this.#d.serving as Serving).seq.standing(proof.person);
     if (!found) return void this.#refuse(peer, Reason.unknown);
-    const { recovery, recoveryId } = found;
-    if (!recovery || !recoveryId || !bytesEqual(recoveryId, proof.recovery))
-      return void this.#refuse(peer, Reason.notCurrent);
+    const named = found.recoveries.get(idKey(proof.recovery));
     const sigs = [f.recoverySig, f.deviceSig];
-    if (!checkProof(this.#d.platform, proof, sigs, this.#expect(peer), recovery).ok)
+    if (named && !checkProof(this.#d.platform, proof, sigs, this.#expect(peer), named).ok)
       return void this.#refuse(peer, Reason.bad);
+    if (!named || !found.recoveryId || !bytesEqual(found.recoveryId, proof.recovery))
+      return void this.#refuse(peer, Reason.notCurrent);
     if (!this.#d.limits.serve(peer.held, "recovery")) return void peer.close();
     peer.allow();
     const { signing, receiving } = proof.newDevice;
@@ -308,14 +311,10 @@ export class Proofs {
   }
 
   /** Design 6.6: never answered; the proof that follows tells whether it was taken. */
-  #enrol(peer: Peer, f: Extract<Frame, { type: "enrol" }>): void {
+  #enrol(f: Extract<Frame, { type: "enrol" }>): void {
     const s = this.#d.serving as Serving;
     let spent = false;
-    const ticket = s.seq.enrol(f.signed, f.sig, () => {
-      spent = this.#secretHolds(s.dir, f.secret);
-      if (!spent) this.#d.limits.refusedFive(peer.remote);
-      return spent;
-    });
+    const ticket = s.seq.enrol(f.signed, f.sig, () => (spent = this.#secretHolds(s.dir, f.secret)));
     // The secret is no longer needed once the genesis it allowed is on disk (design 3.3).
     if (ticket !== null && spent) {
       void s.rounds.wait(ticket).then(() => {

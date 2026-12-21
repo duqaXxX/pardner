@@ -17,7 +17,6 @@ export const HANDSHAKE_MS = 10_000;
 
 /** One connection as its session sees it. */
 export interface Peer {
-  readonly remote: string | undefined;
   readonly held: Held;
   /** The relay nonce sent as `hello`, and the TLS session's exported binding (design 4.2). */
   readonly nonce: Bytes;
@@ -94,7 +93,7 @@ export function createServer(deps: ServerDeps): RelayServer {
     handshakeTimeout: deps.handshakeMs ?? HANDSHAKE_MS,
   });
 
-  // Before TLS starts: a banned or too frequent address, or one holding its share, costs the relay
+  // Before TLS starts: a too frequent address, or one holding its share, costs the relay
   // no handshake (design 4.4). `prependListener` runs this before the TLS server's own listener; a test
   // cannot tell it from `on`, as the TLS handshake waits for data in either order.
   server.prependListener("connection", (socket: Socket) => {
@@ -187,7 +186,6 @@ export function createServer(deps: ServerDeps): RelayServer {
       }
     };
     const peer: Peer = {
-      remote: socket.remoteAddress,
       held,
       nonce,
       get binding() {

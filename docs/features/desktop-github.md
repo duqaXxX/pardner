@@ -45,7 +45,8 @@ The functions of this page:
   `updated <age>`. A bot too old to read the closed issues has no `Closed`.
 - Past the open issues the bot sends, `Open` ends with `Showing the <n> newest of <total> open issues.`. An empty list
   says `No open pull requests.`, `No issues.`, `No issues in progress.`, `No closed issues.` or `No commits.`. A list the
-  bot could not read has its sentence above it.
+  bot could not read has its sentence above it. The open issues are read in three pages: one that could not be read leaves
+  its issues out, and the others stay under the sentence, with no `<total>` line: the tab counts the issues it holds.
 - Before anything is read the panel says `No files read yet.`. While a request waits it says
   `Waiting for <bot>…`; a bot too old gets `Update the bot to see its GitHub pull requests and issues here.`; an answer
   that is no list says `The GitHub lists could not be read.` over the old lists. The bot's refusal takes the place of
@@ -91,8 +92,8 @@ The functions of this page:
 - The title of an issue or of a pull request opens a card over the main window. A pull request's title is text for
   a bot too old to read the card.
 - The card opens at once on what the list holds: `#n` and the title, the pills and the line of who opened it and when it
-  was updated, and an issue's text, or `This issue has no description.`. It says `Waiting for <bot>…` until the bot
-  answers.
+  was updated, and an issue's text, or `This issue has no description.`. The list holds the first 16,000 characters of a
+  text, and the card says `This text is cut.` under a longer one. It says `Waiting for <bot>…` until the bot answers.
 - With the answer an issue shows `Open`, `Closed`, `Closed as not planned` or `Closed as duplicate`, `In progress` while it is open and that is its status on GitHub, the
   dates, then its labels on a line of their own, tinted as in the list, and `Assignees` and `Milestone` on the next. A pull request's labels
   are shown the same way. A pull request shows `Merged`, `Open` or `Closed`, `Draft`, its
@@ -101,7 +102,8 @@ The functions of this page:
   `running` or `queued`), `Closed by:` or `Closes:` with the items named, the text or `No description.`, a pull
   request's `Files` and the comments, oldest first, each with its author, its date and a review's state.
 - A text or a comment over 16,000 bytes is drawn as plain monospace text in a box of its own. The card says
-  `This text is cut.`, `<n> more files` and `<n> earlier comments not shown` for what the bot left out.
+  `This text is cut.`, `<n> more files` and `<n> earlier comments not shown` for what the bot left out, and
+  `The comments are too large to show` for an item whose comments it could not read at all.
 - While a pull request shown has a check pending, the card asks the bot for it again every 15 seconds.
 - A reference of the same repository opens that item's card, with no arrows when the lists do not hold it. Another
   repository's asks `Open this link?`.
@@ -184,6 +186,8 @@ The functions of this page:
   whose last line says `Opened from Pardner by <your name>`. A Markdown template fills both; a form template shows its
   own fields (a line, a text, a menu with `None`, ticks) with `Required` where GitHub asks for an answer, and
   `Choose another template` goes back to the chooser.
+- An optional field of a form that the window cannot draw, such as a file upload, stands in its place with its label and
+  `Left empty: this field cannot be filled in here.`, as the issue's text will say `_No response_` under that label.
 - `Create`, or Return outside a field of several lines, is on once the title and every required field are filled. It
   sends one request: while it waits the window says `Waiting for <bot>…` and nothing more can be sent. The answer is
   the link `Opened issue #n`, and the panel reads its lists again; a bot that restarted before answering also has the

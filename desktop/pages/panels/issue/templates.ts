@@ -27,6 +27,14 @@ export interface IssueField {
   readonly required: boolean;
 }
 
+/** An optional field of a form the window has no control for: its place and its label alone. */
+export interface UnfilledField {
+  readonly index: number;
+  readonly label: string;
+  /** None, which tells it from an `IssueField`. */
+  readonly kind?: never;
+}
+
 export interface IssueTemplate {
   readonly file: string;
   /** The file's git object id: the request names it, and the bot refuses a template that changed since. */
@@ -40,6 +48,8 @@ export interface IssueTemplate {
   /** Why the window cannot fill it: the type of a required field it has no control for, or `size`. */
   readonly locked?: string;
   readonly fields?: readonly IssueField[];
+  /** The optional fields the window has no control for, which the issue's body says are left empty; a bot of before them sends none. */
+  readonly unfilled?: readonly UnfilledField[];
 }
 
 /** What the bot answers to `issue-templates` (`IssueTemplates` of `src/chat/seam.ts`): the templates in GitHub's order, the blank issue and the contact links. */
@@ -131,6 +141,12 @@ function template(value: unknown): IssueTemplate {
   const body = optional(o.body, words);
   const locked = optional(o.locked, words);
   const fields = optional(o.fields, (v) => array(v, field));
+  const unfilled = optional(o.unfilled, (v) =>
+    array(v, (one) => {
+      const u = record(one);
+      return { index: whole(u.index), label: words(u.label) };
+    }),
+  );
   return {
     file: words(o.file),
     oid: words(o.oid),
@@ -141,6 +157,7 @@ function template(value: unknown): IssueTemplate {
     ...(body !== undefined && { body }),
     ...(locked !== undefined && { locked }),
     ...(fields !== undefined && { fields }),
+    ...(unfilled !== undefined && { unfilled }),
   };
 }
 

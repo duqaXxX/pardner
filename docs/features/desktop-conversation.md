@@ -315,6 +315,10 @@ off in a channel the link stopped sending in. `← Results` stands before the na
 - The question says what goes, from all your devices and the relay with no way back, and that a session at work
   there is stopped. Its buttons are `Cancel` and `Delete`, and Return answers Cancel. What is deleted leaves the
   screen when the link reports it.
+- A message that a deletion reaches only through a message the app has not loaded stays on the screen until a page
+  loads that message, or until the app starts again when the deletion erased that message too. The app reads a
+  deletion's reach from the messages it has downloaded, never from the headers the relay lists. It takes a chain of
+  two replies or more, such as a deletion still waiting to be placed when the app restarted.
 - Before a thread is deleted the app loads it whole. A deletion the link does not take says `Could not delete`, or
   `Deletion not saved`.
 - A question or a failure still open when the Mac's pairing ends goes with it.

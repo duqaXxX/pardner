@@ -251,6 +251,8 @@ and when its window takes the focus again, so no line shows before a first notif
 - The release app (identifier `io.github.duqaxxx.pardner.desktop`) updates itself from a signed GitHub Release; `Pardner Dev` has no updater,
   deletes nothing at launch and shows no `Update` for the app. The Intel Mac has none either: the release is arm64 only, and its manifest
   ends as `No newer version of Pardner is available for this Mac.`
+  Under that sentence, when a bot reports a version above the app's (the highest of its newer version from npm, else its own,
+  over the bots with no commit mark), About says `A bot reports that version <N> is out, and this app is on <M>.`
   The app reads the manifest of the latest release (`app-manifest-arm64.bin`) once, at launch, but only when it carries an update key (a Mac that was offline then looks again at the next launch):
   with none it makes no request and About says `This app carries no update key, so it cannot update itself.` A request follows at most 3 redirects, each to https,
   reads at most 1 MiB and is dropped after 30 s. The manifest is opened with the carried keys before any field is read; the release

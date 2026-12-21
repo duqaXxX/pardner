@@ -286,3 +286,73 @@ test("a tombstone that keeps a thread and no `re` is noted: the judge covers it,
     "another thread is not covered",
   );
 });
+
+test("a row read signed that grows a closure walks to the rows read before it that name it, asks the own rows again, and lists its deletion once as grown (stub headers design 2.3)", () => {
+  const owedAfter = (order: "older-first" | "newer-first") => {
+    const fed: Fed[] = [{ channel, device: bot, name: fill(5, 16) }]; // an outbox item a deletion covered, dropped and fed
+    const deleted = new Deleted(platform, fed);
+    deleted.add(
+      channel,
+      {
+        channel,
+        signerPerson: alice,
+        signer: alice,
+        name: fill(8, 16),
+        scope: "messages",
+        targets: [ref(alice, 9)],
+      },
+      () => true,
+    );
+    const w = { sender: bot, name: fill(6, 16), re: ref(bot, 5) }; // answers the fed name: not the relay's closure's
+    const v = { sender: bot, name: fill(7, 16), re: ref(bot, 6) }; // answers w
+    for (const row of order === "older-first" ? [w, v] : [v, w]) {
+      deleted.note(channel, row, true);
+      deleted.owed(channel); // a rest between two gots runs the sweep
+    }
+    return {
+      owed: deleted.owed(channel).map((r) => r.name[0]),
+      members: deleted.members(channel, fill(8, 16)).map((r) => r.name[0]),
+      grown: deleted.grown().map((g) => g.name[0]),
+      again: deleted.grown(),
+    };
+  };
+  for (const order of ["older-first", "newer-first"] as const) {
+    const { owed, members, grown, again } = owedAfter(order);
+    assert.deepEqual(owed.sort(), [6, 7], order);
+    assert.deepEqual(
+      members.sort(),
+      [6, 7, 9],
+      `${order}: the fed name is no member the screens drop`,
+    );
+    assert.deepEqual(grown, [8], `${order}: listed once`);
+    assert.deepEqual(again, [], `${order}: emptied by the call`);
+  }
+});
+
+test("a stub's header grows the judge's and the relay's closures and never the one that decides, nor the sweep's rows (stub headers design 2.1)", () => {
+  const deleted = new Deleted(platform, []);
+  deleted.add(
+    channel,
+    {
+      channel,
+      signerPerson: alice,
+      signer: alice,
+      name: fill(8, 16),
+      scope: "messages",
+      targets: [ref(alice, 1)],
+    },
+    () => true,
+  );
+  const stub = { sender: bot, name: fill(2, 16), re: ref(alice, 1) };
+  deleted.noteStub(channel, stub);
+  deleted.noteStub(channel, { sender: bot, name: fill(3, 16), re: ref(bot, 2) });
+  const after = { sender: bot, name: fill(4, 16), re: ref(bot, 3) };
+  assert.equal(deleted.covers(channel, after), false, "the deciding closure holds no stub");
+  assert.equal(deleted.covers(channel, after, undefined, true), true, "the judge's does");
+  assert.deepEqual(
+    deleted.members(channel, fill(8, 16)).map((r) => r.name[0]),
+    [1],
+  );
+  assert.deepEqual(deleted.grown(), []);
+  assert.deepEqual(deleted.owed(channel), []);
+});

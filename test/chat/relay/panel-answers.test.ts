@@ -188,6 +188,19 @@ const TEMPLATES = [
   { name: "config.yml", text: CONFIG },
   { name: "question.md", text: QUESTION_MD },
 ];
+const UPLOAD_FORM = `name: With an upload
+description: Has a field this window has no control for.
+body:
+  - type: input
+    attributes:
+      label: Version
+  - type: upload
+    attributes:
+      label: "Screens\\rand logs"
+  - type: textarea
+    attributes:
+      label: Notes
+`;
 const json = (value: unknown): Behavior => ({ stdout: JSON.stringify(value) });
 const LISTS: Record<string, Behavior> = {
   pr: json(PULLS),
@@ -196,6 +209,15 @@ const LISTS: Record<string, Behavior> = {
   "api search/issues?q=repo:alice/demo+is:issue+is:closed&sort=updated&order=desc&per_page=50":
     json(CLOSED_ISSUES),
 };
+const page = (number: number) =>
+  `api repos/alice/demo/issues?state=open&per_page=100&page=${number}`;
+// What gh prints after the bot's filter cut a body, and one page it could not read.
+const PARTIAL_LISTS: Record<string, Behavior> = {
+  ...LISTS,
+  [page(1)]: json(ISSUES.map((issue) => ({ ...issue, body_cut: true }))),
+  [page(2)]: { code: 1, stderr: "HTTP 502: bad gateway\n" },
+  [page(3)]: json([]),
+};
 const CARDS: Record<string, Behavior> = {
   "issue view": json(ISSUE_VIEW),
   "pr view": json(PULL_VIEW),
@@ -203,6 +225,12 @@ const CARDS: Record<string, Behavior> = {
     number: 7,
     status: { id: 4, name: "In progress", category: "in_progress" },
   }),
+};
+// The view that names the comments floods; the one without them answers.
+const { comments: _, ...BARE_ISSUE } = ISSUE_VIEW;
+const HUGE_CARD: Record<string, Behavior> = {
+  ...CARDS,
+  "issue view": { ...json(BARE_ISSUE), flood: "stdout", floodWith: "comments" },
 };
 const NEW_ISSUE: Record<string, Behavior> = {
   api: { stdout: graphqlOf(TEMPLATES) },
@@ -285,10 +313,21 @@ test("what the bot answers to each panel request the app writes is what panel-an
     ["a refusal of the core", { panel: "files" }, undefined, nowhere],
     ["a list the relay does not take", { panel: "files" }, undefined, undefined, "too-large"],
     ["github", { panel: "github" }, LISTS],
+    ["github with a cut body and a page that failed", { panel: "github" }, PARTIAL_LISTS],
     ["commit", { panel: "commit", sha: second }],
     ["github-item issue", { panel: "github-item", item: "issue", number: 7 }, CARDS],
     ["github-item pull", { panel: "github-item", item: "pull", number: 9 }, CARDS],
+    [
+      "github-item with a thread too large to show",
+      { panel: "github-item", item: "issue", number: 7 },
+      HUGE_CARD,
+    ],
     ["issue-templates", { panel: "issue-templates" }, NEW_ISSUE],
+    [
+      "issue-templates with a field the window cannot draw",
+      { panel: "issue-templates" },
+      { ...NEW_ISSUE, api: { stdout: graphqlOf([{ name: "upload.yml", text: UPLOAD_FORM }]) } },
+    ],
     [
       "issue from a form",
       {

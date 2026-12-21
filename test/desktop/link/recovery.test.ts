@@ -88,8 +88,10 @@ const logRead = (r: Rig, recoveries = [START.id]) =>
     recovery: recoveries.at(-1) as Uint8Array,
     recoveries,
   });
-const outcome = (r: Rig, answered: { refused: number } | { fault: string } | { code: number }) =>
-  emit(r, { do: "recovery", outcome: answered });
+const outcome = (
+  r: Rig,
+  answered: { refused: number } | { fault: string } | { code: number } | { behind: true },
+) => emit(r, { do: "recovery", outcome: answered });
 
 /** A recovery of an unpaired Mac up to the reading connection. */
 async function reading(o: RigOptions = {}, key = START) {
@@ -106,8 +108,9 @@ async function asked(o: RigOptions = {}, recoveries = [START.id]) {
   assert.equal(stepOf(r).is, "ask-devices");
   return r;
 }
-const answerDevices = async (r: Rig, someoneElse = false) =>
-  await r.table["pairing:answer-devices"]({ someoneElse }, 1);
+/** `Yes`, or `Continue` on the list with `kept` ticked (every active device of `logRead` by default). */
+const answerDevices = async (r: Rig, someoneElse = false, kept = [KEPT, SELF]) =>
+  await r.table["pairing:answer-devices"]({ kept: someoneElse ? [] : kept.map(toHex) }, 1);
 const UNSTARTED = /^The recovery could not start: .+\. Check the three values and try again\.$/;
 const STOPPED = /^The recovery could not go on: .+\. Start the recovery again\.$/;
 /** The line of a form whose act failed, answered in place of a refused call. */
@@ -446,10 +449,23 @@ test("a Cancel whose erase fails answers why", async (t) => {
 
 // MARK: the two questions (2.3 steps 4 to 6, 2.4)
 
-test("the log closes the connection and asks the first question with the active devices", async () => {
+const listed = (id: Uint8Array, earlier = false) => ({
+  id: toHex(id),
+  kind: "app",
+  shortForm: `short-${id[0]}`,
+  position: 0,
+  earlier,
+});
+
+test("the log closes the connection and asks the first question with the active devices, in log order", async () => {
   const r = await asked();
   assert.equal(r.link().stopped, true);
-  assert.deepEqual(stepOf(r), { is: "ask-devices", others: 2, earlier: { is: "not-active" } });
+  assert.deepEqual(stepOf(r), {
+    is: "ask-devices",
+    length: 3,
+    devices: [listed(KEPT), listed(SELF)],
+    earlier: { is: "not-active" },
+  });
 });
 
 test("the questions answer only in their turn", async () => {
@@ -462,7 +478,7 @@ test("the questions answer only in their turn", async () => {
   assert.equal(await answerDevices(r), false);
 });
 
-test("No keeps every active device, and keeping the key makes no new one", async () => {
+test("the devices kept on the list are trusted, and keeping the key makes no new one", async () => {
   const r = await sent();
   const reset = r.link().options.recover?.reset;
   assert.ok(reset);
@@ -480,11 +496,32 @@ test("No keeps every active device, and keeping the key makes no new one", async
   assert.equal(r.link().started, true);
 });
 
-test("Yes keeps this device alone, and stores the answer with the devices read", async () => {
+test("Yes keeps this device alone, and stores no device kept", async () => {
   const r = await sent({}, [START.id], true);
   assert.deepEqual(r.link().options.recover?.reset?.trusted, []);
   assert.equal(r.load()?.recovery?.reset?.keepOthers, false);
-  assert.equal(r.load()?.recovery?.reset?.active.length, 2);
+  assert.deepEqual(r.load()?.recovery?.reset?.active, []);
+});
+
+test("a device left unticked is not trusted, and an id the list did not show is never trusted", async () => {
+  const r = await asked();
+  assert.equal(await answerDevices(r, false, [SELF, GONE, NEW]), true);
+  assert.deepEqual(await answerNewKey(r, false), {});
+  assert.deepEqual(r.link().options.recover?.reset?.trusted, [SELF]);
+  assert.deepEqual(r.load()?.recovery?.reset, {
+    key: START.id,
+    keepOthers: true,
+    active: [SELF],
+    previous: [START.id],
+  });
+});
+
+test("Continue with no row ticked is the reset of Yes", async () => {
+  const r = await asked();
+  assert.equal(await answerDevices(r, false, []), true);
+  assert.deepEqual(await answerNewKey(r, false), {});
+  assert.deepEqual(r.link().options.recover?.reset?.trusted, []);
+  assert.equal(r.load()?.recovery?.reset?.keepOthers, false);
 });
 
 test("a new key's id is stored before it is shown, and its public keys go into the reset", async () => {
@@ -965,14 +1002,17 @@ async function firstQuestion(r: Rig) {
   await logRead(r);
   const step = stepOf(r);
   assert.ok(step.is === "ask-devices");
+  // The row of this Mac's earlier keys says so, and only when the step names them.
+  const marked = step.devices.filter((d) => d.earlier).map((d) => d.id);
+  assert.deepEqual(marked, step.earlier.is === "named" ? [toHex(SELF)] : []);
   return step.earlier;
 }
 const pairedAs = (device?: Uint8Array): PairingState =>
   stored("paired", { ...(device && { device }) });
 
-test("the earlier device is named when this Mac's keys are not here", async () => {
+test("the earlier device is named when this Mac's keys are not here, and its row is marked", async () => {
   const r = await launched({ state: pairedAs(SELF) });
-  assert.deepEqual(await firstQuestion(r), { is: "named", shortForm: "short-195" });
+  assert.deepEqual(await firstQuestion(r), { is: "named" });
 });
 
 test("a Mac paired before with no stored id gets the line that names nothing, also after a cancel", async () => {
@@ -1020,7 +1060,7 @@ test("a cancel keeps the earlier device for the next attempt, and across a resta
   await r.stop();
   const again = await launched({ data: r.data });
   assert.deepEqual(again.phase(), { is: "unpaired" });
-  assert.deepEqual(await firstQuestion(again), { is: "named", shortForm: "short-195" });
+  assert.deepEqual(await firstQuestion(again), { is: "named" });
 });
 
 test("a store at recovering never names the device before that recovery", async () => {
@@ -1068,4 +1108,131 @@ test("the current key of a placed recovery is not called one that opens nothing"
   await started;
   assert.equal(stepOf(r).is, "reading");
   assert.deepEqual(r.load()?.recovery?.made, [OLD.id]);
+});
+
+// MARK: the floor: the device log this Mac read before
+
+const FLOOR = { length: 2, last: fill(0x4c) };
+const SEEN = { length: 3, last: fill(8) }; // what `logRead` serves
+
+test("a paired Mac stores the length and last id of each log it reads, and so does one at recovered", async () => {
+  const r = await launched({ keys: true, state: stored("paired") });
+  await emit(r, devices(SELF));
+  assert.deepEqual(r.load()?.log, { length: 1, last: PERSON });
+  const grown = [PERSON, fill(0x4b), fill(0x4c), fill(0x4d)];
+  await emit(r, { ...devices(SELF), length: 4, last: fill(0x4d), entries: grown } as RelayEvent);
+  assert.deepEqual(r.load()?.log, { length: 4, last: fill(0x4d) });
+  const reset = { key: START.id, keepOthers: true, active: [], previous: [] };
+  const state = stored("recovered", { recovery: { made: [], reset } });
+  const after = await launched({ keys: true, state });
+  await emit(after, devices(SELF));
+  assert.equal(after.load()?.stage, "recovered");
+  assert.deepEqual(after.load()?.log, { length: 1, last: PERSON });
+});
+
+test("the stored floor only rises: a shorter log and a forked one leave it, a grown one raises it", async () => {
+  const [a, b, c, d] = [fill(0x41), fill(0x42), fill(0x43), fill(0x44)];
+  const read = (...entries: Uint8Array[]) =>
+    ({
+      ...devices(SELF),
+      length: entries.length,
+      last: entries.at(-1),
+      entries,
+    }) as RelayEvent;
+  const r = await launched({ keys: true, state: stored("paired") });
+  await emit(r, read(PERSON, a, b));
+  const floor = { length: 3, last: b };
+  assert.deepEqual(r.load()?.log, floor);
+  await emit(r, read(PERSON, a));
+  assert.deepEqual(r.load()?.log, floor, "a shorter log");
+  await emit(r, read(PERSON, a, c, d));
+  assert.deepEqual(r.load()?.log, floor, "a log that holds another entry at the floor");
+  await emit(r, read(PERSON, a, c));
+  assert.deepEqual(r.load()?.log, floor, "a fork as long as the floor");
+  await emit(r, read(PERSON, a, b, d));
+  assert.deepEqual(r.load()?.log, { length: 4, last: d }, "a grown log");
+});
+
+test("a log is not stored once the pairing ended while the join was completed", async () => {
+  const r = await launched({ keys: true, state: stored("paired") });
+  r.link().emit(devices(SELF));
+  // Queued behind the handler's own start, so it runs while the handler waits for `completeJoin`.
+  queueMicrotask(() => void r.stop());
+  await r.handled();
+  assert.equal(
+    JSON.parse(readFileSync(join(r.data, "pairing", "pairing.json"), "utf8")).log,
+    undefined,
+  );
+});
+
+test("a join stores the log it ends on", async () => {
+  const r = await launched();
+  const joined = {
+    address: "relay.example:8443",
+    relayKey: toHex(RELAY_KEY),
+    person: toHex(PERSON),
+    name: "Mac",
+  };
+  assert.deepEqual(await r.table["pairing:join"](joined, 1), {});
+  await emit(r, devices(SELF));
+  assert.deepEqual(r.phase(), { is: "paired" });
+  assert.deepEqual(r.load()?.log, { length: 1, last: PERSON });
+});
+
+test("a recovery carries the floor of the same person and gives it to the reading connection", async () => {
+  const r = await reading({ state: stored("paired", { log: FLOOR }) });
+  assert.deepEqual(r.link().options.recover?.floor, FLOOR);
+  assert.deepEqual(r.load()?.log, FLOOR);
+  const other = await reading({ state: stored("paired", { person: fill(9), log: FLOOR }) });
+  assert.equal(other.link().options.recover?.floor, undefined, "another person's log");
+  assert.equal(other.load()?.log, undefined);
+});
+
+test("the floor is raised to the log the person saw: stored with the reset and given to the reset connection", async () => {
+  const r = await sent({ state: stored("paired", { log: FLOOR }) });
+  assert.deepEqual(r.load()?.log, SEEN);
+  assert.deepEqual(r.link().options.recover?.floor, SEEN);
+  const first = await sent();
+  assert.deepEqual(first.link().options.recover?.floor, SEEN, "a first recovery too");
+});
+
+test("a log behind the floor before a reset is stored is refused: nothing to type, Cancel erases the attempt and keeps the floor", async () => {
+  const r = await reading({ state: stored("paired", { log: FLOOR }) });
+  await outcome(r, { behind: true });
+  assert.deepEqual(stepOf(r), { is: "refused", why: "older-log" });
+  assert.equal(r.link().stopped, true);
+  assert.deepEqual(enteredHeld(r), none);
+  await r.table["pairing:another-key"](null, 1);
+  assert.deepEqual(stepOf(r), { is: "refused", why: "older-log" });
+  assert.equal(await r.table["pairing:quit-recovery"](null, 1), false);
+  assert.deepEqual(await cancel(r), { is: "erased" });
+  assert.deepEqual(r.load()?.log, FLOOR, "the pairing file stays, with the floor");
+  assert.equal(r.has(SIGN), false);
+});
+
+test("a log behind the floor after a reset is stored keeps everything, and Quit pauses it", async () => {
+  const r = await sent({ state: stored("paired", { log: FLOOR }) });
+  await outcome(r, { behind: true });
+  assert.deepEqual(stepOf(r), { is: "refused", why: "older-log", stored: true });
+  assert.equal(r.link().stopped, true);
+  assert.deepEqual(await cancel(r), { is: "not-cancellable" });
+  await r.table["pairing:another-key"](null, 1);
+  assert.equal(stepOf(r).is, "refused");
+  assert.equal(await r.table["pairing:quit-recovery"](null, 1), true);
+  assert.equal(r.phase().is, "fault");
+  assert.equal(r.load()?.stage, "recovering");
+  assert.deepEqual(r.load()?.log, SEEN);
+});
+
+test("a restart at keys-made keeps the file that holds the floor", async () => {
+  const state = stored("keys-made", {
+    intent: "recover",
+    person: PERSON,
+    recovery: { made: [] },
+    log: FLOOR,
+  });
+  const r = await launched({ keys: true, state });
+  assert.deepEqual(r.phase(), { is: "unpaired" });
+  assert.equal(r.has(SIGN), false);
+  assert.deepEqual(r.load()?.log, FLOOR);
 });

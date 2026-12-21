@@ -68,6 +68,8 @@ export interface PairingState {
   readonly earlier: boolean;
   /** The key whose `I no longer have this key` waits for its confirmation. */
   readonly givingUp?: string | undefined;
+  /** The list `No` opens, by the ids ticked on it; `undefined` while the question shows. */
+  readonly choosing?: readonly string[] | undefined;
 }
 
 type Form = "setUp" | "join";
@@ -154,6 +156,7 @@ function moved(
     values: enrolling ? values : { ...values, retyped: "" },
     note: undefined,
     pairAgainFailed: false,
+    choosing: undefined, // a list belongs to the question it opened from
     ...(!enrolling && { retypeProblem: undefined }),
     ...(!keepsLines && { refused: undefined, problem: undefined }),
   };
@@ -252,6 +255,11 @@ export function createPairing(host: PairingHost, link: LinkStore) {
 
   /** A request whose answer the next phase tells. */
   const ask = (request: Promise<unknown>) => void request.catch(() => {});
+  /** The devices question, while it is the step. */
+  const asking = () => {
+    const { phase } = state.link;
+    return phase.is === "recovering" && phase.step.is === "ask-devices" ? phase.step : undefined;
+  };
   const earlierKey = () => ask(host.earlierKey());
 
   /** Fills an empty name with the one the machine gives, unless the person typed one meanwhile. */
@@ -305,7 +313,33 @@ export function createPairing(host: PairingHost, link: LinkStore) {
       put({ working: true, refused: undefined, problem: undefined });
       void host.recover({ person, address, relayKey }).then(recovered, () => recovered(undefined));
     },
-    answerDevices: (someoneElse: boolean) => ask(host.answerDevices({ someoneElse })),
+    /** `Yes`: this device alone. */
+    removeDevices: () => ask(host.answerDevices({ kept: [] })),
+    /** `No`: the list, every row ticked but this Mac's earlier keys. */
+    keepDevices() {
+      const step = asking();
+      if (step) put({ choosing: step.devices.filter((d) => !d.earlier).map((d) => d.id) });
+    },
+    tick(id: string) {
+      const { choosing } = state;
+      if (!asking() || !choosing || state.working) return;
+      put({
+        choosing: choosing.includes(id) ? choosing.filter((x) => x !== id) : [...choosing, id],
+      });
+    },
+    backToQuestion() {
+      if (!state.working) put({ choosing: undefined });
+    },
+    /** `Continue`: the rows ticked, in the list's order. The list is off until the answer comes: a second press sends nothing. */
+    keepChosen() {
+      const step = asking();
+      const { choosing } = state;
+      if (!step || !choosing || state.working) return;
+      const kept = step.devices.filter((d) => choosing.includes(d.id)).map((d) => d.id);
+      put({ working: true });
+      const settled = () => put({ working: false });
+      void host.answerDevices({ kept }).then(settled, settled);
+    },
     answerNewKey(make: boolean) {
       void host.answerNewKey({ make }).then(newKeyAnswered, () => newKeyAnswered(undefined));
     },
