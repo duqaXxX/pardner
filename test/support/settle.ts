@@ -58,6 +58,18 @@ export async function realWorkDone(held = 0): Promise<void> {
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
+  if (calm < CALM_TURNS) reportStuck(held);
+}
+
+let reported = false;
+/** Says once, on stderr, which resources outlasted the limit, so a run that waits for them can be told from one that hangs. */
+function reportStuck(held: number): void {
+  if (reported) return;
+  reported = true;
+  const names = process.getActiveResourcesInfo().filter((name) => REAL_WORK.has(name));
+  console.error(
+    `pardner test: real work still in flight after ${REAL_WORK_LIMIT_MS} ms: ${names.join(", ")} (at rest ${AT_REST}, held ${held})`,
+  );
 }
 
 /**
