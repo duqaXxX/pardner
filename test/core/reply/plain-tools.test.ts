@@ -88,6 +88,50 @@ test("a failed call ends its card in error", async () => {
   assert.equal(cards.at(-1)?.status, "error");
 });
 
+// MARK: what a failed command's line says (#586)
+
+const BUILD =
+  "Exit code 3\nline 1 of the build\nline 2 of the build\nerror: build failed at step 12\n";
+
+test("a failed command's line keeps its first line and the last line it printed", async () => {
+  const cards = await cardsOf(call("run", { line: "make" }, { isError: true, output: BUILD }));
+  assert.equal(cards.at(-1)?.status, "error");
+  assert.equal(cards.at(-1)?.output, "Exit code 3 · error: build failed at step 12");
+});
+
+test("a failed command that printed one line keeps that line alone", async () => {
+  const cards = await cardsOf(
+    call("run", { line: "false" }, { isError: true, output: "Exit code 1\n\n" }),
+  );
+  assert.equal(cards.at(-1)?.output, "Exit code 1");
+});
+
+test("a failed command's long last line is cut within the limit of a line", async () => {
+  const long = `error: ${"x".repeat(300)}END`;
+  const cards = await cardsOf(
+    call("run", { line: "make" }, { isError: true, output: `Exit code 2\nstep\n${long}` }),
+  );
+  const output = cards.at(-1)?.output ?? "";
+  assert.ok(output.startsWith("Exit code 2 · error: xxx"), output);
+  assert.ok(Array.from(output).length <= 200, "within the limit of a line's output");
+  assert.ok(output.endsWith("…"), output);
+});
+
+test("a failed command whose first line is a sentence keeps that sentence alone", async () => {
+  const refusal = "The user does not want to run this command, so it was refused.";
+  const cards = await cardsOf(
+    call("run", { line: "rm x" }, { isError: true, output: `${refusal}\nNote: ask first` }),
+  );
+  assert.equal(cards.at(-1)?.output, refusal);
+});
+
+test("a failed call that is no command keeps its first line, and a command that succeeded too", async () => {
+  const other = await cardsOf(call("change", { path: "a.txt" }, { isError: true, output: BUILD }));
+  assert.equal(other.at(-1)?.output, "Exit code 3");
+  const done = await cardsOf(call("run", { line: "make" }, { output: BUILD }));
+  assert.equal(done.at(-1)?.output, "Exit code 3");
+});
+
 /** What the renderer's sink took while `steps` ran on a call of the plain agent, then the turn closed. */
 async function afterCall(
   steps: (renderer: TurnRenderer) => Promise<void>,

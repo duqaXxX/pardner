@@ -72,6 +72,7 @@ export const hostCandidate = (c: SearchCandidate): Candidate => ({
   position: c.position,
   channel: toHex(c.channel),
   ...(c.thread && { thread: hostRef(c.thread) }),
+  ...(c.root !== undefined && { root: c.root }),
   sender: toHex(c.sender),
   time: c.time,
   kind: c.kind,

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Candidate, Reading } from "../../../app/host-interface.ts";
+import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { highlights } from "../../../app/pages/shell/search/match.ts";
 import { createSearch, type Scope } from "../../../app/pages/shell/search/model.ts";
@@ -735,7 +736,7 @@ test("what the body alone marks as never a row is skipped and the rest is search
   const { reading, snap, begin } = make();
   const run = await begin([cand(4, { kind: 2 }), cand(3), cand(2), cand(1)]);
   reading.found(found(run, 4, JSON.stringify({ text: "/model needle", control: true })));
-  reading.found(found(run, 3, JSON.stringify({ say: "title", markdown: "needle title" })));
+  reading.found(found(run, 3, JSON.stringify({ say: "turn-end", markdown: "needle 4s" })));
   assert.deepEqual(snap().results, []);
   reading.found(
     found(
@@ -753,6 +754,928 @@ test("what the body alone marks as never a row is skipped and the rest is search
     snap().results.map((r) => r.position),
     [2, 1],
   );
+});
+
+/** A title message of the thread named by `n`, as the session's bot writes it. */
+const titleOf = (words: string): string => JSON.stringify({ say: "title", markdown: words });
+const THREAD = { device: ALICE, name: nameOf(90) };
+
+test("a title is found in every scope, as a row of its thread with the title as its snippet and its own date", async () => {
+  const scopes: Scope[] = [
+    EVERYWHERE,
+    IN_A,
+    { is: "thread", channel: A, root: { device: ALICE, name: nameOf(90) } },
+  ];
+  for (const scope of scopes) {
+    const { host, reading, snap, begin } = make();
+    reading.seat(A, THREAD, ALICE);
+    const run = await begin(
+      [cand(7, { thread: THREAD }), cand(6, { thread: THREAD })],
+      "needle",
+      scope,
+    );
+    assert.deepEqual(host.lists.at(-1)?.scope, scope);
+    reading.found(found(run, 7, titleOf("Fix the Needle bug")));
+    reading.found(found(run, 6, say("nothing")));
+    assert.deepEqual(
+      snap().results.map((r) => ({ ...r })),
+      [
+        {
+          position: 7,
+          key: ALICE + nameOf(7),
+          sender: ALICE,
+          name: nameOf(7),
+          channel: A,
+          thread: ALICE + nameOf(90),
+          kind: 1,
+          time: 1_700_000_007_000,
+          snippet: "Fix the Needle bug",
+          title: true,
+        },
+      ],
+      scope.is,
+    );
+  }
+});
+
+test("a title that changed is found under its new words and not the old, whichever the batches tell first", async () => {
+  for (const order of [
+    [8, 5],
+    [5, 8],
+  ]) {
+    const { reading, snap, begin } = make();
+    reading.seat(A, THREAD, ALICE);
+    const run = await begin([cand(8, { thread: THREAD }), cand(5, { thread: THREAD })], "alpha");
+    const words: Record<number, string> = { 5: "alpha plan", 8: "beta plan" };
+    for (const p of order) reading.found(found(run, p, titleOf(words[p] ?? "")));
+    assert.deepEqual(snap().results, [], `the old words, ${order}`);
+    const again = await begin([cand(8, { thread: THREAD }), cand(5, { thread: THREAD })], "beta");
+    for (const p of order) reading.found(found(again, p, titleOf(words[p] ?? "")));
+    assert.deepEqual(
+      snap().results.map((r) => r.position),
+      [8],
+      `the new words, ${order}`,
+    );
+  }
+});
+
+test("a result of the old title already shown goes when the new title is told, and a second run over the cache agrees", async () => {
+  const { reading, search, snap, begin } = make();
+  reading.seat(A, THREAD, ALICE);
+  const run = await begin([cand(8, { thread: THREAD }), cand(5, { thread: THREAD })], "plan");
+  reading.found(found(run, 5, titleOf("alpha plan")));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [5],
+  );
+  reading.found(found(run, 8, titleOf("beta plan")));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [8],
+    "one row for the thread, its newest title",
+  );
+  assert.deepEqual(search.cachedPositions().sort(), [5, 8]);
+  search.start("alpha", EVERYWHERE);
+  await until("the cached run is done", () => snap().state === "done");
+  assert.deepEqual(
+    snap().results,
+    [],
+    "the cache holds both titles; the old one is no longer the title",
+  );
+});
+
+test("a newer title that is empty or in another thread supersedes nothing", async () => {
+  const { reading, snap, begin } = make();
+  const other = { device: ALICE, name: nameOf(91) };
+  reading.seat(A, THREAD, ALICE);
+  reading.seat(A, other, ALICE);
+  const run = await begin(
+    [cand(9, { thread: THREAD }), cand(8, { thread: other }), cand(5, { thread: THREAD })],
+    "plan",
+  );
+  reading.found(found(run, 9, titleOf("")));
+  reading.found(found(run, 8, titleOf("beta plan")));
+  reading.found(found(run, 5, titleOf("alpha plan")));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [8, 5],
+  );
+});
+
+test("a title is no row of a thread that has no title: the other messages are unchanged", async () => {
+  const { reading, snap, begin } = make();
+  const run = await begin([cand(2, { thread: THREAD }), cand(1, { thread: THREAD })]);
+  reading.found(found(run, 2, say("needle")));
+  reading.found(found(run, 1, say("needle again")));
+  assert.deepEqual(
+    snap().results.map((r) => ({ position: r.position, title: r.title })),
+    [
+      { position: 2, title: undefined },
+      { position: 1, title: undefined },
+    ],
+  );
+});
+
+test("a deleted title message takes its entry and its result out", async () => {
+  const { reading, search, snap, begin } = make();
+  reading.seat(A, THREAD, ALICE);
+  const run = await begin([cand(7, { thread: THREAD }), cand(6, { thread: THREAD })], "needle");
+  reading.found(found(run, 7, titleOf("needle title")));
+  reading.found(found(run, 6, say("needle text")));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [7, 6],
+  );
+  reading.delivered(deletion(A, [[ALICE, nameOf(7)]]));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [6],
+  );
+  assert.deepEqual(search.cachedPositions(), [6]);
+});
+
+test("a title delivered to the screens while the cache lives is found by the next run without asking the link", async () => {
+  const { host, reading, search, snap, begin } = make();
+  reading.seat(A, THREAD, ALICE);
+  const run = await begin([cand(1)], "needle");
+  reading.found(found(run, 1, say("a text")));
+  reading.found(done(run));
+  const thread = THREAD;
+  reading.delivered({
+    ...(delivered(7, { text: titleOf("the needle title") }) as object),
+    thread: {
+      device: Uint8Array.from(Buffer.from(ALICE, "hex")),
+      name: Uint8Array.from(Buffer.from(nameOf(90), "hex")),
+    },
+  });
+  assert.deepEqual(search.cachedPositions().sort(), [1, 7]);
+  const before = host.opens.length;
+  host.list = { is: "candidates", list: [cand(7, { thread }), cand(1)] };
+  search.start("needle", EVERYWHERE);
+  await until("done from the cache", () => snap().state === "done");
+  assert.equal(host.opens.length, before);
+  assert.deepEqual(
+    snap().results.map((r) => [r.position, r.title]),
+    [[7, true]],
+  );
+});
+
+const MALLORY: Hex = "04".repeat(32);
+const BOT: Hex = "03".repeat(32);
+
+test("a title message of a member who is not the thread's bot is no title: it supersedes nothing and is not found", async () => {
+  const candidates = [
+    { ...cand(8, { thread: THREAD }), sender: MALLORY },
+    { ...cand(5, { thread: THREAD }), sender: BOT },
+  ];
+  const texts = { 8: titleOf("buy gift cards"), 5: titleOf("alpha plan") };
+  for (const [query, want] of [
+    ["alpha", [5]],
+    ["gift", []],
+  ] as const) {
+    const { reading, snap, begin } = make();
+    reading.seat(A, THREAD, BOT);
+    const run = await begin(candidates, query);
+    for (const p of [8, 5] as const) reading.found(found(run, p, texts[p]));
+    assert.deepEqual(
+      snap().results.map((r) => r.position),
+      want,
+      query,
+    );
+  }
+});
+
+test("a title is found only once the reading holds its thread: before, the bot is unknown and the title message is skipped, and a later run finds it", async () => {
+  const { reading, search, snap, begin } = make();
+  const run = await begin([cand(7, { thread: THREAD })], "needle");
+  reading.found(found(run, 7, titleOf("the needle title")));
+  reading.found(done(run));
+  assert.deepEqual(snap().results, [], "the thread is not read yet");
+  reading.seat(A, THREAD, ALICE);
+  search.start("needle", EVERYWHERE);
+  await until("the cached run is done", () => snap().state === "done");
+  assert.deepEqual(
+    snap().results.map((r) => [r.position, r.title]),
+    [[7, true]],
+    "the cached title entry counts once the thread is read",
+  );
+});
+
+/** Candidates 10 to 309 of plain messages, so that a run takes two batches of 256. */
+const filler = (n: number): Candidate[] => Array.from({ length: n }, (_, i) => cand(10 + i));
+
+/** A run over `list`, newest first, whose messages the test tells as `texts` and a plain line otherwise (a root with its `bot` where `roots` names one); `between` runs once the first batch is told. */
+async function twoBatches(
+  { host, reading, snap, search }: ReturnType<typeof make>,
+  list: Candidate[],
+  query: string,
+  texts: Record<number, string>,
+  between?: () => void,
+  roots: Record<number, Hex> = {},
+) {
+  host.list = { is: "candidates", list: [...list].sort((a, b) => b.position - a.position) };
+  const before = host.opens.length;
+  search.start(query, EVERYWHERE);
+  for (let batch = 0; batch < 2; batch++) {
+    await until("asked", () => host.opens.length > before + batch);
+    const open = host.opens.at(-1);
+    for (const p of [...(open?.positions ?? [])].sort((a, b) => a - b))
+      reading.found(found(open?.run ?? 0, p, texts[p] ?? say("filler"), roots[p]));
+    if (batch === 0) between?.();
+    reading.found(done(open?.run ?? 0));
+  }
+  await until("done", () => snap().state === "done");
+  return snap().results.map((r) => r.position);
+}
+
+/** The thread of position `n`'s name: a root at position `n` (its key is the thread's), and the threads of the planning tests, one per root. */
+const threadAt = (n: number) => ({ device: ALICE, name: nameOf(n) });
+/** A prompt body, as a thread's root carries it. */
+const PROMPT = JSON.stringify({ text: "go" });
+const rootAt = (n: number): Candidate => cand(n, { kind: 2 });
+/** A title candidate of the bot's in the thread of `root`. */
+const titleAt = (p: number, root: number, sender: Hex = BOT): Candidate => ({
+  ...cand(p, { thread: threadAt(root), root }),
+  sender,
+});
+const placed = (host: FakeHost) => host.opens.flatMap((o) => o.positions);
+const ascending = (positions: number[] | undefined) => [...(positions ?? [])].sort((a, b) => a - b);
+
+// D1: a title waits for the verdict of its thread, which only a verified source gives
+
+test("D1: a title counts only once its thread's root is found with a bot, wherever the root's found comes in the batch; another sender's title is skipped and supersedes nothing", async () => {
+  for (const order of [
+    [8, 7, 90],
+    [90, 8, 7],
+    [8, 90, 7],
+  ]) {
+    const { reading, snap, begin } = make();
+    const run = await begin([titleAt(8, 90, MALLORY), titleAt(7, 90), rootAt(90)], "needle");
+    for (const p of order)
+      reading.found(
+        p === 90
+          ? found(run, 90, say("go"), BOT)
+          : found(run, p, titleOf(p === 8 ? "fake needle" : "the needle title")),
+      );
+    reading.found(done(run));
+    assert.deepEqual(
+      snap().results.map((r) => [r.position, r.title]),
+      [[7, true]],
+      order.join(),
+    );
+  }
+});
+
+test("D1: a root with no bot, a root the link dropped and a root of another bot give no title", async () => {
+  for (const root of ["no bot", "dropped", "other bot"] as const) {
+    const { reading, snap, begin } = make();
+    const run = await begin([titleAt(7, 90), rootAt(90)], "needle");
+    reading.found(found(run, 7, titleOf("the needle title")));
+    if (root === "no bot") reading.found(found(run, 90, say("go")));
+    if (root === "other bot") reading.found(found(run, 90, say("go"), MALLORY));
+    reading.found(done(run));
+    assert.deepEqual(snap().results, [], root);
+    assert.equal(snap().unsearched, 0, `${root}: skipped, never counted as unsearched`);
+    assert.equal(snap().state, "done");
+  }
+});
+
+test("D1: an unread root (no key, a body that does not open) still tells its bot", async () => {
+  for (const why of ["no-key", "unopened"] as const) {
+    const { reading, snap, begin } = make();
+    const run = await begin([titleAt(7, 90), rootAt(90)], "needle");
+    reading.found(found(run, 7, titleOf("the needle title")));
+    reading.found(unread(run, 90, why, BOT));
+    reading.found(done(run));
+    assert.deepEqual(
+      snap().results.map((r) => r.position),
+      [7],
+      why,
+    );
+  }
+});
+
+// D2: the root decided in an earlier batch
+
+test("D2: a root decided in an earlier batch judges the titles of the later ones, and is asked once, in the batch of the first member", async () => {
+  const rig = make();
+  const got = await twoBatches(
+    rig,
+    [...filler(300), titleAt(400, 5), titleAt(6, 5), rootAt(5)],
+    "plan",
+    { 400: titleOf("beta plan"), 6: titleOf("alpha plan") },
+    undefined,
+    { 5: BOT },
+  );
+  assert.deepEqual(
+    got,
+    [400],
+    "`beta plan` is the title; `alpha plan` is the old one, judged by the verdict of the first batch",
+  );
+  assert.ok(rig.host.opens[0]?.positions.includes(5), "the root went forward with its member");
+  assert.equal(placed(rig.host).filter((p) => p === 5).length, 1, "asked once");
+  assert.equal(rig.host.opens[0]?.positions.length, 256);
+});
+
+// D3 (row 16) is in `title-reading.test.ts`, which holds the real reading store.
+
+// D4: the verdicts `refused` and `none`
+
+test("D4: a refused root's batch counts the matching title unsearched with no result, and a title that does not match not at all", async () => {
+  const { reading, snap, begin } = make();
+  const run = await begin([titleAt(8, 90), titleAt(7, 90), rootAt(90)], "needle");
+  reading.found(found(run, 8, titleOf("unrelated words")));
+  reading.found(found(run, 7, titleOf("the needle title")));
+  reading.found(done(run, 1)); // the relay refused the get, the root unheard
+  assert.deepEqual(snap().results, []);
+  assert.equal(snap().unsearched, 2, "the root, and the matching title once");
+  assert.equal(snap().opened, 3, "the matching title is not handled twice");
+  assert.equal(snap().state, "done");
+});
+
+test("D4: a dropped root beside a refusal in one batch counts its matching titles unsearched, a genuine root's thread is judged", async () => {
+  const { reading, snap, begin } = make();
+  const other = (p: number, root: number): Candidate => ({
+    ...cand(p, { thread: threadAt(root), root }),
+    sender: BOT,
+  });
+  const run = await begin([other(8, 91), other(7, 90), rootAt(91), rootAt(90)], "needle");
+  reading.found(found(run, 8, titleOf("the needle one")));
+  reading.found(found(run, 7, titleOf("the needle two")));
+  reading.found(found(run, 90, say("go"), BOT)); // 91 was dropped by the link, and the done says a position was left unheard
+  reading.found(done(run, 1));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [7],
+  );
+  assert.equal(snap().unsearched, 2, "the dropped root and its matching title");
+});
+
+// D5: planning
+
+/** A search whose cache holds the bot's title at 7 of thread 5 (delivered by the screens, its root not held), and whose next run lists it: it owes the root at 5. */
+async function cachedTitle(rig: ReturnType<typeof make>): Promise<void> {
+  const first = await rig.begin([cand(1)], "zzz");
+  rig.reading.found(found(first, 1, say("a text")));
+  rig.reading.found(done(first));
+  rig.reading.delivered(delivered(7, { text: titleOf("the needle title"), thread: threadAt(5) }));
+  rig.host.list = { is: "candidates", list: [titleAt(7, 5, ALICE)] };
+}
+
+test("D5: a batch holds at most 256 positions with the roots it owes, which are in neither the total nor the progress, and a member whose root would pass the cap waits", async () => {
+  const { host, reading, snap, begin } = make();
+  // One plain candidate first: it and 127 pairs make 255, so the next member with its root would be 257 and waits for the next batch.
+  const list = [
+    cand(5000),
+    ...Array.from({ length: 200 }, (_, i) => titleAt(2000 + 199 - i, 1000 + 199 - i)),
+  ];
+  const run = await begin(list, "needle");
+  assert.equal(snap().total, 201);
+  const first = host.opens[0]?.positions ?? [];
+  assert.equal(first.length, 255, "the plain candidate, 127 members and the 127 roots they owe");
+  assert.equal(first.filter((p) => p < 2000).length, 127);
+  const tell = (positions: number[]) => {
+    for (const p of positions)
+      reading.found(
+        p < 2000
+          ? found(run, p, say("go"), BOT)
+          : p === 5000
+            ? found(run, p, say("go"))
+            : found(run, p, titleOf("the needle title")),
+      );
+  };
+  tell(first);
+  assert.equal(snap().opened, 128, "the roots do not count");
+  assert.equal(snap().progress, 128 / 201);
+  reading.found(done(run));
+  await until("the next batch", () => host.opens.length === 2);
+  const second = host.opens[1]?.positions ?? [];
+  assert.equal(second.length, 146, "the 73 members left and their 73 roots");
+  tell(second);
+  reading.found(done(run));
+  assert.equal(snap().results.length, 200);
+  assert.equal(snap().opened, 201);
+  assert.equal(snap().state, "done");
+});
+
+test("D5: a root among the candidates goes forward into the batch of the member that owes it, and a root owed by a cached title is no extra", async () => {
+  // Owed by a member: D2. Owed by a cached title: the title came with the screens, the thread is unknown.
+  const { host, reading, search, snap, begin } = make();
+  const run = await begin([cand(1)], "zzz");
+  reading.found(found(run, 1, say("a text")));
+  reading.found(done(run));
+  reading.delivered(delivered(7, { text: titleOf("the needle title"), thread: threadAt(5) }));
+  assert.ok(search.cachedPositions().includes(7));
+  host.list = {
+    is: "candidates",
+    list: [titleAt(7, 5, ALICE), ...filler(300), rootAt(5)].sort((a, b) => b.position - a.position),
+  };
+  const before = host.opens.length;
+  search.start("needle", EVERYWHERE);
+  await until("asked", () => host.opens.length > before);
+  const first = host.opens.at(-1)?.positions ?? [];
+  assert.ok(first.includes(5), "the root goes in the first batch, which the cached title owes");
+  assert.equal(first.length, 256);
+  assert.equal(first.filter((p) => p === 5).length, 1);
+  assert.equal(placed(host).filter((p) => p === 5).length, 1, "asked once, as a candidate");
+  void snap;
+});
+
+test("D5: a title candidate with no root is decided at once, from the reading and else as none, and asks nothing", async () => {
+  const { host, reading, snap, begin } = make();
+  reading.seat(A, threadAt(5), BOT);
+  const run = await begin(
+    [
+      { ...cand(7, { thread: threadAt(5) }), sender: BOT },
+      { ...cand(6, { thread: threadAt(6) }), sender: BOT },
+    ],
+    "needle",
+  );
+  reading.found(found(run, 7, titleOf("the needle title")));
+  reading.found(found(run, 6, titleOf("another needle title")));
+  reading.found(done(run));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [7],
+  );
+  assert.equal(host.opens.length, 1);
+  assert.deepEqual(ascending(host.opens[0]?.positions), [6, 7]);
+  assert.equal(snap().state, "done");
+});
+
+test("D5: the owed roots wait in more than one batch when 300 cached titles owe them: the run stays running with progress 1 until the last, every title decided", async () => {
+  const { host, reading, search, snap, begin } = make();
+  const run = await begin([cand(1)], "zzz");
+  reading.found(found(run, 1, say("a text")));
+  reading.found(done(run));
+  const cached = Array.from({ length: 300 }, (_, i) => 3000 + i);
+  for (const p of cached)
+    reading.delivered(
+      delivered(p, { text: titleOf("the needle title"), thread: threadAt(p - 2000) }),
+    );
+  assert.equal(search.cachedPositions().length, 301);
+  // The titles are of the bot's: the cache keeps the sender of the delivered view (Alice's), which the root then names.
+  host.list = {
+    is: "candidates",
+    list: cached.map((p) => cand(p, { thread: threadAt(p - 2000), root: p - 2000 })).reverse(),
+  };
+  const before = host.opens.length;
+  search.start("needle", EVERYWHERE);
+  await until("the first batch of roots", () => host.opens.length === before + 1);
+  assert.equal(snap().state, "running");
+  assert.equal(
+    snap().progress,
+    1,
+    "every candidate was a cache hit: the bar is full while roots are owed",
+  );
+  const one = host.opens.at(-1);
+  assert.equal(one?.positions.length, 256, "roots alone, 256");
+  for (const p of one?.positions ?? []) reading.found(found(one?.run ?? 0, p, say("go"), ALICE));
+  reading.found(done(one?.run ?? 0));
+  await until("the second batch of roots", () => host.opens.length === before + 2);
+  assert.equal(snap().state, "running");
+  const two = host.opens.at(-1);
+  assert.equal(two?.positions.length, 44);
+  for (const p of two?.positions ?? []) reading.found(found(two?.run ?? 0, p, say("go"), ALICE));
+  reading.found(done(two?.run ?? 0));
+  assert.equal(snap().state, "done");
+  assert.equal(snap().results.length, 300, "every title decided, the sender being the root's bot");
+  assert.equal(snap().total, 300);
+});
+
+test("D5: a refused batch's retry groups hold the roots of that batch and no root that was left owed", async () => {
+  const { host, reading, search, snap, begin } = make();
+  const run = await begin([cand(1)], "zzz");
+  reading.found(found(run, 1, say("a text")));
+  reading.found(done(run));
+  const cached = Array.from({ length: 260 }, (_, i) => 3000 + i);
+  for (const p of cached)
+    reading.delivered(
+      delivered(p, { text: titleOf("the needle title"), thread: threadAt(p - 2000) }),
+    );
+  host.list = {
+    is: "candidates",
+    list: cached.map((p) => cand(p, { thread: threadAt(p - 2000), root: p - 2000 })).reverse(),
+  };
+  const before = host.opens.length;
+  host.outcomes = [{ is: "refused", why: "bad-input" }];
+  search.start("needle", EVERYWHERE);
+  await until("the retry", () => host.opens.length === before + 2);
+  const [first, retry] = host.opens.slice(-2);
+  assert.equal(first?.positions.length, 256);
+  assert.deepEqual(
+    retry?.positions,
+    first?.positions,
+    "the group is the batch's own roots, none of the 4 left owed",
+  );
+  for (const p of retry?.positions ?? [])
+    reading.found(found(retry?.run ?? 0, p, say("go"), ALICE));
+  reading.found(done(retry?.run ?? 0));
+  await until("the rest", () => host.opens.length === before + 3);
+  assert.equal(
+    host.opens.at(-1)?.positions.length,
+    4,
+    "the 4 owed roots go in a batch of their own",
+  );
+  void snap;
+});
+
+test("D5: a channel deleted while a batch with extras is out sends them no more, and the batch's refusal does not refuse them again", async () => {
+  const { host, reading, snap, begin } = make();
+  host.holdOpen = true;
+  host.outcomes = [{ is: "refused", why: "bad-input" }];
+  const inB = (c: Candidate): Candidate => ({ ...c, channel: B });
+  const run = await begin([titleAt(3001, 1001), inB(titleAt(3002, 1002))], "needle");
+  assert.deepEqual(ascending(host.opens[0]?.positions), [1001, 1002, 3001, 3002]);
+  reading.delivered(deletion(A));
+  host.heldOpens.shift()?.();
+  await until("the group of B", () => host.opens.length === 2);
+  assert.deepEqual(
+    ascending(host.opens[1]?.positions),
+    [1002, 3002],
+    "channel A's extra and candidate are gone with it",
+  );
+  assert.equal(snap().total, 1);
+  host.holdOpen = false;
+  host.heldOpens.shift()?.();
+  reading.found(found(run, 1002, say("go"), BOT));
+  reading.found(found(run, 3002, titleOf("the needle title")));
+  reading.found(done(run));
+  await settle();
+  assert.equal(host.opens.length, 2, "no group is left for channel A's extra");
+  assert.ok(!placed(host).slice(4).includes(1001), "no later open carries it");
+  assert.equal(snap().state, "done");
+  assert.equal(snap().unsearched, 0);
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [3002],
+  );
+});
+
+test("D5: a channel deleted while a cached title waits for its root takes the owed root and the title with it: nothing is sent again and nothing comes back unsearched", async () => {
+  // The root is owed again after a refusal as not ready.
+  const owed = make();
+  await cachedTitle(owed);
+  const before = owed.host.opens.length;
+  owed.host.outcomes = [{ is: "refused", why: "not-ready" }];
+  owed.search.start("needle", EVERYWHERE);
+  await until("waiting for the link", () => owed.snap().state === "waiting");
+  owed.reading.delivered(deletion(A));
+  owed.reading.emit({ is: "loaded" });
+  await settle();
+  assert.equal(
+    owed.host.opens.length,
+    before + 1,
+    "the deleted channel's owed root is not sent again",
+  );
+  assert.equal(owed.snap().state, "done");
+  assert.equal(owed.snap().unsearched, 0);
+  assert.deepEqual(owed.snap().results, []);
+  // The root is out in the batch while the channel goes, and the batch is refused.
+  const out = make();
+  await cachedTitle(out);
+  const run = await out.begin([titleAt(7, 5, ALICE)], "needle");
+  assert.deepEqual(out.host.opens.at(-1)?.positions, [5]);
+  out.reading.delivered(deletion(A));
+  let told = 0;
+  out.search.subscribe(() => told++);
+  out.reading.found(found(run, 5, say("go"), ALICE));
+  assert.equal(told, 0, "the root of the deleted channel is no extra of the run any more");
+  out.reading.found(done(run, 1));
+  assert.equal(out.snap().state, "done");
+  assert.equal(out.snap().unsearched, 0, "its waiting title does not come back as unsearched");
+  assert.deepEqual(out.snap().results, []);
+});
+
+test("D5: a retry group's root that gets no found leaves its title decided: unsearched when the batch was refused, skipped when the link only dropped it", async () => {
+  for (const refused of [true, false]) {
+    const rig = make();
+    await cachedTitle(rig);
+    const before = rig.host.opens.length;
+    rig.host.outcomes = [{ is: "refused", why: "bad-input" }];
+    rig.search.start("needle", EVERYWHERE);
+    await until("the retry group", () => rig.host.opens.length === before + 2);
+    assert.deepEqual(rig.host.opens.at(-1)?.positions, [5]);
+    const run = rig.host.opens.at(-1)?.run ?? 0;
+    rig.reading.found(refused ? done(run, 1) : done(run));
+    assert.equal(rig.snap().state, "done", `refused ${refused}`);
+    assert.equal(rig.snap().unsearched, refused ? 1 : 0, `refused ${refused}`);
+    assert.deepEqual(rig.snap().results, []);
+  }
+});
+
+test("D5: a batch of roots alone goes when every candidate is cached and the thread is unknown, and a requeued batch carries its extras", async () => {
+  const { host, reading, search, snap, begin } = make();
+  const first = await begin([cand(1)], "zzz");
+  reading.found(found(first, 1, say("a text")));
+  reading.found(done(first));
+  reading.delivered(delivered(7, { text: titleOf("the needle title"), thread: threadAt(5) }));
+  host.list = { is: "candidates", list: [titleAt(7, 5, ALICE)] };
+  const before = host.opens.length;
+  host.outcomes = [{ is: "refused", why: "not-ready" }];
+  search.start("needle", EVERYWHERE);
+  await until("asked", () => host.opens.length === before + 1);
+  assert.deepEqual(host.opens.at(-1)?.positions, [5], "roots alone");
+  reading.emit({ is: "loaded" });
+  await until("asked again", () => host.opens.length === before + 2);
+  assert.deepEqual(host.opens.at(-1)?.positions, [5], "the requeued batch carries the root again");
+  const run = host.opens.at(-1)?.run ?? 0;
+  reading.found(found(run, 5, say("go"), ALICE));
+  reading.found(done(run));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [7],
+  );
+});
+
+test("D5: a batch is told when its extra's found comes too, and a new run started while extras are out is not held by them: its changed() comes at its own last found", async () => {
+  const { host, reading, search, snap, begin } = make();
+  const first = await begin([titleAt(7, 5)], "needle"); // batch [5, 7]: the root 5 is an extra out
+  assert.deepEqual(ascending(host.opens[0]?.positions), [5, 7]);
+  let told = 0;
+  search.subscribe(() => told++);
+  reading.found(found(first, 7, titleOf("the needle title")));
+  assert.equal(told, 0, "the last candidate is found, the extra is not: nobody is told yet");
+  reading.found(found(first, 5, say("go"), BOT));
+  assert.equal(told, 1, "the batch is told at the extra's found");
+  assert.equal(snap().results.length, 1);
+  told = 0;
+  const second = await begin([cand(2)], "plain");
+  assert.deepEqual(host.opens[1]?.positions, [2]);
+  told = 0;
+  reading.found(found(second, 2, say("a plain line")));
+  assert.equal(told, 1, "the run's batch is told at its last found, the old extra holds nothing");
+  assert.equal(snap().results.length, 1);
+});
+
+test("D5: the extras of a run that ends leave with it, and so do the roots it owes and the titles waiting for them: a run with nothing to open maps no old position, so a found of it names no thread", async () => {
+  const { host, reading, search, snap, begin } = make();
+  await begin([titleAt(7, 5)], "needle"); // the root 5 is an extra out
+  host.list = { is: "candidates", list: [] };
+  search.start("empty", EVERYWHERE); // ends at once: no batch of its own to replace what the run before mapped
+  await until("done", () => snap().state === "done");
+  reading.found(found(snap().run, 5, say("go"), BOT));
+  const before = host.opens.length;
+  await begin([titleAt(7, 5)], "needle");
+  assert.equal(host.opens.length, before + 1);
+  assert.deepEqual(
+    ascending(host.opens.at(-1)?.positions),
+    [5, 7],
+    "no bot was learned from the old extra",
+  );
+  // A cached title waits for its root, which a batch refused as not ready gave back to the run as owed.
+  const owing = async () => {
+    const rig = make();
+    await cachedTitle(rig);
+    rig.host.outcomes = [{ is: "refused", why: "not-ready" }];
+    rig.search.start("needle", EVERYWHERE);
+    await until("waiting for the link", () => rig.snap().state === "waiting");
+    assert.deepEqual(rig.host.opens.at(-1)?.positions, [5]);
+    return rig;
+  };
+  const other = await owing();
+  const next = await other.begin([cand(2)], "title");
+  assert.deepEqual(other.host.opens.at(-1)?.positions, [2], "the old run's owed root is not asked");
+  other.reading.found(found(next, 2, say("plain")));
+  other.reading.found(done(next));
+  assert.equal(other.snap().state, "done");
+  assert.deepEqual(other.snap().results, []);
+  const again = await owing();
+  const third = await again.begin([rootAt(5)], "title");
+  assert.deepEqual(again.host.opens.at(-1)?.positions, [5]);
+  again.reading.found(found(third, 5, say("go"), ALICE));
+  again.reading.found(done(third));
+  assert.equal(again.snap().state, "done");
+  assert.deepEqual(again.snap().results, [], "the old title waits for nothing: it never appears");
+});
+
+// D6: the three sources, and what the cache's life keeps
+
+test("D6: the reading holding a thread's root decides it with no position asked, one that holds the thread without its root does not", async () => {
+  const withRoot = make();
+  withRoot.reading.seat(A, threadAt(5), BOT);
+  const run = await withRoot.begin([titleAt(7, 5)], "needle");
+  assert.deepEqual(withRoot.host.opens[0]?.positions, [7]);
+  withRoot.reading.found(found(run, 7, titleOf("the needle title")));
+  withRoot.reading.found(done(run));
+  assert.deepEqual(
+    withRoot.snap().results.map((r) => r.position),
+    [7],
+  );
+  const without = make();
+  without.reading.seatNoRoot(A, threadAt(5));
+  await without.begin([titleAt(7, 5)], "needle");
+  assert.deepEqual(
+    ascending(without.host.opens[0]?.positions),
+    [5, 7],
+    "the root is asked beside its member",
+  );
+  const rootless = make();
+  rootless.reading.seat(A, threadAt(5)); // a root that names no bot
+  const second = await rootless.begin([titleAt(7, 5)], "needle");
+  rootless.reading.found(found(second, 7, titleOf("the needle title")));
+  rootless.reading.found(done(second));
+  assert.deepEqual(rootless.host.opens[0]?.positions, [7]);
+  assert.deepEqual(rootless.snap().results, [], "a root with no bot gives the thread no title");
+});
+
+test("D6: a second run in the cache's life asks no root, for a thread decided by a root candidate's found, by an extra's found and by a delivered root", async () => {
+  const roots: [string, (rig: ReturnType<typeof make>, run: number) => void, Candidate[]][] = [
+    [
+      "candidate",
+      (rig, run) => {
+        rig.reading.found(found(run, 5, say("go"), BOT));
+        rig.reading.found(found(run, 7, titleOf("the needle title")));
+      },
+      [titleAt(7, 5), rootAt(5)],
+    ],
+    [
+      "extra",
+      (rig, run) => {
+        rig.reading.found(found(run, 5, say("go"), BOT));
+        rig.reading.found(found(run, 7, titleOf("the needle title")));
+      },
+      [titleAt(7, 5)],
+    ],
+  ];
+  for (const [how, tell, list] of roots) {
+    const rig = make();
+    const run = await rig.begin(list, "needle");
+    tell(rig, run);
+    rig.reading.found(done(run));
+    assert.deepEqual(
+      rig.snap().results.map((r) => r.position),
+      [7],
+      how,
+    );
+    const before = rig.host.opens.length;
+    rig.host.list = { is: "candidates", list };
+    rig.search.start("needle", EVERYWHERE);
+    await until("done from the cache", () => rig.snap().state === "done");
+    assert.equal(rig.host.opens.length, before, `${how}: nothing asked`);
+    assert.deepEqual(
+      rig.snap().results.map((r) => r.position),
+      [7],
+      `${how}: the second run`,
+    );
+  }
+  // A delivered root: the title is cached by the first run's found, the root by the screens.
+  const rig = make();
+  const run = await rig.begin([cand(1)], "zzz");
+  rig.reading.found(found(run, 1, say("a text")));
+  rig.reading.found(done(run));
+  rig.reading.delivered(delivered(5, { kind: 2, text: PROMPT, to: BOT }));
+  rig.reading.delivered(delivered(7, { text: titleOf("the needle title"), thread: threadAt(5) }));
+  const before = rig.host.opens.length;
+  rig.host.list = { is: "candidates", list: [titleAt(7, 5, ALICE)] };
+  rig.search.start("needle", EVERYWHERE);
+  await until("done", () => rig.snap().state === "done");
+  assert.equal(rig.host.opens.length, before, "a delivered root decides the cached title");
+  assert.deepEqual(rig.snap().results, [], "the bot is not the title's sender, Alice");
+});
+
+test("D6: a history change empties what the cache and the bots hold, so the next run asks the root again", async () => {
+  const rig = make();
+  const run = await rig.begin([titleAt(7, 5), rootAt(5)], "needle");
+  rig.reading.found(found(run, 7, titleOf("the needle title")));
+  rig.reading.found(found(run, 5, say("go"), BOT));
+  rig.reading.found(done(run));
+  rig.reading.delivered({ do: "fault" });
+  assert.equal(rig.snap().state, "stopped");
+  const before = rig.host.opens.length;
+  rig.host.list = { is: "candidates", list: [titleAt(7, 5)] };
+  rig.search.start("needle", EVERYWHERE);
+  await until("asked", () => rig.host.opens.length > before);
+  assert.deepEqual(ascending(rig.host.opens.at(-1)?.positions), [5, 7], "the root is asked again");
+});
+
+test("D6: a root delivered while its batch is out decides at the done, and a cached title deleted while it waits for its root is not counted when the root's found comes", async () => {
+  const rig = make();
+  const run = await rig.begin([titleAt(7, 5)], "needle");
+  rig.reading.found(found(run, 7, titleOf("the needle title")));
+  // The link drops the root, and the screens are delivered it meanwhile.
+  rig.reading.delivered(delivered(5, { kind: 2, text: PROMPT, to: BOT }));
+  rig.reading.found(done(run));
+  assert.deepEqual(
+    rig.snap().results.map((r) => r.position),
+    [7],
+    "decided at the done by the bots the screens filled",
+  );
+
+  const waiting = make();
+  const first = await waiting.begin([cand(1)], "zzz");
+  waiting.reading.found(found(first, 1, say("a text")));
+  waiting.reading.found(done(first));
+  waiting.reading.delivered(
+    delivered(7, { text: titleOf("the needle title"), thread: threadAt(5) }),
+  );
+  waiting.host.list = { is: "candidates", list: [titleAt(7, 5, ALICE)] };
+  const before = waiting.host.opens.length;
+  waiting.search.start("needle", EVERYWHERE);
+  await until("the root asked", () => waiting.host.opens.length > before);
+  const open = waiting.host.opens.at(-1);
+  waiting.reading.delivered(deletion(A, [[ALICE, nameOf(7)]]));
+  waiting.reading.found(found(open?.run ?? 0, 5, say("go"), ALICE));
+  waiting.reading.found(done(open?.run ?? 0));
+  assert.deepEqual(
+    waiting.snap().results,
+    [],
+    "the deleted title does not come back with its root",
+  );
+});
+
+// The ordering of titles across batches and runs, for a thread the reading holds (the review of round 1, kept green)
+
+const fromSender = (sender: Hex, c: Candidate): Candidate => ({ ...c, sender });
+
+test("D6: a thread decided by the reading keeps its verdict when its root's found comes later with no bot", async () => {
+  const { reading, snap, begin } = make();
+  const run = await begin([titleAt(7, 5), titleAt(6, 5)], "needle"); // the root 5 is an extra
+  reading.seat(A, threadAt(5), BOT); // the reading reads the thread while the batch is out
+  reading.found(found(run, 6, titleOf("the needle first")));
+  reading.found(found(run, 5, say("go"))); // a root with no bot decides nothing against the verdict set
+  reading.found(found(run, 7, titleOf("the needle second")));
+  reading.found(done(run));
+  assert.deepEqual(
+    snap().results.map((r) => r.position),
+    [7],
+    "the bot's verdict stays: the newer title replaces the older",
+  );
+});
+
+test("D6: a covered root leaves the bots, so the next run asks it again", async () => {
+  const rig = make();
+  const first = await rig.begin([cand(1)], "zzz");
+  rig.reading.found(found(first, 1, say("a text")));
+  rig.reading.found(done(first));
+  rig.reading.delivered(delivered(5, { kind: 2, text: PROMPT, to: BOT }));
+  rig.reading.delivered(deletion(A, [[ALICE, nameOf(5)]]));
+  await rig.begin([titleAt(7, 5)], "needle");
+  assert.deepEqual(
+    ascending(rig.host.opens.at(-1)?.positions),
+    [5, 7],
+    "the deleted root names no bot any more",
+  );
+});
+
+test("a non-bot title newer than the bot's, in another batch, supersedes nothing, in both orders", async () => {
+  for (const [hi, lo] of [
+    [MALLORY, BOT],
+    [BOT, MALLORY],
+  ] as const) {
+    const rig = make();
+    rig.reading.seat(A, THREAD, BOT);
+    const list = [
+      ...filler(300),
+      fromSender(hi, cand(400, { thread: THREAD })),
+      fromSender(lo, cand(5, { thread: THREAD })),
+    ];
+    const texts = {
+      400: titleOf(hi === BOT ? "real alpha" : "fake alpha"),
+      5: titleOf(lo === BOT ? "real alpha" : "fake alpha"),
+    };
+    assert.deepEqual(await twoBatches(rig, list, "alpha", texts), [hi === BOT ? 400 : 5]);
+  }
+});
+
+test("supersession by position holds across batches, and a thread the reading reads between two batches keeps the verdict of its first", async () => {
+  const bot = (p: number) => fromSender(BOT, cand(p, { thread: THREAD }));
+  const texts = { 400: titleOf("beta plan"), 5: titleOf("alpha plan") };
+  const held = make();
+  held.reading.seat(A, THREAD, BOT);
+  assert.deepEqual(await twoBatches(held, [...filler(300), bot(400), bot(5)], "alpha", texts), []);
+  const between = make();
+  assert.deepEqual(
+    await twoBatches(between, [...filler(300), bot(400), bot(5)], "alpha", texts, () =>
+      between.reading.seat(A, THREAD, BOT),
+    ),
+    [],
+    "the first batch found no thread: none for the run, and the old title is not promoted",
+  );
+});
+
+test("a title cached from a delivered message before the thread is read counts once it is read, and a bot that changes between runs is followed", async () => {
+  const { host, reading, search, snap, begin } = make();
+  const first = await begin([cand(2)], "zzz");
+  reading.found(found(first, 2, say("nothing")));
+  reading.found(done(first));
+  reading.delivered({
+    ...(delivered(7, { text: titleOf("the needle title"), thread: THREAD }) as object),
+    sender: Uint8Array.from(Buffer.from(BOT, "hex")),
+  });
+  assert.ok(search.cachedPositions().includes(7));
+  const list = [fromSender(BOT, cand(7, { thread: THREAD })), cand(2)];
+  const run = async () => {
+    search.start("needle", EVERYWHERE);
+    await until("done", () => snap().state === "done");
+    return snap().results.map((r) => [r.position, r.title]);
+  };
+  host.list = { is: "candidates", list };
+  assert.deepEqual(await run(), [], "thread not read: no title");
+  reading.seat(A, THREAD, BOT);
+  assert.deepEqual(await run(), [[7, true]], "thread read: the cached title counts");
+  reading.seat(A, THREAD, "05".repeat(32));
+  assert.deepEqual(await run(), [], "the thread's bot changed: the cached entry is judged again");
 });
 
 test("the snippet is a short line around the match, made once, and a text of another kind is found by its own words", async () => {

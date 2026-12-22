@@ -9,123 +9,33 @@ import { toHex } from "../../src/protocol/bytes.ts";
 import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
-import { decodeFrame, type Frame } from "../../src/protocol/frames.ts";
-import type { AppEffect, MessageView } from "../../src/protocol/index.ts";
+import type { AppEffect } from "../../src/protocol/index.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
-import {
-  answerName,
-  type MessageHeader,
-  type Reference,
-  sealMessage,
-} from "../../src/protocol/messages.ts";
+import { answerName, type Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, signedBy } from "../relay/world.ts";
-import { rig } from "./app-link-rig.ts";
-import { addChannel, kinds, play, scene } from "./reading-world.ts";
-
-type Sent<T extends Frame["type"]> = Extract<Frame, { type: T }>;
-const sentFrames = (fx: AppEffect[]): Frame[] =>
-  fx.flatMap((e) => {
-    if (e.do !== "send") return [];
-    const f = decodeFrame(e.bytes, false, "relay");
-    const g = f.ok ? f : decodeFrame(e.bytes, true, "relay");
-    assert.ok(g.ok);
-    return [g.value];
-  });
-const gets = (fx: AppEffect[]) => sentFrames(fx).filter((f): f is Sent<"get"> => f.type === "get");
-const asked = (g: Sent<"get">) => g.positions.map((p) => p.position);
-const views = (fx: AppEffect[]): MessageView[] =>
-  fx.flatMap((e) => (e.do === "deliver" && e.out.do === "message" ? [e.out] : []));
-type Found = Extract<AppEffect, { do: "found" }>;
-const founds = (fx: AppEffect[]): Found[] => fx.flatMap((e) => (e.do === "found" ? [e] : []));
-
-const named = (n: number): Bytes => Uint8Array.from([n >> 8, n & 255, ...new Array(14).fill(7)]);
-const T0 = 1_700_000_000_000;
-
-/**
- * alice's first device as the app, her space, a conversation channel with its epoch, and writers that put messages with a body of their own on
- * the wire: `say` her text, `prompt` her prompt to the bot, `bot` the bot's. A message's time is `T0` plus a second for each one before it.
- */
-function world() {
-  const s = scene();
-  const home = addChannel(s, spaceNonce(platform, s.alice.id));
-  const homeEpoch = home.epoch();
-  const epoch = s.epoch();
-  let counter = 0;
-  const put = (
-    from: Keyed,
-    channel: Bytes,
-    e: { id: Bytes; key: Bytes },
-    over: Partial<MessageHeader> = {},
-    content = "{}",
-  ) => {
-    const n = ++counter;
-    const position = s.wire.put(
-      4,
-      signedBy(
-        from,
-        sealMessage(
-          platform,
-          e.key,
-          {
-            channel,
-            counter: n,
-            epoch: e.id,
-            sender: from.id,
-            run: fill(4, 16),
-            incarnation: s.wire.incarnation,
-            time: T0 + n * 1000,
-            kind: 1,
-            name: named(n),
-            ...over,
-          },
-          { files: [], content },
-        ),
-      ),
-    );
-    return { position, ref: { device: from.id, name: over.name ?? named(n) } satisfies Reference };
-  };
-  const say = (content = "{}", over: Partial<MessageHeader> = {}) =>
-    put(s.alice.first, s.channel, epoch, { kind: 1, ...over }, content);
-  const prompt = (content = "{}", over: Partial<MessageHeader> = {}) =>
-    say(content, { kind: 2, to: s.bot.id, ...over });
-  const bot = (kind: number, content = "{}", over: Partial<MessageHeader> = {}) =>
-    put(s.bot, s.channel, epoch, { kind, ...over }, content);
-  /** Another conversation channel of alice's, with its first epoch. */
-  let nonce = 20;
-  const channel = () => {
-    const c = addChannel(s, fill(++nonce, 16));
-    const e = c.epoch();
-    return {
-      id: c.id,
-      say: (content = "{}", over: Partial<MessageHeader> = {}) =>
-        put(s.alice.first, c.id, e, { kind: 1, ...over }, content),
-    };
-  };
-  const inHome = (over: Partial<MessageHeader> = {}) =>
-    put(s.alice.first, home.id, homeEpoch, over);
-  return { s, epoch, home, say, prompt, bot, put, channel, inHome };
-}
-type World = ReturnType<typeof world>;
-
-/** The app link of `w`, the `get`s left to the test: `launch` reads the first pass as stubs and answers its start set. */
-function app(w: World) {
-  const r = rig(w.s, {}, w.s.alice.first);
-  r.answering(false);
-  return {
-    ...r,
-    start: (now = 0) => r.connect(now, 0),
-    launch: (now = 0) => r.serve(r.connect(now, 0), now),
-  };
-}
-
-const EVERYWHERE = {};
-const positionsOf = (list: unknown) => {
-  assert.ok(Array.isArray(list), `a list, not ${String(list)}`);
-  return list.map((c: { position: number }) => c.position);
-};
+import { fill, signedBy } from "../relay/world.ts";
+import { addChannel, kinds, play } from "./reading-world.ts";
+import {
+  answer,
+  app,
+  asked,
+  EVERYWHERE,
+  type Found,
+  founds,
+  gets,
+  launchRelabelled,
+  named,
+  only,
+  open,
+  positionsOf,
+  type Sent,
+  T0,
+  text,
+  views,
+  world,
+} from "./search-world.ts";
 
 test("the candidates are the conversation channels' messages of kinds 1, 2, 5 and 9, newest first, with the header's fields [search 3.1]", () => {
   const w = world();
@@ -147,6 +57,7 @@ test("the candidates are the conversation channels' messages of kinds 1, 2, 5 an
     position: nine.position,
     channel: w.s.channel,
     thread: two.ref,
+    root: two.position, // the thread's root prompt
     sender: w.s.bot.id,
     time: T0 + 8 * 1000, // the eighth message put
     kind: 9,
@@ -154,6 +65,32 @@ test("the candidates are the conversation channels' messages of kinds 1, 2, 5 an
   });
   const last = Array.isArray(list) ? list.at(-1) : undefined;
   assert.equal("thread" in (last ?? {}), false, "a message of no thread names none");
+});
+
+test("a candidate of a thread names the position of its root, a kind 2 stub with a `to` and no thread, and never a `to`; none when no root is held [search 3.1, P1]", () => {
+  const w = world();
+  const root = w.prompt(); // `to` the bot
+  const title = w.bot(1, "{}", { thread: root.ref });
+  const reply = w.say("{}", { thread: root.ref }); // a member of another sender than the bot
+  const plain = w.say(); // no thread, and its own `to` is none
+  const noRoot = w.bot(1, "{}", { thread: { device: w.s.alice.first.id, name: named(999) } });
+  const notRoot = w.bot(1, "{}", { thread: plain.ref }); // names a stub that is no root
+  const a = app(w);
+  a.launch();
+  const list = a.link.searchCandidates(EVERYWHERE, {}, 1);
+  assert.ok(Array.isArray(list));
+  const rootOf = (position: number) => list.find((c) => c.position === position)?.root;
+  assert.equal(rootOf(title.position), root.position);
+  assert.equal(rootOf(reply.position), root.position, "whoever sent the member");
+  assert.equal("root" in (list.find((c) => c.position === root.position) ?? {}), false);
+  assert.equal(rootOf(plain.position), undefined, "a message of no thread");
+  assert.equal(rootOf(noRoot.position), undefined, "no root stub held");
+  assert.equal(rootOf(notRoot.position), undefined, "the stub is no root");
+  for (const c of list) assert.equal("bot" in c || "to" in c, false, "no candidate holds a `to`");
+  // The thread scope lists the root with its members, so it names the root too.
+  const scoped = a.link.searchCandidates({ channel: w.s.channel, root: root.ref }, {}, 1);
+  assert.ok(Array.isArray(scoped));
+  assert.equal(scoped.find((c) => c.position === title.position)?.root, root.position);
 });
 
 test("a kind 4 part is a candidate unless a kind 5 stub is the answer its re names; a part's re names its kind 5 as the relay's provider writes it, and a stopped turn's parts are candidates [search 3.1, O3]", () => {
@@ -314,29 +251,6 @@ test("candidates are refused before loaded and for a channel nobody read, the sp
 
 // ---- the batches (search design 3.2, 3.5) ----
 
-type App = ReturnType<typeof app>;
-const text = (markdown: string) => JSON.stringify({ say: "say", markdown });
-/** The frames the relay answers `g` with: each position whole, then `code`; `only` leaves the others unanswered. */
-const answer = (
-  w: World,
-  g: Sent<"get">,
-  code: Sent<"result">["code"] = 0,
-  only: number[] = asked(g),
-): Frame[] => [
-  ...only.map((p) => w.s.wire.got(g.request, p)),
-  { type: "result", request: g.request, code },
-];
-/** Opens `positions` as `run` on `a` and returns the effects the call settled to. */
-const open = (a: App, run: number, positions: number[], now: number): AppEffect[] => {
-  const r = a.link.searchOpen(run, positions, now);
-  assert.ok(typeof r === "object", `the batch is taken, not ${String(r)}`);
-  return a.settle(r.effects, now);
-};
-const only = (fx: AppEffect[]): Sent<"get"> => {
-  const [g, ...more] = gets(fx);
-  assert.ok(g && !more.length, "one get");
-  return g;
-};
 const at = (fx: AppEffect[], f: (e: AppEffect) => boolean) => fx.findIndex(f);
 const isFound = (e: AppEffect) => e.do === "found";
 
@@ -359,7 +273,7 @@ test("a batch is asked ascending whatever order it is given; each message the re
   ]);
   const rest = a.give(answer(w, g, 0, [y.position, z.position]), 3);
   assert.deepEqual(founds(rest), [
-    { do: "found", run: 7, position: y.position, text: text("two") },
+    { do: "found", run: 7, position: y.position, text: text("two"), bot: w.s.bot.id }, // a prompt names its bot
     { do: "found", run: 7, position: z.position, text: text("three") },
     { do: "found", run: 7, done: true },
   ]);
@@ -427,6 +341,72 @@ test("a message under a key the device lacks is found as no-key, one that does n
   ]);
   assert.equal(has(fx, "channel-fault"), false, "a dropped message faults nothing");
   assert.equal(views(fx).length, 0);
+});
+
+test("P2: the found of a kind 2 root carries its signed `to` as bot, on a text and on both unread variants; a member, and a kind 2 with a thread carry none [search by title 2.1]", () => {
+  const w = world();
+  const root = w.prompt(text("root"));
+  const member = w.say(text("member"), { thread: root.ref });
+  const inner = w.prompt(text("inner"), { thread: root.ref });
+  const unopened = w.put(
+    w.s.alice.first,
+    w.s.channel,
+    { id: w.epoch.id, key: fill(77, 32) },
+    { kind: 2, to: w.s.bot.id },
+    text("x"),
+  );
+  const wrong = platform.random(32);
+  const sealed = recipientsOf(platform, w.s.log).map((x) => {
+    const r = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
+    assert.ok(r.ok);
+    return r.value;
+  });
+  const late = w.s.epoch({ seals: sealed });
+  const nokey = w.put(
+    w.s.alice.first,
+    w.s.channel,
+    late,
+    { kind: 2, to: w.s.bot.id },
+    text("late"),
+  );
+  const a = app(w);
+  a.launch();
+  const all = [root, member, inner, unopened, nokey].map((m) => m.position);
+  const g = only(open(a, 1, all, 1));
+  const fx = founds(a.give(answer(w, g), 2));
+  const bot = w.s.bot.id;
+  assert.deepEqual(fx, [
+    { do: "found", run: 1, position: root.position, text: text("root"), bot },
+    { do: "found", run: 1, position: member.position, text: text("member") },
+    { do: "found", run: 1, position: inner.position, text: text("inner") },
+    { do: "found", run: 1, position: unopened.position, unread: "unopened", bot },
+    { do: "found", run: 1, position: nokey.position, unread: "no-key", bot },
+    { do: "found", run: 1, done: true },
+  ]);
+});
+
+test("P3: a root whose stub the relay forged with another `to` faults when opened, and no found carries the forged bot [search by title 2.1, stub headers design R5]", () => {
+  const w = world();
+  const root = w.prompt(text("root"));
+  const a = launchRelabelled(w, root.position, w.s.alice.first.id); // a member's device
+  const list = a.link.searchCandidates(EVERYWHERE, {}, 1);
+  assert.ok(
+    positionsOf(list).includes(root.position),
+    "the forged stub passes the head, whose id is unchanged",
+  );
+  const g = only(open(a, 1, [root.position], 1));
+  const fx = a.give(answer(w, g), 2);
+  assert.equal(
+    fx.some((e) => e.do === "found" && "bot" in e),
+    false,
+    "no found carries a bot",
+  );
+  assert.equal(founds(fx).length, 0, "the root never opens");
+  assert.equal(
+    fx.some((e) => e.do === "deliver" && e.out.do === "fault"),
+    true,
+    "the got faults: the signed header is not the stub's",
+  );
 });
 
 const has = (fx: AppEffect[], d: AppEffect["do"]) => fx.some((e) => e.do === d);

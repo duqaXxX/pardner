@@ -2,7 +2,7 @@
  * Where a result of a thread opens (design 4.4, first design 2.5): a typed word's answer is drawn under its block in the conversation, so such a result opens there; any other thread opens
  * in the side column, at the row of its list that holds the hit. A hit the list draws no row for opens at the nearest drawn row before it, the thread's opening message counting as one: it
  * has no `data-row`, so the list goes to its top. A hit on the opening message itself carries no `thread` (a prompt that opens a thread is a message of the channel's timeline, which the
- * channel's opening takes), so the top is reached only as the nearest row before another hit. No DOM here.
+ * channel's opening takes), so the top is reached only as the nearest row before another hit. A hit on the session's title, which no row draws, opens the thread from its start. No DOM here.
  */
 import { TOP } from "../../shared/column/reveal.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -76,6 +76,8 @@ export function threadWay(channel: Channel | undefined, opening: Opening): Threa
   const thread = result.thread === undefined ? undefined : channel?.threads.get(result.thread);
   if (!channel || !thread) return undefined;
   if (isWord(thread)) return thread.root && { is: "word", position: thread.root.position };
+  // The title message comes after the thread's first turn: the nearest row before it would open the thread in the middle.
+  if (result.title) return { is: "session", place: { row: TOP, exact: false } };
   const rows = buildRows(
     thread,
     () => false,

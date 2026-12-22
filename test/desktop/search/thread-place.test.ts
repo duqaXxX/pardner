@@ -19,7 +19,7 @@ function open(
   ref: Ref,
   kind: number,
   query: string,
-  over: { position?: number; thread?: string } = {},
+  over: { position?: number; thread?: string; title?: true } = {},
 ): Opening {
   const position = over.position ?? s.position - 1;
   return {
@@ -35,6 +35,7 @@ function open(
       kind,
       time: 1_700_000_000_000 + position,
       snippet: query,
+      ...(over.title && { title: true as const }),
     },
   };
 }
@@ -257,6 +258,23 @@ test("a thread whose root is not held opens at the first row after a hit before 
   s.put(5, BOT, { markdown: "" }, { re: bare, thread: bare, name: 81 });
   const empty = open(s, [BOT, 81], 5, "x", { thread: keyOf(bare) });
   assert.deepEqual(way(s, empty), { is: "session", place: undefined });
+});
+
+test("a title hit opens the thread from its start, whatever rows come after the title message", () => {
+  const s = new Session();
+  s.typed("a second question");
+  s.say("title", "A name");
+  const title = s.position - 1;
+  s.typed("a third question");
+  // The title message is drawn as no row: without the mark the nearest row before it is the second question.
+  assert.deepEqual(placeOf(s, open(s, [BOT, title], 1, "name", { position: title })), {
+    row: `m${title - 1}`,
+    exact: false,
+  });
+  assert.deepEqual(placeOf(s, open(s, [BOT, title], 1, "name", { position: title, title: true })), {
+    row: TOP,
+    exact: false,
+  });
 });
 
 test("a typed word opens in the conversation, at the position of its prompt", () => {

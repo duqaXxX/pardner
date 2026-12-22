@@ -125,6 +125,19 @@ test("a candidate crosses with its ids in hex, with its thread only when it has 
     hostCandidate({ ...candidate, thread: { device: bytes(4), name: bytes(5, 16) } }),
     { ...expected, thread: root },
   );
+  assert.deepEqual(
+    hostCandidate({
+      ...candidate,
+      thread: { device: bytes(4), name: bytes(5, 16) },
+      root: 4,
+    }),
+    { ...expected, thread: root, root: 4 },
+  );
+  assert.equal(
+    hostCandidate({ ...candidate, thread: { device: bytes(4), name: bytes(5, 16) }, root: 0 }).root,
+    0,
+    "a root at position 0 still crosses",
+  );
   const many = Array.from({ length: 25_000 }, (_, i) =>
     hostCandidate({ ...candidate, position: i }),
   );

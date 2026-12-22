@@ -19,7 +19,7 @@ The functions of this page:
 
 ## The Electron app searches the messages of every channel, one channel or one thread from a bar across its window, and opens a result at its message
 
-- Test suite: `test/desktop/search/entry.test.ts`, `test/desktop/search/field.test.ts`, `test/desktop/search/match.test.ts`, `test/desktop/search/model.test.ts`, `test/desktop/search/opening.test.ts`, `test/desktop/search/results.test.ts`, `test/desktop/search/words.test.ts`, `test/desktop/column/reveal.test.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/app-menu.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/results.window.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/frame.window.ts`
+- Test suite: `test/desktop/search/entry.test.ts`, `test/desktop/search/field.test.ts`, `test/desktop/search/match.test.ts`, `test/desktop/search/model.test.ts`, `test/desktop/search/opening.test.ts`, `test/desktop/search/results.test.ts`, `test/desktop/search/title-reading.test.ts`, `test/desktop/search/title-stub-bot.test.ts`, `test/desktop/search/words.test.ts`, `test/desktop/column/reveal.test.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/app-menu.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/results.window.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/frame.window.ts`
 - Probe: n/a: the search rides the app's existing protocol and link messages and does not use the SDK
 - Rests on:
 - By hand: a press on a dropdown row, on a chip's menu and outside both, over the bar and the channel header's strip, which a window test's synthetic input does not send through a drag region; the bar and the strip moving the window again once the dropdown has closed; a double click on the bar zooming the window; an input method composing in the field; none has been tried yet
@@ -66,8 +66,15 @@ What is searched
 
 - The messages of the conversation: your texts and prompts, the bots' texts and answers, the titles of requests, the
   names of files, and the title of each call line (the command or the action). The details and output of a call, the
-  session's state, profiles, names, edits and the question of a held message are not searched. The session's title and footer, a scheduled run's
+  session's state, profiles, names, edits and the question of a held message are not searched. The session's footer, a scheduled run's
   line, a control word and the click on a path are never drawn as rows, so they are not searched either.
+- A thread's title, the session title the bot sends, is searched too: the words of the title find the thread in every
+  scope. The result reads `Thread in #channel` as for any message of the thread, shows the title with the match marked,
+  and carries the date the bot sent that title. No row of the thread draws the title, so a click opens the thread from
+  its start, with nothing marked. Only a thread's newest title is searched: after the title changes, the old words no
+  longer find the thread. A title counts once its thread's opening prompt is checked, and only a title the prompt's bot
+  sent counts. The search takes the bot from the app's own reading of the thread or from a prompt it already holds, and
+  opens the prompt with the title only when neither gives it. A thread with no title is searched as before.
 - Case and accents are ignored: `citta` finds `città` and the reverse. The text and the query are compared after
   each character is decomposed, its marks dropped and its letters lowercased, which is not the comparison of macOS's
   own search in every script; the differences are in the limits page.

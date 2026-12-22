@@ -958,6 +958,8 @@ export interface Candidate {
   channel: string;
   position: number;
   thread?: Ref;
+  /** The position of the thread's root, which the link holds as a stub: absent when it holds none. A position, never the stub's `to`. */
+  root?: number;
   sender: string;
   time: number;
   kind: number;
@@ -1087,8 +1089,8 @@ export interface ChannelsState {
  * a page may not, and a test of `host-interface.test.ts` ("a page's `Found` is the protocol's `FoundEffect`") keeps this in step with it.
  */
 export type Found =
-  | { do: "found"; run: number; position: number; text: string }
-  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened" }
+  | { do: "found"; run: number; position: number; text: string; bot?: Uint8Array }
+  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened"; bot?: Uint8Array }
   | { do: "found"; run: number; done: true; unsearched?: number }
   | { do: "found"; run: number; stopped: true };
 

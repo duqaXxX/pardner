@@ -36,6 +36,8 @@ import {
 } from "./words.ts";
 
 export const OUTPUT_LIMIT = 200;
+/** The longest first line of a failed command's result that is its exit code, so that the last line joins it. */
+const FAILURE_HEAD_LIMIT = 40;
 export const CHILD_LINES = 10;
 
 /** The reply the renderer writes: the chat seam's `ReplySink`. The turn-end message is not its concern. */
@@ -105,6 +107,21 @@ export function resultSummary(output: string | null): string | null {
   if (output === null) return null;
   const first = splitLines(output).find((text) => !blank(text)) ?? "";
   return oneLine(first, OUTPUT_LIMIT) || null;
+}
+
+/**
+ * A failed command's result as its line says it: the first line, which holds the exit code, then the last line it printed, where the
+ * error usually is. A result of one line, or whose first line is longer than an exit code's (a refusal's sentence), is its first line.
+ */
+export function failureSummary(output: string | null): string | null {
+  if (output === null) return null;
+  const said = splitLines(output).filter((text) => !blank(text));
+  const first = said[0];
+  const last = said.at(-1);
+  if (first === undefined || last === undefined || said.length < 2) return resultSummary(output);
+  const head = oneLine(first, OUTPUT_LIMIT);
+  if (Array.from(head).length > FAILURE_HEAD_LIMIT) return resultSummary(output);
+  return `${head} · ${oneLine(last, OUTPUT_LIMIT - Array.from(head).length - 3)}`;
 }
 
 export function formatDuration(seconds: number): string {
@@ -224,6 +241,8 @@ export class TurnRenderer {
   /** The agent's tools the terminal shows in words of its own. */
   readonly #previews: Previews;
   readonly #lines = new Map<string, TaskUpdate>();
+  /** The calls that run a command, until they end: a failed one says its last line too. */
+  readonly #commandCalls = new Set<string>();
   /** The lines the sink has been given: a held call's line is in `#lines` before it is drawn. */
   readonly #drawn = new Set<string>();
   readonly #rootOf = new Map<string, string>();
@@ -959,17 +978,19 @@ export class TurnRenderer {
   #timed(event: EventOf<"call_started">): Partial<TaskUpdate> {
     const command = this.#previews.commandLine(event.toolName, event.input);
     if (command === null) return { name: event.toolName };
+    this.#commandCalls.add(event.callId);
     return { name: event.toolName, details: command, startedAt: this.#now() };
   }
 
   async #callEnded(event: EventOf<"call_ended">): Promise<void> {
+    const command = this.#commandCalls.delete(event.callId);
     await this.#outlived(event.callId);
     const entry = this.#lines.get(event.callId);
     if (entry === undefined) {
       const resumed = this.#resumed.get(event.callId);
       if (resumed !== undefined && event.isError) {
         // The words were drawn; a call that failed says why on a card, as any failed call does.
-        await this.#set({ ...resumed, status: "error", output: this.#said(event) });
+        await this.#set({ ...resumed, status: "error", output: this.#said(event, command) });
       }
       return;
     }
@@ -1028,7 +1049,7 @@ export class TurnRenderer {
         ...(record ? rest : entry),
         ...model,
         status: event.isError ? "error" : "complete",
-        output: this.#said(event),
+        output: this.#said(event, command),
         preview: shown,
       });
       if (record) for (const failure of hookFailures) await this.#hookCard(failure);
@@ -1040,8 +1061,9 @@ export class TurnRenderer {
   }
 
   /** What a call's line says of its end: the agent's words, but not its rejection of a call the owner's stop cut. */
-  #said(event: EventOf<"call_ended">): string | null {
-    return event.isError && this.#stopAsked ? STOPPED : resultSummary(event.output);
+  #said(event: EventOf<"call_ended">, command: boolean): string | null {
+    if (event.isError && this.#stopAsked) return STOPPED;
+    return event.isError && command ? failureSummary(event.output) : resultSummary(event.output);
   }
 
   async #taskStarted(event: TaskStarted): Promise<void> {

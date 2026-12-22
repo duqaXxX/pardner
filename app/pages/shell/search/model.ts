@@ -2,6 +2,8 @@
  * The message search on the main window's page (design 4.1 to 4.3): a run asks the link for the candidates of a scope and opens them in batches of 256, one at a time,
  * matches each opened text with the query, and keeps the texts in a cache that goes 10 minutes after the search is closed and when the history changes under it. No DOM here;
  * the top bar and the results read `snapshot()`. Created once by the main window and never replaced, so that a run number never repeats.
+ * A thread's title counts only under the thread's verdict, which three verified sources give: a found root's signed `to`, a root the screens were delivered and the reading's
+ * thread when it holds its root; never a stub's `to` (search by title design 2026-12-22, stub headers design R5).
  */
 import type { ArgOf, Candidate, Found, HostApi, Results } from "../../../host-interface.ts";
 import { type Hex, isRecord, readBytesId, readRef, refKey } from "../../shared/reading/ids.ts";
@@ -41,6 +43,8 @@ export interface SearchResult {
   readonly time: number;
   /** The words around the first match, cut to a line. */
   readonly snippet: string;
+  /** The message is the session's title of its thread, which no row draws: the result opens the thread from its start. */
+  readonly title?: true;
 }
 
 export interface SearchSnapshot {
@@ -86,7 +90,8 @@ export type SearchHost = Pick<HostApi, "searchCandidates" | "searchOpen" | "sear
 
 export interface SearchOptions {
   host: SearchHost;
-  reading: Pick<ReadingStore, "onValue">;
+  /** `snapshot` says the bot of a thread whose root the reading holds: one source of the verdict on who names a thread (the others are the link's roots). */
+  reading: Pick<ReadingStore, "onValue" | "snapshot">;
   clock?: Clock;
   /** The page's clock: the first run number (C22). */
   now?: () => number;
@@ -101,6 +106,28 @@ const LIFETIME = 600_000;
 const NO_FILTERS: Filters = { from: [] };
 /** What a failed call counts as: a refusal for a reason no word names. */
 const FAILED = { is: "refused", why: "failed" } as const;
+
+/** A thread's root the run owes a position to: where it is, and the thread it opens by channel and key. */
+interface Root {
+  readonly position: number;
+  readonly channel: Hex;
+  readonly thread: string;
+}
+
+/**
+ * Who names a thread, decided once per run: `bot` (the `to` of its verified root), `none` (no root, a root with no `to`, a root the link dropped) or `refused`
+ * (the relay refused the batch that asked its root, so its titles could not be searched).
+ */
+type Verdict = { readonly is: "bot"; readonly bot: Hex } | { readonly is: "none" | "refused" };
+
+/** What one `search:open` asks: candidates of the run, and the roots of threads they or a cached title owe, which are no candidates. */
+interface Batch {
+  cands: Candidate[];
+  extras: Root[];
+}
+
+/** A thread, by its channel then its root's key. */
+const threadKey = (channel: Hex, thread: string): string => channel + thread;
 
 export function createSearch(options: SearchOptions): SearchStore {
   const { host, clock = realClock } = options;
@@ -121,6 +148,20 @@ export function createSearch(options: SearchOptions): SearchStore {
   let handed: { list: readonly SearchResult[]; top: readonly SearchResult[] } | undefined;
   let opened = 0;
   let total = 0;
+  /** The position of the newest title message of each thread the run has seen: an older one is no longer the thread's title. */
+  const titles = new Map<string, number>();
+  /** The verdict on each thread of this run, set once (design 2.2). */
+  const verdicts = new Map<string, Verdict>();
+  /** The verified bot of each thread, with the cache's life: a root's `to` is signed and never changes, and the cache is emptied on every change of history. */
+  const bots = new Map<string, Hex>();
+  /** The title entries that wait for their thread's verdict, by thread: held, told to no one, until the root's found or the end of the batch that asked it. */
+  const waiting = new Map<string, { position: number; entry: Entry }[]>();
+  /** The roots the run owes and no batch carries yet: those of cached titles, and the ones a requeue gave back. */
+  let owed = new Map<string, Root>();
+  /** The planning mark of a root in the batch out, by thread: no verdict, and cleared by `requeue`. */
+  const rootOut = new Map<string, Root>();
+  /** The extra positions of the batch out (roots no candidate stands for), by position: no `total`, no `opened`, no progress. */
+  const roots = new Map<number, Root>();
   const unsearchedBy = new Map<Hex, Set<number>>();
   const cache = new Map<number, Entry>();
   const channels = new Set<Hex>();
@@ -135,7 +176,7 @@ export function createSearch(options: SearchOptions): SearchStore {
   let loads = 0;
   let pending: Candidate[] = [];
   /** The groups of a refused batch, one channel each, tried once before the rest. */
-  let retries: Candidate[][] = [];
+  let retries: Batch[] = [];
   const inFlight = new Map<number, Candidate>();
   let stopTimer: (() => void) | undefined;
   let disposed = false;
@@ -192,6 +233,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     handed = undefined;
     opened = 0;
     total = 0;
+    titles.clear();
     unsearchedBy.clear();
     deleted.clear();
     state = "listing";
@@ -222,6 +264,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     handed = undefined;
     opened = 0;
     total = 0;
+    titles.clear();
     unsearchedBy.clear();
     clearCache();
     state = isOpen ? "stopped" : "idle";
@@ -236,6 +279,11 @@ export function createSearch(options: SearchOptions): SearchStore {
     pending = [];
     retries = [];
     inFlight.clear();
+    roots.clear();
+    owed = new Map();
+    rootOut.clear();
+    verdicts.clear();
+    waiting.clear();
   }
 
   async function list(run: number): Promise<void> {
@@ -270,7 +318,7 @@ export function createSearch(options: SearchOptions): SearchStore {
       const entry = cache.get(c.position);
       if (entry && entry.key === c.sender + c.name) {
         opened++;
-        consider(c.position, entry);
+        consider(c.position, entry, c.root);
       } else missing.push(c);
     }
     pending = missing;
@@ -279,31 +327,93 @@ export function createSearch(options: SearchOptions): SearchStore {
     changed();
   }
 
-  /** Sends the next batch when none is out: a refused group first, then the newest 256 left. */
+  /** Sends the next batch when none is out: a refused group first, then the owed roots and the newest candidates that fit in 256 positions. */
   function pump(): void {
     if (state !== "running" || active === undefined) return;
     const retry = retries.length > 0;
-    let batch: Candidate[];
-    if (retry) batch = retries.shift() as Candidate[];
-    else if (pending.length > 0) batch = pending.splice(0, BATCH);
+    let batch: Batch;
+    if (retry) {
+      batch = retries.shift() as Batch;
+      for (const root of rootsOf(batch)) rootOut.set(threadKey(root.channel, root.thread), root);
+    } else if (pending.length > 0 || owed.size > 0) batch = plan();
     else {
       state = "done";
       return;
     }
     inFlight.clear();
-    for (const c of batch) if (!inFlight.has(c.position)) inFlight.set(c.position, c);
+    roots.clear();
+    for (const c of batch.cands) if (!inFlight.has(c.position)) inFlight.set(c.position, c);
+    for (const root of batch.extras) roots.set(root.position, root);
     linked = active;
     void send(batch, retry, active);
   }
 
-  async function send(sent: Candidate[], retry: boolean, run: number): Promise<void> {
+  /** The roots a batch asks, whether as candidates (a prompt with no thread names its own key) or as extras, that no verdict decided yet. */
+  function rootsOf(batch: Batch): Root[] {
+    const own = batch.cands
+      .filter((c) => c.kind === 2 && !c.thread)
+      .map((c): Root => ({ position: c.position, channel: c.channel, thread: c.sender + c.name }));
+    return [...own, ...batch.extras].filter((r) => !verdicts.has(threadKey(r.channel, r.thread)));
+  }
+
+  /**
+   * The next batch (design 2.3): the roots owed first, then the candidates newest first, each with the root it owes, up to 256 positions. A root that is a candidate
+   * of the run goes in as that candidate, so that it is opened once; any other is an extra position.
+   */
+  function plan(): Batch {
+    const cands: Candidate[] = [];
+    const extras: Root[] = [];
+    const taken = new Set<number>();
+    const byPosition = new Map(pending.map((c) => [c.position, c]));
+    const put = (root: Root): void => {
+      const key = threadKey(root.channel, root.thread);
+      owed.delete(key);
+      rootOut.set(key, root);
+      if (taken.has(root.position)) return;
+      taken.add(root.position);
+      const candidate = byPosition.get(root.position);
+      if (candidate) cands.push(candidate);
+      else extras.push(root);
+    };
+    for (const root of [...owed.values()]) {
+      if (taken.size >= BATCH) break;
+      put(root);
+    }
+    for (const c of pending) {
+      if (taken.has(c.position)) continue;
+      const need = rootOwedBy(c);
+      if (taken.size + 1 + (need && !taken.has(need.position) ? 1 : 0) > BATCH) break;
+      cands.push(c);
+      taken.add(c.position);
+      if (need) put(need);
+    }
+    pending = pending.filter((c) => !taken.has(c.position));
+    return { cands, extras };
+  }
+
+  /** The root a kind 1 candidate of a thread owes: none when its thread has a verdict or its root is owed or out already, or the link named none. */
+  function rootOwedBy(c: Candidate): Root | undefined {
+    if (c.kind !== 1 || !c.thread || c.root === undefined) return undefined;
+    const thread = refKey(c.thread);
+    const key = threadKey(c.channel, thread);
+    if (verdictOf(c.channel, thread) || rootOut.has(key) || owed.has(key)) return undefined;
+    return { position: c.root, channel: c.channel, thread };
+  }
+
+  async function send(sent: Batch, retry: boolean, run: number): Promise<void> {
     const seen = loads;
     const outcome: Results["search:open"] = await host
-      .searchOpen({ run, positions: sent.map((c) => c.position) })
+      .searchOpen({
+        run,
+        positions: [...sent.cands.map((c) => c.position), ...sent.extras.map((r) => r.position)],
+      })
       .catch(() => FAILED);
     if (active !== run) return;
     // A channel deleted while the batch was out has left the run: what the answer regroups, requeues or counts holds none of it.
-    const batch = sent.filter((c) => !deleted.has(c.channel));
+    const batch: Batch = {
+      cands: sent.cands.filter((c) => !deleted.has(c.channel)),
+      extras: sent.extras.filter((r) => !deleted.has(r.channel)),
+    };
     if (outcome.is === "asked") return;
     if (outcome.is === "ended") return invalidate(); // the link is gone under the run: emptied as on any change of the history
     if (outcome.is === "refused" && outcome.why === "not-ready") {
@@ -315,35 +425,52 @@ export function createSearch(options: SearchOptions): SearchStore {
       // The link still holds the run's last batch: its `found` with `done` sends this one again, and nothing else does.
       requeue(batch, retry);
     } else if (outcome.is === "refused" && outcome.why === "bad-input" && !retry) {
-      // A channel of the batch was deleted since the candidates were listed: the link refuses the whole batch. Each channel's share goes once, alone; the share of a channel
-      // deleted and not yet told is refused again and counted. A deletion told meanwhile has already dropped that channel's candidates.
+      // A channel of the batch was deleted since the candidates were listed: the link refuses the whole batch. Each channel's share goes once, alone, with its extras;
+      // the share of a channel deleted and not yet told is refused again and counted. A deletion told meanwhile has already dropped that channel's candidates.
       inFlight.clear();
-      const groups = new Map<Hex, Candidate[]>();
-      for (const c of batch) groups.set(c.channel, [...(groups.get(c.channel) ?? []), c]);
-      retries = [...groups.values()].sort((a, b) => (b[0]?.position ?? 0) - (a[0]?.position ?? 0));
+      roots.clear();
+      rootOut.clear();
+      const groups = new Map<Hex, Batch>();
+      const group = (channel: Hex): Batch => {
+        const held = groups.get(channel) ?? { cands: [], extras: [] };
+        groups.set(channel, held);
+        return held;
+      };
+      for (const c of batch.cands) group(c.channel).cands.push(c);
+      for (const root of batch.extras) group(root.channel).extras.push(root);
+      const top = (g: Batch) => g.cands[0]?.position ?? g.extras[0]?.position ?? 0;
+      retries = [...groups.values()].sort((a, b) => top(b) - top(a));
       pump();
     } else {
       inFlight.clear();
-      unsearch(batch);
+      roots.clear();
+      unsearch(batch.cands);
+      closeBatch(true);
       pump();
     }
     changed();
   }
 
-  function requeue(batch: Candidate[], retry: boolean): void {
+  /** The batch goes back whole: its candidates first, and the roots it carried owed again (a retry group keeps its own extras and marks them when it goes). */
+  function requeue(batch: Batch, retry: boolean): void {
     inFlight.clear();
-    if (batch.length === 0) return; // every channel of it was deleted meanwhile
+    roots.clear();
+    if (!retry) owed = new Map([...rootOut, ...owed]);
+    rootOut.clear();
+    if (batch.cands.length === 0 && batch.extras.length === 0) return; // every channel of it was deleted meanwhile
     if (retry) retries.unshift(batch);
-    else pending = [...batch, ...pending];
+    else pending = [...batch.cands, ...pending];
   }
 
   /** Counts the candidates of a batch the run will not open as handled, and as messages that could not be searched. */
   function unsearch(batch: Candidate[]): void {
-    for (const c of batch) {
-      const set = unsearchedBy.get(c.channel) ?? new Set<number>();
-      unsearchedBy.set(c.channel, set.add(c.position));
-    }
+    for (const c of batch) markUnsearched(c.channel, c.position);
     opened += batch.length;
+  }
+
+  function markUnsearched(channel: Hex, position: number): void {
+    const set = unsearchedBy.get(channel) ?? new Set<number>();
+    unsearchedBy.set(channel, set.add(position));
   }
 
   // what the reading tells
@@ -354,26 +481,95 @@ export function createSearch(options: SearchOptions): SearchStore {
     if ("stopped" in value) invalidate();
     else if ("done" in value) {
       // What the link left unheard after a refusal could not be searched; what it dropped on its checks (a bad signature, a covered message) is only passed.
-      if (value.unsearched !== undefined) unsearch([...inFlight.values()]);
+      const refused = value.unsearched !== undefined;
+      if (refused) unsearch([...inFlight.values()]);
       else opened += inFlight.size;
       inFlight.clear();
+      roots.clear();
+      closeBatch(refused);
       pump();
       changed();
     } else {
       // A position not in the batch is one told twice (a batch asked again after a reconnection): it adds nothing.
       // The readers are told when the batch's last position is, not for each message: a reader of the snapshot would copy the list for each one.
-      const c = inFlight.get(value.position);
-      if (!c) return;
-      inFlight.delete(value.position);
-      if ("unread" in value) unsearch([c]);
-      else {
-        opened++;
-        const entry = entryFrom(c, value.text);
-        cache.set(value.position, entry);
-        consider(value.position, entry);
+      const bot = readBytesId(value.bot, 32);
+      const extra = roots.get(value.position);
+      if (extra) {
+        roots.delete(value.position);
+        if (bot) learn(extra, bot);
+        else decide(extra.channel, extra.thread, { is: "none" });
+      } else {
+        const c = inFlight.get(value.position);
+        if (!c) return;
+        inFlight.delete(value.position);
+        if (bot && c.kind === 2 && !c.thread)
+          learn({ position: c.position, channel: c.channel, thread: c.sender + c.name }, bot);
+        if ("unread" in value) unsearch([c]);
+        else {
+          opened++;
+          const entry = entryFrom(c, value.text);
+          cache.set(value.position, entry);
+          consider(value.position, entry, c.root);
+        }
       }
-      if (inFlight.size === 0) changed();
+      if (inFlight.size === 0 && roots.size === 0) changed();
     }
+  }
+
+  /** The batch ends: a thread whose root was in it and has no verdict reads `bots` once more (a root delivered meanwhile), else is refused when the batch was, else has none. */
+  function closeBatch(refused: boolean): void {
+    for (const root of [...rootOut.values()]) {
+      const bot = bots.get(threadKey(root.channel, root.thread));
+      decide(
+        root.channel,
+        root.thread,
+        bot !== undefined ? { is: "bot", bot } : { is: refused ? "refused" : "none" },
+      );
+    }
+    rootOut.clear();
+  }
+
+  // a thread's verdict
+
+  /** A root's found carried its signed `to`: the thread's bot, kept with the cache. */
+  function learn(root: Root, bot: Hex): void {
+    bots.set(threadKey(root.channel, root.thread), bot);
+    decide(root.channel, root.thread, { is: "bot", bot });
+  }
+
+  /**
+   * The verdict of a thread of this run, from the run's own, then `bots`, then the reading's thread when it holds its root; undefined while none says.
+   * Not a pure query: a verdict found in `bots` or in the reading is settled for the run on the spot, which judges the titles that waited for it and may change the results.
+   */
+  function verdictOf(channel: Hex, thread: string): Verdict | undefined {
+    const key = threadKey(channel, thread);
+    let verdict = verdicts.get(key);
+    if (verdict) return verdict;
+    const bot = bots.get(key);
+    if (bot !== undefined) verdict = { is: "bot", bot };
+    else {
+      const held = options.reading.snapshot().reading.channels.get(channel)?.threads.get(thread);
+      if (held?.root)
+        verdict = held.bot !== undefined ? { is: "bot", bot: held.bot } : { is: "none" };
+    }
+    return verdict && settle(key, verdict);
+  }
+
+  /** Sets a thread's verdict, once per run, and judges the titles that waited for it. Returns the verdict of the run, the first set. */
+  function settle(key: string, verdict: Verdict): Verdict {
+    const set = verdicts.get(key) ?? verdict;
+    verdicts.set(key, set);
+    const titled = waiting.get(key) ?? [];
+    waiting.delete(key);
+    for (const { position, entry } of titled) judge(position, entry, set);
+    return set;
+  }
+
+  /** A root's found or the end of its batch decides the thread: the root is no longer out. */
+  function decide(channel: Hex, thread: string, verdict: Verdict): void {
+    const key = threadKey(channel, thread);
+    rootOut.delete(key);
+    settle(key, verdict);
   }
 
   /** A batch of views: what the table of design 4.3 does with each, and the texts of the messages the screens are delivered while the cache lives. */
@@ -393,6 +589,9 @@ export function createSearch(options: SearchOptions): SearchStore {
   function intake(view: unknown): void {
     if (!isOpen && stopTimer === undefined) return;
     const m = readMessage(view);
+    // A root the screens were delivered names its thread's bot, signed and checked: the verdict's second source.
+    if (m?.kind === 2 && m.thread === undefined && m.to !== undefined)
+      bots.set(threadKey(m.channel, m.key), m.to);
     if (!m || ![1, 2, 4, 5, 9].includes(m.kind) || m.body.is === "unreadable") return;
     if (channels.has(m.channel)) cache.set(m.position, entryOf(m));
   }
@@ -408,11 +607,22 @@ export function createSearch(options: SearchOptions): SearchStore {
       handed = undefined;
       deleted.add(channel);
       channels.delete(channel);
+      // The channel's threads leave with it: their verdicts, bots, waiting titles and roots owed or out, which `held()` never counted.
+      for (const map of [verdicts, bots, waiting, owed, rootOut])
+        for (const key of [...map.keys()]) if (key.startsWith(channel)) map.delete(key);
+      for (const [position, root] of roots) if (root.channel === channel) roots.delete(position);
       const held = () =>
-        pending.length + retries.reduce((sum, group) => sum + group.length, 0) + inFlight.size;
+        pending.length +
+        retries.reduce((sum, group) => sum + group.cands.length, 0) +
+        inFlight.size;
       const before = held();
       pending = pending.filter((c) => c.channel !== channel);
-      retries = retries.map((g) => g.filter((c) => c.channel !== channel)).filter((g) => g.length);
+      retries = retries
+        .map((g) => ({
+          cands: g.cands.filter((c) => c.channel !== channel),
+          extras: g.extras.filter((r) => r.channel !== channel),
+        }))
+        .filter((g) => g.cands.length > 0 || g.extras.length > 0);
       for (const [position, c] of inFlight) if (c.channel === channel) inFlight.delete(position);
       total -= before - held();
       return unsearchedBy.delete(channel) || before !== held() || results.length !== shown;
@@ -420,6 +630,14 @@ export function createSearch(options: SearchOptions): SearchStore {
     const covered = Array.isArray(view.covered) ? view.covered : [];
     const gone = new Set(covered.flatMap((r) => readRef(r) ?? []).map(refKey));
     for (const [position, entry] of cache) if (gone.has(entry.key)) cache.delete(position);
+    // A title covered while it waits for its root is never counted, and a covered root no longer names its thread.
+    for (const [key, titled] of [...waiting]) {
+      const kept = titled.filter((t) => !gone.has(t.entry.key));
+      if (kept.length > 0) waiting.set(key, kept);
+      else waiting.delete(key);
+    }
+    for (const key of [...bots.keys()])
+      if (key.startsWith(channel) && gone.has(key.slice(channel.length))) bots.delete(key);
     results = results.filter((r) => !gone.has(r.key));
     handed = undefined;
     return results.length !== shown;
@@ -443,6 +661,7 @@ export function createSearch(options: SearchOptions): SearchStore {
 
   function clearCache(): void {
     cache.clear();
+    bots.clear();
     channels.clear();
     stopTimer?.();
     stopTimer = undefined;
@@ -450,9 +669,58 @@ export function createSearch(options: SearchOptions): SearchStore {
 
   // match
 
-  function consider(position: number, entry: Entry): void {
-    if (entry.text === undefined || entry.folded === undefined || !matches(entry.folded, needle))
+  /** Notes `position` as a title of `thread`; false when a newer title is known. A result of an older one, told before, goes: only the newest is the thread's name. */
+  function newestTitle(position: number, thread: string): boolean {
+    const known = titles.get(thread);
+    if (known !== undefined && known > position) return false;
+    titles.set(thread, position);
+    if (known !== undefined && known !== position) {
+      const at = results.findIndex((r) => r.position === known);
+      if (at >= 0) {
+        results.splice(at, 1);
+        handed = undefined;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * A cached or opened entry. A title message names its thread only from the thread's bot, which only a verdict says (design 2.2): a thread with none yet holds the title
+   * back, told to no one, while its root is opened beside it (`root` is the position the link named for it), and a title candidate with no root takes its verdict at once.
+   */
+  function consider(position: number, entry: Entry, root?: number): void {
+    if (!entry.title || entry.thread === undefined) {
+      show(position, entry);
       return;
+    }
+    const verdict = verdictOf(entry.channel, entry.thread);
+    const key = threadKey(entry.channel, entry.thread);
+    if (verdict) judge(position, entry, verdict);
+    else if (root === undefined) judge(position, entry, settle(key, { is: "none" }));
+    else {
+      waiting.set(key, [...(waiting.get(key) ?? []), { position, entry }]);
+      if (!rootOut.has(key) && !owed.has(key))
+        owed.set(key, { position: root, channel: entry.channel, thread: entry.thread });
+    }
+  }
+
+  /** A title entry under its thread's verdict: counted when the sender is the bot and no newer title is known; a refused thread's matching title is counted as unsearched. */
+  function judge(position: number, entry: Entry, verdict: Verdict): void {
+    if (verdict.is === "refused") {
+      if (matched(entry)) markUnsearched(entry.channel, position);
+    } else if (
+      verdict.is === "bot" &&
+      verdict.bot === entry.sender &&
+      newestTitle(position, entry.thread as string)
+    )
+      show(position, entry);
+  }
+
+  const matched = (entry: Entry): boolean =>
+    entry.text !== undefined && entry.folded !== undefined && matches(entry.folded, needle);
+
+  function show(position: number, entry: Entry): void {
+    if (!matched(entry) || entry.text === undefined) return;
     // Newest first: a batch is told in ascending order, the batches go down.
     let low = 0;
     let high = results.length;
@@ -473,6 +741,7 @@ export function createSearch(options: SearchOptions): SearchStore {
       kind: entry.kind,
       time: entry.time,
       snippet: snippetAround(entry.text, query),
+      ...(entry.title && { title: true as const }),
     });
   }
 

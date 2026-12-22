@@ -4,6 +4,7 @@
  */
 import type { ArgOf, Candidate, Found, Reading, Results } from "../../../app/host-interface.ts";
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
+import type { ReadingSnapshot } from "../../../app/pages/shared/reading/store.ts";
 import type { Clock } from "../../../app/pages/shell/search/clock.ts";
 
 export const A: Hex = "0a".repeat(32);
@@ -15,7 +16,13 @@ export const nameOf = (p: number): Hex => `${p.toString(16).padStart(4, "0")}${"
 
 export function cand(
   p: number,
-  over: { channel?: Hex; kind?: number; thread?: { device: Hex; name: Hex } } = {},
+  over: {
+    channel?: Hex;
+    kind?: number;
+    thread?: { device: Hex; name: Hex };
+    /** The position of the thread's root, as the link gives it with the candidate. */
+    root?: number;
+  } = {},
 ): Candidate {
   return {
     position: p,
@@ -25,22 +32,26 @@ export function cand(
     kind: over.kind ?? 1,
     name: nameOf(p),
     ...(over.thread && { thread: over.thread }),
+    ...(over.root !== undefined && { root: over.root }),
   };
 }
 
 export const say = (words: string): string => JSON.stringify({ say: "say", markdown: words });
 
-export const found = (run: number, position: number, text: string): Found => ({
+/** The found of an opened message; `bot` is what the link tells of a root: its signed `to`. */
+export const found = (run: number, position: number, text: string, bot?: Hex): Found => ({
   do: "found",
   run,
   position,
   text,
+  ...(bot && { bot: fromHex(bot) }),
 });
 export const unread = (
   run: number,
   position: number,
   why: "no-key" | "unopened" = "no-key",
-): Found => ({ do: "found", run, position, unread: why });
+  bot?: Hex,
+): Found => ({ do: "found", run, position, unread: why, ...(bot && { bot: fromHex(bot) }) });
 export const done = (run: number, unsearched?: number): Found => ({
   do: "found",
   run,
@@ -67,7 +78,13 @@ export function deletion(channel: Hex, covering?: [Hex, Hex][]): unknown {
 /** A message the screens are delivered. */
 export const delivered = (
   p: number,
-  over: { channel?: Hex; kind?: number; text: string },
+  over: {
+    channel?: Hex;
+    kind?: number;
+    text: string;
+    to?: Hex;
+    thread?: { device: Hex; name: Hex };
+  },
 ): unknown => ({
   do: "message",
   position: p,
@@ -78,6 +95,10 @@ export const delivered = (
   kind: over.kind ?? 1,
   text: over.text,
   again: false,
+  ...(over.to && { to: bytes(over.to) }),
+  ...(over.thread && {
+    thread: { device: bytes(over.thread.device), name: bytes(over.thread.name) },
+  }),
 });
 
 /** A sleep the test fires: `fire` runs every timer still waiting, a cancelled one never. */
@@ -109,7 +130,42 @@ export class ManualClock implements Clock {
 /** The events of the reading store, told by the test. */
 export function fakeReading() {
   const listeners = new Set<(event: Reading) => void>();
+  /** The threads the reading holds, by channel then the thread's key: the bot of its root, and whether it holds the root at all. */
+  const threads = new Map<Hex, Map<string, { bot?: Hex; root?: true }>>();
+  const hold = (
+    channel: Hex,
+    thread: { device: Hex; name: Hex },
+    held: { bot?: Hex; root?: true },
+  ) => {
+    const in_ = threads.get(channel) ?? new Map<string, { bot?: Hex; root?: true }>();
+    threads.set(channel, in_.set(thread.device + thread.name, held));
+  };
   return {
+    /** The reading holds `thread` of `channel` with its root, the opening prompt mentioning `bot` (none: a root that names no bot). */
+    seat(channel: Hex, thread: { device: Hex; name: Hex }, bot?: Hex) {
+      hold(channel, thread, { ...(bot && { bot }), root: true });
+    },
+    /** The reading holds `thread` of `channel` without its root (the window let it go, or it was never read). */
+    seatNoRoot(channel: Hex, thread: { device: Hex; name: Hex }) {
+      hold(channel, thread, {});
+    },
+    /** What the search reads of the store: the threads, their bots and whether their roots are held. */
+    snapshot(): ReadingSnapshot {
+      const channels = new Map(
+        [...threads].map(([id, held]) => [
+          id,
+          {
+            threads: new Map(
+              [...held].map(([key, t]) => [
+                key,
+                { key, ...(t.bot && { bot: t.bot }), ...(t.root && { root: {} }) },
+              ]),
+            ),
+          },
+        ]),
+      );
+      return { reading: { channels } } as unknown as ReadingSnapshot;
+    },
     onValue(listener: (event: Reading) => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

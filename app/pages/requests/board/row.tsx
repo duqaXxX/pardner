@@ -1,6 +1,7 @@
 /**
  * A session's row of the board in three lines: the title with the dot of an unread reply, the sections, `#channel` and bot, and the detail,
- * between the state's icon and the pill, the buttons, the status tag and the time; with an answer to give, the buttons stand on a line
+ * between the state's icon and the pill, the buttons and the time; a row with a status tag (`To verify`, `Done`) has its line between the
+ * sections and the detail; with an answer to give, the buttons stand on a line
  * of their own under the detail (`row.css`). The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
  * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
@@ -48,7 +49,7 @@ export interface RowProps {
   answers: Answers;
   /** What Stop sends through (the composer's part); without it Stop is drawn off. */
   stop?: Stopper | undefined;
-  /** The tag of the thread's status, before the time; none in the menu bar panel. */
+  /** The tag of the thread's status, on a line of its own under the place and over the detail; none in the menu bar panel. */
   tag?: ReactNode;
   /** A right click on the row; none in the menu bar panel. */
   onMenu?(): void;
@@ -375,6 +376,7 @@ export function SessionRow({
                   <bdi>{look.bot}</bdi>
                 </span>
               </span>
+              {tag}
               {words &&
                 (approval && request ? (
                   <button
@@ -417,7 +419,6 @@ export function SessionRow({
               </StopButton>
             )}
           </div>
-          {tag}
           <Time row={row} />
         </div>
         {!inline && whole !== undefined && request && (

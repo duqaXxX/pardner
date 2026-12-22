@@ -139,6 +139,17 @@ The functions of this page:
 - Rests on:
 - By hand: Not run yet on `dev`. In a thread, send a prompt that reads two files and runs a command: the calls show as `Read 2 files` and `Ran 1 shell command` lines between the texts, each a click away from its rows, and a failed command keeps its red row. Inline code in a text stands on its own ground with no border
 
+## A failed shell command's line says its exit code and the last line it printed: `Exit code 3 · error: build failed at step 12`
+
+- Test suite: `test/core/reply/plain-tools.test.ts`
+- Probe: n/a: the core builds the line from the call's result
+- Rests on:
+- By hand: Ask Claude to run a command that prints several lines and then fails, such as `for i in 1 2 3; do echo "line $i"; done; echo "error: boom" >&2; exit 3`: the call's row reads `Exit code 3 · error: boom`. A command that fails with no output reads `Exit code 1`, and a command that succeeds shows its first line as before.
+
+### Details
+
+- The first non-blank line of the result and the last non-blank line are kept together only when the first line is at most 40 characters; the whole row is cut at 200. A longer first line stands alone, cut at 200. A failed call that is not a command keeps its first line alone. The terminal's expanded view shows the whole output, which the app does not yet (see [the limits](../limits/sdk-session-and-tools.md)).
+
 ## A call to an MCP tool is titled as the terminal titles it, by the server and the tool: `claude.ai Claude Docs - batch (MCP)`, `plugin:context7-plugin:context7 - resolve-library-id (MCP)`, with the call's first text input after it
 
 - Test suite: `test/agent/claude/translate.test.ts`, `test/core/reply/plain-tools.test.ts`
