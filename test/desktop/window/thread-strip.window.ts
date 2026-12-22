@@ -211,6 +211,8 @@ test("a full strip shrinks every tab alike down to 130 points and no further, an
 
 test("no scrollbar is drawn, however many tabs do not fit, and the wheel and a trackpad's sideways turn move the tabs", async () => {
   await open(listOf(8, 0), 640);
+  // The button takes its room from the tabs and the strip brings the shown one back into view once: the wheel comes after that.
+  await settled();
   assert.equal(await one(TABS, "getComputedStyle(el).overflowX"), "hidden", "no bar to draw");
   assert.equal(await one(TABS, "el.scrollWidth > el.clientWidth"), true, "and tabs out of view");
   const turn = (deltaX: number, deltaY: number) =>
@@ -243,6 +245,9 @@ const settled = async () => {
         `${now.length} more ${now.length === 1 ? "thread" : "threads"}`
     );
   });
+  // The strip's resize observer, which brings the shown tab back into view, answers the button's room a frame after the count: a turn of
+  // the wheel before it would be undone.
+  await frames(page);
   return outOfView();
 };
 
@@ -360,12 +365,12 @@ test("the shown tab stays in view when the window narrows", async () => {
 
 test("choosing the shown tab from the menu brings it into view when the owner has scrolled away from it", async () => {
   await open(listOf(8, 7), 640);
+  await settled();
   await page.eval(
     `document.querySelector(${literal(TABS)}).dispatchEvent(new WheelEvent("wheel", { deltaY: -2000, bubbles: true }))`,
   );
   await page.until(`document.querySelector(${literal(TABS)}).scrollLeft === 0`);
   assert.equal(await shownInView(), false, "scrolled away from the shown tab");
-  await settled();
   await page.set({ popMenu: "18" });
   await page.click(MORE);
   await waitFor("the shown tab is chosen", async () => (await asked("selectTab")).length > 0);

@@ -413,8 +413,10 @@ test("a tab torn from a window taller than the work area opens cut to it", () =>
 
 test("a window that a join emptied is not where the next window is put beside: with a zoomed one used last it opens beside the one left", () => {
   const { beside } = live;
-  assert.ok(beside.dx > 0 && beside.dx < 200, JSON.stringify(beside));
-  assert.ok(beside.dy > 0 && beside.dy < 200, JSON.stringify(beside));
+  // One cascade step to the right, where the centre would be far from it. A window as high as the work area, as on a low screen, cannot
+  // move down, so its `dy` is 0 there and a step on a high one.
+  assert.equal(beside.dx, 20, JSON.stringify(beside));
+  assert.ok(beside.dy >= 0 && beside.dy <= 20, JSON.stringify(beside));
 });
 
 test("an open of a thread that has a window gives the keys to its tab, for a second open and for a press on a notification", () => {
