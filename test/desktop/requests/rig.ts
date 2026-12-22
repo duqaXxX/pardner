@@ -141,6 +141,7 @@ export function session(request: unknown, title = "Allow Edit?") {
         outboxes: { [CHANNEL_ID]: items },
         undelivered: { [CHANNEL_ID]: undelivered },
         faulted: [],
+        unreadable: [],
       };
     },
     /** One press; with `outcome`, the call also ends with it. Answers whether anything was sent. */

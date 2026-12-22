@@ -69,6 +69,9 @@ export const searchedWords = (count: number): string =>
 export const unsearchedWords = (count: number): string =>
   `${count} ${count === 1 ? "message" : "messages"} could not be searched`;
 
+export const unreadableChannelsWords = (count: number): string =>
+  `${count} ${count === 1 ? "channel" : "channels"} could not be searched`;
+
 const DATE_TITLES: Record<DateChoice, string> = {
   any: "Any",
   week: "Last 7 days",

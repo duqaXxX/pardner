@@ -7,7 +7,7 @@ import type { ArgOf, Events, HostApi, Prefs } from "../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../composer/model/control.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import { createAnswers } from "../requests/cards/store.ts";
-import { isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
+import { callEach, isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
 import { type NotifyPrefs, startNotifier } from "./model/notifier.ts";
 import { panelBoard, panelIcon } from "./model/panel.ts";
 
@@ -26,7 +26,7 @@ function panelLink(host: HostApi) {
   const listeners = new Set<() => void>();
   const put = (change: PanelLinkState) => {
     state = { ...state, ...change };
-    for (const listener of [...listeners]) listener();
+    callEach([...listeners]);
   };
   host.onGate((gate) => put({ gate }));
   host.onLight((light) => put({ light }));

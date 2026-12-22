@@ -9,10 +9,12 @@ import type { MessageHeader, Reference } from "../../src/protocol/messages.ts";
 import {
   fallbacks,
   membersOf,
+  newestFields,
   openThreads,
   PAGE,
   pageOf,
   startSet,
+  threadsOf,
 } from "../../src/protocol/paging.ts";
 import type { Stub } from "../../src/protocol/reading.ts";
 import { fill } from "../relay/world.ts";
@@ -231,4 +233,100 @@ test("a field message takes none of a page's places and leaves nothing older to 
     { positions: [], lowest: undefined, done: true },
     "a field alone below the floor is nothing to ask",
   );
+});
+
+// Advisory vvg6, F5: the relay and the checker do not refuse two messages of one sender with one name, so every function that keys by
+// sender and name must read such a list without throwing.
+test("two messages of one sender and name make no thread's bot undefined: the root is the one with a `to` and no thread, whichever comes first [advisory vvg6 F5]", () => {
+  const forged = (order: "plain first" | "root first") => {
+    const t = new Heads();
+    const plain = { kind: 1, name: 1, sender: BOT };
+    const root = {
+      kind: EDIT,
+      name: 1,
+      sender: BOT,
+      to: BOT,
+      re: { device: BOT, name: fill(7, 16) },
+    };
+    for (const h of order === "plain first" ? [plain, root] : [root, plain]) t.add(h);
+    t.bot(REQUEST, 9, {
+      re: { device: ALICE, name: fill(6, 16) },
+      thread: { device: BOT, name: fill(1, 16) },
+    });
+    return t;
+  };
+  for (const order of ["plain first", "root first"] as const) {
+    const t = forged(order);
+    let open: Map<string, Stub[]> | undefined;
+    assert.doesNotThrow(() => {
+      open = openThreads(t.list);
+    }, order);
+    assert.deepEqual(
+      [...(open?.keys() ?? [])],
+      [idKey(BOT) + idKey(fill(1, 16))],
+      `${order}: the request the thread holds waits for an edit of its bot`,
+    );
+  }
+});
+
+test("a name with no root that has a `to` and no thread opens no thread, and a request of the bot's thread named by a stub with no `to` is skipped [advisory vvg6 F5]", () => {
+  const t = new Heads();
+  t.bot(1, 1);
+  t.bot(1, 1, { thread: { device: ALICE, name: fill(5, 16) } }); // same name, a thread: no root
+  t.bot(REQUEST, 9, { thread: { device: BOT, name: fill(1, 16) } });
+  assert.doesNotThrow(() => openThreads(t.list));
+  assert.equal(openThreads(t.list).size, 0);
+});
+
+test("a stub of a root's name with no `to`, placed before the root, never stands for the root: threadsOf names the stub that is the root and keeps both as members [advisory vvg6 F5, review 1]", () => {
+  const t = new Heads();
+  const stub = t.bot(1, 1, { re: { device: ALICE, name: fill(9, 16) } }); // same sender and name, no `to`
+  const root = t.bot(11, 1, { to: BOT, re: { device: ALICE, name: fill(8, 16) } });
+  const thread = threadsOf(t.list).get(idKey(BOT) + idKey(root.h.name));
+  assert.equal(thread?.root, root);
+  assert.deepEqual(positions(thread?.members), [stub.position, root.position]);
+});
+
+test("every function of the file reads a list in which two messages of one sender share a name: no throw, and the answer holds both [advisory vvg6 F5 audit]", () => {
+  const t = new Heads();
+  const first = t.add({ kind: 1, name: 1, sender: BOT });
+  const second = t.add({
+    kind: EDIT,
+    name: 1,
+    sender: BOT,
+    to: BOT,
+    re: { device: BOT, name: fill(7, 16) },
+  });
+  const member = t.bot(REQUEST, 9, { thread: ref(first) });
+  const state1 = t.bot(8, 20);
+  const state2 = t.bot(8, 20); // the same name and kind again: the newest is the later one
+  const root = ref(first);
+  assert.deepEqual(
+    positions(membersOf(t.list, root)),
+    [first, second, member].map((s) => s.position),
+  );
+  assert.deepEqual(
+    positions(threadsOf(t.list).get(idKey(BOT) + idKey(root.name))?.members),
+    [first, second, member].map((s) => s.position),
+  );
+  assert.deepEqual(startSet(t.list, false), [state2.position]);
+  assert.deepEqual(
+    startSet(t.list, true),
+    t.list.map((s) => s.position),
+  );
+  assert.deepEqual(fallbacks(t.list, [8], none), [state1.position]);
+  const page = pageOf(t.list, t.list.length, none, none);
+  assert.deepEqual(
+    page.positions,
+    t.list.map((s) => s.position),
+  );
+  const thread = pageOf(t.list, t.list.length, none, none, root);
+  assert.deepEqual(
+    thread.positions,
+    [first, second, member].map((s) => s.position),
+  );
+  const fields = newestFields(t.list, new Set([idKey(BOT) + idKey(root.name)]), (s) =>
+    s === member ? "state" : undefined,
+  );
+  assert.deepEqual(positions(fields), [member.position]);
 });

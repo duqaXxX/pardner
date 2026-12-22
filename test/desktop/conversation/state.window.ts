@@ -95,6 +95,7 @@ test("a right click on a session's block offers Status, and a pick is written an
       ],
     },
     faulted: [],
+    unreadable: [],
     undelivered: {},
   });
   await page.until(`document.querySelector(${literal(`${row} .pd-state`)}) !== null`);

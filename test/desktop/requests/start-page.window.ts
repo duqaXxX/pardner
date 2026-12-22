@@ -96,7 +96,7 @@ async function open(
   );
   await page.until("document.querySelector('.pd-form-actions button')");
   await page.emit("link:devices", devices());
-  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [] });
+  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] });
   await page.emit("link:light", "connected");
   await page.emit("link:present", more.present ?? [MINI_ID]);
   for (const event of replay(channel)) await page.emit("link:reading", event);

@@ -107,7 +107,7 @@ function rig(options: { settings?: boolean } = {}): Rig {
   const world: Rig["world"] = {
     reading: conversation(),
     devices: devices(),
-    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] },
+    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
   };
   const record =
     <A, R>(method: keyof Rig["answers"]) =>
@@ -503,7 +503,7 @@ test("where the channel takes no set-up window (not read, or faulted) nothing is
     root: "/srv",
     folders: ["demo"],
   });
-  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] };
+  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] };
   const controller = await r.of();
   controller.edit(say("fix it", id(MINI)));
   await controller.send();
@@ -712,6 +712,7 @@ test("the names an outbox listing held are noted as seen, whoever listed them", 
     outboxes: { [CHANNEL_ID]: [item(7, "waiting", '{"markdown":"x"}')] },
     undelivered: {},
     faulted: [],
+    unreadable: [],
   };
   r.linkChanged();
   assert.deepEqual([...controller.get().seen], [item(7, "waiting", "").name]);

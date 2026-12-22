@@ -172,6 +172,13 @@ and when its window takes the focus again, so no line shows before a first notif
   and `Add` adds it.
 - `Remove` opens the one confirmation: every active device but this Mac, bots too, with the clicked one ticked. It
   says which chosen devices alone hold the keys to some earlier messages.
+- When a bot reads a removal, it stops what the removed device had started with it. A prompt of that device that had not
+  run is not run, a turn that is running is cut, and the session of every thread where that device sent a prompt is
+  stopped and closed, with the line `Stopped: the device that started it was removed.` in the thread. The next prompt
+  of a device that stays resumes the thread's session. A removal does not undo what the session already did. A scheduled loop
+  that was running stays set and resumes with the next action that opens the thread's session, a file or a job
+  the session wrote on the machine stays there, and a default of a channel that the removed device set stays. After a
+  removal, send `/status` at the top of your channels to check their defaults.
 - On those two pages Return presses the page's button, `Check`, `Add` or `Remove`, and Escape or `Back` returns to
   the list. A held Return presses once. In this pane and in `Bots` the second click of a double click does nothing.
 - Choosing another pane keeps what was typed or ticked, and an answer still awaited reaches its page. While a check, an

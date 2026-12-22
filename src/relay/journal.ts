@@ -11,6 +11,7 @@
  * `var(signed) ‖ SIG`, and the `chain` it had (deletion design 3.5).
  */
 import {
+  closeSync,
   constants,
   fstatSync,
   fsyncSync,
@@ -53,6 +54,8 @@ export class NotWhole extends Error {}
 export class DirectoryChanged extends Error {}
 
 const TAIL = 64;
+/** The most one read or one write of a scan or a rewrite covers (bar one record): no call depends on the size of the file. */
+const PIECE = 4 * 1024 * 1024;
 const TOMBSTONE = 5;
 const ZERO = new Uint8Array(32);
 const NONE = new Uint8Array(0);
@@ -101,30 +104,39 @@ function encode(platform: Platform, position: number, kind: number, content: Wri
 }
 
 /**
- * Writes `bytes` to `<dir>/<file>.tmp`, syncs it, renames it over `<dir>/<file>` and syncs the
- * directory through `lock`, all before it returns (deletion design 3.5): the old file stands until
- * the rename. Returns the descriptor of the new file, opened for appending.
+ * Writes `chunks` in order to `<dir>/<file>.tmp`, syncs it, renames it over `<dir>/<file>` and syncs
+ * the directory through `lock`, all before it returns (deletion design 3.5): the old file stands
+ * until the rename. Returns the descriptor of the new file, opened for appending. Each chunk goes
+ * through `writeFileSync`, which writes it whole or throws: a bare `writeSync` can return a short
+ * count, and one that falls on the last chunk would reach the rename. The guard covers the calls to
+ * the file system and not the chunks, whose maker's own error (a changed directory) reaches the
+ * caller as it is.
  */
 export function replaceFile(
   rounds: Rounds,
   dir: string,
   lock: number,
   file: "journal" | "seals",
-  bytes: Uint8Array,
+  chunks: Iterable<Uint8Array>,
 ): number {
-  return rounds.guard(file, () => {
-    const tmp = join(dir, `${file}.tmp`);
-    const fd = openSync(
+  const tmp = join(dir, `${file}.tmp`);
+  const fd = rounds.guard(file, () =>
+    openSync(
       tmp,
       constants.O_RDWR | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND,
       0o600,
-    );
-    writeFileSync(fd, bytes);
-    fsyncSync(fd);
-    renameSync(tmp, join(dir, file));
-    fsyncSync(lock);
-    return fd;
-  });
+    ),
+  );
+  try {
+    for (const chunk of chunks) rounds.guard(file, () => writeFileSync(fd, chunk));
+    rounds.guard(file, () => fsyncSync(fd));
+    rounds.guard(file, () => renameSync(tmp, join(dir, file)));
+    rounds.guard(file, () => fsyncSync(lock));
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+  return fd;
 }
 
 /**
@@ -169,6 +181,7 @@ export class Journal {
   #durable: number;
   #rewrites = 0;
   #pending: { ticket: number; count: number }[] = [];
+  #largestRead: number;
 
   private constructor(
     platform: Platform,
@@ -177,6 +190,7 @@ export class Journal {
     placed: Placed[],
     length: number,
     tail: Uint8Array,
+    largestRead: number,
   ) {
     this.#platform = platform;
     this.#rounds = rounds;
@@ -185,6 +199,7 @@ export class Journal {
     this.#length = length;
     this.#tail = tail;
     this.#durable = placed.length;
+    this.#largestRead = largestRead;
   }
 
   /**
@@ -203,17 +218,22 @@ export class Journal {
   ): Promise<{ journal: Journal; dropped: number }> {
     const header = fileHeader("journal", relay);
     const size = fstatSync(fd).size;
-    if (size < header.length || !bytesEqual(readAt(fd, 0, header.length), header)) {
+    let largest = 0;
+    const read = (offset: number, length: number) => {
+      largest = Math.max(largest, length);
+      return readAt(fd, offset, length);
+    };
+    if (size < header.length || !bytesEqual(read(0, header.length), header)) {
       throw new NotWhole("journal header");
     }
     const placed: Placed[] = [];
     let offset = header.length;
     let chain: Bytes = ZERO;
     for (;;) {
-      const prefix = readAt(fd, offset, 4);
+      const prefix = read(offset, 4);
       const length = prefix.length === 4 ? prefix.readUInt32BE(0) : Infinity;
       if (offset + 4 + length > size) break;
-      const record = readAt(fd, offset, 4 + length);
+      const record = read(offset, 4 + length);
       const next = place(platform, record, offset, placed.length, chain);
       if (next === null) break;
       placed.push(next.placed);
@@ -224,8 +244,8 @@ export class Journal {
     const dropped = size - offset;
     if (dropped > 0) rounds.guard("journal", () => ftruncateSync(fd, offset));
     await rounds.barrier([["journal", fd]]);
-    const tail = readAt(fd, offset - Math.min(TAIL, offset), Math.min(TAIL, offset));
-    return { journal: new Journal(platform, rounds, fd, placed, offset, tail), dropped };
+    const tail = read(offset - Math.min(TAIL, offset), Math.min(TAIL, offset));
+    return { journal: new Journal(platform, rounds, fd, placed, offset, tail, largest), dropped };
   }
 
   /** The descriptor of the journal: a rewrite replaces it. */
@@ -255,6 +275,16 @@ export class Journal {
   /** How many times the file was written again: a read that began before one holds a head that ends before what it erased. */
   get rewrites(): number {
     return this.#rewrites;
+  }
+
+  /** The largest length asked of the file in one read since it was opened, the start's reads included: no read depends on the size of the file. */
+  get largestRead(): number {
+    return this.#largestRead;
+  }
+
+  #readAt(offset: number, length: number): Buffer {
+    this.#largestRead = Math.max(this.#largestRead, length);
+    return readAt(this.#fd, offset, length);
   }
 
   /**
@@ -287,7 +317,7 @@ export class Journal {
     const previous = this.placed[position - 1]?.chain ?? ZERO;
     const found = place(
       this.#platform,
-      readAt(this.#fd, held.offset, held.length),
+      this.#readAt(held.offset, held.length),
       held.offset,
       position,
       previous,
@@ -303,58 +333,138 @@ export class Journal {
   }
 
   /**
-   * Every record of the kinds asked, read from the file in one pass: what the closure of a deletion
-   * is taken over. The records are not checked again (rule 11 holds the file to what was written).
+   * Every record of the kinds asked, read from the file in one pass in windows of `piece` bytes: what
+   * the closure of a deletion is taken over. The records are not checked again (rule 11 holds the
+   * file to what was written). A window never passes the end of the journal, so a short read means
+   * the file is not what the relay wrote.
    */
-  *scan(kinds: readonly number[]): Generator<{ placed: Placed; item: Item }> {
-    const bytes = readAt(this.#fd, 0, this.#length);
+  *scan(kinds: readonly number[], piece = PIECE): Generator<{ placed: Placed; item: Item }> {
+    let window = { start: 0, bytes: NONE as Uint8Array };
     for (const placed of this.placed) {
       if (!kinds.includes(placed.kind)) continue;
-      const found = fields(bytes.subarray(placed.offset, placed.offset + placed.length));
+      const end = placed.offset + placed.length;
+      if (placed.offset < window.start || end > window.start + window.bytes.length) {
+        // A record longer than a piece is read on its own.
+        const size = Math.min(Math.max(piece, placed.length), this.#length - placed.offset);
+        window = { start: placed.offset, bytes: this.#readWhole(placed.offset, size) };
+      }
+      const record = window.bytes.subarray(placed.offset - window.start, end - window.start);
+      const found = fields(record);
       if (found.ok) yield { placed, item: found.value.item };
     }
   }
 
+  /** `length` bytes at `offset`, or `DirectoryChanged`: the file is shorter than what the relay wrote. */
+  #readWhole(offset: number, length: number): Buffer {
+    const bytes = this.#readAt(offset, length);
+    if (bytes.length !== length) throw new DirectoryChanged("journal");
+    return bytes;
+  }
+
   /**
    * Writes the journal again with the records at `tombstones`' positions replaced by their tombstone
-   * (deletion design 3.5): the others are copied as they are, and every record keeps its position, its
-   * id and its chain. Synchronous: no record can be appended between the copy and the rename. The new
-   * file's descriptor, length and tail are what the relay last wrote (rule 11), and the offsets of
-   * `placed` are rebuilt in place, so a read in progress takes them from the index. Every record is in
-   * the new file, which is synced: all of them are durable, the deletion's among them, so that a
-   * tombstone is never served under a head that ends before it (3.6, point 2).
+   * (deletion design 3.5): the others are copied as they are, in chunks of at most `piece` bytes, and
+   * every record keeps its position, its id and its chain. Synchronous: no record can be appended
+   * between the copy and the rename. The new file's descriptor, length and tail are what the relay
+   * last wrote (rule 11), and the offsets of `placed` are rebuilt in place, so a read in progress takes
+   * them from the index; all of that is set after the rename, so a copy that fails leaves the journal
+   * as it was. Every record is in the new file, which is synced: all of them are durable, the
+   * deletion's among them, so that a tombstone is never served under a head that ends before it (3.6,
+   * point 2).
    */
-  rewrite(dir: string, lock: number, tombstones: ReadonlyMap<number, Tombstone>): void {
-    const old = readAt(this.#fd, 0, this.#length);
-    const start = this.placed[0]?.offset ?? old.length;
-    const parts: Uint8Array[] = [old.subarray(0, start)];
-    let offset = start;
-    const moved = this.placed.map((p) => {
-      const tombstone = tombstones.get(p.position);
-      const bytes = tombstone
-        ? encode(
-            this.#platform,
-            p.position,
-            TOMBSTONE,
-            writeTombstone(new Writer(), tombstone),
-            p.chain,
-          )
-        : old.subarray(p.offset, p.offset + p.length);
-      parts.push(bytes);
-      offset += bytes.length;
-      return { offset: offset - bytes.length, length: bytes.length };
-    });
-    const bytes = Buffer.concat(parts);
-    const fd = replaceFile(this.#rounds, dir, lock, "journal", bytes);
+  rewrite(
+    dir: string,
+    lock: number,
+    tombstones: ReadonlyMap<number, Tombstone>,
+    piece = PIECE,
+  ): void {
+    const made = {
+      length: 0,
+      tail: NONE as Uint8Array,
+      moved: [] as { offset: number; length: number }[],
+    };
+    const fd = replaceFile(
+      this.#rounds,
+      dir,
+      lock,
+      "journal",
+      this.#chunks(tombstones, piece, made),
+    );
     this.#rounds.close(this.#fd);
     this.#fd = fd;
-    this.#length = bytes.length;
-    this.#tail = Uint8Array.from(bytes.subarray(-TAIL));
+    this.#length = made.length;
+    this.#tail = Uint8Array.from(made.tail);
     this.#durable = this.placed.length;
     this.#pending = [];
     this.#rewrites += 1;
     this.placed.forEach((p, i) => {
-      Object.assign(p, moved[i], tombstones.has(p.position) ? { kind: TOMBSTONE } : {});
+      Object.assign(p, made.moved[i], tombstones.has(p.position) ? { kind: TOMBSTONE } : {});
     });
+  }
+
+  /**
+   * The new file as chunks of about `piece` bytes: the header and each run of records that stay are
+   * copied from the old file, a tombstone's record is made where one replaces a record, and what is
+   * waiting is joined and yielded when it reaches `piece`, so a journal of many tombstones is written
+   * in as few calls as one of none. No chunk is larger than a piece or a record, and no read is.
+   * `made` gets the bytes written, their last 64 and where each record went, as the chunks are taken.
+   */
+  *#chunks(
+    tombstones: ReadonlyMap<number, Tombstone>,
+    piece: number,
+    made: { length: number; tail: Uint8Array; moved: { offset: number; length: number }[] },
+  ): Generator<Uint8Array> {
+    let waiting: Uint8Array[] = [];
+    let size = 0;
+    const take = () => {
+      const bytes = waiting.length === 1 ? (waiting[0] as Uint8Array) : Buffer.concat(waiting);
+      waiting = [];
+      size = 0;
+      made.length += bytes.length;
+      made.tail = Buffer.concat([made.tail, bytes.subarray(-TAIL)]).subarray(-TAIL);
+      return bytes;
+    };
+    // The old file is read in windows of a piece, as `scan` does, and a run is a part of one, so a
+    // journal of many tombstones is not read once per run; `at` only moves forward, so a window is
+    // never needed again once passed. A run fills the chunk to a piece and no more.
+    let window = { start: 0, bytes: NONE as Uint8Array };
+    const copy = function* (this: Journal, from: number, to: number) {
+      for (let at = from; at < to; ) {
+        if (size >= piece) yield take();
+        const length = Math.min(piece - size, to - at);
+        if (at + length > window.start + window.bytes.length) {
+          window = { start: at, bytes: this.#readWhole(at, Math.min(piece, this.#length - at)) };
+        }
+        waiting.push(window.bytes.subarray(at - window.start, at - window.start + length));
+        size += length;
+        at += length;
+      }
+    }.bind(this);
+    // The bytes of the old file from `from` to `to` are the run waiting to be copied: first the header.
+    let from = 0;
+    let to = this.placed[0]?.offset ?? this.#length;
+    for (const p of this.placed) {
+      const tombstone = tombstones.get(p.position);
+      if (!tombstone) {
+        made.moved.push({ offset: made.length + size + (to - from), length: p.length });
+        to = p.offset + p.length;
+        continue;
+      }
+      yield* copy(from, to);
+      const bytes = encode(
+        this.#platform,
+        p.position,
+        TOMBSTONE,
+        writeTombstone(new Writer(), tombstone),
+        p.chain,
+      );
+      if (size > 0 && size + bytes.length > piece) yield take();
+      made.moved.push({ offset: made.length + size, length: bytes.length });
+      waiting.push(bytes);
+      size += bytes.length;
+      from = to = p.offset + p.length;
+    }
+    yield* copy(from, to);
+    if (size > 0) yield take();
   }
 }

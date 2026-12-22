@@ -239,17 +239,11 @@ export type Body =
   | { readonly is: "text"; readonly markdown: string; readonly say?: string }
   /** Kind 2: a prompt of the owner's. */
   | { readonly is: "prompt"; readonly text: string }
-  /** Kinds 3, 6, 7: the bot started the prompt named by `re`, cut it, or did not read it; kinds 8, 12, 13: the bot's state, a build, a profile, nothing in the conversation; kinds 14 to 17: names and the arrangement, read elsewhere; a body that did not open. */
+  /** Kinds 6, 7: the bot cut the prompt named by `re`, or did not read it; `why` is `removed` when the content says its sender was removed, and any other value of the field is skipped. */
+  | { readonly is: "cut" | "not-read"; readonly why?: "removed" }
+  /** Kind 3: the bot started the prompt named by `re`; kinds 8, 12, 13: the bot's state, a build, a profile, nothing in the conversation; kinds 14 to 17: names and the arrangement, read elsewhere; a body that did not open. */
   | {
-      readonly is:
-        | "start"
-        | "cut"
-        | "not-read"
-        | "state"
-        | "build"
-        | "profile"
-        | "naming"
-        | "unreadable";
+      readonly is: "start" | "state" | "build" | "profile" | "naming" | "unreadable";
     }
   /** Kind 4: a piece of the answer named by `re`, as it is written; kind 5: the whole answer to the prompt named by `re`. */
   | { readonly is: "part" | "answer"; readonly markdown: string }
@@ -525,9 +519,9 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
     case 5:
       return markdown === undefined ? { is: "unreadable" } : { is: "answer", markdown };
     case 6:
-      return { is: "cut" };
+      return { is: "cut", ...(o.why === "removed" && { why: "removed" as const }) };
     case 7:
-      return { is: "not-read" };
+      return { is: "not-read", ...(o.why === "removed" && { why: "removed" as const }) };
     case 8:
       return { is: "state" };
     case 9: {

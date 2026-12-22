@@ -1527,6 +1527,23 @@ export interface Gone {
 }
 
 /**
+ * How a provider asks for a stop it makes on its own account (`ChatInbound.stop`): it writes its own
+ * line, and the work must not outlive the stop.
+ */
+export interface StopOptions {
+  /**
+   * The core writes neither "nothing to stop" nor its stopped line; the provider says why it stopped.
+   * The line of a scheduled loop that pauses with the session stays: it tells the owner what resumes.
+   */
+  readonly quiet?: boolean;
+  /**
+   * After the stop, in every path (a stop that fails included), the session's process ends and its
+   * work with it, a scheduled job too. The thread's entry and session id stay: the next message resumes it.
+   */
+  readonly close?: boolean;
+}
+
+/**
  * What a provider tells the core. Each call is made for the owner alone: a provider checks who
  * acted, on every path of its own, before it calls. No member rejects for a failure the owner
  * should read: the core tells them in the chat.
@@ -1586,9 +1603,10 @@ export interface ChatInbound {
    * The owner used a control of the chat to stop the session of `ref`, as `/stop` typed there
    * does. True when something was stopped (a hold cancelled or a message not yet sent alone
    * counts). The provider checks the owner, the core does not. Called in the order described at
-   * `message`.
+   * `message`. A provider that stops on its own account, not the owner's control, passes the
+   * `options`.
    */
-  stop(ref: ThreadRef): Promise<boolean>;
+  stop(ref: ThreadRef, options?: StopOptions): Promise<boolean>;
   /**
    * The owner opened the file `path` a call's line named: read from the thread's entry in
    * `state.json`, when the session's calls named it or it is inside the folder; no session or

@@ -17,7 +17,7 @@ import { epochOf, keyOf, Party, type Sequence, SIGN } from "./sequence.ts";
 export const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 
 /** The device log of a person whose devices are `app`, which signs the genesis, and `bot`, which it adds with the bot's proof. */
-export function ownerLog(app: Party, bot: Party): LoggedEntry[] {
+export function ownerLog(app: Party, bot: Party, ...others: Party[]): LoggedEntry[] {
   const recovery = {
     signing: Uint8Array.of(4, ...new Uint8Array(64).fill(1)),
     receiving: Uint8Array.of(4, ...new Uint8Array(64).fill(2)),
@@ -43,6 +43,18 @@ export function ownerLog(app: Party, bot: Party): LoggedEntry[] {
     prev: person,
     signer: app.id,
   });
+  for (const other of others) {
+    const added = { kind: "app" as const, ...other.keys };
+    push({
+      seq: log.length,
+      kind: "add",
+      device: added,
+      proof: makeProof(other.platform, SIGN, person, added),
+      person,
+      prev: (log.at(-1) as LoggedEntry).id,
+      signer: app.id,
+    });
+  }
   return log;
 }
 
@@ -100,8 +112,9 @@ export class Bot extends Party {
     }
   }
   /** The owner's device log is the one of `app`: its prompts come from an active device. */
-  owns(app: Party): this {
-    this.place = { ...this.place, log: ownerLog(app, this), length: 2 };
+  owns(app: Party, ...others: Party[]): this {
+    const log = ownerLog(app, this, ...others);
+    this.place = { ...this.place, log, length: log.length };
     return this;
   }
   /** A restart: a new run, what was started cut, the starts of the outbox gone, the sequence read again. */

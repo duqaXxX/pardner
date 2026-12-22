@@ -66,6 +66,7 @@ const queued = (talk: Talk, name: string, text: string, state: OutboxItem["state
 const channels = (outbox: OutboxItem[], undelivered: OutboxItem[] = []): ChannelsState => ({
   outboxes: outbox.length > 0 ? { [CHANNEL_ID]: outbox } : {},
   faulted: [],
+  unreadable: [],
   undelivered: undelivered.length > 0 ? { [CHANNEL_ID]: undelivered } : {},
 });
 

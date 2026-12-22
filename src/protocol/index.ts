@@ -71,6 +71,7 @@ import {
   openThreads,
   pageOf,
   startSet,
+  type Thread,
   threadsOf,
 } from "./paging.ts";
 import { checkPairingProof, shortForm } from "./pairing-string.ts";
@@ -301,7 +302,7 @@ type WalkKind = typeof KIND_ARRANGEMENT | typeof KIND_PERSON_NAME;
 /**
  * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
  * Of the app's own outbox (new channel design 3): `write` ends its list as `persist` does, never in one with it, and the driver answers it with
- * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `creating` the channel being created (at `start` for a stored one, which carries its stored `name`, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
+ * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `channels-unreadable` the channels whose analysis threw (unreadable-channel design); `creating` the channel being created (at `start` for a stored one, which carries its stored `name`, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
  */
 export type AppEffect =
   | Exclude<Effect, { do: "deliver" | "persist" | "recovery" }>
@@ -323,6 +324,8 @@ export type AppEffect =
   | { do: "channel-refused"; channel: Bytes; code: number }
   | { do: "channel-fault"; channel: Bytes }
   | { do: "channel-fault-dropped"; channel: Bytes }
+  /** The channels whose stubs this link could not analyse (a header that makes the analysis throw): the whole list, told when it differs from the last one, and empty once a start finds none. Memory only; a send there is not refused. */
+  | { do: "channels-unreadable"; channels: Bytes[] }
   | { do: "creating"; channel: Bytes | null; name?: string }
   | { do: "profile"; bot: Bytes; profile: Profile | null }
   | { do: "usage"; bot: Bytes; usage: Usage | null }
@@ -528,11 +531,13 @@ export class AppLink {
   #searchLast: number | undefined; // the highest run number seen: a run number never comes back once passed or stopped (design 4.3)
   #searchAsk: { left: Set<number>; request?: number } | undefined;
   #searchSinks = new Set<number>();
-  #fetched = new Map<number, Held>(); // the conversation messages the relay gave, by position: from the end of the batch that asked them, or as they arrived
+  #fetched = new Map<number, Held>(); // the conversation messages the relay gave, by position: from the end of the batch that asked them, or as they arrived; none of a channel in the set
   #gate = new Gate(this.#gateLink()); // what of them the screens are told, and when (whole-threads design)
   #passed: ReadonlyMap<string, number> = new Map(); // each channel's newest header where the pass ended
   #started = false; // the start's asks are all answered under this incarnation
   #comingTold = "false "; // what a page that has heard no `coming` takes: everything
+  #unreadable = new Map<string, Bytes>(); // channel -> its id: the channels whose analysis of the stubs threw since the start; memory only, emptied at the first rest of an incarnation
+  #unreadableTold = ""; // the keys of the list last told as `channels-unreadable`
   #floors = new Map<string, number>(); // `channel` and `channel thread` -> the floor: every message of it at or above is held, field messages apart (5.2, 5.3)
   #start = 0; // the head at the first rest: the floor of a channel no page moved
   #paging = new Set<string>(); // `channel` and `channel thread` with a page in flight
@@ -1038,10 +1043,40 @@ export class AppLink {
     ]);
   }
 
+  /** The one caller of `reading.headers`: a channel in the set has no stubs, so nothing analyses it again (a source test holds it). */
+  #heads(channel: Bytes): readonly Stub[] {
+    return this.#unreadable.has(idKey(channel)) ? [] : this.#link.reading.headers(channel);
+  }
+
+  /**
+   * Runs the analysis `work` of one channel's stubs, which keeps what it finds in locals: a throw puts the channel in the set, the gate forgets it, the link lets go of the messages it held of it, and the call
+   * answers `neutral`, so that one channel's header cannot stop the app from loading or end the connection.
+   */
+  #guard<T>(channel: Bytes, neutral: T, work: () => T): T {
+    try {
+      return work();
+    } catch {
+      const key = idKey(channel);
+      if (!this.#unreadable.has(key)) {
+        this.#unreadable.set(key, channel);
+        this.#gate.forgetChannel(channel); // finds the channel's waiting messages by the headers held: before they go
+        for (const [position, { h }] of this.#fetched)
+          if (bytesEqual(h.channel, channel)) this.#fetched.delete(position);
+        // The space waits for its keys by its own rule (its sections and profiles): only a conversation channel lets go.
+        if (!this.#link.reading.channel(channel)?.space)
+          for (const at of this.#waiting.keys())
+            if (at.startsWith(`${key} `)) this.#waiting.delete(at);
+      }
+      return neutral;
+    }
+  }
+
   #gateLink(): GateLink {
     return {
       channels: () => this.#link.reading.channels(),
-      heads: (channel) => this.#link.reading.headers(channel),
+      heads: (channel) => this.#heads(channel),
+      guard: (channel, neutral, work) => this.#guard(channel, neutral, work),
+      readable: (channel) => !this.#unreadable.has(idKey(channel)),
       held: (position) => this.#fetched.get(position),
       forget: (position) => {
         this.#fetched.delete(position);
@@ -1086,6 +1121,12 @@ export class AppLink {
       this.#comingTold = coming;
       effects.push({ do: "coming", all: !this.#started, channels });
     }
+    const unreadable = [...this.#unreadable].sort(([a], [b]) => (a < b ? -1 : 1));
+    const told = unreadable.map(([key]) => key).join();
+    if (told !== this.#unreadableTold) {
+      this.#unreadableTold = told;
+      effects.push({ do: "channels-unreadable", channels: unreadable.map(([, c]) => c) });
+    }
     if (closing) effects.push(closing);
     return effects;
   }
@@ -1096,9 +1137,12 @@ export class AppLink {
     this.#reached = true;
     this.#rechecking = false;
     this.#tried = new Set(this.#given); // one in flight is answered before it is tried again
+    // A channel in the set is never read back: what the relay accepted stays accepted, or each rest would send it again.
     for (const c of this.#boxes.channels())
-      if (this.#accepted.has(idKey(c))) this.#changed.set(idKey(c), c); // back to waiting: the screen is told
-    this.#accepted.clear(); // what the pass did not read back is sent again, as the same bytes
+      if (this.#accepted.has(idKey(c)) && !this.#unreadable.has(idKey(c)))
+        this.#changed.set(idKey(c), c); // back to waiting: the screen is told
+    for (const key of this.#accepted.keys())
+      if (!this.#unreadable.has(key)) this.#accepted.delete(key); // what the pass did not read back is sent again, as the same bytes
     this.#late.clear();
     this.#stuck.clear();
     this.#reput.clear();
@@ -1238,7 +1282,7 @@ export class AppLink {
     if (this.#link.reading.channel(h.channel)?.space) return views;
     const held = { h, opened: views.some(isOpened) };
     if (!batch) {
-      this.#fetched.set(out.position, held);
+      if (!this.#unreadable.has(idKey(h.channel))) this.#fetched.set(out.position, held);
       this.#gate.arrived(h.channel, out.position);
       return views;
     }
@@ -1252,6 +1296,15 @@ export class AppLink {
     this.#readBack(h);
     this.#seeName(out.position, h);
     const key = this.#link.reading.key(h.channel, h.epoch);
+    // A conversation channel in the set shows nothing: its message is neither held for a key nor opened, so a hostile bot cannot grow `#waiting` or `#fileKeys` with it.
+    // Its name still reaches the sidebar when the key is held: the rename window works on a channel in the set.
+    if (this.#unreadable.has(idKey(h.channel)) && !this.#link.reading.channel(h.channel)?.space) {
+      if (key && h.kind === KIND_CHANNEL_NAME) {
+        const body = openMessage(this.#platform, key, out.message);
+        if (body.ok) this.#takeName(out.position, h, body.value.content); // as `#open`: a name that does not open is not taken
+      }
+      return [];
+    }
     if (key) return this.#open(out.message, out.position, key, false);
     const at = `${idKey(h.channel)} ${idKey(h.epoch)}`;
     this.#waiting.set(at, [
@@ -1275,6 +1328,12 @@ export class AppLink {
    * read and never stored: after the newest loose message the relay has not answered, 0 when every one is answered.
    */
   floor(channel: Bytes, root?: Reference, open?: boolean): number {
+    // 0 is "nothing older" to the history code: a channel in the set has no stub to ask.
+    if (this.#unreadable.has(idKey(channel))) return 0;
+    return this.#guard(channel, 0, () => this.#floorOf(channel, root, open));
+  }
+
+  #floorOf(channel: Bytes, root?: Reference, open?: boolean): number {
     if (open) {
       const lacks = this.#loose(channel).findLast((s) => !this.#gate.answered(s.position));
       return lacks ? lacks.position + 1 : 0;
@@ -1292,25 +1351,31 @@ export class AppLink {
    * (V1): the newest 100 loose messages not answered. It moves no floor, that one being read from the headers.
    */
   page(channel: Bytes, now: number, root?: Reference, open?: boolean): PageAnswer {
-    const r = this.#link.reading;
-    const heads = open ? this.#loose(channel) : r.headers(channel);
-    const view = r.channel(channel);
+    const view = this.#link.reading.channel(channel);
     if (!this.#loaded) return "not-ready";
-    if (!view || view.space || (root && !membersOf(heads, root).length)) return "bad-input";
+    if (!view || view.space || this.#unreadable.has(idKey(channel))) return "bad-input";
     const key = `${idKey(channel)}${root ? ` ${refKey(root)}` : open ? " open" : ""}`;
-    if (this.#paging.has(key)) return "busy";
-    const floor = this.floor(channel, root, open);
-    // What another batch asks is not held yet: the page takes it for its own and ends after that batch.
-    const page = pageOf(
-      heads,
-      floor,
-      (p) => this.#gate.answered(p),
-      (s) => this.#isField(s),
-      root,
-    );
+    // The guard ends before the ask: a later throw is not blamed on the channel.
+    const plan = this.#guard(channel, "bad-input" as const, () => {
+      const heads = open ? this.#loose(channel) : this.#heads(channel);
+      if (root && !membersOf(heads, root).length) return "bad-input" as const;
+      if (this.#paging.has(key)) return "busy" as const;
+      const floor = this.#floorOf(channel, root, open);
+      // What another batch asks is not held yet: the page takes it for its own and ends after that batch.
+      const page = pageOf(
+        heads,
+        floor,
+        (p) => this.#gate.answered(p),
+        (s) => this.#isField(s),
+        root,
+      );
+      return { floor, page, owing: this.#gate.owing(channel, page.positions) };
+    });
+    if (typeof plan === "string") return plan;
+    const { floor, page, owing } = plan;
     const id = ++this.#pages;
     this.#paging.add(key);
-    this.#askAll(this.#gate.owing(channel, page.positions), (answered) => {
+    this.#askAll(owing, (answered) => {
       this.#paging.delete(key);
       // A page the relay refused moves nothing and says nothing is left to ask of it.
       // With nothing older left, everything is held: a floor left higher would let a drop take what no page asks again.
@@ -1342,30 +1407,36 @@ export class AppLink {
   drop(channel: Bytes, upTo?: number, keep: readonly Reference[] = []): Reference[] {
     if (!this.#loaded) return []; // a relay restart's asking again has not given back what the screens hold
     const view = this.#link.reading.channel(channel);
-    if (!view || view.space) return []; // as `page` refuses: the space is held whole and has no floor
-    const heads = this.#link.reading.headers(channel);
+    if (!view || view.space || this.#unreadable.has(idKey(channel))) return []; // as `page` refuses: the space is held whole and has no floor
     const k = idKey(channel);
-    const to = upTo ?? (heads.at(-1)?.position ?? 0) + 1;
-    const roots = new Set([...openThreads(heads).keys(), ...keep.map(refKey)]);
-    for (const s of this.#workingRoots(channel))
-      roots.add(refKey({ device: s.h.sender, name: s.h.name }));
-    const seeds = heads.filter(
-      (s) =>
-        [{ device: s.h.sender, name: s.h.name }, s.h.thread, s.h.re].some(
-          (x) => x && roots.has(refKey(x)),
-        ) ||
-        this.#batchOf.has(s.position) ||
-        (s.position >= to && this.#fetched.has(s.position)),
-    );
-    const loose = this.#loose(channel);
-    const reached = this.floor(channel, undefined, true);
-    seeds.push(...loose.filter((s) => s.position >= reached));
-    for (const thread of this.#statedThreads(channel))
-      if (this.#openToOwner(thread)) seeds.push(...thread.members);
-    const stays = new Set<number>();
-    for (const s of seeds)
-      if (!stays.has(s.position))
-        for (const p of this.#gate.thread(channel, s.position)) stays.add(p);
+    // What stays is read from the stubs and nothing is changed before it is known: a throw leaves the held messages as they are.
+    const staying = this.#guard(channel, undefined, () => {
+      const heads = this.#heads(channel);
+      const to = upTo ?? (heads.at(-1)?.position ?? 0) + 1;
+      const roots = new Set([...openThreads(heads).keys(), ...keep.map(refKey)]);
+      for (const { root } of this.#workingRoots(channel))
+        roots.add(refKey({ device: root.h.sender, name: root.h.name }));
+      const seeds = heads.filter(
+        (s) =>
+          [{ device: s.h.sender, name: s.h.name }, s.h.thread, s.h.re].some(
+            (x) => x && roots.has(refKey(x)),
+          ) ||
+          this.#batchOf.has(s.position) ||
+          (s.position >= to && this.#fetched.has(s.position)),
+      );
+      const loose = this.#loose(channel);
+      const reached = this.#floorOf(channel, undefined, true);
+      seeds.push(...loose.filter((s) => s.position >= reached));
+      for (const thread of this.#statedThreads(channel))
+        if (this.#openToOwner(thread)) seeds.push(...thread.members);
+      const stays = new Set<number>();
+      for (const s of seeds)
+        if (!stays.has(s.position))
+          for (const p of this.#gate.thread(channel, s.position)) stays.add(p);
+      return { to, stays };
+    });
+    if (!staying) return [];
+    const { to, stays } = staying;
     const gone: Reference[] = [];
     const dropped = new Set<number>();
     for (const [position, { h }] of this.#fetched) {
@@ -1417,11 +1488,32 @@ export class AppLink {
     if (root && !channel) return "bad-input";
     const channels = channel ? [channel] : r.channels();
     if (channel && !this.#searchable(channel)) return "bad-input";
-    if (root && !membersOf(r.headers(channel as Bytes), root).length) return "bad-input";
+    // A channel in the set (also one the check itself put there) answers no candidates, not a refusal: `searchUnreadable` counts it for the same answer.
+    if (
+      root &&
+      !this.#guard(
+        channel as Bytes,
+        false,
+        () => membersOf(this.#heads(channel as Bytes), root).length > 0,
+      ) &&
+      !this.#unreadable.has(idKey(channel as Bytes))
+    )
+      return "bad-input";
     return channels
       .filter((c) => this.#searchable(c))
-      .flatMap((c) => candidatesOf(r.headers(c), filters, root))
+      .flatMap((c) => this.#guard(c, [], () => candidatesOf(this.#heads(c), filters, root)))
       .sort((a, b) => b.position - a.position);
+  }
+
+  /**
+   * How many channels of `scope` a search skipped because they are in the unreadable set: the channels of the scope a search may open, or 0 or 1 for one channel and
+   * for a thread in it. Asked after `searchCandidates`, so that a channel that analysis put in the set counts.
+   */
+  searchUnreadable(scope: SearchScope): number {
+    const { channel } = scope;
+    return (channel ? [channel] : this.#link.reading.channels()).filter(
+      (c) => this.#searchable(c) && this.#unreadable.has(idKey(c)),
+    ).length;
   }
 
   /**
@@ -1447,7 +1539,7 @@ export class AppLink {
       r
         .channels()
         .filter((c) => this.#searchable(c))
-        .flatMap((c) => r.headers(c).map((h) => h.position)),
+        .flatMap((c) => this.#guard(c, [], () => this.#heads(c).map((h) => h.position))),
     );
     if (list.some((p) => !allowed.has(p))) return "bad-input";
     if (this.#searchRun === run && this.#searchAsk) return "busy";
@@ -1506,7 +1598,8 @@ export class AppLink {
 
   #finish(batch: Batch): void {
     this.#notes.push(...batch.views);
-    for (const [position, held] of batch.heard) this.#fetched.set(position, held);
+    for (const [position, held] of batch.heard)
+      if (!this.#unreadable.has(idKey(held.h.channel))) this.#fetched.set(position, held);
     for (const p of batch.positions) this.#batchOf.delete(p);
     batch.done?.(!batch.refused);
     if (batch.start) this.#advance();
@@ -1575,6 +1668,7 @@ export class AppLink {
    */
   #startSet(): void {
     const r = this.#link.reading;
+    this.#unreadable.clear(); // found again below: a message deleted since, or a relay that answers differently, clears a channel
     this.#start = r.cursor;
     this.#passed = this.#newestHeads();
     this.#floors.clear();
@@ -1583,31 +1677,42 @@ export class AppLink {
         (i) => idKey(i.name),
       ),
     );
-    // Only a position the reading holds as a stub can be asked: a message the relay erased since is a tombstone now.
-    const stubs = new Set(r.channels().flatMap((c) => r.headers(c).map((s) => s.position)));
     const positions = new Set<number>();
-    for (const p of this.#gate.told) if (stubs.has(p) && !this.#fetched.has(p)) positions.add(p);
+    // Each channel's work is collected in locals and merged when its analysis ends: a throw leaves nothing of it.
     for (const channel of r.channels()) {
-      const heads = r.headers(channel);
-      const space = r.channel(channel)?.space === true;
-      for (const p of startSet(heads, space)) positions.add(p);
-      if (!space) this.#whole(channel, openThreads(heads), positions);
-      for (const s of heads)
-        if (bytesEqual(s.h.sender, this.#self) && owed.has(idKey(s.h.name)))
-          positions.add(s.position);
+      const mine = this.#guard(channel, [], () => {
+        const local = new Set<number>();
+        const heads = this.#heads(channel);
+        const space = r.channel(channel)?.space === true;
+        for (const p of startSet(heads, space)) local.add(p);
+        if (!space) this.#whole(channel, openThreads(heads), local);
+        for (const s of heads)
+          if (bytesEqual(s.h.sender, this.#self) && owed.has(idKey(s.h.name)))
+            local.add(s.position);
+        return [...local];
+      });
+      for (const p of mine) positions.add(p);
     }
+    // Only a position the reading holds as a stub can be asked: a message the relay erased since is a tombstone now. After the loop above, so that
+    // a channel it put in the set gives no stub and none of its held positions is asked.
+    const stubs = new Set(r.channels().flatMap((c) => this.#heads(c).map((s) => s.position)));
+    for (const p of this.#gate.told) if (stubs.has(p) && !this.#fetched.has(p)) positions.add(p);
     for (const channel of r.channels())
       if (!r.channel(channel)?.space)
-        for (const p of this.#gate.owing(channel, [...positions])) positions.add(p);
+        for (const p of this.#guard(channel, [], () => this.#gate.owing(channel, [...positions])))
+          positions.add(p);
     // The screens hold what they held once the relay answered it: a channel's floor is where the run of held messages below its head begins (5.2), the head when the newest is not held.
     // A field stub not asked is no message of a page and does not end the run (thread fields design 6 point 6).
     const floors = new Map<string, number>();
     for (const channel of r.channels()) {
-      let floor = this.#start;
-      for (const s of r.headers(channel).toReversed()) {
-        if (positions.has(s.position)) floor = s.position;
-        else if (!this.#isField(s)) break;
-      }
+      const floor = this.#guard(channel, this.#start, () => {
+        let floor = this.#start;
+        for (const s of this.#heads(channel).toReversed()) {
+          if (positions.has(s.position)) floor = s.position;
+          else if (!this.#isField(s)) break;
+        }
+        return floor;
+      });
       if (floor !== this.#start) floors.set(idKey(channel), floor);
     }
     this.#phase = 1;
@@ -1631,7 +1736,7 @@ export class AppLink {
     const r = this.#link.reading;
     return new Map(
       r.channels().flatMap((c) => {
-        const last = r.headers(c).at(-1);
+        const last = this.#heads(c).at(-1);
         return last ? [[toHex(c), last.position] as const] : [];
       }),
     );
@@ -1643,15 +1748,23 @@ export class AppLink {
       const r = this.#link.reading;
       const step = this.#phase++;
       if (step === 1) {
-        const positions = r.channels().flatMap((c) => {
-          const kinds = r.channel(c)?.space ? [KIND_PROFILE, KIND_USAGE] : [KIND_STATE];
-          return fallbacks(r.headers(c), kinds, (sender, kind) => this.#reads(c, sender, kind));
-        });
+        const positions = r.channels().flatMap((c) =>
+          this.#guard(c, [], () => {
+            const kinds = r.channel(c)?.space ? [KIND_PROFILE, KIND_USAGE] : [KIND_STATE];
+            return fallbacks(this.#heads(c), kinds, (sender, kind) => this.#reads(c, sender, kind));
+          }),
+        );
         this.#ask(positions, true);
       } else if (step === 2) {
         const positions = new Set<number>();
         for (const c of r.channels())
-          if (!r.channel(c)?.space) this.#whole(c, this.#workingThreads(c), positions);
+          if (!r.channel(c)?.space)
+            for (const p of this.#guard(c, [], () => {
+              const local = new Set<number>();
+              this.#whole(c, this.#workingThreads(c), local);
+              return [...local];
+            }))
+              positions.add(p);
         this.#ask(positions, true);
       } else {
         this.#loaded = true;
@@ -1672,34 +1785,29 @@ export class AppLink {
 
   /** The roots of the threads the newest state of an active bot names working in `channel`, with their members: only a root whose `to` is that bot counts (4.8). */
   #workingThreads(channel: Bytes): Map<string, Stub[]> {
-    const heads = this.#link.reading.headers(channel);
     const found = new Map<string, Stub[]>();
-    for (const root of this.#workingRoots(channel))
-      found.set(
-        refKey({ device: root.h.sender, name: root.h.name }),
-        membersOf(heads, { device: root.h.sender, name: root.h.name }),
-      );
+    for (const { root, members } of this.#workingRoots(channel))
+      found.set(refKey({ device: root.h.sender, name: root.h.name }), members);
     return found;
   }
 
-  #workingRoots(channel: Bytes): Stub[] {
+  #workingRoots(channel: Bytes): Thread[] {
     const states = this.#states.get(idKey(channel));
     if (!states) return [];
-    const heads = this.#link.reading.headers(channel);
+    const heads = this.#heads(channel);
     const { active } = foldLog(this.#platform, this.#link.reading.devices);
-    const roots = new Map(
-      heads
-        .filter((s) => s.h.to && !s.h.thread)
-        .map((s) => [toHex(s.h.sender) + toHex(s.h.name), s]),
+    // A state names a thread by the hex of its root's sender and name; `threadsOf` keys by `refKey`.
+    const threads = new Map(
+      [...threadsOf(heads).values()].map((t) => [toHex(t.root.h.sender) + toHex(t.root.h.name), t]),
     );
-    const found: Stub[] = [];
+    const found: Thread[] = [];
     for (const bot of new Map(
       heads.filter((s) => s.h.kind === KIND_STATE).map((s) => [idKey(s.h.sender), s.h.sender]),
     ).values()) {
       if (!active.has(idKey(bot))) continue;
       for (const w of states.of(bot)?.working ?? []) {
-        const root = roots.get(w.sender + w.name);
-        if (root?.h.to && bytesEqual(root.h.to, bot)) found.push(root);
+        const thread = threads.get(w.sender + w.name);
+        if (thread?.root.h.to && bytesEqual(thread.root.h.to, bot)) found.push(thread);
       }
     }
     return found;
@@ -1713,10 +1821,8 @@ export class AppLink {
   #statedThreads(channel: Bytes): StatedThread[] {
     const r = this.#link.reading;
     if (r.channel(channel)?.space) return [];
-    return [...threadsOf(r.headers(channel))].flatMap(([key, members]) => {
-      const { h, position } = members.find(
-        (s) => refKey({ device: s.h.sender, name: s.h.name }) === key,
-      ) as Stub;
+    return [...threadsOf(this.#heads(channel)).values()].flatMap(({ root: stub, members }) => {
+      const { h, position } = stub;
       const root = { device: h.sender, name: h.name };
       const gone =
         r.passed(position) &&
@@ -1751,14 +1857,10 @@ export class AppLink {
    * neither a thread's field nor what the start set asks by its kind. No thread's state decides whether they are read.
    */
   #loose(channel: Bytes): Stub[] {
-    const heads = this.#link.reading.headers(channel);
+    const heads = this.#heads(channel);
     const threaded = new Set<number>();
-    for (const [key, members] of threadsOf(heads)) {
-      const root = members.find(
-        (s) => refKey({ device: s.h.sender, name: s.h.name }) === key,
-      ) as Stub;
+    for (const { root } of threadsOf(heads).values())
       for (const p of this.#gate.thread(channel, root.position)) threaded.add(p);
-    }
     return heads.filter(
       (s) =>
         !threaded.has(s.position) &&
@@ -1812,7 +1914,9 @@ export class AppLink {
     this.#stateStep = 1;
     const positions = this.#link.reading
       .channels()
-      .flatMap((c) => this.#statedThreads(c).flatMap((t) => this.#stateFields(t)))
+      .flatMap((c) =>
+        this.#guard(c, [], () => this.#statedThreads(c).flatMap((t) => this.#stateFields(t))),
+      )
       .map((s) => s.position)
       .filter((p) => !this.#fetched.has(p));
     positions.sort((a, b) => b - a);
@@ -1848,16 +1952,18 @@ export class AppLink {
     const threads = this.#link.reading
       .channels()
       .flatMap((c) =>
-        this.#statedThreads(c)
-          .filter((t) => this.#openToOwner(t))
-          .map((t) =>
-            this.#gate
-              .owing(
-                c,
-                t.members.map((s) => s.position),
-              )
-              .sort((a, b) => a - b),
-          ),
+        this.#guard(c, [], () =>
+          this.#statedThreads(c)
+            .filter((t) => this.#openToOwner(t))
+            .map((t) =>
+              this.#gate
+                .owing(
+                  c,
+                  t.members.map((s) => s.position),
+                )
+                .sort((a, b) => a - b),
+            ),
+        ),
       )
       .filter((t) => t.length)
       .sort((a, b) => (b.at(-1) as number) - (a.at(-1) as number));
@@ -1945,6 +2051,12 @@ export class AppLink {
     return fx;
   }
 
+  /** A name message that opened: kept by `Names`, and told to the screens (a message that opens in a later call, once its key arrives, is told then). */
+  #takeName(position: number, h: MessageHeader, content: string): void {
+    this.#names.take(position, h, content);
+    if (h.kind !== KIND_ARRANGEMENT) this.#touchName(h);
+  }
+
   // A message opened now for the first time; delivered again only when it reads (`again`).
   #open(message: Message, position: number, key: Bytes, again: boolean): AppEffect[] {
     const body = openMessage(this.#platform, key, message);
@@ -1998,8 +2110,7 @@ export class AppLink {
       this.#usageTouched.set(idKey(h.sender), h.sender);
     }
     if (body.ok && h.kind >= KIND_CHANNEL_NAME && h.kind <= KIND_ARRANGEMENT) {
-      this.#names.take(position, h, body.value.content);
-      if (h.kind !== KIND_ARRANGEMENT) this.#touchName(h); // a message that opens in a later call, once its key arrives, is told then
+      this.#takeName(position, h, body.value.content);
     }
     return r.channel(h.channel)?.space ? [] : [{ do: "deliver", out: view }];
   }

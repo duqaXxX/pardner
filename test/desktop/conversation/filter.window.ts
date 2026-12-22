@@ -155,6 +155,7 @@ test("a thread marked Done from its summary leaves the channel", async () => {
       ],
     },
     faulted: [],
+    unreadable: [],
     undelivered: {},
   });
   await page.until(`document.querySelector(${literal(block(open))}) === null`);
@@ -176,6 +177,7 @@ test("a Done pick the relay refuses brings the thread back, which says Not saved
   const channels = (state: "waiting" | "refused") => ({
     outboxes: { [ONE_ID]: [item(state)] },
     faulted: [],
+    unreadable: [],
     undelivered: state === "refused" ? { [ONE_ID]: [item(state)] } : {},
   });
   await page.emit("link:channels", channels("waiting"));

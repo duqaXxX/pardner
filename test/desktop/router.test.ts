@@ -457,7 +457,7 @@ test("a file window is refused every send, delete and fetch, and hears no readin
   assert.equal(h.heard.at(-1)?.method, "windowHeld");
   assert.equal(h.heard.at(-1)?.from.binding, null);
   h.router.deliver("link:reading", { is: "loaded" });
-  h.router.deliver("link:channels", { outboxes: {}, faulted: [], undelivered: {} });
+  h.router.deliver("link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} });
   h.router.deliverTo(file.id, "link:reading", { is: "reset" });
   assert.deepEqual(h.sent, []);
 });
@@ -486,7 +486,8 @@ const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
     {
       creating: OTHER,
       refusal: { channel: OTHER, code: 4 },
-      faulted: [OTHER],
+      faulted: [OTHER, ID],
+      unreadable: [OTHER, ID],
       outboxes: { [ID]: [item("mine")], [OTHER]: [item("theirs")] },
       undelivered: { [OTHER]: [item("theirs too")], [ID]: [item("mine too")] },
     },
@@ -528,9 +529,8 @@ const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
 /** What of `SAID` a window bound to the channel `ID` is told. */
 const OWN_ONLY: unknown[] = [
   {
-    creating: OTHER,
-    refusal: { channel: OTHER, code: 4 },
-    faulted: [OTHER],
+    faulted: [ID],
+    unreadable: [ID],
     outboxes: { [ID]: [item("mine")] },
     undelivered: { [ID]: [item("mine too")] },
   },
@@ -574,6 +574,31 @@ test("an issue window hears of its bound channel's messages and outbox alone, li
   }
 });
 
+test("an issue window is told the channel-naming fields of the link's state for its own channel alone, and no field it was not listed for", () => {
+  const h = harness();
+  const issue = h.open("issue", CONTENT.issue);
+  const own = { creating: ID, refusal: { channel: ID, code: 4 } };
+  const state = (over: object) => ({
+    outboxes: {},
+    undelivered: {},
+    faulted: [OTHER, ID],
+    unreadable: [ID, OTHER],
+    ...over,
+  });
+  h.router.deliverTo(issue.id, "link:channels", state(own) as never);
+  h.router.deliverTo(issue.id, "link:channels", state({ ...own, added: [OTHER] }) as never);
+  h.router.deliverTo(
+    issue.id,
+    "link:channels",
+    state({ creating: OTHER, refusal: { channel: OTHER, code: 4 } }) as never,
+  );
+  const [first, second, third] = h.sent.map((entry) => entry.payload);
+  const mine = { outboxes: {}, undelivered: {}, faulted: [ID], unreadable: [ID] };
+  assert.deepEqual(first, { ...mine, ...own });
+  assert.deepEqual(second, { ...mine, ...own }, "a field the list does not name is not passed");
+  assert.deepEqual(third, mine, "another channel's creation and refusal are not passed");
+});
+
 test("an issue window with no binding is told no channel's message", () => {
   const h = harness();
   const issue = h.open("issue");
@@ -587,8 +612,18 @@ test("an issue window with no binding is told no channel's message", () => {
 test("a channel named as a property of an object is no channel of an issue window's outbox", () => {
   const h = harness();
   const issue = h.open("issue", CONTENT.issue);
-  h.router.deliverTo(issue.id, "link:channels", { outboxes: {}, faulted: [], undelivered: {} });
-  assert.deepEqual(h.sent[0]?.payload, { outboxes: {}, faulted: [], undelivered: {} });
+  h.router.deliverTo(issue.id, "link:channels", {
+    outboxes: {},
+    faulted: [],
+    unreadable: [],
+    undelivered: {},
+  });
+  assert.deepEqual(h.sent[0]?.payload, {
+    outboxes: {},
+    faulted: [],
+    unreadable: [],
+    undelivered: {},
+  });
 });
 
 test("a bound window with no binding is refused everything, also what its kind may send", async () => {
@@ -792,7 +827,12 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
     // What the link says of channels and its reading, which an issue window is told a part of, holds here nothing to cut.
     const payload = {
       marker: event,
-      ...(event === "link:channels" && { outboxes: {}, undelivered: {} }),
+      ...(event === "link:channels" && {
+        outboxes: {},
+        undelivered: {},
+        faulted: [],
+        unreadable: [],
+      }),
       ...(event === "link:reading" && { is: "reset" }),
     };
     // The phase and the gate are `publishPhase`'s by type; their routing by kind is the same code.
@@ -807,7 +847,10 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
     assert.deepEqual(h.sent.map((entry) => entry.id).sort(), expected.sort(), event);
     for (const entry of h.sent) {
       assert.equal(entry.channel, event);
-      assert.deepEqual(entry.payload, payload);
+      // An issue window is told the fields of the channels state by name, so a field the list does not name is not passed to it.
+      const { marker: _, ...listed } = payload;
+      const toIssue = event === "link:channels" && entry.id === windows.issue.id;
+      assert.deepEqual(entry.payload, toIssue ? listed : payload);
     }
   }
 });

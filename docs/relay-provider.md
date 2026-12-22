@@ -106,6 +106,33 @@ signal aborts. At the run's first rest the inbound tells the core each thread le
 (`ChatInbound.planLost`, [read back](architecture/field-messages.md#a-threads-field-messages)), ahead of any prompt's hand-on;
 nothing of it is stored.
 
+## A removed device
+
+The reading reports a `remove` or a `reset` entry of the device log that takes devices out of the active ones
+(`Out` `removed`, with the devices and the entry's position). The inbound acts on it before it hands on another
+prompt. A pass reads the log from its start, so it reports the same entry after a restart or a change of the relay's
+incarnation, and the bot acts only on a device it had not already seen removed.
+
+- A prompt of a removed device that the bot had not handed on is decided `removed` and answered as not run (kind 7).
+  The hand-on checks the sender once more, so a prompt that was waiting on a blob, on the chain or on a stop is
+  refused too. The decision is stored, and a later start of an earlier run does not turn it into a cut as it does
+  for `unread`.
+- A run of a removed device that is waiting in the bot's own queue or is running is cut (kind 6).
+- Every thread where the device handed a prompt to the core is stopped and its session closed, with
+  `ChatInbound.stop(ref, { quiet: true, close: true })`. The provider then writes one line,
+  `Stopped: the device that started it was removed.`, in each thread where a session was stopped. A `reset` that
+  removes several devices stops a thread once. A prompt of a device that stays, sent while the thread closes, waits
+  for the close and then resumes the thread's session.
+
+The notice of a prompt not run (kind 7) and of a run cut (kind 6) carries `{"why":"removed"}` as its content when a
+removal caused it, and `{}` in every other case, as before. A reader takes the field only when it is the string
+`removed` and skips any other value, so a bot and an app of different ages draw the notice as they always did;
+`test/protocol/content-vectors/notice-why-content.json` lists the cases. The app draws `Not run: the device that sent
+it was removed.` and `Stopped: the device that started it was removed.` where it drew `Not run` and `Interrupted`.
+
+`quiet` leaves out the lines that tell the owner there was nothing to stop, and `close` ends the session even when
+it is idle. A request that the app's panel has in flight is not stopped.
+
 ## Epochs and history seals
 
 The outbox takes its epoch decisions from the keeper (`src/protocol/keeper.ts`), the function the app runs

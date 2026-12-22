@@ -24,6 +24,10 @@ export interface GateLink {
   channels(): readonly Bytes[];
   /** The headers of `channel`, in position order; a rewind gives a new list. */
   heads(channel: Bytes): readonly Stub[];
+  /** Runs one channel's analysis of its stubs: a throw puts the channel out of reach (`readable`) and answers `neutral`. */
+  guard<T>(channel: Bytes, neutral: T, work: () => T): T;
+  /** Whether `channel` is still read: one the guard gave up on is not entered, and nothing of it waits. */
+  readable(channel: Bytes): boolean;
   /** The message at `position`, when the relay gave it. */
   held(position: number): Held | undefined;
   /** Lets go of the message at `position`, which comes again with its thread. */
@@ -176,7 +180,22 @@ export class Gate {
 
   /** A message of `channel` arrived live: what the relay refused of its thread is asked again. */
   arrived(channel: Bytes, position: number): void {
-    for (const p of this.thread(channel, position)) if (this.#denied.has(p)) this.#again.add(p);
+    if (!this.#link.readable(channel)) return;
+    const thread = this.#link.guard(channel, [], () => this.thread(channel, position));
+    for (const p of thread) if (this.#denied.has(p)) this.#again.add(p);
+  }
+
+  /** The link gave up on `channel`: what waits of it, and what the relay refused of it, is forgotten, so that no count of the screens waits for it for ever. */
+  forgetChannel(channel: Bytes): void {
+    for (const p of [...this.#waiting.keys()]) {
+      const h = this.#link.held(p)?.h;
+      if (h && bytesEqual(h.channel, channel)) this.#waiting.delete(p);
+    }
+    for (const [p, c] of [...this.#denied])
+      if (bytesEqual(c, channel)) {
+        this.#denied.delete(p);
+        this.#again.delete(p);
+      }
   }
 
   /** The message at `position` is held no more: dropped, or covered by a deletion. */
@@ -220,23 +239,40 @@ export class Gate {
       if (e.do === "deliver" && e.out.do === "message" && this.#link.conversation(e.out.channel)) {
         at ??= out.length;
         // One erased in this same call is told no more.
-        if (this.#link.held(e.out.position)) this.#waiting.set(e.out.position, e);
+        if (this.#link.held(e.out.position) && this.#link.readable(e.out.channel))
+          this.#waiting.set(e.out.position, e);
         continue;
       }
       if (e.do === "page" || e.do === "loaded" || e.do === "states") at ??= out.length;
       out.push(e);
     }
-    const { free, lacks, urgent } = this.#judge(fieldsWait);
+    const judged = this.#judge(fieldsWait);
+    // A channel the judging gave up on has left `#waiting`: nothing of it is released or asked from what was judged before.
+    const free = judged.free.filter((p) => {
+      const h = this.#link.held(p)?.h;
+      return this.#waiting.has(p) && !!h && this.#link.readable(h.channel);
+    });
+    const owed = (p: number) => {
+      const channel = judged.channelOf.get(p);
+      return !channel || this.#link.readable(channel);
+    };
+    const [lacks, urgent] = [judged.lacks.filter(owed), judged.urgent.filter(owed)];
     out.splice(at ?? out.length, 0, ...this.#release(free));
     return { effects: out, lacks, urgent };
   }
 
   /** The waiting positions whose thread is whole, and what the others lack; a waiting message with no reason to ask is let go. */
-  #judge(fieldsWait: boolean): { free: number[]; lacks: number[]; urgent: number[] } {
+  #judge(fieldsWait: boolean): {
+    free: number[];
+    lacks: number[];
+    urgent: number[];
+    channelOf: Map<number, Bytes>;
+  } {
+    const channelOf = new Map<number, Bytes>(); // each owed position, with the channel of the thread it was judged in
     const free: number[] = [];
     const lacks: number[] = [];
     const urgent: number[] = [];
-    const threads = new Map<readonly number[], { waiting: number[] }>();
+    const threads = new Map<readonly number[], { waiting: number[]; channel: Bytes }>();
     for (const position of this.#waiting.keys()) {
       const held = this.#link.held(position);
       if (!held) {
@@ -244,13 +280,15 @@ export class Gate {
         continue;
       }
       const { channel } = held.h;
-      const thread = this.#in(channel).of(position);
+      const thread = this.#link.guard(channel, undefined, () => this.#in(channel).of(position));
       if (!thread) continue; // its header is not known: nothing is known of its thread
       const group = threads.get(thread);
       if (group) group.waiting.push(position);
-      else threads.set(thread, { waiting: [position] });
+      else threads.set(thread, { waiting: [position], channel });
     }
-    for (const [thread, { waiting }] of threads) {
+    for (const [thread, { waiting, channel }] of threads) {
+      // A channel an earlier group's guard put in the set has no held headers left: `pass` drops what is left of it.
+      if (!this.#link.readable(channel)) continue;
       const owed = thread.filter((q) => !this.answered(q));
       if (!owed.length) {
         free.push(...waiting);
@@ -263,7 +301,9 @@ export class Gate {
       const stays =
         owed.some((q) => this.#denied.has(q)) ||
         thread.some((q) => this.#told.has(q) || this.#link.asked(q)) ||
-        waiting.some((p, i) => this.#link.opens(p, headers[i] as MessageHeader));
+        waiting.some((p, i) =>
+          this.#link.guard(channel, false, () => this.#link.opens(p, headers[i] as MessageHeader)),
+        );
       if (!stays) {
         for (const p of waiting) {
           this.#waiting.delete(p);
@@ -271,12 +311,13 @@ export class Gate {
         }
         continue;
       }
+      for (const q of owed) channelOf.set(q, channel);
       for (const q of owed)
         if (!this.#link.asked(q)) {
           if (!this.#denied.has(q) || this.#again.delete(q)) lacks.push(q);
         } else if (!fields) urgent.push(q);
     }
-    return { free, lacks, urgent };
+    return { free, lacks, urgent, channelOf };
   }
 
   // In position order. A message the screens hold is told again only when it now opens, or no longer does.

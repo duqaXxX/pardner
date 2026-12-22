@@ -152,7 +152,7 @@ async function open(channel: Channel = {}): Promise<void> {
   );
   await page.until("document.activeElement?.matches('.pd-setup-field')");
   await page.emit("link:devices", devices());
-  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [] });
+  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] });
   for (const event of replay(channel)) await page.emit("link:reading", event);
   await page.until("document.querySelector('.pd-setup-place bdi')");
 }
@@ -717,7 +717,12 @@ test("an offline bot is said at once while a word waits", async () => {
 
 test("a faulted channel keeps the button off", async () => {
   await open({ folder: API });
-  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] });
+  await page.emit("link:channels", {
+    outboxes: {},
+    undelivered: {},
+    faulted: [CHANNEL_ID],
+    unreadable: [],
+  });
   await page.until(`document.querySelector('${button}').disabled`);
   await page.type("\r");
   assert.deepEqual(await sent(), []);

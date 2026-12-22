@@ -457,6 +457,23 @@ test("a search's scope and filters reach the link, and its candidates come in he
   });
 });
 
+test("a search's list tells how many channels the link could not read, and says nothing when there is none", async () => {
+  const counted = linked({ searchCandidates: () => [candidate(5)], searchUnreadable: () => 2 });
+  const answer = await counted.ask("search:candidates", { scope: { is: "everywhere" }, from: [] });
+  assert.equal((answer as { unreadable?: number }).unreadable, 2);
+  assert.equal((answer as { list: unknown[] }).list.length, 1);
+  assert.deepEqual(counted.given("searchUnreadable"), [{}]);
+  const none = linked({ searchCandidates: () => [candidate(5)], searchUnreadable: () => 0 });
+  const plain = await none.ask("search:candidates", { scope: { is: "everywhere" }, from: [] });
+  assert.equal("unreadable" in (plain as object), false);
+  const scoped = linked({ searchCandidates: () => [], searchUnreadable: () => 1 });
+  assert.deepEqual(
+    await scoped.ask("search:candidates", { scope: { is: "channel", channel }, from: [] }),
+    { is: "candidates", list: [], unreadable: 1 },
+  );
+  assert.deepEqual(scoped.given("searchUnreadable"), [{ channel: filled(1, 32) }]);
+});
+
 test("25,000 candidates cross the wire in one answer", async () => {
   const list = Array.from({ length: 25_000 }, (_, i) => candidate(i));
   const { ask } = linked({ searchCandidates: () => list });

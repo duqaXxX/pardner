@@ -36,8 +36,8 @@ import {
 const MANY = 10;
 
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { encodeProfile } from "../../src/protocol/profile.ts";
-import type { KeptItem } from "../../src/protocol/reading.ts";
+import { encodeName, encodeProfile } from "../../src/protocol/profile.ts";
+import { type KeptItem, Reading, type Stub } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, type Keyed, keyed, message, signedBy } from "../relay/world.ts";
 import { rig } from "./app-link-rig.ts";
@@ -274,6 +274,25 @@ test("a thread whose prompt a bot answered is not asked, and a request nobody ed
   const a = app(w);
   const fx = a.start();
   assert.deepEqual(asked(fx), [waits.position, waits.position + 1, request.position]);
+  assert.equal(has(a.serve(fx), "loaded"), true);
+});
+
+test("two messages of one bot with one name do not stop the start set: the thread is asked and loaded follows [advisory vvg6 F5]", () => {
+  const w = world();
+  const own = w.bot(1);
+  const name = fill(77, 16);
+  w.bot(1, { name }); // no `to`
+  w.bot(11, { name, to: w.s.bot.id, re: own.ref }); // the same name, with a `to`, no thread
+  const request = w.bot(9, {
+    re: { device: w.s.alice.first.id, name: fill(78, 16) },
+    thread: { device: w.s.bot.id, name },
+  });
+  const a = app(w);
+  let fx: AppEffect[] = [];
+  assert.doesNotThrow(() => {
+    fx = a.start();
+  });
+  assert.ok(asked(fx).includes(request.position), "the thread of the forged root is asked");
   assert.equal(has(a.serve(fx), "loaded"), true);
 });
 
@@ -2619,3 +2638,1114 @@ test("a persist of a dropped item's name that fails keeps the outbox's write hel
     "the rest's persist carries it, then the write goes",
   );
 });
+
+// ---- A channel the app cannot read (design 2026-12-22): one hostile message must not stop the app or drop the connection ----
+
+/**
+ * Seam: the stub of `bad` at `position` throws when `field` is read, as F5's `to` did. On the stub's header, or on the stub itself with `on: "stub"`;
+ * with `during`, only while a function whose name it matches is on the stack, to reach one step of the link alone.
+ * `Reading.headers` never throws: the throw is in the analysis that reads the field.
+ */
+function hostile(
+  bad: Bytes,
+  position: number,
+  field: string,
+  { on = "header", during }: { on?: "header" | "stub"; during?: RegExp } = {},
+) {
+  const orig = Reading.prototype.headers;
+  const lists = new WeakMap<object, unknown>();
+  const wrapped = new WeakMap<object, unknown>();
+  const trap = (name: string) => (t: object, k: string | symbol) => {
+    if (k === name && (!during || during.test(String(new Error().stack))))
+      throw new TypeError("hostile header");
+    return Reflect.get(t, k);
+  };
+  Reading.prototype.headers = function (this: Reading, channel: Bytes) {
+    const heads = orig.call(this, channel);
+    if (toHex(channel) !== toHex(bad)) return heads;
+    let out = lists.get(heads);
+    if (!out) {
+      out = new Proxy(heads as unknown as object, {
+        get: (t, k, r) => {
+          const v = Reflect.get(t, k, r) as Stub | undefined;
+          if (typeof k !== "string" || !/^[0-9]+$/.test(k) || !v || v.position !== position)
+            return v;
+          let w = wrapped.get(v);
+          if (!w) {
+            w =
+              on === "stub"
+                ? new Proxy(v, { get: trap(field) })
+                : { ...v, h: new Proxy(v.h, { get: trap(field) }) };
+            wrapped.set(v, w);
+          }
+          return w;
+        },
+      });
+      lists.set(heads, out);
+    }
+    return out as typeof heads;
+  };
+  return () => {
+    Reading.prototype.headers = orig;
+  };
+}
+
+/** The world with a second conversation channel, `other`, and a writer of the owner's text in it. */
+function twoChannels() {
+  const w = world();
+  const other = addChannel(w.s, fill(6, 16));
+  const otherEpoch = other.epoch();
+  const say = (over: Partial<MessageHeader> = {}) =>
+    w.put(w.s.alice.first, other.id, otherEpoch as Parameters<World["put"]>[2], {
+      kind: 1,
+      ...over,
+    });
+  /** A prompt of the owner's in `other`, open: the start asks it. */
+  const ask = () => say({ kind: 2, to: w.s.bot.id });
+  return { w, other: other.id, say, ask };
+}
+
+const unreadableOf = (fx: AppEffect[]) =>
+  fx.flatMap((e) => (e.do === "channels-unreadable" ? [e.channels.map(toHex)] : []));
+const lastComing = (fx: AppEffect[]) =>
+  fx.findLast((e) => e.do === "coming") as Extract<AppEffect, { do: "coming" }> | undefined;
+const comingIn = (fx: AppEffect[], channel: Bytes) =>
+  !!lastComing(fx)?.channels.some((c) => toHex(c) === toHex(channel));
+const noThrow = <T>(what: string, call: () => T): T => {
+  try {
+    return call();
+  } catch (error) {
+    assert.fail(
+      `${what} threw: ${String((error as Error)?.stack)
+        .split("\n")
+        .slice(0, 6)
+        .join(" | ")}`,
+    );
+  }
+};
+
+/** A broken channel and a sound one, the link started and loaded; the hostile stub is the prompt of the broken one, its field read from now on. */
+function afterLoaded(field = "thread", on: "header" | "stub" = "header") {
+  const t = twoChannels();
+  const { w } = t;
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  const fine = t.ask();
+  const a = app(w);
+  const fx = a.launch();
+  assert.equal(has(fx, "loaded"), true);
+  const undo = hostile(w.s.channel, open.position, field, { on });
+  return { ...t, a, open, fine, fx, undo };
+}
+
+test("unreadable channel 1: the start reaches loaded with the other channel read, and the effect lists the broken one", () => {
+  const { w, ask } = twoChannels();
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  const bad = w.bot(1);
+  const fine = ask();
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  try {
+    const a = app(w);
+    const fx = noThrow("the start", () => a.launch());
+    assert.equal(has(fx, "loaded"), true, "loaded follows");
+    assert.equal(a.link.loaded, true);
+    assert.equal(
+      views(fx).some((v) => v.position === fine.position),
+      true,
+      "the other channel is read",
+    );
+    assert.deepEqual(
+      unreadableOf(fx),
+      [[toHex(w.s.channel)]],
+      "told once, with the broken channel",
+    );
+    assert.equal(comingIn(fx, w.s.channel), false, "nothing of it is left coming");
+  } finally {
+    undo();
+  }
+});
+
+// One step of the start alone throws: each loop of the start set, each step of the start's next asks, and the two asks after `loaded`.
+const steps: [string, string, RegExp, (w: World) => number][] = [
+  ["the owing loop", "thread", /Gate\.owing/, (w) => w.say().position],
+  ["the floors loop", "kind", /#isField/, (w) => w.say().position],
+  ["the states of the second ask", "kind", /fallbacks/, (w) => w.say().position],
+  [
+    "the working threads of the third ask",
+    "thread",
+    /#workingRoots/,
+    (w) => {
+      const root = w.prompt();
+      w.state(
+        encodeState({
+          folder: "/work/a",
+          state: "usable",
+          defaults: { model: "m", effort: "high", mode: "normal" },
+          working: [{ sender: toHex(root.ref.device), name: toHex(root.ref.name) }],
+        }),
+      );
+      return root.position;
+    },
+  ],
+  ["the states read after loaded", "thread", /#askStates/, (w) => w.prompt().position],
+  ["the open threads read after loaded", "thread", /#askOpen/, (w) => w.prompt().position],
+];
+for (const [step, field, during, put] of steps)
+  test(`unreadable channel 1: a throw in ${step} alone leaves loaded, the other channel and the effect`, () => {
+    const { w, ask } = twoChannels();
+    const target = put(w);
+    const fine = ask();
+    const undo = hostile(w.s.channel, target, field, { during });
+    try {
+      const a = app(w);
+      const fx = noThrow("the start", () => a.launch());
+      assert.equal(has(fx, "loaded"), true, "loaded follows");
+      assert.equal(
+        views(fx).some((v) => v.position === fine.position),
+        true,
+        "the other channel is read",
+      );
+      assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "told once");
+    } finally {
+      undo();
+    }
+  });
+
+test("unreadable channel 2: after a relay restart with a held position in the broken channel, loaded follows and a later tick does not throw", () => {
+  const { w, ask } = twoChannels();
+  const open = w.prompt();
+  w.say();
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  a.drop(1);
+  const bad = w.bot(1); // the hostile message comes while the app is away
+  const fine = ask();
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  try {
+    w.s.wire.incarnation = fill(8, 16);
+    const fx = noThrow("the restart", () => a.connect(60_000, 0, a.stubs));
+    assert.equal(
+      asked(fx).includes(open.position),
+      false,
+      "the held position of the broken channel is not asked",
+    );
+    const done = noThrow("the answers", () => a.serve(fx, 60_000));
+    assert.equal(has(done, "loaded"), true);
+    const later = noThrow("a tick", () => a.link.tick(70_000));
+    assert.equal(a.link.loaded, true);
+    assert.deepEqual(unreadableOf([...done, ...later]), [[toHex(w.s.channel)]]);
+    assert.equal(
+      views(done).some((v) => v.position === fine.position),
+      true,
+      "the other channel is read again",
+    );
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 3: after loaded, a live message of the broken channel does not throw, the channel is told, the connection stays", () => {
+  const { w, a } = afterLoaded();
+  const live = w.bot(1);
+  const undo = hostile(w.s.channel, live.position, "thread");
+  try {
+    const fx = noThrow("the live message", () =>
+      a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1),
+    );
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]]);
+    assert.equal(has(fx, "close"), false, "the link keeps its connection");
+    noThrow("a tick", () => a.link.tick(10_000));
+    assert.equal(
+      views(fx).some((v) => v.position === live.position),
+      false,
+      "nothing new of the channel is shown",
+    );
+  } finally {
+    undo();
+  }
+});
+
+// Each owner call in a world of its own: the first throw puts the channel in the set, and a call after it answers neutral without any analysis.
+type Afterwards = ReturnType<typeof afterLoaded>;
+const owner: [
+  string,
+  string,
+  "header" | "stub",
+  (s: Afterwards) => { ok: boolean; fx?: AppEffect[] },
+][] = [
+  [
+    "page of a thread",
+    "sender",
+    "header",
+    (s) => ({ ok: s.a.link.page(s.w.s.channel, 1, s.open.ref) === "bad-input" }),
+  ],
+  [
+    "page of the open view",
+    "thread",
+    "header",
+    (s) => {
+      const page = s.a.link.page(s.w.s.channel, 1, undefined, true);
+      return { ok: page === "bad-input" };
+    },
+  ],
+  ["drop", "thread", "header", (s) => ({ ok: s.a.link.drop(s.w.s.channel).length === 0 })],
+  [
+    "floor",
+    "thread",
+    "header",
+    (s) => ({ ok: s.a.link.floor(s.w.s.channel, undefined, true) === 0 }),
+  ],
+  [
+    "searchCandidates",
+    "kind",
+    "header",
+    (s) => {
+      const found = s.a.link.searchCandidates({}, {}, 1);
+      return {
+        ok:
+          Array.isArray(found) &&
+          found.length > 0 &&
+          found.every((c) => toHex(c.channel) !== toHex(s.w.s.channel)),
+      };
+    },
+  ],
+  [
+    "searchOpen",
+    "position",
+    "stub",
+    (s) => {
+      const open = s.a.link.searchOpen(1, [s.fine.position], 1);
+      return { ok: typeof open === "object", fx: typeof open === "object" ? open.effects : [] };
+    },
+  ],
+];
+for (const [name, field, on, call] of owner)
+  test(`unreadable channel 4: ${name} on a channel that throws answers neutral, the others answer, and the channel is told`, () => {
+    const s = afterLoaded(field, on);
+    try {
+      const done = noThrow(name, () => call(s));
+      assert.equal(done.ok, true, "the neutral answer, the others answering");
+      const told = unreadableOf([...(done.fx ?? []), ...noThrow("a tick", () => s.a.link.tick(5))]);
+      assert.deepEqual(told, [[toHex(s.w.s.channel)]]);
+    } finally {
+      s.undo();
+    }
+  });
+
+test("unreadable channel 4: once the channel is in the set, the owner's calls on it answer neutral and the others still answer", () => {
+  const s = afterLoaded();
+  try {
+    const { a, w, other } = s;
+    assert.equal(a.link.floor(w.s.channel, undefined, true), 0); // the first throw
+    assert.equal(a.link.page(w.s.channel, 1), "bad-input");
+    assert.deepEqual(a.link.drop(w.s.channel), [], "a drop of the set gives back nothing");
+    assert.equal(a.link.floor(w.s.channel, undefined, true), 0);
+    assert.equal(a.link.floor(w.s.channel), 0, "no floor to hold a drop back");
+    assert.ok(a.link.floor(other) > 0, "the other channel keeps its own");
+    const page = a.link.page(other, 1);
+    assert.equal(typeof page, "object", "the other channel pages");
+    assert.equal(Array.isArray(a.link.drop(other)), true);
+    assert.equal(typeof a.link.floor(other, undefined, true), "number");
+  } finally {
+    s.undo();
+  }
+});
+
+test("unreadable channel 5: a second start where the throw is gone tells an empty list", () => {
+  const { w } = twoChannels();
+  const open = w.prompt();
+  const bad = w.bot(1);
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  const a = app(w);
+  let first: AppEffect[] = [];
+  try {
+    first = a.launch();
+  } finally {
+    undo();
+  }
+  assert.deepEqual(unreadableOf(first), [[toHex(w.s.channel)]]);
+  a.drop(1);
+  w.s.wire.incarnation = fill(8, 16);
+  const again = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
+  assert.equal(has(again, "loaded"), true);
+  assert.deepEqual(unreadableOf(again), [[]], "the list is told empty once, replacing the last");
+  assert.equal(
+    views(again).some((v) => v.position === open.position),
+    true,
+    "the channel is read again",
+  );
+  assert.deepEqual(unreadableOf(a.link.tick(70_000)), [], "told again only when it differs");
+});
+
+test("unreadable channel 6: a send, a stop and an approval answer in the broken channel are accepted and submitted", () => {
+  const { w, a, open, undo } = afterLoaded();
+  try {
+    a.link.floor(w.s.channel, undefined, true); // the channel is in the set
+    const drafts = [
+      { kind: 1, content: JSON.stringify({ markdown: "hi" }) },
+      { kind: 2, to: w.s.bot.id, content: JSON.stringify({ text: "/stop" }) },
+      {
+        kind: 10,
+        to: w.s.bot.id,
+        re: open.ref,
+        thread: open.ref,
+        content: JSON.stringify({ answer: "allow" }),
+      },
+    ];
+    let now = 10;
+    for (const draft of drafts) {
+      const sent = a.link.send(w.s.channel, draft, now);
+      assert.equal(typeof sent, "object", `kind ${draft.kind} is accepted, not ${sent}`);
+      const fx = a.settle((sent as { effects: AppEffect[] }).effects, now);
+      const submits = sentFrames(fx).filter((f) => f.type === "submit");
+      assert.equal(submits.length > 0, true, `kind ${draft.kind} is submitted`);
+      a.give(
+        submits.map((f): Frame => ({ type: "result", request: f.request, code: 0 })),
+        now,
+      );
+      now += 1;
+    }
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 8: after a live message makes the channel unreadable, it is not left coming and a drop gives nothing back", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  w.say();
+  const a = app(w);
+  const all = [...a.launch()];
+  assert.equal(has(all, "loaded"), true);
+  const live = w.bot(1);
+  const undo = hostile(w.s.channel, live.position, "thread");
+  try {
+    all.push(...a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1));
+    all.push(...a.link.tick(10_000), ...a.link.tick(20_000));
+    assert.deepEqual(unreadableOf(all), [[toHex(w.s.channel)]]);
+    assert.equal(
+      comingIn(all, w.s.channel),
+      false,
+      "isComing would hide every count of the board and the menu bar",
+    );
+    assert.deepEqual(
+      a.link.drop(w.s.channel, undefined, [open.ref]),
+      [],
+      "a drop of the set gives back nothing",
+    );
+    // A later prompt and its answer in the broken channel are not shown, and nothing throws.
+    const prompt = w.prompt();
+    const answer = w.bot(5, { re: prompt.ref, thread: prompt.ref });
+    const later = noThrow("a later prompt", () => [
+      ...a.give([w.s.wire.served(), ...w.s.wire.read(prompt.position)], 2),
+      ...a.link.tick(30_000),
+    ]);
+    const shown = views(later).map((v) => v.position);
+    assert.equal(shown.includes(prompt.position) || shown.includes(answer.position), false);
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 8: the same live messages with no hostile header are shown (control)", () => {
+  const { w } = twoChannels();
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  const other = w.bot(1);
+  a.give([w.s.wire.served(), ...w.s.wire.read(other.position)], 1);
+  const prompt = w.prompt();
+  const answer = w.bot(5, { re: prompt.ref, thread: prompt.ref });
+  const fx = [
+    ...a.give([w.s.wire.served(), ...w.s.wire.read(prompt.position)], 2),
+    ...a.link.tick(30_000),
+  ];
+  assert.equal(
+    views(fx).some((v) => v.position === answer.position),
+    true,
+  );
+  assert.deepEqual(unreadableOf(fx), []);
+});
+
+test("unreadable channel 8: a held position of the broken channel is not asked after a restart, and the channel is not left coming", () => {
+  const { w } = twoChannels();
+  const open = w.prompt();
+  w.say();
+  const a = app(w);
+  a.launch();
+  a.drop(1);
+  const bad = w.bot(1);
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  try {
+    w.s.wire.incarnation = fill(8, 16);
+    const fx = a.connect(60_000, 0, a.stubs);
+    assert.equal(asked(fx).includes(open.position), false);
+    const done = [...a.serve(fx, 60_000), ...a.link.tick(70_000)];
+    assert.equal(comingIn(done, w.s.channel), false);
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 8: the pending items of the broken channel are not submitted again at the next rest", () => {
+  const { w, a, open, undo } = afterLoaded();
+  try {
+    a.link.floor(w.s.channel, undefined, true); // the channel is in the set
+    const sent = a.link.send(
+      w.s.channel,
+      { kind: 1, content: JSON.stringify({ markdown: "hi" }) },
+      10,
+    );
+    assert.equal(typeof sent, "object");
+    const fx = a.settle((sent as { effects: AppEffect[] }).effects, 10);
+    const submits = sentFrames(fx).filter((f) => f.type === "submit");
+    assert.equal(submits.length, 1, "submitted once");
+    const accepted = a.give(
+      submits.map((f): Frame => ({ type: "result", request: f.request, code: 0 })),
+      11,
+    );
+    a.drop(12);
+    const back = noThrow("the next connection", () => a.connect(60_000, 0));
+    assert.equal(
+      sentFrames(back).filter((f) => f.type === "submit").length,
+      0,
+      "not sent again at the rest",
+    );
+    assert.deepEqual(
+      back.filter((e) => e.do === "outbox"),
+      [],
+      "nothing is back to waiting",
+    );
+    const shown = [...fx, ...accepted, ...back].flatMap((e) =>
+      e.do === "outbox" ? [e.items.map((i) => i.state)] : [],
+    );
+    assert.deepEqual(
+      shown.at(-1),
+      ["sent"],
+      "the owner's list keeps it as sent, which the relay accepted",
+    );
+    assert.equal(open.position > 0, true);
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 8: what waited in the channel, and what the relay refused of it, is forgotten when it joins the set", () => {
+  const { w } = twoChannels();
+  const old = finished(w); // a thread the start does not hold
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  const all: AppEffect[] = [];
+  const reply = w.say({ thread: old.ref }); // waits for the thread it lacks, which the relay refuses
+  const arrived = a.give([w.s.wire.served(), ...w.s.wire.read(reply.position)], 1);
+  all.push(...arrived, ...answers(a, w, arrived, 1, 2));
+  assert.equal(
+    comingIn(all, w.s.channel),
+    true,
+    "the channel is coming: a message waits and a get was refused",
+  );
+  const bad = w.bot(1);
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  try {
+    const fx = noThrow("the hostile message", () =>
+      a.give([w.s.wire.served(), ...w.s.wire.read(bad.position)], 3),
+    );
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]]);
+    assert.equal(comingIn([...all, ...fx], w.s.channel), false, "nothing of it waits any more");
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 9: what a pass judged of a channel before it gave up on it is neither released nor asked", () => {
+  const { w, say } = twoChannels();
+  const one = finished(w);
+  const two = finished(w);
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  const first = w.say({ thread: one.ref }); // judged first: lacks its thread
+  const bad = w.bot(1);
+  const state = stateField(w, w.s.bot, two.ref, "active"); // judged next: `opens` reads `to`
+  const undo = hostile(w.s.channel, bad.position, "to");
+  try {
+    const fx = noThrow("the chunk", () =>
+      a.chunk(
+        [w.s.wire.served(), ...[first, bad, state].flatMap((m) => w.s.wire.read(m.position))],
+        1,
+      ),
+    );
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]]);
+    assert.deepEqual(
+      asked(fx).filter((p) => [one.position, one.answer.position].includes(p)),
+      [],
+      "what the thread lacks is not asked",
+    );
+    assert.equal(
+      views(fx).some((v) => v.position === first.position),
+      false,
+    );
+    noThrow("a later message elsewhere", () => a.chunk([...w.s.wire.read(say().position)], 2));
+  } finally {
+    undo();
+  }
+});
+
+// A live message's own handling (`#heard`, `#take`, `#open`, `#message`) reads the header of the message the reading checked, never a stub's, so no stub field can make it
+// throw; what it parses is the body, which the sender chose. These bodies are the hostile ones of every kind the link reads, before the start and live after it.
+const HOSTILE_BODIES = [
+  "",
+  "{",
+  "null",
+  "[]",
+  '"text"',
+  '{"working": 5}',
+  '{"working": [{"sender": 1, "name": []}], "defaults": null, "folder": {}}',
+  `{"a":${"[".repeat(50_000)}${"]".repeat(50_000)}}`,
+  "\u0000\ud800",
+];
+
+test("unreadable channel 10: a hostile body of any kind the link reads throws nothing, before the start and live, and puts no channel in the set", () => {
+  const w = world();
+  const root = w.prompt();
+  const answer = w.bot(5, { re: root.ref, thread: root.ref });
+  const bodies = (): { position: number }[] =>
+    HOSTILE_BODIES.flatMap((body) => [
+      { position: w.state(body) },
+      ...[KIND_PROFILE, 15, 16, 17, 18].map((kind) => ({ position: w.inSpace(kind, body) })),
+      stateField(w, w.s.bot, root.ref, { raw: body }),
+      stateField(w, w.s.alice.first, root.ref, { raw: body }),
+    ]);
+  bodies(); // on the wire before the start
+  const a = app(w);
+  const all = noThrow("the start", () => a.launch());
+  assert.equal(has(all, "loaded"), true);
+  const live = bodies();
+  for (const m of live)
+    all.push(
+      ...noThrow(`a live body at ${m.position}`, () =>
+        a.give([w.s.wire.served(), ...w.s.wire.read(m.position)], 1),
+      ),
+    );
+  all.push(...noThrow("a tick", () => a.link.tick(10_000)));
+  assert.deepEqual(unreadableOf(all), [], "none of them makes a channel unreadable");
+  assert.equal(
+    views(all).some((v) => v.position === answer.position),
+    true,
+    "the channel is read as before",
+  );
+});
+
+/** The first stub of a gate pass: a message `hostile` of the broken channel judged free, a state field whose `opens` reads `to`, F5's field, and another channel's text in one chunk. */
+function judged(poisoned: boolean) {
+  const { w, say } = twoChannels();
+  const root = finished(w); // a prompt, its answer and the owner's `Done`: neither the start set nor the open threads ask it
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  const bad = w.bot(1); // a plain message of the bot: its thread is itself, free once held
+  stateField(w, w.s.bot, root.ref, "active"); // a state of a thread the screens do not hold: the gate asks `opens`, which reads `to`
+  const elsewhere = say();
+  const undo = poisoned ? hostile(w.s.channel, bad.position, "to") : () => {};
+  return { w, a, say, bad, elsewhere, undo };
+}
+
+test("unreadable channel 9: a pass in which opens throws after another message of the channel was judged free leaves the link standing (control without the throw)", () => {
+  const { w, a, bad, elsewhere, undo } = judged(false);
+  try {
+    const fx = noThrow("the chunk", () =>
+      a.chunk(
+        [w.s.wire.served(), ...w.s.wire.read(elsewhere.position), ...w.s.wire.read(bad.position)],
+        1,
+      ),
+    );
+    assert.deepEqual(unreadableOf(fx), []);
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 9: a pass in which opens throws after another message of the channel was judged free leaves the link standing", () => {
+  const { w, a, say, bad, elsewhere, undo } = judged(true);
+  const seen: AppEffect[] = [];
+  try {
+    seen.push(
+      ...noThrow("the chunk", () =>
+        a.chunk(
+          [w.s.wire.served(), ...w.s.wire.read(elsewhere.position), ...w.s.wire.read(bad.position)],
+          1,
+        ),
+      ),
+    );
+    const later = say();
+    seen.push(...noThrow("a tick", () => a.link.tick(80_000)));
+    seen.push(
+      ...noThrow("a later chunk", () => a.chunk([...w.s.wire.read(later.position)], 90_000)),
+    );
+    seen.push(...noThrow("closed", () => a.link.closed(1, 95_000)));
+  } finally {
+    undo();
+  }
+  assert.deepEqual(unreadableOf(seen), [[toHex(w.s.channel)]]);
+  assert.equal(
+    views(seen).some((v) => v.position === elsewhere.position),
+    true,
+    "the other channel's message is shown",
+  );
+});
+
+/**
+ * A live message covered by a deletion read before it enters the channel's headers comes out of `Reading` as no `message`, so
+ * `Gate.arrived` never joins it; a message of the channel already waits for its root. The next `#judge` is the first to join the new
+ * header, and the guard around `#in(channel).of` there is the one that catches the throw.
+ */
+test("unreadable channel 11: a covered live message joins the headers with no arrived, and the judge's guard catches the throw", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const root = w.say();
+  for (let i = 0; i < 5; i++) w.say();
+  t.ask();
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  // A live reply of the bot in the root's thread: it waits for its root, whose get is left in flight.
+  let from = w.s.wire.items.length;
+  const reply = w.bot(5, { re: root.ref, thread: root.ref });
+  const first = noThrow("the reply", () => a.give(w.s.wire.push(from), 1));
+  assert.ok(asked(first).includes(root.position), "the root is asked");
+  assert.equal(
+    views(first).some((v) => v.position === reply.position),
+    false,
+    "the reply waits",
+  );
+  // The bot deletes a name, then sends a message of that name: covered, kept as a stub, never a message out.
+  const name = new Uint8Array(16).fill(61);
+  from = w.s.wire.items.length;
+  deletes(w, [{ device: w.s.bot.id, name }]);
+  const bad = w.bot(1, { name });
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  try {
+    const fx = noThrow("the covered message", () => a.give(w.s.wire.push(from), 2));
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "the channel is told");
+    noThrow("a tick", () => a.link.tick(10_000));
+    assert.equal(a.link.loaded, true);
+  } finally {
+    undo();
+  }
+});
+
+/**
+ * Counts what the link keeps by position for a channel. The map is private and no call shows it, so the Maps the link's own field initializers make (the gate's, which keeps what the screens hold, is not one of them) are
+ * recorded for as long as this runs: `held` counts the entries of them that name `channel`.
+ */
+function trackHeld() {
+  const Real = globalThis.Map;
+  const made: Map<unknown, unknown>[] = [];
+  class Tracked<K, V> extends Real<K, V> {
+    constructor(entries?: Iterable<readonly [K, V]> | null) {
+      super(entries);
+      const frames = String(new Error().stack).split("\n");
+      if (
+        /<instance_members_initializer>/.test(frames[2] ?? "") &&
+        /new AppLink\b/.test(frames[3] ?? "")
+      )
+        made.push(this);
+    }
+  }
+  globalThis.Map = Tracked as unknown as MapConstructor;
+  return {
+    held: (channel: Bytes) =>
+      made.reduce(
+        (n, m) =>
+          n +
+          [...m.values()].filter((v) => {
+            const h = (v as { h?: MessageHeader; opened?: boolean } | undefined)?.h;
+            return !!h && "opened" in (v as object) && toHex(h.channel) === toHex(channel);
+          }).length,
+        0,
+      ),
+    /** The messages of `channel` held for a key: lists of `{ message, position }` (the link's `#waiting`). */
+    waiting: (channel: Bytes) =>
+      made.reduce(
+        (n, m) =>
+          n +
+          [...m.values()]
+            .filter(Array.isArray)
+            .flatMap((l) => l as { message?: { header?: MessageHeader } }[])
+            .filter((x) => x?.message?.header && toHex(x.message.header.channel) === toHex(channel))
+            .length,
+        0,
+      ),
+    /** The file keys held (the link's `#fileKeys`: `{ key, size }` by channel and name). */
+    fileKeys: () =>
+      made.reduce(
+        (n, m) =>
+          n +
+          [...m.values()].filter((v) => !!v && typeof v === "object" && "key" in v && "size" in v)
+            .length,
+        0,
+      ),
+    stop: () => {
+      globalThis.Map = Real;
+    },
+  };
+}
+
+test("unreadable channel 12: the messages a channel held are let go when it joins the set, and none of it is held after", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  t.ask();
+  const track = trackHeld();
+  let undo = () => {};
+  try {
+    const a = app(w);
+    assert.equal(has(a.launch(), "loaded"), true);
+    assert.ok(track.held(w.s.channel) > 0, "control: the channel's start set is held");
+    assert.ok(track.held(t.other) > 0, "control: the other channel's is held");
+    const live = w.bot(1);
+    undo = hostile(w.s.channel, live.position, "thread");
+    const all = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
+    assert.deepEqual(unreadableOf(all), [[toHex(w.s.channel)]]);
+    assert.equal(track.held(w.s.channel), 0, "what it held is let go when it joins the set");
+    // A later prompt and its answer in the channel are heard and not kept.
+    const prompt = w.prompt();
+    w.bot(5, { re: prompt.ref, thread: prompt.ref });
+    noThrow("a later prompt", () =>
+      a.give([w.s.wire.served(), ...w.s.wire.read(prompt.position)], 2),
+    );
+    assert.equal(track.held(w.s.channel), 0, "a later message of the set is not kept");
+    assert.ok(track.held(t.other) > 0, "the other channel keeps what it held");
+  } finally {
+    undo();
+    track.stop();
+  }
+});
+
+test("unreadable channel 12: a message a get answers after its channel joined the set is not kept", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const root = w.say();
+  for (let i = 0; i < 5; i++) w.say();
+  t.ask();
+  const track = trackHeld();
+  let undo = () => {};
+  try {
+    const a = app(w);
+    assert.equal(has(a.launch(), "loaded"), true);
+    // A live reply waits for its root, whose get is left in flight.
+    let from = w.s.wire.items.length;
+    w.bot(5, { re: root.ref, thread: root.ref });
+    const first = a.give(w.s.wire.push(from), 1);
+    assert.ok(asked(first).includes(root.position), "the root is asked");
+    // The channel joins the set while that get is out.
+    const name = new Uint8Array(16).fill(61);
+    from = w.s.wire.items.length;
+    deletes(w, [{ device: w.s.bot.id, name }]);
+    const bad = w.bot(1, { name });
+    undo = hostile(w.s.channel, bad.position, "thread");
+    const fx = a.give(w.s.wire.push(from), 2);
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]]);
+    assert.equal(track.held(w.s.channel), 0);
+    // The relay answers the root's get now.
+    a.serve(first, 3);
+    assert.equal(track.held(w.s.channel), 0, "the answered root is not kept");
+    assert.ok(track.held(t.other) > 0, "control: the other channel still holds its own");
+  } finally {
+    undo();
+    track.stop();
+  }
+});
+
+test("unreadable channel 13: a search counts the channels of its scope in the set, once its list is computed", () => {
+  const s = afterLoaded("kind");
+  try {
+    const { a, w, other, open } = s;
+    const broken = w.s.channel;
+    assert.equal(a.link.searchUnreadable({}), 0, "nothing is in the set before the throw");
+    const found = a.link.searchCandidates({}, {}, 1); // the throw is inside this call
+    assert.equal(Array.isArray(found), true);
+    assert.equal(a.link.searchUnreadable({}), 1, "the channel that joined during the call counts");
+    assert.equal(a.link.searchUnreadable({ channel: broken }), 1);
+    assert.equal(a.link.searchUnreadable({ channel: other }), 0, "a scope of the sound channel");
+    assert.equal(
+      a.link.searchUnreadable({ channel: broken, root: open.ref }),
+      1,
+      "a thread as its channel",
+    );
+    assert.equal(a.link.searchUnreadable({ channel: other, root: open.ref }), 0);
+    assert.equal(a.link.searchUnreadable({ channel: fill(9, 32) }), 0, "a channel nobody read");
+    const again = a.link.searchCandidates({}, {}, 2);
+    assert.equal(Array.isArray(again) && again.length > 0, true, "the others answer");
+    assert.equal(a.link.searchUnreadable({}), 1, "a channel in the set counts once");
+  } finally {
+    s.undo();
+  }
+});
+
+test("unreadable channel 13: a thread scope in a channel that throws on its root answers no candidates and counts the channel", () => {
+  const s = afterLoaded("thread");
+  try {
+    const { a, w, open } = s;
+    const found = a.link.searchCandidates({ channel: w.s.channel, root: open.ref }, {}, 1);
+    assert.deepEqual(found, [], "not a refusal: the answer carries the count");
+    assert.equal(a.link.searchUnreadable({ channel: w.s.channel, root: open.ref }), 1);
+    // The same scope once the channel is in the set.
+    assert.deepEqual(a.link.searchCandidates({ channel: w.s.channel, root: open.ref }, {}, 2), []);
+  } finally {
+    s.undo();
+  }
+});
+
+test("unreadable channel 13: with no channel in the set the count is 0, and a root the channel holds none of is still refused", () => {
+  const { w, other } = twoChannels();
+  w.prompt();
+  const a = app(w);
+  assert.equal(has(a.launch(), "loaded"), true);
+  assert.equal(a.link.searchUnreadable({}), 0);
+  assert.equal(a.link.searchUnreadable({ channel: other }), 0);
+  const none = { device: w.s.bot.id, name: fill(77, 16) };
+  assert.equal(a.link.searchCandidates({ channel: other, root: none }, {}, 1), "bad-input");
+});
+
+test("unreadable channel 13: the space in the set is not a channel a search skipped", () => {
+  const { w, other } = twoChannels();
+  w.prompt();
+  const home = w.inSpace(1, "{}");
+  const undo = hostile(w.home.id, home, "kind");
+  try {
+    const a = app(w);
+    const fx = noThrow("the start", () => a.launch());
+    assert.equal(has(fx, "loaded"), true);
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.home.id)]], "control: the space is in the set");
+    assert.equal(a.link.searchUnreadable({}), 0, "a search never opens the space");
+    assert.equal(a.link.searchUnreadable({ channel: other }), 0);
+  } finally {
+    undo();
+  }
+});
+
+test("unreadable channel 14: messages of a channel in the set under an epoch whose key never opens are not held for it", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  t.ask();
+  const track = trackHeld();
+  let undo = () => {};
+  try {
+    const a = app(w);
+    assert.equal(has(a.launch(), "loaded"), true);
+    const live = w.bot(1);
+    undo = hostile(w.s.channel, live.position, "thread");
+    const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "control: in the set");
+    // The hostile bot rolls an epoch whose seals hold another key: the app never opens it.
+    const wrong = platform.random(32);
+    const seals = recipientsOf(platform, w.s.log).map((x) => {
+      const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
+      assert.ok(sealed.ok);
+      return sealed.value;
+    });
+    let from = w.s.wire.items.length;
+    const late = w.s.epoch({ seals });
+    a.give(w.s.wire.push(from), 2);
+    from = w.s.wire.items.length;
+    for (let i = 0; i < 50; i++)
+      w.put(w.s.bot, w.s.channel, late as Parameters<World["put"]>[2], { kind: 1 });
+    noThrow("the flood", () => a.give(w.s.wire.push(from), 3));
+    assert.equal(track.waiting(w.s.channel), 0, "a channel in the set keeps none of its messages");
+  } finally {
+    undo();
+    track.stop();
+  }
+});
+
+test("unreadable channel 14: a message of a channel in the set that waited for a key is let go when the channel joins the set", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  t.ask();
+  const track = trackHeld();
+  let undo = () => {};
+  try {
+    const a = app(w);
+    assert.equal(has(a.launch(), "loaded"), true);
+    const wrong = platform.random(32);
+    const seals = recipientsOf(platform, w.s.log).map((x) => {
+      const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
+      assert.ok(sealed.ok);
+      return sealed.value;
+    });
+    let from = w.s.wire.items.length;
+    const late = w.s.epoch({ seals });
+    a.give(w.s.wire.push(from), 1);
+    from = w.s.wire.items.length;
+    for (let i = 0; i < 5; i++)
+      w.put(w.s.bot, w.s.channel, late as Parameters<World["put"]>[2], { kind: 1 });
+    noThrow("the messages", () => a.give(w.s.wire.push(from), 2));
+    assert.equal(track.waiting(w.s.channel), 5, "control: held for the key");
+    const live = w.bot(1);
+    undo = hostile(w.s.channel, live.position, "thread");
+    const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 3);
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "in the set");
+    assert.equal(track.waiting(w.s.channel), 0, "let go when it joined the set");
+  } finally {
+    undo();
+    track.stop();
+  }
+});
+
+test("unreadable channel 15: file keys named by messages of a channel in the set are not kept", () => {
+  const t = twoChannels();
+  const { w } = t;
+  const open = w.prompt();
+  w.bot(5, { re: open.ref, thread: open.ref });
+  t.ask();
+  const track = trackHeld();
+  let undo = () => {};
+  try {
+    const a = app(w);
+    assert.equal(has(a.launch(), "loaded"), true);
+    const live = w.bot(1);
+    undo = hostile(w.s.channel, live.position, "thread");
+    const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
+    assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "control: in the set");
+    const before = track.fileKeys();
+    const from = w.s.wire.items.length;
+    for (let i = 0; i < 20; i++) w.say({}, [fill(100 + i, 32), fill(200 + i, 32)]);
+    noThrow("the flood", () => a.give(w.s.wire.push(from), 2));
+    assert.equal(track.fileKeys() - before, 0, "a channel in the set keeps no new file key");
+  } finally {
+    undo();
+    track.stop();
+  }
+});
+
+for (const order of ["field first", "reply first"] as const)
+  test(`unreadable channel 16 (${order}): a channel that enters the set in the gate's judge, with other waiting threads of it, throws nothing`, () => {
+    const t = twoChannels();
+    const { w } = t;
+    const r1 = w.say();
+    const r2 = w.say();
+    const r3 = w.say();
+    for (let i = 0; i < 5; i++) w.say();
+    t.ask();
+    const a = app(w);
+    assert.equal(has(a.launch(), "loaded"), true);
+    const from = w.s.wire.items.length;
+    if (order === "reply first") w.bot(5, { re: r2.ref, thread: r2.ref });
+    stateField(w, w.s.bot, r1.ref, "active"); // a state field of thread r1: the gate asks `opens` of it
+    w.bot(5, { re: r3.ref, thread: r3.ref });
+    w.bot(5, { re: r2.ref, thread: r2.ref });
+    const undo = hostile(w.s.channel, r1.position, "thread", { during: /#opens/ });
+    try {
+      const fx = noThrow("the live call", () => a.chunk(w.s.wire.push(from), 1));
+      assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]]);
+    } finally {
+      undo();
+    }
+  });
+
+let renames = 9000;
+/** A channel-name message (kind 14) from the owner's app device into the world's channel, under the held epoch key. */
+function rename(w: World, text: string, key: Bytes = w.epoch.key, n = ++renames) {
+  return w.s.wire.put(
+    4,
+    signedBy(
+      w.s.alice.first,
+      sealMessage(
+        platform,
+        key,
+        {
+          channel: w.s.channel,
+          counter: ++renames,
+          epoch: w.epoch.id,
+          sender: w.s.alice.first.id,
+          run: fill(9, 16),
+          incarnation: w.s.wire.incarnation,
+          time: 1_700_000_000_000,
+          kind: 14,
+          name: named(n),
+        },
+        { files: [], content: encodeName(14, text) },
+      ),
+    ),
+  );
+}
+
+for (const inSet of [false, true])
+  test(`unreadable channel 17: a rename of the channel, its key held, is told to the screens (channel ${inSet ? "in" : "not in"} the set)`, () => {
+    const t = twoChannels();
+    const { w } = t;
+    const open = w.prompt();
+    w.bot(5, { re: open.ref, thread: open.ref });
+    t.ask();
+    let undo = () => {};
+    try {
+      const a = app(w);
+      assert.equal(has(a.launch(), "loaded"), true);
+      const live = w.bot(1);
+      if (inSet) undo = hostile(w.s.channel, live.position, "thread");
+      const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
+      assert.deepEqual(unreadableOf(fx), inSet ? [[toHex(w.s.channel)]] : []);
+      const from = w.s.wire.items.length;
+      rename(w, "renamed");
+      const told = [
+        ...noThrow("the rename", () => a.give(w.s.wire.push(from), 2)),
+        ...noThrow("a tick", () => a.link.tick(10_000)),
+      ];
+      const names = told.flatMap((e) =>
+        e.do === "names"
+          ? e.names.filter((x) => x.kind === 14).map((x) => [toHex(x.target), x.name])
+          : [],
+      );
+      assert.deepEqual(
+        names,
+        [[toHex(w.s.channel), "renamed"]],
+        "the new name reaches the screens",
+      );
+    } finally {
+      undo();
+    }
+  });
+
+for (const order of ["bad copy first", "good copy first"] as const)
+  for (const inSet of [false, true])
+    test(`unreadable channel 18: two copies of one rename, one not opening under the held key (${order}), channel ${inSet ? "in" : "not in"} the set`, () => {
+      const t = twoChannels();
+      const { w } = t;
+      const open = w.prompt();
+      w.bot(5, { re: open.ref, thread: open.ref });
+      t.ask();
+      let undo = () => {};
+      try {
+        const a = app(w);
+        assert.equal(has(a.launch(), "loaded"), true);
+        const live = w.bot(1);
+        if (inSet) undo = hostile(w.s.channel, live.position, "thread");
+        const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
+        assert.deepEqual(unreadableOf(fx), inSet ? [[toHex(w.s.channel)]] : []);
+        const keys =
+          order === "bad copy first" ? [fill(3, 32), w.epoch.key] : [w.epoch.key, fill(3, 32)];
+        const told: AppEffect[] = [];
+        let i = 2;
+        for (const key of keys) {
+          const from = w.s.wire.items.length;
+          rename(w, "renamed", key, 8888);
+          told.push(...noThrow("a copy", () => a.give(w.s.wire.push(from), i++)));
+        }
+        told.push(...noThrow("a tick", () => a.link.tick(10_000)));
+        const names = told.flatMap((e) =>
+          e.do === "names"
+            ? e.names.filter((x) => x.kind === 14).map((x) => [toHex(x.target), x.name])
+            : [],
+        );
+        assert.equal(names.at(-1)?.[1], "renamed", `names told: ${JSON.stringify(names)}`);
+      } finally {
+        undo();
+      }
+    });

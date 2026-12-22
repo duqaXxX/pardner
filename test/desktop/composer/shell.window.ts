@@ -73,6 +73,7 @@ const outbox = (items: OutboxItem[]) =>
     outboxes: { [CHANNEL_ID]: items },
     undelivered: { [CHANNEL_ID]: [] },
     faulted: [],
+    unreadable: [],
   });
 
 test("the channel's card stands at the foot of the conversation, the thread's at the foot of its panel, each asked its own draft", async () => {

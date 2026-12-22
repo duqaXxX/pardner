@@ -5,7 +5,7 @@
  */
 import type { ChannelsState, DevicesState, HostApi, Sent } from "../../../host-interface.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import type { ReadingStore } from "../../shared/reading/store.ts";
+import { callEach, type ReadingStore } from "../../shared/reading/store.ts";
 import type { Answer } from "./card.ts";
 import { type AnswerEntry, NEW_ENTRY } from "./entry.ts";
 import { type CardWorld, noteListed, press, replyOf, sendEnded } from "./state.ts";
@@ -55,17 +55,20 @@ export function createAnswers({ host, reading, link }: AnswerSources): Answers {
     channels: link.get().channels,
     entry: entry(request),
   });
-  const tell = () => {
-    for (const listener of [...listeners]) listener();
-  };
+  // Every listener hears it, whichever one threw.
+  const tell = () => callEach([...listeners]);
   const put = (request: Message, next: AnswerEntry) => {
     if (next === entry(request)) return;
     held.set(keyOf(request), { request, entry: next });
     tell();
   };
   // On every change of the link, and so on every `link:channels`, for the cards not drawn too: the outbox names a queued answer once.
+  // Each entry on its own: one whose change makes a listener throw does not leave the others unnoted.
   link.subscribe(() => {
-    for (const { request } of held.values()) put(request, noteListed(world(request)));
+    const noting = [...held.values()].map(({ request }) => () => {
+      put(request, noteListed(world(request)));
+    });
+    callEach(noting);
   });
   return {
     reading,
@@ -80,17 +83,24 @@ export function createAnswers({ host, reading, link }: AnswerSources): Answers {
     press(request, answer) {
       const next = press(world(request), answer);
       if (!answer || !next) return;
-      put(request, next);
       const ended = (sent: Sent | undefined) => {
         // A dropped store, or a press made since: the call's end is no longer anyone's.
         if (entry(request).send !== next.send) return;
-        put(request, sendEnded(entry(request), sent));
-        // The outbox may have named it before the call answered.
-        put(request, noteListed(world(request)));
+        // Each on its own: a listener that throws on the first does not leave the answer unnoted by the outbox.
+        callEach([
+          () => put(request, sendEnded(entry(request), sent)),
+          // The outbox may have named it before the call answered.
+          () => put(request, noteListed(world(request))),
+        ]);
       };
-      void host
-        .send({ message: replyOf(world(request), answer) })
-        .then(ended, () => ended(undefined));
+      try {
+        put(request, next);
+      } finally {
+        // A listener that threw says nothing of the answer: the entry holds it, and it is sent.
+        void host
+          .send({ message: replyOf(world(request), answer) })
+          .then(ended, () => ended(undefined));
+      }
     },
     drop() {
       held.clear();

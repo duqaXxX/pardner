@@ -5,7 +5,7 @@
  * a mark on it, so nothing rings a phone; `/stop` is answered by a post that stays in the
  * thread, and `/open` shows its files there.
  */
-import { ChatError, type MessageId, type ThreadRef } from "../../chat/seam.ts";
+import { ChatError, type MessageId, type StopOptions, type ThreadRef } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
 import { helpText, type Shell, WORD, type Word, wordHelpLine } from "../commands.ts";
 import { guideText } from "../guide.ts";
@@ -139,17 +139,17 @@ function folded(result: boolean | null, aborted: number): boolean | null {
  * `/stop` inside a session's thread: either answer is a post that stays (a line for the owner
  * alone is gone on reload). False when nothing was stopped; when only a hold was cancelled or
  * messages not sent were dropped (null from the session, which said `Not sent.` or the note
- * itself) nothing is posted and the work counts as cut.
+ * itself) nothing is posted and the work counts as cut. `quiet` posts neither line.
  */
 export function threadStop(
   deps: FlowDeps,
   talk: Talk,
-): (ref: ThreadRef, session: ThreadSession, aborted: number) => Promise<boolean> {
-  return async (ref, session, aborted) => {
+): (ref: ThreadRef, session: ThreadSession, aborted: number, quiet?: boolean) => Promise<boolean> {
+  return async (ref, session, aborted, quiet = false) => {
     const stopped = folded(await session.stop(), aborted);
     // The answer goes under the ending and turn-end message of the reply the stop cut short.
     if (stopped) await session.stopLanded();
-    if (stopped !== null) {
+    if (stopped !== null && !quiet) {
       const said = stopped
         ? stoppedText(session.goal, deps, session.takeStopEnds())
         : texts.NOTHING_TO_STOP_THREAD;
@@ -162,31 +162,39 @@ export function threadStop(
 /**
  * `ChatInbound.stop`: the word's stop. A thread being deleted gets no post, which would outlive
  * it. A failure is told in the thread, as the word's is, and counts as stopped: work may be cut.
+ * With `close` the session's process ends after the stop, a failed one included, whatever the
+ * session was doing: an idle session that believes a scheduled job would keep it open. The close
+ * is `Session.close`, silent, the thread kept: `endWithProcess` refuses while the session is busy,
+ * which it still is after an interrupt.
  */
 export function inboundStop(
   deps: FlowDeps,
   talk: Talk,
   inFlight: InFlight,
-): (ref: ThreadRef) => Promise<boolean> {
+): (ref: ThreadRef, options?: StopOptions) => Promise<boolean> {
   const stopThread = threadStop(deps, talk);
-  return async (ref) => {
+  return async (ref, { quiet = false, close = false } = {}) => {
     // (sync) First: what was handed over before this stop and has not reached a session.
     const aborted = inFlight.abortThread(ref);
     if (deps.sessions.held(ref.channel, ref.thread)) return aborted > 0;
     const session = deps.sessions.get(ref.channel, ref.thread);
     if (session === null) {
       if (aborted > 0) return true;
-      await talk.tell(ref, texts.NOTHING_TO_STOP_THREAD, { stays: true });
+      if (!quiet) await talk.tell(ref, texts.NOTHING_TO_STOP_THREAD, { stays: true });
       return false;
     }
     let stopped = true;
-    await talk.replyOnFailure(
-      ref,
-      async () => {
-        stopped = await stopThread(ref, session, aborted);
-      },
-      (told) => talk.tell(ref, told),
-    );
+    try {
+      await talk.replyOnFailure(
+        ref,
+        async () => {
+          stopped = await stopThread(ref, session, aborted, quiet);
+        },
+        (told) => talk.tell(ref, told),
+      );
+    } finally {
+      if (close) await session.close(texts.ENDED_IDLE, false, true, false);
+    }
     return stopped;
   };
 }

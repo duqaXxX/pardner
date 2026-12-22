@@ -1,18 +1,32 @@
 import assert from "node:assert/strict";
-import {
+import { spawnSync } from "node:child_process";
+import fs, {
   appendFileSync,
   closeSync,
   fstatSync,
+  ftruncateSync,
+  openSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
-import { bytesEqual } from "../../src/protocol/bytes.ts";
+import { bytesEqual, Writer } from "../../src/protocol/bytes.ts";
+import { type Tombstone, writeTombstone } from "../../src/protocol/deletion.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import { runningHash } from "../../src/protocol/proofs.ts";
-import { DirectoryChanged, fileHeader, Journal, NotWhole } from "../../src/relay/journal.ts";
+import { changed } from "../../src/relay/directory.ts";
+import {
+  DirectoryChanged,
+  fileHeader,
+  Journal,
+  NotWhole,
+  type Placed,
+  replaceFile,
+} from "../../src/relay/journal.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { fakeSeam, item, makeJournalDir, openAppending, platform, tick } from "./support.ts";
 
@@ -321,4 +335,431 @@ test("a start hands each whole record to the caller as it reads it, and none of 
     [2, 3],
   ]);
   assert.equal(again.dropped, 5);
+});
+
+test("largestRead is the largest read since the start, the start's own included, and a read of a record feeds it", async () => {
+  const s = setup();
+  const first = await open(s.path, s);
+  const big = { kind: 1, signed: new Uint8Array(3000).fill(7), sig: new Uint8Array(64) };
+  for (const it of [item(0), big, item(1)]) first.journal.append(it);
+  const longest = Math.max(...first.journal.placed.map((p) => p.length));
+  closeSync(first.fd);
+  const again = await open(s.path, s);
+  assert.equal(again.journal.largestRead, longest, "the start read the longest record whole");
+  const small = await open(s.path, s);
+  small.journal.append(item(2));
+  assert.equal(small.journal.largestRead, longest, "an append reads nothing");
+  const empty = setup();
+  const fresh = await open(empty.path, empty);
+  assert.equal(fresh.journal.largestRead, fileHeader("journal", empty.relay).length);
+  const added = fresh.journal.append(big).placed;
+  assert.equal(fresh.journal.largestRead, fileHeader("journal", empty.relay).length);
+  fresh.journal.read(0);
+  assert.equal(fresh.journal.largestRead, added.length, "read(i) reads the record by its length");
+});
+
+// The journal in bounded pieces (finding F13): no call depends on the size of the file.
+
+const FILL = (n: number, size = 32) => new Uint8Array(size).fill(n);
+/** Kinds 3 and 4 are what a deletion erases; the others stand beside them. First, middle and last are erasable. */
+const KINDS = [3, 4, 1, 3, 4, 2, 4, 3, 1, 4, 3, 3, 4];
+const SIZES = [5, 40, 300, 2000, 17, 6000, 63, 1, 900, 130, 5000, 33, 250];
+
+/** A journal of records of mixed sizes and kinds, opened afresh from its file. */
+async function mixed(s: ReturnType<typeof setup>) {
+  const first = await open(s.path, s);
+  KINDS.forEach((kind, i) => {
+    first.journal.append({
+      kind,
+      signed: FILL(i + 1, SIZES[i]),
+      sig: FILL(i + 1, 64),
+    });
+  });
+  closeSync(first.fd);
+  const dir = s.dir;
+  const lock = openSync(dir, "r");
+  return { ...(await open(s.path, s)), lock };
+}
+
+/** The tombstone that replaces the record `p`: a message's kind 4 has a header, so the two kinds change the length by different amounts. */
+function tombstoneOf(p: Placed): Tombstone {
+  return p.kind === 4
+    ? {
+        id: p.id,
+        kind: 4,
+        channel: FILL(9),
+        header: { sender: FILL(7), name: FILL(8, 16), re: undefined, thread: undefined },
+      }
+    : { id: p.id, kind: 3, channel: FILL(9), header: undefined };
+}
+
+/** The old whole-buffer rewrite, copied: the oracle of the new file's bytes and offsets. */
+function reference(old: Buffer, placed: Placed[], tombstones: ReadonlyMap<number, Tombstone>) {
+  const start = placed[0]?.offset ?? old.length;
+  const parts: Uint8Array[] = [old.subarray(0, start)];
+  let offset = start;
+  const moved = placed.map((p) => {
+    const tombstone = tombstones.get(p.position);
+    let bytes: Uint8Array = old.subarray(p.offset, p.offset + p.length);
+    if (tombstone) {
+      const body = new Writer()
+        .u64(p.position)
+        .u8(5)
+        .raw(writeTombstone(new Writer(), tombstone).bytes())
+        .b32(p.chain)
+        .bytes();
+      const head = new Writer()
+        .u32(body.length + 32)
+        .raw(body)
+        .bytes();
+      bytes = Buffer.concat([head, platform.sha256(head)]);
+    }
+    parts.push(bytes);
+    offset += bytes.length;
+    return { offset: offset - bytes.length, length: bytes.length };
+  });
+  return { bytes: Buffer.concat(parts), moved };
+}
+
+const SCENARIOS: [string, number[]][] = [
+  ["none", []],
+  ["the first", [0]],
+  ["the middle", [6]],
+  ["the last", [12]],
+  ["two adjacent", [3, 4]],
+  ["the first, two adjacent and the last", [0, 3, 4, 12]],
+  ["every erasable one", KINDS.flatMap((k, i) => (k >= 3 ? [i] : []))],
+];
+
+test("a rewrite in pieces gives the bytes of the whole-buffer rewrite, and a journal that opens, reads and passes rule 11 as it did (F13)", async () => {
+  for (const piece of [7, 64, 1000, undefined]) {
+    for (const [what, positions] of SCENARIOS) {
+      const label = `piece ${piece}, tombstones at ${what}`;
+      const s = setup();
+      const { journal, lock } = await mixed(s);
+      assert.notEqual(
+        (journal.placed.at(-1)?.length ?? 0) % 64,
+        0,
+        "the last record is no multiple of the piece",
+      );
+      const tombstones = new Map(
+        positions.map((i) => [i, tombstoneOf(journal.placed[i] as Placed)]),
+      );
+      const want = reference(readFileSync(s.path), journal.placed, tombstones);
+      const before = journal.placed.map((p) => ({ ...p }));
+      journal.rewrite(s.dir, lock, tombstones, piece);
+      const file = readFileSync(s.path);
+      assert.ok(file.equals(want.bytes), `${label}: the bytes`);
+      assert.equal(journal.length, file.length, `${label}: length`);
+      assert.deepEqual(Array.from(journal.tail), Array.from(file.subarray(-64)), `${label}: tail`);
+      assert.equal(changed(s.dir, lock, journal), null, `${label}: rule 11`);
+      assert.equal(journal.rewrites, 1);
+      journal.placed.forEach((p, i) => {
+        const b = before[i] as Placed;
+        const kind = tombstones.has(i) ? 5 : b.kind;
+        assert.deepEqual(
+          { position: p.position, kind, id: p.id, chain: p.chain, ...want.moved[i] },
+          { ...p, kind: p.kind },
+          `${label}: the index at ${i}`,
+        );
+        assert.equal(p.kind, kind);
+      });
+      // What a start finds in the new file, apart from the object that wrote it.
+      const again = await Journal.open(platform, s.rounds, openAppending(s.path), s.relay);
+      assert.equal(again.dropped, 0, label);
+      assert.deepEqual(again.journal.placed, journal.placed, `${label}: reopened`);
+      assert.equal(again.journal.length, journal.length);
+      assert.deepEqual(Array.from(again.journal.tail), Array.from(journal.tail));
+      for (let i = 0; i < journal.placed.length; i++) {
+        const read = again.journal.read(i);
+        assert.equal(read.kind, journal.placed[i]?.kind, `${label}: read(${i})`);
+        assert.deepEqual(journal.read(i), read);
+        if (tombstones.has(i)) assert.deepEqual(read.tombstone, tombstones.get(i));
+      }
+      assert.equal(changed(s.dir, lock, again.journal), null);
+      // The new descriptor appends: the journal keeps growing after a rewrite.
+      const added = journal.append(item(20));
+      assert.equal(added.placed.offset, file.length);
+      assert.equal(journal.length, fstatSync(journal.fd).size);
+      assert.equal(changed(s.dir, lock, journal), null, `${label}: rule 11 after an append`);
+    }
+  }
+});
+
+test("a rewrite writes the tombstones and the runs between them in joined chunks, not one write for each (M1)", async () => {
+  const piece = 4096;
+  for (const every of [1, 2, 5, 50]) {
+    const s = setup();
+    const first = await open(s.path, s);
+    for (let i = 0; i < 1500; i++)
+      first.journal.append({ kind: 3, signed: FILL(i % 200, 20), sig: FILL(1, 64) });
+    closeSync(first.fd);
+    const { journal } = await open(s.path, s);
+    const lock = openSync(s.dir, "r");
+    const tombstones = new Map(
+      journal.placed
+        .filter((p) => p.position % every === 0)
+        .map((p) => [p.position, tombstoneOf(p)]),
+    );
+    const want = reference(readFileSync(s.path), journal.placed, tombstones);
+    // `replaceFile` guards its open, its two syncs and its rename, and each chunk's write.
+    const calls = () => {
+      let n = 0;
+      const guard = s.rounds.guard.bind(s.rounds);
+      s.rounds.guard = ((...args: Parameters<typeof guard>) => {
+        n += 1;
+        return guard(...args);
+      }) as typeof guard;
+      return { count: () => n, restore: () => (s.rounds.guard = guard) };
+    };
+    const base = calls();
+    closeSync(replaceFile(s.rounds, s.dir, lock, "seals", []));
+    const overhead = base.count();
+    base.restore();
+    const spy = calls();
+    // A chunk of more than one piece is made by joining: the largest join is the largest such chunk.
+    const concat = Buffer.concat;
+    let largestJoin = 0;
+    Buffer.concat = ((list: readonly Uint8Array[], total?: number) => {
+      const joined = concat(list, total);
+      largestJoin = Math.max(largestJoin, joined.length);
+      return joined;
+    }) as typeof Buffer.concat;
+    // The old file is read through windows of a piece: a read for each run of kept records would show here.
+    const readSync = fs.readSync;
+    let reads = 0;
+    fs.readSync = ((...args: Parameters<typeof readSync>) => {
+      reads += 1;
+      return readSync(...args);
+    }) as typeof readSync;
+    syncBuiltinESMExports();
+    const oldLength = readFileSync(s.path).length;
+    try {
+      journal.rewrite(s.dir, lock, tombstones, piece);
+    } finally {
+      Buffer.concat = concat;
+      fs.readSync = readSync;
+      syncBuiltinESMExports();
+    }
+    // Runs shorter than a piece share windows; a run longer than one starts a window of its own, so the sparse case may read one more for each run.
+    const most =
+      every <= 5
+        ? Math.ceil((oldLength * 1.1) / piece) + 2
+        : Math.ceil(oldLength / piece) + tombstones.size + 2;
+    assert.ok(
+      reads <= most,
+      `every ${every}: ${reads} reads of a file of ${oldLength} bytes in pieces of ${piece}`,
+    );
+    const chunks = spy.count() - overhead;
+    spy.restore();
+    assert.ok(largestJoin <= piece, `every ${every}: a joined chunk of ${largestJoin} bytes`);
+    assert.ok(readFileSync(s.path).equals(want.bytes), `every ${every}: the bytes`);
+    assert.ok(
+      chunks <= Math.ceil((want.bytes.length * 1.1) / piece) + 1,
+      `every ${every}: ${chunks} writes for ${want.bytes.length} bytes in pieces of ${piece}`,
+    );
+    closeSync(lock);
+  }
+});
+
+test("a rewrite of a journal with no record copies the header", async () => {
+  const s = setup();
+  const { journal } = await open(s.path, s);
+  const lock = openSync(s.dir, "r");
+  const before = readFileSync(s.path);
+  journal.rewrite(s.dir, lock, new Map(), 8);
+  assert.ok(readFileSync(s.path).equals(before));
+  assert.equal(journal.length, before.length);
+  assert.deepEqual(Array.from(journal.tail), Array.from(before.subarray(-64)));
+  assert.equal(changed(s.dir, lock, journal), null);
+  closeSync(lock);
+});
+
+test("no read of a scan or a rewrite is larger than a piece or a record (F13)", async () => {
+  const s = setup();
+  const { journal } = await mixed(s);
+  const longest = Math.max(...journal.placed.map((p) => p.length));
+  assert.ok(journal.length > longest + 64, "the journal is larger than any read");
+  assert.ok([...journal.scan([3, 4, 5], 64)].length > 0);
+  assert.equal(journal.largestRead, longest, "a scan in windows of 64");
+  // Freshly opened: nothing read before can hide a copy that reads the whole file.
+  const other = setup();
+  const fresh = await mixed(other);
+  const tombstones = new Map([[0, tombstoneOf(fresh.journal.placed[0] as Placed)]]);
+  fresh.journal.rewrite(other.dir, fresh.lock, tombstones, 64);
+  assert.equal(fresh.journal.largestRead, longest, "a rewrite in pieces of 64");
+  const wide = setup();
+  const w = await mixed(wide);
+  const piece = 2 * longest;
+  assert.ok(w.journal.length > piece);
+  assert.ok([...w.journal.scan([3], piece)].length > 0);
+  assert.equal(
+    w.journal.largestRead,
+    piece,
+    "a window is one piece when a piece is larger than a record",
+  );
+});
+
+test("scan gives the records of the kinds asked, in order, in windows that records cross and that a record outgrows", async () => {
+  const s = setup();
+  const { journal, lock } = await mixed(s);
+  // A tombstone among them: scan reads a record of kind 5 too.
+  journal.rewrite(s.dir, lock, new Map([[1, tombstoneOf(journal.placed[1] as Placed)]]), 100);
+  const longest = Math.max(...journal.placed.map((p) => p.length));
+  const want = (kinds: number[]) =>
+    journal.placed
+      .filter((p) => kinds.includes(p.kind))
+      .map((p) => ({ placed: p, item: journal.read(p.position) }));
+  for (const kinds of [[3, 4, 5], [5], [1], [2, 4], [], [9]]) {
+    const expected = want(kinds);
+    for (const piece of [1, 64, 100, longest - 1, longest, 4096, undefined]) {
+      const got = [...journal.scan(kinds, piece)];
+      assert.deepEqual(got, expected, `kinds ${kinds}, piece ${piece}`);
+      for (const [i, g] of got.entries()) {
+        assert.equal(g.placed, expected[i]?.placed, "the index's own entry");
+      }
+    }
+  }
+  assert.equal([...journal.scan([5])][0]?.item.tombstone?.kind, 4);
+});
+
+test("a journal shorter than the window is read to its end and no further", async () => {
+  const s = setup();
+  const { journal } = await open(s.path, s);
+  journal.append({ kind: 3, signed: FILL(1, 10), sig: FILL(1, 64) });
+  const got = [...journal.scan([3])];
+  assert.equal(got.length, 1);
+  assert.ok(journal.largestRead <= journal.length);
+});
+
+test("a file shorter than the journal believes is a directory changed, in a scan and in a rewrite, and nothing of the old file is lost", async () => {
+  const s = setup();
+  const { journal, lock, fd } = await mixed(s);
+  const placed = journal.placed.map((p) => ({ ...p }));
+  const short = journal.length - 50;
+  ftruncateSync(fd, short);
+  const file = readFileSync(s.path);
+  const tombstones = new Map([[0, tombstoneOf(journal.placed[0] as Placed)]]);
+  for (const piece of [64, undefined]) {
+    assert.throws(
+      () => [...journal.scan([3, 4, 5], piece)],
+      DirectoryChanged,
+      `scan, piece ${piece}`,
+    );
+    assert.throws(
+      () => journal.rewrite(s.dir, lock, tombstones, piece),
+      DirectoryChanged,
+      `rewrite, piece ${piece}`,
+    );
+  }
+  assert.ok(readFileSync(s.path).equals(file), "the old file stands, byte for byte");
+  assert.deepEqual(journal.placed, placed, "the index is as it was");
+  assert.equal(journal.rewrites, 0);
+  assert.equal(journal.fd, fd);
+  assert.deepEqual(s.stops, [], "no stop: the caller maps the error");
+});
+
+test("a chunk that cannot be made stops the call before the rename, as the error it is, with no descriptor left open", async () => {
+  const s = setup();
+  const { journal, lock } = await mixed(s);
+  const old = readFileSync(s.path);
+  const open = () => new Set(readdirSync("/dev/fd"));
+  const before = open();
+  function* broken() {
+    yield Buffer.alloc(10, 1);
+    throw new RangeError("a chunk cannot be made");
+  }
+  assert.throws(() => replaceFile(s.rounds, s.dir, lock, "journal", broken()), RangeError);
+  assert.deepEqual(
+    [...open()].filter((f) => !before.has(f)),
+    [],
+    "the tmp descriptor is closed",
+  );
+  assert.ok(readFileSync(s.path).equals(old), "the old journal stands");
+  assert.equal(s.rounds.failed, false, "a generator's error is not the guard's");
+  assert.deepEqual(s.stops, []);
+  assert.deepEqual(s.lines, []);
+  assert.equal(journal.length, old.length);
+});
+
+test("replaceFile writes every chunk whole and returns the new descriptor open for appending", async () => {
+  const s = setup();
+  const lock = openSync(s.dir, "r");
+  const fd = replaceFile(s.rounds, s.dir, lock, "journal", [
+    Buffer.from("ab"),
+    Buffer.alloc(0),
+    Buffer.from("cde"),
+  ]);
+  assert.equal(readFileSync(s.path).toString(), "abcde");
+  writeSync(fd, Buffer.from("f"));
+  assert.equal(readFileSync(s.path).toString(), "abcdef");
+  closeSync(fd);
+  closeSync(lock);
+});
+
+/**
+ * A short write under a file size limit (`ulimit -f`, as a volume that fills up gives one): the child
+ * rewrites a journal bigger than its limit and says what happened.
+ */
+function limited(dir: string, piece: number, positions: number[]) {
+  const script = `
+import { readdirSync, openSync } from "node:fs";
+import { createNodePlatform } from ${JSON.stringify(new URL("../../src/platform-node/platform.ts", import.meta.url).href)};
+import { Journal } from ${JSON.stringify(new URL("../../src/relay/journal.ts", import.meta.url).href)};
+import { Rounds } from ${JSON.stringify(new URL("../../src/relay/round.ts", import.meta.url).href)};
+const [dir, piece, positions] = [process.argv[1], Number(process.argv[2]), JSON.parse(process.argv[3])];
+const stops = [];
+const lines = [];
+const seam = { sync: async () => {}, write: () => 0, free: () => 1e12, stop: (c) => stops.push(c), now: Date.now };
+const rounds = new Rounds(seam, { info: (l) => lines.push(l), warning: (l) => lines.push(l), error: (l) => lines.push(l) });
+const relay = new Uint8Array(32).fill(5);
+const fd = openSync(dir + "/journal", "a+");
+const { journal } = await Journal.open(createNodePlatform(), rounds, fd, relay);
+const tombstones = new Map(positions.map((i) => [i, { id: journal.placed[i].id, kind: 3, channel: new Uint8Array(32) }]));
+const lock = openSync(dir, "r");
+const before = new Set(readdirSync("/dev/fd"));
+let threw = null;
+try { journal.rewrite(dir, lock, tombstones, piece); } catch (error) { threw = error.constructor.name; }
+const leaked = readdirSync("/dev/fd").filter((f) => !before.has(f));
+console.log(JSON.stringify({ threw, stops, failed: rounds.failed, leaked, rewrites: journal.rewrites }));
+`;
+  return spawnSync(
+    "sh",
+    [
+      "-c",
+      'ulimit -f 100; exec "$0" --input-type=module -e "$1" "$2" "$3" "$4"',
+      process.execPath,
+      script,
+      dir,
+      String(piece),
+      JSON.stringify(positions),
+    ],
+    { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" },
+  );
+}
+
+test("a short or failed write of the copy stops the relay with 75 before the rename: the old journal stands, whole (RLIMIT_FSIZE)", async () => {
+  for (const piece of [4 * 1024 * 1024, 65536, 4096]) {
+    const s = setup();
+    const first = await open(s.path, s);
+    // 130 records of about 1000 bytes, one tombstone at the first: the last chunk is a run of records, and with a piece of 64 KiB or 4 MiB the short count falls on it.
+    // above the 102,400 bytes the child may write (sh counts ulimit -f in KiB).
+    for (let i = 0; i < 130; i++)
+      first.journal.append({ kind: 3, signed: FILL(i, 900), sig: FILL(i, 64) });
+    closeSync(first.fd);
+    const original = readFileSync(s.path);
+    assert.ok(original.length > 102_400 + 4096);
+    const run = limited(s.dir, piece, [0]);
+    const result = JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "{}");
+    const label = `piece ${piece}: ${JSON.stringify(result)} ${run.stderr}`;
+    assert.equal(result.threw, "StorageFailed", label);
+    assert.deepEqual(result.stops, [75], label);
+    assert.equal(result.failed, true);
+    assert.deepEqual(result.leaked, [], "the tmp descriptor is closed");
+    assert.equal(result.rewrites, 0);
+    assert.ok(readFileSync(s.path).equals(original), `${label}: the old journal stands`);
+    const again = await open(s.path, s);
+    assert.equal(again.dropped, 0);
+    assert.equal(again.journal.placed.length, 130);
+  }
 });

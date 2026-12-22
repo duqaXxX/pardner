@@ -34,7 +34,7 @@ import {
   openHistorySeal,
 } from "./epochs.ts";
 import { type Frame, GET_MAX } from "./frames.ts";
-import { relayKeyId, signedId } from "./ids.ts";
+import { deviceId, relayKeyId, signedId } from "./ids.ts";
 import { labelBytes } from "./labels.ts";
 import { checkMemberEntry, decodeMemberEntry, type LoggedMember } from "./member-log.ts";
 import {
@@ -105,6 +105,8 @@ export type Out =
   /** `request`: the `get` a light reading took the message from, absent for one read in a pass (message search design 3.2: the caller routes by it). */
   | { do: "message"; message: Message; place: Place; position: number; request?: number }
   | { do: "deletion"; channel: Bytes; deletion: Deletion; position: number }
+  /** The entry at `position` makes these devices inactive: a `remove` names one, a `reset` drops every device it does not keep. Said again by every pass from 0. */
+  | { do: "removed"; devices: Bytes[]; position: number }
   | { do: "rest"; first: boolean }
   /** The bots of the person the relay says are connected, as it says it (bot lights design 3.4): an app's alone, a bot's link never reaches it. */
   | { do: "present"; bots: Bytes[] }
@@ -624,8 +626,14 @@ export class Reading {
       if (!v.ok) return bad("a device entry");
       if (this.#log.length === 0 && !bytesEqual(v.value.id, person))
         return this.#fault("not the person I was given");
+      const before = activeDevices(platform, this.#log);
       this.#log.push(v.value);
       this.#unlock();
+      const after = activeDevices(platform, this.#log);
+      const devices = [...before]
+        .filter(([id]) => !after.has(id))
+        .map(([, d]) => deviceId(platform, d.signing, d.receiving));
+      if (devices.length) return [{ do: "removed", devices, position }];
     } else if (kind === 2) {
       const d = decodeMemberEntry(signed);
       if (!d.ok) return bad("a member entry");

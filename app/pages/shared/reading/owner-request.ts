@@ -99,46 +99,92 @@ function compareKeys(a: string, b: string): number {
 }
 
 /**
+ * The most characters a request's input is written in. A request is at most one frame (1 MiB) and a flat input is about its own size,
+ * but nesting multiplies it: one frame nested 509 levels writes 0.49 billion characters (measured), so none is written past this.
+ */
+const MAX_INDENTED = 2 * 1024 * 1024;
+
+/** Thrown inside `indented` once the text would pass its limit. */
+class TooLong extends Error {}
+
+/**
  * Indented JSON with the keys in Foundation's order, as the terminal's reader writes it: ` : ` after a key, and an empty list or object as two
  * line ends. Numbers are written as JavaScript writes them (`0.1`), where Foundation writes 17 digits (`0.10000000000000001`): the bot's own text.
+ * `undefined` when the text would be longer than `limit` characters: it is counted as it is written, so a value that nests wide never builds.
+ * The cap counts the text before marking: `shown` writes hidden and control code points as numbers, so the text a card draws may run longer.
  */
-export function indented(value: unknown, depth = 0): string {
-  const inner = "  ".repeat(depth + 1);
-  const close = "  ".repeat(depth);
-  const wrap = (open: string, end: string, lines: string[]) =>
-    lines.length === 0
-      ? `${open}\n\n${close}${end}`
-      : `${open}\n${inner}${lines.join(`,\n${inner}`)}\n${close}${end}`;
-  if (Array.isArray(value))
-    return wrap(
-      "[",
-      "]",
-      value.map((item) => indented(item, depth + 1)),
-    );
-  if (isRecord(value))
-    return wrap(
-      "{",
-      "}",
-      Object.keys(value)
-        .sort(compareKeys)
-        .map((key) => `${JSON.stringify(key)} : ${indented(value[key], depth + 1)}`),
-    );
-  return JSON.stringify(value);
+export function indented(value: unknown, limit = MAX_INDENTED): string | undefined {
+  let left = limit;
+  const spend = (length: number) => {
+    left -= length;
+    if (left < 0) throw new TooLong();
+  };
+  const write = (item: unknown, depth: number): string => {
+    const inner = "  ".repeat(depth + 1);
+    const close = "  ".repeat(depth);
+    const wrap = (open: string, end: string, lines: string[]) => {
+      if (lines.length === 0) {
+        spend(open.length + 2 + close.length + end.length);
+        return `${open}\n\n${close}${end}`;
+      }
+      // What the lines are joined with, and what stands around them; the lines' own text was spent as each was written.
+      spend(
+        open.length +
+          1 +
+          inner.length +
+          (lines.length - 1) * (2 + inner.length) +
+          1 +
+          close.length +
+          end.length,
+      );
+      return `${open}\n${inner}${lines.join(`,\n${inner}`)}\n${close}${end}`;
+    };
+    if (Array.isArray(item))
+      return wrap(
+        "[",
+        "]",
+        item.map((entry) => write(entry, depth + 1)),
+      );
+    if (isRecord(item))
+      return wrap(
+        "{",
+        "}",
+        Object.keys(item)
+          .sort(compareKeys)
+          .map((key) => {
+            const name = `${JSON.stringify(key)} : `;
+            spend(name.length);
+            return `${name}${write(item[key], depth + 1)}`;
+          }),
+      );
+    const leaf = JSON.stringify(item);
+    spend(leaf.length);
+    return leaf;
+  };
+  try {
+    return write(value, 0);
+  } catch (error) {
+    if (error instanceof TooLong) return undefined;
+    throw error;
+  }
 }
 
 /** The request of a kind 9 body (`{request, title}`), or `undefined` when it does not read as one of the six types or nests past what the system's JSON reader takes. */
-export function readOwnerRequest(json: string): OwnerRequest | undefined {
+export function readOwnerRequest(json: string, limit = MAX_INDENTED): OwnerRequest | undefined {
   const body = parseObject(json);
   try {
-    return decode(body);
+    return decode(body, limit);
   } catch {
-    // Reached by no body tried: one of a whole frame (1 MiB) nested 509 levels writes an input text of 0.49 billion characters (measured), near the
-    // longest string the engine makes (0.54 billion), and a `RangeError` there is a request that cannot be drawn.
+    // Reached by no body tried: the input's text is bounded (`MAX_INDENTED`) and the nesting is refused by `parseObject`; an engine limit
+    // met all the same is a request that cannot be drawn.
     return undefined;
   }
 }
 
-function decode(body: Record<string, unknown> | undefined): OwnerRequest | undefined {
+function decode(
+  body: Record<string, unknown> | undefined,
+  limit: number,
+): OwnerRequest | undefined {
   const r = body?.request;
   if (!isRecord(r) || typeof r.type !== "string") return undefined;
   switch (r.type) {
@@ -184,16 +230,20 @@ function decode(body: Record<string, unknown> | undefined): OwnerRequest | undef
         selection: { model: selection.model, effort: selection.effort, bypass: selection.bypass },
       };
     }
-    case "permission":
+    case "permission": {
       if (typeof r.toolName !== "string" || !isRecord(r.input)) return undefined;
+      // An input too long to write is a request that cannot be drawn: it has no controls, never an Allow beside a cut text.
+      const input = indented(r.input, limit);
+      if (input === undefined) return undefined;
       return {
         is: "permission",
         toolName: r.toolName,
-        input: indented(r.input),
+        input,
         ...optional("title", r.title),
         ...optional("description", r.description),
         ...optional("plan", r.plan),
       };
+    }
     case "question": {
       if (!Array.isArray(r.questions)) return undefined;
       const questions: RequestQuestion[] = [];

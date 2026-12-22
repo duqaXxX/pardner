@@ -105,7 +105,7 @@ export class SealsFile {
   /** Writes the file again with `records` alone, renamed over the old one before it returns (deletion design 3.5). */
   rewrite(dir: string, lock: number, records: readonly SealRecord[]): void {
     const bytes = Buffer.concat([this.#header, ...records.map((r) => entry(this.#platform, r))]);
-    const fd = replaceFile(this.#rounds, dir, lock, "seals", bytes);
+    const fd = replaceFile(this.#rounds, dir, lock, "seals", [bytes]);
     this.#rounds.close(this.#fd);
     this.#fd = fd;
   }

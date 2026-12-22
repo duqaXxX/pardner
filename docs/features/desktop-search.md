@@ -98,7 +98,9 @@ The full list
 - A card shows the sender, `#<channel>` or `Thread in #<channel>`, the date and time and the line around the match with
   the match marked. Above the cards a line says `Searching older messages…` with a bar of the share of candidates
   opened, then `Searched all messages · <n> results`, and `<k> messages could not be searched` when some could not be
-  opened. An empty list says `No message says “<q>” <scope>.`, and a list the history changed under says
+  opened. When the app could not read a channel the search covers, because a message in it is not one Pardner can
+  handle, a line `<c> channels could not be searched` (`1 channel could not be searched` for one) follows it, in a
+  search of one channel and in one of a thread too. The line appears even when no message was listed. An empty list says `No message says “<q>” <scope>.`, and a list the history changed under says
   `The search stopped because the history changed. Search again.`
 - The list and the dropdown move once for each batch of up to 256 messages, not for each message.
 - A new run, from a filter or a refinement typed under the list, starts its list at the top.

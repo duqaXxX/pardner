@@ -797,7 +797,7 @@ test("a copy of a removed device's message, placed after the removal and read wh
 
 test("device pairing 3.4, 3.6 addDevice builds an entry the log accepts and sends nothing", () => {
   const s = scene();
-  const r = rig(s);
+  const r = rig(s, {}, s.alice.first); // M1: only an app signs an add, and the scene's bot is not one
   r.connect();
   const other = keyed();
   const proof = makeProof(platform, other.sign, s.alice.id, other.device);
@@ -806,7 +806,7 @@ test("device pairing 3.4, 3.6 addDevice builds an entry the log accepts and send
   const verdict = checkDeviceEntry(platform, s.log, built.value.signed, built.value.sig);
   assert.ok(verdict.ok);
   assert.deepEqual(verdict.value.id, built.value.id);
-  assert.equal((verdict.value.entry as { signer: Bytes }).signer.join(), s.bot.id.join());
+  assert.equal((verdict.value.entry as { signer: Bytes }).signer.join(), s.alice.first.id.join());
 });
 
 test("device pairing 3.4 addDevice refuses a proof for another person and a device already named", () => {
@@ -828,10 +828,10 @@ test("device pairing 3.4 addDevice refuses a proof for another person and a devi
 
 test("device pairing 3.9 removeDevice builds a remove the log accepts, and refuses this device", () => {
   const s = scene();
-  const r = rig(s);
+  const r = rig(s, {}, s.alice.first); // M1: only an app signs a remove
   r.connect();
-  assert.deepEqual(r.link.removeDevice(s.bot.id, 5), { ok: false, error: "bad-input" });
-  const built = r.link.removeDevice(s.alice.first.id, 5);
+  assert.deepEqual(r.link.removeDevice(s.alice.first.id, 5), { ok: false, error: "bad-input" });
+  const built = r.link.removeDevice(s.bot.id, 5);
   assert.ok(built.ok);
   assert.ok(checkDeviceEntry(platform, s.log, built.value.signed, built.value.sig).ok);
 });

@@ -138,6 +138,7 @@ export const outbox = (
     outboxes: { [CHANNEL_ID]: items },
     undelivered: { [CHANNEL_ID]: undelivered },
     faulted: [],
+    unreadable: [],
   });
 
 /** A kind 10 item of the outbox that answers the request `ref`. */

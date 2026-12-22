@@ -248,6 +248,8 @@ test("an event reaches a page only if its kind hears it, and the gate follows th
           is: event === "link:reading" ? "loaded" : "paired",
           outboxes: {},
           undelivered: {},
+          faulted: [],
+          unreadable: [],
         } as never);
     return heard.sort();
   };

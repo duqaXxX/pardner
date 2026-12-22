@@ -94,7 +94,7 @@ function system() {
     world: () => ({
       reading: conversation(),
       devices: devices(),
-      channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] },
+      channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
     }),
     changes: () => () => {},
     frame: (run) => {

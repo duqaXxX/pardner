@@ -143,9 +143,11 @@ const texts = memo((p: Permission): Texts => {
   const rest = Object.entries(fields).filter(
     ([key, value]) => key !== "command" && !(key === "description" && value === p.description),
   );
+  // Never `undefined` for a non-empty `rest`: it is part of the input, which `readOwnerRequest` wrote under the same limit.
+  const more = rest.length > 0 ? indented(Object.fromEntries(rest)) : undefined;
   return {
     command: { ...text, folds: foldsCommand(text.full) },
-    ...(rest.length > 0 && { rest: marked(indented(Object.fromEntries(rest))) }),
+    ...(more !== undefined && { rest: marked(more) }),
   };
 });
 

@@ -90,6 +90,16 @@ type MessageOut = Extract<Out, { do: "message" }>;
 /** Settings read back from a message of the bot's own, with the message's position in the relay's sequence. */
 type ReadBack = { settings: ThreadSettings; position: number };
 
+/** A prompt handed on and not answered: where it is, and whether it went to the core. */
+interface Turn {
+  channel: Bytes;
+  thread: string;
+  ref: Reference;
+  root: Reference | undefined;
+  /** It went to `target.message`: a panel or `/open` request, which has no session, did not. */
+  core?: true;
+}
+
 /** The message the bot waits to read, and the blobs of it it holds, by hex id: `"gone"` is one the relay did not give (design 3.3). */
 interface Wait {
   out: MessageOut;
@@ -277,11 +287,10 @@ export class Inbound {
   #channels = new Map<string, Bytes>(); // the channel of each prompt or reply read, for the notices of `caughtUp`
   #replies = new Map<string, { name: Bytes; text: string }>(); // by prompt: its answer's name and the text of its replies
   #answered = new Set<string>(); // the prompts of this process that have their answer queued
-  #turns = new Map<
-    string,
-    { channel: Bytes; thread: string; ref: Reference; root: Reference | undefined }
-  >(); // the prompts handed on and not answered: the turns a deletion may touch, with the thread each is in
-  #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion, which a prompt or reply into the thread waits for
+  #turns = new Map<string, Turn>(); // the prompts handed on and not answered: the turns a deletion may touch, with the thread each is in
+  #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion or a removal's stop, which a prompt or reply into the thread waits for
+  #byDevice = new Map<string, Set<string>>(); // a sender's hex id -> the `channel/thread` it handed a prompt to the core in, in this process: what a removal stops, kept after the answer (a background task outlives its turn)
+  #stopped: ((ref: ThreadRef) => Promise<void>) | undefined; // the provider's line for a thread a removal stopped
   // The bot's own lines read back that are still open, by the text's name: its channel and the newest body read.
   #lines = new Map<
     string,
@@ -305,9 +314,13 @@ export class Inbound {
     );
   }
 
-  /** Opens the way to the core (`ChatProvider.start`); `undefined` closes it. */
-  start(target: ChatInbound | undefined): void {
+  /**
+   * Opens the way to the core (`ChatProvider.start`); `undefined` closes it. `stopped` writes the line of a thread
+   * the stop of a removal stopped (the provider's own way of writing into a thread).
+   */
+  start(target: ChatInbound | undefined, stopped?: (ref: ThreadRef) => Promise<void>): void {
     this.#target = target;
+    this.#stopped = stopped;
   }
 
   /** Records a request the bot wrote, so that the owner's reply to it reaches `answer`. */
@@ -383,6 +396,8 @@ export class Inbound {
       this.#chain = this.#chain
         .then(() => this.#deleted(out))
         .catch(() => this.#o.log("relay: a deletion was not taken"));
+    } else if (out.do === "removed") {
+      this.#removed(out);
     } else if (out.do === "rest") {
       if (out.first) {
         this.#queue(undefined, this.#reader.caughtUp());
@@ -613,7 +628,13 @@ export class Inbound {
     for (const n of notices) {
       const to = channel ?? this.#channels.get(refKey(n.re));
       if (to)
-        this.#put(to, { kind: n.kind, re: n.re, thread: n.thread, name: n.name, content: "{}" });
+        this.#put(to, {
+          kind: n.kind,
+          re: n.re,
+          thread: n.thread,
+          name: n.name,
+          content: n.why ? JSON.stringify({ why: n.why }) : "{}",
+        });
       else this.#o.log("relay: a notice had no channel");
     }
     if (notices.some((n) => n.kind !== 3)) this.#persist().catch(this.#stored); // a start is stored when it is read back
@@ -655,6 +676,13 @@ export class Inbound {
     }
     for (const [key, w] of [...this.waiting])
       if (over(w.ref.channel, w.ref.thread)) this.end(this.#nameOf(key));
+    for (const [device, sent] of this.#byDevice) {
+      for (const key of sent) {
+        const slash = key.indexOf("/");
+        if (over(key.slice(0, slash), key.slice(slash + 1))) sent.delete(key);
+      }
+      if (sent.size === 0) this.#byDevice.delete(device);
+    }
     const keys = [...ended].map((thread) => `${at}/${thread}`);
     const close: Promise<void> = (async () => {
       try {
@@ -666,6 +694,52 @@ export class Inbound {
       for (const key of keys) if (this.#closing.get(key) === close) this.#closing.delete(key);
     });
     for (const key of keys) this.#closing.set(key, close);
+  }
+
+  /**
+   * The log removed devices (a `remove` or a `reset`), read at its place: what they sent and the bot has not handed
+   * on is said not read (`BotReader.removed`), and what they handed on is stopped (SD 5.8 condition 3, design of
+   * 2026-12-22, M2). Not in the chain, as `#deleted`'s close is not: no channel's hand-ons wait behind an interrupt.
+   * `#gone`, set here before any hand-on of the chain runs, makes `#handOn` refuse what is still waiting there.
+   * Each thread the devices touched is stopped and closed once, whatever the number of devices that shared it, and
+   * is registered in `#closing`, so that a prompt of an active device that arrives meanwhile waits and goes to the
+   * next session. A removal read again (a new incarnation rewinds the reading) stops nothing: `removed` returns no
+   * device it already holds.
+   */
+  #removed(out: Extract<Out, { do: "removed" }>): void {
+    const { devices, refused } = this.#reader.removed(out.devices);
+    for (const { channel, notices } of refused) this.#queue(channel, notices);
+    const gone = (device: Bytes) => devices.some((d) => bytesEqual(d, device));
+    for (const [key, turn] of this.#turns) {
+      if (!turn.core || !gone(turn.ref.device)) continue;
+      this.#turns.delete(key);
+      this.#answered.add(key); // the core's `handled` writes no answer
+      this.#replies.delete(key);
+      this.#queue(turn.channel, this.#reader.cutNow(turn.ref, turn.root, "removed"));
+    }
+    const threads = new Set<string>();
+    for (const device of devices) {
+      for (const thread of this.#byDevice.get(toHex(device)) ?? []) threads.add(thread);
+      this.#byDevice.delete(toHex(device));
+    }
+    const target = this.#target;
+    if (!target) return;
+    for (const key of threads) {
+      const slash = key.indexOf("/");
+      const ref = { channel: key.slice(0, slash), thread: key.slice(slash + 1) };
+      const earlier = this.#closing.get(key); // a deletion's close or an earlier stop of the thread: never rejects
+      const stop: Promise<void> = (async () => {
+        await earlier;
+        try {
+          if (await target.stop(ref, { quiet: true, close: true })) await this.#stopped?.(ref);
+        } catch {
+          this.#o.log("relay: the core did not take the stop of a removal");
+        }
+      })().finally(() => {
+        if (this.#closing.get(key) === stop) this.#closing.delete(key);
+      });
+      this.#closing.set(key, stop);
+    }
   }
 
   /** The name of the request a `waiting` key holds: the key is the bot's device and the name, each as `refKey` writes it. */
@@ -715,6 +789,14 @@ export class Inbound {
 
   /** Starts the hand-on and returns at once: the chain keeps the order of the calls, and a turn never holds the reading (C7). */
   #handOn(run: Prompt, channel: Bytes): void {
+    // The sender's removal was read since the hand-on was queued, or while it waited for a close: judged again at the last
+    // moment before the agent gets it (SD 5.8 condition 3). Said not read, never run.
+    const refused = this.#reader.refuse(run);
+    if (refused) {
+      run.files.splice(0);
+      this.#queue(channel, refused);
+      return;
+    }
     const body = parse(run.body.content);
     const { device, name } = run.ref;
     const id = toHex(device) + toHex(name);
@@ -733,12 +815,13 @@ export class Inbound {
       void this.#answer(run, run.answers, body, channel);
       return;
     }
-    this.#turns.set(refKey(run.ref), {
+    const turn: Turn = {
       channel,
       thread: thread ?? id,
       ref: run.ref,
       root: run.thread,
-    });
+    };
+    this.#turns.set(refKey(run.ref), turn);
     const target = this.#target;
     if (!target || typeof body?.text !== "string") {
       this.#o.log("relay: a prompt was not handed on");
@@ -774,7 +857,13 @@ export class Inbound {
       void this.#finish(run, channel, thread ?? id, why, undefined, !!thread);
       return;
     }
-    this.#latest.set(`${toHex(channel)}/${thread ?? id}`, run.ref);
+    // Past the panel and `/open` branches: what reaches the core's `message` is what a removal stops (`#byDevice`) and cuts (`core`).
+    const where = `${toHex(channel)}/${thread ?? id}`;
+    this.#latest.set(where, run.ref);
+    turn.core = true;
+    const sent = this.#byDevice.get(toHex(run.ref.device)) ?? new Set<string>();
+    sent.add(where);
+    this.#byDevice.set(toHex(run.ref.device), sent);
     let built: Promise<PromptContent | null> | undefined; // the files are taken once
     const message: InboundMessage = {
       ref: { channel: toHex(channel), thread: thread ?? id },

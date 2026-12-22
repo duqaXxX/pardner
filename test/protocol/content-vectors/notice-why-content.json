@@ -1,0 +1,86 @@
+{
+  "structure": "notice-why-content",
+  "version": 1,
+  "source": "removed-device authority design (2026-12-22, M3), advisory GHSA-6w55-5m3h-wwr7. `content` is the JSON of a kind 6 (cut) or a kind 7 (not read) message, which both said `{}` before; `why` is what a reader takes from it: `removed` only for the string `removed` in the field `why`, none for any other value or a missing field. A reader skips a `why` it does not know and draws the notice as before, so a bot and an app of different ages agree on what the message is. `written` marks the content the bot writes for a removal (the relay chat's tests rebuild it and compare it); the bot writes `{}` for every other cut or not-read",
+  "cases": [
+    {
+      "name": "kind 6, removal",
+      "kind": 6,
+      "content": {
+        "why": "removed"
+      },
+      "why": "removed",
+      "written": true
+    },
+    {
+      "name": "kind 7, removal",
+      "kind": 7,
+      "content": {
+        "why": "removed"
+      },
+      "why": "removed",
+      "written": true
+    },
+    {
+      "name": "kind 6, no reason",
+      "kind": 6,
+      "content": {},
+      "why": null
+    },
+    {
+      "name": "kind 7, no reason",
+      "kind": 7,
+      "content": {},
+      "why": null
+    },
+    {
+      "name": "kind 6, a number",
+      "kind": 6,
+      "content": {
+        "why": 5
+      },
+      "why": null
+    },
+    {
+      "name": "kind 7, a number",
+      "kind": 7,
+      "content": {
+        "why": 5
+      },
+      "why": null
+    },
+    {
+      "name": "kind 6, a word it does not know",
+      "kind": 6,
+      "content": {
+        "why": "lost"
+      },
+      "why": null
+    },
+    {
+      "name": "kind 7, another case of the word",
+      "kind": 7,
+      "content": {
+        "why": "Removed"
+      },
+      "why": null
+    },
+    {
+      "name": "kind 7, null",
+      "kind": 7,
+      "content": {
+        "why": null
+      },
+      "why": null
+    },
+    {
+      "name": "kind 6, a field it does not know beside the reason",
+      "kind": 6,
+      "content": {
+        "why": "removed",
+        "since": 3
+      },
+      "why": "removed"
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import { NEW_ENTRY, withChoice } from "../../../app/pages/requests/cards/entry.t
 import { cardState } from "../../../app/pages/requests/cards/state.ts";
 import { createAnswers } from "../../../app/pages/requests/cards/store.ts";
 import { hexOf } from "../reading/fixtures.ts";
-import { bash, CHANNEL_ID, item, REQUEST, session } from "./rig.ts";
+import { ALICE_ID, BOT_ID, bash, CHANNEL_ID, item, REQUEST, ROOT, session } from "./rig.ts";
 
 const ALLOW = { type: "permission", allow: true } as const;
 
@@ -77,6 +77,20 @@ test("a press marks the entry before the call, sends the reply once and a second
   assert.ok(r.changes() > 0);
 });
 
+// Advisory vvg6, F35: a listener of the store that throws must keep neither the others nor the answer from going out.
+test("a listener that throws keeps neither the other listeners nor the answer from going out", () => {
+  const r = rig();
+  r.answers.subscribe(() => {
+    throw new Error("a broken listener");
+  });
+  let heard = 0;
+  r.answers.subscribe(() => heard++);
+  assert.throws(() => r.answers.press(r.card.request, ALLOW), /a broken listener/);
+  assert.equal(r.calls.length, 1, "the answer is sent");
+  assert.equal(heard, 1, "the listener after the broken one is told");
+  assert.equal(r.state().is, "sending");
+});
+
 test("a press with no answer sends nothing and holds nothing", () => {
   const r = rig();
   r.answers.press(r.card.request, undefined);
@@ -120,6 +134,43 @@ test("the outbox that listed the name ends the flight for good, with no card to 
   assert.equal(r.state().is, "open");
 });
 
+// Advisory vvg6, F35 (the class of the listener above): a pass over the held entries that stops at the first one that throws leaves the rest unnoted.
+test("a held entry whose change makes a listener throw does not keep the other held entries from hearing the outbox", async () => {
+  const r = rig();
+  r.card.deliver(
+    9,
+    2,
+    { thread: ALICE_ID + ROOT.name, request: bash({ command: "ls" }), title: "Allow Bash?" },
+    6,
+    { re: [1, 1] },
+  );
+  const second = r.card.reading.channels
+    .get(CHANNEL_ID)
+    ?.messages.find((m) => m.key === BOT_ID + hexOf(6, 16));
+  assert.ok(second, "the second request is read");
+  r.answers.press(r.card.request, ALLOW);
+  r.answers.press(second, ALLOW);
+  r.calls[0]?.end(queued(7));
+  r.calls[1]?.end(queued(8));
+  await ticks();
+  r.answers.subscribe(() => {
+    throw new Error("a broken listener");
+  });
+  assert.throws(
+    () => r.outbox([item(7), { ...item(8), re: { device: BOT_ID, name: second.name } }]),
+    /a broken listener/,
+  );
+  for (const [request, name] of [
+    [r.card.request, 7],
+    [second, 8],
+  ] as const)
+    assert.deepEqual(r.answers.entry(request).send, {
+      is: "queued",
+      name: hexOf(name, 16),
+      listed: true,
+    });
+});
+
 test("a name the outbox listed before the call answered counts too", async () => {
   const r = rig();
   r.answers.press(r.card.request, ALLOW);
@@ -128,6 +179,29 @@ test("a name the outbox listed before the call answered counts too", async () =>
   await ticks();
   r.outbox([]);
   assert.equal(r.state().is, "open");
+});
+
+test("a listener that throws when the call ends does not keep the outbox's earlier listing from being noted", async (t) => {
+  // The throw comes out of the call's end as a rejection nobody holds: this test holds it.
+  const runners = process.listeners("unhandledRejection");
+  const rejected: unknown[] = [];
+  process.removeAllListeners("unhandledRejection");
+  process.on("unhandledRejection", (error) => rejected.push(error));
+  t.after(() => {
+    process.removeAllListeners("unhandledRejection");
+    for (const listener of runners) process.on("unhandledRejection", listener);
+  });
+  const r = rig();
+  r.answers.press(r.card.request, ALLOW);
+  r.outbox([item(7)]);
+  r.answers.subscribe(() => {
+    throw new Error("a thread that cannot be judged");
+  });
+  r.calls[0]?.end(queued(7));
+  await ticks();
+  r.outbox([]);
+  assert.equal(r.state().is, "open");
+  assert.equal(rejected.length, 1, "the first error is still thrown, after the second step ran");
 });
 
 test("a change of the owner's choices is held and told", () => {

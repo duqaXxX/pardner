@@ -314,6 +314,36 @@ test("a search lists its candidates, opens a batch and stops", async () => {
   assert.equal(link.names().at(-1), "floor");
 });
 
+test("a search's list carries the number of channels the link could not read, asked after the list, and only when there is one", async () => {
+  const candidate = { position: 4 };
+  const {
+    connection: c,
+    link,
+    given,
+  } = running({
+    searchCandidates: () => [candidate],
+    searchUnreadable: () => 2,
+  });
+  assert.deepEqual(await c.searchCandidates({ channel }, {}), {
+    is: "candidates",
+    list: [candidate],
+    unreadable: 2,
+  });
+  assert.deepEqual(given("searchUnreadable"), [{ channel }]);
+  assert.deepEqual(link.names(), ["start", "searchCandidates", "searchUnreadable"]);
+  const none = running({ searchCandidates: () => [candidate], searchUnreadable: () => 0 });
+  assert.deepEqual(await none.connection.searchCandidates({}, {}), {
+    is: "candidates",
+    list: [candidate],
+  });
+  const refused = running({ searchCandidates: () => "bad-input", searchUnreadable: () => 1 });
+  assert.deepEqual(await refused.connection.searchCandidates({}, {}), {
+    is: "refused",
+    why: "bad-input",
+  });
+  assert.deepEqual(refused.link.names(), ["start", "searchCandidates"], "a refusal counts nothing");
+});
+
 test("through the real link, before it has read anything, pages and searches are not ready", async () => {
   const { connection: c, events } = connection();
   c.start();

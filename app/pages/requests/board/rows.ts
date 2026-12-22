@@ -25,6 +25,7 @@ import {
   newestPrompt,
   type Thread,
   threadState,
+  whyStopped,
 } from "../../shared/reading/thread.ts";
 import * as lines from "../../shared/rows/line.ts";
 import { commandLine, shownLine, THEN_BYPASS, toolSubject } from "../cards/text.ts";
@@ -275,6 +276,12 @@ function lastReply(thread: Thread): Detail | undefined {
   return undefined;
 }
 
+/** The words of why a removal stopped or refused the prompt `prompt`, which stand where the last reply would. */
+function stoppedDetail(thread: Thread, prompt: Message | undefined): Detail | undefined {
+  const text = prompt && whyStopped(thread, prompt.key);
+  return text ? { text, monospaced: false } : undefined;
+}
+
 /**
  * When the work a running row shows began: the oldest start among the prompts whose turn runs and the prompts an open call names, so a
  * call after the turn's end, a word typed meanwhile or a prompt sent meanwhile never restarts it; a scheduled run's line newer than
@@ -345,7 +352,7 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
     group: thread.state === "unknown" ? "active" : (thread.state ?? "active"),
     chip: status === "cut" ? "Interrupted" : status === "not-read" ? "Not run" : "Ended",
     time: { is: "ended", at },
-    ...detailed(lastReply(thread)),
+    ...detailed(stoppedDetail(thread, prompt) ?? lastReply(thread)),
   };
 }
 

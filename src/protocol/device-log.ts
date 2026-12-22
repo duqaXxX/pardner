@@ -315,13 +315,14 @@ export function checkDeviceEntry(
   const signer = idKey(e.signer);
   const before = keysOf(...s.devices.values(), ...s.recoveries.values());
   const rule = ((): DeviceRule | null => {
+    // Only an active app enrols or removes a device: a bot's key sits on a machine that runs an agent.
+    const app = s.active.has(signer) && s.devices.get(signer)?.kind === "app";
     if (e.kind === "add") {
       const id = idKey(deviceId(platform, e.device.signing, e.device.receiving));
-      if (!s.active.has(signer) || s.active.has(id) || s.removed.has(id)) return "authority";
+      if (!app || s.active.has(id) || s.removed.has(id)) return "authority";
       return reused(keysOf(e.device), before) ? "key named" : null;
     }
-    if (e.kind === "remove")
-      return s.active.has(signer) && s.active.has(idKey(e.device)) ? null : "authority";
+    if (e.kind === "remove") return app && s.active.has(idKey(e.device)) ? null : "authority";
     if (signer !== s.recovery) return "authority";
     const named = e.newDevice
       ? idKey(deviceId(platform, e.newDevice.device.signing, e.newDevice.device.receiving))

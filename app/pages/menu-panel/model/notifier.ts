@@ -12,7 +12,7 @@ import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import type { ReadingStore } from "../../shared/reading/store.ts";
+import { callEach, type ReadingStore } from "../../shared/reading/store.ts";
 import { buttonsOf, doneNote, readNoteId, requestNote, requestNoteId } from "./notes.ts";
 import { type Change, changes, type Held, newest, type Place, threadAt } from "./plan.ts";
 
@@ -238,7 +238,18 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
     });
     held = found.held;
     seen = newest(now, seen);
-    for (const change of found.changes) apply(change);
+    // One change that fails, or a thread that could not be judged, leaves the others applied; the first error is thrown after them.
+    const { failed } = found;
+    callEach([
+      ...found.changes.map((change) => () => apply(change)),
+      ...(failed
+        ? [
+            () => {
+              throw failed.error;
+            },
+          ]
+        : []),
+    ]);
   }
 
   function answer(place: Place, key: string, button: Events["notify:press"]["button"]): boolean {

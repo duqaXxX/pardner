@@ -64,12 +64,12 @@ export class Deck {
   #next = 1;
   readonly #positions = new Map<string, number>();
 
-  /** One message; `body` undefined is a content this device cannot open. A thread is named in the header and in the content. */
+  /** One message; `body` undefined is a content this device cannot open, a string is the content as it is written. A thread is named in the header and in the content. */
   send(
     kind: number,
     channel: number,
     sender: number,
-    body: object | undefined,
+    body: object | string | undefined,
     seconds: number,
     options: SendOptions = {},
   ): Ref {
@@ -82,7 +82,10 @@ export class Deck {
       name,
       position: place,
       time: at(seconds),
-      text: body && { ...(options.thread && { thread: keyOf(options.thread) }), ...body },
+      text:
+        typeof body === "string"
+          ? body
+          : body && { ...(options.thread && { thread: keyOf(options.thread) }), ...body },
       ...(options.to !== undefined && { to: options.to }),
       ...(options.re && { re: options.re }),
       ...(options.thread && { thread: options.thread }),
@@ -114,12 +117,12 @@ export class Deck {
     this.send(3, channel, BOT, {}, seconds, { re: prompt });
   }
 
-  cut(prompt: Ref, channel: number, seconds: number): void {
-    this.send(6, channel, BOT, {}, seconds, { re: prompt });
+  cut(prompt: Ref, channel: number, seconds: number, body: object = {}): void {
+    this.send(6, channel, BOT, body, seconds, { re: prompt });
   }
 
-  notRead(prompt: Ref, channel: number, seconds: number): void {
-    this.send(7, channel, BOT, {}, seconds, { re: prompt });
+  notRead(prompt: Ref, channel: number, seconds: number, body: object = {}): void {
+    this.send(7, channel, BOT, body, seconds, { re: prompt });
   }
 
   answer(prompt: Ref, root: Ref, channel: number, seconds: number, markdown = "Done."): void {

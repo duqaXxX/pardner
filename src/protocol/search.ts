@@ -6,7 +6,7 @@
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import type { MessageHeader, Reference } from "./messages.ts";
-import { membersOf, threadsOf } from "./paging.ts";
+import { membersOf, type Thread, threadsOf } from "./paging.ts";
 import type { Stub } from "./reading.ts";
 
 // The kinds a search reads (S7): a text, a prompt, the whole answer and a request. A part (4) joins them while no answer closes it.
@@ -56,7 +56,7 @@ export function candidatesOf(
   );
   const from = new Set((filters.from ?? []).map(idKey));
   // Built on the first candidate that has a thread: a channel of loose messages never pays for it.
-  let threads: Map<string, Stub[]> | undefined;
+  let threads: Map<string, Thread> | undefined;
   const roots = new Map<string, number | undefined>();
   /** The oldest stub that is the kind 2 root of the key `thread` names: `threadsOf` lists by `heads` order, and a kind 1 or 11 stub with a `to` opens a thread there too. */
   const rootOf = (thread: Reference): number | undefined => {
@@ -67,7 +67,7 @@ export function candidatesOf(
         key,
         threads
           .get(key)
-          ?.find(
+          ?.members.find(
             ({ h }) =>
               h.kind === KIND_PROMPT &&
               !h.thread &&

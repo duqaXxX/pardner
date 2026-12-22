@@ -88,8 +88,10 @@ export type Created = { is: "created" | "not-saved"; channel: Bytes } | Refused<
 /** `gone`: the file can no longer be read. `ended`: nothing was learned about it, so asking again is right. */
 export type Fetched = { is: "file"; bytes: Bytes } | { is: "gone" } | Ended;
 export type Paged = { is: "asked"; page: number } | Refused<Extract<PageAnswer, string>>;
+/** `unreadable`: how many channels of the scope the link could not read and a search skipped; left out when none. */
 export type Candidates =
-  { is: "candidates"; list: SearchCandidate[] } | Refused<"not-ready" | "bad-input">;
+  | { is: "candidates"; list: SearchCandidate[]; unreadable?: number }
+  | Refused<"not-ready" | "bad-input">;
 export type SearchOpened = { is: "asked" } | Refused<Extract<SearchAnswer, string>>;
 /** What a recovery reads of the log (recovery design 2.6): every epoch, the keys the log named and the current one. */
 export interface RecoveryReading {
@@ -427,11 +429,13 @@ export class RelayConnection {
     });
   }
 
-  /** The messages a search would open, newest first. */
+  /** The messages a search would open, newest first, and how many channels of its scope it skipped because the link could not read them. */
   searchCandidates(scope: SearchScope, filters: SearchFilters): Promise<Candidates> {
     return this.#call<Candidates>({ is: "ended" }, (answer) => {
       const list = this.#link.searchCandidates(scope, filters, this.#time());
-      answer(typeof list === "string" ? { is: "refused", why: list } : { is: "candidates", list });
+      if (typeof list === "string") return answer({ is: "refused", why: list });
+      const unreadable = this.#link.searchUnreadable(scope); // after the list: a channel it put in the set counts
+      answer({ is: "candidates", list, ...(unreadable > 0 && { unreadable }) });
     });
   }
 

@@ -1,6 +1,6 @@
 /**
  * What `link:channels` carries (P1 design 3.2): the cases
- * on the outbox, the creation and the channels' faults.
+ * on the outbox, the creation, the channels' faults and the channels the link could not read.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -100,10 +100,12 @@ test("an ended connection leaves the refusals the screen has not taken, and noth
   outbox(board, 1, item(1, "refused"));
   creating(board, 0xc1);
   board.take({ do: "channel-fault", channel: bytes(4) });
+  board.take({ do: "channels-unreadable", channels: [bytes(6)] });
   board.stopped();
   assert.equal(board.state.undelivered[hex(1)]?.length, 1);
   assert.deepEqual(board.state.outboxes, {});
   assert.deepEqual(board.state.faulted, []);
+  assert.deepEqual(board.state.unreadable, []);
   assert.equal(board.state.creating, undefined);
 });
 
@@ -169,4 +171,24 @@ test("a state given out is not changed by what comes after", () => {
   board.take({ do: "channel-fault", channel: bytes(4) });
   board.acknowledge(hex(1), [hex(1, 16)]);
   assert.deepEqual(before, copy);
+});
+
+test("the unreadable channels are the last list told: each one replaces the one before, and none is merged", () => {
+  const board = new ChannelsBoard();
+  assert.deepEqual(board.state.unreadable, []);
+  board.take({ do: "channels-unreadable", channels: [bytes(4), bytes(5)] });
+  assert.deepEqual(board.state.unreadable, [hex(4), hex(5)]);
+  board.take({ do: "channels-unreadable", channels: [bytes(5)] });
+  assert.deepEqual(board.state.unreadable, [hex(5)]);
+  board.take({ do: "channels-unreadable", channels: [] });
+  assert.deepEqual(board.state.unreadable, []);
+});
+
+test("a channel that cannot be read is no fault: the two lists are apart, and a send is not refused by the first", () => {
+  const board = new ChannelsBoard();
+  board.take({ do: "channels-unreadable", channels: [bytes(4)] });
+  assert.deepEqual(board.state.faulted, []);
+  board.take({ do: "channel-fault", channel: bytes(5) });
+  board.take({ do: "channel-fault-dropped", channel: bytes(5) });
+  assert.deepEqual(board.state.unreadable, [hex(4)], "a fault's end leaves the unreadable list");
 });

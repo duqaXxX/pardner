@@ -126,6 +126,8 @@ function rig() {
     /** The next `show`s answer only when `release` is called. */
     holds: false,
     refuses: false,
+    /** The next `show` throws before it shows anything. */
+    throwsOnce: false,
     release: [] as (() => void)[],
     /** The next read of the delivered ones answers only when `release` is called. */
     holdsDelivered: false,
@@ -135,6 +137,10 @@ function rig() {
     host: {
       showNotification: (note) => {
         fits("notify:show", note);
+        if (centre.throwsOnce) {
+          centre.throwsOnce = false;
+          throw new Error("a broken show");
+        }
         if (centre.refuses) return Promise.reject(new Error("refused"));
         added.push(note);
         const shown = () => {
@@ -562,6 +568,79 @@ test("nothing is raised outside the paired screen", async () => {
   assert.deepEqual(r.ids(), [last.id]);
 });
 
+// Advisory vvg6, F35: one change that fails does not keep the other changes of its pass from being applied.
+test("a request whose show throws leaves the others of its pass raised, and the error is thrown after them", async (t) => {
+  // The throw has no caller there (the batch waited for its digests): the test runner's own handler would fail the test, so it is set aside for this one.
+  const runners = process.listeners("unhandledRejection");
+  const rejected: unknown[] = [];
+  process.removeAllListeners("unhandledRejection");
+  process.on("unhandledRejection", (error) => rejected.push(error));
+  t.after(() => {
+    process.removeAllListeners("unhandledRejection");
+    for (const listener of runners) process.on("unhandledRejection", listener);
+  });
+  const r = await open();
+  const [first, second] = [r.deck.prompt("one", ONE, 600), r.deck.prompt("two", ONE, 610)];
+  for (const root of [first, second]) {
+    r.deck.start(root, ONE, 700);
+    r.deck.request(bash("npm run deploy"), root, ONE, 701);
+  }
+  r.centre.throwsOnce = true;
+  // Its own wait never ends: the throw comes before the store tells the one that waits for the delivery.
+  void r.feed();
+  // The digests of the prompts are made off the main thread: wait on the error, with a bound.
+  for (let waited = 0; rejected.length === 0 && waited < 5000; waited += 5)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(rejected, [new Error("a broken show")]);
+  assert.equal(r.added.length, 1, "the second request is raised");
+  assert.equal(r.notifier.raised.size, 2, "both are kept for their removal");
+});
+
+// Review of advisory vvg6, finding 2: a thread that cannot be judged is not lost with no trace.
+test("a thread that cannot be judged leaves the others of its pass raised, and its error is thrown after them", async (t) => {
+  // The throw has no caller there (the batch waited for its digests): the test runner's own handler would fail the test, so it is set aside for this one.
+  const runners = process.listeners("unhandledRejection");
+  const rejected: unknown[] = [];
+  process.removeAllListeners("unhandledRejection");
+  process.on("unhandledRejection", (error) => rejected.push(error));
+  t.after(() => {
+    process.removeAllListeners("unhandledRejection");
+    for (const listener of runners) process.on("unhandledRejection", listener);
+  });
+  const r = await open();
+  const broken = r.deck.prompt("one", ONE, 600);
+  r.deck.start(broken, ONE, 601);
+  r.deck.request(bash("npm run deploy"), broken, ONE, 602);
+  const second = r.deck.prompt("two", ONE, 610);
+  r.deck.start(second, ONE, 611);
+  r.deck.request(bash("npm run deploy"), second, ONE, 612);
+  const snapshot = r.reading.snapshot;
+  r.reading.snapshot = () => {
+    const now = snapshot();
+    const channel = now.reading.channels.get(ONE_ID);
+    const thread = channel?.threads.get(keyOf(broken));
+    if (!channel || !thread) return now;
+    const threads = new Map(channel.threads);
+    threads.set(
+      keyOf(broken),
+      Object.defineProperty({ ...thread }, "items", {
+        get() {
+          throw new Error("a thread that cannot be judged");
+        },
+      }),
+    );
+    return {
+      ...now,
+      reading: { ...now.reading, channels: new Map([[ONE_ID, { ...channel, threads }]]) },
+    };
+  };
+  void r.feed();
+  for (let waited = 0; rejected.length === 0 && waited < 5000; waited += 5)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(rejected, [new Error("a thread that cannot be judged")]);
+  assert.equal(r.added.length, 1, "the other thread's request is raised");
+});
+
 test("a show the main process refuses leaves nothing raised", async () => {
   const r = await open();
   r.centre.refuses = true;
@@ -922,7 +1001,12 @@ test("an answer the relay did not take raises the request again", async () => {
     state: "refused",
     files: [],
   };
-  await r.channels({ outboxes: {}, undelivered: { [ONE_ID]: [item] }, faulted: [] });
+  await r.channels({
+    outboxes: {},
+    undelivered: { [ONE_ID]: [item] },
+    faulted: [],
+    unreadable: [],
+  });
   assert.deepEqual(r.ids(), [found.id, found.id]);
   assert.equal(r.notifier.settling.size, 0);
 });

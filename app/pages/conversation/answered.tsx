@@ -59,7 +59,7 @@ export function Answered({
 }) {
   const blocks = useOpened(callKeys(thread.items));
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
-  const { rows, worked, state } = answered(thread, prompt, (key) => blocks.has(key));
+  const { rows, worked, state, reason } = answered(thread, prompt, (key) => blocks.has(key));
   const call = (line: WorkLine) => {
     const images = thread.images.get(refKey(line.ref));
     return (
@@ -136,7 +136,7 @@ export function Answered({
         </div>
       ))}
       {worked !== undefined && <Note>{worked}</Note>}
-      {state !== undefined && <Note>{state}</Note>}
+      {state !== undefined && <Note>{reason ?? state}</Note>}
     </div>
   );
 }

@@ -7,7 +7,7 @@
 import { endsNoWork } from "../../../composer-rules.ts";
 import { listedChannels } from "../../requests/board/board.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
-import { type Hex, refKey } from "../../shared/reading/ids.ts";
+import { type Hex, isRecord, parseObject, refKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import {
@@ -58,8 +58,12 @@ function declined(thread: Thread): ReadonlySet<string> {
       continue;
     }
     const reply = body.is === "request" && body.type === "shell" && answers.get(item.key);
-    if (!reply || body.is !== "request" || JSON.parse(reply).answer.run !== false) continue;
-    const prompt = shells.get(JSON.parse(body.json).request.command);
+    if (!reply || body.is !== "request") continue;
+    // Read as the cards read them: a request or an answer that does not read is none (a bot writes the first and may start it with a byte order mark).
+    const answer = parseObject(reply)?.answer;
+    const request = parseObject(body.json)?.request;
+    if (!isRecord(answer) || answer.run !== false || !isRecord(request)) continue;
+    const prompt = typeof request.command === "string" ? shells.get(request.command) : undefined;
     if (prompt !== undefined) found.add(prompt);
   }
   return found;
@@ -230,7 +234,8 @@ const position = (change: Change): number =>
  * or, for a thread with none, above its channel's in `heads`. `raised` are
  * the requests whose notification may be on screen; `again` are requests that waited before and wait again (the bot refused a reply, an
  * answer from a notification was not sent), raised whatever their position. `held` is what the call before returned; a hold of a thread
- * that is gone, unlisted or a removed bot's is not returned again.
+ * that is gone, unlisted or a removed bot's is not returned again. A thread that cannot be judged tells nothing and the others are
+ * still told; the first error caught is returned as `failed`, for the caller to throw once it applied the changes.
  */
 export function changes(
   old: ReadingState,
@@ -243,39 +248,54 @@ export function changes(
     readonly again: ReadonlySet<string>;
     readonly held: Held;
   },
-): { readonly changes: Change[]; readonly held: Held } {
+): {
+  readonly changes: Change[];
+  readonly held: Held;
+  readonly failed?: { readonly error: unknown };
+} {
   const { seen, heads, raised, again } = known;
   const found: Change[] = [];
   const held = new Map<string, Message>();
   const open = new Set<string>();
+  let failed: { readonly error: unknown } | undefined;
   for (const id of listedChannels(now)) {
     const channel = now.channels.get(id);
     if (!channel) continue;
     const newestOf = latest(channel);
     const inChannel: Change[] = [];
     for (const thread of channel.threads.values()) {
-      if (!thread.root || !isSession(thread)) continue;
-      const place = { channel: id, thread: thread.key };
-      const key = holdKey(place);
-      const floor = seen.get(key) ?? heads.get(id) ?? Number.NEGATIVE_INFINITY;
-      if (turnState(thread) === "waiting") {
-        for (const item of thread.items) {
-          if (item.item !== "message" || thread.requests.get(item.key)?.is !== "open") continue;
-          open.add(item.key);
-          if (!raised.has(item.key) && (item.position > floor || again.has(item.key)))
-            inChannel.push({ is: "waiting", place, request: item });
+      // A thread that cannot be judged tells nothing, and the others of the pass are still told: a bot writes what its threads hold.
+      try {
+        if (!thread.root || !isSession(thread)) continue;
+        const place = { channel: id, thread: thread.key };
+        const key = holdKey(place);
+        const floor = seen.get(key) ?? heads.get(id) ?? Number.NEGATIVE_INFINITY;
+        // Told only once the thread's end is judged, so that a thread that fails halfway adds no half of its news.
+        const waits: Change[] = [];
+        if (turnState(thread) === "waiting") {
+          for (const item of thread.items) {
+            if (item.item !== "message" || thread.requests.get(item.key)?.is !== "open") continue;
+            open.add(item.key);
+            if (!raised.has(item.key) && (item.position > floor || again.has(item.key)))
+              waits.push({ is: "waiting", place, request: item });
+          }
         }
+        const end = endOf(channel, thread, {
+          before: old.channels.get(id)?.threads.get(thread.key),
+          hold: known.held.get(key),
+          own: now.ownApps,
+          floor,
+          live: (newestOf.get(thread.key) ?? floor) > floor,
+          gone: thread.bot !== undefined && now.goneBots.has(thread.bot),
+        });
+        inChannel.push(...waits);
+        if (end.hold) held.set(key, end.hold);
+        if (end.done) inChannel.push({ is: "done", place, prompt: end.done });
+      } catch (error) {
+        // Nothing of it counted. A request of it stays in `open` (so a notification already raised for it is not taken back) only when the
+        // throw came after the waits loop: one that came inside it leaves the rest of the thread's requests out, and they are told `gone`.
+        failed ??= { error };
       }
-      const end = endOf(channel, thread, {
-        before: old.channels.get(id)?.threads.get(thread.key),
-        hold: known.held.get(key),
-        own: now.ownApps,
-        floor,
-        live: (newestOf.get(thread.key) ?? floor) > floor,
-        gone: thread.bot !== undefined && now.goneBots.has(thread.bot),
-      });
-      if (end.hold) held.set(key, end.hold);
-      if (end.done) inChannel.push({ is: "done", place, prompt: end.done });
     }
     // Positions are each channel's own: the oldest first within a channel, and the channels in their listed order.
     found.push(...inChannel.sort((a, b) => position(a) - position(b)));
@@ -284,6 +304,7 @@ export function changes(
   return {
     changes: [...found, ...gone.map((request) => ({ is: "gone" as const, request }))],
     held,
+    ...(failed && { failed }),
   };
 }
 

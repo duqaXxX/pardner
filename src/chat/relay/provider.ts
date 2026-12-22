@@ -89,6 +89,9 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
 };
 
+/** The line of a thread whose work the stop of a removal ended (design of 2026-12-22, M3): the core writes none for it. */
+const STOPPED_BY_REMOVAL = "Stopped: the device that started it was removed.";
+
 /** A part holds at most 64 KiB of text (3.8); a longer text becomes several, cut between characters. */
 const PART = 65_536;
 
@@ -774,7 +777,7 @@ export class RelayProvider implements ChatProvider {
   openedAt = () => null;
 
   async start(inbound: ChatInbound): Promise<void> {
-    this.#inbound.start(inbound);
+    this.#inbound.start(inbound, (ref) => this.thread(ref).tell(STOPPED_BY_REMOVAL));
     this.#link?.start();
   }
   /** The bot's state: the core gives its source, and tells what changed. */
