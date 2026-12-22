@@ -18,15 +18,16 @@ import type {
   Submitted,
 } from "../../../app/link/connection.ts";
 import { Hub } from "../../../app/link/hub.ts";
-import type { Addon } from "../../../app/link/key-store.ts";
 import { createPairing, type LinkEnvironment } from "../../../app/link/pairing.ts";
 import type { PairingStage, PairingState } from "../../../app/link/pairing-store.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
+import type { Addon } from "../../../desktop/link-node/enclave.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { RECEIVE, SIGN, type View } from "../../../src/protocol/index.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { fill, until } from "./driver-rig.ts";
 
@@ -163,7 +164,7 @@ export function rig(o: RigOptions = {}) {
   const addon: Addon = { ...fakeAddon(), ...o.addon };
   if (o.keys || o.state || o.raw !== undefined) {
     mkdirSync(data, { recursive: true });
-    const stores = openStores(data, fakeAddon());
+    const stores = openStores(data, testHost());
     if (o.keys) {
       stores.keys.make(SIGN, "sign");
       stores.keys.make(RECEIVE, "receive");
@@ -178,12 +179,14 @@ export function rig(o: RigOptions = {}) {
   const atStart: RelayEvent[] = [];
   const failing: { connect?: Error } = {};
   const hub = new Hub((message) => said.push(message));
+  const host = testHost(addon);
   const env: LinkEnvironment = {
+    host,
     data,
     set: "dev",
     ownName: "mini",
     hub,
-    openStores: () => openStores(data, addon),
+    openStores: () => openStores(data, host),
     connect: (options) => {
       if (failing.connect) throw failing.connect;
       const link = new FakeConnection(options, [...atStart]);

@@ -12,7 +12,7 @@ import { openStores } from "../../../app/link/stores.ts";
 import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { until } from "./driver-rig.ts";
@@ -22,11 +22,12 @@ function link(data: string) {
   const said: ToMain[] = [];
   const hub = new Hub((message) => said.push(message));
   const { pairing, table } = createLink({
+    host: testHost(),
     data,
     set: "dev",
     ownName: "Mac",
     hub,
-    openStores: () => openStores(data, fakeAddon()),
+    openStores: () => openStores(data, testHost()),
   });
   const last = <E extends keyof Events>(event: E) =>
     said

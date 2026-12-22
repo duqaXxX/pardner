@@ -5,6 +5,7 @@ Back to [Architecture](../architecture.md).
 The sections of this page:
 
 - [Overview](#overview)
+- [The app's code on a host](#the-apps-code-on-a-host)
 
 ## Overview
 
@@ -26,7 +27,11 @@ package does not carry `docs/`). Beside the layers,
 `src/host/` holds what concerns the machine pardner is installed on: none of the layers imports it
 and it imports none of them; the entry files (`src/daemon.ts`, `src/cli.ts`, `src/updates-host.ts`) do.
 `src/relay-link/` is the one dial to a relay (TLS 1.3 with the relay's key pinned), which the relay
-chat and the Electron app's link both use: it imports `node:crypto`, `node:tls` and `src/protocol/` alone. `test/imports.test.ts`
+chat and the Electron app's link both use: it imports `node:crypto`, `node:tls` and `src/protocol/` alone.
+The protocol's platform, which the bot, the relay and the app use for keys and cryptography, is in two directories. `src/platform-js/`
+composes it from a host's primitives (`primitives.ts`): HPKE, the choice between the key store and the keys held in memory for each
+name, and the recovery path. It imports its own files and `src/protocol/` alone and uses no API of Node or of a browser. `src/platform-node/` gives it the primitives of `node:crypto` and the key file on `node:fs`.
+`test/imports.test.ts`
 reads the imports of every source file and fails on one the table does not allow. The rules are
 written by layer, so that they hold for a module that is not there yet: the core imports no
 module, a module imports no other module, only `src/daemon.ts` imports `src/registry.ts`, only
@@ -217,3 +222,35 @@ on `AgentBackend`: `start`, `listSessions` and `datedSessions` (with `sessionLis
 ### an owner's act
 
 `ChatInbound`: `message` (an `InboundMessage`), `answer` (an `OwnerAnswer` to the request `requestId` names), `picked` (a `ListPick` from an `OwnerList`), `openFile` (an `OpenedFile`, or a refusal, for the owner's click on a call's line: the core always provides it, and answers `texts.OPEN_UNAVAILABLE` when the chat has no `fileUpload` or `fileLimit`), `panelFiles` and `panelOpen` (the owner opened the Files panel of a channel or thread, or a file from it: a `FilesPanel` or an `OpenedFile`, or a refusal, served from `state.json`, the live sessions and `sessionPlace` for the channel and thread `about` names, with no session or turn; `src/core/flows/files-panel.ts`), `panelGithub`, `panelIssueTemplates`, `panelIssue`, `panelCommit` and `panelGithubItem` (the GitHub panel of a channel's repository, the issue templates of its New issue window, a new issue made from it, from a template or not, one commit of its list with its files and diffs read by git alone, and one issue or pull request with its fields and comments read by gh: a `GithubPanel`, an `IssueTemplates`, a `CreatedIssue`, a `GithubCommitDetail` or a `GithubItemDetail`, or a refusal; `src/core/flows/github-panel.ts`, the commit's parser in `commit-detail.ts`, the item's in `github-item.ts`), `unbound` (the owner wrote in a channel bound to no folder: the core tells how to bind), `rootGone`, `deleted` (optional: what the owner deleted, a `Gone` of threads to stop, threads to forget and channels to forget; `src/core/flows/deleted.ts`) and `stop` (the owner used the chat's control that stops a thread's session, answered as `/stop` is; true when something was stopped) and `planLost` (optional: no owner act; a thread whose settings, as the bot wrote them before this run, say plan mode without `planStays`, told once before any prompt is handed on; [which settings count](field-messages.md#a-threads-field-messages); `src/core/flows/plan-lost.ts`). The provider calls the others for the owner alone, and hands over the messages and stops of one channel in the order the owner sent them (a typed `/stop` is a message); a stop acts on every message handed over before it that has not reached the agent (`InFlight`, `src/core/flows/in-flight.ts`)
+
+## The app's code on a host
+
+`app/` holds the code of the app that does not depend on the machine it runs on. A host gives it
+the rest, through two interfaces:
+
+| Half | Interface | What the host gives |
+|---|---|---|
+| the link (`app/link/`), started by `serveLink(host)` | `LinkHost` (`app/link/host.ts`) | the primitives, the Secure Enclave, the files, the TLS connection to the relay, the clock and timers, the network's changes, the log and the port to the main half |
+| the main half (`app/main/`) | `MainHost` (`app/main/host.ts`) | the data folder and the device's name, its files, the link's context, the pages, the system's clipboard, browser, share sheet and code scanner, and the app's return |
+
+The rules of a call between the two are at the top of `app/link/host.ts`. Neither half imports a
+`node:` module, `src/platform-node/` or `src/relay-link/`: `test/imports.test.ts` fails on one. Nor
+does either use a global that a JavaScriptCore context lacks, such as `Buffer`, `TextEncoder` or
+`setTimeout`: `npm run typecheck` compiles both with the language's types alone
+(`app/tsconfig.phone.json`), and `test/desktop/sources.test.ts` fails on the two names those types
+still allow, `globalThis` and `SharedArrayBuffer`. The messages between the halves are those of
+`app/link-wire.ts`. On the Mac they pass between the two processes as objects. The iPhone's two
+contexts exchange only strings, so there they cross as text in the codec of `app/codec.ts`, JSON
+that carries bytes as base64.
+
+On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and the link is a utility process
+whose entry is `desktop/link-node/main.ts`. Both main processes wire `app/main/` through
+`createMainHalf` (`app/main/main-half.ts`). The desktop's builds no `MainHost`: it gives that
+function its windows, its settings, the clock and timers of `desktop/link-node/time.ts` and the
+process it forks.
+
+`node ios/build-contexts.ts` builds the two scripts of the iPhone app, which is in development, as
+`link.js` and `main.js` in `ios/out/contexts/` (git-ignored). Each reads its host from a global,
+`linkHost` or `mainHost`. `test/desktop/link/contexts.test.ts` runs both in contexts with no Node
+global against a stand-in host and a real relay, and `test/desktop/link/host-contract.test.ts` holds
+the rules on the Mac's implementation.

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { NO_DEVICES } from "../../../app/link/devices-state.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { fill } from "./driver-rig.ts";
 import {
   about,
@@ -79,7 +79,7 @@ test("a devices hook that throws leaves the launch resolved, with no devices", a
 
 test("a devices hook that reads the stores is not asked when they did not open", async (t) => {
   const r = rig({ alone: true });
-  const held = openStores(r.data, fakeAddon());
+  const held = openStores(r.data, testHost());
   t.after(() => held.close());
   r.core.use({
     devices: () => {

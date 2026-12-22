@@ -23,14 +23,19 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, mock, test } from "node:test";
-import { type Addon, SecureEnclaveKeyStore } from "../../../app/link/key-store.ts";
+import { SecureEnclaveKeyStore } from "../../../app/link/key-store.ts";
 import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
-import { seal } from "../../../src/platform-node/hpke.ts";
-import { KeyStoreFault } from "../../../src/platform-node/key-store.ts";
+import type { Addon } from "../../../desktop/link-node/enclave.ts";
+import { createHpke } from "../../../src/platform-js/hpke.ts";
+import { KeyStoreFault } from "../../../src/platform-js/key-store.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
+import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
 import type { Result } from "../../../src/protocol/result.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
+
+const { seal } = createHpke(nodePrimitives);
 
 const roots: string[] = [];
 const stores: SecureEnclaveKeyStore[] = [];
@@ -99,7 +104,7 @@ for (const engine of engines) {
       return join(root, "keys");
     };
     const open = (folder = scratch(), over: Addon | undefined = addon) => {
-      const store = new SecureEnclaveKeyStore(folder, over);
+      const store = new SecureEnclaveKeyStore(testHost(over as Addon), folder);
       stores.push(store);
       return { store, folder, platform: createNodePlatform(undefined, { keyStore: store }) };
     };
@@ -380,13 +385,13 @@ for (const engine of engines) {
       const link = scratch();
       mkdirSync(join(link, ".."), { recursive: true });
       symlinkSync(real, link);
-      assert.throws(() => new SecureEnclaveKeyStore(link, addon), StoreError);
+      assert.throws(() => new SecureEnclaveKeyStore(testHost(addon as Addon), link), StoreError);
       const wide = scratch();
       mkdirSync(wide, { recursive: true });
       chmodSync(wide, 0o755);
-      assert.throws(() => new SecureEnclaveKeyStore(wide, addon), StoreError);
+      assert.throws(() => new SecureEnclaveKeyStore(testHost(addon as Addon), wide), StoreError);
       const held = open(real);
-      assert.throws(() => new SecureEnclaveKeyStore(real, addon), StoreBusy);
+      assert.throws(() => new SecureEnclaveKeyStore(testHost(addon as Addon), real), StoreBusy);
       assert.ok(held.store);
     });
 
@@ -396,7 +401,10 @@ for (const engine of engines) {
       const first = open();
       const inFlight = join(first.folder, ".tmp-inflight");
       writeFileSync(inFlight, "x"); // another store's write in flight
-      assert.throws(() => new SecureEnclaveKeyStore(first.folder, addon), StoreBusy);
+      assert.throws(
+        () => new SecureEnclaveKeyStore(testHost(addon as Addon), first.folder),
+        StoreBusy,
+      );
       assert.equal(
         readdirSync(first.folder).includes(".tmp-inflight"),
         true,
@@ -509,7 +517,7 @@ for (const engine of engines) {
           throw new Error("not excluded");
         },
       };
-      assert.throws(() => new SecureEnclaveKeyStore(folder, failing), StoreError);
+      assert.throws(() => new SecureEnclaveKeyStore(testHost(failing), folder), StoreError);
       assert.deepEqual(readdirSync(folder), []);
       open(folder); // the lock was released
     });

@@ -22,8 +22,8 @@ function publicKey(value: unknown): Bytes {
   return bytes;
 }
 
-/** An unsigned integer of `size` bytes, big-endian, below 2^53. */
-function uint(value: number, size: number): Bytes {
+/** An unsigned integer of `size` bytes, big-endian, below 2^53: RFC 9180's `I2OSP`. */
+export function uint(value: number, size: number): Bytes {
   const limit = size >= 7 ? MAX_U64 : 2 ** (8 * size) - 1;
   if (!Number.isInteger(value) || value < 0 || value > limit) throw new RangeError("out of range");
   const out = new Uint8Array(size);
@@ -89,13 +89,7 @@ export class Writer {
   }
   /** The bytes written so far. */
   bytes(): Bytes {
-    const out = new Uint8Array(this.#chunks.reduce((n, c) => n + c.length, 0));
-    let at = 0;
-    for (const chunk of this.#chunks) {
-      out.set(chunk, at);
-      at += chunk.length;
-    }
-    return out;
+    return concat(this.#chunks);
   }
 
   #uint(value: number, size: number): this {
@@ -109,6 +103,26 @@ function compare(a: Bytes, b: Bytes): number {
     if (a[i] !== b[i]) return (a[i] as number) - (b[i] as number);
   return a.length - b.length;
 }
+
+/** The parts one after another, in memory of their own; no other copy of them is made. */
+export function concat(parts: readonly Bytes[]): Bytes {
+  const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+/** The bytes of a text of ASCII characters alone. */
+export const ascii = (text: string): Bytes => Uint8Array.from(text, (c) => c.charCodeAt(0));
+
+/** The bytes of a text of hex digits, two a byte; the caller checks the text. */
+export const fromHex = (hex = ""): Bytes =>
+  Uint8Array.from({ length: hex.length / 2 }, (_, i) =>
+    Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16),
+  );
 
 /** Whether two byte strings hold the same bytes. */
 export const bytesEqual = (a: Bytes, b: Bytes): boolean => compare(a, b) === 0;

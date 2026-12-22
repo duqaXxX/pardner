@@ -82,16 +82,16 @@ export interface Ipc {
 /** The events `deliver` does not take: `publishPhase` sends them, so that the gate and the sheet follow the phase. */
 type Published = "link:phase" | "link:gate";
 
-/** A copy that nothing can change: the window's binding and content outlive every handler that reads them. */
+/**
+ * A copy that nothing can change: the window's binding and content outlive every handler that reads
+ * them. A content is plain objects, arrays and primitives.
+ */
 function frozen<T>(value: T): T {
-  const copy = structuredClone(value);
-  const freeze = (inner: unknown): void => {
-    if (typeof inner !== "object" || inner === null) return;
-    Object.values(inner).forEach(freeze);
-    Object.freeze(inner);
-  };
-  freeze(copy);
-  return copy;
+  if (typeof value !== "object" || value === null) return value;
+  const copy = Array.isArray(value)
+    ? value.map(frozen)
+    : Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, frozen(inner)]));
+  return Object.freeze(copy) as T;
 }
 
 /** The origin of each kind: a frame's origin is looked up whole, never parsed. */

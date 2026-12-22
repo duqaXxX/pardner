@@ -13,6 +13,7 @@ import {
   uniqueNames,
 } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
+import { utf8Length } from "../../../utf8.ts";
 
 /** A file the draft holds, with the id of the marker in the text that stands for it when it is a picture placed in the text. */
 export interface DraftPiece extends Piece {
@@ -58,7 +59,7 @@ export function bodySize(prompt: boolean, text: string, images: readonly Image[]
   const content = prompt
     ? { text, ...(images.length > 0 && { images: images.map((i) => ({ ...i, sha256: DIGEST })) }) }
     : { markdown: text };
-  return new TextEncoder().encode(JSON.stringify(content)).length;
+  return utf8Length(JSON.stringify(content));
 }
 
 /**

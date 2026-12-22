@@ -31,7 +31,9 @@ import {
   PairingStore,
 } from "../../../app/link/pairing-store.ts";
 import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
-import { RenamedOnly } from "../../../src/platform-node/key-file.ts";
+import { RenamedOnly } from "../../../src/platform-js/key-files.ts";
+import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
+import { testHost } from "../../support/link-host.ts";
 
 const bytes = (n: number, length: number) => new Uint8Array(length).fill(n);
 const hex = (n: number, length: number) => Buffer.from(bytes(n, length)).toString("hex");
@@ -114,7 +116,7 @@ function folder(): string {
   return join(root, "pairing");
 }
 function open(place = folder()): PairingStore {
-  const store = new PairingStore(place, () => {});
+  const store = new PairingStore(testHost(), place, () => {});
   stores.push(store);
   return store;
 }
@@ -307,7 +309,11 @@ test("the setup stages and a paired Mac may hold the typed name", () => {
   const s = states();
   for (const from of [s.enrol, s.enrolling, s.plain]) {
     const named = { ...from, name: "Ada Lovelace" };
-    assert.deepEqual(decodePairing(Buffer.from(encodePairing(named))), named, from.stage);
+    assert.deepEqual(
+      decodePairing(nodePrimitives, Buffer.from(encodePairing(named))),
+      named,
+      from.stage,
+    );
   }
 });
 
@@ -321,7 +327,11 @@ test("a device id belongs to a paired Mac, an earlier one to a recovery or to a 
     { ...s.recovering, earlier: device },
     { ...s.recovered, earlier: device },
   ]) {
-    assert.deepEqual(decodePairing(Buffer.from(encodePairing(kept))), kept, kept.stage);
+    assert.deepEqual(
+      decodePairing(nodePrimitives, Buffer.from(encodePairing(kept))),
+      kept,
+      kept.stage,
+    );
   }
   faultFrom({ ...s.enrolling, device }, "a device id before the pairing");
   faultFrom({ ...s.enrolling, earlier: device }, "an earlier device while enrolling");
@@ -337,7 +347,11 @@ test("the device log this Mac last read belongs to a paired Mac and to a recover
     { ...s.recovering, log },
     { ...s.recovered, log },
   ]) {
-    assert.deepEqual(decodePairing(Buffer.from(encodePairing(kept))), kept, kept.stage);
+    assert.deepEqual(
+      decodePairing(nodePrimitives, Buffer.from(encodePairing(kept))),
+      kept,
+      kept.stage,
+    );
   }
   assert.equal(JSON.parse(encodePairing({ ...s.plain, log })).log.last, hex(0x4c, 32));
   faultFrom({ ...s.enrolling, log }, "a log while enrolling");
@@ -458,11 +472,11 @@ test("the display names and descriptions of bots are kept, an entry with neither
     ...states().plain,
     bots: { [bot]: { name: "Mini", description: "In the study" } },
   };
-  assert.deepEqual(decodePairing(Buffer.from(encodePairing(paired))), paired);
+  assert.deepEqual(decodePairing(nodePrimitives, Buffer.from(encodePairing(paired))), paired);
   assert.equal(encodePairing(states().plain).includes("bots"), false);
   assert.equal(encodePairing({ ...states().plain, bots: { [bot]: {} } }).includes("bots"), false);
   const half = { ...states().plain, bots: { [bot]: { description: "d" }, [hex(1, 32)]: {} } };
-  assert.deepEqual(decodePairing(Buffer.from(encodePairing(half))).bots, {
+  assert.deepEqual(decodePairing(nodePrimitives, Buffer.from(encodePairing(half))).bots, {
     [bot]: { description: "d" },
   });
 });
@@ -474,7 +488,7 @@ test("the decoder checks the shape of bots alone", () => {
     bots: { [bot]: { name: "Claude Code", description: "x".repeat(500) } },
   };
   open().write(paired);
-  assert.deepEqual(decodePairing(Buffer.from(encodePairing(paired))), paired);
+  assert.deepEqual(decodePairing(nodePrimitives, Buffer.from(encodePairing(paired))), paired);
   const bad: unknown[] = [
     { ["2b".repeat(31)]: { name: "x" } },
     { [bot]: { name: "" } },
@@ -496,7 +510,7 @@ test("the decoder checks the shape of bots alone", () => {
 test("the folder is excluded from backup before its first file, and a failed exclusion refuses the setup", () => {
   const place = folder();
   const seen: [string, string[]][] = [];
-  const store = new PairingStore(place, (at) => seen.push([at, readdirSync(at)]));
+  const store = new PairingStore(testHost(), place, (at) => seen.push([at, readdirSync(at)]));
   stores.push(store);
   assert.deepEqual(seen, [[place, []]]);
   store.setAvatar(bot, bytes(1, 3));
@@ -504,7 +518,7 @@ test("the folder is excluded from backup before its first file, and a failed exc
   const refused = folder();
   assert.throws(
     () =>
-      new PairingStore(refused, () => {
+      new PairingStore(testHost(), refused, () => {
         throw new Error("no");
       }),
     StoreError,

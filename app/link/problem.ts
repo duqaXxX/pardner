@@ -4,11 +4,11 @@
  * error's message, which holds paths. A screen builds its sentence around the reason: what failed,
  * this reason, and the next step.
  */
-import { getSystemErrorMap } from "node:util";
-import { RenamedOnly } from "../../src/platform-node/key-file.ts";
-import { KeyStoreFault } from "../../src/platform-node/key-store.ts";
+import { RenamedOnly } from "../../src/platform-js/key-files.ts";
+import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import type { PlatformError } from "../../src/protocol/result.ts";
 import type { RecoveryTextError } from "../recovery-text.ts";
+import type { LinkHost } from "./host.ts";
 import { LinkStoreMismatch } from "./link-store.ts";
 import { PairingFault, PairingStateRefused } from "./pairing-store.ts";
 import { StoreBusy, StoreError } from "./store-disk.ts";
@@ -69,9 +69,16 @@ export function clause(text: string): string {
   return trimmed.replace(/^./su, (first) => first.toLowerCase());
 }
 
+/** The system's words for an error come from the host, where it has them. */
+type Words = Pick<LinkHost, "errnoText">;
+
 /** The reason of an error Node made: a TLS, a name's, a socket's or a system call's; else `undefined`. */
-function system(error: unknown): string | undefined {
-  const { code, errno, syscall } = (error ?? {}) as NodeJS.ErrnoException;
+function system(host: Words, error: unknown): string | undefined {
+  const { code, errno, syscall } = (error ?? {}) as {
+    code?: unknown;
+    errno?: unknown;
+    syscall?: unknown;
+  };
   if (typeof code !== "string") return undefined;
   if (/^ERR_(TLS|SSL)_/.test(code) || code === "EPROTO") {
     return `the secure connection to the relay failed (TLS status ${code})`;
@@ -80,7 +87,7 @@ function system(error: unknown): string | undefined {
   // A peer that closes during the handshake gives a code with no `errno`.
   if (typeof errno !== "number")
     return NETWORK.has(code) ? `the connection failed (${code})` : undefined;
-  const said = getSystemErrorMap().get(errno)?.[1];
+  const said = host.errnoText(errno);
   if (said === undefined) return `a system error (${code} ${errno})`;
   return NETWORK.has(code) ? `the connection failed (${said.toLowerCase()})` : clause(said);
 }
@@ -90,7 +97,7 @@ function system(error: unknown): string | undefined {
  * not …: ". `error` is what was thrown, or the word a call answered with. An error of no kind the
  * link knows is named by its kind alone, since its message may hold anything.
  */
-export function reason(error: unknown): string {
+export function reason(host: Words, error: unknown): string {
   if (typeof error === "string") return words(error) ?? "an unexpected error (string)";
   if (error instanceof ProtocolFault) return `Pardner's protocol code stopped (${error.message})`;
   if (error instanceof KeyStoreFault) return error.message;
@@ -111,15 +118,16 @@ export function reason(error: unknown): string {
     return clause(error.message);
   }
   // Node's connect to a name of several addresses: one error of them all.
-  if (error instanceof AggregateError && error.errors.length > 0) return reason(error.errors[0]);
+  if (error instanceof AggregateError && error.errors.length > 0)
+    return reason(host, error.errors[0]);
   const named = (error as { constructor?: { name?: string } } | null | undefined)?.constructor
     ?.name;
-  return system(error) ?? `an unexpected error (${named ?? typeof error})`;
+  return system(host, error) ?? `an unexpected error (${named ?? typeof error})`;
 }
 
 /** "`failed`: the reason. `next`", where an error that only one step helps gives that step in place of `next`. */
-export function sentence(failed: string, error: unknown, next: string): string {
+export function sentence(host: Words, failed: string, error: unknown, next: string): string {
   const step =
     error instanceof StoreBusy ? "Quit the other copy of Pardner, then open this one again." : next;
-  return `${failed}: ${reason(error)}. ${step}`;
+  return `${failed}: ${reason(host, error)}. ${step}`;
 }

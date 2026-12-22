@@ -11,9 +11,11 @@ import {
   setupOf,
 } from "../../app/host-interface.ts";
 import type { Drafts } from "../../app/main/composer-drafts.ts";
+import { composerHandlers } from "../../app/main/composer-handlers.ts";
 import type { Setups } from "../../app/main/composer-setup.ts";
 import type { Starts } from "../../app/main/composer-start.ts";
 import type { ComposerWindows } from "../../app/main/composer-windows.ts";
+import { type PrefsStore, storingPrefs } from "../../app/main/prefs-store.ts";
 import { type MainHandlers, Refusal, type Router } from "../../app/main/router.ts";
 import { checkedLink, safeName } from "./checks.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
@@ -21,7 +23,6 @@ import type { AppMenu } from "./os/app-menu.ts";
 import type { MenuBar } from "./os/menu-bar.ts";
 import type { Notifications } from "./os/notifications.ts";
 import type { createPictures } from "./pictures.ts";
-import type { PrefsStore } from "./prefs.ts";
 import type { Previews } from "./previews.ts";
 import type { VersionsStore } from "./versions.ts";
 
@@ -103,12 +104,9 @@ export function prefsWriter(deps: {
   system: Pick<System, "appearance">;
 }): (change: Parameters<PrefsStore["set"]>[0]) => Promise<undefined> {
   const { prefs, router, menuBar, appMenu, system } = deps;
+  const store = storingPrefs(prefs, router);
   return async (change) => {
-    // The error of the disk names the data folder: the page hears only that it failed.
-    const next = await prefs.set(change).catch(() => {
-      throw new Refusal("prefs:set", "not saved");
-    });
-    router.deliver("prefs:changed", next);
+    const next = await store(change);
     system.appearance(next.appearance);
     menuBar.shown(next.menuBarItem);
     appMenu.appearance(next.appearance);
@@ -314,18 +312,6 @@ export function createMainHandlers(deps: {
       versions.act(asked);
     },
     versionsBanner: (_from, { bot }) => versions.banner(bot),
-    draft: (from, argument) => drafts.draft(from, argument),
-    setDraft: (from, argument) => drafts.set(from, argument),
-    attach: (from, argument) => drafts.attach(from, argument),
-    removeFile: (from, argument) => drafts.remove(from, argument),
-    sendDraft: (from, argument) => drafts.send(from, argument),
-    dismiss: (from, argument) => drafts.dismiss(from, argument),
-    settled: (from, argument) => drafts.settled(from, argument),
-    moveDraft: (from, argument) => drafts.move(from, argument),
-    tickDraft: (from, argument) => drafts.tick(from, argument),
-    addressDraft: (from, argument) => drafts.address(from, argument),
-    askSetup: (from, argument) => setups.ask(from, argument),
-    askStart: (from, argument) => starts.ask(from, argument),
-    sendStart: (from, argument) => starts.send(from, argument),
+    ...composerHandlers(drafts, setups, starts),
   };
 }

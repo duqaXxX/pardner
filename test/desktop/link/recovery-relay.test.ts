@@ -13,7 +13,7 @@ import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
 import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { until } from "./driver-rig.ts";
@@ -24,11 +24,12 @@ function link() {
   const said: ToMain[] = [];
   const hub = new Hub((message) => said.push(message));
   const { pairing, table } = createLink({
+    host: testHost(),
     data,
     set: "dev",
     ownName: "Mac",
     hub,
-    openStores: () => openStores(data, fakeAddon()),
+    openStores: () => openStores(data, testHost()),
   });
   const told = <E extends keyof Events>(event: E) =>
     said.flatMap((m) => (m.is === "event" && m.event === event ? [m.payload as Events[E]] : []));

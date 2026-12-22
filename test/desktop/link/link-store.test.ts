@@ -32,9 +32,10 @@ import {
   StoreClaimed,
 } from "../../../app/link/link-store.ts";
 import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
-import { RenamedOnly } from "../../../src/platform-node/key-file.ts";
+import { RenamedOnly } from "../../../src/platform-js/key-files.ts";
 import { Boxes } from "../../../src/protocol/app-outbox.ts";
 import type { AppOutbox, AppPersist } from "../../../src/protocol/index.ts";
+import { testHost } from "../../support/link-host.ts";
 
 const bytes = (n: number, length: number) => new Uint8Array(length).fill(n);
 const id = (n: number) => bytes(n, 32);
@@ -64,6 +65,7 @@ function folder(): string {
 }
 function open(place: string, who = identity, notes: LinkStoreNote[] = []): LinkStore {
   const store = new LinkStore(
+    testHost(),
     place,
     who,
     () => {},
@@ -377,7 +379,7 @@ test("a folder open to others is refused", () => {
 test("the folder is excluded from backup before its first file, and a failed exclusion refuses the setup", () => {
   const place = folder();
   const seen: string[][] = [];
-  const store = new LinkStore(place, identity, (at) => {
+  const store = new LinkStore(testHost(), place, identity, (at) => {
     assert.equal(at, place);
     seen.push(readdirSync(at));
   });
@@ -388,9 +390,9 @@ test("the folder is excluded from backup before its first file, and a failed exc
   const fail = () => {
     throw new Error("no");
   };
-  assert.throws(() => new LinkStore(refused, identity, fail), StoreError);
+  assert.throws(() => new LinkStore(testHost(), refused, identity, fail), StoreError);
   assert.deepEqual(readdirSync(refused), []);
-  assert.throws(() => LinkStore.erase(refused, fail), StoreError);
+  assert.throws(() => LinkStore.erase(testHost(), refused, fail), StoreError);
   open(refused); // the refusal held no lock
 });
 
@@ -704,9 +706,13 @@ test("erase removes the outbox with the link, and keeps the folder", () => {
   const store = open(place);
   write(store, kept(0, [id(1)], 1));
   store.writeOutbox(outbox());
-  assert.throws(() => LinkStore.erase(place, () => {}), StoreBusy, "a store holds the folder");
+  assert.throws(
+    () => LinkStore.erase(testHost(), place, () => {}),
+    StoreBusy,
+    "a store holds the folder",
+  );
   store.close();
-  LinkStore.erase(place, () => {});
+  LinkStore.erase(testHost(), place, () => {});
   assert.deepEqual(readdirSync(place), []);
   assert.equal(reloadOutbox(place), undefined);
 });
@@ -720,9 +726,9 @@ test("an outbox of another pairing is not loaded", () => {
 
 test("erase leaves no temporary file, and a folder that is absent is no failure", () => {
   const place = folder();
-  LinkStore.erase(place, () => {});
+  LinkStore.erase(testHost(), place, () => {});
   for (const name of ["link.json.tmp", "outbox.json.tmp"]) writeFileSync(path(place, name), "x");
-  LinkStore.erase(place, () => {});
+  LinkStore.erase(testHost(), place, () => {});
   assert.deepEqual(readdirSync(place), []);
 });
 
@@ -732,17 +738,17 @@ test("a process killed between the append of link-ids and the rename of link.jso
   const place = folder();
   write(open(place), kept(0, [id(1), id(2)], 2));
   for (const store of stores.splice(0)) store.close();
-  const module = pathToFileURL(
-    join(import.meta.dirname, "..", "..", "..", "app", "link", "link-store.ts"),
-  ).href;
+  const moduleOf = (...path: string[]) =>
+    JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "..", "..", ...path)).href);
   // The child dies where `link.json` would be renamed: after the append, with nothing cleaned up.
   const script = `
     import fs from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
-    const { LinkStore } = await import(${JSON.stringify(module)});
+    const { LinkStore } = await import(${moduleOf("app", "link", "link-store.ts")});
+    const { nodeServices } = await import(${moduleOf("desktop", "link-node", "host.ts")});
     const b = (n, length) => new Uint8Array(length).fill(n);
     const identity = { signing: b(1, 65), receiving: b(2, 65), relay: b(3, 65) };
-    const store = new LinkStore(process.argv[1], identity, () => {});
+    const store = new LinkStore(nodeServices(), process.argv[1], identity, () => {});
     store.load();
     fs.renameSync = () => process.kill(process.pid, "SIGKILL");
     syncBuiltinESMExports();

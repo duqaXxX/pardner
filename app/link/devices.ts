@@ -6,15 +6,14 @@
  * the queue: it reads and writes with no wait between. The recovery's requests, which the link's
  * table takes from here too, are `recovery.ts`'s.
  */
-import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
-import { RenamedOnly } from "../../src/platform-node/key-file.ts";
+import { RenamedOnly } from "../../src/platform-js/key-files.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import { readDeviceEntry } from "../../src/protocol/device-builders.ts";
 import type { DeviceKeys } from "../../src/protocol/device-log.ts";
 import { inspectPairingString } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { ArgOf, DevicesState, Results } from "../host-interface.ts";
+import { sameValue } from "../same-value.ts";
 import type { RelayConnection, RelayEvent } from "./connection.ts";
 import { deviceSubject, devicesState, NO_DEVICES, takeDeviceNames } from "./devices-state.ts";
 import type { PairingCore } from "./pairing.ts";
@@ -84,7 +83,7 @@ export function createDevices(core: PairingCore): Devices {
   function publish(): void {
     if (core.isShutDown) return; // the stores close, and nothing more is said
     const next = built();
-    if (isDeepStrictEqual(next, shown)) return;
+    if (sameValue(next, shown)) return;
     shown = next;
     core.env.hub.publish("link:devices", next);
   }
@@ -289,7 +288,7 @@ export function createDevices(core: PairingCore): Devices {
   // MARK: the acts
 
   const refused = (refusal: DeviceRefusal) => ({ is: "refused" as const, refusal });
-  const failed = (error: unknown) => ({ is: "failed" as const, why: reason(error) });
+  const failed = (error: unknown) => ({ is: "failed" as const, why: reason(core.env.host, error) });
 
   /** The link's refusal of a device, as the page names it. */
   function refusalOf(why: string): DeviceRefusal {
@@ -313,7 +312,8 @@ export function createDevices(core: PairingCore): Devices {
       // The string is offered only on the connection that checked it, with its pairing still there.
       if (ready()?.link !== now.link || answer.is === "ended") return refused({ is: "not-ready" });
       if (answer.is === "refused") return refused(refusalOf(answer.why));
-      const token = randomUUID();
+      // Any text of 1 to 64 units names a candidate (the contract's shape).
+      const token = toHex(core.env.host.crypto.random(16));
       candidates.set(token, { device, proof, name });
       if (candidates.size > CANDIDATES) candidates.delete(candidates.keys().next().value as string);
       return { is: "candidate", token, kind: device.kind, name, shortForm: short };
@@ -407,7 +407,7 @@ export function createDevices(core: PairingCore): Devices {
         publish();
         return {};
       } catch (error) {
-        return { refused: { failed: reason(error) } };
+        return { refused: { failed: reason(core.env.host, error) } };
       }
     });
   }
@@ -432,7 +432,7 @@ export function createDevices(core: PairingCore): Devices {
       const kept = Object.keys(note).length > 0 ? note : undefined;
       // An avatar alone writes no pairing.
       const saved =
-        (avatar !== undefined && isDeepStrictEqual(before, kept)) ||
+        (avatar !== undefined && sameValue(before, kept)) ||
         save({ ...now.state, bots: { ...others, ...(kept && { [bot]: kept }) } });
       publish();
       return saved ? "saved" : "not-saved";

@@ -5,6 +5,7 @@
  */
 import { type LinkChannel, type Phase, REQUESTS, type Results } from "../host-interface.ts";
 import { isToMain, type ToLink, type ToMain } from "../link-wire.ts";
+import type { MainHost } from "./host.ts";
 import { type LinkInterface, Refusal, type Router, type Sender } from "./router.ts";
 
 /** What the client needs of Electron's `UtilityProcess`. */
@@ -100,6 +101,9 @@ interface Pending {
  */
 export function createLinkClient(deps: {
   fork(): LinkProcess;
+  /** The shell's clock and timer (`MainHost`): the desktop's are `desktop/link-node/`'s. */
+  monotonic: MainHost["monotonic"];
+  timer: MainHost["timer"];
   init: Omit<Extract<ToLink, { is: "init" }>, "is">;
   router: Pick<Router, "deliver" | "deliverTo"> & {
     publishPhase(phase: Phase, restart?: boolean): void;
@@ -111,9 +115,10 @@ export function createLinkClient(deps: {
   let child: LinkProcess | undefined;
   let exits: number[] = [];
   let delay = FIRST_DELAY;
-  let restart: NodeJS.Timeout | undefined;
+  /** Cancels the fork that waits. */
+  let restart: (() => void) | undefined;
   let stopping: Promise<void> | undefined;
-  let patience: NodeJS.Timeout | undefined;
+  let patience: (() => void) | undefined;
   let stopped: (() => void) | undefined;
   // A process ended or was forked by a retry, and it has not yet told a phase other than `starting`.
   let returning = false;
@@ -126,7 +131,7 @@ export function createLinkClient(deps: {
   /** The stop is done: nothing more of the process is heard. */
   function over(): void {
     child = undefined;
-    clearTimeout(patience);
+    patience?.();
     answerDown();
     stopped?.();
   }
@@ -184,20 +189,20 @@ export function createLinkClient(deps: {
     returning = true;
     router.publishPhase({ is: "starting" }, true);
     router.deliver("link:light", "reconnecting");
-    const now = performance.now();
+    const now = deps.monotonic();
     exits = [...exits.filter((at) => now - at <= WINDOW), now];
     if (exits.length === 1) delay = FIRST_DELAY;
     if (exits.length >= MOST_EXITS) {
       router.publishPhase({ is: "fault", kind: "failed", advice: STOPPED_ADVICE });
       return;
     }
-    restart = setTimeout(fork, delay);
+    restart = deps.timer(delay, fork);
     delay = Math.min(2 * delay, LONGEST_DELAY);
   }
 
   /** `pairing:retry` while no process runs: the link cannot answer it, so a new one is forked now, with a new count. */
   function retry(): boolean {
-    clearTimeout(restart);
+    restart?.();
     exits = [];
     returning = true;
     router.publishPhase({ is: "starting" }, true);
@@ -230,13 +235,13 @@ export function createLinkClient(deps: {
     stop() {
       stopping ??= new Promise((resolve) => {
         stopped = resolve;
-        clearTimeout(restart);
+        restart?.();
         const link = child;
         if (!link) return over();
-        patience = setTimeout(() => {
+        patience = deps.timer(STOP_PATIENCE, () => {
           link.kill();
           over();
-        }, STOP_PATIENCE);
+        });
         link.postMessage({ is: "stop" });
       });
       return stopping;

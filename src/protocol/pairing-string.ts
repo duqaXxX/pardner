@@ -3,7 +3,7 @@
  * 3.2, 3.4): the device, its proof of possession and its name as hex text, and the short form the
  * person compares on both screens. Written once for the bot and the app.
  */
-import { decode, type Reader, toHex, Writer } from "./bytes.ts";
+import { decode, fromHex, type Reader, toHex, Writer } from "./bytes.ts";
 import {
   type DeviceKeys,
   encodeDevicePossession,
@@ -20,11 +20,6 @@ const MAX_NAME_BYTES = 64;
 /** The device (kind byte and two keys) and the proof, before the name. */
 const FIXED_BYTES = 1 + 65 + 65 + 64;
 const HEX = /^(?:[0-9a-f]{2})+$/i;
-
-const fromHex = (text: string): Bytes =>
-  Uint8Array.from({ length: text.length / 2 }, (_, i) =>
-    Number.parseInt(text.slice(i * 2, i * 2 + 2), 16),
-  );
 
 /**
  * Whether `name` may travel: 1 to 64 bytes of UTF-8 (a lone surrogate is not), with no hidden

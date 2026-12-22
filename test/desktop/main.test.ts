@@ -64,6 +64,8 @@ const FORBIDDEN: Record<string, RegExp> = {
   "the system's browser": /openExternal/,
 };
 const SYSTEM_FILE = join("main", "system.ts");
+// The phone's shell, declared in types alone: its `openExternal` is the phone's to implement.
+const PHONE_HOST = join("main", "host.ts");
 
 test("the main process reads no variable and no argument, and weakens no layer", () => {
   assert.ok(MAIN.size >= 5, [...MAIN.keys()].join());
@@ -74,7 +76,8 @@ test("the main process reads no variable and no argument, and weakens no layer",
   assert.equal(MAIN.size, sources(DESKTOP).size + sources(APP).size);
   for (const [file, text] of MAIN) {
     for (const [what, pattern] of Object.entries(FORBIDDEN)) {
-      if (file === SYSTEM_FILE && what === "the system's browser") continue;
+      if ((file === SYSTEM_FILE || file === PHONE_HOST) && what === "the system's browser")
+        continue;
       assert.equal(pattern.test(text), false, `${file}: ${what}`);
     }
   }
@@ -145,7 +148,14 @@ test("the window is sandboxed and isolated, with Node out of the page", () => {
 
 test("the system's browser is reached in one place, with the address the link check returned", () => {
   const using = [...MAIN].filter(([, text]) => /openExternal/.test(text)).map(([file]) => file);
-  assert.deepEqual(using, [SYSTEM_FILE]);
+  assert.deepEqual(
+    using.filter((file) => file !== PHONE_HOST),
+    [SYSTEM_FILE],
+  );
+  assert.doesNotMatch(
+    MAIN.get(PHONE_HOST) ?? "",
+    /^(?!import type ).*\bfrom\s+["']|\bshell\b\s*\./m,
+  );
   const system = MAIN.get(SYSTEM_FILE) ?? "";
   assert.equal([...system.matchAll(/openExternal/g)].length, 1);
   assert.match(system, /openInBrowser:\s*\(url\)\s*=>\s*shell\.openExternal\(url\)/);

@@ -8,7 +8,7 @@ import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  type Clock,
+  type ConnectionHost,
   openLinkStore,
   RelayConnection,
   type RelayEvent,
@@ -24,6 +24,7 @@ import {
   SIGN,
 } from "../../../src/protocol/index.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 export const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
@@ -42,21 +43,23 @@ export type Device = ReturnType<typeof device>;
 /** The link's store of `d` and the relay `pin`, as the controller opens it. */
 export const storeOf = (d: Device, pin: Bytes, words: LogWord[] = []) =>
   openLinkStore(
+    { ...testHost(), log: (word) => words.push(word) },
     d.folder,
     { signing: d.signing, receiving: d.receiving, relay: pin },
     () => {},
-    (word) => words.push(word),
   );
 
 const open: RelayConnection[] = [];
 /** Stops what a test left running: its `finally`, or an `afterEach`. */
 export const stopAll = () => Promise.all(open.splice(0).map((c) => c.stop()));
 
-export type Connecting = Partial<Omit<RelayOptions, "endpoint">> & {
+/** `host` is the relay's address here; the machine is the Mac's, with the members of `machine` in place. */
+export type Connecting = Partial<Omit<RelayOptions, "endpoint" | "host">> & {
   port?: number;
   host?: string;
   pin?: Bytes;
   device?: Device;
+  machine?: Partial<ConnectionHost>;
   /** Runs on each event, from inside the connection's own delivery of it. */
   heard?: (event: RelayEvent, connection: RelayConnection) => void;
 };
@@ -71,9 +74,14 @@ export function connection(o: Connecting = {}) {
   const made: RelayConnection = new RelayConnection({
     platform: d.platform,
     person: fill(1),
-    log: (word) => words.push(word),
-    watch: () => () => {},
     ...o,
+    // No network watch of this machine: a change of its addresses would dial in the middle of a test.
+    host: {
+      ...testHost(),
+      log: (word) => words.push(word),
+      onNetworkUp: () => () => {},
+      ...o.machine,
+    },
     endpoint: { host, port, pin },
     store,
     on: (event) => {
@@ -155,7 +163,7 @@ export function spied() {
 }
 
 /** A clock that stands still until `fire`, which jumps to the armed deadline, `early` ms before it on the first fire alone. */
-export class TurnedClock implements Clock {
+export class TurnedClock implements Pick<ConnectionHost, "monotonic" | "timer"> {
   time = 0;
   armed: { due: number; fire: () => void } | undefined;
   arms = 0;
@@ -163,8 +171,8 @@ export class TurnedClock implements Clock {
   constructor(early = 0) {
     this.#early = early;
   }
-  now = () => this.time;
-  after = (ms: number, fire: () => void) => {
+  monotonic = () => this.time;
+  timer = (ms: number, fire: () => void) => {
     const timer = { due: this.time + ms, fire };
     this.armed = timer;
     this.arms++;

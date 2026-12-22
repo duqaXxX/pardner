@@ -6,8 +6,8 @@
  * tried only against the real addon, where `available()` is true.
  */
 import { createECDH, createPrivateKey, sign as ecdsaSign, randomBytes } from "node:crypto";
-import type { Addon } from "../../app/link/key-store.ts";
-import type { KeyStore, KeyUse } from "../../src/platform-node/key-store.ts";
+import type { Addon } from "../../desktop/link-node/enclave.ts";
+import type { KeyStore, KeyUse } from "../../src/platform-js/key-store.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { fail, ok, type Result } from "../../src/protocol/result.ts";
 

@@ -9,9 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SecureEnclaveKeyStore } from "../../../app/link/key-store.ts";
-import { seal } from "../../../src/platform-node/hpke.ts";
+import { createHpke } from "../../../src/platform-js/hpke.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
+import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
+
+const { seal } = createHpke(nodePrimitives);
 
 test("the agreement the addon returned is erased after an open through the store", () => {
   const base = fakeAddon();
@@ -25,7 +29,7 @@ test("the agreement the addon returned is erased after an open through the store
     },
   };
   const folder = mkdtempSync(join(tmpdir(), "pardner-test-erase-"));
-  const store = new SecureEnclaveKeyStore(join(folder, "keys"), addon);
+  const store = new SecureEnclaveKeyStore(testHost(addon), join(folder, "keys"));
   try {
     const platform = createNodePlatform(undefined, { keyStore: store });
     const made = platform.makeKeyPair("r", "receive");

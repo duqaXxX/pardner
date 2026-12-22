@@ -1,0 +1,7 @@
+{
+  "extends": "../protocol/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".."
+  },
+  "include": ["."]
+}

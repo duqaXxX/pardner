@@ -9,7 +9,7 @@ import { createECDH } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Addon } from "../../../app/link/key-store.ts";
+import type { Addon } from "../../../desktop/link-node/enclave.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { tempDirSync } from "../../support/temp.ts";
 

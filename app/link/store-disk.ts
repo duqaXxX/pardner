@@ -7,23 +7,14 @@
  *
  * The messages name no path: they reach a screen through the link's phase.
  */
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readSync,
-  unlinkSync,
-} from "node:fs";
-import { dirname } from "node:path";
-import { RenamedOnly, writeFileAtomic } from "../../src/platform-node/key-file.ts";
+import { RenamedOnly } from "../../src/platform-js/key-files.ts";
+import { fromHex } from "../../src/protocol/bytes.ts";
+import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
+import type { Code, Disk, Enclave, LinkHost, Read } from "./host.ts";
 
-// `O_EXLOCK` of macOS's `open(2)`, as `src/core/lock.ts` takes it: `flock(LOCK_EX | LOCK_NB)` on the
-// descriptor, which the kernel drops when the process dies. Node has no `flock`.
-const O_EXLOCK = 0x20;
+/** What the stores ask of the machine. */
+export type StoreHost = Pick<LinkHost, "crypto" | "disk">;
 
 /** A store's folder is not one a store may use, or its disk failed: the message says which. */
 export class StoreError extends Error {}
@@ -44,144 +35,120 @@ export interface StoreFolder {
   release(): void;
 }
 
-const code = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "unknown";
-
 /** A failure of the disk as the stores word it: what failed and the system's code, never a path. */
-export const storeFailure = (what: string, error: unknown) =>
-  new StoreError(`${what} (${code(error)})`);
+export const storeFailure = (what: string, code: Code) => new StoreError(`${what} (${code})`);
 
 /**
- * Makes `folder` with mode 0700 if it is absent (its parent too) and takes it: refused as a
- * `StoreError` when it is a symbolic link, belongs to another owner (`owner`, the process's by
- * default; a test passes another) or has permissions other than 0700, `StoreBusy` when another
- * process holds it. `exclude` marks it excluded from backup before `prepareStore` returns, so
- * before any file is written in it; its throw refuses the setup (design 2.2, O7). The check is
- * made on the descriptor that holds the lock, so the folder checked is the folder locked. A program
- * of the same user that replaces the folder by a link after this returns is not stopped (security
- * design, section 8: a program of the same user can use the keys' files whatever is checked).
+ * Takes `folder` (`Disk.takeFolder`: made 0700 if it is absent, its parent too, and locked): refused
+ * as a `StoreError` when it is a symbolic link, belongs to another owner or has permissions other
+ * than 0700, `StoreBusy` when another process holds it. `exclude` marks it excluded from backup
+ * before `prepareStore` returns, so before any file is written in it; its throw refuses the setup
+ * (design 2.2, O7). The check is made on the descriptor that holds the lock, so the folder checked is
+ * the folder locked. A program of the same user that replaces the folder by a link after this
+ * returns is not stopped (security design, section 8: a program of the same user can use the keys'
+ * files whatever is checked).
  */
 export function prepareStore(
+  disk: Disk,
   folder: string,
   exclude: (path: string) => void,
-  owner: number | undefined = process.getuid?.(),
 ): StoreFolder {
+  const taken = disk.takeFolder(folder);
+  if (taken.is === "busy") throw new StoreBusy();
+  if (taken.is === "not-private") throw new StoreError(NOT_PRIVATE);
+  if (taken.is === "not-made")
+    throw storeFailure("the store's folder cannot be created", taken.code);
+  if (taken.is === "not-opened")
+    throw storeFailure("the store's folder cannot be opened", taken.code);
+  const held = taken.folder;
   try {
-    mkdirSync(dirname(folder), { recursive: true, mode: 0o700 });
-    try {
-      mkdirSync(folder, { mode: 0o700 });
-    } catch (error) {
-      if (code(error) !== "EEXIST") throw error;
-    }
-  } catch (error) {
-    throw new StoreError(`the store's folder cannot be created (${code(error)})`);
-  }
-  let fd: number;
-  try {
-    fd = openSync(
-      folder,
-      constants.O_RDONLY |
-        constants.O_DIRECTORY |
-        constants.O_NOFOLLOW |
-        constants.O_NONBLOCK |
-        O_EXLOCK,
-    );
-  } catch (error) {
-    if (code(error) === "EAGAIN" || code(error) === "EWOULDBLOCK") throw new StoreBusy();
-    if (code(error) === "ELOOP" || code(error) === "ENOTDIR") throw new StoreError(NOT_PRIVATE);
-    throw new StoreError(`the store's folder cannot be opened (${code(error)})`);
-  }
-  try {
-    const info = fstatSync(fd);
-    if (info.uid !== owner || (info.mode & 0o777) !== 0o700) throw new StoreError(NOT_PRIVATE);
-    try {
-      exclude(folder);
-    } catch {
-      throw new StoreError("the store's folder cannot be excluded from backup");
-    }
-  } catch (error) {
-    closeSync(fd);
-    throw error;
+    exclude(folder);
+  } catch {
+    held.release();
+    throw new StoreError("the store's folder cannot be excluded from backup");
   }
   let open = true;
   return {
     path: folder,
     sync() {
-      // The number of a closed descriptor may be another file's by now.
       if (!open) throw new StoreError("the store is closed");
-      try {
-        fsyncSync(fd);
-      } catch (error) {
-        throw new StoreError(`the store's folder cannot be written to disk (${code(error)})`);
-      }
+      const synced = held.sync();
+      if (synced.is !== "ok")
+        throw storeFailure("the store's folder cannot be written to disk", synced.code);
     },
     release() {
-      // A second close would close whatever descriptor the number was handed to since.
-      if (!open) return;
       open = false;
-      closeSync(fd);
+      held.release();
     },
   };
 }
 
+/** The enclave's exclusion from backup as `prepareStore` takes it: its fault is thrown. */
+export const excluding = (enclave: Enclave) => (path: string) => {
+  const excluded = enclave.excludeFromBackup(path);
+  if (excluded.is === "fault") throw new Error(excluded.message);
+};
+
 const NOT_PRIVATE =
   "the store's folder is a link, belongs to another owner or has permissions other than 0700";
+
+/** A read of `disk` as the stores word it: `undefined` when there is none. */
+export function bytesRead(
+  read: Read,
+  unopened: string,
+  unread: string,
+  failure: (what: string, code: Code) => Error,
+): Bytes | undefined {
+  if (read.is === "ok") return read.bytes;
+  if (read.is === "absent") return undefined;
+  // A phone's locked data: no file of the link's stores has the class that does this.
+  if (read.is === "protected") throw failure(unread, "protected");
+  throw failure(read.step === "open" ? unopened : unread, read.code);
+}
 
 /**
  * The first `upTo` bytes of the file at `path` (all of it by default), `undefined` when there is
  * none. A symbolic link is not followed; anything else that stops the read is a `StoreError`.
  */
-export function readStoreFile(path: string, upTo = Number.POSITIVE_INFINITY): Buffer | undefined {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch (error) {
-    if (code(error) === "ENOENT") return undefined;
-    throw storeFailure("a file of the store cannot be opened", error);
-  }
-  try {
-    const out = Buffer.alloc(Math.min(fstatSync(fd).size, upTo));
-    let done = 0;
-    while (done < out.length) {
-      const read = readSync(fd, out, done, out.length - done, done);
-      if (read === 0) break; // shorter than its size said
-      done += read;
-    }
-    return out.subarray(0, done);
-  } catch (error) {
-    throw storeFailure("a file of the store cannot be read", error);
-  } finally {
-    closeSync(fd);
-  }
-}
+export const readStoreFile = (disk: Disk, path: string, upTo?: number): Bytes | undefined =>
+  bytesRead(
+    disk.read(path, upTo),
+    "a file of the store cannot be opened",
+    "a file of the store cannot be read",
+    storeFailure,
+  );
 
 /**
- * The file at `path` whole (`writeFileAtomic`): a failure leaves the last one written and is a
+ * The file at `path` whole (`Disk.writeAtomic`): a failure leaves the last one written and is a
  * `StoreError`; `RenamedOnly` goes up as itself, since the new file is in place.
  */
-export function writeStoreFile(path: string, content: string | Uint8Array): void {
-  try {
-    writeFileAtomic(path, content);
-  } catch (error) {
-    if (error instanceof RenamedOnly) throw error;
-    throw storeFailure("a file of the store cannot be written", error);
-  }
+export function writeStoreFile(host: StoreHost, path: string, content: string | Uint8Array): void {
+  const bytes = typeof content === "string" ? host.crypto.utf8Encode(content) : content;
+  const wrote = host.disk.writeAtomic(path, bytes as Bytes);
+  if (wrote.is === "not-flushed") throw new RenamedOnly();
+  if (wrote.is === "failed")
+    throw storeFailure("a file of the store cannot be written", wrote.code);
 }
 
 /** Removes the file at `path`; `false` when there is none. */
-export function removeStoreFile(path: string): boolean {
-  try {
-    unlinkSync(path);
-    return true;
-  } catch (error) {
-    if (code(error) === "ENOENT") return false;
-    throw storeFailure("a file of the store cannot be removed", error);
-  }
+export function removeStoreFile(disk: Disk, path: string): boolean {
+  const removed = disk.remove(path);
+  if (removed.is === "failed")
+    throw storeFailure("a file of the store cannot be removed", removed.code);
+  return removed.is === "ok";
 }
 
 /** The object a file of JSON holds, `undefined` for anything else. */
-export function jsonObject(data: Uint8Array): Record<string, unknown> | undefined {
+export function jsonObject(
+  crypto: StoreHost["crypto"],
+  data: Bytes,
+): Record<string, unknown> | undefined {
   try {
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data));
+    const text = crypto.utf8Decode(data);
+    // A byte order mark, which the primitive keeps, is no part of the JSON.
+    const value: unknown = JSON.parse(
+      (text?.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as string,
+    );
     return isRecord(value) ? value : undefined;
   } catch {
     return undefined;
@@ -189,10 +156,10 @@ export function jsonObject(data: Uint8Array): Record<string, unknown> | undefine
 }
 
 /** Exactly `size` bytes written in lowercase hexadecimal, as bytes, or `undefined`. */
-export function bytesOfHex(value: unknown, size?: number): Uint8Array | undefined {
+export function bytesOfHex(value: unknown, size?: number): Bytes | undefined {
   if (typeof value !== "string" || value.length % 2 !== 0 || /[^0-9a-f]/.test(value)) {
     return undefined;
   }
   if (size !== undefined && value.length !== size * 2) return undefined;
-  return new Uint8Array(Buffer.from(value, "hex"));
+  return fromHex(value);
 }

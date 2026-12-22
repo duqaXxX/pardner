@@ -27,7 +27,7 @@ const pairing = {
 /** A started connection over a link that answers as `script` says, with a timer armed as a link at work has. */
 function running(script: Parameters<typeof scripted>[0]) {
   const link = scripted({ start: () => [{ do: "wake", at: 1000 }], ...script });
-  const made = connection({ makeLink: link.makeLink, clock: new TurnedClock() });
+  const made = connection({ makeLink: link.makeLink, machine: new TurnedClock() });
   made.connection.start();
   /** The arguments of the one call of `method`, without the time the link is given last. */
   const given = (method: string) => link.calls.find((call) => call.name === method)?.args;

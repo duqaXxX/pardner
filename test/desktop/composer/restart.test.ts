@@ -12,6 +12,7 @@ import type { ToLink } from "../../../app/link-wire.ts";
 import { createDrafts, endsPairing, followingPhases } from "../../../app/main/composer-drafts.ts";
 import { createLinkClient } from "../../../app/main/link-client.ts";
 import type { Sender } from "../../../app/main/router.ts";
+import { nodeTime } from "../../../desktop/link-node/time.ts";
 
 const ID = "ab".repeat(32);
 const PLACE = { channel: ID };
@@ -40,6 +41,7 @@ function rig(t: TestContext) {
     phase: (phase) => void followed.push(phase),
   });
   const client = createLinkClient({
+    ...nodeTime,
     fork: () => {
       const process = new FakeProcess();
       processes.push(process);

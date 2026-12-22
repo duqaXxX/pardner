@@ -13,11 +13,14 @@ import {
   type Phase,
   REQUESTS,
 } from "../../../app/host-interface.ts";
-import type { Addon } from "../../../app/link/key-store.ts";
-import { type ParentPort, serveLink } from "../../../app/link/main.ts";
+import { serveLink } from "../../../app/link/main.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { isToMain, type ToLink, type ToMain } from "../../../app/link-wire.ts";
+import type { Addon } from "../../../desktop/link-node/enclave.ts";
+import { nodeServices } from "../../../desktop/link-node/host.ts";
+import { nodeLinkPort, type ParentPort } from "../../../desktop/link-node/main.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { GOOD } from "../good-arguments.ts";
 import { until } from "./driver-rig.ts";
@@ -59,7 +62,7 @@ function served(t: TestContext, addon: () => Addon = () => fakeAddon()) {
   t.mock.method(console, "error", (...line: unknown[]) => printed.push(line));
   const data = join(tempDirSync("pardner-test-link-main-"), "data");
   const port = new FakePort();
-  serveLink(port, addon);
+  serveLink({ ...nodeServices(addon), port: nodeLinkPort(port) });
   const init: ToLink = { is: "init", data, set: "dev", ownName: "mini" };
   const call = (id: number, channel: LinkChannel, window = 3) =>
     port.say({ is: "call", id, channel, window, argument: GOOD[channel]?.[0] });
@@ -91,9 +94,9 @@ test("init opens the stores, says what a dead link may have left, and answers re
   for (const folder of ["keys", "pairing"])
     assert.equal(statSync(join(data, folder)).mode & 0o777, 0o700, folder);
   assert.equal(existsSync(join(data, "link")), false, "the link store is a connection's");
-  assert.throws(() => openStores(data, fakeAddon()), /another copy of Pardner/);
+  assert.throws(() => openStores(data, testHost()), /another copy of Pardner/);
   await stop(port);
-  openStores(data, fakeAddon()).close();
+  openStores(data, testHost()).close();
 });
 
 test("calls posted with init wait for the stores, and each is answered once", async (t) => {
@@ -214,7 +217,7 @@ test("nothing is done before init, a second init is ignored, and a message of no
 
 test("a store another process holds is a fault said at once, and a retry opens it once it is free", async (t) => {
   const { port, data, init, call } = served(t);
-  const other = openStores(data, fakeAddon());
+  const other = openStores(data, testHost());
   port.say(init);
   await until(() => port.has("ready"));
   assert.deepEqual(port.phases(), [
@@ -230,17 +233,17 @@ test("a store another process holds is a fault said at once, and a retry opens i
   await until(() => port.answers().length === 1);
   assert.equal((port.answers()[0] as { value: boolean }).value, true);
   assert.deepEqual(port.phases().slice(-2), [{ is: "starting" }, { is: "unpaired" }]);
-  assert.throws(() => openStores(data, fakeAddon()), /another copy of Pardner/);
+  assert.throws(() => openStores(data, testHost()), /another copy of Pardner/);
   await stop(port);
 });
 
 test("a pairing store that does not open leaves no lock on the keys", async (t) => {
   const { data } = served(t);
-  const first = openStores(data, fakeAddon());
+  const first = openStores(data, testHost());
   first.keys.close(); // the keys are free, the pairing is held
-  assert.throws(() => openStores(data, fakeAddon()), /another copy of Pardner/);
+  assert.throws(() => openStores(data, testHost()), /another copy of Pardner/);
   first.pairing.close();
-  openStores(data, fakeAddon()).close();
+  openStores(data, testHost()).close();
 });
 
 test("an addon that does not load is a fault with no path, and the link still answers", async (t) => {

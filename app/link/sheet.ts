@@ -4,7 +4,7 @@
  * one synchronous call, so the key to show is taken from it first and shown after, and the typed one
  * is asked first and handed over after.
  */
-import type { RecoveryPerson } from "../../src/platform-node/platform.ts";
+import type { RecoveryPerson } from "../../src/platform-js/platform.ts";
 import { readRecoveryKey } from "../recovery-text.ts";
 
 /**

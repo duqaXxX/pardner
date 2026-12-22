@@ -14,20 +14,13 @@ import {
   utilityProcess,
 } from "electron";
 import { WINDOWS } from "../../app/host-interface.ts";
-import {
-  createDrafts,
-  followingPhases,
-  forgettingRemovals,
-} from "../../app/main/composer-drafts.ts";
-import { createSetups } from "../../app/main/composer-setup.ts";
-import { createStarts } from "../../app/main/composer-start.ts";
 import type { PolicyName } from "../../app/main/content-policy.ts";
-import { createLinkClient } from "../../app/main/link-client.ts";
-import { createRouter, type Router, unbuilt } from "../../app/main/router.ts";
+import { createMainHalf } from "../../app/main/main-half.ts";
+import type { Router } from "../../app/main/router.ts";
 import { readNoteId } from "../../app/note-id.ts";
+import { nodeTime } from "../link-node/time.ts";
 import manifest from "../package.json" with { type: "json" };
 import { spawnSwap, startAppUpdate } from "./app-swap.ts";
-import { markingBeside } from "./beside.ts";
 import { computerNameOnce, userNameOnce } from "./computer-name.ts";
 import { keepingDetached } from "./detached.ts";
 import { createMainHandlers, prefsWriter, type System } from "./handlers.ts";
@@ -47,10 +40,10 @@ import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
 
 // The link's entry: the TypeScript file in a development run, the compiled one in the pack, which
-// keeps the layout `tsc` gives it (`app/` beside `src/`).
+// keeps the layout `tsc` gives it (`app/` and `desktop/` beside `src/`).
 const LINK_ENTRY = import.meta.filename.endsWith(".ts")
-  ? join(import.meta.dirname, "..", "..", "app", "link", "main.ts")
-  : join(import.meta.dirname, "..", "link", "app", "link", "main.js");
+  ? join(import.meta.dirname, "..", "link-node", "main.ts")
+  : join(import.meta.dirname, "..", "link", "desktop", "link-node", "main.js");
 
 /** What a test run changes. The product starts with none, so nothing in a release build can. */
 export interface Options {
@@ -164,37 +157,25 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     ),
   );
   await lockSession(session.defaultSession);
-  // The table is filled once the router exists: the handlers deliver through it and the windows register with it.
-  const main = unbuilt("main");
-  // Filled by the link's client, which delivers through the router.
-  const link = unbuilt("link");
-  const router = createRouter({ main, link });
+  // The tables are filled once the router exists: the handlers deliver through it and the windows register with it.
+  const { main, router, windows, drafts, setups, starts, forkLink } = createMainHalf((router) =>
+    // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does.
+    createWindows({
+      hidden: options.hidden ?? false,
+      router,
+      secureInput: (on) => system.secureInput(on),
+      watch: {
+        composer: (place) => drafts.refresh(place),
+        threadEnded: (place) => drafts.rewritten(place),
+        setupClosed: (id) => setups.step(id, "closed"),
+        startClosed: (id) => starts.closed(id),
+        ended: (id) => previews.close(id),
+        paired: (on) => appMenu.paired(on),
+        threads: (count) => appMenu.threadWindows(count),
+      },
+    }),
+  );
   router.install(ipcMain);
-  // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does:
-  // both are made below.
-  const windows = createWindows({
-    hidden: options.hidden ?? false,
-    router,
-    secureInput: (on) => system.secureInput(on),
-    watch: {
-      composer: (place) => drafts.refresh(place),
-      threadEnded: (place) => drafts.rewritten(place),
-      setupClosed: (id) => setups.step(id, "closed"),
-      startClosed: (id) => starts.closed(id),
-      ended: (id) => previews.close(id),
-      paired: (on) => appMenu.paired(on),
-      threads: (count) => appMenu.threadWindows(count),
-    },
-  });
-  // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
-  const drafts = createDrafts({
-    router,
-    send: async (from, message) => link.send(from, { message }),
-    windowOpen: (place) => windows.composerOpen(place),
-    closeWindow: (place) => windows.closeComposer(place),
-  });
-  const setups = createSetups({ windows, drafts });
-  const starts = createStarts({ windows, drafts });
   const menuBar = createMenuBar(options.tray, options.macAppearance);
   const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
   // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9).
@@ -316,7 +297,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   );
 
   let linkProcess: UtilityProcess | undefined;
-  const client = createLinkClient({
+  const client = forkLink({
+    ...nodeTime,
     // The link gets no variable of this process: its data folder arrives in `init`. Electron takes an
     // empty `env` for none given and hands the child the whole of this one (measured 2026-12-08,
     // Electron 45.6.1), so it holds one variable, which nothing reads.
@@ -333,23 +315,11 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
       ownName: await ownName(),
     },
-    // The drafts and the windows follow the phase; a link process coming back is
-    // no pairing ending.
-    router: {
-      deliver: router.deliver,
-      deliverTo: router.deliverTo,
-      publishPhase: followingPhases(router, drafts, windows, versions),
-    },
+    prefs,
+    versions,
+    // A drop of the older history spares the threads that have their own window.
+    wrapped: (link) => keepingDetached(link, () => windows.detached()),
   });
-  // A channel or a thread the link queued the removal of takes its drafts with it, a drop of the older history spares the
-  // threads that have their own window, and a prompt says when the owner does not want to be asked before writing beside one.
-  Object.assign(
-    link,
-    client.link,
-    forgettingRemovals(client.link, drafts),
-    keepingDetached(client.link, () => windows.detached()),
-    markingBeside(client.link, prefs),
-  );
   powerMonitor.on("resume", () => client.networkUp());
   // The quit waits for the link to give its stores back: the client kills one that does not in 5 s.
   let stopped = false;

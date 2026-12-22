@@ -10,6 +10,7 @@ import type { Draft } from "../../src/protocol/outbox.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
 import type { ArgOf } from "../host-interface.ts";
+import { utf8Length } from "../utf8.ts";
 import { bytesOf, referenceOf } from "./host-values.ts";
 
 /**
@@ -85,7 +86,7 @@ function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft |
 export function writeDraft(platform: Pick<Platform, "sha256">, message: Outgoing): Written {
   const draft = draftOf(platform, message);
   if (!draft) return { is: "refused", why: "bad-input" };
-  if (Buffer.byteLength(draft.content) > MAX_CONTENT) return { is: "refused", why: "too-long" };
+  if (utf8Length(draft.content) > MAX_CONTENT) return { is: "refused", why: "too-long" };
   return { is: "draft", channel: bytesOf(message.channel), draft };
 }
 

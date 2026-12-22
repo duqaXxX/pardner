@@ -17,6 +17,7 @@
       "desktop/**/*.ts",
       "desktop/**/*.tsx",
       "desktop/**/tsconfig.json",
+      "ios/*.ts",
       "test/desktop/window/pages/**/*.tsx",
       "package.json",
       "tsconfig*.json",

@@ -14,6 +14,7 @@ import { LinkStore, StoreClaimed } from "../../../app/link/link-store.ts";
 import { StoreBusy } from "../../../app/link/store-disk.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import { testHost } from "../../support/link-host.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { connection, delivered, device, isDo, stopAll } from "./driver-rig.ts";
 import { enrolment } from "./relay-rig.ts";
@@ -52,7 +53,10 @@ test("the link's driver enrols a first device, sends and reads a file, and stays
 
     // One connection holds the store, and one process the folder.
     assert.throws(() => connection({ ...where, store: first.store }), StoreClaimed);
-    assert.throws(() => new LinkStore(d.folder, first.store.identity, () => {}), StoreBusy);
+    assert.throws(
+      () => new LinkStore(testHost(), d.folder, first.store.identity, () => {}),
+      StoreBusy,
+    );
 
     // A channel, a message with a file of three frames, read back and fetched.
     const made = await settled(() => first.connection.createChannel("general"));

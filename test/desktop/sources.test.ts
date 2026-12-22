@@ -11,14 +11,19 @@
  *   one stylesheet and a colour is written in one, so that the pointing hand and the themes have
  *   one place each.
  *
+ * And one of the iPhone app design (M1, M2): what the phone's JavaScriptCore contexts run names no
+ * global they lack. The type check of `app/tsconfig.phone.json`, which has the language alone, refuses
+ * every name but the two the language's own types keep, and those are refused here.
+ *
  * Each rule has a function from a source text to what it refuses, tried on fixtures that break it
  * and on fixtures that do not, then run over the tree. Comments are blanked first: a comment may
  * name what the code must not use.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { blank } from "../support/source-scan.ts";
 
@@ -575,4 +580,127 @@ test("the pages' types are their own: no ambient `vite/client`, a stylesheet imp
   // `vite/client` would add `?raw`, `import.meta.glob` and `import.meta.env` to every page.
   assert.deepEqual(config.compilerOptions.types, []);
   assert.match(readFileSync(join(PAGES, "css.d.ts"), "utf8"), /^declare module "\*\.css";$/m);
+});
+
+// iPhone app design, M1 and M2: the contexts' code
+
+// What the language's types declare and a `JSContext` does not give; every other name it lacks, and
+// `import.meta`'s members, are no type at all to `app/tsconfig.phone.json`.
+const HOST_GLOBALS = [/(?<![.#\w$])SharedArrayBuffer\b/, /\bglobalThis\b/];
+
+/** No global a phone's context lacks, and no import of Node or Electron. */
+export const hostNeutral: Rule = (path, source) => [
+  ...found(codeOf(path, source), HOST_GLOBALS),
+  ...[...withoutComments(path, source).matchAll(MODULE_SPECIFIER)]
+    .map((match) => match[1] as string)
+    .filter(isNodeOrElectron)
+    .map((specifier) => `imports ${specifier}`),
+];
+
+// An import or a re-export that runs: not `import type`, and not one whose every name is a `type`.
+const RUNTIME_IMPORT =
+  /(?:^|\n)\s*(?:import|export)\s+(?!type\s)([^;'"]*?\bfrom\s+)?["']([^"']+)["']/g;
+
+/** The files a script holds: `entry` and every file its imports run, each once; a package is named. */
+function closure(entry: string): { files: string[]; packages: string[] } {
+  const seen = new Set<string>();
+  const packages: string[] = [];
+  const queue = [entry];
+  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const text = blank(readFileSync(file, "utf8"), { keepText: true });
+    for (const [, clause = "", specifier = ""] of text.matchAll(RUNTIME_IMPORT)) {
+      const named = /^\{([^}]*)\}\s*from\s+$/.exec(clause)?.[1]?.split(",");
+      if (named?.every((name) => /^\s*(?:type\s|$)/.test(name))) continue;
+      if (specifier.startsWith(".")) queue.push(join(dirname(file), specifier));
+      else packages.push(`${relative(ROOT, file)} imports ${specifier}`);
+    }
+  }
+  return { files: [...seen], packages };
+}
+
+test("the phone's scripts are type-checked with the language alone, and `typecheck` runs it", () => {
+  const config = JSON.parse(readFileSync(join(APP, "tsconfig.phone.json"), "utf8")) as {
+    compilerOptions: { types?: string[]; lib?: string[] };
+    include: string[];
+  };
+  // No `@types/node` and no DOM: a name the phone lacks does not compile.
+  assert.deepEqual(config.compilerOptions.types, []);
+  assert.deepEqual(config.compilerOptions.lib, ["es2023"]);
+  assert.deepEqual(config.include, ["link", "main"]);
+  const { scripts } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+    scripts: { typecheck: string };
+  };
+  assert.match(scripts.typecheck, /tsc -p app\/tsconfig\.phone\.json --noEmit/);
+});
+
+// `types: []` does not stop an imported package's `/// <reference types="node" />`.
+test("no package's types reach the phone's type check", () => {
+  const tsc = join(ROOT, "node_modules", "typescript", "bin", "tsc");
+  const project = join(APP, "tsconfig.phone.json");
+  const files = execFileSync(process.execPath, [tsc, "-p", project, "--listFilesOnly"], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.match(files, /app\/link\/main\.ts/);
+  assert.doesNotMatch(files, /node_modules\/@types\//);
+});
+
+test("a source that names a global the types allow and the phone lacks is refused", () => {
+  for (const source of ["new SharedArrayBuffer(1);", 'import fs from "node:fs";'])
+    assertRefuses(hostNeutral, "a.ts", source);
+  assertRefuses(hostNeutral, "a.ts", "globalThis.setTimeout(f);", 1);
+  for (const source of ["host.timer(1, f);", "const s = 'globalThis'; // SharedArrayBuffer"])
+    assertRefuses(hostNeutral, "a.ts", source, 0);
+});
+
+test("the link and the main half name no such global", () => {
+  assert.deepEqual(refused(hostNeutral, join(APP, "link")), []);
+  assert.deepEqual(refused(hostNeutral, join(APP, "main")), []);
+});
+
+test("nor does any file the two scripts of the contexts hold, and they hold no package", () => {
+  for (const [half, held] of [
+    [
+      "link",
+      [
+        "app/codec.ts",
+        "app/link/connection.ts",
+        "src/protocol/link.ts",
+        "src/platform-js/platform.ts",
+      ],
+    ],
+    [
+      "main",
+      ["app/codec.ts", "app/main/composer-drafts.ts", "app/pages/composer/model/outgoing.ts"],
+    ],
+  ] as const) {
+    const script = closure(join(APP, half, "phone-script.ts"));
+    assert.deepEqual(script.packages, []);
+    for (const file of held) assert.ok(script.files.includes(join(ROOT, file)), `${half}: ${file}`);
+    assert.deepEqual(
+      script.files.flatMap((path) =>
+        hostNeutral(path, readFileSync(path, "utf8")).map(
+          (what) => `${relative(ROOT, path)}: ${what}`,
+        ),
+      ),
+      [],
+      half,
+    );
+  }
+});
+
+// A message on the Mac is copied by Electron's structured clone alone: writing it as text would hold
+// an attachment or a recovery key once more, in a string that cannot be erased.
+test("no script of the desktop holds the codec of the phone's two contexts", () => {
+  for (const [entry, held] of [
+    ["desktop/link-node/main.ts", "app/link/main.ts"],
+    ["desktop/main/index.ts", "app/main/link-client.ts"],
+    ["desktop/preload/index.ts", "desktop/preload/index.ts"],
+  ] as const) {
+    const { files } = closure(join(ROOT, entry));
+    assert.ok(files.includes(join(ROOT, held)), `${entry}: ${held}`);
+    assert.ok(!files.includes(join(ROOT, "app", "codec.ts")), entry);
+  }
 });

@@ -13,6 +13,7 @@ import type { ToLink } from "../../../app/link-wire.ts";
 import { createLinkClient } from "../../../app/main/link-client.ts";
 import { createRouter, unbuilt } from "../../../app/main/router.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { nodeTime } from "../../../desktop/link-node/time.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 
@@ -108,6 +109,7 @@ test("a window opened late holds the whole reading of a window that heard every 
   const link_ = unbuilt("link");
   const router = createRouter({ main: unbuilt("main"), link: link_ });
   const client = createLinkClient({
+    ...nodeTime,
     fork: () => link,
     init: { data: "/tmp/data", set: "dev" },
     router,

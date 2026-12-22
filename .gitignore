@@ -5,6 +5,9 @@
 # What `npm run build:pages` writes: the Electron app's pages.
 /desktop/out/
 
+# What `ios/build-contexts.ts` writes: the scripts of the phone's contexts.
+/ios/out/
+
 # Secrets. pardner reads its configuration from ~/.config/pardner/, never from
 # the repository; these lines only catch a copy made here by mistake.
 .env

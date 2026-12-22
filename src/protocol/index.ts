@@ -1,6 +1,6 @@
 /**
  * The app's entry to the package (step 6.3 design, 6.4; app data design, 3.3 to 5): what the app calls, and the
- * entry of the joined script a future iPhone shell would run.
+ * entry of the joined script, which only tests run.
  * It holds one `AppLink`, the shared `Link` with what must not cross into
  * the app taken out of its effects: no epoch key, file key or log ever leaves it.
  */

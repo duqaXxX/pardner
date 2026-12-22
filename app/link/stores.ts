@@ -2,11 +2,13 @@
  * The link's folders under the app's data folder (P1 design 2.3): `keys/` and `pairing/`, held by
  * this process from here to `close`, and `link/`, whose store each connection holds for itself.
  */
-import { join } from "node:path";
 import { openLinkStore } from "./connection.ts";
-import { type Addon, SecureEnclaveKeyStore } from "./key-store.ts";
+import type { LinkHost } from "./host.ts";
+import { type KeyHost, SecureEnclaveKeyStore } from "./key-store.ts";
 import { type LinkIdentity, LinkStore } from "./link-store.ts";
 import { PairingStore } from "./pairing-store.ts";
+import { join } from "./path.ts";
+import { excluding } from "./store-disk.ts";
 
 export interface Stores {
   /** Whether this Mac has a Secure Enclave: without one no key can be made. */
@@ -25,13 +27,13 @@ export interface Stores {
  * Opens the stores under `data`. Throws what a store throws (`StoreBusy` at once when another
  * process holds one, with no retry: design, case C2), and then holds nothing.
  */
-export function openStores(data: string, addon: Addon): Stores {
-  const exclude = (path: string) => addon.excludeFromBackup(Buffer.from(path));
-  const available = addon.available();
-  const keys = new SecureEnclaveKeyStore(join(data, "keys"), addon);
+export function openStores(data: string, host: KeyHost & Pick<LinkHost, "log">): Stores {
+  const exclude = excluding(host.enclave);
+  const available = host.enclave.available();
+  const keys = new SecureEnclaveKeyStore(host, join(data, "keys"));
   let pairing: PairingStore;
   try {
-    pairing = new PairingStore(join(data, "pairing"), exclude);
+    pairing = new PairingStore(host, join(data, "pairing"), exclude);
   } catch (error) {
     keys.close();
     throw error;
@@ -41,8 +43,8 @@ export function openStores(data: string, addon: Addon): Stores {
     available,
     keys,
     pairing,
-    openLink: (identity) => openLinkStore(link, identity, exclude),
-    eraseLink: () => LinkStore.erase(link, exclude),
+    openLink: (identity) => openLinkStore(host, link, identity, exclude),
+    eraseLink: () => LinkStore.erase(host, link, exclude),
     close: () => {
       pairing.close();
       keys.close();
