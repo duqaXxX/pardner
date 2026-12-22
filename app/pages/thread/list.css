@@ -1,5 +1,5 @@
 /*
- * The thread column's list, over what every list has (`shared/column/column.css`): the older row, the day words, the
+ * The thread column's list, over what every list has (`shared/column/column.css`): the day words, the
  * opening message and the count of replies 16 apart, each reply as far under the one above as its row model says. The blocks of a
  * reply (its texts, folds, calls and previews: the row's `call` and `group`) stand 16 apart too, as the terminal puts a blank line
  * between them: they take the list's own gap, where the channel's list keeps the tokens' 8 and 4. What has no head hangs

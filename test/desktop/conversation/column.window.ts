@@ -387,6 +387,72 @@ test("a long title starts on the mention's line", async () => {
   assert.ok(Math.abs(mention - title) < 8, `${mention} and ${title}`);
 });
 
+/**
+ * The lengths of `sentence`, 20 to 200 characters, at which the title's button does not stand on the last line of the title, and those at
+ * which the title's last word is split over two lines. The title of the prompt drawn is set in place: its markup and sheet are the
+ * column's own, and one layout for each length is what finds a title that ends within a button's width of the end of a line.
+ */
+const strandedButton = (sentence: string) =>
+  page.eval<{ stranded: number[]; split: number[] }>(`(() => {
+    const sentence = ${literal(sentence)};
+    const title = document.querySelector(".pd-titled-title");
+    const button = document.querySelector(".pd-titled button");
+    const found = { stranded: [], split: [] };
+    for (let n = 20; n <= 200; n++) {
+      title.textContent = sentence.slice(0, n).trimEnd();
+      const lines = title.getClientRects();
+      const last = lines[lines.length - 1];
+      const box = button.getBoundingClientRect();
+      const middle = box.top + box.height / 2;
+      if (middle < last.top || middle > last.bottom) found.stranded.push(n);
+      const text = title.firstChild;
+      const range = document.createRange();
+      range.setStart(text, text.data.lastIndexOf(" ") + 1);
+      range.setEnd(text, text.data.length);
+      const tops = [...range.getClientRects()].map((rect) => Math.round(rect.top));
+      if (new Set(tops).size > 1) found.split.push(n);
+    }
+    return found;
+  })()`);
+
+const SENTENCE =
+  "Update the setup guide for the new store folder and check every link in it. ".repeat(3);
+
+test("the title's button stands on the title's last line, for every length of a title", async () => {
+  const long = new Talk();
+  long.say("title", SENTENCE);
+  await column(long);
+  assert.deepEqual(await strandedButton(SENTENCE), { stranded: [], split: [] });
+});
+
+test("the button stands on the last line of a title that is followed by a count of files", async () => {
+  const talk = emptied();
+  const prompt = talk.put(
+    2,
+    ALICE,
+    { text: "please clean up" },
+    {
+      to: BOT,
+      files: [
+        fileView(8, "a.pdf", "application/pdf", 1500),
+        fileView(9, "b.pdf", "application/pdf", 1500),
+      ],
+    },
+  );
+  talk.put(1, BOT, { say: "title", markdown: SENTENCE }, { thread: prompt });
+  await column(talk);
+  assert.equal(await text(`${block(prompt)} .pd-titled-files`), "2 files");
+  assert.deepEqual(await strandedButton(SENTENCE), { stranded: [], split: [] });
+});
+
+test("the button stands on the last line of a title in a right-to-left script", async () => {
+  const hebrew = "עדכן את מדריך ההתקנה לתיקיית החנות החדשה ובדוק כל קישור בו ".repeat(4);
+  const long = new Talk();
+  long.say("title", hebrew);
+  await column(long);
+  assert.deepEqual(await strandedButton(hebrew), { stranded: [], split: [] });
+});
+
 test("a prompt that only says its title has no second line saying it again", async () => {
   const talk = emptied();
   const prompt = talk.prompted("Issue  567");

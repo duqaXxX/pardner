@@ -6,7 +6,7 @@
 // For the menus: each one popped waits in `__menus` until the test answers it, as a native one answers late; `__deletions` keeps the
 // deletions asked.
 // With `panel`, a second list stands beside the column on the same page (the thread panel's place), made of the column's shared parts: its
-// rows are not blocks, `__revealReply` sends it to one, and what its older row tells carries the thread's key.
+// rows are not blocks and `__revealReply` sends it to one.
 import "./problems.ts";
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/profiling";
@@ -16,7 +16,6 @@ import type { ChannelsState, HostApi, MenuItem, Reading } from "../../../../app/
 import { BlockRenders } from "../../../../app/pages/conversation/block.tsx";
 import { Conversation } from "../../../../app/pages/conversation/conversation.tsx";
 import { popRowMenu } from "../../../../app/pages/shared/column/context-menu.ts";
-import { OlderRow } from "../../../../app/pages/shared/column/older.tsx";
 import { createReveal } from "../../../../app/pages/shared/column/reveal.ts";
 import { Scroller } from "../../../../app/pages/shared/column/scroller.tsx";
 import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
@@ -39,7 +38,7 @@ declare global {
     release(every: number): Promise<void>;
     left(): number;
   };
-  var __tops: [told: "shown" | "left", channel: Hex, thread?: string][];
+  var __tops: [told: "shown" | "left", channel: Hex][];
   var __reveal: (thread: { channel: Hex; root: string }) => void;
   var __revealReply: (thread: { channel: Hex; root: string }) => void;
   var __menus: { items: MenuItem[]; answer(choice: string | null): void }[];
@@ -80,8 +79,8 @@ globalThis.__stream = {
 const store = startReading(host, { messages: true, pages: true });
 const history = store.pages as History;
 globalThis.__tops = [];
-const told = (what: "shown" | "left", { channel, thread }: Parameters<History["leftTop"]>[0]) =>
-  void globalThis.__tops.push(thread === undefined ? [what, channel] : [what, channel, thread]);
+const told = (what: "shown" | "left", { channel }: Parameters<History["leftTop"]>[0]) =>
+  void globalThis.__tops.push([what, channel]);
 const pages: History = {
   ...history,
   scrolledToTop: (key) => {
@@ -118,7 +117,7 @@ const menus = {
   onDelete: (ask: Ask) => void globalThis.__deletions.push(ask),
 };
 
-function Panel({ channel, thread, paged }: { channel: Hex; thread: string; paged: boolean }) {
+function Panel({ channel }: { channel: Hex }) {
   const held = useSyncExternalStore(store.subscribe, () =>
     store.snapshot().reading.channels.get(channel),
   );
@@ -134,15 +133,6 @@ function Panel({ channel, thread, paged }: { channel: Hex; thread: string; paged
           void popRowMenu(event.target as Element, channel, () => store.snapshot().reading, menus)
         }
       >
-        {paged && (
-          <OlderRow
-            pages={pages}
-            channel={channel}
-            thread={thread}
-            rows={messages.length}
-            asking={false}
-          />
-        )}
         {messages.map((message) => (
           <div key={message.key} className="pd-reply" data-row={message.key}>
             <div className="pd-reply-head">Reply</div>
@@ -210,7 +200,7 @@ globalThis.showColumn = ({
             states={stated ? states : undefined}
           />
         </section>
-        {panel && <Panel channel={channel} thread={panel.thread} paged={paged} />}
+        {panel && <Panel channel={channel} />}
       </main>
     </BlockRenders.Provider>,
   );

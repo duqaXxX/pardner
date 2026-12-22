@@ -1,5 +1,5 @@
 /**
- * The thread column's list (the `list` of `ThreadPanel`), oldest at the top: the row that asks the older replies, the opening message,
+ * The thread column's list (the `list` of `ThreadPanel`), oldest at the top: the opening message,
  * the count of replies, then the rows of `buildRows` with a word at each change of day. Every row is in the document: nothing is drawn
  * lazily or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right click
  * `shared/column/context-menu.ts`'s. The panel mounts one list for the thread it has open.
@@ -14,7 +14,6 @@ import {
 } from "react";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
-import { OlderRow } from "../shared/column/older.tsx";
 import type { Reveal, RevealTarget } from "../shared/column/reveal.ts";
 import { Scroller } from "../shared/column/scroller.tsx";
 import { useToday } from "../shared/column/today.ts";
@@ -23,7 +22,6 @@ import { useOpened } from "../shared/markdown/fold.ts";
 import type { BotsPresence } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
 import { queued } from "../shared/reading/derived.ts";
-import { type History, keyOf } from "../shared/reading/history.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
 import { dayLabels, dividerWords, mention, replies } from "../shared/reading/naming.ts";
@@ -52,8 +50,6 @@ export interface ThreadListProps {
   files: FileStore;
   /** What opens a file in the viewer, one object until the device list changes; without it no file and no path is clickable. */
   opens?: Openers | undefined;
-  /** What asks the older history; without it no row asks. */
-  pages?: History | undefined;
   /** The requests to bring a row to the top, each by the row's id (`buildRows`): a `Reveal` of this list's own. */
   reveal?: Reveal | undefined;
   /** The panel's target: the fold of the call it names (`unfold`) is opened once for each `n`, so that the reveal finds the call's row drawn. */
@@ -77,8 +73,6 @@ type RepliesProps = Omit<ThreadListProps, "reading" | "channel" | "thread" | "me
   reading: ReadingState;
   channel: Channel;
   thread: Thread;
-  /** Where the thread's older replies stand: `first` once all are held. */
-  older: "first" | "asking" | "more";
   onContextMenu(event: MouseEvent): void;
 };
 
@@ -90,11 +84,9 @@ function Replies({
   reading,
   channel,
   thread,
-  older,
   presence,
   files,
   opens,
-  pages,
   reveal,
   target,
   onContextMenu,
@@ -192,15 +184,6 @@ function Replies({
       onContextMenu={onContextMenu}
     >
       <div className="pd-thread-rows">
-        {pages && older !== "first" && (
-          <OlderRow
-            pages={pages}
-            channel={channel.id}
-            thread={thread.key}
-            rows={rows.length}
-            asking={older === "asking"}
-          />
-        )}
         {days[0] !== undefined && <div className="pd-day">{days[0]}</div>}
         {root &&
           drawn(
@@ -235,11 +218,6 @@ export function ThreadList({
   ...rest
 }: ThreadListProps) {
   const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
-  const older = useSyncExternalStore(store.subscribe, () => {
-    const { done, asking } = store.snapshot().history;
-    const asked = keyOf({ channel: id, thread: key });
-    return done.has(asked) ? "first" : asking.has(asked) ? "asking" : "more";
-  });
   const channel = reading.channels.get(id);
   const thread = channel?.threads.get(key);
   if (!channel || !thread) return null;
@@ -251,7 +229,6 @@ export function ThreadList({
       reading={reading}
       channel={channel}
       thread={thread}
-      older={older}
       onContextMenu={(event) =>
         void popRowMenu(event.target as Element, id, () => store.snapshot().reading, menus, key)
       }
