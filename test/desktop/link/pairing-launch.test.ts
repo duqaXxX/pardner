@@ -21,7 +21,7 @@ import { encodePairing } from "../../../app/link/pairing-store.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { RECEIVE, SIGN } from "../../../src/protocol/index.ts";
-import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { fill } from "./driver-rig.ts";
 import {
   delivered,
@@ -248,7 +248,7 @@ test("a link folder that cannot be excluded from backup starts no connection", a
 
 test("a store another process holds is said at once; Retry opens it and decides the launch", async () => {
   const r = rig({ keys: true, state: stored("paired") });
-  const other = openStores(r.data, fakeAddon());
+  const other = openStores(r.data, testHost());
   await r.pairing.launch();
   const at = r.phase();
   assert.equal(at.is === "fault" && at.kind, "failed");
@@ -601,7 +601,7 @@ for (const when of ["before", "after"] as const) {
     release();
     assert.equal(await asked, false);
     await stopping;
-    const stores = openStores(r.data, fakeAddon());
+    const stores = openStores(r.data, testHost());
     t.after(() => stores.close());
     assert.equal(stores.keys.has(SIGN), true);
     assert.equal(stores.pairing.load()?.stage, "joining");
@@ -613,7 +613,7 @@ test("the stop ends the connection, erases nothing and gives the stores back; a 
   await r.stop();
   await r.stop();
   assert.equal(r.link().stopped, true);
-  const stores = openStores(r.data, fakeAddon());
+  const stores = openStores(r.data, testHost());
   assert.equal(stores.keys.has(SIGN), true);
   assert.equal(stores.pairing.load()?.stage, "paired");
   stores.close();

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { networkInterfaces } from "node:os";
 import { type TestContext, test } from "node:test";
-import { watchNetwork } from "../../../app/link/network.ts";
+import { watchNetwork } from "../../../desktop/link-node/network.ts";
 
 type Interfaces = ReturnType<typeof networkInterfaces>;
 
@@ -111,6 +111,27 @@ test("a first read that fails makes the first set read the one compared with", (
   t.mock.timers.tick(5000);
   assert.equal(told, 0);
   stop();
+});
+
+test("the first read's failure is told after the call, on a later turn, and not after the stop", async () => {
+  let unread = 0;
+  const watch = () =>
+    watchNetwork(
+      () => {},
+      () => unread++,
+      () => {
+        throw new Error("uv_interface_addresses");
+      },
+    );
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const stop = watch();
+  assert.equal(unread, 0);
+  await turn();
+  assert.equal(unread, 1);
+  stop();
+  watch()();
+  await turn();
+  assert.equal(unread, 1);
 });
 
 test("stopped, it polls no more", (t) => {

@@ -11,6 +11,7 @@ import { type Channel, type LinkChannel, REQUESTS } from "../../../app/host-inte
 import { isToLink, type ToLink } from "../../../app/link-wire.ts";
 import { createLinkClient, DOWN, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
 import { Refusal, type Router, type Sender } from "../../../app/main/router.ts";
+import { nodeTime } from "../../../desktop/link-node/time.ts";
 import { GOOD } from "../good-arguments.ts";
 import { stillHeld } from "../reading/heap.ts";
 
@@ -57,6 +58,7 @@ function rig(t: TestContext) {
     publishPhase: (phase) => void told.push(["publishPhase", phase]),
   };
   const client = createLinkClient({
+    ...nodeTime,
     fork: () => {
       const process = new FakeProcess();
       processes.push(process);

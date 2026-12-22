@@ -1,7 +1,7 @@
 /**
  * The link's log (P1 design 2.4): words from this closed list and nothing else, so that no line can
- * carry an argument, a payload, a key, a name or a path. The one file of the link that writes out
- * (a source test holds it): to standard error, which the product's process discards and a test reads.
+ * carry an argument, a payload, a key, a name or a path. The host writes them out (`LinkHost.log`):
+ * the link's code has no other way out of its process (a source test holds it).
  */
 import type { LinkStoreNote } from "./link-store.ts";
 
@@ -20,8 +20,3 @@ export type LogWord =
   | "call-failed"
   | "listener-failed"
   | "network-unread";
-
-/** Writes the line of `word` to standard error. */
-export function log(word: LogWord): void {
-  console.error(`pardner link: ${word}`);
-}

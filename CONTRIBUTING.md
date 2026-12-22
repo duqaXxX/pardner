@@ -158,8 +158,8 @@ npm ci
 npm run check
 ```
 
-`npm run check` runs Biome (`biome check .`), `tsc --noEmit` and `tsc -p src/protocol/tsconfig.json
---noEmit` (the protocol package, apart), and the tests. They need Node 26.5.1 or
+`npm run check` runs Biome (`biome check .`), `tsc --noEmit` (again, apart, on `src/protocol/`
+and `src/platform-js/`), and the tests. They need Node 26.5.1 or
 later, the `engines` of `package.json` that the installed package needs too; CI runs the exact
 version in `.node-version`, and a test holds it at or above that floor. One job, `Node floor tests (macOS)`,
 runs `npm test` again on the floor itself, the version in `.node-version-floor`, which a test holds equal to it, and skips `test/desktop/`, whose code runs on Electron's Node. Node runs the tests
@@ -205,11 +205,10 @@ since the tests pass on whatever was written last.
 ### Building the app
 
 The app is in `desktop/` and `app/`, which imports no Electron. `app/` holds `pages/`, the screens
-(React and TypeScript, built by Vite into `desktop/out/pages/`, git-ignored), `link/`, a
-utility process the main process forks (`main.ts`): its key store, stores and relay connection
-(`connection.ts`, the driver of the protocol's `AppLink`; it writes out through `log.ts` alone, in words
-of a closed list), `main/` (router, drafts) and the contract (`host-interface.ts`).
-`desktop/` holds `main/`, the main process, `preload/`, the sandboxed preload
+(React and TypeScript, built by Vite into `desktop/out/pages/`, git-ignored), `link/`, the key
+store, stores and relay connection (`connection.ts`, the driver of the protocol's `AppLink`; it logs
+words of a closed list), `main/` (router, drafts) and the contract (`host-interface.ts`).
+`desktop/` holds `main/`, the main process, `link-node/`, the link's utility process, `preload/`, the sandboxed preload
 (built into `desktop/out/preload/index.cjs`), `native/`, the link's Node-API addon over CryptoKit, and
 `build/`, the build, pack and test scripts. Tests: `test/desktop/`. `native/build.sh` builds the addon
 with `swiftc` and `clang++`; tests build it in a scratch folder on macOS
@@ -217,7 +216,7 @@ with `swiftc` and `clang++`; tests build it in a scratch folder on macOS
 process as TypeScript with no build step: its Node 24.23 strips types (Node's v24 page "Modules:
 TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
 TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
-and `app/link/tsconfig.json` for the link and the folders of `src/` it imports, with
+and `desktop/link-node/tsconfig.json` for the link and the folders of `src/` it imports, with
 `rewriteRelativeImportExtensions`) and no `.ts` file. `react`, `react-dom`, `vite` and `electron` are development
 dependencies: the npm package `pardner` ships none of them.
 
@@ -277,7 +276,7 @@ MB; delete it after use. Both sets keep the data folder
 
 `npm run typecheck` and `npm run lint` cover `app/`, `desktop/` and `test/desktop/`. A page is checked with
 the DOM's types and no Node type (`app/pages/tsconfig.json`); the other folders of both with
-Node's. Biome's React rules apply to `app/pages/` only: they read a method named `use...` as a
+Node's. `app/tsconfig.phone.json` rechecks phone code with neither. Biome's React rules apply to `app/pages/` only: they read a method named `use...` as a
 hook, so `biome.json` turns them off for the rest of the repository.
 
 Install scripts of dependencies never run. `.npmrc` sets `strict-allow-scripts=true` and the

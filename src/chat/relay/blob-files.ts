@@ -16,9 +16,9 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import { writeAll } from "../../platform-node/write-all.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import { toHex } from "./hex.ts";
 
@@ -35,12 +35,7 @@ const real: BlobOps = {
   write(path, bytes) {
     const fd = openSync(path, "wx", 0o600);
     try {
-      // `writeSync` may write less than asked: write the rest, or fail.
-      for (let done = 0; done < bytes.length; ) {
-        const written = writeSync(fd, bytes, done);
-        if (written === 0) throw new Error("the write made no progress");
-        done += written;
-      }
+      writeAll(fd, bytes);
       fsyncSync(fd);
     } finally {
       closeSync(fd);

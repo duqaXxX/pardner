@@ -1,0 +1,44 @@
+{
+  "structure": "utf8",
+  "version": 1,
+  "source": "Written for this file on 2026-12-22, run on the UTF-8 primitives of a host. A text is its UTF-16 code units, since a lone surrogate is not a string every JSON parser takes.",
+  "cases": [
+    {
+      "name": "a byte order mark stays in the text",
+      "op": "decode",
+      "bytes": "efbbbf61",
+      "units": [65279, 97]
+    },
+    { "name": "no bytes are the empty text", "op": "decode", "bytes": "", "units": [] },
+    {
+      "name": "a character outside the BMP is a surrogate pair",
+      "op": "decode",
+      "bytes": "f09f9880",
+      "units": [55357, 56832]
+    },
+    { "name": "an overlong form of two bytes is refused", "op": "decode", "bytes": "c0af" },
+    { "name": "an overlong form of three bytes is refused", "op": "decode", "bytes": "e080af" },
+    { "name": "an encoded high surrogate is refused", "op": "decode", "bytes": "eda080" },
+    { "name": "an encoded low surrogate is refused", "op": "decode", "bytes": "edb080" },
+    { "name": "a sequence cut short is refused", "op": "decode", "bytes": "e282" },
+    { "name": "a byte that starts nothing is refused", "op": "decode", "bytes": "ff" },
+    {
+      "name": "a byte order mark is written",
+      "op": "encode",
+      "units": [65279, 97],
+      "bytes": "efbbbf61"
+    },
+    {
+      "name": "a lone high surrogate is written as U+FFFD",
+      "op": "encode",
+      "units": [97, 55296, 98],
+      "bytes": "61efbfbd62"
+    },
+    {
+      "name": "a lone low surrogate is written as U+FFFD",
+      "op": "encode",
+      "units": [56320],
+      "bytes": "efbfbd"
+    }
+  ]
+}

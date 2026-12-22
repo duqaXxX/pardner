@@ -107,12 +107,9 @@ export function shellQuote(word: string): string {
   if (/[\p{Cc}\u2028\u2029]/u.test(word)) {
     const written = word.replace(/[\p{Cc}\u2028\u2029\\']/gu, (char) => {
       // A character past ASCII is written as its UTF-8 bytes, which every bash reads (bash 3.2, the Mac's own, has no `\u`).
-      return (
-        ANSI_C[char] ??
-        [...new TextEncoder().encode(char)]
-          .map((byte) => `\\x${byte.toString(16).padStart(2, "0")}`)
-          .join("")
-      );
+      // `encodeURIComponent` writes each of those bytes as `%XX`: no `TextEncoder`, which the
+      // iPhone app's contexts, importing this file for `PY_SPACE`, do not have.
+      return ANSI_C[char] ?? encodeURIComponent(char).toLowerCase().replaceAll("%", "\\x");
     });
     return `$'${written}'`;
   }

@@ -6,21 +6,14 @@
  * written over by the next write. A fourth, `outbox.json`, holds the app's own outbox, written whole
  * with bytes in base64: the text of the messages waiting to be sent, never a file's.
  */
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  fsyncSync,
-  ftruncateSync,
-  openSync,
-  writeSync,
-} from "node:fs";
-import { join } from "node:path";
-import { RenamedOnly } from "../../src/platform-node/key-file.ts";
-import { isBytes, toHex } from "../../src/protocol/bytes.ts";
+
+/// <reference lib="esnext.typedarrays" />
+import { RenamedOnly } from "../../src/platform-js/key-files.ts";
+import { concat, isBytes, toHex } from "../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist, Stored } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
+import { join } from "./path.ts";
 import {
   bytesOfHex,
   jsonObject,
@@ -29,6 +22,7 @@ import {
   removeStoreFile,
   StoreError,
   type StoreFolder,
+  type StoreHost,
   storeFailure,
   writeStoreFile,
 } from "./store-disk.ts";
@@ -146,10 +140,10 @@ const BYTE_FIELDS = new Set([
 ]);
 
 function fromBase64(text: unknown): Bytes {
-  // `Buffer.from` skips what is no base64: the text is checked first.
+  // Checked whole first: the decoder takes blanks and unpadded text.
   if (typeof text !== "string" || text.length % 4 !== 0) return unreadable();
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return unreadable();
-  return new Uint8Array(Buffer.from(text, "base64"));
+  return Uint8Array.fromBase64(text);
 }
 
 /** A stored value as the link takes it, `BYTE_FIELDS` turned back into bytes. */
@@ -164,9 +158,7 @@ function revived(value: unknown, field?: string): unknown {
 
 /** A value as the file holds it: bytes in base64, an absent field omitted. */
 function written(value: unknown): unknown {
-  if (isBytes(value)) {
-    return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64");
-  }
+  if (isBytes(value)) return value.toBase64();
   if (value === null || value === undefined) return null;
   if (typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -186,6 +178,7 @@ function written(value: unknown): unknown {
 export class LinkStore {
   readonly identity: LinkIdentity;
   readonly #folder: StoreFolder;
+  readonly #host: StoreHost;
   readonly #note: (note: LinkStoreNote) => void;
   #state = fresh();
   #claimed = false;
@@ -196,25 +189,27 @@ export class LinkStore {
    * its first file; `StoreBusy` when another process holds it).
    */
   constructor(
+    host: StoreHost,
     folder: string,
     identity: LinkIdentity,
     exclude: (path: string) => void,
     note: (note: LinkStoreNote) => void = () => {},
   ) {
     this.identity = identity;
+    this.#host = host;
     this.#note = note;
-    this.#folder = prepareStore(folder, exclude);
+    this.#folder = prepareStore(host.disk, folder, exclude);
   }
 
   /**
    * Removes the link's files from `folder` (Pair again erases the link store after the keys: they
    * belong to keys that are gone). The folder stays; `StoreBusy` while a store holds it.
    */
-  static erase(folder: string, exclude: (path: string) => void): void {
-    const held = prepareStore(folder, exclude);
+  static erase(host: StoreHost, folder: string, exclude: (path: string) => void): void {
+    const held = prepareStore(host.disk, folder, exclude);
     try {
       // The temporary names too: a write that stopped before its rename leaves one.
-      for (const name of FILES) removeStoreFile(join(folder, name));
+      for (const name of FILES) removeStoreFile(host.disk, join(folder, name));
       held.sync();
     } finally {
       held.release();
@@ -260,7 +255,7 @@ export class LinkStore {
    */
   load(): Stored | undefined {
     this.#state = fresh();
-    const data = readStoreFile(this.#path("link.json"));
+    const data = readStoreFile(this.#host.disk, this.#path("link.json"));
     if (data === undefined) return undefined;
     let state: State;
     try {
@@ -271,23 +266,23 @@ export class LinkStore {
       return undefined;
     }
     // A file shorter than `count`, or none, gives the whole ids it holds: the rest of the store stays.
+    const { disk } = this.#host;
     const bytes =
-      state.count > 0 ? readStoreFile(this.#path("link-ids"), state.count * ID) : undefined;
+      state.count > 0 ? readStoreFile(disk, this.#path("link-ids"), state.count * ID) : undefined;
     const whole = Math.floor((bytes?.length ?? 0) / ID);
     if (whole < state.count) this.#note("link-ids-short");
     state.count = whole;
     // The same for the items, with no note: a position with none is filled again by the next read.
     const records =
-      state.items > 0 ? readStoreFile(this.#path("link-items"), state.items * ITEM) : undefined;
+      state.items > 0
+        ? readStoreFile(disk, this.#path("link-items"), state.items * ITEM)
+        : undefined;
     state.items = Math.floor((records?.length ?? 0) / ITEM);
     this.#state = state;
     return {
-      ids: Array.from(
-        { length: whole },
-        (_, i) => new Uint8Array((bytes as Buffer).subarray(i * ID, (i + 1) * ID)),
-      ),
+      ids: Array.from({ length: whole }, (_, i) => (bytes as Bytes).slice(i * ID, (i + 1) * ID)),
       items: Array.from({ length: state.items }, (_, i) =>
-        itemOf(new Uint8Array((records as Buffer).subarray(i * ITEM, (i + 1) * ITEM))),
+        itemOf((records as Bytes).subarray(i * ITEM, (i + 1) * ITEM)),
       ),
       head: state.head,
       putBack: state.putBack,
@@ -297,8 +292,8 @@ export class LinkStore {
     };
   }
 
-  #read(data: Uint8Array): State {
-    const o = jsonObject(data) ?? unreadable();
+  #read(data: Bytes): State {
+    const o = jsonObject(this.#host.crypto, data) ?? unreadable();
     if (o.version !== VERSION || !this.#belongsHere(o)) unreadable();
     const { count, items = 0, putBack, fault, head, fed = [] } = o;
     if (
@@ -337,12 +332,11 @@ export class LinkStore {
     const path = this.#path("link.json");
     const next = this.#next(what);
     const { from, ids, itemsFrom, items } = what.kept;
-    if (ids.length > 0 || from < this.#state.count)
-      this.#append("link-ids", ID, from, Buffer.concat(ids));
+    if (ids.length > 0 || from < this.#state.count) this.#append("link-ids", ID, from, concat(ids));
     if (items !== undefined && (items.length > 0 || itemsFrom < this.#state.items))
-      this.#append("link-items", ITEM, itemsFrom, Buffer.concat(items.map(recordOf)));
+      this.#append("link-items", ITEM, itemsFrom, concat(items.map(recordOf)));
     try {
-      writeStoreFile(path, this.#json(next));
+      writeStoreFile(this.#host, path, this.#json(next));
     } catch (error) {
       // Renamed: the disk holds `next` from here on, so a later write starts from it.
       if (error instanceof RenamedOnly) this.#state = next;
@@ -418,44 +412,19 @@ export class LinkStore {
   }
 
   /**
-   * `bytes` written at record `from` of `name` (`link-ids`, or `link-items`), records of `size` bytes, and flushed, then the file cut to their end. The cut
+   * `bytes` written at record `from` of `name` (`link-ids`, or `link-items`), records of `size` bytes, and flushed, then the file cut to their end (`Disk.writeAt`). The cut
    * comes last so that a write that fails before any byte lands leaves the records already stored (a
    * failure part-way through a write over stored ones leaves those half replaced: accepted, it was
    * the loss of them all before); bytes left past the count by a crash between the two are never read. A write past the file's end would fill the gap with zeros,
    * read later as ids the relay never gave: refused.
    */
-  #append(name: "link-ids" | "link-items", size: number, from: number, bytes: Uint8Array): void {
+  #append(name: "link-ids" | "link-items", size: number, from: number, bytes: Bytes): void {
     const what = name === "link-ids" ? "ids" : "items";
-    let fd: number;
-    try {
-      fd = openSync(
-        this.#path(name),
-        constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW,
-        0o600,
-      );
-    } catch (error) {
-      throw storeFailure(`the ${what} file cannot be opened`, error);
-    }
-    try {
-      if (fstatSync(fd).size < from * size)
-        throw new StoreError(`a cut past the ${what} file's end`);
-      for (let done = 0; done < bytes.length; ) {
-        const n = writeSync(fd, bytes, done, bytes.length - done, from * size + done);
-        if (n === 0) throw new Error("the write made no progress");
-        done += n;
-      }
-      fsyncSync(fd);
-      const end = from * size + bytes.length;
-      if (fstatSync(fd).size > end) {
-        ftruncateSync(fd, end);
-        fsyncSync(fd);
-      }
-    } catch (error) {
-      throw error instanceof StoreError
-        ? error
-        : storeFailure(`the ${what} file cannot be written`, error);
-    } finally {
-      closeSync(fd);
+    const wrote = this.#host.disk.writeAt(this.#path(name), from * size, bytes);
+    if (wrote.is === "past-end") throw new StoreError(`a cut past the ${what} file's end`);
+    if (wrote.is === "failed") {
+      const done = wrote.step === "open" ? "opened" : "written";
+      throw storeFailure(`the ${what} file cannot be ${done}`, wrote.code);
     }
   }
 
@@ -494,10 +463,10 @@ export class LinkStore {
    * with nothing, the next write would drop what it holds.
    */
   loadOutbox(): AppOutbox | undefined {
-    const data = readStoreFile(this.#path("outbox.json"));
+    const data = readStoreFile(this.#host.disk, this.#path("outbox.json"));
     if (data === undefined) return undefined;
     try {
-      const o = jsonObject(data) ?? unreadable();
+      const o = jsonObject(this.#host.crypto, data) ?? unreadable();
       if (o.version !== OUTBOX_VERSION || !this.#belongsHere(o)) unreadable();
       const { channels, faults, pending = null, space = null, names } = o;
       if (!Array.isArray(channels) || !Array.isArray(faults)) return unreadable();
@@ -543,6 +512,7 @@ export class LinkStore {
       if (entry !== null && !entry.signed) throw refuse();
     }
     writeStoreFile(
+      this.#host,
       path,
       JSON.stringify({
         version: OUTBOX_VERSION,

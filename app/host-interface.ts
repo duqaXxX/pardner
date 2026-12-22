@@ -155,7 +155,7 @@ const promptMessage = {
   open: maybe(flag),
   panel: maybe(text(64)), // a panel's request, through the Panels channel
   start: maybe(startChoice), // a new thread's own start: the main process writes it (`start:send`), no page's send carries one
-  beside: maybe(flag), // the owner's `askBeside` No (#575): the main process writes it (`desktop/main/beside.ts`), no page's send carries one
+  beside: maybe(flag), // the owner's `askBeside` No (#575): the main process writes it (`app/main/beside.ts`), no page's send carries one
   about,
 };
 

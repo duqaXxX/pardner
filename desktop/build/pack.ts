@@ -68,7 +68,7 @@ function build(stage: string): void {
   }
   for (const [project, folder] of [
     [join(DESKTOP, "main"), "main-js"],
-    [join(ROOT, "app", "link"), "link-js"],
+    [join(DESKTOP, "link-node"), "link-js"],
   ] as const) {
     run(
       ["typescript", "bin", "tsc"],

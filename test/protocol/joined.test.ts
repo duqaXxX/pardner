@@ -1,6 +1,6 @@
 /**
  * The joined script (protocol-package design, 2.3) in a `vm` context with none of Node's globals,
- * which is how a JSContext (a future iPhone shell) would see it, running the vectors against the platform on Node.
+ * which is how a bare JSContext would see it, running the vectors against the platform on Node.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

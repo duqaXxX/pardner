@@ -1,47 +1,43 @@
 /**
- * The link's process (P1 design 2.1), forked by the main process as a utility process. Its one
- * channel is `process.parentPort`, the wire of `../link-wire.ts`: `init` first and once, then a
- * `call` answered by one `result` or `fault`, `network-up` and `stop`. The main process posts its
- * calls right after `init`, so each waits here until the stores are open, in the order it came.
+ * The link served over a host (P1 design 2.1; iPhone app design, M2): the Mac's utility process
+ * (`desktop/link-node/`) and the phone's context call `serveLink` with their `LinkHost`. Its port is
+ * the wire of `../link-wire.ts`: `init` first and once, then a `call` answered by one `result` or
+ * `fault`, `network-up` and `stop`. The main half posts its calls right after `init`, so each waits
+ * here until the stores are open, in the order it came.
  */
 import { isToLink, type ToLink, type ToMain } from "../link-wire.ts";
+import type { LinkHost } from "./host.ts";
 import { Hub } from "./hub.ts";
-import { type Addon, loadAddon } from "./key-store.ts";
-import { log } from "./log.ts";
 import { openStores } from "./stores.ts";
 import { createLink } from "./table.ts";
 
-/** What the link needs of Electron's `process.parentPort`, the one thing of Electron it has. */
-export interface ParentPort {
-  on(event: "message", listener: (message: { data: unknown }) => void): unknown;
-  postMessage(message: ToMain): void;
-}
-
-/** Serves one main process over `port`. Tests give their own `addon`. */
-export function serveLink(port: ParentPort, addon: () => Addon = loadAddon): void {
+/** Serves one main half over `host`'s port. */
+export function serveLink(host: LinkHost): void {
   let receive: ((message: Exclude<ToLink, { is: "init" }>) => void) | undefined;
+  const post = (message: ToMain) => host.port.post(message);
 
   function begin({ data, set, ownName }: Extract<ToLink, { is: "init" }>) {
-    const hub = new Hub((message) => port.postMessage(message));
+    const hub = new Hub(post);
     hub.start();
     const { pairing, table } = createLink({
+      host,
       data,
       set,
       ownName,
       hub,
-      openStores: () => openStores(data, addon()),
+      openStores: () => openStores(data, host),
     });
     // One chain of what waits for the stores: callbacks run in the order they were added, and no
     // call waits for the one before it to be answered.
-    const ready = pairing.launch().then(() => port.postMessage({ is: "ready" }));
+    const ready = pairing.launch().then(() => post({ is: "ready" }));
 
     async function answer({ id, channel, window, argument }: Extract<ToLink, { is: "call" }>) {
       const handle = table[channel] as (argument: unknown, window: number) => unknown;
       try {
-        port.postMessage({ is: "result", id, value: await handle(argument, window) });
+        post({ is: "result", id, value: await handle(argument, window) });
       } catch {
-        log("call-failed");
-        port.postMessage({ is: "fault", id, why: "failed" });
+        host.log("call-failed");
+        post({ is: "fault", id, why: "failed" });
       }
     }
 
@@ -51,19 +47,15 @@ export function serveLink(port: ParentPort, addon: () => Addon = loadAddon): voi
         else if (message.is === "network-up") pairing.networkUp();
         else {
           await pairing.stop();
-          port.postMessage({ is: "stopped" });
+          post({ is: "stopped" });
         }
       });
     };
   }
 
-  port.on("message", ({ data }) => {
+  host.port.listen((data) => {
     if (!isToLink(data)) return;
     if (data.is === "init") receive ??= begin(data);
     else receive?.(data);
   });
 }
-
-// Absent where a test imports this file: there is then no process to serve.
-const { parentPort } = process as unknown as { parentPort?: ParentPort };
-if (parentPort) serveLink(parentPort);

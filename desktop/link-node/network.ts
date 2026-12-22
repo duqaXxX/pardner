@@ -12,13 +12,17 @@ const LINK_LOCAL = /^fe[89ab][0-9a-f]:/i;
 
 /**
  * Calls `changed` when the set of counted addresses differs from the one before, until the returned stop;
- * `unread` when the system gives no set, which changes nothing. Tests give `interfaces`.
+ * `unread` when the system gives no set, which changes nothing. Neither is called inside this call
+ * (`LinkHost.onNetworkUp`): the first read is made in it, so its failure is told on a later turn,
+ * unless stopped by then. Tests give `interfaces`.
  */
 export function watchNetwork(
   changed: () => void,
   unread: () => void,
   interfaces: typeof networkInterfaces = networkInterfaces,
 ): () => void {
+  let stopped = false;
+  let report = (): void => void setImmediate(() => stopped || unread());
   const read = (): string | undefined => {
     try {
       const addresses = Object.values(interfaces()).flatMap((list) =>
@@ -28,11 +32,12 @@ export function watchNetwork(
       );
       return addresses.sort().join(" ");
     } catch {
-      unread();
+      report();
       return undefined;
     }
   };
   let last = read();
+  report = unread; // a poll's failure is told as it is found
   const timer = setInterval(() => {
     const now = read();
     if (now === undefined) return;
@@ -40,5 +45,8 @@ export function watchNetwork(
     last = now;
     if (differs) changed();
   }, EVERY);
-  return () => clearInterval(timer);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
 }

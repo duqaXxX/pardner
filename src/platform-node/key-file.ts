@@ -6,15 +6,16 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { type KeyFiles, RenamedOnly, type StoredKey } from "../platform-js/key-files.ts";
+import { writeAll } from "./write-all.ts";
 
-/** A private key as the file holds it: its use and its scalar in hex. */
-export interface StoredKey {
-  readonly use: "sign" | "receive";
-  readonly sk: string;
-}
+/** The key file at `path`, as the composition takes it. */
+export const keyFileAt = (path: string): KeyFiles => ({
+  read: () => readKeyFile(path),
+  write: (keys) => writeFileAtomic(path, JSON.stringify(keys)),
+});
 
 /** The keys of `path`, none when the file does not exist; refuses a file others can read or parse. */
 export function readKeyFile(path: string): Record<string, StoredKey> {
@@ -35,9 +36,6 @@ export function readKeyFile(path: string): Record<string, StoredKey> {
   }
 }
 
-/** The new file is in place; only the flush of its directory failed. */
-export class RenamedOnly extends Error {}
-
 /**
  * Replaces `path` with `content`: a temporary file created exclusively with mode 0600 (a leftover is
  * removed first, so its mode is never inherited), flushed, renamed over `path`, then the directory
@@ -50,15 +48,10 @@ export function writeFileAtomic(path: string, content: string | Uint8Array): voi
   try {
     const fd = openSync(temporary, "wx", 0o600);
     try {
-      // `writeSync` may write less than asked (a full disk, a size limit): write the rest, or fail.
       // A copy, which may be a slice of Node's shared pool: zeroed once written.
       const bytes = typeof content === "string" ? Buffer.from(content) : Buffer.from(content);
       try {
-        for (let done = 0; done < bytes.length; ) {
-          const written = writeSync(fd, bytes, done);
-          if (written === 0) throw new Error("the write made no progress");
-          done += written;
-        }
+        writeAll(fd, bytes);
       } finally {
         bytes.fill(0);
       }

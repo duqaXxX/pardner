@@ -1,6 +1,5 @@
-// Joins the protocol package into one script that an engine with no module loader can run: a
-// JSContext in a future iPhone shell, and today a bare `vm` context in the tests, which alone run
-// it. No bundler: `tsc` compiles `src/protocol/` to CommonJS, and the modules the entry reaches
+// Joins the protocol package into one script that an engine with no module loader can run, today a
+// bare `vm` context in the tests, which alone run it. No bundler: `tsc` compiles `src/protocol/` to CommonJS, and the modules the entry reaches
 // are wrapped with a `require` of a few lines.
 //
 //   node .github/scripts/join-protocol.mjs <out file> [entry, default index.js]

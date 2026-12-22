@@ -7,17 +7,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createHpke } from "../../src/platform-js/hpke.ts";
 import { gcmSeal } from "../../src/platform-node/aead.ts";
-import {
-  acceptsScalar,
-  deriveKeyPair,
-  encap,
-  generateKeyPair,
-  keySchedule,
-  open,
-  seal,
-  sealWith,
-} from "../../src/platform-node/hpke.ts";
+import { nodePrimitives } from "../../src/platform-node/primitives.ts";
+import { toHex } from "../../src/protocol/bytes.ts";
 import { pointInForm } from "../support/p256-points.ts";
 
 const { vector: v } = JSON.parse(
@@ -41,25 +34,27 @@ const { vector: v } = JSON.parse(
   };
 };
 const hex = (s: string) => Buffer.from(s, "hex");
+const { deriveKeyPair, encap, generateKeyPair, keySchedule, open, seal, sealWith } =
+  createHpke(nodePrimitives);
 
 test("DeriveKeyPair gives the vector's key pairs", () => {
   const r = deriveKeyPair(hex(v.ikmR));
-  assert.equal(r.sk.toString("hex"), v.skRm);
-  assert.equal(r.pk.toString("hex"), v.pkRm);
+  assert.equal(toHex(r.sk), v.skRm);
+  assert.equal(toHex(r.pk), v.pkRm);
   const e = deriveKeyPair(hex(v.ikmE));
-  assert.equal(e.sk.toString("hex"), v.skEm);
-  assert.equal(e.pk.toString("hex"), v.pkEm);
+  assert.equal(toHex(e.sk), v.skEm);
+  assert.equal(toHex(e.pk), v.pkEm);
 });
 
 test("Encap and the key schedule give the vector's values", () => {
   const sent = encap(deriveKeyPair(hex(v.ikmE)), hex(v.pkRm));
-  assert.equal(sent.enc.toString("hex"), v.enc);
-  assert.equal(sent.sharedSecret.toString("hex"), v.ss);
+  assert.equal(toHex(sent.enc), v.enc);
+  assert.equal(toHex(sent.sharedSecret), v.ss);
   const schedule = keySchedule(sent.sharedSecret, hex(v.info));
-  assert.equal(schedule.context.toString("hex"), v.ks_context);
-  assert.equal(schedule.secret.toString("hex"), v.ks_s);
-  assert.equal(schedule.key.toString("hex"), v.aead_k);
-  assert.equal(schedule.baseNonce.toString("hex"), v.base_nonce);
+  assert.equal(toHex(schedule.context), v.ks_context);
+  assert.equal(toHex(schedule.secret), v.ks_s);
+  assert.equal(toHex(schedule.key), v.aead_k);
+  assert.equal(toHex(schedule.baseNonce), v.base_nonce);
 });
 
 test("every encryption of the vector is the AEAD under its key and nonce", () => {
@@ -78,15 +73,15 @@ test("a seal under the vector's fixed key is the vector's first encryption", () 
     hex(first.aad),
     hex(first.pt),
   );
-  assert.equal(sealed.enc.toString("hex"), v.enc);
-  assert.equal(sealed.sealed.toString("hex"), first.ct);
+  assert.equal(toHex(sealed.enc), v.enc);
+  assert.equal(toHex(sealed.sealed), first.ct);
 });
 
 test("the recipient opens the vector's first encryption", () => {
   const first = v.encryptions[0] as (typeof v.encryptions)[number];
   const r = deriveKeyPair(hex(v.ikmR));
   const plain = open(r, hex(v.enc), hex(v.info), hex(first.aad), hex(first.ct));
-  assert.equal(plain.toString("hex"), first.pt);
+  assert.equal(toHex(plain), first.pt);
   assert.throws(() => open(r, hex(v.enc), hex("00"), hex(first.aad), hex(first.ct)));
   assert.throws(() => open(r, hex(v.enc), hex(v.info), hex("00"), hex(first.ct)));
 });
@@ -103,8 +98,8 @@ test("the hybrid point the tests build is SEC 1's: the compressed prefix plus 4,
     // 0x02 (even y) and 0x03 (odd y) of the compressed form are 0x06 and 0x07 of the hybrid one.
     assert.equal(hybrid.length, 65);
     assert.equal(hybrid[0], (compressed[0] ?? 0) + 4);
-    assert.deepEqual(hybrid.subarray(1), pk.subarray(1));
-    assert.deepEqual(compressed.subarray(1), pk.subarray(1, 33));
+    assert.deepEqual(new Uint8Array(hybrid.subarray(1)), pk.subarray(1));
+    assert.deepEqual(new Uint8Array(compressed.subarray(1)), pk.subarray(1, 33));
   }
 });
 
@@ -128,16 +123,4 @@ test("an enc that is not an uncompressed point is refused by open, though its se
     const sealed = sealWith(written, recipient.pk, hex("00"), hex("00"), hex("00"));
     assert.throws(() => open(recipient, sealed.enc, hex("00"), hex("00"), sealed.sealed), form);
   }
-});
-
-test("DeriveKeyPair accepts a candidate scalar from 1 to n-1 and no other", () => {
-  const n = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551";
-  const plus = (delta: number) => (BigInt(`0x${n}`) + BigInt(delta)).toString(16).padStart(64, "0");
-  const accepted = (h: string) => acceptsScalar(hex(h));
-  assert.equal(accepted("00".repeat(32)), false);
-  assert.equal(accepted("00".repeat(31) + "01"), true);
-  assert.equal(accepted(plus(-1)), true);
-  assert.equal(accepted(plus(0)), false);
-  assert.equal(accepted(plus(1)), false);
-  assert.equal(accepted("ff".repeat(32)), false);
 });

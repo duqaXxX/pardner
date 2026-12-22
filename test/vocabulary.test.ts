@@ -29,6 +29,11 @@ import { tempDirSync } from "./support/temp.ts";
 
 const SRC = join(import.meta.dirname, "..", "src");
 
+// The folders of `src/` outside the agent's modules whose files the scans below read, and the same
+// without `chat/`, where the chat modules' own literals live.
+const SHARED = ["core", "chat", "protocol", "platform-js", "platform-node", "relay", "relay-link"];
+const SHARED_BUT_CHAT = SHARED.filter((folder) => folder !== "chat");
+
 /**
  * The directories of the modules under a `src/` folder, as `agent/<name>/` and `chat/<name>/`
  * with forward slashes.
@@ -599,11 +604,7 @@ export function toolLeaks(
   labels: ReadonlySet<string>,
 ): string[] {
   const found: string[] = [];
-  for (const path of filesOf(
-    src,
-    ["core", "chat", "protocol", "platform-node", "relay", "relay-link"],
-    true,
-  )) {
+  for (const path of filesOf(src, SHARED, true)) {
     const file = relative(src, path).split(sep).join("/");
     for (const hit of unlabelled(file, readFileSync(path, "utf8"), names, labels)) {
       found.push(`${file}:${hit}`);
@@ -633,10 +634,8 @@ test("no source of the core, the chat or the entry files holds a tool name an ag
 
 /** The whole-string `literals` of every module, for the core and the entry files. */
 export function moduleLiteralLeaks(src: string, literals: readonly string[]): string[] {
-  return leaks(
-    src,
-    filesOf(src, ["core", "protocol", "platform-node", "relay", "relay-link"], true),
-    (source) => literalsNamed(source, literals),
+  return leaks(src, filesOf(src, SHARED_BUT_CHAT, true), (source) =>
+    literalsNamed(source, literals),
   );
 }
 
@@ -814,12 +813,7 @@ export function sdkLeaks(
   forbidden: ReadonlySet<string>,
   allowed: Readonly<Record<string, string>>,
 ): string[] {
-  return leaks(
-    src,
-    filesOf(src, ["core", "chat", "protocol", "platform-node", "relay", "relay-link"], true),
-    (s) => sdkNamed(s, forbidden),
-    allowed,
-  );
+  return leaks(src, filesOf(src, SHARED, true), (s) => sdkNamed(s, forbidden), allowed);
 }
 
 // A name of the SDK's table that the core or a chat module holds and that is not the SDK's, by
@@ -917,11 +911,7 @@ test("the core, the chat and the entry files hold no model alias of the agent", 
   ) as { models: { value: string }[] };
   const aliases = modelAliases(recorded.models);
   assert.ok(aliases.includes("opus"), "the recording lists the alias the audit used");
-  const found = leaks(
-    SRC,
-    filesOf(SRC, ["core", "chat", "protocol", "platform-node", "relay", "relay-link"], true),
-    (s) => literalsNamed(s, aliases),
-  );
+  const found = leaks(SRC, filesOf(SRC, SHARED, true), (s) => literalsNamed(s, aliases));
   assert.deepEqual(found, []);
   const src = tempDirSync("pardner-test-alias-");
   mkdirSync(join(src, "core"), { recursive: true });
@@ -967,12 +957,7 @@ export function agentWordLeaks(
   literals: readonly string[],
   allowed: Readonly<Record<string, string>>,
 ): string[] {
-  return leaks(
-    src,
-    filesOf(src, ["core", "chat", "protocol", "platform-node", "relay", "relay-link"], true),
-    (s) => literalsNamed(s, literals),
-    allowed,
-  );
+  return leaks(src, filesOf(src, SHARED, true), (s) => literalsNamed(s, literals), allowed);
 }
 
 // A bare word of the agent's commands that the core also uses as plain English or as its own

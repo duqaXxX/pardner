@@ -5,12 +5,11 @@
  * secret: the keys are in the Secure Enclave, the recovery secret and the enrolment secret are never
  * stored. A device or a bot is named by its id in hex.
  */
-import { lstatSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import { isBytes, toHex } from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
+import { join } from "./path.ts";
 import {
   bytesOfHex,
   jsonObject,
@@ -19,6 +18,7 @@ import {
   removeStoreFile,
   StoreError,
   type StoreFolder,
+  type StoreHost,
   storeFailure,
   writeStoreFile,
 } from "./store-disk.ts";
@@ -159,7 +159,7 @@ export function encodePairing(state: PairingState): string {
       ...rest,
       ...(noted.length > 0 && { bots: Object.fromEntries(noted) }),
     },
-    // The value before any `toJSON` of its own (a `Buffer` has one): bytes are written in hex.
+    // The value before any `toJSON` of its own (a Node `Buffer` has one): bytes are written in hex.
     function (this: Record<string, unknown>, key, value) {
       const raw = this[key];
       return isBytes(raw) ? toHex(raw) : value;
@@ -314,8 +314,8 @@ function fits(s: PairingState): boolean {
 }
 
 /** The state a file holds. Every field is checked, and so is the stage's shape. */
-export function decodePairing(data: Uint8Array): PairingState {
-  const o = jsonObject(data) ?? refuse("not an object");
+export function decodePairing(crypto: StoreHost["crypto"], data: Bytes): PairingState {
+  const o = jsonObject(crypto, data) ?? refuse("not an object");
   if (o.version !== VERSION) {
     const newer = Number.isInteger(o.version) && (o.version as number) > VERSION;
     throw new PairingFault("another version", newer);
@@ -361,6 +361,7 @@ export function decodePairing(data: Uint8Array): PairingState {
 /** Reads and writes the pairing in one folder: one process holds it (the lock). */
 export class PairingStore {
   readonly #folder: StoreFolder;
+  readonly #host: StoreHost;
   readonly #exclude: (path: string) => void;
   #closed = false;
 
@@ -368,9 +369,10 @@ export class PairingStore {
    * Takes the folder (`prepareStore`: made 0700, locked, excluded from backup by `exclude` before
    * its first file; `StoreBusy` when another process holds it).
    */
-  constructor(folder: string, exclude: (path: string) => void) {
+  constructor(host: StoreHost, folder: string, exclude: (path: string) => void) {
+    this.#host = host;
     this.#exclude = exclude;
-    this.#folder = prepareStore(folder, exclude);
+    this.#folder = prepareStore(host.disk, folder, exclude);
   }
 
   /** Gives the folder's lock back. A second call does nothing. */
@@ -390,8 +392,8 @@ export class PairingStore {
    * `PairingFault`; one that cannot be read now is a `StoreError`.
    */
   load(): PairingState | undefined {
-    const data = readStoreFile(this.#path("pairing.json"));
-    return data === undefined ? undefined : decodePairing(data);
+    const data = readStoreFile(this.#host.disk, this.#path("pairing.json"));
+    return data === undefined ? undefined : decodePairing(this.#host.crypto, data);
   }
 
   /**
@@ -403,19 +405,20 @@ export class PairingStore {
     const path = this.#path("pairing.json");
     const content = encodePairing(state);
     try {
-      decodePairing(Buffer.from(content));
+      const { crypto } = this.#host;
+      decodePairing(crypto, crypto.utf8Encode(content) as Bytes);
     } catch (error) {
       if (!(error instanceof PairingFault)) throw error;
       throw new PairingStateRefused(`the pairing state would not read back: ${error.message}`);
     }
-    writeStoreFile(path, content);
+    writeStoreFile(this.#host, path, content);
   }
 
   /** Removes the file (the keys are erased first, the store last), and what a stopped write left. */
   erase(): void {
     const path = this.#path("pairing.json");
-    removeStoreFile(path);
-    removeStoreFile(`${path}.tmp`);
+    removeStoreFile(this.#host.disk, path);
+    removeStoreFile(this.#host.disk, `${path}.tmp`);
     this.#folder.sync();
   }
 
@@ -425,21 +428,17 @@ export class PairingStore {
    */
   avatars(): Record<string, Bytes> {
     const folder = this.#path("avatars");
-    let names: string[];
-    try {
-      names = readdirSync(folder);
-    } catch {
-      return {};
-    }
+    const listed = this.#host.disk.list(folder);
+    if (listed.is !== "ok") return {};
     const found: Record<string, Bytes> = {};
-    for (const name of names.filter(isId)) {
-      let data: Buffer | undefined;
+    for (const name of listed.names.filter(isId)) {
+      let data: Bytes | undefined;
       try {
-        data = readStoreFile(join(folder, name), AVATAR_LIMIT + 1);
+        data = readStoreFile(this.#host.disk, join(folder, name), AVATAR_LIMIT + 1);
       } catch {
         continue;
       }
-      if (data && data.length <= AVATAR_LIMIT) found[name] = new Uint8Array(data);
+      if (data && data.length <= AVATAR_LIMIT) found[name] = data;
     }
     return found;
   }
@@ -455,23 +454,20 @@ export class PairingStore {
     const folder = this.#path("avatars");
     if (!isId(bot)) throw new StoreError("a bot's device id is 32 bytes");
     if (data && data.length > AVATAR_LIMIT) throw new StoreError("an avatar is 1 MiB at most");
-    let there: boolean;
-    try {
-      there = lstatSync(folder, { throwIfNoEntry: false }) !== undefined;
-    } catch (error) {
-      throw storeFailure("the avatars cannot be reached", error);
-    }
-    if (!data && !there) {
+    const { disk } = this.#host;
+    const there = disk.lstat(folder);
+    if (there.is === "failed") throw storeFailure("the avatars cannot be reached", there.code);
+    if (!data && there.is === "absent") {
       this.#folder.sync();
       return;
     }
-    const held = prepareStore(folder, this.#exclude);
+    const held = prepareStore(disk, folder, this.#exclude);
     try {
       this.#folder.sync();
-      if (data) writeStoreFile(join(folder, bot), data);
+      if (data) writeStoreFile(this.#host, join(folder, bot), data);
       else {
-        removeStoreFile(join(folder, bot));
-        removeStoreFile(join(folder, `${bot}.tmp`));
+        removeStoreFile(disk, join(folder, bot));
+        removeStoreFile(disk, join(folder, `${bot}.tmp`));
         held.sync();
       }
     } finally {
@@ -485,11 +481,8 @@ export class PairingStore {
    */
   eraseAvatars(): void {
     const folder = this.#path("avatars");
-    try {
-      rmSync(folder, { recursive: true, force: true });
-    } catch (error) {
-      throw storeFailure("the avatars cannot be removed", error);
-    }
+    const removed = this.#host.disk.removeTree(folder);
+    if (removed.is !== "ok") throw storeFailure("the avatars cannot be removed", removed.code);
     this.#folder.sync();
   }
 }

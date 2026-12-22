@@ -10,7 +10,7 @@ import {
   Usages,
   type WorkingRoot,
 } from "./bot-state.ts";
-import { decode, isBytes, type Reader, toHex, Writer } from "./bytes.ts";
+import { decode, fromHex, isBytes, type Reader, toHex, Writer } from "./bytes.ts";
 import {
   Covered,
   checkDeletion,
@@ -261,12 +261,6 @@ export interface VectorFile {
   memberLog?: { bytes: string; signature: string; devices: string }[];
   cases: Case[];
 }
-
-const fromHex = (hex = ""): Bytes => {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16);
-  return out;
-};
 
 const idOf = (item: unknown[], schema: Schema[]): Bytes => {
   const w = new Writer();

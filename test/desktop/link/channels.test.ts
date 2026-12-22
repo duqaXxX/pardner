@@ -44,7 +44,7 @@ function linked(script: Script = {}) {
   let running: RelayConnection | undefined;
   const made = connection({
     makeLink: link.makeLink,
-    clock: new TurnedClock(),
+    machine: new TurnedClock(),
     heard: (event) => hooks.heard?.(event),
   });
   const { handlers } = createChannels({

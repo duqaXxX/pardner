@@ -10,10 +10,11 @@ import { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createHpke } from "../../src/platform-js/hpke.ts";
+import type { KeyStore } from "../../src/platform-js/key-store.ts";
 import { gcmOpen, gcmSeal } from "../../src/platform-node/aead.ts";
-import { deriveKeyPair, keyPairOf, open, seal, sealWith } from "../../src/platform-node/hpke.ts";
-import type { KeyStore } from "../../src/platform-node/key-store.ts";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { nodePrimitives } from "../../src/platform-node/primitives.ts";
 import { ok } from "../../src/protocol/result.ts";
 
 const { vector: v } = JSON.parse(
@@ -25,6 +26,7 @@ const { vector: v } = JSON.parse(
     };
 };
 const first = v.encryptions[0] as (typeof v.encryptions)[number];
+const { deriveKeyPair, keyPairOf, open, seal, sealWith } = createHpke(nodePrimitives);
 
 /** The bytes of a hex string in memory of their own: `Buffer.from` would leave them in the pool. */
 function own(hex: string): Buffer {
@@ -172,7 +174,7 @@ test("an open whose tag does not verify erases them too", () => {
 });
 
 test("a seal under a fresh one-time key leaves its private scalar nowhere in Node's pool", () => {
-  let sent: Buffer | undefined;
+  let sent: Uint8Array | undefined;
   const plain = own(first.pt);
   const pool = pooledBy(() => {
     sent = seal(pkR, info, aad, plain).enc;
@@ -184,7 +186,7 @@ test("a seal under a fresh one-time key leaves its private scalar nowhere in Nod
     } catch {
       continue; // not a scalar of the curve
     }
-    assert.ok(!ecdh.getPublicKey().equals(sent as Buffer), `the one-time scalar is at ${at}`);
+    assert.ok(!ecdh.getPublicKey().equals(sent as Uint8Array), `the one-time scalar is at ${at}`);
   }
 });
 

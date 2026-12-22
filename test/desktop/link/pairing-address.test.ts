@@ -7,6 +7,7 @@ import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readRelay, relayAddress } from "../../../app/link/relay-address.ts";
+import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { fill } from "./driver-rig.ts";
 import { launched, RELAY_KEY, type Rig, refused, rig, stored } from "./pairing-rig.ts";
@@ -106,13 +107,13 @@ test("the form takes host:port and a bracketed IPv6 address, and a P-256 point a
     ["[::1]:65535", "::1", 65535],
     ["localhost:80", "localhost", 80],
   ] as const)
-    assert.deepEqual(readRelay(text, key), { host, port, key: RELAY_KEY });
-  assert.deepEqual(readRelay("h:1", ` ${key.toUpperCase()}\n`), {
+    assert.deepEqual(readRelay(nodePrimitives, text, key), { host, port, key: RELAY_KEY });
+  assert.deepEqual(readRelay(nodePrimitives, "h:1", ` ${key.toUpperCase()}\n`), {
     host: "h",
     port: 1,
     key: RELAY_KEY,
   });
-  for (const text of BAD) assert.equal(readRelay(text, key), "address", text);
+  for (const text of BAD) assert.equal(readRelay(nodePrimitives, text, key), "address", text);
   for (const bad of [
     "",
     key.slice(0, -2),
@@ -121,7 +122,7 @@ test("the form takes host:port and a bracketed IPv6 address, and a P-256 point a
     `06${key.slice(2)}`, // another encoding of a point
     "zz".repeat(65),
   ])
-    assert.equal(readRelay("h:1", bad), "relayKey", bad);
+    assert.equal(readRelay(nodePrimitives, "h:1", bad), "relayKey", bad);
 });
 
 test("a Mac that is not paired refuses and writes nothing", async () => {

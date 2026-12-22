@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { blank } from "../support/source-scan.ts";
 
 const PACKAGE = join(import.meta.dirname, "..", "..", "src", "protocol");
+const COMPOSITION = join(PACKAGE, "..", "platform-js");
 
 const FORBIDDEN: readonly [RegExp, string][] = [
   [/\brequire\s*\(/, "require("],
@@ -74,9 +75,82 @@ test("the scan finds each thing the package may not contain", () => {
   );
 });
 
-test("the package holds no subfolder", () => {
-  const folders = readdirSync(PACKAGE, { withFileTypes: true }).filter((e) => e.isDirectory());
-  assert.deepEqual(folders, []);
+// What a JSContext has none of (iPhone app design, section 2), and `process`, which is Node's. The
+// composition asks a host's primitives for what these would give, the clock included.
+const HOSTLESS: readonly string[] = [
+  "Buffer",
+  "TextEncoder",
+  "TextDecoder",
+  "performance",
+  "structuredClone",
+  "setTimeout",
+  "setInterval",
+  "queueMicrotask",
+  "URL",
+  "crypto",
+  "atob",
+  "btoa",
+  "AbortController",
+  "SharedArrayBuffer",
+  "process",
+];
+
+/**
+ * What `source`, a file of the platform's composition, contains that the rules forbid: the package's
+ * list without `instanceof`, which tells its two error classes, the globals above, and an import of
+ * anything but its own files and the package.
+ */
+export function compositionViolations(source: string): string[] {
+  const found: string[] = [];
+  const code = blank(source);
+  for (const [pattern, name] of FORBIDDEN) {
+    if (name !== "instanceof" && pattern.test(code)) found.push(name);
+  }
+  for (const name of HOSTLESS) if (new RegExp(`\\b${name}\\b`).test(code)) found.push(name);
+  for (const match of blank(source, { keepText: true }).matchAll(IMPORT)) {
+    const specifier = match[1] as string;
+    if (!/^(\.|\.\.\/protocol)\/[\w-]+\.ts$/.test(specifier))
+      found.push(`the import of ${specifier}`);
+  }
+  if (naming(source)) found.push("the product's name");
+  return found;
+}
+
+test("the scan finds each thing the composition may not contain", () => {
+  const lines = [
+    'import { a } from "node:crypto";',
+    'import { b } from "../platform-node/aead.ts";',
+    "const c = Math.random();",
+    "const d = Date.now();",
+    "const e = globalThis;",
+    ...HOSTLESS.map((name) => `const f = ${name};`),
+  ];
+  for (const line of lines) assert.notDeepEqual(compositionViolations(line), [], line);
+  assert.deepEqual(
+    compositionViolations(
+      'import { a } from "./hpke.ts";\nimport { b } from "../protocol/bytes.ts";\nconst c = d instanceof E;\nconst f = new ArrayBuffer(1);\n// Buffer and crypto in a comment\n',
+    ),
+    [],
+  );
+});
+
+test("every file of the platform's composition keeps the rules", () => {
+  const files = readdirSync(COMPOSITION).filter((name) => name.endsWith(".ts"));
+  assert.ok(files.length > 0);
+  const broken = files.flatMap((name) =>
+    compositionViolations(readFileSync(join(COMPOSITION, name), "utf8")).map(
+      (why) => `${name}: ${why}`,
+    ),
+  );
+  assert.deepEqual(broken, []);
+});
+
+// Both scans read the files at the top of their folder alone.
+test("the package and the platform's composition hold no subfolder", () => {
+  for (const folder of [PACKAGE, COMPOSITION]) {
+    const folders = readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory());
+    assert.deepEqual(folders, [], folder);
+  }
 });
 
 test("every file of the package keeps the rules", () => {

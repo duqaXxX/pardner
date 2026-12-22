@@ -3,7 +3,9 @@
  * window alone, since the main process keeps neither of the two text events. It holds what a page's reading is made of and no more, so
  * that its size is the paging's: a message a deletion or a drop took is gone from it, and its text with it. Pure: no Electron, no I/O.
  */
+import { toHex } from "../../src/protocol/bytes.ts";
 import type { DeletionView, MessageView, NameShown, View } from "../../src/protocol/index.ts";
+import type { Bytes } from "../../src/protocol/platform.ts";
 import type { Json, Reading } from "../host-interface.ts";
 
 type Said = Exclude<View, MessageView | DeletionView>;
@@ -17,7 +19,7 @@ interface Held {
   readonly messages: Map<number, MessageView>;
 }
 
-const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
+const hex = (bytes: Uint8Array): string => toHex(bytes as Bytes);
 
 /**
  * What makes a page hold a channel with no message, as a window that saw its messages go does: a message with nothing in it, then the

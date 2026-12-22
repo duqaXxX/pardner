@@ -10,21 +10,17 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { runInNewContext } from "node:vm";
-import {
-  deriveKeyPair,
-  generateKeyPair,
-  open,
-  openWith,
-  seal,
-  sealWith,
-} from "../../src/platform-node/hpke.ts";
-import { type KeyStore, KeyStoreFault } from "../../src/platform-node/key-store.ts";
+import { createHpke } from "../../src/platform-js/hpke.ts";
+import { type KeyStore, KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { nodePrimitives } from "../../src/platform-node/primitives.ts";
 import type { Result } from "../../src/protocol/result.ts";
 import { fail } from "../../src/protocol/result.ts";
 import { FakeKeyStore } from "../support/fake-enclave.ts";
 import { tempDirSync } from "../support/temp.ts";
 
+const { deriveKeyPair, generateKeyPair, open, openWith, seal, sealWith } =
+  createHpke(nodePrimitives);
 const text = (s: string) => new TextEncoder().encode(s);
 const none = new Uint8Array(0);
 const offCurve = Buffer.concat([
@@ -41,7 +37,7 @@ function value<T>(result: Result<T>): T {
 }
 const refused = (result: Result<unknown>, error: string, what = "") =>
   assert.deepEqual(result, { ok: false, error }, what);
-const ecdhOf = (sk: Buffer) => (peer: Uint8Array) => {
+const ecdhOf = (sk: Uint8Array) => (peer: Uint8Array) => {
   const ecdh = createECDH("prime256v1");
   ecdh.setPrivateKey(sk);
   return ecdh.computeSecret(peer);

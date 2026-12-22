@@ -15,9 +15,9 @@
  * then queues the pairing's own handling and each `handle`.
  */
 
-import { RenamedOnly } from "../../src/platform-node/key-file.ts";
-import { KeyStoreFault } from "../../src/platform-node/key-store.ts";
-import { createNodePlatform, type NodePlatform } from "../../src/platform-node/platform.ts";
+import { RenamedOnly } from "../../src/platform-js/key-files.ts";
+import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
+import { type ComposedPlatform, createPlatform } from "../../src/platform-js/platform.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import {
   inspectPairingString,
@@ -48,8 +48,8 @@ import {
   type Submitted,
 } from "./connection.ts";
 import { NO_DEVICES } from "./devices-state.ts";
+import type { LinkHost } from "./host.ts";
 import type { Hub } from "./hub.ts";
-import { log } from "./log.ts";
 import { PairingFault, type PairingState } from "./pairing-store.ts";
 import { ProtocolFault, reason, sentence } from "./problem.ts";
 import { dropRecoveryKeys, launchRecovery } from "./recovery.ts";
@@ -74,6 +74,8 @@ export type PairingChannel =
 
 /** What `init` gave, and what the process made for it. */
 export interface LinkEnvironment {
+  /** The machine (`host.ts`); its port is the entry's (`main.ts`). */
+  readonly host: Omit<LinkHost, "port">;
   readonly data: string;
   readonly set: "release" | "dev";
   /** This Mac's name, as the join form shows it. */
@@ -112,7 +114,7 @@ export interface PairingCore {
   /** The open stores; throws while there are none. */
   stores(): Stores;
   /** The platform over the stores' keys, one for the process. */
-  platform(): NodePlatform;
+  platform(): ComposedPlatform;
   /**
    * The pairing held: the last one written, or the one a launch read past `keys-made` with both keys.
    * None otherwise, whatever the file holds: what is on disk is `stores().pairing.load()`.
@@ -196,7 +198,7 @@ const lowered = (host: string) => (host.includes(":") ? host : host.toLowerCase(
 /** The pairing controller over `env`; nothing is opened or said until `launch`. */
 export function createPairing(env: LinkEnvironment): Pairing {
   let stores: Stores | undefined;
-  let platform: NodePlatform | undefined;
+  let platform: ComposedPlatform | undefined;
   let state: PairingState | undefined;
   let phase: Phase = { is: "starting" };
   const hooks: LinkHooks[] = [];
@@ -285,13 +287,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
     if (!stores) throw new Error("the stores are not open");
     return stores;
   };
-  const platformMade = (): NodePlatform => {
-    platform ??= createNodePlatform(asks.person, { keyStore: opened().keys });
+  const platformMade = (): ComposedPlatform => {
+    platform ??= createPlatform(env.host.crypto, opened().keys, undefined, asks.person);
     return platform;
   };
   function publicKey(name: string): Bytes {
     const key = platformMade().publicKey(name);
-    if (!key.ok) throw new KeyStoreFault(reason(key.error));
+    if (!key.ok) throw new KeyStoreFault(reason(env.host, key.error));
     return key.value;
   }
   /** Holds the pairing, or none, and says its relay. */
@@ -313,7 +315,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       write(next);
       return true;
     } catch (error) {
-      failed(sentence("Pardner could not save the pairing", error, RETRY));
+      failed(sentence(env.host, "Pardner could not save the pairing", error, RETRY));
       return false;
     }
   }
@@ -347,6 +349,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     const mine = { handled: Promise.resolve() } as Run;
     try {
       mine.connection = (env.connect ?? ((o) => new RelayConnection(o)))({
+        host: env.host,
         platform: platformMade(),
         person: next.person as Bytes, // every stage that connects holds one (`pairing-store.ts`)
         endpoint: { host: next.relay.host, port: next.relay.port, pin: next.relay.key },
@@ -404,7 +407,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
           await hook.handle?.(event);
         }
       })
-      .catch(() => log("listener-failed"));
+      .catch(() => env.host.log("listener-failed"));
   }
 
   async function handle(mine: Run, event: RelayEvent): Promise<void> {
@@ -547,7 +550,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       stores = env.openStores();
       return true;
     } catch (error) {
-      failed(sentence("Pardner could not open its stores", error, RETRY));
+      failed(sentence(env.host, "Pardner could not open its stores", error, RETRY));
       return false;
     }
   }
@@ -598,7 +601,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
             ? { is: "fault", kind: "newer-store", advice: NEWER_STORE }
             : { is: "fault", kind: "malformed-store", advice: MALFORMED_STORE },
         );
-      failed(sentence("Pardner could not read its pairing", error, RETRY));
+      failed(sentence(env.host, "Pardner could not read its pairing", error, RETRY));
     }
   }
 
@@ -619,7 +622,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     try {
       devices = stores && hooks.find((hook) => hook.devices)?.devices?.();
     } catch {
-      log("listener-failed"); // the calls are answered all the same
+      env.host.log("listener-failed"); // the calls are answered all the same
     }
     env.hub.publish("link:devices", devices ?? NO_DEVICES);
   }
@@ -672,7 +675,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       // Read again inside the erase's turn: the relay may have answered, or the quit begun.
       if (!(await eraseAll({ onlyIf: offersPairAgain }))) return false;
     } catch (error) {
-      failed(sentence("Pardner could not erase the pairing", error, RETRY));
+      failed(sentence(env.host, "Pardner could not erase the pairing", error, RETRY));
       return false;
     }
     setPhase({ is: "unpaired" });
@@ -727,7 +730,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       const { signed, sig } = genesis;
       retyped = await mine.connection.enrol({ secret, signed, sig });
     } catch (error) {
-      return { failed: sentence("The secret could not be checked", error, "Try again.") };
+      return { failed: sentence(env.host, "The secret could not be checked", error, "Try again.") };
     } finally {
       settle(retyped);
     }
@@ -741,9 +744,12 @@ export function createPairing(env: LinkEnvironment): Pairing {
       setPhase({ is: "unpaired" });
       return { is: "erased" };
     } catch (error) {
-      failed(sentence("Pardner could not erase the setup", error, RETRY));
+      failed(sentence(env.host, "Pardner could not erase the setup", error, RETRY));
       const next = "Try again, or quit Pardner and open it again.";
-      return { is: "failed", why: sentence("The setup could not be erased", error, next) };
+      return {
+        is: "failed",
+        why: sentence(env.host, "The setup could not be erased", error, next),
+      };
     }
   }
 
@@ -793,7 +799,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
         startConnection(next);
       } catch (error) {
         // The address is on disk: Retry starts from it.
-        failed(sentence("Pardner could not connect to the relay", error, RETRY));
+        failed(sentence(env.host, "Pardner could not connect to the relay", error, RETRY));
         throw error;
       }
       return {};

@@ -4,7 +4,7 @@
  * anything is written; `keys-made` is written before the keys, so that keys with no pairing are only
  * ever a fault; and nothing that carries entry 0 is written before the sheet is confirmed.
  */
-import { KeyStoreFault } from "../../src/platform-node/key-store.ts";
+import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
 import {
   buildGenesis,
@@ -47,7 +47,7 @@ const failed = (core: PairingCore, advice: string) =>
 export function makeKeys(core: PairingCore) {
   const make = (name: string, use: "sign" | "receive"): Bytes => {
     const made = core.platform().makeKeyPair(name, use);
-    if (!made.ok) throw new KeyStoreFault(reason(made.error));
+    if (!made.ok) throw new KeyStoreFault(reason(core.env.host, made.error));
     return made.value;
   };
   return {
@@ -79,7 +79,7 @@ async function abandon(core: PairingCore): Promise<void> {
     await core.eraseAll();
     core.setPhase({ is: "unpaired" });
   } catch (error) {
-    failed(core, sentence("Pardner could not erase the pairing", error, RETRY));
+    failed(core, sentence(core.env.host, "Pardner could not erase the pairing", error, RETRY));
   }
 }
 
@@ -89,7 +89,7 @@ export async function setUp(
   form: ArgOf<"pairing:set-up">,
 ): Promise<Results["pairing:set-up"]> {
   if (core.isShutDown || core.phase().is !== "unpaired") return { refused: "notReady" };
-  const relay = readRelay(form.address, form.relayKey);
+  const relay = readRelay(core.env.host.crypto, form.address, form.relayKey);
   if (typeof relay === "string") return { refused: relay };
   const secret = readHex(form.secret, 32);
   if (!secret) return { refused: "enrolmentSecret" };
@@ -126,7 +126,7 @@ export async function setUp(
     } catch (error) {
       // `enrolling` is on disk: the next launch resumes.
       const next = "Retry: the setup goes on where it stopped.";
-      failed(core, sentence("Pardner could not connect to the relay", error, next));
+      failed(core, sentence(core.env.host, "Pardner could not connect to the relay", error, next));
       throw error;
     }
     core.setPhase({ is: "enrolling", asksSecret: false });
@@ -134,7 +134,7 @@ export async function setUp(
   } catch (error) {
     if (core.state()?.stage !== "enrolling") await abandon(core);
     const next = "Check the relay's values and try again.";
-    return { failed: sentence("Setup could not finish", error, next) };
+    return { failed: sentence(core.env.host, "Setup could not finish", error, next) };
   }
 }
 
@@ -144,7 +144,7 @@ export async function join(
   form: ArgOf<"pairing:join">,
 ): Promise<Results["pairing:join"]> {
   if (core.isShutDown || core.phase().is !== "unpaired") return { refused: "notReady" };
-  const relay = readRelay(form.address, form.relayKey);
+  const relay = readRelay(core.env.host.crypto, form.address, form.relayKey);
   if (typeof relay === "string") return { refused: relay };
   const person = readHex(form.person, 32);
   if (!person) return { refused: "person" };
@@ -170,7 +170,7 @@ export async function join(
       core.startConnection(state);
     } catch (error) {
       const next = "Retry: joining goes on where it stopped.";
-      failed(core, sentence("Pardner could not connect to the relay", error, next));
+      failed(core, sentence(core.env.host, "Pardner could not connect to the relay", error, next));
       throw error;
     }
     core.setPhase(screen);
@@ -178,6 +178,6 @@ export async function join(
   } catch (error) {
     if (core.state()?.stage !== "joining") await abandon(core);
     const next = "Check the three values and try again.";
-    return { failed: sentence("Joining could not finish", error, next) };
+    return { failed: sentence(core.env.host, "Joining could not finish", error, next) };
   }
 }

@@ -1,14 +1,13 @@
 /**
  * The app's connection to the relay (P1 design 2.4): the driver
  * of `AppLink` (`src/protocol/index.ts`), which holds the policy. This file holds what only the
- * platform can do: the socket (`src/relay-link/tls.ts`), the one timer, the clock, the network poll
- * and the store. One serial queue: each event is handled to the end, its effects with it, before the
+ * platform can do, asked of the host (`host.ts`): the socket, the one timer, the clock, the
+ * network's changes and the store. One serial queue: each event is handled to the end, its effects with it, before the
  * next, and the store's writes are synchronous, so no call reaches the link while a `persist` or a
  * `write` is unanswered, and nothing a listener calls from inside an event runs before its end.
  */
-import type { TLSSocket } from "node:tls";
-import { RenamedOnly } from "../../src/platform-node/key-file.ts";
-import { bytesEqual } from "../../src/protocol/bytes.ts";
+import { RenamedOnly } from "../../src/platform-js/key-files.ts";
+import { bytesEqual, concat } from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
 import type { DeviceKeys } from "../../src/protocol/device-log.ts";
 import { deviceId } from "../../src/protocol/ids.ts";
@@ -32,15 +31,19 @@ import {
   SIGN,
   type View,
 } from "../../src/protocol/index.ts";
+import { EXPORTER_LABEL } from "../../src/protocol/labels.ts";
 import type { Reference } from "../../src/protocol/messages.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import type { Identity } from "../../src/protocol/reading.ts";
 import type { RecoverOptions } from "../../src/protocol/recover.ts";
-import { dialRelay } from "../../src/relay-link/tls.ts";
+import type { DialEvents, LinkHost, RelaySocket } from "./host.ts";
 import { type LinkIdentity, LinkStore, LinkStoreMismatch } from "./link-store.ts";
-import { type LogWord, log } from "./log.ts";
-import { watchNetwork } from "./network.ts";
+import type { LogWord } from "./log.ts";
+import type { StoreHost } from "./store-disk.ts";
+
+/** What a connection asks of the machine. */
+export type ConnectionHost = Pick<LinkHost, "dial" | "monotonic" | "timer" | "onNetworkUp" | "log">;
 
 /** Where the relay is and the key it was paired with (the 65-byte uncompressed point). */
 export interface RelayEndpoint {
@@ -104,23 +107,8 @@ interface Get {
   answer: (outcome: Fetched) => void;
 }
 
-/** Time, for a test to turn: the clock the link is given, and the one timer. */
-export interface Clock {
-  now(): number;
-  /** Calls `fire` after `ms`; the returned function cancels. */
-  after(ms: number, fire: () => void): () => void;
-}
-
-// libuv's clock counts the time asleep, so a deadline passed during a sleep fires at the wake.
-const realClock: Clock = {
-  now: () => performance.now(),
-  after: (ms, fire) => {
-    const timer = setTimeout(fire, ms);
-    return () => clearTimeout(timer);
-  },
-};
-
 export interface RelayOptions {
+  host: ConnectionHost;
   /** Holds the device's keys under the names `SIGN` and `RECEIVE`. */
   platform: Platform;
   /** The id of the person the device was paired for. */
@@ -137,20 +125,17 @@ export interface RelayOptions {
   typedName?: string;
   /** Tests shorten the link's `first`, `max`, `patience` and `ask`. */
   constants?: AppLinkOptions["constants"];
-  log?: (word: LogWord) => void;
-  /** Tests give their own clock, link and network watch. */
-  clock?: Clock;
+  /** Tests give their own link. */
   makeLink?: typeof appLink;
-  watch?: (changed: () => void) => () => void;
 }
 
 /** The link's store as the link opens it: what a load starts again from is logged. */
 export const openLinkStore = (
+  host: StoreHost & Pick<LinkHost, "log">,
   folder: string,
   identity: LinkIdentity,
   exclude: (path: string) => void,
-  note: (word: LogWord) => void = log,
-): LinkStore => new LinkStore(folder, identity, exclude, note);
+): LinkStore => new LinkStore(host, folder, identity, exclude, (word) => host.log(word));
 
 /** The connection cannot go on: the message says why, in words alone. */
 class Fault extends Error {}
@@ -168,12 +153,10 @@ export class RelayConnection {
   /** This device's id, which a message it writes names where its header carries its sender (a field message's `re`). */
   readonly self: Bytes;
   #link: AppLink;
+  #host: ConnectionHost;
   #endpoint: RelayEndpoint;
   #store: LinkStore;
   #on: (event: RelayEvent) => void;
-  #log: (word: LogWord) => void;
-  #clock: Clock;
-  #watch: NonNullable<RelayOptions["watch"]>;
   #queue: Task[] = [];
   #draining = false;
   #started = false;
@@ -181,7 +164,7 @@ export class RelayConnection {
   #final = false; // the link is over: the connection ends after the event in hand
   #ended = false;
   #ending: (() => void)[] = [];
-  #sockets = new Map<number, TLSSocket>();
+  #sockets = new Map<number, RelaySocket>();
   #ready = new Set<number>(); // the dials that reached the relay and have not ended
   #conn = 0; // the last connection dialled
   #pending = new Map<number, (code: number | "unanswered" | "ended") => void>();
@@ -198,13 +181,11 @@ export class RelayConnection {
    * does. A store this throws for stays its owner's to close.
    */
   constructor(o: RelayOptions) {
+    const { host } = o;
+    this.#host = host;
     this.#endpoint = o.endpoint;
     this.#store = o.store;
     this.#on = o.on;
-    this.#log = o.log ?? log;
-    this.#clock = o.clock ?? realClock;
-    this.#watch =
-      o.watch ?? ((changed) => watchNetwork(changed, () => this.#log("network-unread")));
     const signing = o.platform.publicKey(SIGN);
     const receiving = o.platform.publicKey(RECEIVE);
     if (!signing.ok || !receiving.ok) throw new Error("a key this Mac needs is missing");
@@ -249,7 +230,10 @@ export class RelayConnection {
   start(): void {
     if (this.#started || this.#stopped) return;
     this.#started = true;
-    this.#unwatch = this.#watch(() => this.networkUp());
+    this.#unwatch = this.#host.onNetworkUp(
+      () => this.networkUp(),
+      () => this.#host.log("network-unread"),
+    );
     this.#queue.unshift({
       run: () => {
         let effects: AppEffect[];
@@ -543,8 +527,8 @@ export class RelayConnection {
   /** The link threw (a hostile relay or bot, or a defect): that connection ends, its `closed` comes through the queue, and the loop goes on while something is left to call the link. */
   #threw(conn: number): void {
     this.#failed = true;
-    this.#log("call-failed");
-    this.#sockets.get(conn)?.destroy();
+    this.#host.log("call-failed");
+    this.#sockets.get(conn)?.close();
   }
 
   #end(): void {
@@ -552,7 +536,7 @@ export class RelayConnection {
     this.#ended = true;
     this.#disarm?.();
     this.#unwatch?.();
-    for (const socket of this.#sockets.values()) socket.destroy();
+    for (const socket of this.#sockets.values()) socket.close();
     this.#sockets.clear();
     for (const answer of this.#pending.values()) answer("ended");
     this.#pending.clear();
@@ -566,9 +550,9 @@ export class RelayConnection {
     for (const done of this.#ending.splice(0)) done();
   }
 
-  /** The time for the link: the clock, never earlier than the last given nor than a deadline `at` the timer fired for. */
+  /** The time for the link: the host's clock, which counts the time asleep, never earlier than the last given nor than a deadline `at` the timer fired for. */
   #time(at = 0): number {
-    this.#last = Math.max(this.#last, at, this.#clock.now());
+    this.#last = Math.max(this.#last, at, this.#host.monotonic());
     return this.#last;
   }
 
@@ -577,7 +561,7 @@ export class RelayConnection {
     try {
       this.#on(event);
     } catch {
-      this.#log("listener-failed"); // the effects after it still run: a `persist` must be answered
+      this.#host.log("listener-failed"); // the effects after it still run: a `persist` must be answered
     }
   }
 
@@ -613,18 +597,22 @@ export class RelayConnection {
       case "send":
         // A chunk of a put is reported once written out: the link sends the next one then. A write
         // that failed reports nothing: the socket's `closed` starts the put again.
-        this.#sockets.get(fx.conn)?.write(fx.bytes, (error) => {
-          if (!error && fx.paced)
-            this.#push(() => this.#perform(this.#link.sent(fx.conn, this.#time())));
-        });
+        this.#sockets
+          .get(fx.conn)
+          ?.send(
+            fx.bytes,
+            fx.paced
+              ? () => this.#push(() => this.#perform(this.#link.sent(fx.conn, this.#time())))
+              : undefined,
+          );
         break;
       case "close": {
-        if (fx.why !== undefined) this.#log("connection-dropped");
-        if (fx.refused !== undefined) this.#log("give-back-refused");
+        if (fx.why !== undefined) this.#host.log("connection-dropped");
+        if (fx.refused !== undefined) this.#host.log("give-back-refused");
         const socket = this.#sockets.get(fx.conn);
         if (!socket) break;
         this.#sockets.delete(fx.conn);
-        socket.destroy();
+        socket.close();
         // Its `closed` finds the socket gone, so a dial that never reached the relay is told here.
         if (!this.#ready.has(fx.conn)) this.#tell({ do: "unreached", otherKey: false });
         break;
@@ -683,9 +671,7 @@ export class RelayConnection {
 
   #whole(get: Get, code: number | "unanswered"): Fetched {
     if (code !== 0) return { is: code === "unanswered" ? "ended" : "gone" };
-    const whole = Buffer.concat(get.chunks, get.size);
-    const bytes = new Uint8Array(whole.buffer, whole.byteOffset, whole.length);
-    const file = this.#link.openFile(get.channel, get.blob, bytes);
+    const file = this.#link.openFile(get.channel, get.blob, concat(get.chunks));
     if (file.ok) return { is: "file", bytes: file.value };
     // A key the link no longer holds (the relay's incarnation changed meanwhile) is not a lost file.
     return { is: file.error === "unknown" ? "ended" : "gone" };
@@ -701,7 +687,7 @@ export class RelayConnection {
         throw new Fault(`the link asked the store for ${what} it cannot make: ${error.message}`);
       // `RenamedOnly` took effect: only the flush of its folder failed.
       if (error instanceof RenamedOnly) return true;
-      this.#log(failed);
+      this.#host.log(failed);
       return false;
     }
     return true;
@@ -728,7 +714,7 @@ export class RelayConnection {
   #arm(at: number): void {
     this.#disarm?.();
     if (this.#final) return;
-    this.#disarm = this.#clock.after(Math.max(0, at - this.#clock.now()), () => {
+    this.#disarm = this.#host.timer(Math.max(0, at - this.#host.monotonic()), () => {
       this.#disarm = undefined;
       this.#push(() => this.#perform(this.#link.tick(this.#time(at))));
     });
@@ -740,39 +726,39 @@ export class RelayConnection {
     this.#tell({ do: "dialing", purpose });
     if (this.#stopped) return; // the owner stopped it from inside that event
     let otherKey = false;
-    try {
-      const socket = dialRelay({
-        ...this.#endpoint,
-        opened: (binding) =>
-          this.#push(() => {
-            if (this.#sockets.has(conn)) {
-              this.#ready.add(conn);
-              this.#tell({ do: "reached" });
-            }
-            this.#perform(this.#link.opened(conn, binding, this.#time()));
-          }),
-        received: (bytes) =>
-          this.#push(() => this.#perform(this.#link.received(conn, bytes, this.#time()))),
-        closed: () =>
-          this.#push(() => {
-            // One the `close` effect ended was told then.
-            const known = this.#sockets.delete(conn);
-            if (!this.#ready.delete(conn) && known) this.#tell({ do: "unreached", otherKey });
-            this.#perform(this.#link.closed(conn, this.#time()));
-          }),
-        unpinned: (read) => {
-          otherKey = read;
-          this.#log(read ? "relay-other-key" : "relay-certificate-unread");
-        },
-        failed: () => this.#log("dial-failed"),
-      });
-      this.#sockets.set(conn, socket);
-    } catch {
-      this.#log("dial-failed");
-      this.#tell({ do: "unreached", otherKey: false });
-      // No socket will bring its `closed`.
-      this.#push(() => this.#perform(this.#link.closed(conn, this.#time())));
+    const events: DialEvents = {
+      opened: (binding) =>
+        this.#push(() => {
+          if (this.#sockets.has(conn)) {
+            this.#ready.add(conn);
+            this.#tell({ do: "reached" });
+          }
+          this.#perform(this.#link.opened(conn, binding, this.#time()));
+        }),
+      received: (bytes) =>
+        this.#push(() => this.#perform(this.#link.received(conn, bytes, this.#time()))),
+      closed: () =>
+        this.#push(() => {
+          // One the `close` effect ended was told then.
+          const known = this.#sockets.delete(conn);
+          if (!this.#ready.delete(conn) && known) this.#tell({ do: "unreached", otherKey });
+          this.#perform(this.#link.closed(conn, this.#time()));
+        }),
+      unpinned: (read) => {
+        otherKey = read;
+        this.#host.log(read ? "relay-other-key" : "relay-certificate-unread");
+      },
+      failed: () => this.#host.log("dial-failed"),
+    };
+    const dialed = this.#host.dial({ ...this.#endpoint, exporterLabel: EXPORTER_LABEL }, events);
+    if (dialed.is === "socket") {
+      this.#sockets.set(conn, dialed.socket);
+      return;
     }
+    this.#host.log("dial-failed");
+    this.#tell({ do: "unreached", otherKey: false });
+    // No socket will bring its `closed`.
+    this.#push(() => this.#perform(this.#link.closed(conn, this.#time())));
   }
 }
 

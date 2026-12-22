@@ -5,7 +5,7 @@
  * the relay serves this device, then the past opened until done is declared. No secret is stored: a
  * restart asks for the key again.
  */
-import { KeyStoreFault } from "../../src/platform-node/key-store.ts";
+import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import {
   createRecoveryKey,
@@ -138,7 +138,7 @@ export async function abandonRecovery(core: PairingCore): Promise<string | undef
     });
     core.setPhase({ is: "unpaired" });
   } catch (error) {
-    const advice = sentence("Pardner could not erase the recovery", error, RETRY);
+    const advice = sentence(core.env.host, "Pardner could not erase the recovery", error, RETRY);
     core.setPhase({ is: "fault", kind: "failed", advice });
     return advice;
   }
@@ -201,7 +201,7 @@ export async function enterKey(core: PairingCore): Promise<void> {
     if (core.isShutDown) return;
     dropRecoveryKeys(core);
     const next = reset ? RETRY : "Retry starts the recovery over: type the recovery key again.";
-    const advice = sentence("Pardner could not start the recovery", error, next);
+    const advice = sentence(core.env.host, "Pardner could not start the recovery", error, next);
     core.setPhase({ is: "fault", kind: "failed", advice });
   }
 }
@@ -302,7 +302,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     const before = core.phase();
     const open = ["unpaired", "removed", "keys-missing"].includes(before.is);
     if (core.isShutDown || !open) return { refused: "notReady" as const };
-    const relay = readRelay(form.address, form.relayKey);
+    const relay = readRelay(core.env.host.crypto, form.address, form.relayKey);
     if (typeof relay === "string") return { refused: relay };
     const person = readHex(form.person, 32);
     if (!person) return { refused: "person" as const };
@@ -324,7 +324,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
   async function start(form: ArgOf<"pairing:recover">): Promise<Results["pairing:recover"]> {
     const unstarted = (error: unknown) => {
       const next = "Check the three values and try again.";
-      return { failed: sentence("The recovery could not start", error, next) };
+      return { failed: sentence(core.env.host, "The recovery could not start", error, next) };
     };
     const claimed = await core.inTurn(() => claim(form)).catch(unstarted);
     if ("refused" in claimed || "failed" in claimed) return claimed;
@@ -367,7 +367,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     at(core, { is: "starting" }); // no cancel lands while the key is made and written
     const stopped = (error: unknown) => {
       const next = "Start the recovery again.";
-      return { failed: sentence("The recovery could not go on", error, next) };
+      return { failed: sentence(core.env.host, "The recovery could not go on", error, next) };
     };
     let next: PairingState;
     try {
@@ -395,7 +395,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       }
       const publicKey = (name: string) => {
         const held = platform.publicKey(name);
-        if (!held.ok) throw new KeyStoreFault(reason(held.error));
+        if (!held.ok) throw new KeyStoreFault(reason(core.env.host, held.error));
         return held.value;
       };
       const proof = made(
@@ -431,7 +431,12 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     } catch (error) {
       dropRecoveryKeys(core);
       const retry = "Retry: the recovery goes on where it stopped.";
-      const advice = sentence("Pardner could not connect to the relay", error, retry);
+      const advice = sentence(
+        core.env.host,
+        "Pardner could not connect to the relay",
+        error,
+        retry,
+      );
       core.setPhase({ is: "fault", kind: "failed", advice });
       return stopped(error);
     }
@@ -581,7 +586,12 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       }
     } catch (error) {
       if (!mine()) return;
-      const advice = sentence("Pardner could not use that recovery key", error, RETRY);
+      const advice = sentence(
+        core.env.host,
+        "Pardner could not use that recovery key",
+        error,
+        RETRY,
+      );
       core.setPhase({ is: "fault", kind: "failed", advice });
       return;
     }

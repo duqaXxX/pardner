@@ -6,52 +6,22 @@
  * channels' and the driver's own scenarios.
  */
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { test } from "node:test";
-import type { DevicesState, Events, Phase } from "../../../app/host-interface.ts";
-import { Hub } from "../../../app/link/hub.ts";
-import { openStores } from "../../../app/link/stores.ts";
-import { createLink } from "../../../app/link/table.ts";
-import type { ToMain } from "../../../app/link-wire.ts";
+import type { DevicesState } from "../../../app/host-interface.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { pairingString, SIGN } from "../../../src/protocol/index.ts";
 import { makeProof } from "../../protocol/proof.ts";
-import { fakeAddon } from "../../support/fake-enclave.ts";
+import { macLink } from "../../support/mac-link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
-import { tempDirSync } from "../../support/temp.ts";
-import { device, until } from "./driver-rig.ts";
-
-/** The link as its process makes it, with the real connection. */
-function link(ownName: string) {
-  const data = join(tempDirSync("pardner-test-devices-relay-"), "data");
-  const said: ToMain[] = [];
-  const hub = new Hub((message) => said.push(message));
-  const { pairing, table } = createLink({
-    data,
-    set: "dev",
-    ownName,
-    hub,
-    openStores: () => openStores(data, fakeAddon()),
-  });
-  const list = (): DevicesState => {
-    const told = said.flatMap((m) =>
-      m.is === "event" && m.event === "link:devices" ? [m.payload as Events["link:devices"]] : [],
-    );
-    return told.at(-1) as DevicesState;
-  };
-  const wait = (matches: () => boolean, what: string) =>
-    until(matches, 60, () => `${what}: ${JSON.stringify(pairing.core.phase())}`);
-  const phase = (is: Phase["is"]) => wait(() => pairing.core.phase().is === is, `not ${is}`);
-  return { pairing, table, list, wait, phase };
-}
+import { device } from "./driver-rig.ts";
 
 test("a second device joins, is added by the first and is removed by it", {
   timeout: 300_000,
 }, async (t) => {
   const relay = new RelayProcess();
   t.mock.method(console, "error", () => {});
-  const first = link("First Mac");
-  const second = link("Second Mac");
+  const first = macLink("First Mac");
+  const second = macLink("Second Mac");
   try {
     const target = await relay.open();
     assert.ok(target.secret, "the fresh relay gave no enrolment secret");

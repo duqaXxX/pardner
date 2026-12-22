@@ -7,7 +7,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigError } from "../../core/port.ts";
-import { RenamedOnly, writeFileAtomic } from "../../platform-node/key-file.ts";
+import { RenamedOnly } from "../../platform-js/key-files.ts";
+import { writeFileAtomic } from "../../platform-node/key-file.ts";
 import type { Decision } from "../../protocol/bot-reader.ts";
 import { bytesEqual, isBytes } from "../../protocol/bytes.ts";
 import type { DeviceKeys } from "../../protocol/device-log.ts";

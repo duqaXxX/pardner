@@ -3,12 +3,14 @@ import { generateKeyPairSync, sign as signDer } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { deriveKeyPair } from "../../src/platform-node/hpke.ts";
+import { createHpke } from "../../src/platform-js/hpke.ts";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { nodePrimitives } from "../../src/platform-node/primitives.ts";
 import type { Result } from "../../src/protocol/result.ts";
 import { pointInForm } from "../support/p256-points.ts";
 
 const platform = createNodePlatform();
+const { deriveKeyPair } = createHpke(nodePrimitives);
 const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
 const text = (s: string) => platform.utf8Encode(s);
 

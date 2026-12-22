@@ -335,7 +335,7 @@ test("a call that throws answers ended, and the connection goes on", async () =>
     connection: c,
     events,
     words,
-  } = connection({ makeLink: link.makeLink, clock: new TurnedClock() });
+  } = connection({ makeLink: link.makeLink, machine: new TurnedClock() });
   c.start();
   assert.equal(await c.submit(4, fill(1), fill(2, 64)), "ended");
   assert.deepEqual(words, ["call-failed"]);
@@ -364,7 +364,7 @@ test("a link that throws at its start ends the connection with a sentence: nothi
 test("a tick that throws in the back-off ends the connection with a sentence: no timer and no socket are left", async () => {
   const clock = new TurnedClock();
   const link = scripted({ start: () => [wake], tick: boom });
-  const { connection: c, events, words } = connection({ makeLink: link.makeLink, clock });
+  const { connection: c, events, words } = connection({ makeLink: link.makeLink, machine: clock });
   c.start();
   clock.fire();
   assert.deepEqual(words, ["call-failed"]);
@@ -388,7 +388,7 @@ test("an effect that throws is judged after the effects that follow it: a timer 
     words,
   } = connection({
     makeLink: link.makeLink,
-    clock: new TurnedClock(),
+    machine: new TurnedClock(),
   });
   c.start();
   assert.deepEqual(words, ["call-failed"]);
@@ -409,7 +409,7 @@ for (const [what, closed, faulted] of [
     const { connection: c, events } = connection({
       makeLink: link.makeLink,
       port: 70_000,
-      clock: new TurnedClock(),
+      machine: new TurnedClock(),
     });
     c.start();
     assert.deepEqual(link.names(), ["start", "persisted", "closed"]);
@@ -521,10 +521,12 @@ test("a network that comes back cuts the back-off short", async () => {
     wait,
   } = connection({
     constants: { first: 60_000, max: 60_000 },
-    watch: (tell) => {
-      changed = tell;
-      watching++;
-      return () => watching--;
+    machine: {
+      onNetworkUp: (tell) => {
+        changed = tell;
+        watching++;
+        return () => watching--;
+      },
     },
   });
   c.start();
@@ -699,7 +701,7 @@ test("a timer that fires early still ticks and re-arms", async () => {
     wait,
   } = connection({
     port: server.port,
-    clock,
+    machine: clock,
     makeLink: link.makeLink,
   });
   c.start();
@@ -734,7 +736,7 @@ test("a probe at rest goes on a timer that fired early", { timeout: 300_000 }, a
     pin: target.relay,
     person,
     enrol,
-    clock,
+    machine: clock,
     makeLink: link.makeLink,
   });
   c.start();
