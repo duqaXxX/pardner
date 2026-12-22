@@ -447,7 +447,7 @@ test("the pill says Running, then Waiting for you with its dot", async () => {
   talk.put(3, BOT, {}, { re: [ALICE, talk.position - 1], inThread: true });
   await column(talk);
   assert.equal(await text(`${SUMMARY} .pd-pill`), "Running");
-  assert.equal(await count(page, ".pd-summary-dot"), 0);
+  assert.equal(await count(page, ".pd-dot[data-waiting]"), 0);
   const from = talk.views.length;
   talk.put(
     9,
@@ -460,7 +460,7 @@ test("the pill says Running, then Waiting for you with its dot", async () => {
     from,
     `document.querySelector(".pd-summary .pd-pill").textContent === "Waiting for you"`,
   );
-  assert.equal((await rect(page, ".pd-summary-dot")).width, 7);
+  assert.equal((await rect(page, ".pd-dot[data-waiting]")).width, 7);
 });
 
 test("a thread between people has a summary with no mark and no state", async () => {

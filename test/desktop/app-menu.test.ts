@@ -19,6 +19,7 @@ function harness(fail = false) {
     edit: (edit, window) => void done.push(["edit", edit, window]),
     find: () => void done.push(["find"]),
     arrange: (window) => void done.push(["arrange", window]),
+    tabs: (action, window) => void done.push(["tabs", action, window]),
   };
   const menu = createAppMenu({ set: (template) => void drawn.push(template), actions });
   const items = (of: MenuItemConstructorOptions): MenuItemConstructorOptions[] =>
@@ -82,7 +83,17 @@ test("the menu is Swift's, with no Reload, zoom of the page or developer tools",
       ],
     ],
     ["View", ["Appearance", "-", "togglefullscreen"]],
-    ["Window", ["minimize", "zoom", "Arrange Thread Windows", "-", "front"]],
+    [
+      "Window",
+      [
+        ...["minimize", "zoom", "Arrange Thread Windows", "-"],
+        ...["Select Next Tab Command+Shift+]", "Select Previous Tab Command+Shift+["],
+        ...["Move Tab to New Window", "Merge All Thread Windows"],
+        ...["Select Next Tab Control+Tab", "Select Previous Tab Control+Shift+Tab"],
+        ...Array.from({ length: 9 }, (_, i) => `Select Tab ${i + 1} Command+${i + 1}`),
+        ...["-", "front"],
+      ],
+    ],
   ]);
   assert.equal(item("close").label, "Close");
   // The role by which macOS lists the app's windows in the menu.
@@ -236,4 +247,64 @@ test("the menu is drawn again when the count of thread windows changes, and not 
   assert.equal(drawn.length, had + 1, "the same count");
   menu.threadWindows(3);
   assert.equal(drawn.length, had + 2);
+});
+
+test("the tab items press an act for the window in front: next, previous, the nth, out to a window, all in one", () => {
+  const { menu, drawn, done } = harness();
+  menu.threadWindows(2);
+  const window = drawn.at(-1)?.find((one) => one.label === "Window");
+  const items = (window?.submenu ?? []) as MenuItemConstructorOptions[];
+  const front = { is: "the window in front" };
+  const click = (item: MenuItemConstructorOptions | undefined) => {
+    assert.ok(item?.click);
+    (item.click as (...of: unknown[]) => void)({}, front, {});
+  };
+  const named = (label: string, accelerator?: string) =>
+    items.find(
+      (one) =>
+        one.label === label && (accelerator === undefined || one.accelerator === accelerator),
+    );
+  click(named("Select Next Tab", "Command+Shift+]"));
+  click(named("Select Next Tab", "Control+Tab"));
+  click(named("Select Previous Tab", "Command+Shift+["));
+  click(named("Select Previous Tab", "Control+Shift+Tab"));
+  click(named("Select Tab 1"));
+  click(named("Select Tab 9"));
+  click(named("Move Tab to New Window"));
+  click(named("Merge All Thread Windows"));
+  assert.deepEqual(done, [
+    ...[
+      "next",
+      "next",
+      "previous",
+      "previous",
+      { nth: 1 },
+      { nth: 9 },
+      "move-out",
+      "merge-all",
+    ].map((action) => ["tabs", action, front]),
+  ]);
+});
+
+test("the keys that the menu does not list are hidden items, and the listed ones are shown", () => {
+  const { drawn } = harness();
+  const window = drawn.at(-1)?.find((one) => one.label === "Window");
+  const items = (window?.submenu ?? []) as MenuItemConstructorOptions[];
+  const hidden = items.filter((one) => one.visible === false).map((one) => one.accelerator);
+  assert.deepEqual(hidden, [
+    ...["Control+Tab", "Control+Shift+Tab"],
+    ...Array.from({ length: 9 }, (_, i) => `Command+${i + 1}`),
+  ]);
+  for (const label of ["Select Next Tab", "Select Previous Tab", "Move Tab to New Window"])
+    assert.notEqual(items.find((one) => one.label === label)?.visible, false, label);
+});
+
+test("Merge All Thread Windows is on for two thread windows or more", () => {
+  const { menu, item } = harness();
+  const on = (count: number) => {
+    menu.threadWindows(count);
+    return item("Merge All Thread Windows").enabled;
+  };
+  assert.equal(item("Merge All Thread Windows").enabled, false, "none at the start");
+  assert.deepEqual([0, 1, 2, 3, 5, 9].map(on), [false, false, true, true, true, true]);
 });

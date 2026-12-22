@@ -21,6 +21,7 @@ const pageKinds: Plugin = {
       issue: join(PAGES, "issue", "index.html"),
       "menu-panel": join(PAGES, "menu-panel", "index.html"),
       "thread-window": join(PAGES, "thread-window", "index.html"),
+      "thread-frame": join(PAGES, "thread-frame", "index.html"),
     };
     return { build: { rolldownOptions: { input } } };
   },

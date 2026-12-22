@@ -160,14 +160,6 @@
   text-overflow: ellipsis;
 }
 
-.pd-board-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-brand);
-}
-
 .pd-board-meta {
   display: flex;
   flex-direction: column;

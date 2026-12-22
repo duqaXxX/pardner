@@ -3,6 +3,7 @@
  */
 .pd-side {
   --focus-ring: var(--color-side-brand);
+  --dot-color: var(--color-side-brand); /* the dots of the rows stand on the sidebar's own ground */
   --side-list-gap: 8px; /* between the list's blocks: the sections */
   --side-block-gap: 2px; /* between a block's own rows */
   --space-row-height: 26px; /* a channel's row here: 26 and the block's 2 make 28 for each, not the 32 of 30 high rows */

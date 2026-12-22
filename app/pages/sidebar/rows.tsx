@@ -6,8 +6,9 @@
 import { type MouseEvent, memo } from "react";
 import { Button } from "../shared/components/button.tsx";
 import { Counting } from "../shared/components/counting.tsx";
+import { Dot } from "../shared/components/dot.tsx";
 import { Badge } from "../shared/components/pill.tsx";
-import { Row, UnreadDot } from "../shared/components/row.tsx";
+import { Row } from "../shared/components/row.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { Chevron, Ellipsis } from "./icons.tsx";
 import { type MenuPoint, menuPoint } from "./keys.ts";
@@ -143,7 +144,7 @@ export const SectionItem = memo(function SectionItem({
             <Ellipsis />
           </Button>
         </span>
-        {unread && <UnreadDot />}
+        {unread && <Dot label="Unread reply" />}
         {folded && (counting ? <Counting /> : waiting !== undefined && <Badge count={waiting} />)}
       </div>
     </div>

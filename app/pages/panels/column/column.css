@@ -22,7 +22,7 @@
 
 .pd-panel-head {
   flex: none;
-  padding: 10px 12px 8px var(--space-margin);
+  padding: 10px 12px 10px var(--space-margin);
   border-bottom: var(--divider) solid var(--color-line);
   user-select: none;
 }

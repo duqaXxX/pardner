@@ -63,20 +63,22 @@ test("a thread's window may send this list and no other request", () => {
       ...["composer:send", "composer:set", "composer:settled", "dialog:open", "dialog:save"],
       ...["emoji:show", "file:preview", "file:preview-close", "files:fetch", "history:floor"],
       ...["history:page", "link:open", "link:sync", "menu:pop", "prefs:get", "prefs:set"],
-      ...["versions:banner", "window:attach", "window:close", "window:content", "window:open"],
+      ...["tabs:join", "tabs:report", "versions:banner", "window:attach", "window:close"],
+      "window:content",
+      "window:open",
     ].sort(),
   );
   // It never drops: the pages it loaded go when the main window next leaves the channel.
   assert.equal(may("history:drop", GOOD["history:drop"]?.[0]), false);
 });
 
-test("a thread's window hears its content, its composer, a set-up, the Edit menu, its minimising and the live events", () => {
+test("a thread's window hears its content, its composer, a set-up, the Edit menu, whether it is seen and the live events", () => {
   assert.deepEqual(
     [...WINDOWS.thread.hears].sort(),
     [
       ...["composer:changed", "link:channels", "link:devices", "link:light", "link:present"],
       ...["link:reading", "link:relay", "prefs:changed", "setup:changed", "window:content-changed"],
-      ...["window:edit", "window:minimised"],
+      ...["window:edit", "window:seen", "window:tabbed", "window:view"],
     ].sort(),
   );
 });
@@ -88,15 +90,15 @@ test("the attach request is a thread window's alone, to the main process, with n
     assert.equal(senderMayCall(kind, null, "window:attach", undefined), kind === "thread", kind);
 });
 
-test("the detached set is a state of the main window, and a window's minimising an announcement of its own", () => {
+test("the detached set is a state of the main window, and a page's being seen an announcement of its own", () => {
   assert.equal(EVENT_METHODS["threads:detached"], "onDetached");
-  assert.equal(EVENT_METHODS["window:minimised"], "onMinimised");
+  assert.equal(EVENT_METHODS["window:seen"], "onSeen");
   assert.equal(EVENT_STATE["threads:detached"], true);
-  assert.equal(EVENT_STATE["window:minimised"], false);
+  assert.equal(EVENT_STATE["window:seen"], false);
   const hears = (event: string) =>
     KINDS.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes(event));
   assert.deepEqual(hears("threads:detached"), ["main"]);
-  assert.deepEqual(hears("window:minimised"), ["thread"]);
+  assert.deepEqual(hears("window:seen"), ["thread"]);
 });
 
 test("a thread's window opens a file's window, as the main window does", () => {
@@ -161,4 +163,120 @@ test("a thread's window touches no channel and no section, and sends no set-up, 
       assert.equal(senderMayCall("main", null, request, argument), true, `main ${request}`);
     }
   }
+});
+
+test("a thread's page reports its tab's title and mark, and no other kind may", () => {
+  const request = REQUESTS["tabs:report"];
+  assert.deepEqual([request.to, request.as], ["main", "reportTab"]);
+  for (const kind of KINDS)
+    assert.equal(
+      senderMayCall(kind, null, "tabs:report", { title: "go", mark: "waiting" }),
+      kind === "thread",
+      kind,
+    );
+  for (const bad of [
+    undefined,
+    {},
+    { mark: "unread" },
+    { title: 1, mark: "unread" },
+    { title: "go", mark: "yes" },
+    { title: "go", mark: true },
+    { title: "t".repeat(1001), mark: "waiting" },
+    { title: "go", mark: "unread", more: 1 },
+  ])
+    assert.equal(request.arg.is(bad), false, JSON.stringify(bad));
+  for (const good of [
+    { title: "go" },
+    { title: "go", mark: "unread" },
+    { title: "t".repeat(1000), mark: "waiting" },
+  ])
+    assert.equal(request.arg.is(good), true, JSON.stringify(good));
+});
+
+test("the host of the thread windows has a page of its own, the size of a thread's, which asks for its tabs and hears their list", () => {
+  const spec = WINDOWS["thread-frame"];
+  assert.equal(spec.origin, "app://thread-frame");
+  assert.equal(spec.entry, "thread-frame");
+  assert.deepEqual(spec.size, WINDOWS.thread.size);
+  assert.deepEqual(spec.least, WINDOWS.thread.least);
+  assert.deepEqual([...spec.may].sort(), [
+    "menu:pop",
+    "tabs:close",
+    "tabs:join",
+    "tabs:reorder",
+    "tabs:select",
+    "tabs:tear",
+  ]);
+  assert.deepEqual([...spec.hears], ["tabs:changed"]);
+});
+
+const TAB_REQUESTS = {
+  "tabs:select": ["selectTab", { id: 11 }],
+  "tabs:close": ["closeTab", { id: 11 }],
+  "tabs:reorder": ["reorderTab", { id: 11, index: 2 }],
+  "tabs:tear": ["tearTab", { id: 11, x: -1440, y: 30 }],
+  "tabs:join": ["joinTab", { id: 11 }],
+} as const;
+
+test("the strip may ask for each of its tab requests; a thread's page may only drop a tab on its window, and no other kind may ask any", () => {
+  for (const [request, [as, argument]] of Object.entries(TAB_REQUESTS)) {
+    const channel = request as keyof typeof TAB_REQUESTS;
+    assert.deepEqual([REQUESTS[channel].to, REQUESTS[channel].as], ["main", as]);
+    for (const kind of KINDS)
+      assert.equal(
+        senderMayCall(kind, null, channel, argument),
+        kind === "thread-frame" || (kind === "thread" && channel === "tabs:join"),
+        `${kind} ${channel}`,
+      );
+  }
+});
+
+test("a tab request names a tab by a positive id and a point by whole numbers, and nothing else", () => {
+  for (const [request, [, argument]] of Object.entries(TAB_REQUESTS)) {
+    const shape = REQUESTS[request as keyof typeof TAB_REQUESTS].arg;
+    assert.equal(shape.is(argument), true, request);
+    for (const bad of [
+      undefined,
+      {},
+      { ...argument, id: 0 },
+      { ...argument, id: -3 },
+      { ...argument, id: 1.5 },
+      { ...argument, id: "11" },
+      { ...argument, id: 2 ** 31 },
+      { ...argument, more: 1 },
+    ])
+      assert.equal(shape.is(bad), false, `${request} ${JSON.stringify(bad)}`);
+  }
+  const reorder = REQUESTS["tabs:reorder"].arg;
+  for (const bad of [{ id: 1, index: -1 }, { id: 1, index: 1.5 }, { id: 1, index: "0" }, { id: 1 }])
+    assert.equal(reorder.is(bad), false, JSON.stringify(bad));
+  const tear = REQUESTS["tabs:tear"].arg;
+  for (const bad of [
+    { id: 1, x: 1.5, y: 0 },
+    { id: 1, x: 0 },
+    { id: 1, x: 2e6, y: 0 },
+    { id: 1, x: 0, y: -2e6 },
+    { id: 1, x: NaN, y: 0 },
+  ])
+    assert.equal(tear.is(bad), false, JSON.stringify(bad));
+});
+
+test("a thread's page is told its own view's id, once, and no other kind hears it", () => {
+  assert.equal(EVENT_METHODS["window:view"], "onView");
+  assert.equal(EVENT_STATE["window:view"], false);
+  assert.deepEqual(
+    KINDS.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes("window:view")),
+    ["thread"],
+  );
+});
+
+test("a thread's page is told whether its window holds several tabs, and the strip alone hears its tab list", () => {
+  assert.equal(EVENT_METHODS["window:tabbed"], "onTabbed");
+  assert.equal(EVENT_METHODS["tabs:changed"], "onTabs");
+  assert.equal(EVENT_STATE["window:tabbed"], false);
+  assert.equal(EVENT_STATE["tabs:changed"], false);
+  const hears = (event: string) =>
+    KINDS.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes(event));
+  assert.deepEqual(hears("window:tabbed"), ["thread"]);
+  assert.deepEqual(hears("tabs:changed"), ["thread-frame"]);
 });

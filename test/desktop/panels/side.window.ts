@@ -535,15 +535,15 @@ test("entering the sessions board turns the column back to the thread, whose sel
   await pick("Files");
   await showing("files");
   assert.equal(await page.eval(has(`${row}[data-selected]`)), true, "the row keeps its band");
-  assert.equal(await count(page, ".pd-board-dot"), 0);
+  assert.equal(await count(page, ".pd-dot"), 0);
   // The thread is not drawn: a reply that arrives now is unread.
   const from = deck.views.length;
   deck.answer(root, root, ONE, 30, "More.");
   await tell(page, { is: "delivered", views: deck.views.slice(from) as never });
-  await page.until(has(".pd-board-dot"));
+  await page.until(has(".pd-dot"));
   await pick("Thread");
   await showing("thread");
-  await page.until(gone(".pd-board-dot"));
+  await page.until(gone(".pd-dot"));
 
   // Back to the channel the thread is in: the panel stays.
   await pick("Files");
@@ -614,16 +614,16 @@ test("under the selector the thread's title and data are two muted lines, 16 px 
   );
   assert.ok(Math.abs(mark.top + mark.bottom - title.top - title.bottom) < 2, "on the title's line");
   assert.equal(data.top - title.bottom, 12);
-  assert.equal(await page.style(`${CELL} .pd-thread-head`, "padding-bottom"), "4px");
+  assert.equal(await page.style(`${CELL} .pd-thread-head`, "padding-bottom"), "6px");
   assert.equal(await page.style(`${CELL} .pd-thread-title`, "font-size"), "13px");
-  // What the three heads hold under the selector with two lines of 16 px: 6 + 6 + 40 + 6 + 8.
+  // What the three heads hold under the selector with two lines of 16 px: 6 + 6 + 40 + 6 + 10.
   const head = await rect(page, `${CELL} .pd-thread-head`);
   const border = parseFloat(await page.style(`${CELL} .pd-thread-head`, "border-bottom-width"));
-  assert.ok(Math.abs(head.bottom - border - selector.bottom - 66) < 0.6);
+  assert.ok(Math.abs(head.bottom - border - selector.bottom - 68) < 0.6);
   await pick("Files");
   await showing("files");
   assert.equal(await page.style(`${CELL} .pd-panel-meta`, "margin-top"), "6px");
-  assert.equal(await page.style(`${CELL} .pd-panel-head`, "padding-bottom"), "8px");
+  assert.equal(await page.style(`${CELL} .pd-panel-head`, "padding-bottom"), "10px");
 });
 
 test("at the least width the board's Go to is cut before the head's buttons", async () => {

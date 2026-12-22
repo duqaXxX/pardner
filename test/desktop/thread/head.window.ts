@@ -172,8 +172,9 @@ test("the session's data stand in the bot's order without its folder, each in it
     "the folder the bot wrote last is in no part and not in the tooltip",
   );
   const row = await rect(page, ".pd-session");
-  assert.equal(row.height, 28);
+  assert.equal(row.height, 34, "the row's 28 and 6 more under its line");
   const last = await rect(page, ".pd-session > :last-child");
+  assert.ok(Math.abs(row.bottom - last.bottom - 12) < 1, "12 points under the data line");
   const padding = Number.parseFloat(await page.style(".pd-session", "padding-right"));
   assert.ok(Math.abs(row.right - padding - last.right) < 1, "the right side reaches the end");
   const [branch, context] = [
@@ -391,7 +392,7 @@ test("a narrow panel cuts the branch first, on one line", async () => {
       ),
       `${whole} is whole`,
     );
-  assert.equal((await rect(page, ".pd-session")).height, 28);
+  assert.equal((await rect(page, ".pd-session")).height, 34);
   assert.ok(
     (await rect(page, ".pd-session-tokens")).right <= (await rect(page, "#pd-panel")).right,
   );

@@ -4,7 +4,7 @@
  * what the history's board go reads. A pure value over the reading model.
  */
 
-import type { OutboxItem } from "../../../host-interface.ts";
+import type { Attention, OutboxItem } from "../../../host-interface.ts";
 import { type BotsPresence, isAway } from "../../shared/presence.ts";
 import { waiting as waitingIn } from "../../shared/reading/derived.ts";
 import type { BoardInputs } from "../../shared/reading/history.ts";
@@ -80,6 +80,25 @@ const unreadRow = (
   marks?.isUnread(id, thread) === true;
 
 /**
+ * What `thread` of channel `id` asks of the owner: `waiting` when the board lists it in its waiting group (the menu bar's count is that group),
+ * `unread` when `unreadRow` marks it, none otherwise. The rule behind the sidebar's and the lists' dots (`unreadThreads`) and a thread window's
+ * tab. The board's rows apply `unreadRow` to the group after `stateView`, which reads a state pick still in the outbox: the one difference.
+ */
+export function attentionOf(
+  reading: ReadingState,
+  id: Hex,
+  thread: Thread,
+  marks: Pick<ReadMarks, "isUnread">,
+  drawn?: string,
+): Attention | undefined {
+  const channel = reading.channels.get(id);
+  const session = channel && isSession(thread) ? sessionOf(thread, channel) : undefined;
+  if (!session) return undefined;
+  if (session.group === "waiting") return "waiting";
+  return unreadRow(session.group, id, thread, marks, drawn) ? "unread" : undefined;
+}
+
+/**
  * The listed channels holding a session the board's rows mark unread, those it has not drawn yet included, their ids joined by commas: a
  * value a subscriber can compare.
  */
@@ -105,8 +124,7 @@ export const unreadThreads = (
   for (const thread of channel.threads.values()) {
     // The mark first: a row's words are worked out only for a thread not read.
     if (!isSession(thread) || !marks.isUnread(id, thread)) continue;
-    const session = sessionOf(thread, channel);
-    if (session && unreadRow(session.group, id, thread, marks, drawn)) keys.push(thread.key);
+    if (attentionOf(reading, id, thread, marks, drawn) === "unread") keys.push(thread.key);
   }
   return keys.join(",");
 };

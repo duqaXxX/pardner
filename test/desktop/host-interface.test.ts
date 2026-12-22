@@ -547,7 +547,7 @@ test("a window kind has its own origin and folder, and the main window is the on
   }
 });
 
-test("only the main, Settings and thread windows have a least size, and each opens above it", () => {
+test("only the main, Settings, thread and thread host windows have a least size, and each opens above it", () => {
   assert.ok((WINDOWS.thread.size as { width: number }).width >= WINDOWS.thread.least.width);
   for (const kind of ["main", "settings"] as const) {
     const { least } = WINDOWS[kind];
@@ -556,7 +556,11 @@ test("only the main, Settings and thread windows have a least size, and each ope
     assert.ok(size.width >= least.width && size.height >= least.height, kind);
   }
   for (const [kind, window] of Object.entries(WINDOWS))
-    assert.equal("least" in window, ["main", "settings", "thread"].includes(kind), kind);
+    assert.equal(
+      "least" in window,
+      ["main", "settings", "thread", "thread-frame"].includes(kind),
+      kind,
+    );
 });
 
 test("a request and an event never share a method or a channel, and a method is named once", () => {

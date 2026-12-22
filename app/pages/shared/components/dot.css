@@ -1,0 +1,12 @@
+/* The dot of a reply not read or of a request that waits: `--dot-color` lets a surface with its own ground (the sidebar) choose the brand colour it draws on. */
+.pd-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dot-color, var(--color-brand));
+}
+
+.pd-dot[data-waiting] {
+  background: var(--color-agent);
+}

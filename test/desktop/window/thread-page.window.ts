@@ -1,7 +1,8 @@
 /**
  * The page of a thread's own window (#115), on the app's own build and the fake host, which refuses what a window of that kind may not
  * send and tells it only what it hears: it draws the thread panel whole, pages its thread and never drops, sends, answers, deletes,
- * opens a file and a path, marks the thread read while the window is not minimised, and closes once its thread or channel is deleted.
+ * opens a file and a path, marks the thread read while the main process says it is seen, reports its tab's title and mark, and closes once its
+ * thread or channel is deleted.
  * Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -16,6 +17,7 @@ import {
 } from "../../../app/host-interface.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import { buildRows, rowId } from "../../../app/pages/shared/rows/thread-rows.ts";
+import { markedTitle } from "../../../desktop/main/tab-groups.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
@@ -24,6 +26,7 @@ import { count } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { calls, devices, frames, names, PREFS, tell } from "./shell.ts";
+import { driveDrags, TYPE } from "./tab-drive.ts";
 
 let page: Page;
 before(async () => {
@@ -55,12 +58,15 @@ const FIXTURES: Fixtures = {
   openWindow: undefined,
   closeWindow: undefined,
   attachThread: undefined,
+  reportTab: undefined,
+  joinTab: undefined,
   fetchFile: { is: "file", bytes: new TextEncoder().encode("hello") },
   savePanel: true,
   previewFile: undefined,
   closePreview: undefined,
 };
 
+const { install: drags, foreign, fire, start } = driveDrags(() => page);
 const HEAD = ".pd-thread-head";
 /** A button of the head with a word in place of an icon: the window has none. */
 const WORDED = ".pd-thread-buttons > .pd-button-plain";
@@ -73,6 +79,20 @@ const has = (selector: string) => `document.querySelector(${literal(selector)}) 
 const gone = (selector: string) => `document.querySelector(${literal(selector)}) === null`;
 const read = (selector: string) =>
   page.eval<string>(`document.querySelector(${literal(selector)})?.textContent ?? ""`);
+/** What the host window would show as its title: the page's last report of its tab, led by the dot when it is marked. */
+const shown = async (): Promise<string | undefined> => {
+  const reports = (await calls(page, "reportTab")) as { title: string; mark?: string }[];
+  const last = reports.at(-1);
+  return last && markedTitle(last.title, last.mark !== undefined);
+};
+/** Waits until the page's report of its tab is `wanted`, and gives every report it made. */
+async function titled(wanted: string): Promise<void> {
+  const end = Date.now() + 30_000;
+  while ((await shown()) !== wanted) {
+    if (Date.now() > end) throw new Error(`the title was ${await shown()}, not ${wanted}`);
+    await frames(page);
+  }
+}
 const channelOf = Object.fromEntries(
   Object.entries(REQUESTS).map(([channel, { as }]) => [as, channel as Channel]),
 );
@@ -125,6 +145,8 @@ async function replay(talk: Talk) {
 /** The window of `talk`'s thread, drawn. */
 async function open(talk: Talk, fixtures: Fixtures = {}, content = contentOf(talk)) {
   await load(content, fixtures);
+  // The main process tells at each load, before the link says anything: a window seen reads what it draws.
+  await page.emit("window:seen", true);
   await replay(talk);
   await page.until(has(`${HEAD} .pd-thread-title-row`));
   await page.eval("document.fonts.ready.then(() => true)");
@@ -155,7 +177,7 @@ test("it draws the thread panel whole, with its actions and no close button, und
   const talk = new Talk();
   talk.answer("Done at last.");
   await open(talk);
-  await page.until(`document.title === "go · #one · alpha"`);
+  await titled("go · #one · alpha");
   assert.equal(await count(page, WORDED), 0);
   const buttons = await page.eval<string[]>(
     `[...document.querySelectorAll("${HEAD} button")].map((b) => b.ariaLabel ?? b.textContent)`,
@@ -200,7 +222,7 @@ test("its head's title row is the strip of the traffic lights, which move the wi
   const ROW = `${HEAD} .pd-thread-title-row`;
   const CAPTION = `${ROW} .pd-thread-caption`;
   await page.resize(640, 600);
-  assert.equal(await page.style(ROW, "height"), "32px");
+  assert.equal(await page.style(ROW, "height"), "46px", "as high as the host's strip");
   assert.equal(await page.style(ROW, "padding-left"), "80px", "the lights' room");
   assert.equal(await page.style(ROW, "-webkit-app-region"), "drag");
   assert.notEqual(await page.style(`${ROW} .pd-thread-title`, "-webkit-app-region"), "no-drag");
@@ -243,6 +265,225 @@ test("its head's title row is the strip of the traffic lights, which move the wi
   await page.resize(640, 600);
 });
 
+test("with two or more tabs the strip holds the traffic lights and the move: the head's row gives up its room and its drag, and has them back with one", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await open(talk);
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  assert.equal(await page.style(ROW, "padding-left"), "80px", "one tab: the lights' room");
+  await page.emit("window:tabbed", true);
+  await page.until(has(".pd-thread-window[data-tabbed]"));
+  assert.equal(await page.style(ROW, "height"), "32px", "the row under the strip is the one of 32");
+  assert.equal(await page.style(ROW, "padding-left"), "20px", "the room of the lights is given up");
+  assert.notEqual(
+    await page.style(ROW, "-webkit-app-region"),
+    "drag",
+    "the strip moves the window",
+  );
+  await page.emit("window:tabbed", false);
+  await page.until(gone(".pd-thread-window[data-tabbed]"));
+  assert.equal(await page.style(ROW, "padding-left"), "80px");
+  assert.equal(await page.style(ROW, "-webkit-app-region"), "drag");
+});
+
+test("a window whose thread is not held has no strip of its own under the host's strip", async () => {
+  const talk = new Talk();
+  const STRIP = ".pd-thread-window > .pd-thread-drag";
+  await load(contentOf(talk));
+  await page.until(has(STRIP));
+  await page.emit("window:tabbed", true);
+  await page.until(
+    `getComputedStyle(document.querySelector(${literal(STRIP)})).display === "none"`,
+  );
+  await page.emit("window:tabbed", false);
+  await page.until(
+    `getComputedStyle(document.querySelector(${literal(STRIP)})).display !== "none"`,
+  );
+});
+
+test("a window of several tabs takes the drop of a tab on its head's row and asks to join, and a drag that is no tab, or falls elsewhere, is left alone", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await open(talk);
+  await page.until(has(LIST));
+  await drags();
+  await page.emit("window:tabbed", true);
+  await page.until(has(".pd-thread-window[data-tabbed]"));
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  const WINDOW = ".pd-thread-window";
+  await foreign(TYPE, "41");
+  assert.deepEqual(await fire("dragover", ROW), { prevented: true, effect: "move" });
+  await page.until(has(`${WINDOW}[data-drop]`));
+  const line = await page.style(ROW, "box-shadow");
+  assert.match(line, /0px -2px 0px 0px inset/, "a 2 point line under the row");
+  assert.equal(
+    (await fire("drop", `${ROW} .pd-thread-caption`)).prevented,
+    true,
+    "a drop on its caption is a drop on the row",
+  );
+  assert.deepEqual(await calls(page, "joinTab"), [{ id: 41 }]);
+  await page.until(gone(`${WINDOW}[data-drop]`));
+  // Over the list, the card or the composer: not taken, and no line.
+  await foreign(TYPE, "42");
+  assert.equal((await fire("dragover", LIST)).prevented, false);
+  assert.equal((await fire("drop", LIST)).prevented, false);
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(WINDOW)}).hasAttribute("data-drop")`),
+    false,
+  );
+  // Over the row, a drag that carries no tab, or a payload that is no id.
+  await foreign("text/plain", "43");
+  assert.equal((await fire("dragover", ROW)).prevented, false);
+  assert.equal((await fire("drop", ROW)).prevented, false);
+  for (const payload of ["", "x", "0", "-1", "2.5"]) {
+    await foreign(TYPE, payload);
+    await fire("drop", ROW);
+  }
+  assert.deepEqual(await calls(page, "joinTab"), [{ id: 41 }]);
+  // The line goes when the drag leaves the page.
+  await foreign(TYPE, "44");
+  await fire("dragover", ROW);
+  await page.until(has(`${WINDOW}[data-drop]`));
+  await fire("dragleave", ROW);
+  await page.until(gone(`${WINDOW}[data-drop]`));
+  // The page starts no drag of a tab: it asks for none.
+  assert.equal(await page.eval(`document.querySelector('[draggable="true"]') === null`), true);
+});
+
+const GRIP = `${HEAD} .pd-thread-grip`;
+/** The type that names the page a tab is dragged from (`shared/tab-drag.ts`), written out so that a test cannot agree with a wrong one. */
+const FROM = (id: number) => `application/x-pardner-from-${id}`;
+
+test("a window of one thread takes the drop of a tab anywhere on it, with a ring and not the head's line, also with the viewer's card over it", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await open(talk);
+  await page.until(has(LIST));
+  await drags();
+  const WINDOW = ".pd-thread-window";
+  const wrapper = `document.querySelector(${literal(WINDOW)}).parentElement`;
+  assert.equal(
+    await page.eval(`getComputedStyle(${wrapper}).display`),
+    "contents",
+    "the handlers' element has no box of its own",
+  );
+  await foreign(TYPE, "41");
+  assert.deepEqual(await fire("dragover", LIST), { prevented: true, effect: "move" });
+  await page.until(has(`${WINDOW}[data-drop]`));
+  const ring = (property: string) =>
+    page.eval<string>(
+      `getComputedStyle(document.querySelector(${literal(WINDOW)}), "::after").${property}`,
+    );
+  assert.match(await ring("boxShadow"), /0px 0px 0px 2px inset/, "a ring of 2 points");
+  assert.equal(await ring("pointerEvents"), "none", "it takes no event from what is under it");
+  assert.equal(await ring("position"), "fixed");
+  assert.equal(
+    await page.style(`${HEAD} .pd-thread-title-row`, "box-shadow"),
+    "none",
+    "the head has no line of its own: that is a window of several tabs'",
+  );
+  assert.equal((await fire("drop", LIST)).prevented, true);
+  assert.deepEqual(await calls(page, "joinTab"), [{ id: 41 }]);
+  await page.until(gone(`${WINDOW}[data-drop]`));
+  // A release in the update that crosses to another element has had a `dragenter` and no `dragover`: it is cancelled too.
+  await foreign(TYPE, "42");
+  assert.deepEqual(await fire("dragenter", LIST), { prevented: true, effect: "move" });
+  // A drag of another type is left alone.
+  await foreign("text/plain", "43");
+  assert.equal((await fire("dragover", LIST)).prevented, false);
+  assert.equal((await fire("drop", LIST)).prevented, false);
+  assert.equal((await fire("dragenter", LIST)).prevented, false);
+  assert.deepEqual(await calls(page, "joinTab"), [{ id: 41 }]);
+});
+
+test("a window of one thread takes a tab dropped on the viewer's card, which makes the window inert: the card is inside the element that holds the handlers", async () => {
+  const talk = new Talk();
+  talk.put(
+    1,
+    ALICE,
+    { markdown: "see" },
+    { inThread: true, files: [fileView(0x24, "mine.pdf", "application/pdf")] },
+  );
+  await open(talk);
+  await opensCard(`${LIST} button.pd-file-card`);
+  await drags();
+  await foreign(TYPE, "42");
+  assert.deepEqual(await fire("dragover", ".pd-viewer"), { prevented: true, effect: "move" });
+  assert.equal((await fire("drop", ".pd-viewer")).prevented, true);
+  assert.deepEqual(await calls(page, "joinTab"), [{ id: 42 }]);
+});
+
+test("the grip is drawn once the page knows its id, only in a window of one thread, and drags the thread as a tab", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await open(talk);
+  await arrives(talk, () => {
+    talk.put(1, BOT, { say: "title", markdown: "A session" }, { inThread: true });
+  });
+  await page.until(has(`${HEAD} .pd-thread-title`));
+  await page.until(has(LIST));
+  await drags();
+  assert.equal(
+    await page.eval(`document.querySelector('[draggable="true"]') === null`),
+    true,
+    "no id, no grip",
+  );
+  await page.emit("window:view", 7);
+  await page.until(has(GRIP));
+  assert.equal(await page.style(GRIP, "-webkit-app-region"), "no-drag");
+  assert.equal(await page.style(GRIP, "cursor"), "grab");
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(GRIP)}).getAttribute("draggable")`),
+    "true",
+  );
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(GRIP)}).getAttribute("role")`),
+    "img",
+  );
+  assert.match(
+    await page.eval<string>(`document.querySelector(${literal(GRIP)}).getAttribute("aria-label")`),
+    /join it as a tab/,
+  );
+  assert.equal(
+    await page.eval(
+      `document.querySelector(${literal(GRIP)}).compareDocumentPosition(document.querySelector(".pd-thread-title")) & Node.DOCUMENT_POSITION_FOLLOWING`,
+    ),
+    4, // `Node.DOCUMENT_POSITION_FOLLOWING`
+    "before the title",
+  );
+  // The drag: the tab's type with the page's own id, the type that names its source, the move, and the title as its picture.
+  const began = await start(GRIP);
+  assert.equal(began.data, "7");
+  assert.equal(began.effect, "move");
+  assert.deepEqual([...began.types].sort(), [TYPE, FROM(7)].sort());
+  assert.match(began.image ?? "", /pd-thread-title/);
+  // Over its own window the drag lights nothing: the page sees its own id among the types.
+  assert.deepEqual(await fire("dragover", LIST), { prevented: false, effect: "none" });
+  assert.deepEqual(await fire("drop", LIST), { prevented: false, effect: "none" });
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-thread-window").hasAttribute("data-drop")`),
+    false,
+  );
+  // Its end asks for nothing: the join is the receiver's, and a window of one thread is not torn.
+  await fire("dragend", GRIP, { effect: "none", sx: 900, sy: 700 });
+  const asks = (await page.calls()).filter(({ method }) =>
+    ["joinTab", "tearTab", "reorderTab", "selectTab", "closeTab"].includes(method),
+  );
+  assert.deepEqual(asks, []);
+  // A tabbed window has no grip: its tab is the handle. Tabbed and one thread again with no `dragend` between, nothing is left refusing drops.
+  await page.emit("window:tabbed", true);
+  await page.until(has(".pd-thread-window[data-tabbed]"));
+  assert.equal(await page.style(GRIP, "display"), "none");
+  await page.emit("window:tabbed", false);
+  await page.until(gone(".pd-thread-window[data-tabbed]"));
+  assert.notEqual(await page.style(GRIP, "display"), "none");
+  await foreign(TYPE, "41");
+  assert.deepEqual(await fire("dragover", LIST), { prevented: true, effect: "move" });
+  assert.equal((await fire("drop", LIST)).prevented, true);
+  assert.deepEqual(await calls(page, "joinTab"), [{ id: 41 }]);
+});
+
 /** A request of the thread, which is open until it is answered. */
 const request = (talk: Talk) =>
   talk.put(
@@ -262,77 +503,71 @@ const request = (talk: Talk) =>
     },
     { re: talk.prompt, inThread: true },
   );
-const MARK = `${HEAD} .pd-thread-mark`;
+const MARK = `${HEAD} .pd-dot`;
 
 test("a request waiting for the owner leads the window's title with a dot and shows one beside the head's title", async () => {
   const talk = new Talk();
   request(talk);
   await open(talk);
-  await page.until(`document.title === "● go · #one · alpha"`);
+  await titled("● go · #one · alpha");
   assert.equal(await count(page, MARK), 1);
   assert.equal(
     await page.style(MARK, "-webkit-app-region"),
     "drag",
     "it moves the window with the row",
   );
-  // Minimised or open, the request still waits.
-  await page.emit("window:minimised", true);
+  // Seen or not, the request still waits.
+  await page.emit("window:seen", false);
   await frames(page);
-  assert.equal(await page.eval("document.title"), "● go · #one · alpha");
-  await page.emit("window:minimised", false);
+  assert.equal(await shown(), "● go · #one · alpha");
+  await page.emit("window:seen", true);
   await frames(page);
-  assert.equal(await page.eval("document.title"), "● go · #one · alpha");
+  assert.equal(await shown(), "● go · #one · alpha");
 });
 
-test("an unread reply marks the title while the window is minimised, and the dot goes when it is open again", async () => {
+test("an unread reply marks the title while the page is not seen, and the dot goes when it is seen", async () => {
   const talk = new Talk();
   talk.answer("Done at last.");
   await load(contentOf(talk));
-  await page.emit("window:minimised", true);
   await replay(talk);
-  await page.until(`document.title === "● go · #one · alpha"`);
+  await titled("● go · #one · alpha");
   assert.equal(await count(page, MARK), 1);
-  await page.emit("window:minimised", false);
-  await page.until(`document.title === "go · #one · alpha"`);
+  await page.emit("window:seen", true);
+  await titled("go · #one · alpha");
   assert.equal(await count(page, MARK), 0);
-  // The reply is read now: minimised again, the window needs nothing.
-  await page.emit("window:minimised", true);
+  // The reply is read now: not seen again, the window needs nothing.
+  await page.emit("window:seen", false);
   await frames(page);
-  assert.equal(await page.eval("document.title"), "go · #one · alpha");
+  assert.equal(await shown(), "go · #one · alpha");
 });
 
 test("a reply that arrives in an open window marks nothing", async () => {
   const talk = new Talk();
   talk.answer("Done at last.");
   await open(talk);
-  await page.until(`document.title === "go · #one · alpha"`);
-  // Every title the page sets, not the one it has after the reply is read: the mark would show for the moment between the two.
-  await page.eval(`globalThis.__titles = [];
-    const own = Object.getOwnPropertyDescriptor(Document.prototype, "title");
-    Object.defineProperty(document, "title", {
-      configurable: true,
-      get: () => own.get.call(document),
-      set: (value) => (__titles.push(value), own.set.call(document, value)),
-    }); 0`);
+  await titled("go · #one · alpha");
+  // Every report the page makes, not the one it has after the reply is read: the mark would show for the moment between the two.
+  const before = (await calls(page, "reportTab")).length;
   await arrives(talk, () => talk.part(90, "Later."));
   await page.until(`document.querySelector("${LIST}").textContent.includes("Later.")`);
   await frames(page);
-  assert.equal(await page.eval("document.title"), "go · #one · alpha");
+  assert.equal(await shown(), "go · #one · alpha");
+  const reports = (await calls(page, "reportTab")) as { mark?: string }[];
   assert.deepEqual(
-    await page.eval<string[]>("__titles.filter((title) => title.startsWith('●'))"),
+    reports.slice(before).filter(({ mark }) => mark !== undefined),
     [],
-    "no title was marked",
+    "no report was marked",
   );
   assert.equal(await count(page, MARK), 0);
 });
 
 test("its title cuts a long session title at 80 characters, between two of them", async () => {
   const talk = new Talk();
-  const called = async (title: string, shown: string) => {
+  const called = async (title: string, cut: string) => {
     await arrives(talk, () => {
       talk.put(1, BOT, { say: "title", markdown: title }, { inThread: true });
     });
-    await page.until(`document.title === ${literal(`${shown} · #one · alpha`)}`);
+    await titled(`${cut} · #one · alpha`);
   };
   await open(talk);
   const whole = "w".repeat(80);
@@ -349,9 +584,13 @@ test("its title writes a direction control of the channel's or the bot's name as
     is: "profile",
     value: { do: "profile", bot: fromHex(BOT_ID), profile: { name: "al\u202Epha" } } as never,
   });
-  await page.until(`document.title.includes("al") && !document.title.includes("\\u202E")`);
+  const end = Date.now() + 30_000;
+  while (!(await shown())?.includes("al") || (await shown())?.includes("\u202E")) {
+    if (Date.now() > end) throw new Error(`the title was ${await shown()}`);
+    await frames(page);
+  }
   assert.match(
-    await page.eval<string>("document.title"),
+    (await shown()) ?? "",
     /^go · #one[^\u202E]*202E[^\u202E]* · al[^\u202E]*202E[^\u202E]*pha$/i,
   );
 });
@@ -670,7 +909,7 @@ test("a window whose thread is not held has a strip that moves it, and none once
   const STRIP = ".pd-thread-window > .pd-thread-drag";
   await load(contentOf(talk));
   await page.until(has(STRIP));
-  assert.equal(await page.style(STRIP, "height"), "32px");
+  assert.equal(await page.style(STRIP, "height"), "46px");
   assert.equal(await page.style(STRIP, "-webkit-app-region"), "drag");
   assert.equal(await page.text(STRIP), "", "no text");
   assert.equal(await page.style(STRIP, "user-select"), "none", "nothing to select");
@@ -684,7 +923,7 @@ test("a window with nothing to draw closes", async () => {
   await until("closeWindow", 1);
 });
 
-test("the thread is marked read while the window is not minimised, and then again", async () => {
+test("the thread is marked read while the page is seen, and then again", async () => {
   const talk = new Talk();
   talk.answer();
   const place = `${CHANNEL_ID}/${keyOf(talk.prompt)}`;
@@ -696,21 +935,20 @@ test("the thread is marked read while the window is not minimised, and then agai
   await until("setPrefs", 1);
   const [first] = await marked();
   assert.ok(first);
-  await page.emit("window:minimised", true);
+  await page.emit("window:seen", false);
   await arrives(talk, () => talk.part(90, "Later."));
   await page.until(`document.querySelector("${LIST}").textContent.includes("Later.")`);
   await frames(page);
-  assert.deepEqual(await marked(), [first], "a minimised window reads nothing");
-  await page.emit("window:minimised", false);
+  assert.deepEqual(await marked(), [first], "a page that is not seen reads nothing");
+  await page.emit("window:seen", true);
   await until("setPrefs", 2);
   assert.ok(((await marked()).at(-1) as number) > first);
 });
 
-test("a window minimised before its thread was read marks nothing", async () => {
+test("a page is not seen until the main process says so, and reads nothing before", async () => {
   const talk = new Talk();
   talk.answer();
   await load(contentOf(talk));
-  await page.emit("window:minimised", true);
   await replay(talk);
   await page.until(has(HEAD));
   await frames(page);
@@ -724,10 +962,10 @@ async function opensCard(selector: string) {
   await page.click(selector);
   await page.until(has(CARD));
   assert.equal(await count(page, ".pd-viewer-thread"), 0, "no thread beside the file");
-  // This window has no title bar either: the card leaves the strip of the traffic lights, as in the main window.
+  // This window has no title bar either: with one tab the card leaves the head's row of 46, the strip of the traffic lights.
   assert.equal(
     await page.eval(`document.querySelector("${CARD}").getBoundingClientRect().top`),
-    32,
+    46,
   );
   assert.equal(await page.eval(`document.querySelector(".pd-thread-window").inert`), true);
 }

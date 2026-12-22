@@ -7,6 +7,8 @@ import {
   type MenuItemConstructorOptions,
   nativeTheme,
   shell,
+  type WebContents,
+  WebContentsView,
   webContents,
 } from "electron";
 import type { LoginItem, MenuEntry, MenuLeaf, System } from "./handlers.ts";
@@ -71,6 +73,32 @@ export function withinWindow(
 }
 
 /**
+ * A point of the page `contents`, as `window` has it: the page's view sits where the host window lays it, 46 points lower under a strip
+ * (#571), and a menu is placed from the window's own corner. A page that is the window's own, or a window with no view, is not moved.
+ */
+export function inWindow(
+  window: BrowserWindow,
+  contents: WebContents,
+  at: { x: number; y: number },
+): { x: number; y: number } {
+  const view = window.contentView.children.find(
+    (child): child is WebContentsView =>
+      child instanceof WebContentsView && child.webContents === contents,
+  );
+  const { x, y } = view?.getBounds() ?? { x: 0, y: 0 };
+  return { x: at.x + x, y: at.y + y };
+}
+
+/** Where a menu a page asked for opens: its point `at` in the window's own corner, never beyond the window's content. */
+export function menuPoint(
+  window: BrowserWindow,
+  contents: WebContents,
+  at: { x: number; y: number },
+): { x: number; y: number } {
+  return withinWindow(inWindow(window, contents, at), window.getContentSize() as [number, number]);
+}
+
+/**
  * What Electron does for a page, as the handlers' `System`: the dialogs sheet on the asking window
  * (design 3.5), the menu pops at the page's `at` when it sends one, else where the pointer is, and `openExternal` is given an address the
  * main process has already checked (`checkedLink`), never a page's string.
@@ -111,13 +139,14 @@ export function electronSystem(): System {
     secureInput: (on) => app.setSecureKeyboardEntryEnabled(on),
     popMenu: (id, entries, at) =>
       new Promise((resolve) => {
+        const contents = webContents.fromId(id);
         const window = windowOf(id);
-        if (window === undefined) return resolve(null);
+        if (contents === undefined || window === undefined) return resolve(null);
         const menu = Menu.buildFromTemplate(menuTemplate(entries, resolve));
         // The callback runs when the menu closes, after a choice too: the first answer stands.
         menu.popup({
           window,
-          ...(at && withinWindow(at, window.getContentSize() as [number, number])),
+          ...(at && menuPoint(window, contents, at)),
           callback: () => setImmediate(() => resolve(null)),
         });
       }),

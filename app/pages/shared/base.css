@@ -102,6 +102,12 @@ hr[aria-orientation="vertical"] {
   cursor: col-resize;
 }
 
+/* What a window of one thread is dragged by (`thread-window/grip.tsx`): the open hand says that a press picks it up, where the pointing
+   hand would say that a click does something. */
+.pd-thread-grip {
+  cursor: grab;
+}
+
 /* A control starts from the page's type, not the system's. */
 button,
 input,

@@ -3,6 +3,7 @@ import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
+import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 const keyOf = (n: string) => `${n.repeat(32)}${n.repeat(16)}`;
@@ -66,7 +67,7 @@ export default async function (running: Running) {
   await close(d);
   const lastSize = place(e, 220, 140, 530, 450);
   // Closed by the page's own close, which leaves the set before the window's `close` is heard.
-  running.windows.close(e.webContents.id);
+  running.windows.close(pageOf(e).id);
   await waitFor("the window to end", () => e.isDestroyed());
   const f = await open(k6);
   const sixth = rectOf(f);

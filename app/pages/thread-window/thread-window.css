@@ -8,19 +8,70 @@
   user-select: none;
 }
 
-/* The window has no title bar: the head's row is its strip, as high as the main window's (32) with the traffic lights over its first
-   80px, and moves the window. The column's row, shared through `ThreadHead`, stays at 44 and is not touched. */
+/* The window has no title bar: the head's row is its strip, as high as the host's strip over several tabs (46) with the traffic lights
+   over its first 80px, and moves the window. The column's row, shared through `ThreadHead`, stays at 44 and is not touched. With two or
+   more tabs the host's strip is over the page and holds both, the lights and the window's move: the row gives up the room and the drag
+   and is 32 high under the strip. */
 .pd-thread-window .pd-thread-title-row {
   height: 32px;
+}
+
+.pd-thread-window:not([data-tabbed]) .pd-thread-title-row {
+  height: 46px;
   padding-left: 80px;
   -webkit-app-region: drag;
 }
 
-/* A window whose thread is not held yet has no head: an empty strip as high as the head's row moves it. */
+/* The viewer's card leaves the strip of the head's row: the main window's 32, and here, with one tab, the row's 46. */
+.pd-thread-shell:has(.pd-thread-window:not([data-tabbed])) .pd-viewer-card {
+  top: 46px;
+}
+
+/* A window whose thread is not held yet has no head: an empty strip as high as the head's row moves it, and none under the host's strip. */
 .pd-thread-window > .pd-thread-drag {
   flex: none;
-  height: 32px;
+  height: 46px;
   -webkit-app-region: drag;
+}
+
+.pd-thread-window[data-tabbed] > .pd-thread-drag {
+  display: none;
+}
+
+/* The element that holds the window, the viewer's card and the alerts, so that a drop reaches the page's handlers whatever it lands on:
+   it has no box of its own. */
+.pd-thread-shell {
+  display: contents;
+}
+
+/* A tab over a window of several tabs, which would join it by its head's row: the line of the strip's own drop, under the row. */
+.pd-thread-window[data-tabbed][data-drop] .pd-thread-title-row {
+  box-shadow: inset 0 -2px 0 var(--color-brand);
+}
+
+/* A tab over a window of one thread, which takes it anywhere: a ring round the page, over the children (a child with a ground of its own
+   would hide a shadow inset on the window) and under no event of theirs. */
+.pd-thread-window[data-drop]:not([data-tabbed])::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  box-shadow: inset 0 0 0 2px var(--color-brand);
+  pointer-events: none;
+}
+
+/* What a window of one thread is dragged by onto another, before the title: the tab of a window of several is its own handle. */
+.pd-thread-window .pd-thread-grip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-right: 8px;
+  color: var(--color-muted);
+  -webkit-app-region: no-drag;
+}
+
+.pd-thread-window[data-tabbed] .pd-thread-grip {
+  display: none;
 }
 
 .pd-thread-window .pd-thread-buttons > * {
@@ -42,11 +93,3 @@
   white-space: nowrap;
 }
 
-/* The mark of a thread that needs the owner, before its title: the window's own title shows a dot only in the Window menu and in Mission Control. */
-.pd-thread-window .pd-thread-mark {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-brand);
-}

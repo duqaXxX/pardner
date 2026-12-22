@@ -58,8 +58,10 @@ The functions of this page:
 - `Detach` in the thread's `…` menu opens the thread in a window of its own and closes the column. One thread has one
   window, and any number of threads can have one. The first window opens 640 wide and as high as the main window, can be
   made as small as 320 by 400, and is listed in the Window menu. It has no title bar: the traffic lights stand over
-  the first row of the thread's head, which is 32 points high, shows the session's title and, in a lighter type, the
-  channel and the bot, and moves the window. In a narrow window the channel and the bot are cut first, then the
+  the first row of the thread's head, which is 46 points high, shows the session's title and, in a lighter type, the
+  channel and the bot, and moves the window. In a window of one thread a grip of six dots stands before the title: it is
+  not part of the move, and drags the thread onto another thread window to join it as a tab (see
+  [Thread tabs](desktop-thread-tabs.md)). In a narrow window the channel and the bot are cut first, then the
   title. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
   session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
@@ -82,6 +84,8 @@ The functions of this page:
   that are minimised, in full screen, zoomed or on another screen. It does nothing when the windows left are not two to
   four or a tile would be below 320 by 400: on a screen about 800 points high, a grid of four may be too short, and then the item
   does nothing for four windows there. A window in the tiles counts as placed: it is the size the next new window takes.
+- A thread window can hold several threads as tabs of one window, with a strip over the thread and a drag of each tab, as
+  [thread windows as tabs](desktop-thread-tabs.md) describes. `Arrange Thread Windows` counts windows, not tabs.
 - Opening a detached thread raises its window: from its summary, its row on the sessions board, a search result,
   which also scrolls the window to the row and marks it, a notification and the menu bar panel. The board's and the
   menu bar panel's `#channel` show the channel in the main window and leave the thread where it is.
@@ -89,17 +93,19 @@ The functions of this page:
   and Command-W do the same while the main window is open or minimised; with the main window closed they only close
   the window. What was typed in the composer is there in the column. The scroll position, the open folds, choices on a
   request that were not sent and a note that was not saved are not carried over.
-- A detached thread counts as read while its window is open and not minimised.
-- A window whose thread waits for the owner's answer to a request, or holds a reply not read while the window is
-  minimised, leads its title with `● `, which the Window menu and Mission Control show. A dot before the title in the
-  head marks the same thing, since the window has no title bar to draw it. A reply that arrives in an open window is
-  read at once and marks nothing. The mark adds no notification.
+- A detached thread counts as read while its window is open, not minimised and the window you are using (the focused one). A
+  thread in a window that has no focus does not count as read: it keeps its dot until you click that window.
+- A window whose thread waits for the owner's answer to a request, or holds a reply not read once its turn is over while it does
+  not count as read, leads its title with `● `, which the Window menu and Mission Control show. A dot before the title in the
+  head marks the same thing, since the window has no title bar to draw it: amber for a request that waits, blue for a reply not
+  read, as in the channel and on the sessions board. A reply that arrives in a window you are using is read at once and marks
+  nothing, and a turn that is still running marks nothing. The mark adds no notification.
 - The window closes when its thread or channel is deleted and when the pairing ends. Quitting the app closes it
   without attaching, and no thread window comes back at the next start.
 - The window has no search of its own: Command-F goes to the main window's search, where a result in this thread
   raises the window. With the main window closed, Command-F only opens it.
 - While a thread is still loading, and for one deleted while the app was not connected, the window is blank and has
-  no `Attach`, but its top 32 points move it like the head's row does; the red button and Command-W do there what they
+  no `Attach`, but its top 46 points move it like the head's row does; the red button and Command-W do there what they
   do on any thread window.
 
 ## The Electron app's thread column shows the session's title and data at its head
@@ -117,7 +123,7 @@ The functions of this page:
   device of the person wrote the opening message, `Delete Thread…`. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
   once the app holds the opening message, before the `ⓘ` the status tag of a `To verify`, `To publish` or `Done` thread (in the right column with the panel selector the tag ends the title's line under it), and before them the magnifier `Search in this thread`, which opens
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
-- Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
+- Under them stands the bot's session line, with 12 points of room under it, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
   its line is in neither, since the channel's header names it; a line with no context, no tokens and no git part is
   shown whole, as its last part cannot be told from the model or the branch.

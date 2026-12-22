@@ -231,10 +231,10 @@ test("a Done session has no unread dot, folded or open", async () => {
   deck.state(deck.ended("closed", ONE, 10, 20), ONE, "done", 21);
   await app(deck);
   await enter();
-  assert.equal(await page.eval<boolean>(has(`${FOLD} .pd-board-dot`)), false);
+  assert.equal(await page.eval<boolean>(has(`${FOLD} .pd-dot`)), false);
   await page.click(FOLD);
   await page.until(`document.querySelectorAll(".pd-board-title").length === 1`);
-  assert.equal(await page.eval<boolean>(has(".pd-board-row .pd-board-dot")), false);
+  assert.equal(await page.eval<boolean>(has(".pd-board-row .pd-dot")), false);
 });
 
 const rightClickRow = () =>
@@ -633,14 +633,10 @@ test("a thread is marked read while the panel draws it, on the board and in the 
   deck.answer(root, root, ONE, 3, "first answer");
   await app(deck);
   await enter();
-  assert.equal(
-    await page.eval<boolean>(has(".pd-board-dot")),
-    true,
-    "an unread reply shows its dot",
-  );
+  assert.equal(await page.eval<boolean>(has(".pd-dot")), true, "an unread reply shows its dot");
   await openRow("talk to me");
   await page.until(has(`${PANEL} .pd-thread-head`));
-  await page.until(`document.querySelector(".pd-board-dot") === null`);
+  await page.until(`document.querySelector(".pd-dot") === null`);
   const first = Object.values(await marked());
   assert.equal(first.length, 1);
   const before = deck.views.length;
@@ -671,7 +667,7 @@ test("the board keeps no dot on the drawn thread when a reply comes, and it give
   await tell(page, { is: "delivered", views: deck.views.slice(before) as never });
   await frames(page);
   const dots = await page.eval<string[]>(
-    `[...document.querySelectorAll(".pd-board-row:has(.pd-board-dot) .pd-board-title bdi")].map((e) => e.textContent)`,
+    `[...document.querySelectorAll(".pd-board-row:has(.pd-dot) .pd-board-title bdi")].map((e) => e.textContent)`,
   );
   assert.deepEqual(dots, ["elsewhere"]);
 });

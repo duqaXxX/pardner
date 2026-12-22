@@ -149,7 +149,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 ## The Electron app has an application menu of its own
 
-- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/composer/window.window.ts`
+- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/window/thread-tabs.window.ts`, `test/desktop/composer/window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: the menus as macOS draws them, in an `Appearance` that differs from the Mac's too, the keys from a real menu bar, the list of windows in the Window menu and Undo in the field of a save panel; none has been tried yet
@@ -162,7 +162,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All, `Find…` (Command-F) |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
-| `Window` | Minimize, Zoom, `Arrange Thread Windows`, Bring All to Front, the main window and each thread's window |
+| `Window` | Minimize, Zoom, `Arrange Thread Windows`, `Select Next Tab`, `Select Previous Tab`, `Move Tab to New Window`, `Merge All Thread Windows` (the tab items and their keys are in [the thread window's tabs](desktop-thread-tabs.md)), Bring All to Front, the main window and each thread's window |
 
 - There is no Reload, no zoom of the page and no developer tools.
 - `Settings…` and `Devices…` are off unless the Mac is paired. `New Channel…` also needs the device list to be read; with

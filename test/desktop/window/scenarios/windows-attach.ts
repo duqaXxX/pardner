@@ -4,6 +4,7 @@ import { CHANNEL_ID, delivered, Talk } from "../../conversation/data.ts";
 import { keyOf } from "../../rows/session.ts";
 import { pairWindows } from "../app-windows.ts";
 import { devices, names } from "../shell.ts";
+import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -20,14 +21,16 @@ export default async function (running: Running) {
   const place = { channel: CHANNEL_ID, thread: key };
 
   const page = (window: BrowserWindow, script: string) =>
-    window.webContents.executeJavaScript(script).catch((error) => {
-      throw new Error(`${error} in: ${script}`);
-    });
+    pageOf(window)
+      .executeJavaScript(script)
+      .catch((error) => {
+        throw new Error(`${error} in: ${script}`);
+      });
   const world = async (window: BrowserWindow) => {
     // A page asks the link, as it starts, to say its readings again (`link:sync`), and the readings of the answer open with a `reset`. Asking once more
     // and waiting for it puts that reset behind, so that it cannot empty what is told by hand here.
     await page(window, "host.sync().then(() => true)");
-    const { id } = window.webContents;
+    const { id } = pageOf(window);
     router.deliverTo(id, "link:light", "connected");
     router.deliverTo(id, "link:devices", devices());
     for (const event of [
@@ -59,13 +62,13 @@ export default async function (running: Running) {
   const textOf = (selector: string) => `document.querySelector('${selector}')?.textContent ?? null`;
   /** Types `text` at the field's end, as an input method commits it. */
   const type = async (window: BrowserWindow, selector: string, text: string) => {
-    window.webContents.focus();
+    pageOf(window).focus();
     await page(
       window,
       `(() => { const field = document.querySelector('${selector}'); field.focus();
         const selection = getSelection(); selection.selectAllChildren(field); selection.collapseToEnd(); })()`,
     );
-    await window.webContents.insertText(text);
+    await pageOf(window).insertText(text);
   };
   /** The main process's draft of the thread, once it is `text`. */
   const draft = (text: string) =>
@@ -95,14 +98,14 @@ export default async function (running: Running) {
     await page(main, `document.querySelector('${PANEL} [aria-label="Thread actions"]').click()`);
     const made = () =>
       BrowserWindow.getAllWindows().find(
-        (window) => !had.has(window) && window.webContents.getURL().startsWith("app://thread/"),
+        (window) => !had.has(window) && pageOf(window).getURL().startsWith("app://thread/"),
       );
     await waitFor(
       "the thread's window",
-      () => made() !== undefined && !made()?.webContents.isLoading(),
+      () => made() !== undefined && !pageOf(made() as BrowserWindow).isLoading(),
     );
     const window = made() as BrowserWindow;
-    window.webContents.setBackgroundThrottling(false);
+    pageOf(window).setBackgroundThrottling(false);
     await becomes(window, `document.querySelector("#root") !== null`, true);
     await world(window);
     await becomes(window, has(OWN), true);

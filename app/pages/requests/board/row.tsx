@@ -24,6 +24,7 @@ import {
 } from "react";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { StopButton } from "../../composer/view/stop-button.tsx";
+import { Dot } from "../../shared/components/dot.tsx";
 import { cardState } from "../cards/state.ts";
 import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
@@ -378,7 +379,7 @@ export function SessionRow({
               data-read={(atRest && !row.unread) || undefined}
               onClick={onOpen}
             >
-              {row.unread && <span className="pd-board-dot" role="img" aria-label="Unread reply" />}
+              {row.unread && <Dot label="Unread reply" />}
               <bdi>{row.title}</bdi>
             </button>
             <div className="pd-board-meta">

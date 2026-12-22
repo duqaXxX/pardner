@@ -5,6 +5,7 @@
  * a new one for each, so that each opens at its end with its task list closed, unless it is given a `target`: a row to bring to the top.
  */
 import { type ReactNode, useLayoutEffect, useState } from "react";
+import type { Attention } from "../../host-interface.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import type { Menus } from "../shared/column/context-menu.ts";
 import { createReveal, type RevealTarget } from "../shared/column/reveal.ts";
@@ -26,6 +27,7 @@ export function ThreadPanel({
   selector,
   caption,
   attention,
+  grip,
   composer,
   stop,
   target,
@@ -51,7 +53,9 @@ export function ThreadPanel({
   /** The head's channel and bot, given by a thread's own window alone. */
   caption?: string;
   /** The head's dot for a thread that needs the owner, given by a thread's own window alone. */
-  attention?: boolean;
+  attention?: Attention;
+  /** What the window drags the thread by, before the title, given by a thread's own window alone. */
+  grip?: ReactNode;
   /** Under the activity row (the composer's, P7). */
   composer?: ReactNode;
   /** The activity row's Stop. */
@@ -90,6 +94,7 @@ export function ThreadPanel({
         selector={selector}
         caption={caption}
         attention={attention}
+        grip={grip}
         {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
       />
       {search?.open && search.row}

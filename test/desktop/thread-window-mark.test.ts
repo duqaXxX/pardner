@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isMarked, markedTitle } from "../../app/pages/thread-window/mark.ts";
+import { attentionOf } from "../../app/pages/requests/board/board.ts";
+import { markOf } from "../../app/pages/thread-window/mark.ts";
+import { markedTitle } from "../../desktop/main/tab-groups.ts";
 import { bash, Deck, ONE, ONE_ID } from "./requests/deck.ts";
 
 const unread = { isUnread: () => true };
@@ -16,39 +18,56 @@ test("a marked title starts with a dot and a space, and an unmarked one is as it
   assert.equal(markedTitle("", true), "● ");
 });
 
-test("a request waiting for an answer marks the window, minimised or not, read or not", () => {
+test("a request waiting for an answer marks the window as waiting, seen or not, read or not", () => {
   const deck = new Deck();
   const thread = deck.thread(deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10), ONE);
-  for (const minimised of [false, true])
+  for (const unseen of [false, true])
     for (const marks of [read, unread])
       assert.equal(
-        isMarked(thread, ONE_ID, minimised, marks),
-        true,
-        `${minimised} ${marks === read}`,
+        markOf(deck.reading, ONE_ID, thread, unseen, marks),
+        "waiting",
+        `${unseen} ${marks === read}`,
       );
 });
 
-test("an unread reply marks a minimised window and no other", () => {
+test("an unread reply marks a window that is not seen and no other", () => {
   const deck = new Deck();
   const thread = deck.thread(deck.ended("alpha", ONE, 0, 5), ONE);
-  assert.equal(isMarked(thread, ONE_ID, true, unread), true, "minimised and unread");
+  assert.equal(markOf(deck.reading, ONE_ID, thread, true, unread), "unread", "not seen and unread");
   assert.equal(
-    isMarked(thread, ONE_ID, false, unread),
-    false,
-    "open: the reply is read on arrival",
+    markOf(deck.reading, ONE_ID, thread, false, unread),
+    undefined,
+    "seen: the reply is read on arrival",
   );
-  assert.equal(isMarked(thread, ONE_ID, true, read), false, "minimised and read");
+  assert.equal(markOf(deck.reading, ONE_ID, thread, true, read), undefined, "not seen and read");
 });
 
-test("the unread test is asked of the thread's own channel and thread", () => {
+test("a done thread marks nothing even with a reply not read, as on the board", () => {
   const deck = new Deck();
-  const thread = deck.thread(deck.ended("alpha", ONE, 0, 5), ONE);
+  const root = deck.ended("alpha", ONE, 0, 5);
+  deck.state(root, ONE, "done", 6);
+  const thread = deck.thread(root, ONE);
+  assert.equal(markOf(deck.reading, ONE_ID, thread, true, unread), undefined);
+  assert.equal(attentionOf(deck.reading, ONE_ID, thread, unread), undefined);
+});
+
+test("a turn still running marks nothing, whatever the read marks say: the dot comes when the turn is over", () => {
+  const deck = new Deck();
+  const root = deck.prompt("turning", ONE, 0);
+  deck.start(root, ONE, 1);
+  const thread = deck.thread(root, ONE);
+  assert.equal(markOf(deck.reading, ONE_ID, thread, true, unread), undefined);
+});
+
+test("the unread test is put to the thread's own channel and thread", () => {
+  const deck = new Deck();
+  const ended = deck.thread(deck.ended("alpha", ONE, 0, 5), ONE);
   const asked: unknown[] = [];
-  isMarked(thread, ONE_ID, true, {
+  markOf(deck.reading, ONE_ID, ended, true, {
     isUnread: (...args) => {
       asked.push(args);
       return false;
     },
   });
-  assert.deepEqual(asked, [[ONE_ID, thread]]);
+  assert.deepEqual(asked, [[ONE_ID, ended]]);
 });

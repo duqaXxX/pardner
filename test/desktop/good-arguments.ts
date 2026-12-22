@@ -132,6 +132,19 @@ export const GOOD: Record<string, unknown[]> = {
     { content: { kind: "main", channel: ID, thread: "t" } },
     { content: { kind: "main", channel: ID } },
   ],
+  "tabs:report": [
+    { title: "go · #one · alpha", mark: "unread" },
+    { title: "", mark: "waiting" },
+    { title: "" },
+  ],
+  "tabs:select": [{ id: 11 }],
+  "tabs:close": [{ id: 11 }],
+  "tabs:reorder": [{ id: 11, index: 0 }],
+  "tabs:tear": [
+    { id: 11, x: 120, y: 80 },
+    { id: 11, x: -1440, y: -20 },
+  ],
+  "tabs:join": [{ id: 11 }],
   "window:fit": [{ height: 300 }],
   "window:show-main": [{ channel: ID, thread: "t" }, {}],
   "menu:pop": [

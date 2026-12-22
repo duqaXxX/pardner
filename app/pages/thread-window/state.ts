@@ -1,7 +1,7 @@
 /**
  * What a thread's own window (#115) holds of the host, started by the entry module before anything is drawn, as the shell's stores are:
- * the reading with the history of its one thread, the link's state, what the window was opened with and whether it is minimised. It
- * never drops the older history, and it closes the window, which attaches nothing, once the thread or its channel is deleted.
+ * the reading with the history of its one thread, the link's state, what the window was opened with, whether the main process says it is seen
+ * and whether it holds two or more tabs. It never drops the older history, and it closes the window, which attaches nothing, once the thread or its channel is deleted.
  */
 import type { Content, HostApi } from "../../host-interface.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
@@ -59,9 +59,16 @@ export function startThreadWindow(host: HostApi) {
   const view = held<{
     subject: Subject | undefined;
     wanted: WantedRow | undefined;
-    minimised: boolean;
-  }>({ subject: undefined, wanted: undefined, minimised: false });
-  host.onMinimised((minimised) => view.put({ minimised }));
+    seen: boolean;
+    tabbed: boolean;
+    /** This page's own view id, told once at its load: what a dragged tab carries. */
+    id: number | undefined;
+  }>({ subject: undefined, wanted: undefined, seen: false, tabbed: false, id: undefined });
+  // Not seen until the main process says so: it tells at each load of the page, and at each change.
+  host.onSeen((seen) => view.put({ seen }));
+  // Told the same way: with two or more tabs the strip over the page holds the traffic lights and moves the window.
+  host.onTabbed((tabbed) => view.put({ tabbed }));
+  host.onView((id) => view.put({ id }));
   const close = () => void host.closeWindow().catch(() => {});
   let asked = 0;
 

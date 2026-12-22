@@ -18,6 +18,9 @@ interface MenuState {
   threadWindows: number;
 }
 
+/** What the Window menu's tab items ask of the window in front (#571, D6): the next or the previous tab, the nth (from 1), the shown one in a window of its own, every thread window in one. */
+export type TabAction = "next" | "previous" | "move-out" | "merge-all" | { nth: number };
+
 export interface MenuActions {
   open(content: Content): void;
   /** Writes the setting; whoever writes it tells the menu what is stored (`appearance`). */
@@ -28,6 +31,8 @@ export interface MenuActions {
   find(): void;
   /** Tiles the thread windows on the screen of `window`, the one in front; nothing when they do not fit it. */
   arrange(window: BaseWindow | undefined): void;
+  /** A tab item of the Window menu, with the window in front. */
+  tabs(action: TabAction, window: BaseWindow | undefined): void;
 }
 
 export interface AppMenu {
@@ -78,6 +83,22 @@ export function createAppMenu(options: {
     label,
     accelerator,
     click: (_item, window) => actions.edit(to, window),
+  });
+
+  /**
+   * An item for the tabs of the window in front. It is on whatever the windows: the press decides, as the Window menu's other thread items
+   * do. `hidden` is a second key for the same act, which the menu does not list (`acceleratorWorksWhenHidden` is on by default on macOS).
+   */
+  const tab = (
+    label: string,
+    action: TabAction,
+    accelerator?: string,
+    hidden = false,
+  ): MenuItemConstructorOptions => ({
+    label,
+    ...(accelerator === undefined ? {} : { accelerator }),
+    ...(hidden ? { visible: false } : {}),
+    click: (_item, window) => actions.tabs(action, window),
   });
 
   const draw = () =>
@@ -163,6 +184,21 @@ export function createAppMenu(options: {
             enabled: state.threadWindows >= 2 && state.threadWindows <= 4,
             click: (_item, window) => actions.arrange(window),
           },
+          line,
+          tab("Select Next Tab", "next", "Command+Shift+]"),
+          tab("Select Previous Tab", "previous", "Command+Shift+["),
+          tab("Move Tab to New Window", "move-out"),
+          {
+            label: "Merge All Thread Windows",
+            enabled: state.threadWindows >= 2,
+            click: (_item, window) => actions.tabs("merge-all", window),
+          },
+          // The same acts by the keys of the system's own tabs, which the menu does not list.
+          tab("Select Next Tab", "next", "Control+Tab", true),
+          tab("Select Previous Tab", "previous", "Control+Shift+Tab", true),
+          ...Array.from({ length: 9 }, (_, i) =>
+            tab(`Select Tab ${i + 1}`, { nth: i + 1 }, `Command+${i + 1}`, true),
+          ),
           line,
           { role: "front" },
         ],

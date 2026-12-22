@@ -31,8 +31,10 @@ import { markRow } from "../shell/search/opening.ts";
 import { openThread } from "../shell/state.ts";
 import { ThreadPanel } from "../thread/panel.tsx";
 import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
-import { isMarked, markedTitle } from "./mark.ts";
+import { Grip } from "./grip.tsx";
+import { markOf } from "./mark.ts";
 import type { Subject, ThreadShell, WantedRow } from "./state.ts";
+import { useTabDrop } from "./tab-drop.ts";
 import "./thread-window.css";
 
 /** The most characters of a session's title the window's own title holds, the `…` of a cut one among them. */
@@ -121,7 +123,8 @@ function useWantedRow(
 function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const { host, reading } = shell;
   const { channel, thread } = subject;
-  const { wanted, minimised } = useSyncExternalStore(shell.view.subscribe, shell.view.get);
+  const { wanted, seen, tabbed, id } = useSyncExternalStore(shell.view.subscribe, shell.view.get);
+  const drop = useTabDrop(host, { tabbed, id });
   const [deletions] = useState(() =>
     createDeletions({ host, loadThread: (reading.pages as History).loadThread }),
   );
@@ -160,18 +163,27 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   });
   // The read marks are drawn from `shell.marks`, which says through its own subscription that one rose.
   useSyncExternalStore(shell.marks.subscribe, shell.marks.get);
-  const marked = useSyncExternalStore(reading.subscribe, () => {
-    const held = reading.snapshot().reading.channels.get(channel)?.threads.get(thread);
-    return held !== undefined && isMarked(held, channel, minimised, shell.marks);
+  const mark = useSyncExternalStore(reading.subscribe, () => {
+    const read = reading.snapshot().reading;
+    const held = read.channels.get(channel)?.threads.get(thread);
+    return held && markOf(read, channel, held, !seen, shell.marks);
   });
+  // The host window shows the title and the mark: a view's `document.title` does not reach it.
   useLayoutEffect(() => {
-    if (title !== undefined) document.title = markedTitle(title, marked);
-  }, [title, marked]);
+    if (title !== undefined) void host.reportTab({ title, ...(mark && { mark }) }).catch(() => {});
+  }, [host, title, mark]);
   const place = { channel, thread };
   return (
-    <>
-      <div className="pd-thread-window" inert={viewed !== undefined}>
-        {/* Without the panel there is no head row to move the window by, and the title bar is hidden. */}
+    // A drop is the page's, not a control's. The viewer's card makes the window inert, which is not hit-testable, and a drop then lands on
+    // its siblings: the handlers sit on an element that holds them all and has no box of its own.
+    <div className="pd-thread-shell" {...drop.handlers}>
+      <div
+        className="pd-thread-window"
+        inert={viewed !== undefined}
+        data-tabbed={tabbed ? "" : undefined}
+        data-drop={drop.over ? "" : undefined}
+      >
+        {/* Without the panel there is no head row to move the window by, and the title bar is hidden (with tabs the strip is the bar). */}
         {open === undefined && <div className="pd-thread-drag" />}
         {open !== undefined && (
           <ThreadPanel
@@ -193,18 +205,19 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             composer={<PlaceComposer composers={composers} stores={stores} place={place} compact />}
             onAttach={() => void host.attachThread().catch(() => {})}
             {...(caption && { caption })}
-            attention={marked}
+            attention={mark}
+            {...(id !== undefined && { grip: <Grip id={id} /> })}
           />
         )}
       </div>
-      {open !== undefined && !minimised && (
+      {open !== undefined && seen && (
         <ReadsDrawn store={reading} marks={shell.marks} channel={channel} thread={open} />
       )}
       {viewed && (
         <ViewerCard viewer={viewer} shot={viewed} reading={reading} host={host} toggles={false} />
       )}
       <DeletionAlerts deletions={deletions} />
-    </>
+    </div>
   );
 }
 

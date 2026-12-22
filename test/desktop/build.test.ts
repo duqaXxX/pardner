@@ -121,6 +121,10 @@ test("each page builds: a relative script, no inline script, its own code in the
   // A thread's own window, which `app://thread/` serves from a folder that is not its kind's name.
   const thread = builtPage(out, join("thread-window", "index.html"));
   assert.match(thread.script, /^\.\.\/assets\/thread-window-[\w-]+\.js$/);
+
+  // The host of the thread windows, which `app://thread-frame/` serves: its page has a script of its own, the strip of the tabs.
+  const frame = builtPage(out, join("thread-frame", "index.html"));
+  assert.match(frame.script, /^\.\.\/assets\/thread-frame-[\w-]+\.js$/);
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {

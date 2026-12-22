@@ -187,7 +187,10 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       },
       appearance: (appearance) => storePrefs({ appearance }),
       edit: (edit, window) => {
-        const contents = (window as BrowserWindow | undefined)?.webContents;
+        // A thread's window is a host whose own page is the strip: the keys of Undo and Redo are for the tab shown.
+        const front = window as BrowserWindow | undefined;
+        const contents =
+          front === undefined ? undefined : (windows.shownContents(front) ?? front.webContents);
         // With a panel of the system in front (a save panel's name field) no window of ours is.
         if (contents === undefined) {
           Menu.sendActionToFirstResponder(`${edit}:`);
@@ -198,6 +201,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         router.deliverTo(contents.id, "window:edit", edit);
       },
       arrange: (front) => windows.arrange(front),
+      tabs: (action, front) => windows.tabs(action, front),
       find: () => {
         // A window that is still loading, or made by this press, loses an event sent to it, and its page is `inert` until its start cover goes.
         const open = router.has("main");

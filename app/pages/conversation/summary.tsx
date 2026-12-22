@@ -4,6 +4,7 @@
  * the name of the thread the button opens.
  */
 import { Avatar } from "../shared/avatar.tsx";
+import { Dot } from "../shared/components/dot.tsx";
 import { Pill } from "../shared/components/pill.tsx";
 import {
   lastReplyWords,
@@ -47,12 +48,12 @@ export function Summary({
       onClick={onOpen}
     >
       {bot && <Avatar name={bot.name} pictures={bot.pictures} bot size={18} />}
-      {unread && <span className="pd-summary-unread" />}
+      {unread && <Dot />}
       <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
       {last !== undefined && <span className="pd-summary-last">{last}</span>}
       {word !== undefined && (
         <Pill tone={state === "waiting" ? "waiting" : away ? "neutral" : "good"}>
-          {state === "waiting" && <span className="pd-summary-dot" />}
+          {state === "waiting" && <Dot waiting />}
           {word}
         </Pill>
       )}

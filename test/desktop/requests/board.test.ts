@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OutboxItem } from "../../../app/host-interface.ts";
 import {
+  attentionOf,
   type Board,
   boardInputs,
   buildBoard,
@@ -1166,6 +1167,36 @@ test("the title is bold while a session waits or runs, and for one at rest not r
   assert.deepEqual([...board.waiting, ...board.running].map(isBold), [true, true]);
   assert.deepEqual(titles(board.active), ["zeta", "epsilon"]);
   assert.deepEqual(board.active.map(isBold), [true, false]);
+});
+
+test("a thread's attention is what its row says: waiting in the waiting group, unread when the row is marked, none otherwise", async () => {
+  const deck = new Deck();
+  deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10);
+  deck.start(deck.prompt("gamma", ONE, 4), ONE, 100);
+  deck.ended("epsilon", ONE, 6, 30);
+  const read = deck.ended("zeta", ONE, 8, 40);
+  const done = deck.ended("eta", ONE, 9, 50);
+  deck.state(done, ONE, "done", 60);
+  const marks = await loadedMarks(marksHost(), () => 1000);
+  marks.markRead(ONE_ID, deck.thread(read, ONE));
+  const board = built(deck, { marks });
+  const rows = [
+    ...board.waiting,
+    ...board.running,
+    ...board.active,
+    ...board.verify,
+    ...board.done,
+  ];
+  assert.equal(rows.length, 5, "every session has a row");
+  const seen = new Set<string | undefined>();
+  for (const row of rows) {
+    const thread = deck.reading.channels.get(row.channel)?.threads.get(row.thread);
+    assert.ok(thread, row.title);
+    const want = row.group === "waiting" ? "waiting" : row.unread ? "unread" : undefined;
+    seen.add(want);
+    assert.equal(attentionOf(deck.reading, row.channel, thread, marks), want, row.title);
+  }
+  assert.deepEqual([...seen].sort(), ["unread", "waiting", undefined], "every kind is met");
 });
 
 test("the channels the sidebar marks unread are those with a row the board marks", async () => {

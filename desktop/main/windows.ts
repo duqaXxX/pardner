@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { type BaseWindow, type BrowserWindow, type Rectangle, screen } from "electron";
+import {
+  type BaseWindow,
+  type BrowserWindow,
+  type Rectangle,
+  screen,
+  type WebContents,
+} from "electron";
 import { placeKey } from "../../app/composer-rules.ts";
 import {
   type Content,
@@ -14,9 +20,11 @@ import { endsPairing } from "../../app/main/composer-drafts.ts";
 import type { Router } from "../../app/main/router.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
+import type { TabAction } from "./os/app-menu.ts";
 import { inTileOrder, threadBounds, tileFor } from "./os/thread-place.ts";
 import { CENTRED_WITHIN, cascadeFrom, centredOver, heightIn, placeIn } from "./os/window-place.ts";
-import { createWindow, logNotLoaded } from "./window.ts";
+import { createTabGroups, UNTITLED } from "./tab-groups.ts";
+import { createThreadView, createWindow, logNotLoaded } from "./window.ts";
 
 type Form = Extract<Content, { kind: "form" }>["form"];
 
@@ -26,9 +34,6 @@ type Form = Extract<Content, { kind: "form" }>["form"];
  * (`panel`).
  */
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
-
-/** The kinds that take what they are opened again with: those, and a thread's window, told the row a search result names. */
-const TOLD: ReadonlySet<WindowKind> = new Set([...ONE, "thread"]);
 
 /**
  * The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back, or a
@@ -94,11 +99,11 @@ export interface Watch {
   setupClosed(id: number): void;
   /** A message window `id` ended, by any means. */
   startClosed(id: number): void;
-  /** The window `id` is closing, or has ended by any means: told twice for a close that goes through. */
+  /** The window or the thread's tab `id` is closing, has ended by any means, or leaves its host for another: told twice for a close that goes through. */
   ended(id: number): void;
   /** Whether Settings opens, told at each phase: what the menu's items for it follow. */
   paired?(on: boolean): void;
-  /** The set of detached threads changed: how many thread windows are open, for the menu's `Arrange Thread Windows`. */
+  /** The set of detached threads changed: how many thread windows (hosts) are open, for the menu's `Arrange Thread Windows`. */
   threads?(count: number): void;
 }
 
@@ -111,8 +116,9 @@ export interface Watch {
  * window it raised, the main one (which the app's start needs) unless its target is a detached thread. Leaving the paired screen shows the main window when it
  * is closed or minimised.
  *
- * It keeps the set of detached threads, those with a window of their own (#115), and tells it to the main window at each change. An
- * open of such a thread beside (`main` content with no `inChannel`) raises its window. A thread's window leaves the set as it ends, and
+ * It keeps the set of detached threads, those with a window of their own (#115), and tells it to the main window at each change. A
+ * thread's window is a host of the kind `thread-frame` holding the thread's page as a view, which `tab-groups.ts` follows and ends (#571).
+ * An open of such a thread beside (`main` content with no `inChannel`) raises its window. A thread leaves the set as its page ends, and
  * the thread goes back to the main window by `attach` or by a close of the window while the main window is open, never by the page's own
  * close, a destroy or a quit.
  */
@@ -131,6 +137,13 @@ export function createWindows(options: {
    * window in front, are tiled on that screen's work area. The set is read at the press; nothing happens when the tiles do not fit.
    */
   arrange(front: BaseWindow | undefined): void;
+  /**
+   * The Window menu's keys for the tabs of the window in front (#571, D6). Nothing for a window that is no thread's, but `merge-all`: with
+   * the main window in front it gathers into the thread window the owner used last.
+   */
+  tabs(action: TabAction, front: BaseWindow | undefined): void;
+  /** The contents the Edit menu and the keyboard reach in `window`: the page of the tab shown in a thread's window, else none. */
+  shownContents(window: BrowserWindow): WebContents | undefined;
   /** Whether a composer's window of the place is open. */
   composerOpen(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one. */
@@ -170,9 +183,10 @@ export function createWindows(options: {
   // The message window has a place of its own: a set-up or a channel's settings left open never holds a message back.
   let messageWindow: { window: BrowserWindow; channel: string; bot: string } | undefined;
   let issueWindow: { window: BrowserWindow; place: string } | undefined;
-  // The detached set, by window id in the order detached, each with what `values` keys its window by.
+  // The detached set, by the id of the thread's page (its view's `webContents.id`) in the order detached, each with its host window and
+  // the digest of its content, which tells a second open of the thread (`liveThread`).
   const threads = new Map<number, DetachedThread & { window: BrowserWindow; value: string }>();
-  // The thread window the owner focused last, by id, and the normal bounds of the last one closed, kept while the app runs (#571, D3).
+  // The thread page the owner focused last, by id, and the normal bounds of the last window closed, kept while the app runs (#571, D3).
   let focused: number | undefined;
   let remembered: Rectangle | undefined;
   const contents = createContentStore();
@@ -307,24 +321,36 @@ export function createWindows(options: {
     window.setPosition(x, y);
   };
 
-  const detached = () => [...threads.values()].map(({ channel, thread }) => ({ channel, thread }));
+  // Once for each thread: the page of one that was attached and opened again may still be ending beside the new one.
+  const detached = () => [
+    ...new Map(
+      [...threads.values()].map(({ channel, thread }) => [
+        `${channel}/${thread}`,
+        { channel, thread },
+      ]),
+    ).values(),
+  ];
+  /** The windows that hold the set, in the order they were opened. */
+  const hostsOf = () => [...new Set([...threads.values()].map(({ window }) => window))];
+  /** The id of the page of the thread with this digest, unless that page is ending: a second open then makes a window of its own. */
+  const liveThread = (value: string) =>
+    [...threads].find(([id, held]) => held.value === value && groups.hostOf(id) !== undefined)?.[0];
   /** The main window and the menu hear the set. */
   const tellDetached = () => {
     router.deliver("threads:detached", detached());
-    watch?.threads?.(threads.size);
+    watch?.threads?.(hostsOf().length);
   };
 
   /**
-   * The window `id`'s thread leaves the set, if it is in it, and no later ask finds that window: one that is closing is raised no more.
-   * Its thread, or undefined when it was out already, so that nothing attaches twice.
+   * The thread `id` leaves the set, if it is in it, and no later ask finds it. Its thread, or undefined when it was out already, so that nothing
+   * attaches twice. It touches no window and no view: `endTab` ends them.
    */
   const release = (id: number): DetachedThread | undefined => {
     const held = threads.get(id);
     if (held === undefined) return undefined;
     threads.delete(id);
     if (focused === id) focused = undefined;
-    cascades.delete(held.window);
-    if (values.get(held.value) === held.window) values.delete(held.value);
+    if (groups.tabsOf(held.window).length === 0) cascades.delete(held.window);
     tellDetached();
     return held;
   };
@@ -338,45 +364,169 @@ export function createWindows(options: {
     show("main", { kind: "main", channel, thread }).catch(logNotLoaded("the main window"));
   };
 
-  /** What a thread's window needs beside any other: its place in the set, its ends and what its page hears of its minimising. */
-  const followThread = (
+  /**
+   * What the app keeps for a thread's page, let go when its contents are gone, however its tab ended. The thread goes back to the main
+   * window when `attach`.
+   */
+  const over = (id: number, attach: boolean) => {
+    const held = release(id);
+    if (held !== undefined) {
+      if (attach) toColumn(held);
+      // Once the page is gone, no `set` of it is still to come.
+      watch?.threadEnded({ channel: held.channel, thread: held.thread, panel: false });
+    }
+    contents.drop(id);
+    helds.drop(id);
+    byId.delete(id);
+    ofPairing.delete(id);
+  };
+
+  /** The thread `id` joins the set, held by `window`. */
+  const follow = (
     window: BrowserWindow,
+    id: number,
     { channel, thread }: DetachedThread,
     value: string,
   ) => {
-    const id = window.webContents.id;
     threads.set(id, { channel, thread, window, value });
     tellDetached();
+  };
+
+  /** Whether a close the owner asks of a tab sends its thread back to the main window: the main window is open or minimised. */
+  const canAttach = () => {
+    const main = one.get("main");
+    return main !== undefined && !main.isDestroyed();
+  };
+
+  /** What a thread's host needs beside any other window: the ends and the focus of its window. */
+  const hookHost = (window: BrowserWindow) => {
     // The red button and Command-W, which attach with the main window open or minimised. A `destroy` sends no `close`, and the page's
     // own close has left the set before this hears it.
-    window.on("close", () => {
-      // Written whatever released the window before: `attach` and the page's `close` have, so no held thread is seen here.
-      remembered = window.getNormalBounds();
-      const held = release(id);
-      const main = one.get("main");
-      if (held !== undefined && main !== undefined && !main.isDestroyed()) toColumn(held);
+    window.on("close", (event) => {
+      const prevented = groups.closing(window, canAttach(), quit);
+      if (prevented) event.preventDefault();
+      else remembered = window.getNormalBounds();
     });
-    // The reference of the next one (#571). A window being closed is focused again by macOS after it left the set: it is not kept.
+    // The reference of the next one (#571). A window being closed is focused again by macOS after its tab left the set: it is not kept.
     window.on("focus", () => {
-      if (threads.has(id)) focused = id;
-    });
-    // A blank window would keep the thread detached.
-    window.webContents.on("render-process-gone", () => {
-      if (!window.isDestroyed()) window.destroy();
-    });
-    const minimised = (on: boolean) => router.deliverTo(id, "window:minimised", on);
-    window.on("minimize", () => minimised(true));
-    window.on("restore", () => minimised(false));
-    // A window minimised while it loaded has a page that was not listening yet.
-    window.webContents.on("did-finish-load", () => {
-      if (window.isMinimized()) minimised(true);
-    });
-    window.once("closed", () => {
-      release(id);
-      // Once the window is gone, no `set` of its page is still to come.
-      watch?.threadEnded({ channel, thread, panel: false });
+      const shown = groups.shownOf(window);
+      if (shown !== undefined && threads.has(shown)) focused = shown;
     });
   };
+
+  /** A tab moved to another host: the set, the pairing and the menu hold the new one. */
+  const moved = (id: number, to: BrowserWindow, from: BrowserWindow) => {
+    const held = threads.get(id);
+    if (held !== undefined) held.window = to;
+    byId.set(id, to);
+    if (ofPairing.has(id)) ofPairing.set(id, to);
+    if (groups.tabsOf(from).length === 0) cascades.delete(from);
+    watch?.threads?.(hostsOf().length);
+  };
+
+  /** A host window of `size`, titled as a thread is before its page reports one, with its close and focus hooks. Its place is the caller's. */
+  const makeHost = (size: { width: number; height: number }) => {
+    const made = createWindow({ kind: "thread-frame", size, hidden, router });
+    made.window.setTitle(UNTITLED);
+    hookHost(made.window);
+    return made;
+  };
+
+  /**
+   * A new host for a tab that leaves `from`, the size of `from`: where the tab was released, kept whole on that screen (centred on the
+   * point, the height cut to the screen's), or, with no point, beside `from` as the next window of its kind opens. It holds no tab yet;
+   * one whose page does not load is destroyed, which ends its tab without attaching. `from` may be zoomed or full screen: its normal
+   * bounds are followed, as `referenceBounds` follows them.
+   */
+  const openHost = (from: BrowserWindow, at?: { x: number; y: number }): BrowserWindow => {
+    const bounds = from.getNormalBounds();
+    const { window, loaded } = makeHost({ width: bounds.width, height: bounds.height });
+    const [wide = 0, high = 0] = window.getSize();
+    const area = (
+      at === undefined ? screen.getDisplayMatching(bounds) : screen.getDisplayNearestPoint(at)
+    ).workArea;
+    // Opened taller than its screen, its foot would be out of reach.
+    const cut = heightIn(area, high, WINDOWS.thread.least.height);
+    if (at !== undefined)
+      window.setBounds(centredOver({ ...at, width: 0, height: 0 }, [wide, cut], area));
+    else {
+      if (cut !== high) window.setSize(wide, cut);
+      const { x, y } = cascadeFrom(bounds, [wide, cut], area);
+      window.setPosition(x, y);
+    }
+    cascades.set(window, "thread");
+    loaded.catch((error) => {
+      if (!window.isDestroyed()) window.destroy();
+      logNotLoaded("a thread window")(error);
+    });
+    return window;
+  };
+
+  const groups = createTabGroups({
+    router,
+    ended: (id) => watch?.ended(id),
+    // The same call: the preview of a tab that leaves goes, and the Quick Look panel on the window that holds it.
+    leaving: (id) => watch?.ended(id),
+    over,
+    openHost,
+    moved,
+    canAttach,
+  });
+
+  /** A thread's window raised, its tab the one shown, and keeping the keys the window gives it. */
+  const raiseThread = (window: BrowserWindow, id: number) => {
+    groups.show(id);
+    raise(window);
+    groups.contentsOf(window)?.focus();
+  };
+
+  /**
+   * A thread's window: opened again for a thread that has one, it is raised, and its page pulls what it was asked with. Else a host and a
+   * view of the thread, placed as the thread window used last (#571). The stores of the thread are keyed by its view's id, the host's own
+   * page being the strip.
+   */
+  async function showThread(
+    content: Extract<Content, { kind: "thread" }>,
+    held: Held | undefined,
+    from: number | undefined,
+  ): Promise<BrowserWindow> {
+    const value = digestOf(content) as string;
+    const again = liveThread(value);
+    const have = again === undefined ? undefined : groups.hostOf(again);
+    if (again !== undefined && have !== undefined) {
+      // Opened again with the row it is asked at: the page holds the old, so it is told to pull the new.
+      contents.keep(again, content);
+      if (held !== undefined) helds.keep(again, held);
+      router.deliverTo(again, "window:content-changed", undefined);
+      raiseThread(have, again);
+      return have;
+    }
+    const { window, loaded } = makeHost(sizeOf("thread"));
+    const made = createThreadView({ hidden, router, content });
+    // Kept before the load, so that a second ask while this loads raises this window, and the page may pull at once.
+    const id = made.view.webContents.id;
+    groups.add(window, made.view);
+    byId.set(id, window);
+    ofPairing.set(id, window);
+    // As high as the main window, unless `placeOnScreen` finds the size of a thread window to follow; it keeps the window on its screen.
+    const main = one.get("main");
+    if (main !== undefined && !main.isDestroyed())
+      window.setSize(window.getSize()[0] ?? 0, main.getSize()[1] ?? 0);
+    // Before it is kept as the newest of its kind.
+    placeOnScreen(window, "thread", anchorOf(from));
+    cascades.set(window, "thread");
+    follow(window, id, content, value);
+    if (held !== undefined) helds.keep(id, held);
+    contents.keep(id, content);
+    try {
+      await Promise.all([loaded, made.loaded]);
+    } catch (error) {
+      // Its tab ends with the window: no attach, as for a destroy.
+      if (!window.isDestroyed()) window.destroy();
+      throw error;
+    }
+    return window;
+  }
 
   async function show(
     kind: WindowKind,
@@ -387,12 +537,14 @@ export function createWindows(options: {
     // A detached thread has no column: an open of it raises its window, but for its conversation (`inChannel`).
     if (content?.kind === "main" && content.thread !== undefined && !content.inChannel) {
       const { channel, thread } = content;
-      const own = values.get(digestOf({ kind: "thread", channel, thread }) as string);
-      if (own !== undefined) {
-        raise(own);
+      const id = liveThread(digestOf({ kind: "thread", channel, thread }) as string);
+      const own = id === undefined ? undefined : groups.hostOf(id);
+      if (id !== undefined && own !== undefined) {
+        raiseThread(own, id);
         return own;
       }
     }
+    if (content?.kind === "thread") return showThread(content, held, from);
     const value = digestOf(content);
     const issue = content?.kind === "issue" ? placeOfIssue(content) : undefined;
     const place: PlaceRef | undefined =
@@ -416,10 +568,10 @@ export function createWindows(options: {
             : one.get(kind);
     if (have !== undefined) {
       // Opened again with something new: the page holds the old, so it is told to pull the new. A file's window takes the new copy, its bytes
-      // and header; its content is what made it the same window, so none is kept. A thread's window takes the row it is asked at. Another
-      // window of a value, of an issue or of a composer's place has what it was opened with.
+      // and header; its content is what made it the same window, so none is kept. Another window of a value, of an issue or of a composer's
+      // place has what it was opened with.
       const again = have.webContents.id;
-      const single = content !== undefined && TOLD.has(kind);
+      const single = content !== undefined && ONE.has(kind);
       if (single) contents.keep(again, content);
       if (held !== undefined) helds.keep(again, held);
       if (single || held !== undefined)
@@ -439,10 +591,6 @@ export function createWindows(options: {
     byId.set(id, window);
     if (OF_PAIRING.has(kind)) ofPairing.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
-    // As high as the main window, unless `placeOnScreen` finds the size of a thread window to follow; it keeps the window on its screen.
-    const main = one.get("main");
-    if (kind === "thread" && main !== undefined && !main.isDestroyed())
-      window.setSize(window.getSize()[0] ?? 0, main.getSize()[1] ?? 0);
     // Before it is kept as the newest of its kind. The composer's and the main window have places of their own, the panel the item's.
     if (kind !== "main" && kind !== "menu-panel" && kind !== "composer")
       placeOnScreen(window, kind, anchorOf(from));
@@ -451,7 +599,6 @@ export function createWindows(options: {
       cascades.set(window, kind);
     }
     if (issue !== undefined) issueWindow = { window, place: issue };
-    if (content?.kind === "thread") followThread(window, content, value as string);
     if (held !== undefined) helds.keep(id, held);
     if (content?.kind === "form") {
       const { form } = content;
@@ -572,22 +719,37 @@ export function createWindows(options: {
   const arrange = (front: BaseWindow | undefined) => {
     if (front === undefined || front.isDestroyed()) return;
     const on = screen.getDisplayMatching(front.getBounds());
-    const set = [...threads.values()]
-      .map(({ window }) => window)
-      .filter(
-        (window) =>
-          !window.isDestroyed() &&
-          !window.isMinimized() &&
-          !window.isFullScreen() &&
-          !window.isMaximized() &&
-          screen.getDisplayMatching(window.getBounds()).id === on.id,
-      );
+    const set = hostsOf().filter(
+      (window) =>
+        !window.isDestroyed() &&
+        !window.isMinimized() &&
+        !window.isFullScreen() &&
+        !window.isMaximized() &&
+        screen.getDisplayMatching(window.getBounds()).id === on.id,
+    );
     const tiles = tileFor(set.length, on.workArea);
     if (tiles === undefined) return;
     // By where each is now, so that windows already placed keep their tiles.
     const at = new Map(set.map((window) => [window, window.getBounds()]));
     const ordered = inTileOrder(set, (window) => at.get(window) as Rectangle);
     for (const [i, window] of ordered.entries()) window.setBounds(tiles[i] as Rectangle);
+  };
+
+  /**
+   * `Merge All Thread Windows`: every tab goes to the window in front when it is a thread's, else to the thread window the owner used
+   * last, else to the first; one that is minimised is passed over for another, and a target that is minimised all the same is restored,
+   * so that the tabs are not left out of sight. Each tab keeps its page; the windows left with none are destroyed.
+   */
+  const merge = (front: BrowserWindow | undefined) => {
+    const last = focused === undefined ? undefined : threads.get(focused)?.window;
+    const candidates = [front, last, ...hostsOf()].filter(
+      (window): window is BrowserWindow =>
+        window !== undefined && !window.isDestroyed() && groups.tabsOf(window).length > 0,
+    );
+    const into = candidates.find((window) => !window.isMinimized()) ?? candidates[0];
+    if (into === undefined) return;
+    if (into.isMinimized()) into.restore();
+    groups.mergeAll(into);
   };
 
   const mainOnScreen = () => {
@@ -604,12 +766,22 @@ export function createWindows(options: {
     reveal,
     detached,
     arrange,
-    attach(id) {
-      const held = release(id);
-      if (held === undefined) return;
-      toColumn(held);
-      byId.get(id)?.close();
+    tabs(action, front) {
+      const window = front as BrowserWindow | undefined;
+      if (action === "next") groups.step(window, 1);
+      else if (action === "previous") groups.step(window, -1);
+      else if (action === "move-out") groups.moveOut(window);
+      else if (action === "merge-all") merge(window);
+      else groups.nth(window, action.nth);
     },
+    attach: (id) => groups.endTab(id, true),
+    report: groups.report,
+    selectTab: groups.select,
+    closeTab: groups.close,
+    reorderTab: groups.reorder,
+    tearTab: groups.tear,
+    joinTab: groups.join,
+    shownContents: groups.contentsOf,
     panel() {
       // `show` makes the window and keeps it before its first await.
       if (!one.has("menu-panel")) show("menu-panel").catch(logNotLoaded("the menu bar panel"));
@@ -646,9 +818,10 @@ export function createWindows(options: {
         window.setPosition(bounds.x, Math.max(area.y, area.y + area.height - bounds.height));
     },
     close: (id) => {
-      // What the page closes never attaches, as for a deleted thread: it is out of the set before the window hears its `close`.
-      release(id);
-      byId.get(id)?.close();
+      // What the page closes never attaches, as for a deleted thread. A thread's page ends its own tab: `byId` holds its host, which a
+      // close would take with every other tab. A tab that is ending is in the set a moment longer, and no longer a tab: it is not closed again.
+      if (groups.hostOf(id) !== undefined || threads.has(id)) groups.endTab(id, false);
+      else byId.get(id)?.close();
     },
     startWindow: (channel, bot) => {
       const open = messageWindow;
@@ -687,12 +860,12 @@ export function createWindows(options: {
       if (phase.is === "paired") paired = true;
       else if (paired && endsPairing(phase)) {
         paired = false;
-        for (const [id, window] of ofPairing) {
-          // As at `close`: the preview goes while the window is still there.
-          watch?.ended(id);
-          // Not `close()`, which a page's `beforeunload` may refuse.
-          window.destroy();
-        }
+        const ending = [...ofPairing];
+        // As at `close`: every preview goes while its window is still there; the destroy of a host ends the other tabs it holds.
+        for (const [id] of ending) watch?.ended(id);
+        // Not `close()`, which a page's `beforeunload` may refuse. A host holding several tabs is destroyed once.
+        for (const window of new Set(ending.map(([, of]) => of)))
+          if (!window.isDestroyed()) window.destroy();
       }
       if (phase.is !== "starting") {
         const left = onPaired && phase.is !== "paired";

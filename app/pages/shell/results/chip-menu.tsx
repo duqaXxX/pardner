@@ -5,6 +5,7 @@
  * The arrow keys, Home and End move, Enter and Space choose, Escape closes and gives the focus back to the chip, and a press outside closes.
  */
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Dot } from "../../shared/components/dot.tsx";
 import "../../shared/components/menu.css";
 import "./results.css";
 
@@ -102,7 +103,7 @@ export function ChipMenu({
         onClick={() => setOpen(!open)}
       >
         {icon ?? text}
-        {dot !== undefined && <span className="pd-chip-dot" role="img" aria-label={dot} />}
+        {dot !== undefined && <Dot label={dot} />}
       </button>
       {open && (
         <div

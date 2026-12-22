@@ -6,9 +6,10 @@
  * attribute values.
  */
 import { type ReactNode, useSyncExternalStore } from "react";
-import type { HostApi } from "../../host-interface.ts";
+import type { Attention, HostApi } from "../../host-interface.ts";
 import { PanelHead } from "../panels/column/head.tsx";
 import { Button } from "../shared/components/button.tsx";
+import { Dot } from "../shared/components/dot.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -120,6 +121,7 @@ export function ThreadHead({
   search,
   caption,
   attention,
+  grip,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -145,7 +147,9 @@ export function ThreadHead({
   /** The channel and bot, a lighter line after the title: a thread's own window names them, which its title bar no longer does. */
   caption?: string | undefined;
   /** A dot before the title, where the window's own title no longer shows the mark: the thread waits for the owner, or holds a reply not read. */
-  attention?: boolean | undefined;
+  attention?: Attention | undefined;
+  /** What the window drags the thread by, before the title: given by a thread's own window alone, which has no strip while it holds one thread. */
+  grip?: ReactNode;
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -277,8 +281,9 @@ export function ThreadHead({
   return (
     <div className="pd-thread-head">
       <div className="pd-thread-title-row">
-        {attention && (
-          <span className="pd-thread-mark" role="img" aria-label="Needs your attention" />
+        {grip}
+        {attention !== undefined && (
+          <Dot waiting={attention === "waiting"} label="Needs your attention" />
         )}
         {heading}
         {caption && (

@@ -28,7 +28,7 @@ let live: {
   second: Record<string, unknown>;
   paths: Record<string, { main: number; one: number; heard: unknown[] }>;
   restored: number;
-  minimised: boolean[];
+  seen: boolean[];
   button: Ended & { keep: unknown };
   redButton: Ended;
   mainMinimised: Ended;
@@ -87,7 +87,7 @@ test("a thread's window is 640 wide, as high as the main window, without a title
     resizable: true,
     minimisable: true,
     listed: true,
-    lights: { x: 9, y: 9 },
+    lights: { x: 9, y: 16 },
     replyListed: false,
   });
   assert.equal(height, mainHeight);
@@ -141,8 +141,8 @@ test("the conversation of a detached thread, a thread in the column and another 
   );
 });
 
-test("a thread's window hears that it was minimised and restored, also when it was before its page loaded", () => {
-  assert.deepEqual(live.minimised, [true, false, true]);
+test("a thread's page hears whether it is seen at each focus, blur, minimise, restore and load: not until the window has the focus", () => {
+  assert.deepEqual(live.seen, [true, false, true, false, false, true, true]);
 });
 
 test("`Attach` leaves the set, then gives the main window the thread and closes the window", () => {

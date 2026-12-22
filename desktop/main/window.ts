@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { BrowserWindow, nativeTheme } from "electron";
+import { BrowserWindow, nativeTheme, WebContentsView } from "electron";
 import { type Content, WINDOWS, type WindowKind } from "../../app/host-interface.ts";
 import type { Router } from "../../app/main/router.ts";
 import { GROUND } from "./ground.ts";
+import { STRIP } from "./tab-groups.ts";
 
 /** The page's process (design 4.1, layer 4). `webSecurity` and `nodeIntegration` keep their safe defaults. */
 export const WEB_PREFERENCES = {
@@ -58,9 +59,11 @@ export function createWindow(options: {
           windowStatePersistence: { displayMode: false },
         }
       : {}),
-    // A thread's window draws its head's row in the title bar's strip, the traffic lights over it at the main window's place.
-    ...(kind === "thread"
-      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: 9 } }
+    // A thread's window draws its head's row in the title bar's strip, as high as the host's strip over several tabs (`STRIP`), so that the
+    // traffic lights stand at one place, centred (a button is 14 points high), with one tab or with several. Its host (`thread-frame`) is that
+    // window: the view of the thread covers it.
+    ...(kind === "thread" || kind === "thread-frame"
+      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: (STRIP - 14) / 2 } }
       : {}),
     // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It is resized down to its least size
     // and is not zoomed: its one width is the one it was drawn for.
@@ -90,9 +93,29 @@ export function createWindow(options: {
       backgroundThrottling: !hidden && kind !== "menu-panel",
     },
   });
-  if (kind !== "main" && kind !== "thread") window.excludedFromShownWindowsMenu = true;
+  if (kind !== "main" && kind !== "thread" && kind !== "thread-frame")
+    window.excludedFromShownWindowsMenu = true;
   router.add(window.webContents, kind, content);
   if (!hidden && kind !== "menu-panel") window.once("ready-to-show", () => window.show());
   const url = `${WINDOWS[kind].origin}/`;
   return { window, loaded: window.loadURL(url) };
+}
+
+/**
+ * The view of a thread over its host window (#571): the page of `app://thread/` with the content it is held to, registered with the router
+ * before it loads. It has the page process settings of every window (a test run keeps it awake) and the ground colour until its first
+ * paint. It is not added to a window: `tab-groups.ts` does that, and ends it.
+ */
+export function createThreadView(options: { hidden: boolean; router: Router; content: Content }): {
+  view: WebContentsView;
+  loaded: Promise<void>;
+} {
+  const { hidden, router, content } = options;
+  const view = new WebContentsView({
+    webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: !hidden },
+  });
+  view.setBackgroundColor(GROUND[nativeTheme.shouldUseDarkColors ? "dark" : "light"]);
+  router.add(view.webContents, "thread", content);
+  const url = `${WINDOWS.thread.origin}/`;
+  return { view, loaded: view.webContents.loadURL(url) };
 }
