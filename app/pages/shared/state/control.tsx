@@ -2,7 +2,7 @@
  * A thread's status (thread state design 4): the `Status` entry of a menu, which writes what is picked, and the tag that says it. The entry
  * holds the three values, the current one checked; another one picked is written through `channels:send` and the app's outbox, shown in
  * place of the read value until it is read back. The tag says `To verify` or `Done`, and nothing for `Active`. A pick the link or the relay
- * refuses says `Not saved.` beside the tag, and the refused item is acknowledged. What was said outlives the tag: a row that moves to
+ * refuses says `Not saved.` beside the tag (alone on the board, whose rows draw no tag), and the refused item is acknowledged. What was said outlives the tag: a row that moves to
  * another group and a thread the filter hides draw it anew.
  * The entry is off while the thread's newest state does not read here. The bot has no part in it.
  */
@@ -121,12 +121,15 @@ export function StateTag({
   sources,
   channel,
   thread: key,
+  status = true,
 }: {
   store: ReadingStore;
   sources: StateSources;
   channel: Hex;
   /** The key of the thread's opening message. */
   thread: string;
+  /** Whether the status word is drawn; without it the note `Not saved.` and the acknowledging of a refused pick are all it does. */
+  status?: boolean;
 }) {
   const { host, link } = sources;
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
@@ -171,7 +174,7 @@ export function StateTag({
   }, [undelivered, host, channel, key, record]);
 
   const state = thread && stateView(thread, outbox).state;
-  const tagged = state !== undefined && state !== "active";
+  const tagged = status && state !== undefined && state !== "active";
   if (!tagged && !failed) return null;
 
   return (

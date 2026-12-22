@@ -238,7 +238,16 @@ export function SessionsBoard({
       answers={answers}
       stop={stop}
       held={answersHeld}
-      tag={<StateTag store={store} sources={states} channel={row.channel} thread={row.thread} />}
+      // Mounted without the status word for the refusal of a pick, which only it says and acknowledges: removing it leaves a refused pick unsaid.
+      note={
+        <StateTag
+          store={store}
+          sources={states}
+          channel={row.channel}
+          thread={row.thread}
+          status={false}
+        />
+      }
       onMenu={() => void popStatus(row)}
       onOpen={() => {
         takeKeys();
@@ -308,8 +317,8 @@ export function SessionsBoard({
         <div className="pd-board-content">
           {group("Waiting for you", board.waiting)}
           {group("Running", board.running)}
-          {group("Active", board.active)}
           {group("To verify", board.verify)}
+          {group("Active", board.active)}
           {filling && (
             <div className="pd-board-filling">
               <span className="pd-spinner" role="img" aria-label="Loading sessions" />

@@ -240,8 +240,8 @@ export function boardInputs(world: Pick<BoardWorld, "reading" | "history">): Boa
 export const visible = (board: Board, shownDone: number): readonly Row[] => [
   ...board.waiting,
   ...board.running,
-  ...board.active,
   ...board.verify,
+  ...board.active,
   ...board.done.slice(0, shownDone),
 ];
 
