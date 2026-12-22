@@ -33,7 +33,7 @@ import { preview } from "./preview.ts";
 /** The run first: a session that waits or runs, whatever its thread's state; one that does neither is in the group of that state. */
 export type Group = "waiting" | "running" | WorkState;
 
-/** A session at rest, in one of the three state groups: no buttons on its row, and the unread dot. */
+/** A session at rest, in one of the four state groups: no buttons on its row, and the unread dot. */
 export const isAtRest = (group: Group): boolean => group !== "waiting" && group !== "running";
 
 /** The words of a row's state. `Waiting for you` is a request this device cannot read, which still waits for the owner. */
@@ -69,15 +69,39 @@ export interface Notice {
   readonly names?: string;
 }
 
+/** A part of a detail in the order it is read: the dot is the joint between what is left out and the subject. */
+type DetailPart =
+  | { readonly is: "lead"; readonly text: string }
+  | { readonly is: "subject"; readonly text: string; readonly monospaced: boolean }
+  | { readonly is: "notice"; readonly notice: Notice }
+  | { readonly is: "dot" };
+
+/** A notice in one run of words: its fixed words, then the names of the fields it holds. */
+const noticeWords = ({ fixed, names }: Notice): string =>
+  names === undefined ? fixed : `${fixed}: ${names}`;
+
 /**
- * The words of a detail in the order they are read: what is left out stands before a command or a path, which is cut at its end,
- * and after a tool's name that stands alone, which the names of its fields must not push out of sight.
+ * The parts of a detail in the order they are read, with their joints, for the row to draw: what is left out stands
+ * before a command or a path, which is cut at its end, and after a tool's name that stands alone, which the names of its fields must
+ * not push out of sight.
  */
-export function detailWords({ lead, text, notice }: Detail): string[] {
-  const left =
-    notice && (notice.names === undefined ? notice.fixed : `${notice.fixed}: ${notice.names}`);
-  const words = lead === undefined ? [text, left] : [lead, left, text];
-  return words.filter((word): word is string => Boolean(word));
+export function detailParts({ lead, text, monospaced, notice }: Detail): DetailPart[] {
+  const subject: DetailPart = { is: "subject", text, monospaced };
+  const first: DetailPart[] = lead === undefined ? [] : [{ is: "lead", text: lead }];
+  if (notice === undefined) return [...first, subject];
+  const left: DetailPart = { is: "notice", notice };
+  const dot: DetailPart = { is: "dot" };
+  return lead === undefined ? [subject, dot, left] : [...first, left, dot, subject];
+}
+
+/** The words of a detail in the order they are read, for a screen reader and a notification; the joint is not spoken. */
+export function detailWords(detail: Detail): string[] {
+  return detailParts(detail)
+    .map((part) => {
+      if (part.is === "dot") return undefined;
+      return part.is === "notice" ? noticeWords(part.notice) : part.text;
+    })
+    .filter((word): word is string => Boolean(word));
 }
 
 /** The turn's start (none when nothing says when it began), since when it has waited, or when it ended. */

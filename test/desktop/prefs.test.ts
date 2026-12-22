@@ -439,7 +439,8 @@ test("a channel's state filter is merged channel by channel, told while the app 
 test("a state filter names channels and states, one tick at least", () => {
   const takes = (stateFilters: unknown) => REQUESTS["prefs:set"].arg.is({ stateFilters });
   const channel = "cd".repeat(32);
-  assert.equal(takes({ [channel]: ["active", "verify", "done"] }), true);
+  assert.equal(takes({ [channel]: ["active", "verify", "publish", "done"] }), true);
+  assert.equal(takes({ [channel]: ["active", "verify", "publish", "done", "active"] }), false);
   assert.equal(takes({ [channel]: [] }), false);
   assert.equal(takes({ [channel]: ["shipped"] }), false);
   assert.equal(takes({ general: ["done"] }), false);

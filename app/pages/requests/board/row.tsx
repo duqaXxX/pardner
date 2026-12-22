@@ -5,13 +5,15 @@
  * of their own under the detail (`row.css`). The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
  * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
- * a line break in a tool's name cannot take what follows it off the line).
+ * a line break in a tool's name cannot take what follows it off the line). In the menu bar panel a row that cuts its title
+ * shows it whole in a popover after a moment's hover (`peek.tsx`).
  *
  * A press on any of the row's buttons focuses nothing, and the list takes the keyboard (`onKeys`): a press dragged away from `Allow`
  * would otherwise leave it focused for a Return to press.
  */
 import {
   type CSSProperties,
+  Fragment,
   type PointerEvent,
   type ReactNode,
   useCallback,
@@ -26,8 +28,17 @@ import { cardState } from "../cards/state.ts";
 import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
 import { useClock } from "./clock.ts";
+import { Peeked, usePeek } from "./peek.tsx";
 import "./row.css";
-import { type Chip, detailWords, isAtRest, isPill, type Row, timeWords } from "./rows.ts";
+import {
+  type Chip,
+  detailParts,
+  detailWords,
+  isAtRest,
+  isPill,
+  type Row,
+  timeWords,
+} from "./rows.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
 export interface RowLook {
@@ -261,11 +272,16 @@ export function SessionRow({
 }: RowProps) {
   const { detail, request, owner } = row;
   const approval = owner?.is === "permission" || owner?.is === "shell";
-  const [anchor] = useState(() => `--pd-row-${++anchors}`);
+  const [number] = useState(() => ++anchors);
+  // The detail's name, and the title's, which the menu bar panel's popover stands over (`peek.css`).
+  const anchor = `--pd-row-${number}`;
+  const titleAnchor = `--pd-title-${number}`;
   const [whole, setWhole] = useState<string>();
   // The opened card is for the request it was opened for, so that no answer in it reaches the next one.
   if (whole !== undefined && whole !== request?.key) setWhole(undefined);
   const close = useCallback(() => setWhole(undefined), []);
+  const element = useRef<HTMLDivElement>(null);
+  const peek = usePeek(element, inline === true, whole !== undefined, () => row.title);
   const atRest = isAtRest(row.group);
   const press = (event: PointerEvent) => {
     const target = event.target as Element;
@@ -273,60 +289,70 @@ export function SessionRow({
     event.preventDefault();
     onKeys();
   };
-  const notice = detail?.notice;
   const spoken = detail && detailWords(detail).join(" ");
-  // A tool's name that stands alone comes before what is left out; a command or a path after it.
-  const alone = detail?.lead === undefined;
-  const dot = (
-    <span className="pd-board-after" aria-hidden="true">
-      ·
-    </span>
-  );
-  const leftOut = notice && (
-    <>
-      <bdi className="pd-board-notice">
-        {notice.names === undefined ? notice.fixed : `${notice.fixed}:`}
-      </bdi>
-      {notice.names !== undefined && (
-        <bdi
-          className="pd-board-names"
-          dir="ltr"
-          style={{ "--pd-names": `${notice.names.length}ch` } as CSSProperties}
+  const parts = detail ? detailParts(detail) : [];
+  const words =
+    detail &&
+    parts.map((part, at) => {
+      if (part.is === "lead") {
+        return (
+          <bdi key="lead" className="pd-board-lead">
+            {`${part.text} `}
+          </bdi>
+        );
+      }
+      if (part.is === "notice") {
+        const { fixed, names } = part.notice;
+        return (
+          <Fragment key="notice">
+            <bdi className="pd-board-notice">{names === undefined ? fixed : `${fixed}:`}</bdi>
+            {names !== undefined && (
+              <bdi
+                className="pd-board-names"
+                dir="ltr"
+                style={{ "--pd-names": `${names.length}ch` } as CSSProperties}
+              >
+                {names}
+              </bdi>
+            )}
+          </Fragment>
+        );
+      }
+      if (part.is === "dot") {
+        return (
+          <span key="dot" className="pd-board-after" aria-hidden="true">
+            ·
+          </span>
+        );
+      }
+      return (
+        <span
+          key="subject"
+          className="pd-board-subject"
+          data-mono={part.monospaced || undefined}
+          // A tool's name that stands alone and is followed by what is left out.
+          data-first={(at === 0 && parts.length > 1) || undefined}
         >
-          {notice.names}
-        </bdi>
-      )}
-    </>
-  );
-  const subject = detail && (
-    <span
-      className="pd-board-subject"
-      data-mono={detail.monospaced || undefined}
-      data-first={(alone && notice !== undefined) || undefined}
-    >
-      <bdi dir={detail.monospaced ? "ltr" : undefined}>{detail.text}</bdi>
-    </span>
-  );
-  const words = detail && (
-    <>
-      {detail.lead !== undefined && <bdi className="pd-board-lead">{`${detail.lead} `}</bdi>}
-      {alone && subject}
-      {alone && leftOut && dot}
-      {leftOut}
-      {!alone && leftOut && dot}
-      {!alone && subject}
-    </>
-  );
+          <bdi dir={part.monospaced ? "ltr" : undefined}>{part.text}</bdi>
+        </span>
+      );
+    });
   return (
     <div className="pd-board-item" data-compact={compact || undefined}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the row's title is its button; the right click adds the status menu */}
       <div
+        ref={element}
         className="pd-board-row"
         data-place={row.place}
         data-group={row.group}
         data-selected={selected || undefined}
         aria-current={selected ? "true" : undefined}
-        style={{ "--pd-anchor": anchor } as CSSProperties}
+        style={
+          {
+            "--pd-anchor": anchor,
+            "--pd-title-anchor": inline ? titleAnchor : undefined,
+          } as CSSProperties
+        }
         onPointerDownCapture={press}
         onContextMenu={(event) => {
           // A request's card in its popover keeps its own right click.
@@ -431,6 +457,7 @@ export function SessionRow({
             }}
           />
         )}
+        {peek && <Peeked title={peek} />}
       </div>
       {inline && whole !== undefined && request && (
         <Opened answers={answers} request={request} held={held} onClose={close} />

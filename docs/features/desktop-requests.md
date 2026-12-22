@@ -118,9 +118,9 @@ The functions of this page:
   the sidebar, and `Go to #channel` in the panel, leave it.
 - The header says `Sessions` and, beside it, how many wait and run and in how many channels, or
   `Nothing waiting, nothing running`.
-- The groups are `Waiting for you`, `Running`, `To verify`, `Active` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
+- The groups are `Waiting for you`, `Running`, `To verify`, `To publish`, `Active` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
   that waits or runs is in its group whatever its [status](desktop-thread.md); any other is in the group of its status.
-- `Active` and `To verify` are never folded, the newest activity first, and hold every thread of their status, however
+- `Active`, `To verify` and `To publish` are never folded, the newest activity first, and hold every thread of their status, however
   old.
 - A count is said only when every thread it would count has arrived. While a thread is on its way (all of them until
   the app has downloaded every thread that is not `Done`), a small spinner stands in place of the number: beside the
@@ -159,8 +159,8 @@ The functions of this page:
 
 - A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
   row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons and the time. A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done):
-  the groups `To verify`, `Active` and `Done` say it, and a row that waits or runs shows it in the thread's head only. A refused status pick says `Not saved.` on a line of its own, under the sections and over the detail,
+  the row's buttons and the time. A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done):
+  the groups `To verify`, `To publish`, `Active` and `Done` say it, and a row that waits or runs shows it in the thread's head only. A refused status pick says `Not saved.` on a line of its own, under the sections and over the detail,
   until the next pick; a row with no note has no extra line. On a row that offers `Allow` or `Run` the
   detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
   click on the row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a

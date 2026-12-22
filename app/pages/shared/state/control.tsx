@@ -1,7 +1,7 @@
 /**
  * A thread's status (thread state design 4): the `Status` entry of a menu, which writes what is picked, and the tag that says it. The entry
- * holds the three values, the current one checked; another one picked is written through `channels:send` and the app's outbox, shown in
- * place of the read value until it is read back. The tag says `To verify` or `Done`, and nothing for `Active`. A pick the link or the relay
+ * holds the four values, the current one checked; another one picked is written through `channels:send` and the app's outbox, shown in
+ * place of the read value until it is read back. The tag says `To verify`, `To publish` or `Done`, and nothing for `Active`. A pick the link or the relay
  * refuses says `Not saved.` beside the tag (alone on the board, whose rows draw no tag), and the refused item is acknowledged. What was said outlives the tag: a row that moves to
  * another group and a thread the filter hides draw it anew.
  * The entry is off while the thread's newest state does not read here. The bot has no part in it.
@@ -115,7 +115,7 @@ export function threadStatus(store: ReadingStore, sources: StateSources): Thread
   };
 }
 
-/** The status of the thread `key`, whose opening message is held: `To verify` or `Done`, and whether the last pick was saved. */
+/** The status of the thread `key`, whose opening message is held: `To verify`, `To publish` or `Done`, and whether the last pick was saved. */
 export function StateTag({
   store,
   sources,
@@ -180,7 +180,7 @@ export function StateTag({
   return (
     <span className="pd-state-control">
       {tagged && (
-        <span className="pd-state" title="Status">
+        <span className="pd-state" data-state={state} title="Status">
           {STATE_WORDS[state]}
         </span>
       )}

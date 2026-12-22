@@ -318,6 +318,7 @@ export function SessionsBoard({
           {group("Waiting for you", board.waiting)}
           {group("Running", board.running)}
           {group("To verify", board.verify)}
+          {group("To publish", board.publish)}
           {group("Active", board.active)}
           {filling && (
             <div className="pd-board-filling">

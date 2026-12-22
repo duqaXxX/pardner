@@ -10,12 +10,26 @@
   height: var(--pill-height);
   padding: 0 var(--space-gap);
   border-radius: 999px;
-  background: var(--color-raised);
-  color: var(--color-muted);
+  /* A label's recipe (`.pd-pill-label`): a fifth of the state's hue as the ground, a quarter of it in the text's colour, so one hue serves both themes. */
+  background: color-mix(in srgb, var(--pd-state-hue) 20%, transparent);
+  color: color-mix(in srgb, var(--pd-state-hue) 25%, var(--color-text));
   font-size: 12px;
   font-weight: 600;
   line-height: var(--pill-height);
   white-space: nowrap;
+}
+
+/* Violet, cyan and green: no hue of the live pills beside the tag (brand blue, amber, red). One hue serves both themes, so each token has the same value in both. */
+.pd-state[data-state="verify"] {
+  --pd-state-hue: var(--color-state-verify);
+}
+
+.pd-state[data-state="publish"] {
+  --pd-state-hue: var(--color-state-publish);
+}
+
+.pd-state[data-state="done"] {
+  --pd-state-hue: var(--color-state-done);
 }
 
 .pd-state-failed {

@@ -82,10 +82,11 @@ test("a newest state that does not read shows active with the control off", () =
   assert.deepEqual(stateView(talk.thread, []), { state: "active", locked: true });
 });
 
-test("the menu lists the three values with the shown one checked", () => {
+test("the menu lists the four values with the shown one checked", () => {
   assert.deepEqual(stateItems("verify"), [
     { is: "item", id: "active", label: "Active", checked: false },
     { is: "item", id: "verify", label: "To verify", checked: true },
+    { is: "item", id: "publish", label: "To publish", checked: false },
     { is: "item", id: "done", label: "Done", checked: false },
   ]);
 });

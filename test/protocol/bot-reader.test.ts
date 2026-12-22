@@ -14,6 +14,7 @@ import { BotReader, type Place } from "../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import type { LoggedEntry } from "../../src/protocol/device-log.ts";
 import { promptState, refKey, Seen } from "../../src/protocol/device-reader.ts";
+import { fieldDraft, WORK_STATES } from "../../src/protocol/fields.ts";
 import { cutName, type Message, unreadName } from "../../src/protocol/messages.ts";
 import type { OutboxItem } from "../../src/protocol/outbox.ts";
 import { Run, rebuild } from "../../src/protocol/outbox.ts";
@@ -964,4 +965,16 @@ test("paged history 4.7: a cut and a not-read notice take the thread of the prom
   unread.bot.read(unread.seq);
   unread.bot.flush(unread.seq, E1, inc);
   assert.deepEqual(threadsOf(unread.seq, 7, unreadPrompt), [rootHex], "the not-read notice");
+});
+
+test("thread state design 4: a state field of an app, whatever its value, reaches no turn at the bot's reader, and the bot writes nothing back", () => {
+  for (const state of WORK_STATES) {
+    const { app, bot, seq } = world();
+    const draft = fieldDraft(app.platform, app.id, root, { slot: "state", state });
+    assert.ok(draft.ok, state);
+    app.say(draft.value);
+    settle(seq, app, bot);
+    assert.deepEqual(bot.ran, [], state);
+    assert.deepEqual(kinds(seq), [11], state);
+  }
 });

@@ -156,6 +156,7 @@ test("a number is shown once every thread it counts has arrived, and a spinner s
   deck.start(run, ONE, ago(110));
   deck.ended("open one", ONE, 10, 20);
   deck.state(deck.ended("checked one", ONE, 30, 40), ONE, "verify", 41);
+  deck.state(deck.ended("ready one", ONE, 32, 42), ONE, "publish", 43);
   deck.waiting("asks", bash("ls"), TWO, 50, 51);
   // A relay started again, after the start: the page is told everything is on its way once more.
   await app(deck, { stated: false, coming: true });
@@ -167,7 +168,13 @@ test("a number is shown once every thread it counts has arrived, and a spinner s
   await enter();
   const spins = (selector: string) => page.eval<boolean>(has(`${selector} .pd-spinner`));
   const channel = (id: string) => `[data-channel="${id}"]`;
-  assert.deepEqual(await headings(), ["Waiting for you", "Running", "To verify", "Active"]);
+  assert.deepEqual(await headings(), [
+    "Waiting for you",
+    "Running",
+    "To verify",
+    "To publish",
+    "Active",
+  ]);
   assert.equal(await spins(".pd-board-summary"), true);
   assert.equal(await spins(ENTRY), true);
   assert.equal(await spins(channel(ONE_ID)), true);
@@ -185,7 +192,13 @@ test("a number is shown once every thread it counts has arrived, and a spinner s
 
   await tell(page, { is: "states" }, arrived);
   await frames(page);
-  assert.deepEqual(await headings(), ["Waiting for you1", "Running1", "To verify1", "Active1"]);
+  assert.deepEqual(await headings(), [
+    "Waiting for you1",
+    "Running1",
+    "To verify1",
+    "To publish1",
+    "Active1",
+  ]);
   assert.equal(await page.eval<boolean>(has(".pd-board .pd-spinner")), false);
   assert.equal(await spins(ENTRY), false);
   assert.equal(await page.text(`${ENTRY} .pd-badge`), "1");
@@ -445,6 +458,18 @@ test("with no session the board says so, and offers the first channel", async ()
   await page.click(".pd-board-go");
   await page.until(`document.querySelector(${literal(BOARD)}) === null`);
   assert.equal(await chosenChannel(), ONE_ID);
+});
+
+test("a board of only To publish rows draws its rows and is not the empty board", async () => {
+  const deck = new Deck();
+  deck.floor(ONE, 1);
+  deck.state(deck.ended("first", ONE, 10, 20), ONE, "publish", 21);
+  deck.state(deck.ended("second", ONE, 30, 40), ONE, "publish", 41);
+  await app(deck);
+  await enter();
+  assert.equal(await page.eval<boolean>(has(".pd-board-none")), false, "no empty board");
+  assert.deepEqual(await headings(), ["To publish2"]);
+  assert.deepEqual(await rowsOf(), ["second", "first"]);
 });
 
 // MARK: the first go

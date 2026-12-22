@@ -17,7 +17,7 @@ export const FIELD_SLOTS = ["title", "settings", "work", "note", "state"] as con
 export type FieldSlot = (typeof FIELD_SLOTS)[number];
 
 /** Where the owner says a thread's work stands (thread state design 1); a thread with no state written is `active`. */
-export const WORK_STATES = ["active", "verify", "done"] as const;
+export const WORK_STATES = ["active", "verify", "publish", "done"] as const;
 export type WorkState = (typeof WORK_STATES)[number];
 
 /** What a thread runs with, as a turn-end carries it: `mode` is the one in force, `bypass` the thread's switch (in plan, what follows the approval), `runs` the name of the mode in force. */

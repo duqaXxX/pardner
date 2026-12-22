@@ -127,8 +127,11 @@ export function world() {
       re: draft.value.re,
     });
   };
-  const state = (c: number, root: Reference, value: "active" | "verify" | "done"): Put =>
-    field(c, app, root, { slot: "state", state: value });
+  const state = (
+    c: number,
+    root: Reference,
+    value: "active" | "verify" | "publish" | "done",
+  ): Put => field(c, app, root, { slot: "state", state: value });
   /** A deletion of `targets` placed by the relay, as another device of the person made it. */
   const erase = (c: number, targets: Reference[]) => {
     if (targets.some((x) => erased.has(idOf(x)))) return;

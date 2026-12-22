@@ -1,7 +1,7 @@
 {
   "structure": "thread-field-content",
   "version": 1,
-  "source": "thread fields design (#451), section 4, 2026-12-16, and thread state design, section 2, 2026-12-19; synthetic values. `content` is the JSON of a field message (kind 11, `re` its sender's own and the field name of its `thread` and `slot`), or `raw` its text when it is no JSON; `read` is what a reader takes from it, null when the whole item does not read. Each slot is written whole: `title` the thread's title; `settings` the object a turn-end carries (model, effort, mode, bypass, an optional advisor and an optional planStays, taken only when true, and an optional runs, the name of the mode in force, 1 to 64 characters (code points), added on 2026-12-17); `work` the session's line and the session's cost with its time, each optional; `note` 0 to 500 characters (code points), empty for no note; `state` one of `active`, `verify` and `done`, written with spaces after it up to 32 bytes so that the three seal to one length, any other value unread. A key a reader does not know is skipped; a known key that does not read leaves the whole item unread",
+  "source": "thread fields design (#451), section 4, 2026-12-16, and thread state design, section 2, 2026-12-19; synthetic values. `content` is the JSON of a field message (kind 11, `re` its sender's own and the field name of its `thread` and `slot`), or `raw` its text when it is no JSON; `read` is what a reader takes from it, null when the whole item does not read. Each slot is written whole: `title` the thread's title; `settings` the object a turn-end carries (model, effort, mode, bypass, an optional advisor and an optional planStays, taken only when true, and an optional runs, the name of the mode in force, 1 to 64 characters (code points), added on 2026-12-17); `work` the session's line and the session's cost with its time, each optional; `note` 0 to 500 characters (code points), empty for no note; `state` one of `active`, `verify`, `publish` and `done` (`publish` added on 2026-12-21), written with spaces after it up to 32 bytes so that the four seal to one length, any other value unread. A key a reader does not know is skipped; a known key that does not read leaves the whole item unread",
   "cases": [
     {
       "name": "a title",
@@ -654,6 +654,14 @@
       "raw": "{\"state\":\"verify\"}              ",
       "read": {
         "state": "verify"
+      }
+    },
+    {
+      "name": "the state publish, as it is written, spaces to 32 bytes",
+      "slot": "state",
+      "raw": "{\"state\":\"publish\"}             ",
+      "read": {
+        "state": "publish"
       }
     },
     {

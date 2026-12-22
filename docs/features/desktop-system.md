@@ -47,10 +47,10 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 ## The Electron app's menu bar panel lists the sessions that wait and run
 
-- Test suite: `test/desktop/menu-panel/page.window.ts`, `test/desktop/menu-panel/panel.test.ts`, `test/desktop/window/menu-bar.window.ts`, `test/desktop/conversation/app.window.ts`
+- Test suite: `test/desktop/menu-panel/page.window.ts`, `test/desktop/menu-panel/peek.window.ts`, `test/desktop/menu-panel/panel.test.ts`, `test/desktop/window/menu-bar.window.ts`, `test/desktop/conversation/app.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: the pointing hand while another app is in front, and a second click on the item while the panel is open; neither has been tried yet
+- By hand: the pointing hand while another app is in front, and a second click on the item while the panel is open; neither has been tried yet. The popover of a row whose title is cut, with a real mouse on the real panel: the look of its text over the title, in both themes; none has been tried yet
 
 ### Details
 
@@ -68,6 +68,14 @@ The panel shows a spinner in place of its numbers meanwhile.
   [the sessions board](desktop-requests.md#a-sessions-row-on-the-electron-apps-board-opens-its-thread-and-answers-an-approval)).
   A press on the row opens its thread in the main window, or raises the thread's
   [own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) when it has one.
+- A row that cuts its title shows the whole title, and nothing else, in a popover after the pointer has been on it for a
+  moment (about 0.4 seconds). It opens over the title itself, its text starting where the row's title text starts, ending at
+  the title's right edge and no further, so a cut title looks as if it grows downward in place. The title stops after three lines, and the
+  popover can cover the row's place and step lines while it is open. Nothing opens for a row whose title is whole, even when
+  its place line or its step is cut, while the row's own
+  card is open, or after a press, and the popover closes when the pointer leaves the row, when it enters another row, on a
+  press, and when the panel loses the keyboard. It only shows text: a press goes through it to what is under it, and it has
+  no button.
 - A press on the channel's name in a row also leaves the sessions board and scrolls the channel to the message that
   started the session. A window that has not read that message yet scrolls when it has, unless you press a key, click
   or scroll in it first, as you do to load older messages.

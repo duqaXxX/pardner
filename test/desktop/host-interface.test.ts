@@ -1005,10 +1005,10 @@ test("a thread's note is channels:send's, up to 500 code points, and the main an
     );
 });
 
-test("a thread's state is channels:send's, one of three values, and the main and thread windows' alone", () => {
+test("a thread's state is channels:send's, one of four values, and the main and thread windows' alone", () => {
   const send = REQUESTS["channels:send"].arg;
   const message = { is: "state", channel: ID, thread: REF, state: "done" };
-  for (const state of ["active", "verify", "done"])
+  for (const state of ["active", "verify", "publish", "done"])
     assert.equal(send.is({ message: { ...message, state } }), true, state);
   assert.equal(send.is({ message: { ...message, state: "blocked" } }), false);
   assert.equal(

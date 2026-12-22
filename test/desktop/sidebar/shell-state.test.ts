@@ -423,15 +423,15 @@ test("a filter changed before the settings are read stands over the one they hol
     columns,
     stateFilters: { [ONE]: ["verify"], [TWO]: ["done"] },
   });
-  layout.filterStates(ONE, ["active", "verify", "done"]);
+  layout.filterStates(ONE, ["active", "verify", "publish", "done"]);
   await turn();
   assert.deepEqual(layout.get().stateFilters, {
-    [ONE]: ["active", "verify", "done"],
+    [ONE]: ["active", "verify", "publish", "done"],
     [TWO]: ["done"],
   });
   assert.deepEqual(layout.get().columns, columns, "the file's widths are still heard");
   assert.deepEqual(
     writes.map((write) => write.change),
-    [{ stateFilters: { [ONE]: ["active", "verify", "done"] } }],
+    [{ stateFilters: { [ONE]: ["active", "verify", "publish", "done"] } }],
   );
 });

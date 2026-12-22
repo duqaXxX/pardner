@@ -38,7 +38,7 @@ export const settle = async (): Promise<void> => {
 };
 
 export const shownStates = (done: boolean): readonly WorkState[] =>
-  done ? ["active", "verify", "done"] : ["active", "verify"];
+  done ? ["active", "verify", "publish", "done"] : ["active", "verify", "publish"];
 
 interface Options {
   /** The relay answers nothing by itself: the test does. */

@@ -8,24 +8,34 @@ import {
   shownStates,
   toggled,
 } from "../../../app/pages/conversation/state-filter.ts";
+import type { WorkState } from "../../../src/protocol/fields.ts";
 import { ALICE, bash, Deck, keyOf, ONE, ONE_ID, type Ref } from "../requests/deck.ts";
 
-test("a channel shows Active and To verify until it is changed", () => {
-  assert.deepEqual(shownStates(undefined, ONE_ID), ["active", "verify"]);
+test("a channel shows Active, To verify and To publish until it is changed", () => {
+  assert.deepEqual(shownStates(undefined, ONE_ID), ["active", "verify", "publish"]);
   assert.deepEqual(shownStates({ [ONE_ID]: ["done"] }, ONE_ID), ["done"]);
 });
 
 test("a tick is put on and taken off in the states' order, and the last one stays", () => {
-  assert.deepEqual(toggled(["active", "verify"], "done"), ["active", "verify", "done"]);
-  assert.deepEqual(toggled(["active", "done"], "verify"), ["active", "verify", "done"]);
+  assert.deepEqual(toggled(["active", "verify", "publish"], "done"), [
+    "active",
+    "verify",
+    "publish",
+    "done",
+  ]);
+  assert.deepEqual(toggled(["active", "done"], "publish"), ["active", "publish", "done"]);
   assert.deepEqual(toggled(["active", "verify"], "active"), ["verify"]);
   assert.deepEqual(toggled(["verify"], "verify"), ["verify"]);
 });
 
-test("the button names the statuses shown, and All for the three", () => {
-  assert.equal(filterWords(["active", "verify"]), "Status: Active, To verify");
+test("the button names the statuses shown, and All for the four", () => {
+  assert.equal(
+    filterWords(["active", "verify", "publish"]),
+    "Status: Active, To verify, To publish",
+  );
   assert.equal(filterWords(["done"]), "Status: Done");
-  assert.equal(filterWords(["active", "verify", "done"]), "Status: All");
+  assert.equal(filterWords(["active", "verify", "publish", "done"]), "Status: All");
+  assert.equal(filterWords(["active", "verify", "done"]), "Status: Active, To verify, Done");
 });
 
 test("a session at rest whose state is not ticked is hidden; one that waits or runs, and what is no session, never is", () => {
@@ -38,12 +48,21 @@ test("a session at rest whose state is not ticked is hidden; one that waits or r
   const runs = deck.prompt("runs", ONE, 50);
   deck.start(runs, ONE, 51);
   deck.state(runs, ONE, "done", 52);
-  const text = deck.send(1, ONE, ALICE, { text: "hello" }, 60);
+  const published = deck.ended("ready", ONE, 70, 71);
+  deck.state(published, ONE, "publish", 72);
+  const text = deck.send(1, ONE, ALICE, { text: "hello" }, 80);
   const channel = deck.reading.channels.get(ONE_ID);
   assert.ok(channel);
-  const hidden = (ref: Ref) =>
-    hiddenByState(channel.threads.get(keyOf(ref)), channel, ["active", "verify"], undefined);
+  const hidden = (ref: Ref, shown: readonly WorkState[] = ["active", "verify"]) =>
+    hiddenByState(channel.threads.get(keyOf(ref)), channel, shown, undefined);
+  assert.ok(channel.threads.get(keyOf(published)), "the thread is held");
   assert.equal(hidden(closed), true);
+  assert.equal(
+    hidden(published, shownStates(undefined, ONE_ID)),
+    false,
+    "To publish is shown by default",
+  );
+  assert.equal(hidden(published), true, "and hidden when it is not ticked");
   assert.equal(hidden(open), false);
   assert.equal(hidden(waits), false);
   assert.equal(hidden(runs), false);

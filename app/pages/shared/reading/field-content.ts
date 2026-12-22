@@ -16,7 +16,7 @@ import { isRuns } from "./session-settings.ts";
 export const FIELD_SLOTS: readonly FieldSlot[] = ["title", "settings", "work", "note", "state"];
 
 /** The values of a thread's state, in the order the menu lists them (thread state design 1). */
-export const WORK_STATES: readonly WorkState[] = ["active", "verify", "done"];
+export const WORK_STATES: readonly WorkState[] = ["active", "verify", "publish", "done"];
 
 const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
 const MOST_NOTE = 500;
