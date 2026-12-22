@@ -29,7 +29,7 @@ The functions of this page:
   on its top, in the brand colour in the light theme and in the colour of the bot's mention in the dark one. The strip itself is
   a step darker than the page in both themes. The other tabs have a muted title, a thin line between them and a fill under the
   pointer. A tab is at most 250 points wide, however much room the strip has, and a longer title is cut at its end; when the
-  tabs do not fit they all give way alike down to 130 points. A title has 24 points before it and its `×` a room of 38 after it. A `×` shows on the shown tab and on the tab under the pointer.
+  tabs do not fit they all give way alike down to 180 points. A title has 24 points before it and its `×` a room of 38 after it. A `×` shows on the shown tab and on the tab under the pointer.
 - A dot shows before the title of a tab and of a window's head: blue when the thread holds a reply you have not read once its
   turn is over, amber while a request waits for your answer. They are the dots of the channel and of the sessions board, which
   the tab asks for through the same function, so a turn still running shows none. A window you are looking at (its tab shown,

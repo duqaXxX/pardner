@@ -3,7 +3,7 @@
  * process tells. A click selects a tab and its `x` closes it; the arrow keys, Home and End move the focus along the tabs and Enter or Space
  * select the one focused; a tab dragged inside the strip is moved, one of another window dropped on it joins, and one released over nothing
  * is torn out. Everything but the tabs and their buttons moves the window, and the traffic lights stand over the first 80 points. A tab is at most
- * 250 points wide and gives way down to 130 when the strip is full; the tabs that then do not fit are listed by the button at the strip's end.
+ * 250 points wide and gives way down to 180 when the strip is full; the tabs that then do not fit are listed by the button at the strip's end.
  * It holds no thread's data and no store of its own: the titles and marks come from the main process.
  */
 import {

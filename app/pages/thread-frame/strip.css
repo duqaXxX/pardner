@@ -36,13 +36,13 @@ body {
   overflow: hidden;
 }
 
-/* At most 250 points, and down to 130 when the strip is full. */
+/* At most 250 points, and down to 180 when the strip is full. */
 .pd-strip-item {
   position: relative;
   display: flex;
   flex: 0 1 250px;
   align-items: stretch;
-  min-width: 130px;
+  min-width: 180px;
   border-radius: 9px 9px 0 0;
   -webkit-app-region: no-drag;
 }

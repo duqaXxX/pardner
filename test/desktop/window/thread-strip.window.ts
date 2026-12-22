@@ -199,13 +199,13 @@ test("a tab is at most 250 points wide, however much room the strip has, and a s
   assert.deepEqual(await cut(), [true, false], "the long one is cut, the short one whole");
 });
 
-test("a full strip shrinks every tab alike down to 130 points and no further, and the tabs that do not fit scroll", async () => {
+test("a full strip shrinks every tab alike down to 180 points and no further, and the tabs that do not fit scroll", async () => {
   await open(listOf(3, 0), 640);
   const [first = 0, second = 0, third = 0] = await widths();
-  assert.ok(first < 250 && first >= 130, `shrunk (${first})`);
+  assert.ok(first < 250 && first >= 180, `shrunk (${first})`);
   assert.ok(Math.abs(first - second) <= 1 && Math.abs(second - third) <= 1, "alike");
   await open(listOf(8, 0), 640);
-  assert.deepEqual(await widths(), Array(8).fill(130), "the least");
+  assert.deepEqual(await widths(), Array(8).fill(180), "the least");
   assert.equal(await one(TABS, "el.scrollWidth > el.clientWidth"), true, "the strip scrolls");
 });
 
@@ -268,7 +268,7 @@ test("a button after the tabs appears only while some do not fit, and says how m
   await page.until(`document.querySelector(${literal(MORE)}) !== null`);
   assert.ok(!(await outOfView()).includes(18), "the shown tab is in view");
   // Room again: the button goes.
-  await open(listOf(8, 0), 1400);
+  await open(listOf(6, 0), 1300);
   await page.until(`document.querySelector(${literal(MORE)}) === null`);
 });
 
@@ -381,14 +381,14 @@ test("choosing the shown tab from the menu brings it into view when the owner ha
 });
 
 test("the same tabs in the same window show the same button, whatever came before", async () => {
-  // Five tabs fit at 130 points each in 770, but not once the button has taken its 38.
-  await open(listOf(5, 0), 770);
+  // Five tabs fit at 180 points each in 1020, but not once the button has taken its 38.
+  await open(listOf(5, 0), 1020);
   const fresh = {
     more: await page.eval<boolean>(`document.querySelector(${literal(MORE)}) !== null`),
     hidden: await outOfView(),
   };
   assert.deepEqual(fresh, { more: false, hidden: [] }, "five tabs fit");
-  await open(listOf(6, 0), 770);
+  await open(listOf(6, 0), 1020);
   await settled();
   await tell(listOf(5, 0));
   await page.until(`document.querySelector(${literal(MORE)}) === null`);
@@ -482,7 +482,7 @@ async function focusFirst() {
 const focused = () => page.eval<string>("document.activeElement?.textContent ?? ''");
 
 test("the arrow keys, Home and End move between the tabs, wrapping, and Enter or Space selects the one focused", async () => {
-  await open(listOf(4, 1));
+  await open(listOf(4, 1), 1000);
   await page.eval(`document.querySelector(${literal(`${ITEM}[data-shown] ${TAB}`)}).focus()`);
   assert.equal(await focused(), TITLES[1]);
   await page.press("Right");
@@ -576,7 +576,7 @@ test("a tab starts a drag that carries its id as the type the strips read, and l
 });
 
 test("a tab dropped inside its strip is moved to where the line was, and nothing is torn", async () => {
-  await open(listOf(4, 0));
+  await open(listOf(4, 0), 1000);
   await drag();
   await start(`${nth(0)} ${TAB}`);
   const x = await half(2, "right");
