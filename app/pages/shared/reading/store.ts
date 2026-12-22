@@ -237,7 +237,7 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
 }
 
 /** Calls each listener that `skip` lets through, also after one threw, so that none is left holding the reading; then throws the first error. */
-function callEach(listeners: readonly (() => void)[], skip = () => false): void {
+export function callEach(listeners: readonly (() => void)[], skip = () => false): void {
   let failed: { error: unknown } | undefined;
   for (const listener of listeners) {
     try {

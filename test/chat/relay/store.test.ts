@@ -89,6 +89,16 @@ test("what the reading read at each position survives a restart, and a store wri
   assert.equal(old.ids.length, 2);
 });
 
+test("every decision the reader makes is stored and read back, `removed` (design 2026-12-22) included", async () => {
+  const { dir, who } = await paired();
+  const all = ["started", "done", "cut", "unread", "removed"] as const;
+  await Store.open(dir, who).change((s) => {
+    for (const state of all) s.decided.set(`ref-${state}`, state);
+  });
+  const again = Store.open(dir, who).saved;
+  for (const state of all) assert.equal(again.decided.get(`ref-${state}`), state);
+});
+
 test("no private key is in the store", async () => {
   const { dir, who } = await paired();
   await Store.open(dir, who).change((s) => s.decided.set("k", "cut"));

@@ -10,6 +10,7 @@ import type {
   MessageId,
   OwnerAnswer,
   PanelAbout,
+  StopOptions,
   ThreadRef,
   ThreadSettings,
 } from "../../chat/seam.ts";
@@ -28,7 +29,7 @@ export interface Flows {
   readonly rootGone?: (ref: ThreadRef) => Promise<void>;
   readonly deleted?: (gone: Gone) => Promise<void>;
   readonly planLost?: NonNullable<ChatInbound["planLost"]>;
-  readonly stop?: (ref: ThreadRef) => Promise<boolean>;
+  readonly stop?: (ref: ThreadRef, options?: StopOptions) => Promise<boolean>;
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
   readonly panelFiles?: NonNullable<ChatInbound["panelFiles"]>;
   readonly panelOpen?: NonNullable<ChatInbound["panelOpen"]>;
@@ -82,8 +83,8 @@ export class Inbound implements ChatInbound {
     return this.#flow("planLost")(ref, settings);
   }
 
-  stop(ref: ThreadRef): Promise<boolean> {
-    return this.#flow("stop")(ref);
+  stop(ref: ThreadRef, options?: StopOptions): Promise<boolean> {
+    return this.#flow("stop")(ref, options);
   }
 
   openFile(ref: ThreadRef, path: string): ReturnType<NonNullable<ChatInbound["openFile"]>> {

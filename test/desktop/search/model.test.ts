@@ -466,6 +466,50 @@ test("a refusal with unsearched counts the unheard positions", async () => {
   );
 });
 
+test("the channels the link could not read are counted from the list, also when it holds no candidate, and the next run starts from none", async () => {
+  const { host, reading, search, snap, begin } = make();
+  host.list = { is: "candidates", list: [], unreadable: 1 };
+  search.start("needle", EVERYWHERE);
+  await until("the run ends", () => snap().state === "done");
+  assert.equal(snap().unreadable, 1, "a list with no candidate still counts it");
+  assert.equal(snap().progress, 1);
+  assert.equal(snap().unsearched, 0, "the messages are counted apart");
+  // A run whose list holds candidates counts them and the channels together.
+  host.list = { is: "candidates", list: [cand(2), cand(1)], unreadable: 2 };
+  search.start("needle", EVERYWHERE);
+  assert.equal(snap().unreadable, 0, "a run counts from none while its list is asked");
+  await until("the batch", () => host.opens.length === 1);
+  const run = host.opens[0]?.run ?? 0;
+  reading.found(found(run, 2, say("needle")));
+  reading.found(found(run, 1, say("needle")));
+  reading.found(done(run));
+  assert.equal(snap().state, "done");
+  assert.equal(snap().unreadable, 2);
+  assert.equal(snap().unsearched, 0);
+  // The answer that names none says none.
+  await begin([cand(3)]);
+  assert.equal(snap().unreadable, 0);
+});
+
+test("the count of channels the link could not read goes with the run: closing, or a change of the history, or a list the link refused", async () => {
+  const { host, reading, search, snap } = make();
+  host.list = { is: "candidates", list: [], unreadable: 1 };
+  search.start("needle", EVERYWHERE);
+  await until("the run ends", () => snap().state === "done");
+  search.close();
+  assert.equal(snap().unreadable, 0, "closed");
+  search.start("needle", EVERYWHERE);
+  await until("the run ends again", () => snap().state === "done");
+  assert.equal(snap().unreadable, 1);
+  reading.delivered({ do: "refused" });
+  assert.equal(snap().state, "stopped");
+  assert.equal(snap().unreadable, 0, "the history changed under the run");
+  host.list = { is: "refused", why: "bad-input" };
+  search.start("needle", EVERYWHERE);
+  await until("the run ends once more", () => snap().state === "done");
+  assert.equal(snap().unreadable, 0, "a refusal carries no count");
+});
+
 test("an unread message is counted once and not cached", async () => {
   const { reading, search, snap, begin } = make();
   const run = await begin([cand(2), cand(1)]);

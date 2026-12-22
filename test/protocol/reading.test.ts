@@ -886,3 +886,51 @@ test("bot lights 3.4: a present before the relay served the connection, or after
   assert.equal(faulted.state, "fault");
   assert.deepEqual(faulted.take({ type: "present", bots: [] }), [], "a final state takes nothing");
 });
+
+// A removed device's authority (design 2026-12-22, M2; advisory GHSA-6w55-5m3h-wwr7): the reading says when the log removes devices.
+test("a remove, and a reset that drops devices, emit `removed` with the devices they make inactive, at the entry's position and in order with the messages", () => {
+  const s = scene();
+  const [x, y, z] = [keyed("app"), keyed("app"), keyed("app")];
+  for (const d of [x, y, z]) s.entry(s.alice.add(s.log, d));
+  const epoch = s.epoch();
+  s.wire.put(4, prompt(s, epoch, fill(6, 16), 1));
+  const removeAt = s.entry(s.alice.remove(s.log, x));
+  s.wire.put(4, prompt(s, epoch, fill(7, 16), 2));
+  const next = keyed("app");
+  const resetAt = s.entry(
+    s.alice.entry(
+      s.log,
+      { kind: "reset", set: [s.alice.first.id, s.bot.id], recovery: next.keys },
+      s.alice.recovery,
+    ),
+  );
+  const { outs } = read(s);
+  assert.deepEqual(
+    kinds(outs).filter((k) => k !== "read"),
+    ["incarnation", "message", "removed", "message", "removed", "rest"],
+    "ordered with the messages, one event for each entry",
+  );
+  const events = outs.filter((o) => o.do === "removed");
+  assert.deepEqual(events[0], { do: "removed", devices: [x.id], position: removeAt });
+  assert.ok(events[1]?.do === "removed");
+  assert.equal(events[1].position, resetAt);
+  assert.deepEqual(events[1].devices.map(idKey).sort(), [idKey(y.id), idKey(z.id)].sort());
+});
+
+test("an entry that removes no device emits no `removed`, and a reading that starts again emits it again", () => {
+  const s = scene();
+  const x = keyed("app");
+  s.entry(s.alice.add(s.log, x));
+  assert.deepEqual(
+    read(s).outs.filter((o) => o.do === "removed"),
+    [],
+    "genesis and adds",
+  );
+  const at = s.entry(s.alice.remove(s.log, x));
+  for (const again of [read(s), read(s)])
+    assert.deepEqual(
+      again.outs.filter((o) => o.do === "removed"),
+      [{ do: "removed", devices: [x.id], position: at }],
+      "every pass from position 0 says it",
+    );
+});

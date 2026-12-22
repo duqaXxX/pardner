@@ -594,6 +594,11 @@ test("a call's reply length stands on a line of its own, then what became of the
   const cut = talk.prompted("/half");
   talk.put(5, BOT, { markdown: "", session: false }, { re: cut, thread: cut });
   talk.put(6, BOT, {}, { re: cut });
+  const removedRefused = talk.prompted("/gone");
+  talk.put(7, BOT, { why: "removed" }, { re: removedRefused });
+  const removedCut = talk.prompted("/halted");
+  talk.put(5, BOT, { markdown: "", session: false }, { re: removedCut, thread: removedCut });
+  talk.put(6, BOT, { why: "removed" }, { re: removedCut });
   await column(talk);
   assert.match(
     (await text(`${block(told)} .pd-answered .pd-msg-time`)) as string,
@@ -603,6 +608,12 @@ test("a call's reply length stands on a line of its own, then what became of the
   assert.deepEqual(await texts(page, `${block(word)} .pd-answered > .pd-note`), ["Worked for 9s"]);
   assert.deepEqual(await texts(page, `${block(refused)} .pd-answered > .pd-note`), ["Not run"]);
   assert.deepEqual(await texts(page, `${block(cut)} .pd-answered > .pd-note`), ["Interrupted"]);
+  assert.deepEqual(await texts(page, `${block(removedRefused)} .pd-answered > .pd-note`), [
+    "Not run: the device that sent it was removed.",
+  ]);
+  assert.deepEqual(await texts(page, `${block(removedCut)} .pd-answered > .pd-note`), [
+    "Stopped: the device that started it was removed.",
+  ]);
 });
 
 test("under a typed word: a run's line, an answer's segment, a run of unreadable and a call's images", async () => {
@@ -673,6 +684,22 @@ test("a faulted channel says so above the list", async () => {
     "Pardner stopped sending in this channel: the relay answered what it should not.",
   );
   assert.ok((await rect(page, ".pd-fault")).bottom <= (await rect(page, ".pd-list")).top);
+});
+
+test("an unreadable channel says so above the list, and a faulted one beside it", async () => {
+  const talk = new Talk();
+  await column(talk);
+  await show({ unreadable: true });
+  await page.until(has(".pd-fault"));
+  assert.equal(
+    await text(".pd-fault"),
+    "Pardner could not read this channel: a message in it is not one Pardner can handle. New messages, answers and approvals of its bots are not shown. The other channels are not affected.",
+  );
+  assert.ok((await rect(page, ".pd-fault")).bottom <= (await rect(page, ".pd-list")).top);
+  await show({ unreadable: true, faulted: true });
+  await page.until(`document.querySelectorAll(".pd-fault").length === 2`);
+  await show({});
+  await page.until(`document.querySelector(".pd-fault") === null`);
 });
 
 // MARK: the days

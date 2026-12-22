@@ -48,6 +48,8 @@ export interface ConversationProps {
   presence: BotsPresence;
   /** The link stopped sending in this channel. */
   faulted: boolean;
+  /** The link could not read this channel: a message in it is one it cannot handle. Sends go on. */
+  unreadable: boolean;
   files: FileStore;
   /** What opens a file in the viewer; without it no file and no path is clickable. */
   opens?: Openers | undefined;
@@ -86,7 +88,10 @@ function Messages({
   state,
   shown,
   outbox,
-}: Omit<ConversationProps, "reading" | "channel" | "faulted" | "menus" | "states"> & {
+}: Omit<
+  ConversationProps,
+  "reading" | "channel" | "faulted" | "unreadable" | "menus" | "states"
+> & {
   state: BlockProps["state"];
   /** This device's messages on their way in the channel: a state picked here stands before it is read back. */
   outbox: readonly OutboxItem[] | undefined;
@@ -188,6 +193,7 @@ export function Conversation({
   reading: store,
   channel: id,
   faulted,
+  unreadable,
   menus,
   states,
   ...rest
@@ -227,6 +233,13 @@ export function Conversation({
       {faulted && (
         <p className="pd-fault">
           Pardner stopped sending in this channel: the relay answered what it should not.
+        </p>
+      )}
+      {unreadable && (
+        <p className="pd-fault">
+          Pardner could not read this channel: a message in it is not one Pardner can handle. New
+          messages, answers and approvals of its bots are not shown. The other channels are not
+          affected.
         </p>
       )}
       {/* A list of its own for each channel: where one was scrolled and which folds were open do not pass to the next. */}

@@ -4,9 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import { replies } from "../../../app/pages/shared/reading/naming.ts";
 import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import { unsettledNote } from "../../../app/pages/shared/reading/thread.ts";
 import { channelJoins } from "../../../app/pages/shared/rows/grouping.ts";
 import { answered, buildRows, type ThreadRow } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
@@ -422,6 +424,50 @@ test("a word's answer says that its prompt was cut or never run, and nothing oth
   assert.equal(state(5), undefined);
   assert.equal(state(undefined), undefined, "running");
   assert.equal(answered(new Session().thread, "unknown", open).state, undefined);
+});
+
+const refOfPrompt = (s: Session) => {
+  const ref = refOfKey(keyOf(s.prompt));
+  assert.ok(ref, "the prompt's key names a reference");
+  return ref;
+};
+
+test("a word's answer and a session's note say why a removal stopped or refused its prompt, and no other cut or not-read does", () => {
+  const word = (kind: number, body: object) => {
+    const s = new Session();
+    s.put(kind, BOT, body, { re: s.prompt });
+    return s;
+  };
+  const removedCut = word(6, { why: "removed" });
+  assert.equal(
+    answered(removedCut.thread, keyOf(removedCut.prompt), open).reason,
+    "Stopped: the device that started it was removed.",
+  );
+  assert.equal(answered(removedCut.thread, keyOf(removedCut.prompt), open).state, "Interrupted");
+  const removedRead = word(7, { why: "removed" });
+  assert.equal(
+    answered(removedRead.thread, keyOf(removedRead.prompt), open).reason,
+    "Not run: the device that sent it was removed.",
+  );
+  for (const [kind, body] of [
+    [6, {}],
+    [7, {}],
+    [6, { why: 5 }],
+    [7, { why: "lost" }],
+  ] as const) {
+    const s = word(kind, body);
+    assert.equal(answered(s.thread, keyOf(s.prompt), open).reason, undefined, JSON.stringify(body));
+  }
+  // The note over a session's summary: a run the bot started and a removal cut.
+  const s = new Session();
+  s.put(6, BOT, { why: "removed" }, { re: s.prompt });
+  assert.equal(
+    unsettledNote(s.thread, refOfPrompt(s)),
+    "Stopped: the device that started it was removed.",
+  );
+  const plain = new Session();
+  plain.put(6, BOT, {}, { re: plain.prompt });
+  assert.equal(unsettledNote(plain.thread, refOfPrompt(plain)), "Interrupted");
 });
 
 test("a word's answer holds the thread's rows, with no system events", () => {

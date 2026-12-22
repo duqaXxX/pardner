@@ -127,7 +127,7 @@ function rig({ late = false } = {}) {
     reading: conversation(),
     devices: devices(),
     // The channel is faulted: it takes no message window, so a labelled message goes as a send, which is what these tests are about.
-    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] },
+    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
   };
   const linked = new Set<() => void>();
   const composers = createComposers({

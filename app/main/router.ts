@@ -140,12 +140,17 @@ function seenByIssue(
     return of instanceof Uint8Array && hex.join("") === channel;
   };
   if (event === "link:channels") {
+    // Each field by name, the channel-naming ones cut to the bound channel: a field added to `ChannelsState` is told to no issue window until it is listed here.
     const state = payload as ChannelsState;
+    const mine = (id: string | undefined) => id !== undefined && id === channel;
     return {
-      ...state,
       outboxes: entryOf(state.outboxes, channel),
       undelivered: entryOf(state.undelivered, channel),
-    };
+      faulted: state.faulted.filter(mine),
+      unreadable: state.unreadable.filter(mine),
+      ...(mine(state.creating) && { creating: state.creating }),
+      ...(state.refusal && mine(state.refusal.channel) && { refusal: state.refusal }),
+    } satisfies ChannelsState;
   }
   const reading = payload as Reading;
   if (reading.is === "delivered") {

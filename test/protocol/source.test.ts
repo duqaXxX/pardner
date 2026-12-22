@@ -181,3 +181,32 @@ test("the joined script exports no builder of an add or a remove: entries are si
   for (const name of ["buildAdd", "buildRemove"])
     assert.ok(!exported.some((n) => n.trim() === name), name);
 });
+
+/** The calls of `reading.headers` in `source`, and the body of the method `#heads` when it has one. */
+export function headerCalls(source: string): { calls: number; door: string } {
+  const code = blank(source);
+  const door = /#heads\(channel: Bytes\)[^{]*\{([^}]*)\}/.exec(code)?.[1] ?? "";
+  return { calls: [...code.matchAll(/\.headers\s*\(/g)].length, door };
+}
+
+test("a channel's stubs are reached through `#heads` alone, the one caller of `reading.headers` (unreadable-channel design)", () => {
+  const files = readdirSync(PACKAGE).filter((name) => name.endsWith(".ts"));
+  const found = files.map(
+    (name) => [name, headerCalls(readFileSync(join(PACKAGE, name), "utf8"))] as const,
+  );
+  assert.deepEqual(
+    found.filter(([, { calls }]) => calls > 0).map(([name, { calls }]) => [name, calls]),
+    [["index.ts", 1]],
+    "a second call goes around the guard of the channel's analysis",
+  );
+  const index = found.find(([name]) => name === "index.ts")?.[1];
+  assert.match(index?.door ?? "", /\.headers\(/, "and the one call is in `#heads`");
+  const around = "class A { #heads(channel: Bytes) { return []; } x() { return r.headers(c); } }";
+  assert.equal(headerCalls(around).calls, 1);
+  assert.equal(
+    headerCalls(around).door.includes(".headers("),
+    false,
+    "a call beside the door is told apart",
+  );
+  assert.equal(headerCalls("// r.headers(c) in a comment\n").calls, 0);
+});

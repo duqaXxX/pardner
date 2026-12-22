@@ -213,7 +213,9 @@ test("soleHolders names the epochs a device alone holds a counting seal for", ()
 test("soleHolders counts who was sealed the key, whatever the maker's state", () => {
   const s = scene();
   const e1 = s.epoch(); // alice's first device made the entry, sealed to it and to the bot
-  s.entry(s.alice.entry(s.log, { kind: "remove", device: s.alice.first.id }, s.bot)); // the maker is removed
+  const phone = keyed(); // M1: only an app removes a device, so the phone, added after e1, removes the maker
+  s.entry(s.alice.add(s.log, phone));
+  s.entry(s.alice.entry(s.log, { kind: "remove", device: s.alice.first.id }, phone)); // the maker is removed
   const sole = soleHolders(platform, readOf(s)).get(idKey(s.bot.id)) ?? [];
   assert.equal(sole.length, 1, "the bot is the only active device sealed e1");
   assert.ok(sole[0] && bytesEqual(sole[0].epoch, e1.id));

@@ -24,7 +24,7 @@ const STORE = "store.json";
 /** The store's file in `directory`. */
 export const storePath = (directory: string) => join(directory, STORE);
 const VERSION = 1;
-const DECISIONS = new Set<unknown>(["started", "done", "cut", "unread"]);
+const DECISIONS = new Set<unknown>(["started", "done", "cut", "unread", "removed"]);
 
 /** What the store belongs to: the bot's device id and the relay's key (row N1). */
 export interface Identity {

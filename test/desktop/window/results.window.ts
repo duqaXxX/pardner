@@ -40,8 +40,13 @@ const BACK = ".pd-results-back";
 /** The channel changes of this page's link: `ready` makes it with the page. */
 let event: ReturnType<typeof linkEvents>;
 
-async function ready(width = 1440, height = 900, devices?: Parameters<typeof paired>[1]) {
-  await open(page, SEARCH);
+async function ready(
+  width = 1440,
+  height = 900,
+  devices?: Parameters<typeof paired>[1],
+  fixtures: Fixtures = SEARCH,
+) {
+  await open(page, fixtures);
   await page.resize(width, height);
   await paired(page, devices);
   event = linkEvents();
@@ -247,6 +252,49 @@ test("while the run goes the list says so with a bar of the share opened, then h
     ),
     [`Searched all messages · ${COUNT - 3} results`, "3 messages could not be searched"],
   );
+});
+
+test("a channel the link could not read is counted beside the messages it could not search, also when no message is listed", async () => {
+  const withList = (
+    found: Extract<Fixtures["searchCandidates"], { is: "candidates" }>,
+  ): Fixtures => ({
+    ...SEARCH,
+    searchCandidates: found,
+  });
+  const statusLines = () =>
+    page.eval<string[]>(
+      `[...document.querySelectorAll(".pd-results-status p")].map((p) => p.textContent)`,
+    );
+  await ready(
+    1440,
+    900,
+    undefined,
+    withList({
+      ...(SEARCH.searchCandidates as { is: "candidates"; list: never[] }),
+      unreadable: 2,
+    }),
+  );
+  await list("alpha", "alpha", { unread: 3 });
+  assert.deepEqual(await statusLines(), [
+    `Searched all messages · ${COUNT - 3} results`,
+    "3 messages could not be searched",
+    "2 channels could not be searched",
+  ]);
+  // No candidate at all: the run has no batch, and the line is still said.
+  await ready(1440, 900, undefined, withList({ is: "candidates", list: [], unreadable: 1 }));
+  await find();
+  await focusOn(page, await barInput(page));
+  await page.type("zzz");
+  await page.until(
+    `document.querySelector(".pd-search-status")?.textContent.startsWith("No message")`,
+  );
+  await page.press("Return");
+  await page.until(`document.querySelector(".pd-results") !== null`);
+  assert.deepEqual(await statusLines(), [
+    "Searched all messages · 0 results",
+    "1 channel could not be searched",
+    "No message says “zzz” everywhere.",
+  ]);
 });
 
 test("a run that finds nothing says so, and one the history stopped says to search again", async () => {

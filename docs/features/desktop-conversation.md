@@ -50,6 +50,10 @@ The functions of this page:
   reply you have not read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
+- When the app could not read a channel because a message in it is one the app cannot handle, a line over the list says
+  `Pardner could not read this channel: a message in it is not one Pardner can handle. New messages, answers and approvals of its bots are not shown. The other channels are not affected.`
+  What the list showed before stays, and what you send in the channel still goes. The other channels load and update as before. The app tries the
+  channel again each time it starts, and the line goes when the message is no longer on the relay or the app handles it.
 - A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an
   Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
@@ -187,6 +191,8 @@ The functions of this page:
 - Choosing another channel lets the open thread go. A reconnection that reads the channel again keeps it.
 - Above a summary, `Started` or `Interrupted` stands for a prompt the bot has started, or a run has cut, with no
   reply yet to show for it.
+- When a removal of a device caused the interruption, the note says so: `Stopped: the device that started it was
+  removed.`
 - Under a prompt its bot has not taken, with the bot offline, stands
   `<bot> is offline. It gets this message when it is back.` Nothing is said while the app does not know who is
   connected.
@@ -201,7 +207,9 @@ The functions of this page:
 ### Details
 
 A typed word or a refused prompt opens no session. Its answer stands under it: the messages, the tool calls with
-their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`. `Show` and
+their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`, which a
+removal of the device that sent the prompt changes to `Stopped: the device that started it was removed.` or
+`Not run: the device that sent it was removed.`. `Show` and
 `Message from @<type>` (an agent's reply) open [the reply's window](desktop-thread.md#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own).
 
 A call's head, here and in a thread, is one line: a title too long for it is cut in the middle, and the head's

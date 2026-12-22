@@ -106,6 +106,7 @@ test("the events that are the controller's or the connection's own are told to n
     "channel-refused",
     "channel-fault",
     "channel-fault-dropped",
+    "channels-unreadable",
     "store-failed",
     "recovery",
     "recovery-log",
@@ -122,7 +123,7 @@ test("a start says an empty channels state and a reset, so that nothing of a lin
     {
       is: "event",
       event: "link:channels",
-      payload: { outboxes: {}, faulted: [], undelivered: {} },
+      payload: { outboxes: {}, faulted: [], unreadable: [], undelivered: {} },
     },
     { is: "event", event: "link:reading", payload: { is: "reset" } },
   ]);
@@ -130,7 +131,12 @@ test("a start says an empty channels state and a reset, so that nothing of a lin
 
 test("a sync says the channels, then a reset and the log, to the asking window alone", () => {
   const { hub, posted } = hubbed();
-  const channels: ChannelsState = { outboxes: {}, faulted: ["ab".repeat(32)], undelivered: {} };
+  const channels: ChannelsState = {
+    outboxes: {},
+    faulted: ["ab".repeat(32)],
+    unreadable: [],
+    undelivered: {},
+  };
   hub.start();
   hub.publish("link:channels", channels);
   hub.heard(effects.delivered as unknown as RelayEvent);
@@ -174,7 +180,7 @@ test("a reset empties what a later window is told, and a state of another event 
   assert.deepEqual(
     posted.slice(before).map((m) => [m.event, m.payload]),
     [
-      ["link:channels", { outboxes: {}, faulted: [], undelivered: {} }],
+      ["link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} }],
       ["link:reading", { is: "reset" }],
     ],
   );

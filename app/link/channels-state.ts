@@ -1,7 +1,7 @@
 /**
  * What `link:channels` carries (P1 design 3.2), folded from the package's effects: the creation in
- * progress, each channel's outbox, the last refused creation and the channels the link stopped
- * sending in.
+ * progress, each channel's outbox, the last refused creation, the channels the link stopped
+ * sending in and the channels it could not read.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { AppEffect, OutboxView } from "../../src/protocol/index.ts";
@@ -12,10 +12,23 @@ import { hostRef } from "./host-values.ts";
 /** The effects the fold reads. */
 export type ChannelsEffect = Extract<
   AppEffect,
-  { do: "outbox" | "creating" | "channel-refused" | "channel-fault" | "channel-fault-dropped" }
+  {
+    do:
+      | "outbox"
+      | "creating"
+      | "channel-refused"
+      | "channel-fault"
+      | "channel-fault-dropped"
+      | "channels-unreadable";
+  }
 >;
 
-const empty = (): ChannelsState => ({ outboxes: {}, faulted: [], undelivered: {} });
+const empty = (): ChannelsState => ({
+  outboxes: {},
+  faulted: [],
+  unreadable: [],
+  undelivered: {},
+});
 
 const row = (item: OutboxView): OutboxItem => ({
   name: toHex(item.name),
@@ -48,6 +61,10 @@ export class ChannelsBoard {
   }
 
   take(effect: ChannelsEffect): void {
+    if (effect.do === "channels-unreadable") {
+      this.#change({ unreadable: effect.channels.map((c) => toHex(c)) }); // the whole list: it replaces the last
+      return;
+    }
     const channel = effect.channel && toHex(effect.channel);
     if (effect.do === "creating") {
       this.#creating(channel, effect.name);

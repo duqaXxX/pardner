@@ -456,6 +456,34 @@ test("the ended chip comes from the newest prompt", () => {
 
 // MARK: the request of a waiting row
 
+test("the detail of an ended row says why a removal stopped or refused its newest prompt, and keeps the chip", () => {
+  const deck = new Deck();
+  const cut = deck.prompt("stopped", ONE, 0);
+  deck.start(cut, ONE, 1);
+  deck.cut(cut, ONE, 2, { why: "removed" });
+  const notRun = deck.ended("refused", ONE, 10, 11);
+  deck.notRead(deck.prompt("second", ONE, 12, notRun), ONE, 13, { why: "removed" });
+  const plain = deck.prompt("plain", ONE, 20);
+  deck.start(plain, ONE, 21);
+  deck.cut(plain, ONE, 22);
+  const unknown = deck.prompt("unknown", ONE, 30);
+  deck.start(unknown, ONE, 31);
+  deck.cut(unknown, ONE, 32, { why: 5 });
+  const rows = byTitle(built(deck).active);
+  assert.equal(rows.get("stopped")?.chip, "Interrupted");
+  assert.deepEqual(rows.get("stopped")?.detail, {
+    text: "Stopped: the device that started it was removed.",
+    monospaced: false,
+  });
+  assert.equal(rows.get("refused")?.chip, "Not run");
+  assert.deepEqual(rows.get("refused")?.detail, {
+    text: "Not run: the device that sent it was removed.",
+    monospaced: false,
+  });
+  assert.equal(rows.get("plain")?.detail, undefined, "a cut with no reason says none");
+  assert.equal(rows.get("unknown")?.detail, undefined, "nor does one with a reason it cannot read");
+});
+
 test("the chip and the detail of each kind of request", () => {
   const deck = new Deck();
   deck.waiting("permission", bash("touch control.txt"), ONE, 0, 10);

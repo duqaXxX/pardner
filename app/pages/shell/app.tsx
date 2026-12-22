@@ -475,6 +475,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const rows = link.devices?.rows ?? [];
   const ready = rows.length > 0;
   const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
+  const unreadable = shown !== undefined && (link.channels?.unreadable.includes(shown) ?? false);
   // Null: the app and the relay are not judged against each other yet.
   const linkBlock = updateBlock({ is: "link" });
   return (
@@ -720,6 +721,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               detached={detached}
               presence={presence}
               faulted={faulted}
+              unreadable={unreadable}
               files={files}
               opens={opens}
               onOpenThread={thread.choose}

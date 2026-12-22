@@ -131,6 +131,7 @@ test("the empty window's hint follows the device list and the channel being made
     creating: ONE,
     outboxes: {},
     faulted: [],
+    unreadable: [],
     undelivered: {},
   });
   await page.until(`document.querySelector(".pd-side-creating")?.textContent === "Creating…"`);
@@ -139,6 +140,7 @@ test("the empty window's hint follows the device list and the channel being made
     refusal: { channel: ONE, code: 4 },
     outboxes: {},
     faulted: [],
+    unreadable: [],
     undelivered: {},
   });
   await page.until(`document.querySelector(".pd-side-refusal") !== null`);

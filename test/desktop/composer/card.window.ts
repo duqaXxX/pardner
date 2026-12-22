@@ -504,6 +504,7 @@ const outbox = (items: OutboxItem[], undelivered: OutboxItem[] = []): ChannelsSt
   outboxes: { [CHANNEL_ID]: items },
   undelivered: { [CHANNEL_ID]: undelivered },
   faulted: [],
+  unreadable: [],
 });
 
 test("a message in the outbox is a row of the channel, You and Sending…, with its files and its share sent", async () => {

@@ -191,7 +191,12 @@ async function actions() {
 test("the menu offers the channel's acts, off where the channel cannot take them", async () => {
   await app(new Talk());
   assert.deepEqual(await actions(), menu(true, true));
-  await page.emit("link:channels", { outboxes: {}, faulted: [CHANNEL_ID], undelivered: {} });
+  await page.emit("link:channels", {
+    outboxes: {},
+    faulted: [CHANNEL_ID],
+    unreadable: [],
+    undelivered: {},
+  });
   await page.until(has(".pd-fault"));
   assert.deepEqual(await actions(), menu(false, true), "a faulted channel is not renamed");
   await page.emit("link:devices", { ...devices(), rows: [] });
@@ -640,9 +645,28 @@ test("a running session whose bot goes offline says so under its message, above 
 
 test("a channel the link stopped sending in says so", async () => {
   await app(new Talk());
-  await page.emit("link:channels", { outboxes: {}, faulted: [CHANNEL_ID], undelivered: {} });
+  await page.emit("link:channels", {
+    outboxes: {},
+    faulted: [CHANNEL_ID],
+    unreadable: [],
+    undelivered: {},
+  });
   await page.until(has("#pd-conversation > .pd-fault"));
-  await page.emit("link:channels", { outboxes: {}, faulted: [], undelivered: {} });
+  await page.emit("link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} });
+  await page.until(gone(".pd-fault"));
+});
+
+test("a channel the link could not read says so and keeps its composer", async () => {
+  await app(new Talk());
+  const state = { outboxes: {}, faulted: [], unreadable: [CHANNEL_ID], undelivered: {} };
+  await page.emit("link:channels", state);
+  await page.until(has("#pd-conversation > .pd-fault"));
+  assert.match(
+    await page.eval<string>(`document.querySelector(".pd-fault").textContent`),
+    /^Pardner could not read this channel/,
+  );
+  assert.equal(await page.eval<boolean>(has(".pd-composer")), true, "nothing refuses a send");
+  await page.emit("link:channels", { ...state, unreadable: [] });
   await page.until(gone(".pd-fault"));
 });
 

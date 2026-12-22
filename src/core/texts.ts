@@ -336,7 +336,7 @@ export const BECAUSE_MOVED = "the session moved to the terminal";
 export const MOVED_TO_TERMINAL = "Moved to the terminal, which continues this turn.";
 // The same, for work that had not reached the agent yet: nothing runs there for it.
 export const MOVED_BEFORE_SENT = "Moved to the terminal.";
-// Never shown: an idle close always finds nothing running, sent or queued to end with it, and a deletion's close is silent.
+// Never shown: an idle close always finds nothing running, sent or queued to end with it, and a deletion's close and a removal's stop-and-close are silent.
 export const ENDED_IDLE = "pardner closed this idle session";
 export const RESTARTING =
   "pardner is updating, stopping or restarting; unless it is stopping, send this again in a moment.";

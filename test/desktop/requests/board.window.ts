@@ -264,6 +264,7 @@ test("a right click on a row offers Status: a pick sends it, and the row moves a
       ],
     },
     faulted: [],
+    unreadable: [],
     undelivered: {},
   });
   await page.until(
@@ -283,6 +284,7 @@ const movedBy = (root: Ref, state: "waiting" | "refused") => {
   return {
     outboxes: { [ONE_ID]: [item] },
     faulted: [],
+    unreadable: [],
     undelivered: state === "refused" ? { [ONE_ID]: [item] } : {},
   };
 };

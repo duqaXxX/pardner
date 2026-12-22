@@ -140,6 +140,8 @@ export interface Thread {
   readonly gone?: true;
   readonly items: readonly Item[];
   readonly prompts: ReadonlyMap<string, PromptStatus>;
+  /** Why the bot cut a prompt or did not read it, when its message says: the prompt's sender was removed. Read only with a status of `cut` or `not-read`. */
+  readonly whys: ReadonlyMap<string, "removed">;
   /** When the bot started each prompt it did, by the time of its start (the bot's clock). A cut or an answer keeps it. */
   readonly started: ReadonlyMap<string, number>;
   /** The prompt of each answer name, so that an answer is tied to its prompt before it is placed. */
@@ -201,6 +203,7 @@ export const newThread = (key: string): Thread => ({
   key,
   items: [],
   prompts: noMap(),
+  whys: noMap(),
   started: noMap(),
   answered: noMap(),
   requests: noMap(),
@@ -219,6 +222,7 @@ const sameRef = (a: Ref | undefined, b: Ref | undefined) =>
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 type MapField =
   | "prompts"
+  | "whys"
   | "started"
   | "answered"
   | "requests"
@@ -523,8 +527,11 @@ export class ThreadDraft {
       case "cut":
       case "not-read":
         if (!fromBot) return;
-        if (re !== undefined && this.#w.prompts.has(re))
+        if (re !== undefined && this.#w.prompts.has(re)) {
           this.#put("prompts", re, body.is === "cut" ? "cut" : "not-read");
+          if (body.why) this.#put("whys", re, body.why);
+          else this.#drop("whys", re);
+        }
         break;
       case "part": {
         if (!fromBot || !m.re || m.re.device !== m.sender) return;
@@ -944,9 +951,19 @@ export const isSession = (thread: Thread): boolean => thread.bot !== undefined &
 export const showsSummary = (thread: Thread, kind: number): boolean =>
   !isWord(thread) && (kind === 2 || thread.items.length > 0);
 
-/** What stands over the summary of a prompt with no sign of its bot yet: that the bot started it, or that a run cut it. */
+/** Why a removal stopped or refused the prompt `key`, in the owner's words: none unless the bot's cut or not-read of it says its sender was removed. */
+export function whyStopped(thread: Thread, key: string): string | undefined {
+  if (thread.whys.get(key) !== "removed") return undefined;
+  const status = thread.prompts.get(key);
+  if (status === "cut") return "Stopped: the device that started it was removed.";
+  if (status === "not-read") return "Not run: the device that sent it was removed.";
+  return undefined;
+}
+
+/** What stands over the summary of a prompt with no sign of its bot yet: that the bot started it, or that a run cut it, and why when a removal did. */
 export function unsettledNote(thread: Thread, prompt: Ref): string | undefined {
   if (thread.settlement !== undefined) return undefined;
   const status = thread.prompts.get(refKey(prompt));
-  return status === "running" ? "Started" : status === "cut" ? "Interrupted" : undefined;
+  if (status === "cut") return whyStopped(thread, refKey(prompt)) ?? "Interrupted";
+  return status === "running" ? "Started" : undefined;
 }

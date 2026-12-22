@@ -174,7 +174,12 @@ test("Change is off for a removed bot and a faulted channel", async () => {
   const gone = `button[aria-label='Change ${hexOf(GONE, 4)}']`;
   await disabled(gone, true);
   await page.click(gone);
-  await page.emit("link:channels", { outboxes: {}, faulted: [CHANNEL_ID], undelivered: {} });
+  await page.emit("link:channels", {
+    outboxes: {},
+    faulted: [CHANNEL_ID],
+    unreadable: [],
+    undelivered: {},
+  });
   await disabled(CHANGE, true);
   await page.click(CHANGE);
   await cards(2);
@@ -222,7 +227,12 @@ test("a bot not set up here is offered, and Set up opens its first set-up with n
 test("once the bot has a folder its offer becomes a card, and a faulted channel turns Set up off", async () => {
   await open([], { root: true });
   await offers(1);
-  await page.emit("link:channels", { outboxes: {}, faulted: [CHANNEL_ID], undelivered: {} });
+  await page.emit("link:channels", {
+    outboxes: {},
+    faulted: [CHANNEL_ID],
+    unreadable: [],
+    undelivered: {},
+  });
   await disabled(SET_UP, true);
   await open([state(API)], { root: true });
   await cards(1);

@@ -118,6 +118,22 @@ test("6.2 device entry: the signer must be the connection's device, and a stale 
   assert.equal(w.send(w.a, 9, byOther).code, Code.refused);
 });
 
+test("6.2 device entry, M1: an add or a remove signed by an active bot is refused; the same by an app is placed [model]", async () => {
+  const w = await enrolled();
+  const bot = keyed("bot");
+  const app = keyed();
+  w.join(bot);
+  w.join(app);
+  const held = w.log().length;
+  const add = w.alice.entry(w.log(), addBody(w.alice, keyed()), bot);
+  assert.equal(w.send(w.alice.conn(bot), DEVICE, add).code, Code.refused);
+  const remove = w.alice.entry(w.log(), { kind: "remove", device: app.id }, bot);
+  assert.equal(w.send(w.alice.conn(bot), DEVICE, remove).code, Code.refused);
+  assert.equal(w.log().length, held);
+  const byApp = w.alice.entry(w.log(), { kind: "remove", device: bot.id }, app);
+  assert.equal(w.send(w.alice.conn(app), DEVICE, byApp).code, Code.accepted);
+});
+
 test("6.2 device entry: a removal names the devices it removes, a reset those it leaves out", async () => {
   const w = await enrolled();
   const other = keyed();

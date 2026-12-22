@@ -163,6 +163,27 @@ test("section 4: entries signed by a removed device, or placed after the wrong e
   assert.equal(log.rule(log.app, wrongPrev), "prev");
 });
 
+test("section 4, 5.3, M1: only an active app signs an add or a remove; an active bot does not [model]", () => {
+  const log = new Log();
+  const bot = party("bot");
+  const second = party();
+  log.add(log.app, bot);
+  log.add(log.app, second);
+  const fresh = party();
+  const removeOf = (signer: Party, device: Party): DeviceEntry => ({
+    ...log.head(),
+    kind: "remove",
+    device: device.id,
+    signer: signer.id,
+  });
+  assert.equal(log.rule(bot, log.addOf(fresh, bot)), "authority");
+  assert.equal(log.rule(bot, removeOf(bot, second)), "authority");
+  assert.equal(log.rule(bot, removeOf(bot, log.app)), "authority");
+  // The same entries from an active app are taken.
+  assert.equal(log.rule(second, log.addOf(fresh, second)), null);
+  assert.equal(log.rule(second, removeOf(second, bot)), null);
+});
+
 test("section 4: a reset with an empty set, or one that leaves out the new device it names, is refused [model]", () => {
   const log = new Log();
   const fresh = party();

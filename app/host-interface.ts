@@ -862,7 +862,7 @@ export interface Results {
   "history:page": { is: "asked"; page: number } | Why | Ended;
   "history:floor": number | null;
   "history:drop": undefined;
-  "search:candidates": { is: "candidates"; list: Candidate[] } | Why | Ended;
+  "search:candidates": { is: "candidates"; list: Candidate[]; unreadable?: number } | Why | Ended;
   "search:open": { is: "asked" } | Why | Ended;
   "search:stop": undefined;
   "setup:step": undefined;
@@ -1086,6 +1086,8 @@ export interface ChannelsState {
   outboxes: Record<string, OutboxItem[]>;
   refusal?: { channel: string; code: number };
   faulted: string[];
+  /** The channels the link could not read (the protocol's `channels-unreadable`): the whole list, replaced as it changes. A send there is not refused. */
+  unreadable: string[];
   undelivered: Record<string, OutboxItem[]>;
 }
 /**

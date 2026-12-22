@@ -56,6 +56,27 @@ test("every case of the shared bind fixture reads as it says", () => {
   }
 });
 
+// MARK: notice content
+
+interface WhyCase {
+  name: string;
+  kind: 6 | 7;
+  content: unknown;
+  why: "removed" | null;
+}
+
+test("every case of the shared notice fixture reads the reason or skips it, and draws the notice either way", () => {
+  const cases = fixture<WhyCase>("content-vectors", "notice-why-content");
+  assert.ok(cases.length >= 8);
+  for (const c of cases) {
+    assert.deepEqual(
+      read({ kind: c.kind, text: c.content }).body,
+      { is: c.kind === 6 ? "cut" : "not-read", ...(c.why && { why: c.why }) },
+      c.name,
+    );
+  }
+});
+
 // MARK: control content
 
 test("every case of the shared control fixture reads as it says", () => {

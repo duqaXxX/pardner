@@ -16,6 +16,8 @@ export type LogWord =
   /** The link ended its own connection: a deadline, a frame it does not take. */
   | "connection-dropped"
   | "give-back-refused"
+  /** The protocol package gave up reading a channel: a message in it is one it cannot handle. */
+  | "channel-unreadable"
   /** A call of the protocol package, or an effect of one, threw. */
   | "call-failed"
   | "listener-failed"

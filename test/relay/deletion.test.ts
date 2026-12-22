@@ -359,6 +359,23 @@ test("X10 no new incarnation: after a deletion and its rewrite rule 11 finds not
   assert.equal(changed(w.dir, lock, w.journal), null);
 });
 
+test("a journal shorter than the relay wrote, found while a deletion erases, stops the relay with 75 as rule 11 (F13)", async () => {
+  const w = await world();
+  await w.sent(w.make.text(1), w.make.text(2));
+  // The deletion's record is counted written and never reaches the file: the erase reads less than the journal holds.
+  w.s.seam.write = (_fd, bytes) => bytes.length;
+  w.submit(w.me, DELETION, w.deletion(10, [w.ref(1)]));
+  await settle();
+  assert.deepEqual(w.s.stops, [75]);
+  assert.ok(
+    w.s.lines.some((l) =>
+      l.includes("rule 11: the directory differs from what the relay wrote (journal)"),
+    ),
+    "the stop is rule 11's, not an unexpected error",
+  );
+  assert.equal(w.journal.rewrites, 0, "nothing was renamed");
+});
+
 test("X10 a round held while the deletion lands: no head that ends before the deletion follows the tombstone it erased", async () => {
   const w = await world();
   await w.sent(w.make.prompt(1));

@@ -14,6 +14,7 @@ import {
   sentAnyway,
   type Thread,
   type WorkLine,
+  whyStopped,
 } from "../reading/thread.ts";
 import { type Head, joins } from "./grouping.ts";
 import { callKey, rowsDrawn } from "./line.ts";
@@ -249,6 +250,8 @@ export interface Answered {
   /** The length on a line of its own, when the row that carries it draws no head here (a call, a fold, an answer's segment). */
   readonly worked?: string;
   readonly state?: "Interrupted" | "Not run";
+  /** The sentence that says why a removal stopped or refused the prompt, which the draw puts in place of `state`. */
+  readonly reason?: string;
 }
 
 /** `thread`'s answer to the word `prompt`, its key. The channel draws a bot's notice here as any text: no row is a system event. */
@@ -263,9 +266,11 @@ export function answered(
   // A cut after a sign of a word is an interruption; a not-read, the only way to settle as never run, is a prompt the bot never ran.
   const status = thread.prompts.get(prompt);
   const state = status === "cut" ? "Interrupted" : status === "not-read" ? "Not run" : undefined;
+  const reason = whyStopped(thread, prompt);
   return {
     rows,
     ...(!beside && timed?.duration !== undefined && { worked: worked(timed.duration, true) }),
     ...(state && { state }),
+    ...(reason && { reason }),
   };
 }

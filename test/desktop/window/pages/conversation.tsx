@@ -182,6 +182,7 @@ globalThis.showColumn = ({
   present,
   bots = [],
   faulted = false,
+  unreadable = false,
   paged = false,
   panel,
   states: stated = false,
@@ -200,6 +201,7 @@ globalThis.showColumn = ({
             detached={new Set(detached)}
             presence={{ light, present, activeBots: new Set(bots) }}
             faulted={faulted}
+            unreadable={unreadable}
             files={files}
             onOpenThread={choose}
             pages={paged ? pages : undefined}

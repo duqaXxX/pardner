@@ -74,6 +74,13 @@ export function createChannels(core: PairingCore): Channels {
         case "channel-fault":
         case "channel-fault-dropped":
           take(event);
+          break;
+        case "channels-unreadable": {
+          const before = board.state.unreadable;
+          take(event);
+          if (board.state.unreadable.some((c) => !before.includes(c)))
+            core.env.host.log("channel-unreadable");
+        }
       }
     },
     stopped() {
@@ -164,7 +171,11 @@ export function createChannels(core: PairingCore): Channels {
           searchFilters(from, since),
         );
         return found.is === "candidates"
-          ? { is: found.is, list: found.list.map(hostCandidate) }
+          ? {
+              is: found.is,
+              list: found.list.map(hostCandidate),
+              ...(found.unreadable !== undefined && { unreadable: found.unreadable }),
+            }
           : found;
       },
       "search:open": ({ run, positions }) => core.connection()?.searchOpen(run, positions) ?? ENDED,

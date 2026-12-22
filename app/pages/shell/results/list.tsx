@@ -20,6 +20,7 @@ import {
   SEARCHING_OLDER,
   STOPPED,
   searchedWords,
+  unreadableChannelsWords,
   unsearchedWords,
 } from "../search/words.ts";
 import "./results.css";
@@ -134,6 +135,7 @@ export function ResultsList({ search, results, reading, inThread = false }: Resu
               <>
                 <p>{inThread ? inThreadWords(found.length) : searchedWords(found.length)}</p>
                 {run.unsearched > 0 && <p>{unsearchedWords(run.unsearched)}</p>}
+                {run.unreadable > 0 && <p>{unreadableChannelsWords(run.unreadable)}</p>}
                 {found.length === 0 && (
                   <p className="pd-results-empty">{emptyWords(run.query, run.scope, name)}</p>
                 )}

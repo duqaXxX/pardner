@@ -420,18 +420,15 @@ test("a log cut before the floor ends the recovery as behind, on a reading and o
   }
 });
 
-test("a fork as long as the floor, its last entry signed by the removed bot, ends as behind", () => {
+// M1: the fork's entry is an add, so an app signs it: a bot's add would fail its own rule, not the floor's.
+test("a fork as long as the floor, its last entry an add signed by the first device, ends as behind", () => {
   const a = removedBot(true);
   const thief = keyed();
   const honest = deviceItems(a.s);
   const proof = platform.sign(thief.sign, encodeDevicePossession(a.s.alice.id, thief.device));
   assert.ok(proof.ok);
   const before = a.s.log.slice(0, -1);
-  const fork = a.s.alice.entry(
-    before,
-    { kind: "add", device: thief.device, proof: proof.value },
-    a.s.bot,
-  );
+  const fork = a.s.alice.entry(before, { kind: "add", device: thief.device, proof: proof.value });
   a.link.start(0);
   a.hello(1);
   a.give(1, [{ type: "refused", reason: 2 }], 1);

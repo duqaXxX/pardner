@@ -137,6 +137,7 @@ test("what is on its way is drawn under the spinner, a failure too, and moves in
     outboxes: { [CHANNEL_ID]: [item("a1", "just sent", "waiting")] },
     undelivered: { [CHANNEL_ID]: [item("a2", "nobody took it", "refused")] },
     faulted: [],
+    unreadable: [],
   });
   await page.until(`document.querySelectorAll("#pd-conversation .pd-pending").length === 2`);
   await waits("still reading");

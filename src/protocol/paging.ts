@@ -29,6 +29,9 @@ export const PAGE = 100;
 
 const rootKey = (s: Stub): string => refKey({ device: s.h.sender, name: s.h.name });
 
+// Nothing makes a name unique among one sender's messages, so a key can name a stub that is no root beside the one that is.
+const isRoot = (s: Stub): boolean => !!s.h.to && !s.h.thread;
+
 /** The messages of the thread rooted at `root` (4.3 point 4): the root, what names it as `thread` and what names it by `re` (a root's notices carry no thread, 4.7). */
 export const membersOf = (heads: readonly Stub[], root: Reference): Stub[] => {
   const key = refKey(root);
@@ -40,19 +43,28 @@ export const membersOf = (heads: readonly Stub[], root: Reference): Stub[] => {
   );
 };
 
+/** A thread of a channel: its root, and the messages of its thread as `membersOf` has them (the root among them). */
+export interface Thread {
+  root: Stub;
+  members: Stub[];
+}
+
 /**
  * Every root of a channel (a header with a `to` and no `thread`) by its `refKey`, with the messages of its thread as `membersOf` has them,
- * found in one pass over `heads`.
+ * found in one pass over `heads`. Of several roots of one key the first is the root; every caller takes it from here but the search, which wants the oldest kind 2 root of the key among the members.
  */
-export function threadsOf(heads: readonly Stub[]): Map<string, Stub[]> {
-  const roots = new Map<string, Stub[]>();
-  for (const s of heads) if (s.h.to && !s.h.thread) roots.set(rootKey(s), []);
+export function threadsOf(heads: readonly Stub[]): Map<string, Thread> {
+  const threads = new Map<string, Thread>();
+  for (const s of heads) {
+    const key = rootKey(s);
+    if (isRoot(s) && !threads.has(key)) threads.set(key, { root: s, members: [] });
+  }
   for (const s of heads) {
     const { thread, re } = s.h;
     for (const key of new Set([rootKey(s), thread && refKey(thread), re && refKey(re)]))
-      if (key) roots.get(key)?.push(s);
+      if (key) threads.get(key)?.members.push(s);
   }
-  return roots;
+  return threads;
 }
 
 /**
@@ -61,7 +73,7 @@ export function threadsOf(heads: readonly Stub[]): Map<string, Stub[]> {
  * Wider than the fold on purpose: a reply closes nothing, and the fold alone decides a thread's state over the messages it is given.
  */
 export function openThreads(heads: readonly Stub[]): Map<string, Stub[]> {
-  const roots = threadsOf(heads);
+  const threads = threadsOf(heads);
   const [ended, edited] = [new Set<string>(), new Set<string>()];
   for (const { h } of heads) {
     if (h.re && [KIND_ANSWER, KIND_CUT, KIND_UNREAD].includes(h.kind))
@@ -69,8 +81,8 @@ export function openThreads(heads: readonly Stub[]): Map<string, Stub[]> {
     if (h.re && h.kind === KIND_EDIT) edited.add(idKey(h.sender) + refKey(h.re));
   }
   const open = new Map<string, Stub[]>();
-  for (const [key, members] of roots) {
-    const bot = (members.find((s) => rootKey(s) === key) as Stub).h.to as Uint8Array;
+  for (const [key, { root, members }] of threads) {
+    const bot = root.h.to as Uint8Array;
     const waits = members.some(
       ({ h }) =>
         (h.kind === KIND_PROMPT &&

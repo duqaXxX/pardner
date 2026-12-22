@@ -1,0 +1,529 @@
+/**
+ * A removed device's authority (design 2026-12-22, M2 and M3; advisory GHSA-6w55-5m3h-wwr7): what the bot does when it reads
+ * that the log removed the device a prompt came from, with the real core behind `Inbound`. One test for each row of the design's
+ * table "Why no prompt escapes", then the cases of the review: a removal read again, a message of an active device during the stop,
+ * a reset that drops two devices of one thread, a panel request.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { refKey } from "../../../src/protocol/device-reader.ts";
+import { hex } from "../../protocol/bot.ts";
+import {
+  hold,
+  PLAIN_CAPABILITIES,
+  PlainAgent,
+  say,
+  scheduledJobs,
+} from "../../support/plain-agent.ts";
+import { settledTurn } from "../../support/settle.ts";
+import { E1, inc, wait } from "./inbound-rig.ts";
+import { removalRig } from "./removal-rig.ts";
+
+const LIMIT = { timeout: 20000 };
+
+interface WhyCase {
+  kind: number;
+  content: unknown;
+  written?: true;
+}
+const whyVectors = (
+  JSON.parse(
+    readFileSync(
+      new URL("../../protocol/content-vectors/notice-why-content.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { cases: WhyCase[] }
+).cases;
+/** The content the shared vectors give a removal's notice of `kind`. */
+const writtenFor = (kind: number) =>
+  JSON.stringify(whyVectors.find((c) => c.written && c.kind === kind)?.content);
+
+class Background extends PlainAgent {
+  override readonly capabilities = {
+    ...PLAIN_CAPABILITIES,
+    promptDuringTurn: true,
+    backgroundTasks: true,
+  };
+}
+
+type Rig = Awaited<ReturnType<typeof removalRig>>;
+const agentOf = (r: Rig) => r.world.agent as PlainAgent;
+const kinds = (r: Rig) => r.queued.map((q) => q.draft.kind);
+/** The prompt read, its start written and read back, and what follows from it. */
+async function through(r: Rig) {
+  await r.feed();
+  await r.echo();
+  await r.world.settle();
+}
+async function until(what: string, check: () => boolean): Promise<void> {
+  for (let round = 0; round < 200 && !check(); round += 1) await settledTurn();
+  assert.ok(check(), what);
+}
+const sentToAgent = (r: Rig) =>
+  agentOf(r).sessions.flatMap((s) => s.prompts.map((p) => JSON.stringify(p.content)));
+
+test(
+  "pending: a prompt whose start is not read back is said not read, and its start runs nothing",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const thread = r.promptFrom(r.app, { text: "do it" });
+    await r.feed();
+    assert.deepEqual(kinds(r), [3]);
+    r.removed(r.app);
+    assert.deepEqual(kinds(r), [3, 7], "not read, queued at once");
+    const key = refKey({
+      device: r.app.id,
+      name: (r.seq.items[0] as { header: { name: Uint8Array } }).header.name,
+    });
+    assert.equal(r.store.saved.decided.get(key), "removed", "decided for good, and stored");
+    await r.echo();
+    await r.world.settle();
+    assert.deepEqual(sentToAgent(r), []);
+    assert.deepEqual(r.stops, [], "nothing was handed on: nothing to stop");
+    assert.ok(!r.world.shown(r.ref(thread)).length);
+  },
+);
+
+test(
+  "blob wait: the removal read behind a prompt that waits for its file is taken right after the prompt is read again",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const png = { bytes: Uint8Array.of(1), type: "image/png", name: "1.png" };
+    const item = r.prompt({ text: "see" }, r.bot.id, [png]);
+    await r.feed();
+    assert.equal(r.fetching.asked.length, 1);
+    r.removed(r.app); // behind the waiting message
+    assert.deepEqual(kinds(r), [], "nothing decided meanwhile");
+    const asked = r.fetching.asked[0];
+    const file = (item as unknown as { files: { id: Uint8Array; blob: Uint8Array }[] }).files.find(
+      (f) => hex(f.id) === hex(asked?.blob as Uint8Array),
+    );
+    asked?.answer(file?.blob);
+    await wait();
+    assert.deepEqual(kinds(r), [3, 7], "its start, then not read");
+    await r.echo();
+    await r.world.settle();
+    assert.deepEqual(sentToAgent(r), []);
+  },
+);
+
+test(
+  "in the chain: a prompt decided started and waiting for its turn in the chain is refused at the hand-on",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const change = r.store.change.bind(r.store);
+    r.store.change = async (edit) => {
+      await gate;
+      return change(edit);
+    };
+    r.promptFrom(r.app, { text: "do it" });
+    await r.feed();
+    await r.echo(); // its start is read back: the hand-on waits in the chain for the store
+    r.removed(r.app);
+    open();
+    await r.world.settle();
+    await wait();
+    assert.deepEqual(sentToAgent(r), [], "never run");
+    assert.ok(kinds(r).includes(7), "said not read");
+    assert.deepEqual(r.stops, []);
+    assert.equal([...r.store.saved.decided.values()].at(-1), "removed");
+  },
+);
+
+test(
+  "waiting on #closing: a prompt of the removed device that waits for a thread's close is refused when it goes on",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.other, { text: "first" }); // the other device's turn, running
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    let open!: () => void;
+    r.stopping.gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    r.removed(r.other); // its thread is being stopped and closed: `#closing`
+    r.promptFrom(r.app, { text: "second" }, thread); // the app's prompt into that thread waits for the close
+    await through(r);
+    r.removed(r.app); // and the app is removed while it waits
+    open();
+    await until("the stop ended", () => r.told.length >= 1);
+    await r.world.settle();
+    await wait();
+    assert.ok(!sentToAgent(r).some((p) => p.includes("second")), "the app's prompt never ran");
+    assert.ok(kinds(r).includes(7), "said not read");
+  },
+);
+
+test(
+  "in the core's queue: what the removed device queued behind its own running turn is never sent, and every turn of it is cut",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.app, { text: "first" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    r.promptFrom(r.app, { text: "queued behind it" }, thread);
+    await through(r);
+    r.queued.length = 0;
+    r.removed(r.app);
+    await until("the stop ended", () => r.told.length === 1);
+    await r.world.settle();
+    assert.ok(!sentToAgent(r).some((p) => p.includes("queued behind it")));
+    assert.equal(agent.sessions[0]?.closed, true, "its process is closed");
+    assert.deepEqual(kinds(r), [6, 6], "each of its turns is cut");
+    assert.deepEqual(r.stops, [{ thread, options: { quiet: true, close: true } }]);
+    assert.deepEqual(r.told, [thread], "one line for the thread");
+  },
+);
+
+test(
+  "a same-folder hold: a message held for another session's work in its folder is cancelled by the stop",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    r.promptFrom(r.other, { text: "busy elsewhere" }); // another thread, busy in the same folder
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    const thread = r.promptFrom(r.app, { text: "held" });
+    await through(r);
+    assert.equal(r.world.chat.requests().length, 1, "the owner is asked: send anyway?");
+    r.removed(r.app);
+    await until("the stop ended", () => r.told.length === 1);
+    await r.world.settle();
+    assert.ok(!sentToAgent(r).some((p) => p.includes("held")), "never sent");
+    assert.deepEqual(
+      r.stops.map((s) => s.thread),
+      [thread],
+    );
+    assert.equal(agent.sessions[0]?.closed, false, "the other device's thread is not touched");
+  },
+);
+
+test(
+  "a shell confirmation: a command the removed device sent and nobody confirmed is cancelled by the stop",
+  LIMIT,
+  async (t) => {
+    const agent = new PlainAgent({ shell: {} });
+    const r = await removalRig(t, { agent });
+    agent.next(say("Ready."));
+    const thread = r.promptFrom(r.app, { text: "start" });
+    await through(r);
+    r.promptFrom(r.app, { text: "!echo hi" }, thread);
+    await through(r);
+    await r.world.asked("shell", r.ref(thread)); // the owner is asked to confirm the command
+    r.removed(r.app);
+    await until("the stop ended", () => r.stops.length === 1);
+    await r.world.settle();
+    assert.deepEqual(
+      r.world.chat.requests().filter((open) => open.request.type === "shell"),
+      [],
+      "the question is gone",
+    );
+    assert.ok(!sentToAgent(r).some((p) => p.includes("ran echo")), "the command did not run");
+    assert.deepEqual(
+      r.stops.map((s) => s.thread),
+      [thread],
+    );
+  },
+);
+
+test(
+  "running: a turn of the removed device is stopped, its process closed, the turn cut and the thread told",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.app, { text: "do it" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    r.queued.length = 0;
+    r.removed(r.app);
+    await until("the stop ended", () => r.told.length === 1);
+    assert.equal(agent.sessions[0]?.closed, true);
+    assert.deepEqual(kinds(r), [6]);
+    assert.deepEqual(r.told, [thread]);
+    assert.ok(
+      !r.world.shown(r.ref(thread)).some((l) => l === "Nothing is running in this session."),
+      "the core says nothing of its own",
+    );
+  },
+);
+
+test(
+  "finished with a background task: the thread is stopped and closed after its turn ended",
+  LIMIT,
+  async (t) => {
+    const agent = new Background();
+    const r = await removalRig(t, { agent });
+    agent.next(say("Started."), hold());
+    const thread = r.promptFrom(r.app, { text: "start a long job" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    agent.sessions[0]?.emit({
+      type: "task_started",
+      taskId: "task-1",
+      kind: "other",
+      taskType: null,
+      description: "long job",
+      callId: null,
+      agentType: null,
+      effort: null,
+      background: true,
+      parentTaskId: null,
+    });
+    await settledTurn();
+    agent.sessions[0]?.release();
+    await r.world.settle();
+    await r.echo(); // the answer is queued: the prompt is done
+    r.queued.length = 0;
+    r.removed(r.app);
+    await until("the stop ended", () => r.told.length === 1);
+    assert.equal(agent.sessions[0]?.closed, true, "the process that ran the task is closed");
+    assert.deepEqual(kinds(r), [], "its turn was answered: nothing to cut");
+    assert.deepEqual(
+      r.stops.map((s) => s.thread),
+      [thread],
+    );
+  },
+);
+
+test(
+  "a scheduled loop the removed device started: the process that holds the job is closed",
+  LIMIT,
+  async (t) => {
+    const agent = new PlainAgent({ scheduledJobs: true });
+    const r = await removalRig(t, { agent });
+    agent.next(
+      scheduledJobs([{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
+      say("Scheduled."),
+    );
+    r.promptFrom(r.app, { text: "/loop 10m deploy" });
+    await through(r);
+    await r.echo();
+    r.removed(r.app);
+    await until("the stop ended", () => r.stops.length === 1);
+    await r.world.settle();
+    assert.equal(agent.sessions[0]?.closed, true);
+  },
+);
+
+test(
+  "a reply of the removed device read before its removal and still in the chain is not handed on",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const root = { device: r.other.id, name: new Uint8Array(16).fill(9) };
+    const asked = r.bot.say({
+      kind: 9,
+      re: { device: r.app.id, name: new Uint8Array(16).fill(60) },
+      name: new Uint8Array(16).fill(1),
+      thread: root,
+      content: JSON.stringify({ request: { type: "permission" }, title: "x" }),
+    });
+    r.bot.flush(r.seq, E1, inc);
+    r.inbound.expect(asked.name, {
+      requestId: "id1",
+      ref: { channel: "c", thread: "t" },
+      type: "permission",
+    });
+    await r.feed();
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const change = r.store.change.bind(r.store);
+    r.store.change = async (edit) => {
+      await gate;
+      return change(edit);
+    };
+    r.app.say({
+      kind: 10,
+      to: r.bot.id,
+      thread: root,
+      re: { device: r.bot.id, name: asked.name },
+      content: JSON.stringify({ answer: { type: "permission", decision: "allow" } }),
+    });
+    r.app.flush(r.seq, E1, inc);
+    await r.feed();
+    await r.echo();
+    r.removed(r.app);
+    open();
+    await wait();
+    await r.world.settle();
+    assert.deepEqual(r.answers, [], "the answer never reached the core");
+    assert.ok(kinds(r).includes(7), "said not read");
+  },
+);
+
+test(
+  "S1: a removal read again after a new incarnation stops nothing, and another device's turn keeps running",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.app, { text: "from the app" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    r.removed(r.app);
+    await until("the stop ended", () => r.told.length === 1);
+    agent.next(say("Working."), hold());
+    r.promptFrom(r.other, { text: "from the other" }, thread);
+    await through(r);
+    await until("the other's turn runs", () => agent.sessions[1]?.holding === true);
+    // the relay started again: the reading starts from position 0 and says the removal again
+    r.inbound.take({ do: "incarnation", incarnation: inc, first: false, changed: true });
+    r.removed(r.app);
+    await r.world.settle();
+    assert.equal(r.stops.length, 1, "not stopped again");
+    assert.deepEqual(r.told, [thread], "no new line");
+    assert.equal(agent.sessions[1]?.closed, false, "the other device's turn still runs");
+  },
+);
+
+test(
+  "S2: a message of an active device that arrives during the stop reaches the next session",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.app, { text: "from the app" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    let open!: () => void;
+    r.stopping.gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    r.removed(r.app);
+    agent.next(say("For the other."));
+    r.promptFrom(r.other, { text: "from the other" }, thread);
+    await through(r); // read, its start read back: the hand-on waits on the thread's close
+    assert.ok(!sentToAgent(r).some((p) => p.includes("from the other")), "not yet");
+    open();
+    await until("the other's prompt reached the agent", () =>
+      sentToAgent(r).some((p) => p.includes("from the other")),
+    );
+    assert.equal(agent.sessions[0]?.closed, true);
+    assert.equal(agent.sessions.length, 2, "in a second process");
+  },
+);
+
+test(
+  "a reset that drops two devices which shared a thread stops it once and writes one line",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.app, { text: "from the app" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    r.promptFrom(r.other, { text: "from the other" }, thread);
+    await through(r);
+    r.removed(r.app, r.other);
+    await until("the stop ended", () => r.told.length >= 1);
+    await r.world.settle();
+    assert.deepEqual(
+      r.stops.map((s) => s.thread),
+      [thread],
+      "stopped once",
+    );
+    assert.deepEqual(r.told, [thread], "one line");
+  },
+);
+
+test(
+  "a panel request of the removed device in flight is not stopped and gets no notice",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    let finish!: (answer: unknown) => void;
+    r.panels.run = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    r.promptFrom(r.app, {
+      text: "",
+      panel: "usage",
+    });
+    await through(r);
+    r.queued.length = 0;
+    r.removed(r.app);
+    await r.world.settle();
+    assert.deepEqual(r.stops, [], "no session to stop");
+    assert.deepEqual(kinds(r), [], "no notice of the removal");
+    finish({ refusal: "no" });
+    await wait();
+    assert.ok(kinds(r).includes(5), "its answer is written as always");
+  },
+);
+
+test(
+  "a message of an active device in a thread the removed device never wrote in is not touched",
+  LIMIT,
+  async (t) => {
+    const r = await removalRig(t);
+    const agent = agentOf(r);
+    agent.next(say("Working."), hold());
+    r.promptFrom(r.other, { text: "from the other" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    r.removed(r.app);
+    await r.world.settle();
+    assert.deepEqual(r.stops, []);
+    assert.equal(agent.sessions[0]?.closed, false);
+  },
+);
+
+test(
+  "why: a prompt not run and a turn cut because of a removal carry the reason of the shared vectors; an earlier cut and the start do not",
+  LIMIT,
+  async (t) => {
+    assert.deepEqual(
+      whyVectors.filter((c) => c.written).map((c) => c.kind),
+      [6, 7],
+    );
+    const r = await removalRig(t);
+    r.promptFrom(r.app, { text: "do it" });
+    await r.feed();
+    r.removed(r.app);
+    const refused = r.queued.filter((q) => q.draft.kind === 7);
+    assert.equal(refused.length, 1);
+    assert.equal(refused[0]?.draft.content, writtenFor(7));
+    assert.equal(
+      r.queued.find((q) => q.draft.kind === 3)?.draft.content,
+      "{}",
+      "the start has none",
+    );
+
+    const running = await removalRig(t);
+    const agent = agentOf(running);
+    agent.next(say("Working."), hold());
+    running.promptFrom(running.app, { text: "first" });
+    await through(running);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    running.queued.length = 0;
+    running.removed(running.app);
+    await until("the stop ended", () => running.told.length === 1);
+    const cuts = running.queued.filter((q) => q.draft.kind === 6);
+    assert.equal(cuts.length, 1);
+    assert.equal(cuts[0]?.draft.content, writtenFor(6));
+  },
+);

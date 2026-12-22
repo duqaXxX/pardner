@@ -14,8 +14,11 @@ import {
 import { dropStarts, type OutboxItem, type Run } from "./outbox.ts";
 import type { Bytes, Platform } from "./platform.ts";
 
-/** What the bot's store holds of a prompt, by `refKey`: it survives a restart (SD 5.8, "a bot set up again keeps what it decided"). */
-export type Decision = "started" | "done" | "cut" | "unread";
+/**
+ * What the bot's store holds of a prompt, by `refKey`: it survives a restart (SD 5.8, "a bot set up again keeps what it decided").
+ * `removed` is a prompt whose sender the log removed before the bot acted: said not read, and unlike `unread` never turned into a cut by the start of an earlier run.
+ */
+export type Decision = "started" | "done" | "cut" | "unread" | "removed";
 
 /** A prompt, or a reply, the bot may act on: its sender and name, and its opened body. */
 export interface Prompt {
@@ -51,6 +54,14 @@ export interface Notice {
   re: Reference;
   thread?: Reference | undefined;
   name: Bytes;
+  /** A kind 6 or 7 only: the prompt was stopped or refused because its sender was removed. The caller writes it as `{"why":"removed"}`, and `{}` without it. */
+  why?: "removed";
+}
+
+/** The notices for one prompt a removal stopped before it ran, with the channel the prompt is in (the caller's own map of channels is cleared at every rest). */
+export interface Refused {
+  channel: Bytes;
+  notices: Notice[];
 }
 
 /** What reading one message asks of the caller: queue the notices; run `run`, then `answered`; `wait` leaves the message to be read again. */
@@ -78,7 +89,8 @@ export class BotReader {
   #incarnation: Bytes;
   #run: Run;
   #pending = new Map<string, Prompt>(); // prompts whose start the bot has written
-  #late = new Map<string, { re: Reference; thread: Reference | undefined }>(); // prompts of another incarnation, which it does not run
+  #late = new Map<string, { re: Reference; thread: Reference | undefined; channel: Bytes }>(); // prompts of another incarnation, which it does not run
+  #gone = new Set<string>(); // the devices the log removed, `idKey` of their ids: memory, the reading says it again from position 0, and a rewind does not clear it
   #requests = new Set<string>(); // the requests (kind 9) it wrote and has read in this pass: what a reply may name
   #said = new Set<string>(); // the cuts said in this run
 
@@ -131,6 +143,10 @@ export class BotReader {
       this.decided.set(key, "cut"); // a start of an earlier run: it was cut, or its answer comes next
       return this.#cut(re, thread);
     }
+    if (this.#gone.has(idKey(prompt.ref.device))) {
+      this.#pending.delete(key); // its sender was removed after the bot read it: not handed on (a pass read again meets the removal before the start)
+      return { notices: this.#removed(prompt.ref, prompt.thread) };
+    }
     this.decided.set(key, "started");
     this.#pending.delete(key); // handed on: `decided` holds the key now
     return { notices: [], run: prompt };
@@ -157,7 +173,7 @@ export class BotReader {
     if (this.decided.get(key) === "cut") return this.#cut(re, h.thread); // its store holds the cut, whose start a relay that went back may lack
     if (this.decided.has(key) || this.#pending.has(key) || this.#late.has(key)) return NONE;
     if (h.kind === 2 && !bytesEqual(h.incarnation, this.#incarnation)) {
-      this.#late.set(key, { re, thread: h.thread }); // taken before the relay last started: perhaps run under it
+      this.#late.set(key, { re, thread: h.thread, channel: h.channel }); // taken before the relay last started: perhaps run under it
       return NONE;
     }
     // Readable: a recipient that holds the key, and every file named is held and opens (5.12, point 7).
@@ -192,18 +208,61 @@ export class BotReader {
     return { notices: [{ kind: 3, re, thread: h.thread, name: this.#platform.random(16) }] }; // it acts when it reads this back
   }
 
-  /** The bot's own close ended the run of `re` (in `thread`, if it is in one) before its answer (a deletion's): it is said cut, as a restart's would, and never answered. */
-  cutNow(re: Reference, thread?: Reference): Notice[] {
+  /**
+   * The log removed `devices` (a `remove`, or a `reset` that drops them), read at its place in the sequence. Returns the devices not removed before, which
+   * the caller stops the work of once (a pass read again from 0 says the removal again), and a notice for each prompt of theirs the bot has read and not
+   * handed on: the start is written and not read back, or it was taken under another incarnation. Each is decided `removed`; one the store already decided
+   * is left (a deletion's `cutNow` can leave a key pending). A prompt past its hand-on is the caller's, `refuse` and its stop.
+   */
+  removed(devices: Bytes[]): { devices: Bytes[]; refused: Refused[] } {
+    const fresh = devices.filter((d) => !this.#gone.has(idKey(d)));
+    for (const d of fresh) this.#gone.add(idKey(d));
+    const refused: Refused[] = [];
+    for (const [key, prompt] of this.#pending) {
+      if (!this.#gone.has(idKey(prompt.ref.device)) || this.decided.has(key)) continue;
+      this.#pending.delete(key);
+      refused.push({ channel: prompt.channel, notices: this.#removed(prompt.ref, prompt.thread) });
+    }
+    for (const [key, { re, thread, channel }] of this.#late) {
+      if (!this.#gone.has(idKey(re.device)) || this.decided.has(key)) continue;
+      this.#late.delete(key);
+      refused.push({ channel, notices: this.#removed(re, thread) });
+    }
+    return { devices: fresh, refused };
+  }
+
+  /**
+   * The caller's hand-on of `run` (it was decided started): `undefined` when its sender is not removed, so the caller goes on; otherwise the notices to queue
+   * (empty when the store already decided it another way, a cut by a deletion), and the caller does not hand it on.
+   */
+  refuse(run: Prompt): Notice[] | undefined {
+    if (!this.#gone.has(idKey(run.ref.device))) return undefined;
+    if (this.decided.get(refKey(run.ref)) !== "started") return [];
+    return this.#removed(run.ref, run.thread);
+  }
+
+  #removed(re: Reference, thread: Reference | undefined): Notice[] {
+    this.decided.set(refKey(re), "removed");
+    return [{ kind: 7, re, thread, name: unreadName(this.#platform, re), why: "removed" }];
+  }
+
+  /**
+   * The bot's own close ended the run of `re` (in `thread`, if it is in one) before its answer (a deletion's, or a removal's, which says `why`): it is said
+   * cut, as a restart's would, and never answered.
+   */
+  cutNow(re: Reference, thread?: Reference, why?: "removed"): Notice[] {
     this.decided.set(refKey(re), "cut");
-    return this.#cut(re, thread).notices;
+    return this.#cut(re, thread, why).notices;
   }
 
   /** The bot says a run was cut, in a message named after the prompt, once in a run. */
-  #cut(re: Reference, thread: Reference | undefined): Step {
+  #cut(re: Reference, thread: Reference | undefined, why?: "removed"): Step {
     const key = refKey(re);
     if (this.#said.has(key)) return NONE;
     this.#said.add(key);
-    return { notices: [{ kind: 6, re, thread, name: cutName(this.#platform, re) }] };
+    return {
+      notices: [{ kind: 6, re, thread, name: cutName(this.#platform, re), ...(why && { why }) }],
+    };
   }
 
   /**

@@ -1003,21 +1003,74 @@ test("a word answered while the report of a background task is awaited leaves th
 });
 
 /** A `!command` typed in the thread of an ended session, its confirmation raised and answered with `run`, then the bot's answer. */
-function confirmed(run: boolean) {
+function confirmed(run: boolean, mark = "") {
   const { deck, root, pass } = ended();
   const typed = word(deck, root, "!rm -rf build", 20);
   const asked = { request: shell("rm -rf build"), title: "Run?" };
-  const request = deck.send(9, ONE, BOT, asked, 22, { re: typed, thread: root });
+  // `mark` is written before the body's JSON as a bot could, which the page's reader accepts when it is a byte order mark.
+  const request =
+    mark === ""
+      ? deck.send(9, ONE, BOT, asked, 22, { re: typed, thread: root })
+      : deck.send(9, ONE, BOT, mark + JSON.stringify({ thread: keyOf(root), ...asked }), 22, {
+          re: typed,
+          thread: root,
+        });
   pass();
   deck.send(10, ONE, ALICE, { answer: { type: "shell", run } }, 30, { re: request, thread: root });
   pass();
   deck.send(5, ONE, BOT, { markdown: "" }, 30, { re: request, thread: root });
   deck.answer(typed, root, ONE, 31);
-  return { deck, root, typed, told: pass() };
+  return { deck, root, typed, pass, told: pass() };
 }
 
 test("a !command the owner declines ran no turn and raises nothing", () => {
   assert.deepEqual(confirmed(false).told, []);
+});
+
+// Advisory vvg6, F35: a bot's request that starts with U+FEFF reads and is drawn as any other, and must be read the same here.
+test("a declined !command whose request starts with a byte order mark is read as any other, and the pass ends", () => {
+  const { told, pass } = confirmed(false, "\ufeff");
+  // Read as declined: a command that was not found would raise done at the bot's answer, as in the test of `confirmed(true)`.
+  assert.deepEqual(told, [], "nothing ran, so nothing is raised");
+  assert.doesNotThrow(pass);
+});
+
+test("a thread that cannot be read leaves the others of the pass told", () => {
+  const deck = new Deck();
+  const old = deck.reading;
+  const broken = waiting(deck, ONE, 10);
+  const found = waiting(deck, ONE, 20);
+  const channel = deck.reading.channels.get(ONE_ID);
+  assert.ok(channel);
+  const threads = new Map(channel.threads);
+  const thread = threads.get(keyOf(broken.root));
+  assert.ok(thread);
+  threads.set(
+    keyOf(broken.root),
+    Object.defineProperty({ ...thread }, "items", {
+      get() {
+        throw new Error("a thread that cannot be read");
+      },
+    }),
+  );
+  const now = { ...deck.reading, channels: new Map([[ONE_ID, { ...channel, threads }]]) };
+  assert.deepEqual(told(old, now), [waits(deck, ONE, found)]);
+  // The error is not lost: it is returned beside the changes, for the notifier to throw after it applied them.
+  const known = {
+    seen: seenOf(old),
+    heads: headsOf(old),
+    raised: new Set<string>(),
+    again: new Set<string>(),
+    held: new Map(),
+  };
+  assert.deepEqual(changes(old, now, known).failed, {
+    error: new Error("a thread that cannot be read"),
+  });
+  assert.equal(
+    changes(old, deck.reading, known).failed,
+    undefined,
+    "every thread judged: no error",
+  );
 });
 
 test("a !command the owner runs raises done at its answer", () => {

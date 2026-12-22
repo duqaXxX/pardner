@@ -22,6 +22,7 @@ import {
   showAllWords,
   statusWords,
   topMatchesWords,
+  unreadableChannelsWords,
   unsearchedWords,
 } from "../../../app/pages/shell/search/words.ts";
 import { A, ALICE, nameOf } from "./rig.ts";
@@ -99,6 +100,8 @@ test("the full list says what the design says", () => {
   assert.equal(searchedWords(12), "Searched all messages · 12 results");
   assert.equal(unsearchedWords(1), "1 message could not be searched");
   assert.equal(unsearchedWords(3), "3 messages could not be searched");
+  assert.equal(unreadableChannelsWords(1), "1 channel could not be searched");
+  assert.equal(unreadableChannelsWords(2), "2 channels could not be searched");
 });
 
 test("the From menu's entries are told apart by their senders: bots that share a name, or take one of the menu's own, are each an entry and each is the chip's word", () => {

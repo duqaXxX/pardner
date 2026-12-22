@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
+  indented,
   type OwnerRequest,
   ownerRequestOf,
   readOwnerRequest,
@@ -365,6 +366,33 @@ test("a request nested far past what the reader can walk has no controls and thr
   // A body that is deep where nothing is read (a field the card ignores) is as unreadable.
   const ignored = `{"request":{"type":"shell","command":"ls","folder":".","x":${"[".repeat(600)}0${"]".repeat(600)}}}`;
   assert.equal(readOwnerRequest(ignored), undefined);
+});
+
+// Advisory vvg6, F26: a body of one frame (1 MiB) nested 509 levels with a leaf on each of thousands of lines writes about half a billion
+// characters. The tests pass a small limit, so none builds that case.
+const wide = (levels: number, leaves: number) =>
+  `{"request":{"type":"permission","toolName":"T","input":{"k":${"[".repeat(levels)}${"0,".repeat(leaves)}0${"]".repeat(levels)}}}}`;
+
+test("indented writes nothing past its limit: the text of a wide, deep value is cut to none", () => {
+  const value = JSON.parse(`${"[".repeat(300)}${"0,".repeat(3000)}0${"]".repeat(300)}`);
+  const whole = indented(value, Number.POSITIVE_INFINITY);
+  assert.ok(whole !== undefined && whole.length > 1_000_000, "the value alone is long");
+  assert.equal(indented(value, 1000), undefined);
+  assert.equal(indented(value, whole.length - 1), undefined, "one character short");
+  assert.equal(indented(value, whole.length), whole, "the limit itself is kept");
+  assert.equal(indented([], 4), "[\n\n]", "an empty list is two line ends");
+  assert.equal(indented({ a: 1 }, 13), '{\n  "a" : 1\n}');
+  assert.equal(indented({ a: 1 }, 12), undefined);
+});
+
+test("a request whose input is longer than the limit has no controls", () => {
+  const json = wide(300, 3000);
+  assert.equal(readOwnerRequest(json)?.is, "permission", "it reads while the limit is the default");
+  assert.equal(readOwnerRequest(json, 1000), undefined);
+  // A plan, a title or a description does not make it readable: the input is what the owner allows.
+  const withPlan = json.replace('"toolName":"T"', '"toolName":"T","plan":"p","title":"t"');
+  assert.equal(readOwnerRequest(withPlan, 1000), undefined);
+  assert.equal(readOwnerRequest(nested(2, "0"), 1000)?.is, "permission", "a short one is read");
 });
 
 test("a message exposes its request", () => {

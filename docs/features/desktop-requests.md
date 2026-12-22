@@ -189,6 +189,9 @@ The functions of this page:
   the still mark of a `Queued` row, and no detail, no running time and no `Stop`. They come back with the bot.
 - `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
   names that prompt. A text of the bot written after it is no sign of it.
+- An ended row whose newest prompt a bot stopped or refused because the device that sent it was removed keeps the pill
+  `Interrupted` or `Not run`, and its detail says why in place of the last reply: `Stopped: the device that started it
+  was removed.` or `Not run: the device that sent it was removed.`
 - With the panel open the pill of a row with no answer to give goes where the row is narrow,
   before the detail does, which keeps about eight characters, and `Stop` is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers

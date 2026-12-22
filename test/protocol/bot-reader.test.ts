@@ -967,6 +967,232 @@ test("paged history 4.7: a cut and a not-read notice take the thread of the prom
   assert.deepEqual(threadsOf(unread.seq, 7, unreadPrompt), [rootHex], "the not-read notice");
 });
 
+// A removed device's authority (design 2026-12-22, M2; advisory GHSA-6w55-5m3h-wwr7).
+test("removal: a pending prompt of a removed device is decided `removed` and said not read, with its own channel; its start, read back, runs nothing [model]", () => {
+  const { app, bot, seq } = world();
+  const other = fill(7, 32);
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc, other);
+  bot.read(seq); // pending, its start in the outbox
+  const { devices, refused } = bot.reader.removed([app.id]);
+  assert.deepEqual(devices.map(hex), [hex(app.id)]);
+  assert.equal(refused.length, 1);
+  assert.equal(hex(refused[0]?.channel as Uint8Array), hex(other), "the prompt's own channel");
+  assert.deepEqual(
+    refused[0]?.notices.map((n) => [n.kind, hex(n.name)]),
+    [[7, hex(unreadName(bot.platform, ref(app, p)))]],
+  );
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "removed");
+  bot.flush(seq, E1, inc, other); // the start goes out and is read back
+  bot.read(seq);
+  assert.deepEqual(bot.ran, []);
+  assert.deepEqual(
+    bot.outbox.map((i) => i.kind),
+    [],
+    "no cut",
+  );
+});
+
+test("removal: only the devices not yet removed are returned, a replay of the removal says nothing more, and a new incarnation keeps the set", () => {
+  const { app, bot } = world();
+  const other = new Party();
+  assert.deepEqual(bot.reader.removed([app.id]).devices.map(hex), [hex(app.id)]);
+  assert.deepEqual(bot.reader.removed([app.id, other.id]).devices.map(hex), [hex(other.id)]);
+  bot.reader.newIncarnation(fill(2, 16));
+  assert.deepEqual(bot.reader.removed([app.id, other.id]).devices, [], "a rewind says it again");
+});
+
+test("removal: a prompt another incarnation left aside is decided `removed` too, and keeps its channel", () => {
+  const { app, seq } = world();
+  const later = fill(2, 16);
+  const bot = new Bot(later).owns(app);
+  const other = fill(7, 32);
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc, other); // built under the earlier incarnation
+  bot.read(seq);
+  const { refused } = bot.reader.removed([app.id]);
+  assert.equal(hex(refused[0]?.channel as Uint8Array), hex(other));
+  assert.deepEqual(
+    refused[0]?.notices.map((n) => n.kind),
+    [7],
+  );
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "removed");
+  assert.deepEqual(bot.reader.caughtUp(), [], "said once, and not again as a plain not-read");
+});
+
+test("removal: what the store already decided is left as it is", () => {
+  const { app, bot, seq } = world();
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc);
+  bot.read(seq);
+  bot.reader.decided.set(refKey(ref(app, p)), "cut"); // a deletion's cutNow can leave the key pending
+  assert.deepEqual(bot.reader.removed([app.id]).refused, []);
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "cut");
+});
+
+test("removal: a prompt of a device that is not removed is not touched", () => {
+  const { app, bot, seq } = world();
+  const second = new Party();
+  const q = app.say({ kind: 2, to: bot.id, content: "q" });
+  app.flush(seq, E1, inc);
+  bot.read(seq);
+  assert.deepEqual(bot.reader.removed([second.id]).refused, []);
+  assert.equal(bot.reader.decided.get(refKey(ref(app, q))), undefined);
+});
+
+test("removal: the decision `removed` survives a restart, and the start of the earlier run read after it is no cut", () => {
+  const { app, bot, seq } = world();
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc);
+  bot.read(seq);
+  bot.reader.removed([app.id]);
+  bot.flush(seq, E1, inc); // the start of this run lands
+  bot.restart();
+  bot.read(seq);
+  assert.deepEqual(bot.ran, []);
+  assert.deepEqual(
+    bot.outbox.map((i) => i.kind),
+    [],
+    "read again under a new run: not a cut",
+  );
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "removed");
+});
+
+test("removal: `refuse` at the hand-on decides `removed` in place of `started` and gives the notice; a prompt of an active device is not refused", () => {
+  const { app, bot, seq } = world();
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc);
+  bot.read(seq);
+  bot.flush(seq, E1, inc);
+  const step = bot.reader.read(seq.items[seq.items.length - 1] as Message, bot.place, bot.fetch);
+  const run = step.run;
+  assert.ok(run, "its start read back: handed on, decided started");
+  assert.equal(bot.reader.refuse(run), undefined, "its sender is active");
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "started");
+  bot.reader.removed([app.id]);
+  const notices = bot.reader.refuse(run);
+  assert.deepEqual(
+    notices?.map((n) => [n.kind, hex(n.name)]),
+    [[7, hex(unreadName(bot.platform, ref(app, p)))]],
+  );
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "removed");
+  assert.deepEqual(bot.reader.refuse(run), [], "said once: a second call has nothing to say");
+});
+
+test("removal: `refuse` leaves a cut as it is and says nothing for it", () => {
+  const { app, bot, seq } = world();
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc);
+  bot.read(seq);
+  bot.flush(seq, E1, inc);
+  const run = bot.reader.read(seq.items[seq.items.length - 1] as Message, bot.place, bot.fetch).run;
+  assert.ok(run);
+  bot.reader.cutNow(run.ref, run.thread);
+  bot.reader.removed([app.id]);
+  assert.deepEqual(bot.reader.refuse(run), []);
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "cut");
+});
+
+test("removal: a start read back for a prompt whose sender is removed is refused when the removal came first (a pass read again)", () => {
+  const { app, bot, seq } = world();
+  const p = app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc);
+  bot.reader.removed([app.id]); // the removal of an earlier pass, whose set a rewind keeps
+  bot.read(seq); // the prompt at its place, where the log still shows its sender active
+  bot.flush(seq, E1, inc);
+  const step = bot.reader.read(seq.items[seq.items.length - 1] as Message, bot.place, bot.fetch);
+  assert.equal(step.run, undefined, "not handed on");
+  assert.deepEqual(
+    step.notices.map((n) => n.kind),
+    [7],
+  );
+  assert.equal(bot.reader.decided.get(refKey(ref(app, p))), "removed");
+});
+
+/** The run of one prompt of the app, handed on. */
+function handedOn() {
+  const w = world();
+  w.app.say({ kind: 2, to: w.bot.id, content: "p" });
+  w.app.flush(w.seq, E1, inc);
+  w.bot.read(w.seq);
+  w.bot.flush(w.seq, E1, inc);
+  const run = w.bot.reader.read(
+    w.seq.items[w.seq.items.length - 1] as Message,
+    w.bot.place,
+    w.bot.fetch,
+  ).run;
+  assert.ok(run, "handed on");
+  return { ...w, run };
+}
+
+test("removal: a cut says why only when the caller gives the reason, so a deletion's cut and a restart's do not", () => {
+  const plain = handedOn();
+  assert.deepEqual(
+    plain.bot.reader.cutNow(plain.run.ref, plain.run.thread).map((n) => [n.kind, n.why]),
+    [[6, undefined]],
+  );
+  const removed = handedOn();
+  assert.deepEqual(
+    removed.bot.reader
+      .cutNow(removed.run.ref, removed.run.thread, "removed")
+      .map((n) => [n.kind, n.why]),
+    [[6, "removed"]],
+  );
+});
+
+test("removal: a prompt not handed on, one refused at its hand-on and a start read after the removal are said not run with the reason", () => {
+  const { app, bot, seq } = world();
+  app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc, fill(7, 32));
+  bot.read(seq);
+  assert.deepEqual(
+    bot.reader.removed([app.id]).refused.flatMap((r) => r.notices.map((n) => [n.kind, n.why])),
+    [[7, "removed"]],
+  );
+  const hand = handedOn();
+  hand.bot.reader.removed([hand.app.id]);
+  assert.deepEqual(
+    hand.bot.reader.refuse(hand.run)?.map((n) => [n.kind, n.why]),
+    [[7, "removed"]],
+  );
+  const after = world();
+  after.app.say({ kind: 2, to: after.bot.id, content: "p" });
+  after.app.flush(after.seq, E1, inc);
+  after.bot.reader.removed([after.app.id]);
+  after.bot.read(after.seq);
+  after.bot.flush(after.seq, E1, inc);
+  const step = after.bot.reader.read(
+    after.seq.items[after.seq.items.length - 1] as Message,
+    after.bot.place,
+    after.bot.fetch,
+  );
+  assert.deepEqual(
+    step.notices.map((n) => [n.kind, n.why]),
+    [[7, "removed"]],
+  );
+});
+
+test("removal: a prompt another incarnation left aside is said not run with the reason, and one said at the end for any other reason has none", () => {
+  const { app, seq } = world();
+  const bot = new Bot(fill(2, 16)).owns(app);
+  app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc, fill(7, 32)); // built under the earlier incarnation
+  bot.read(seq);
+  assert.deepEqual(
+    bot.reader.removed([app.id]).refused.flatMap((r) => r.notices.map((n) => n.why)),
+    ["removed"],
+  );
+  const other = world();
+  const later = new Bot(fill(2, 16)).owns(other.app);
+  other.app.say({ kind: 2, to: later.id, content: "p" });
+  other.app.flush(other.seq, E1, inc);
+  later.read(other.seq);
+  assert.deepEqual(
+    later.reader.caughtUp().map((n) => [n.kind, n.why]),
+    [[7, undefined]],
+  );
+});
+
 test("thread state design 4: a state field of an app, whatever its value, reaches no turn at the bot's reader, and the bot writes nothing back", () => {
   for (const state of WORK_STATES) {
     const { app, bot, seq } = world();

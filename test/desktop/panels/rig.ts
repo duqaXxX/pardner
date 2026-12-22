@@ -171,6 +171,7 @@ export function exchangeRig(
     fake.emit("link:channels", {
       outboxes: {},
       faulted: [],
+      unreadable: [],
       undelivered: {
         [channel]: refused.map((name) => ({
           name,

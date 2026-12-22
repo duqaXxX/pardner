@@ -258,6 +258,7 @@ test("the app's head writes the thread's note through channels:send and shows it
   await page.emit("link:channels", {
     outboxes: { [CHANNEL_ID]: [item] },
     faulted: [],
+    unreadable: [],
     undelivered: {},
   });
   await frames(page);

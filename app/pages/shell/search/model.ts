@@ -69,6 +69,8 @@ export interface SearchSnapshot {
   readonly progress: number;
   /** The messages the run could not open: no key for their epoch, a body that does not open, or a batch the link refused. */
   readonly unsearched: number;
+  /** The channels of the scope the link could not read, so that none of their messages was listed: told with the list, 0 until it is known. */
+  readonly unreadable: number;
 }
 
 export interface SearchStore {
@@ -163,6 +165,7 @@ export function createSearch(options: SearchOptions): SearchStore {
   /** The extra positions of the batch out (roots no candidate stands for), by position: no `total`, no `opened`, no progress. */
   const roots = new Map<number, Root>();
   const unsearchedBy = new Map<Hex, Set<number>>();
+  let unreadable = 0;
   const cache = new Map<number, Entry>();
   const channels = new Set<Hex>();
   /** The run that goes now, undefined when none does: every continuation checks it after each await. */
@@ -204,6 +207,7 @@ export function createSearch(options: SearchOptions): SearchStore {
       total,
       progress: !listed ? 0 : total === 0 ? 1 : opened / total,
       unsearched: [...unsearchedBy.values()].reduce((sum, set) => sum + set.size, 0),
+      unreadable,
     };
     return snap;
   }
@@ -235,6 +239,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     total = 0;
     titles.clear();
     unsearchedBy.clear();
+    unreadable = 0;
     deleted.clear();
     state = "listing";
     changed();
@@ -252,6 +257,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     opened = 0;
     total = 0;
     unsearchedBy.clear();
+    unreadable = 0;
     state = "idle";
     if (cache.size > 0) stopTimer = clock.after(LIFETIME, clearCache);
     changed();
@@ -266,6 +272,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     total = 0;
     titles.clear();
     unsearchedBy.clear();
+    unreadable = 0;
     clearCache();
     state = isOpen ? "stopped" : "idle";
     changed();
@@ -296,7 +303,10 @@ export function createSearch(options: SearchOptions): SearchStore {
       })
       .catch(() => FAILED);
     if (active !== run) return;
-    if (outcome.is === "candidates") return begin(outcome.list);
+    if (outcome.is === "candidates") {
+      unreadable = outcome.unreadable ?? 0;
+      return begin(outcome.list);
+    }
     // No link yet (the connection is starting) or one not ready: the run waits for its `loaded`.
     if (outcome.is === "ended" || outcome.why === "not-ready") {
       if (loads !== seen) return list(run);
