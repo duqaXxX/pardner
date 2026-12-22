@@ -293,7 +293,7 @@ test("writeDraft refuses a note: only writeNote, which knows the sender, writes 
 test("a state is the field message of its thread's root: kind 11, its re the sender and the root's state name, its content padded to 32 bytes", () => {
   const self = bytes("a1".repeat(32));
   const rootRef = { device: bytes(root.device), name: bytes(root.name) };
-  for (const state of ["active", "verify", "done"] as const) {
+  for (const state of ["active", "verify", "publish", "done"] as const) {
     const made = writeState(nodePlatform, self, { is: "state", channel, thread: root, state });
     assert.ok(made.is === "draft", state);
     assert.deepEqual(made.channel, bytes(channel));

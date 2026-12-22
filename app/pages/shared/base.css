@@ -145,7 +145,8 @@ select:disabled {
  * The pointing hand (#133). The three rules never match the same element,
  * so their order decides nothing: `:is()` and `:not()` take the most specific selector of their list, which
  * would let `a[href]` beat a disabled rule written alone. A disabled element keeps the arrow and a text field
- * the text cursor; anything else inherits the cursor of what holds it.
+ * the text cursor; anything else inherits the cursor of what holds it. A fourth rule, further down, gives
+ * the arrow back to the parts of a message block that act on their own: it has the same specificity and wins by coming later.
  */
 :is(
     button,
@@ -163,6 +164,7 @@ select:disabled {
     select,
     .pd-issue-box,
     .pd-recovery-tick,
+    .pd-block[data-opens],
     input[type="checkbox"],
     input[type="radio"],
     input[type="button"],
@@ -176,6 +178,13 @@ select:disabled {
 
 :is(:disabled, [aria-disabled="true"]) {
   cursor: default;
+}
+
+/* A message with a thread opens it from a click (`conversation/block.tsx`): the hand shows over the whole block (the list above), its text
+   and the empty space right of a short line included, and the parts a click does not open from take the arrow back. `cursor` is inherited,
+   so each is set on the part; an `img` is always inside one, and a button or a link in them keeps the hand of the rule above. */
+.pd-block[data-opens] :is(.pd-msg-name, .pd-avatar, .pd-block-word, .pd-state-control, .pd-files, [popover]) {
+  cursor: auto;
 }
 
 /* While a row of the sidebar is dragged (`sidebar/drag.ts`) the pointer is the arrow wherever it is, over the rules above: the hand would

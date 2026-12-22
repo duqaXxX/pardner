@@ -17,6 +17,9 @@ import {
 } from "../../../app/pages/requests/board/board.ts";
 import {
   type Chip,
+  type Detail,
+  detailParts,
+  detailWords,
   isBold,
   isPill,
   type Row,
@@ -166,6 +169,7 @@ test("a thread at rest is in the group of its state; one that waits or runs is n
   const deck = new Deck();
   deck.ended("none written", ONE, 0, 10);
   deck.state(deck.ended("checked", ONE, 2, 20), ONE, "verify", 900);
+  deck.state(deck.ended("ready", ONE, 3, 25), ONE, "publish", 900);
   done(deck, "closed", ONE, 4, 30);
   deck.state(deck.ended("from a newer app", ONE, 6, 40), ONE, "shipped", 900);
   deck.state(deck.waiting("asks", bash("x"), ONE, 8, 50), ONE, "done", 900);
@@ -175,12 +179,13 @@ test("a thread at rest is in the group of its state; one that waits or runs is n
   const board = built(deck);
   assert.deepEqual(titles(board.active), ["from a newer app", "none written"]);
   assert.deepEqual(titles(board.verify), ["checked"]);
+  assert.deepEqual(titles(board.publish), ["ready"]);
   assert.deepEqual(titles(board.done), ["closed"]);
   assert.deepEqual(titles(board.waiting), ["asks"]);
   assert.deepEqual(titles(board.running), ["turning"]);
   assert.deepEqual(
-    [...board.active, ...board.verify, ...board.done].map((row) => row.group),
-    ["active", "active", "verify", "done"],
+    [...board.active, ...board.verify, ...board.publish, ...board.done].map((row) => row.group),
+    ["active", "active", "verify", "publish", "done"],
   );
 });
 
@@ -684,6 +689,33 @@ test("the bot's title says bypass follows: the notice says it first, and the age
   assert.equal(noticeOf(forged, "Allow Bash?"), undefined);
 });
 
+test("a detail's parts come in the order they are read, with the dot between what is left out and the subject", () => {
+  const notice = { fixed: "+2 more", names: "limit, query" };
+  const tool: Detail = { text: "mcp__server__search", monospaced: false, notice };
+  assert.deepEqual(detailParts(tool), [
+    { is: "subject", text: "mcp__server__search", monospaced: false },
+    { is: "dot" },
+    { is: "notice", notice },
+  ]);
+  const command: Detail = { lead: "Bash", text: "npm test", monospaced: true, notice };
+  assert.deepEqual(detailParts(command), [
+    { is: "lead", text: "Bash" },
+    { is: "notice", notice },
+    { is: "dot" },
+    { is: "subject", text: "npm test", monospaced: true },
+  ]);
+  assert.deepEqual(detailParts({ lead: "Bash", text: "ls", monospaced: true }), [
+    { is: "lead", text: "Bash" },
+    { is: "subject", text: "ls", monospaced: true },
+  ]);
+  assert.deepEqual(detailParts({ text: "ls", monospaced: true }), [
+    { is: "subject", text: "ls", monospaced: true },
+  ]);
+  // What is spoken is the same words with no joint.
+  assert.deepEqual(detailWords(command), ["Bash", "+2 more: limit, query", "npm test"]);
+  assert.deepEqual(detailWords(tool), ["mcp__server__search", "+2 more: limit, query"]);
+});
+
 test("a long command with line breaks is cut after they are written and keeps its end", () => {
   const deck = new Deck();
   deck.waiting("long", bash(`${"a\n".repeat(3000)}TAILMARK`), ONE, 0, 10);
@@ -1026,14 +1058,26 @@ test("no done row is on screen while Done is folded, and open it shows as many a
   assert.equal(visible(board, 20).length, 14);
 });
 
-test("the rows on screen are waiting, running, to verify, active, then done", () => {
+test("the rows on screen are waiting, running, to verify, to publish, active, then done", () => {
   const deck = new Deck();
   done(deck, "d", ONE, 30, 40);
+  deck.state(deck.ended("p", ONE, 22, 27), ONE, "publish", 900);
   deck.state(deck.ended("v", ONE, 20, 25), ONE, "verify", 900);
   deck.ended("a", ONE, 10, 15);
   deck.waiting("w", bash("x"), ONE, 0, 1);
   deck.start(deck.prompt("r", ONE, 2), ONE, 3);
-  assert.deepEqual(titles(visible(built(deck), 20)), ["w", "r", "v", "a", "d"]);
+  assert.deepEqual(titles(visible(built(deck), 20)), ["w", "r", "v", "p", "a", "d"]);
+});
+
+test("a board of only To publish rows has rows on screen, so it is not the empty board", () => {
+  const deck = new Deck();
+  deck.state(deck.ended("first", ONE, 0, 10), ONE, "publish", 900);
+  deck.state(deck.ended("second", ONE, 1, 20), ONE, "publish", 900);
+  const board = built(deck);
+  assert.deepEqual(titles(visible(board, 0)), ["second", "first"]);
+  // `blank` in view.tsx is `visible(...).length === 0 && board.done.length === 0`.
+  assert.equal(board.done.length, 0);
+  assert.notEqual(visible(board, 0).length, 0);
 });
 
 // MARK: what the history's board go reads

@@ -292,6 +292,8 @@ test("the state is what the newest state field of an app device says, by positio
   assert.equal(stateOf(talk), undefined);
   field(talk, "state", { state: "verify" }, ALICE);
   assert.equal(stateOf(talk), "verify");
+  field(talk, "state", { state: "publish" }, BOB);
+  assert.equal(stateOf(talk), "publish");
   field(talk, "state", { state: "done" }, BOB);
   assert.equal(stateOf(talk), "done");
   field(talk, "state", { state: "active" }, ALICE);

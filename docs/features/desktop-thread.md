@@ -17,7 +17,7 @@ The functions of this page:
 - [The Electron app gives a thread a window of its own](#the-electron-app-gives-a-thread-a-window-of-its-own)
 - [The Electron app's thread column shows the session's title and data at its head](#the-electron-apps-thread-column-shows-the-sessions-title-and-data-at-its-head)
 - [The Electron app's thread column keeps a note on a thread](#the-electron-apps-thread-column-keeps-a-note-on-a-thread)
-- [The Electron app gives a thread a status: Active, To verify or Done](#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done)
+- [The Electron app gives a thread a status: Active, To verify, To publish or Done](#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
 - [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
 - [The Electron app's thread column stays at its end](#the-electron-apps-thread-column-stays-at-its-end)
@@ -112,10 +112,10 @@ The functions of this page:
 ### Details
 
 - The head holds the session's title on one line, once the bot has sent one.
-- Its `…` button (`Thread actions`) offers, for a session, [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done),
+- Its `…` button (`Thread actions`) offers, for a session, [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done),
   then [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a
   device of the person wrote the opening message, `Delete Thread…`. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
-  once the app holds the opening message, before the `ⓘ` the status tag of a `To verify` or `Done` thread (in the right column with the panel selector the tag ends the title's line under it), and before them the magnifier `Search in this thread`, which opens
+  once the app holds the opening message, before the `ⓘ` the status tag of a `To verify`, `To publish` or `Done` thread (in the right column with the panel selector the tag ends the title's line under it), and before them the magnifier `Search in this thread`, which opens
   [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
@@ -187,7 +187,7 @@ The functions of this page:
   `A newer note cannot be read on this device.` and is not saved.
 - The note is no message of the thread: it draws no row and counts as no reply.
 
-## The Electron app gives a thread a status: Active, To verify or Done
+## The Electron app gives a thread a status: Active, To verify, To publish or Done
 
 - Test suite: `test/desktop/thread/state.window.ts`, `test/desktop/conversation/state.window.ts`, `test/desktop/shared/state.test.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/protocol/app-link-paged.test.ts`
 - Probe: n/a: the app does not use the SDK
@@ -196,12 +196,15 @@ The functions of this page:
 
 ### Details
 
-- A session's thread is `Active`, `To verify` or `Done`. A thread nobody has set is `Active`.
+- A session's thread is `Active`, `To verify`, `To publish` or `Done`. A thread nobody has set is `Active`. `To publish` is open like `To verify`:
+  its thread is downloaded whole.
 - You change it from a menu: a right click on the session's block in the channel, on its row of the sessions board or
-  on its opening message in the thread column offers `Status`, and so does the thread's `…` button. The three values
+  on its opening message in the thread column offers `Status`, and so does the thread's `…` button. The four values
   are listed with the current one checked, and a pick saves it.
-- A tag says `To verify` or `Done`: beside the thread's summary under the opening message and in the thread's head. It is
+- A tag says `To verify`, `To publish` or `Done`: beside the thread's summary under the opening message and in the thread's head. It is
   no button, and an `Active` thread has none. The thread's row of the sessions board draws no tag: its group says it, unless the row waits or runs.
+  Each word has its own colour in both themes: `To verify` is violet, `To publish` cyan and `Done` green, none of the blue, amber or red
+  that other pills of the app use. In the channel the tag of a `Done` thread is dimmed with the rest of the finished thread's block.
 - The status is yours to set. A message, a command, an answer to a request or the end of a run leaves it as it is, so a
   `Done` thread you write in stays `Done`. The bot does not see it, and it can be set while the bot is offline or
   removed.
@@ -280,7 +283,7 @@ The functions of this page:
 - A message and an answer offer what they offer in
   [the conversation](desktop-conversation.md#the-electron-apps-context-menus-copy-a-message-and-offer-its-deletion),
   with `Delete Thread…` on the opening message. Text is selected one message at a time, as there.
-- On a session's thread the opening message offers [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) first; no other message does.
+- On a session's thread the opening message offers [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done) first; no other message does.
 - A bot's notice offers `Copy` of its whole text and the deletion.
 - A call, a fold, a preview and a request offer `Delete…` of their exchange alone.
 - A scheduled run's line, a count of messages that cannot be read, a day word and the count of replies have no

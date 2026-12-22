@@ -1,0 +1,43 @@
+/*
+ * The popover of a menu bar panel's row (`peek.tsx`): the whole title of a row that cuts it, over the title itself, so that a cut title
+ * looks as if it grows in place, downward, up to three lines. Its top-left corner is the title's, moved out by its own border and padding
+ * so that its text stands where the row's title text does, and its right edge is the title box's, never further right, so that no end of
+ * the cut title shows beside it and the row's time and buttons are not reached. It may cover the row's own place and step lines while it is open, and it takes no pointer, so a press goes
+ * through to what is under it.
+ */
+.pd-board-title {
+  anchor-name: var(--pd-title-anchor);
+}
+
+.pd-peek {
+  --pd-peek-border: 1px;
+  --pd-peek-pad-x: 10px;
+  --pd-peek-pad-y: 8px;
+  position-anchor: var(--pd-title-anchor);
+  inset: auto;
+  top: calc(anchor(top) - var(--pd-peek-border) - var(--pd-peek-pad-y));
+  left: calc(anchor(left) - var(--pd-peek-border) - var(--pd-peek-pad-x));
+  box-sizing: border-box;
+  width: calc(anchor-size(width) + var(--pd-peek-border) + var(--pd-peek-pad-x));
+  margin: 0;
+  padding: var(--pd-peek-pad-y) var(--pd-peek-pad-x);
+  border: var(--pd-peek-border) solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  white-space: normal;
+}
+
+.pd-peek-title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}

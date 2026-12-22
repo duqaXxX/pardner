@@ -12,7 +12,7 @@ import { isSession, type Thread } from "../shared/reading/thread.ts";
 import { STATE_WORDS, stateView } from "../shared/state/state.ts";
 
 /** What a channel shows until the owner changes it. */
-const SHOWN: readonly WorkState[] = ["active", "verify"];
+const SHOWN: readonly WorkState[] = ["active", "verify", "publish"];
 
 /** The states `channel` shows. */
 export const shownStates = (filters: Prefs["stateFilters"], channel: Hex): readonly WorkState[] =>

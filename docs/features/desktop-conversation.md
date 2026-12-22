@@ -45,8 +45,8 @@ The functions of this page:
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the time of the last reply, and `Running`
   or `Waiting for you`, or `Bot offline` while the session runs and its bot is not connected. A thread between people has
-  no avatar and no run state. Beside a session's summary stands a tag for [the thread's status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done)
-  when it is `To verify` or `Done`, and a right click on the block offers `Status`. A dot stands before the replies of a session that has ended, is not `Done` and has a
+  no avatar and no run state. Beside a session's summary stands a tag for [the thread's status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
+  when it is `To verify` (violet), `To publish` (cyan) or `Done` (green), and a right click on the block offers `Status`. A dot stands before the replies of a session that has ended, is not `Done` and has a
   reply you have not read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
@@ -62,10 +62,10 @@ The functions of this page:
 
 ### Details
 
-- The channel's header has a filter button, three lines that narrow. Its menu, headed `Status`, holds the three
-  [statuses](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done), each with a tick, and the last tick cannot be taken off. `Active` and `To verify` are ticked at each
+- The channel's header has a filter button, three lines that narrow. Its menu, headed `Status`, holds the four
+  [statuses](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done), each with a tick, and the last tick cannot be taken off. `Active`, `To verify` and `To publish` are ticked at each
   launch. The button is filled while the ticks differ from those, and its tooltip names them
-  (`Status: Active, To verify`, `Status: All`).
+  (`Status: Active, To verify, To publish`, `Status: All`).
 - A session's thread whose status is not ticked is hidden, its opening message and summary. A thread that runs or waits
   for you is shown whatever is ticked, and so is everything that is no session: a text between people, a typed word's
   answer.
@@ -74,7 +74,7 @@ The functions of this page:
 - A thread you open from the sessions board or from a search result, and the channel opened on it by `#channel`, tick
   its status for that channel.
 - The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
-  `Active` and `To verify`.
+  `Active`, `To verify` and `To publish`.
 - While `Done` is not ticked, the app does not download the channel's `Done` threads. Ticking it shows a spinner while
   the channel is read with them, from its newest message; unticking it lets the `Done` threads go from memory, but the
   one open in the panel. A search and the sessions board can still download `Done` threads.
@@ -130,7 +130,7 @@ The functions of this page:
   `Loading older messages`. The message in view stays where it is as they appear above it. When the first message
   is held the row goes.
 - The app also holds, whole, the old threads that are not `Done`, for their
-  [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done), while the channel's
+  [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done), while the channel's
   messages between them and the recent ones are missing. The channel does not draw them in place, so the list has no holes:
   each appears when the pages reach it. Above the row that loads older messages stand only those whose thread
   runs or waits, has an unread reply, is open or has its own window.
@@ -166,7 +166,7 @@ The functions of this page:
 
 ## The Electron app marks the message whose thread is open and says what became of a prompt
 
-- Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/conversation/model.test.ts`
+- Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/conversation/model.test.ts`, `test/desktop/conversation/open-click.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -176,6 +176,14 @@ The functions of this page:
 - A message under the pointer stands on a band across the column. A click on a summary opens its thread: the
   message keeps a stronger band and [the thread column](desktop-thread.md) opens beside the conversation. A thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead.
+- A click on a message that has a thread opens it as the summary does. It works on the whole block: the message's text and
+  the empty space to the right of a short line, its time, the blank part of its header, the room under its avatar, beside
+  its summary and at the edge of its band. The sender's name, the avatar, a link, a button, an image, a file card and the
+  strip it stands in, the status tag and the answer to a typed word act on their own and open nothing. A press that ends a
+  drag, such as one that selects text and lets go over the header, opens nothing and keeps the selection, and a copy of a
+  selection works as before. The pointer is a hand over the whole block, its text included, and the arrow over the name, the
+  avatar, the answer to a typed word, the status tag, the file cards and a popover (a button or a link keeps its own hand);
+  a message with no thread shows no hand. A right click keeps its menu, and the summary stays the way in from the keyboard.
 - Choosing another channel lets the open thread go. A reconnection that reads the channel again keeps it.
 - Above a summary, `Started` or `Interrupted` stands for a prompt the bot has started, or a run has cut, with no
   reply yet to show for it.
@@ -294,7 +302,7 @@ off in a channel the link stopped sending in. `← Results` stands before the na
   selects, or on a selection, `Copy` of the selected text stands before `Copy as Markdown`.
 - `Copy as Markdown` on a segment of an answer takes the whole answer.
 - A right click on a session's block, its opening message or its summary, offers
-  [`Status`](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) first.
+  [`Status`](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done) first.
 - Where your devices may delete the message, `Delete…` or `Delete Thread…` follows. A call's line, a fold and a preview
   offer `Delete…` of their exchange alone.
 - A menu answered after its message left the channel does nothing.

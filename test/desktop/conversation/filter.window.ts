@@ -59,14 +59,16 @@ async function app(deck: Deck, fixtures: Fixtures = {}): Promise<void> {
   await frames(page);
 }
 
-/** An open session, a done one and a text between people. */
+/** An open session, a done one, a text between people and a session set `To publish`. */
 function world() {
   const deck = new Deck();
   const open = deck.ended("still open", ONE, 10, 20);
   const closed = deck.ended("closed", ONE, 30, 40);
   deck.state(closed, ONE, "done", 41);
   const text = deck.send(1, ONE, 2, { text: "lunch?" }, 50);
-  return { deck, open, closed, text };
+  const ready = deck.ended("ready to publish", ONE, 60, 70);
+  deck.state(ready, ONE, "publish", 71);
+  return { deck, open, closed, text, ready };
 }
 
 /** Ticks or unticks `label` in the chip's menu. */
@@ -94,9 +96,10 @@ const opacity = (selector: string) =>
   page.eval<string>(`getComputedStyle(document.querySelector(${literal(selector)})).opacity`);
 
 test("a Done thread is hidden until Done is ticked, then dimmed; the chip names the ticks and they are kept for the channel", async () => {
-  const { deck, open, closed, text } = world();
+  const { deck, open, closed, text, ready } = world();
   await app(deck);
-  assert.equal(await named(CHIP), "Status: Active, To verify");
+  assert.equal(await named(CHIP), "Status: Active, To verify, To publish");
+  assert.equal(await page.eval<boolean>(has(block(ready))), true, "To publish is shown by default");
   assert.equal(await page.eval<boolean>(has(`${CHIP}[data-marked]`)), false, "the usual choice");
   assert.equal(await page.eval<boolean>(has(block(open))), true);
   assert.equal(await page.eval<boolean>(has(block(text))), true, "a text is no session's thread");
@@ -119,15 +122,18 @@ test("a Done thread is hidden until Done is ticked, then dimmed; the chip names 
   const written = (await calls(page, "setPrefs")) as { stateFilters?: unknown }[];
   assert.deepEqual(
     written.flatMap((change) => change.stateFilters ?? []),
-    [{ [ONE_ID]: ["active", "verify", "done"] }],
+    [{ [ONE_ID]: ["active", "verify", "publish", "done"] }],
   );
 });
 
 test("the last tick cannot be taken off", async () => {
   await app(world().deck);
   await tick("To verify");
+  await tick("To publish");
   await tick("Active");
-  assert.equal(await named(CHIP), "Status: Active");
+  // The hidden To publish thread has a reply not read, which the name adds.
+  assert.match(await named(CHIP), /^Status: Active(\.|$)/);
+  assert.equal(await page.eval<boolean>(has(`${CHIP}[data-marked]`)), true);
 });
 
 test("a thread marked Done from its summary leaves the channel", async () => {

@@ -167,7 +167,8 @@ function history(w: World, r: () => number, tidy: boolean) {
     else if (what < 0.85)
       w.put(at, w.bot, EDIT, { answered: true }, { re: bare(pick(t.refs)), thread });
     else if (what < 0.9) w.field(at, w.bot, t.root, { slot: "title", title: "Another title" });
-    else if (what < 0.97) w.state(at, t.root, pick(["done", "done", "active", "verify"] as const));
+    else if (what < 0.97)
+      w.state(at, t.root, pick(["done", "done", "active", "verify", "publish"] as const));
     else if (what < 0.98) {
       // A message that names two threads of one channel.
       const other = pick(threads.filter((o) => o.c === at));

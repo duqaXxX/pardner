@@ -96,7 +96,7 @@ async function pick(title: string) {
 }
 
 /** The name of the header's status filter, an icon. */
-const FILTER = "Status: Active, To verify";
+const FILTER = "Status: Active, To verify, To publish";
 const buttons = () =>
   page.eval<string[]>(
     `[...document.querySelectorAll(".pd-channel-header button")].map((e) => e.ariaLabel ?? e.textContent)`,

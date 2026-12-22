@@ -1,6 +1,6 @@
 /**
  * The sessions board (sessions board design 3 and 4.2, thread state design 6): every session of the listed channels as a row in one
- * of five groups, waiting for the owner, running, and the three states of a thread at rest, with the order of each, the header's words and
+ * of six groups, waiting for the owner, running, and the four states of a thread at rest, with the order of each, the header's words and
  * what the history's board go reads. A pure value over the reading model.
  */
 
@@ -24,6 +24,7 @@ export interface Board {
   /** Never folded, the newest activity first. */
   readonly active: readonly Row[];
   readonly verify: readonly Row[];
+  readonly publish: readonly Row[];
   /** The done rows at or above the horizon, the newest first: folded, and shown a page at a time. */
   readonly done: readonly Row[];
   /** The time before which a done session is not shown yet; none with no horizon. */
@@ -216,6 +217,7 @@ export function buildBoard(world: BoardWorld): Board {
     running,
     active: group("active").sort(newest),
     verify: group("verify").sort(newest),
+    publish: group("publish").sort(newest),
     done: lacksFloor
       ? []
       : group("done")
@@ -241,6 +243,7 @@ export const visible = (board: Board, shownDone: number): readonly Row[] => [
   ...board.waiting,
   ...board.running,
   ...board.verify,
+  ...board.publish,
   ...board.active,
   ...board.done.slice(0, shownDone),
 ];

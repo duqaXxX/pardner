@@ -9,6 +9,7 @@ import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { assertChips, CHIP_STATES, type Chip, readChip, THEMES } from "../window/chip-colours.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { devices, frames } from "../window/shell.ts";
@@ -62,7 +63,7 @@ test("a right click on a session's block offers Status, and a pick is written an
   assert.equal(status?.label, "Status");
   assert.deepEqual(
     status?.items?.map((item) => item.id),
-    ["active", "verify", "done"],
+    ["active", "verify", "publish", "done"],
   );
   await page.eval(`globalThis.__menus[0].answer("verify")`);
   await settle();
@@ -150,5 +151,60 @@ test("a status that arrives draws its own block alone, and reads in its tag", as
   await settle();
   assert.deepEqual(await page.eval("globalThis.__renders"), [keyOf(second)]);
   assert.equal(await count(page, `${block(talk.prompt)} .pd-state`), 0);
+  assert.deepEqual(await problems(), []);
+});
+
+test("each status chip reads at 4.5:1 in both themes, on the block's ground, hover and select, and the three grounds differ", async () => {
+  const talk = new Talk();
+  talk.answer();
+  const second = talk.prompted("the second one");
+  talk.put(3, BOT, {}, { re: second, thread: second });
+  const third = talk.prompted("the third one");
+  talk.put(3, BOT, {}, { re: third, thread: third });
+  const threads = { verify: talk.prompt, publish: second, done: third };
+  for (const state of CHIP_STATES) {
+    talk.put(
+      11,
+      ALICE,
+      { state },
+      { thread: threads[state], re: [ALICE, 0xf1], field: { slot: "state", senderKind: "app" } },
+    );
+  }
+  await column(talk);
+  // A `Done` chip is dimmed with its block on screen (`.pd-block[data-done] > * { opacity: .55 }`, case C3 of the design of #598):
+  // that dim is the block's own design and stays, so the chip is read undimmed, as every other chip is.
+  const rest = new Map<string, string>();
+  for (const theme of THEMES) {
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    for (const band of ["rest", "hover", "select"] as const) {
+      const chips = {} as Record<(typeof CHIP_STATES)[number], Chip>;
+      for (const state of CHIP_STATES) {
+        const row = block(threads[state]);
+        // The block's band is its own background, an ancestor of the chip: hover by a real pointer, select by the attribute the column sets.
+        // The pointer leaves for the page's corner, which is no block's.
+        if (band !== "hover") await page.mouse("move", 1, 1);
+        if (band === "hover") {
+          const box = await rect(page, `${row} .pd-msg-body`);
+          await page.mouse("move", box.left + 4, box.top + 4);
+        }
+        if (band === "select") {
+          await page.eval(
+            `document.querySelector(${literal(row)}).setAttribute("data-selected", "")`,
+          );
+        }
+        await settle();
+        // The pointer and the selection really paint the band: a colour other than the block's at rest.
+        const painted = await page.style(row, "background-color");
+        if (band === "rest") rest.set(`${theme} ${state}`, painted);
+        else assert.notEqual(painted, rest.get(`${theme} ${state}`), `${theme} ${band} ${state}`);
+        chips[state] = await readChip(page, `${row} .pd-state`);
+        if (band === "select")
+          await page.eval(
+            `document.querySelector(${literal(row)}).removeAttribute("data-selected")`,
+          );
+      }
+      assertChips(chips, `channel, ${theme}, ${band}`);
+    }
+  }
   assert.deepEqual(await problems(), []);
 });

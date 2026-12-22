@@ -83,7 +83,7 @@ const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) })
 const picks = record(text(255, 1), 4096, matching(/^[0-9a-f]{64}\/[0-9a-f]{64}$/));
 // The states each channel's conversation shows (thread state design 7).
 const stateFilters = record(
-  list(word("active", "verify", "done"), 3, 1),
+  list(word("active", "verify", "publish", "done"), 4, 1),
   4096,
   matching(/^[0-9a-f]{64}$/),
 );
@@ -188,7 +188,12 @@ const outgoing = union(
   // Kind 11, the thread's note (thread fields design 5): the link makes the field message of the root `thread` names; empty removes it
   object({ is: word("note"), channel: id, thread: ref, text: codePoints(MAX_NOTE) }),
   // Kind 11, the thread's state (thread state design 4): the link makes the field message of the root `thread` names
-  object({ is: word("state"), channel: id, thread: ref, state: word("active", "verify", "done") }),
+  object({
+    is: word("state"),
+    channel: id,
+    thread: ref,
+    state: word("active", "verify", "publish", "done"),
+  }),
   // Kind 10, the owner's answer to a bot's request, in a card's own words
   object({
     is: word("reply"),
@@ -790,7 +795,7 @@ export interface Prefs {
    */
   openUsage?: string[];
   /** The thread states each channel shows, by channel: absent until one is changed, and again at each launch. */
-  stateFilters?: Record<string, ("active" | "verify" | "done")[]>;
+  stateFilters?: Record<string, ("active" | "verify" | "publish" | "done")[]>;
 }
 
 /** The answer to each request. */

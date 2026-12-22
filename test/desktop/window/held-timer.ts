@@ -1,15 +1,15 @@
-/** The pause of a list's answers, held by the test: its timer alone waits for `release`, so that no test races half a second. */
+/** A pause held by the test: its timer alone (half a second, the list's answers, or the `ms` given) waits for `release`, so that no test races it. */
 import type { Page } from "./page-driver.ts";
 
-/** From now on a timer of half a second does not run by itself. */
-export const freeze = (page: Page): Promise<void> =>
+/** From now on a timer of `ms` does not run by itself. */
+export const freeze = (page: Page, ms = 500): Promise<void> =>
   page.eval(`void (
     globalThis.__held = new Map(),
     globalThis.__id ??= 0,
     globalThis.__timeout ??= window.setTimeout.bind(window),
     globalThis.__clear ??= window.clearTimeout.bind(window),
     window.setTimeout = (run, ms, ...rest) =>
-      ms === 500 ? (globalThis.__held.set(--globalThis.__id, run), globalThis.__id) : globalThis.__timeout(run, ms, ...rest),
+      ms === ${ms} ? (globalThis.__held.set(--globalThis.__id, run), globalThis.__id) : globalThis.__timeout(run, ms, ...rest),
     window.clearTimeout = (id) => { globalThis.__held.delete(id) || globalThis.__clear(id) })`);
 
 /** Runs the timers `freeze` held back. */

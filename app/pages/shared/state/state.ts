@@ -13,6 +13,7 @@ import type { Thread } from "../reading/thread.ts";
 export const STATE_WORDS: Readonly<Record<WorkState, string>> = {
   active: "Active",
   verify: "To verify",
+  publish: "To publish",
   done: "Done",
 };
 
@@ -51,7 +52,7 @@ export function stateView(thread: Thread, outbox: readonly OutboxItem[] | undefi
   return { state: pending ?? held ?? "active", locked };
 }
 
-/** The `Status` menu: the three values, `current` checked. */
+/** The `Status` menu: the four values, `current` checked. */
 export const stateItems = (current: WorkState): MenuItem[] =>
   WORK_STATES.map((state) => ({
     is: "item",

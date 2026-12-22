@@ -1,6 +1,6 @@
 /**
- * The thread's status in the head, in a real window (thread state design 4 and 7): the `Status` entry of the `…` menu with its three values,
- * what a pick sends through `channels:send`, the tag that says `To verify` or `Done`, when the entry is off, and a pick that did not
+ * The thread's status in the head, in a real window (thread state design 4 and 7): the `Status` entry of the `…` menu with its four values,
+ * what a pick sends through `channels:send`, the tag that says `To verify`, `To publish` or `Done` (each in its own colour), when the entry is off, and a pick that did not
  * go. The link's side is played by the fake host's answers and its `link:channels`, the menu by the harness, which answers it when the
  * test does. Synthetic content.
  */
@@ -12,6 +12,7 @@ import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOB, BOT, keyOf } from "../rows/session.ts";
+import { assertChips, CHIP_STATES, type Chip, readChip, THEMES } from "../window/chip-colours.ts";
 import { literal, type Page } from "../window/page-driver.ts";
 import { devices, frames } from "../window/shell.ts";
 import { more, openParts, problems, show, tell } from "./page.ts";
@@ -25,6 +26,7 @@ after(async () => {
 });
 
 const STATE = ".pd-state";
+const STATE_WORDS = { verify: "To verify", publish: "To publish", done: "Done" } as const;
 const FAILED = ".pd-state-failed";
 const INFO = '[aria-label="Note"]';
 const MORE = '[aria-label="Thread actions"]';
@@ -115,6 +117,7 @@ test("a thread with no status has no tag; its `…` menu checks Active under Sta
     items: [
       { is: "item", id: "active", label: "Active", checked: true },
       { is: "item", id: "verify", label: "To verify", checked: false },
+      { is: "item", id: "publish", label: "To publish", checked: false },
       { is: "item", id: "done", label: "Done", checked: false },
     ],
   });
@@ -274,4 +277,20 @@ test("a thread that is no session, a typed word's, has no tag and no Status entr
     );
   }
   assert.deepEqual(await problems(page), []);
+});
+
+test("each status chip of the head reads at 4.5:1 on the head's ground in both themes, and the three grounds differ", async () => {
+  const talk = new Talk();
+  await shown(talk);
+  for (const theme of THEMES) {
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    const chips = {} as Record<(typeof CHIP_STATES)[number], Chip>;
+    for (const state of CHIP_STATES) {
+      await page.emit("link:channels", channels([queued(talk, state)]));
+      await shows(STATE_WORDS[state]);
+      await settle();
+      chips[state] = await readChip(page, STATE);
+    }
+    assertChips(chips, `thread head, ${theme}`);
+  }
 });

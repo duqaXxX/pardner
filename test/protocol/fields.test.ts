@@ -175,8 +175,8 @@ test("a field draft whose content would not read is refused: a note over 500 cha
   );
 });
 
-test("the three states are written with spaces to 32 bytes and seal to one length, so the relay reads no state from a size", () => {
-  const sealed = (["active", "verify", "done"] as const).map((state) => {
+test("the four states are written with spaces to 32 bytes and seal to one length, so the relay reads no state from a size", () => {
+  const sealed = (["active", "verify", "publish", "done"] as const).map((state) => {
     const draft = fieldDraft(platform, bot, root, { slot: "state", state });
     assert.ok(draft.ok, state);
     const { content, re, thread } = draft.value;
@@ -204,7 +204,7 @@ test("the three states are written with spaces to 32 bytes and seal to one lengt
     assert.ok(message.ok, state);
     return message.value.ciphertext.length;
   });
-  assert.deepEqual(sealed, [56, 56, 56]);
+  assert.deepEqual(sealed, [56, 56, 56, 56]);
 });
 
 test("a state a reader does not know is no state, and none is written", () => {
