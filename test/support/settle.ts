@@ -22,6 +22,10 @@ function realWorkInFlight(): number {
   return process.getActiveResourcesInfo().filter((name) => REAL_WORK.has(name)).length;
 }
 
+// The three standard streams open lazily, on the first use of each: a run whose stdin is a pipe (CI's)
+// gains a pipe handle when some code first touches `process.stdin`, which would count as work in flight
+// for good and make every wait last its whole limit. Touching them first puts them in the count at rest.
+void [process.stdin, process.stdout, process.stderr];
 const AT_REST = realWorkInFlight();
 // Turns of the event loop with no real work in flight before the daemon counts as at rest.
 const CALM_TURNS = 5;
@@ -61,23 +65,6 @@ export async function realWorkDone(held = 0): Promise<void> {
   if (calm < CALM_TURNS) reportStuck(held);
 }
 
-interface Handle {
-  constructor: { name: string };
-  fd?: number;
-  _handle?: { fd?: number };
-  spawnfile?: string;
-}
-function describeHandles(): string {
-  const active = (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
-  return (active as Handle[])
-    .map(
-      (h) =>
-        `${h.constructor.name}(fd ${h.fd ?? h._handle?.fd}${h.spawnfile ? ` ${h.spawnfile}` : ""})`,
-    )
-    .join(" ");
-}
-const AT_REST_HANDLES = describeHandles();
-
 let reported = false;
 /** Says once, on stderr, which resources outlasted the limit, so a run that waits for them can be told from one that hangs. */
 function reportStuck(held: number): void {
@@ -87,8 +74,6 @@ function reportStuck(held: number): void {
   console.error(
     `pardner test: real work still in flight after ${REAL_WORK_LIMIT_MS} ms: ${names.join(", ")} (at rest ${AT_REST}, held ${held})`,
   );
-  console.error(`pardner test: handles now: ${describeHandles()}`);
-  console.error(`pardner test: handles at rest: ${AT_REST_HANDLES}`);
 }
 
 /**
