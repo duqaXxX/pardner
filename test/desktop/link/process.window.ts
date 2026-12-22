@@ -65,7 +65,7 @@ test("the app's link answers, is forked again once killed, stops with the app, a
   assert.ok(run.heard.includes("reading reset") && run.heard.includes("channels"));
   assert.ok(!run.heard.some((line) => line.includes("another copy")), run.heard.join("\n"));
 
-  assert.match(run.fork.path, /desktop\/link\/main\.ts$/);
+  assert.match(run.fork.path, /app\/link\/main\.ts$/);
   // Read in a process forked with the link's own options: none of the main process's variables is
   // there, and the Secure Enclave answers without them.
   const inherited = run.probed.variables.filter(
