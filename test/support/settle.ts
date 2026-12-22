@@ -61,6 +61,23 @@ export async function realWorkDone(held = 0): Promise<void> {
   if (calm < CALM_TURNS) reportStuck(held);
 }
 
+interface Handle {
+  constructor: { name: string };
+  fd?: number;
+  _handle?: { fd?: number };
+  spawnfile?: string;
+}
+function describeHandles(): string {
+  const active = (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
+  return (active as Handle[])
+    .map(
+      (h) =>
+        `${h.constructor.name}(fd ${h.fd ?? h._handle?.fd}${h.spawnfile ? ` ${h.spawnfile}` : ""})`,
+    )
+    .join(" ");
+}
+const AT_REST_HANDLES = describeHandles();
+
 let reported = false;
 /** Says once, on stderr, which resources outlasted the limit, so a run that waits for them can be told from one that hangs. */
 function reportStuck(held: number): void {
@@ -70,6 +87,8 @@ function reportStuck(held: number): void {
   console.error(
     `pardner test: real work still in flight after ${REAL_WORK_LIMIT_MS} ms: ${names.join(", ")} (at rest ${AT_REST}, held ${held})`,
   );
+  console.error(`pardner test: handles now: ${describeHandles()}`);
+  console.error(`pardner test: handles at rest: ${AT_REST_HANDLES}`);
 }
 
 /**
