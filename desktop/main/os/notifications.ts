@@ -9,8 +9,8 @@
  * A quit needs nothing here: Electron removes what its run posted.
  */
 import type { NotificationConstructorOptions } from "electron";
-import type { ArgOf, Events, Results } from "../../host-interface.ts";
-import { readNoteId } from "../../note-id.ts";
+import type { ArgOf, Events, Results } from "../../../app/host-interface.ts";
+import { readNoteId } from "../../../app/note-id.ts";
 import { UPDATES_NOTICE } from "../versions.ts";
 
 export type PostedOptions = NotificationConstructorOptions & { id: string };

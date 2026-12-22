@@ -3,12 +3,7 @@
  * each step. The route of a message is the model's own; nothing here decides where a message goes.
  */
 import { createHash } from "node:crypto";
-import {
-  fromHex,
-  type Hex,
-  isRecord,
-  toHex,
-} from "../../../../desktop/pages/shared/reading/ids.ts";
+import { fromHex, type Hex, isRecord, toHex } from "../../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
@@ -22,8 +17,8 @@ import {
   takeProfileWrite,
   takeUsage,
   takeViews,
-} from "../../../../desktop/pages/shared/reading/reading.ts";
-import type { Thread } from "../../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../../app/pages/shared/reading/reading.ts";
+import type { Thread } from "../../../../app/pages/shared/reading/thread.ts";
 import { fromJson, type Step } from "./world.ts";
 
 /** The name of the bot's answer to a prompt, as `answerName` of `src/protocol/messages.ts` writes it; `answer-name.ts` is checked against it. */

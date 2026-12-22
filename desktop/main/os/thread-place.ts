@@ -4,7 +4,7 @@
  * the windows and the screens.
  */
 import type { Rectangle } from "electron";
-import { WINDOWS } from "../../host-interface.ts";
+import { WINDOWS } from "../../../app/host-interface.ts";
 import { cascadeFrom } from "./window-place.ts";
 
 const LEAST = WINDOWS.thread.least;

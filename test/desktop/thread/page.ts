@@ -2,7 +2,7 @@
  * What the window tests of the thread's head, its foot and the usage boxes have in common: the page (`window/pages/thread-parts.tsx`),
  * a `show` that gives it a talk, and the events of a bot's profile and usage. Synthetic content.
  */
-import type { Events, Json, Reading } from "../../../desktop/host-interface.ts";
+import type { Events, Json, Reading } from "../../../app/host-interface.ts";
 import { delivered, type Talk } from "../conversation/data.ts";
 import { filled } from "../reading/fixtures.ts";
 import { BOT, keyOf } from "../rows/session.ts";

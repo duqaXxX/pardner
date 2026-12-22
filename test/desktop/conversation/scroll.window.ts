@@ -7,8 +7,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
-import type { Json, Reading } from "../../../desktop/host-interface.ts";
-import { fromHex, type Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Json, Reading } from "../../../app/host-interface.ts";
+import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { CHANNEL, fileView, filled, hexOf } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";

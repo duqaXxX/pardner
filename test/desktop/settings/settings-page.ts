@@ -1,5 +1,5 @@
 /** What the Settings window's page tests have in common: the window's opening, a pane, and what its controls say. */
-import type { Content } from "../../../desktop/host-interface.ts";
+import type { Content } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { PREFS } from "../form/form-page.ts";
 import { literal, type Page } from "../window/page-driver.ts";

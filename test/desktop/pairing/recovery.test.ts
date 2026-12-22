@@ -5,11 +5,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Phase, RecoveryStep } from "../../../desktop/host-interface.ts";
-import { FAILED } from "../../../desktop/pages/form/sentences.ts";
-import { conversations } from "../../../desktop/pages/pairing/model/recovery.ts";
-import { createEntry, type EntryHost } from "../../../desktop/pages/pairing/secret/entry-model.ts";
-import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../desktop/recovery-text.ts";
+import type { Phase, RecoveryStep } from "../../../app/host-interface.ts";
+import { FAILED } from "../../../app/pages/form/sentences.ts";
+import { conversations } from "../../../app/pages/pairing/model/recovery.ts";
+import { createEntry, type EntryHost } from "../../../app/pages/pairing/secret/entry-model.ts";
+import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
 import { buttons, field, lines, type Rig, rig, words } from "./rig.ts";
 
 const PERSON = "ab".repeat(32);

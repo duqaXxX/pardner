@@ -29,8 +29,8 @@ import {
   type PairingState,
   PairingStateRefused,
   PairingStore,
-} from "../../../desktop/link/pairing-store.ts";
-import { StoreBusy, StoreError } from "../../../desktop/link/store-disk.ts";
+} from "../../../app/link/pairing-store.ts";
+import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
 import { RenamedOnly } from "../../../src/platform-node/key-file.ts";
 
 const bytes = (n: number, length: number) => new Uint8Array(length).fill(n);

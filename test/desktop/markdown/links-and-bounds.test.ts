@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isKept } from "../../../desktop/pages/shared/markdown/links.ts";
-import { hasWideDelimiterRow } from "../../../desktop/pages/shared/markdown/prescan.ts";
-import { type Inline, isNumeric, type Table } from "../../../desktop/pages/shared/markdown/tree.ts";
+import { isKept } from "../../../app/pages/shared/markdown/links.ts";
+import { hasWideDelimiterRow } from "../../../app/pages/shared/markdown/prescan.ts";
+import { type Inline, isNumeric, type Table } from "../../../app/pages/shared/markdown/tree.ts";
 import { linear } from "../../support/linear-time.ts";
 
 test("testHostsThatAreNotDomainNamesAreRefused", () => {

@@ -8,8 +8,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
+import { Refusal } from "../../app/main/router.ts";
 import { createPictures } from "../../desktop/main/pictures.ts";
-import { Refusal } from "../../desktop/main/router.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { png } from "./panels/png.ts";
 

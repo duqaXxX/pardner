@@ -7,10 +7,10 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { type Channel, type LinkChannel, REQUESTS } from "../../../desktop/host-interface.ts";
-import { isToLink, type ToLink } from "../../../desktop/link-wire.ts";
-import { createLinkClient, DOWN, STOPPED_ADVICE } from "../../../desktop/main/link-client.ts";
-import { Refusal, type Router, type Sender } from "../../../desktop/main/router.ts";
+import { type Channel, type LinkChannel, REQUESTS } from "../../../app/host-interface.ts";
+import { isToLink, type ToLink } from "../../../app/link-wire.ts";
+import { createLinkClient, DOWN, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
+import { Refusal, type Router, type Sender } from "../../../app/main/router.ts";
 import { GOOD } from "../good-arguments.ts";
 import { stillHeld } from "../reading/heap.ts";
 
@@ -456,7 +456,7 @@ test("nothing of an argument or of a payload is held once it went on", async (t)
 
 test("the client prints nothing", () => {
   const source = readFileSync(
-    join(import.meta.dirname, "..", "..", "..", "desktop", "main", "link-client.ts"),
+    join(import.meta.dirname, "..", "..", "..", "app", "main", "link-client.ts"),
     "utf8",
   );
   assert.doesNotMatch(source, /console|process\.std(out|err)/);

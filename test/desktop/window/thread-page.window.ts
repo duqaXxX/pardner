@@ -13,9 +13,9 @@ import {
   REQUESTS,
   type Reading,
   senderMayCall,
-} from "../../../desktop/host-interface.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
-import { buildRows, rowId } from "../../../desktop/pages/shared/rows/thread-rows.ts";
+} from "../../../app/host-interface.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
+import { buildRows, rowId } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";

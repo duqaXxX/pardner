@@ -5,13 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  type Acts,
-  actsOf,
-  menuOf,
-  type Spot,
-} from "../../../desktop/pages/shared/column/menus.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { type Acts, actsOf, menuOf, type Spot } from "../../../app/pages/shared/column/menus.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, type Ref } from "../rows/session.ts";

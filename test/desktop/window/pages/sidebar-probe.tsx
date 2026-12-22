@@ -3,11 +3,11 @@
 // `Profiler` reports nothing in the production build these pages are built as, so the rows count themselves.
 import { memo, useCallback, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
+import type { Hex } from "../../../../app/pages/shared/reading/ids.ts";
 import type {
   SidebarChannel,
   SidebarSource,
-} from "../../../../desktop/pages/shared/reading/sidebar-types.ts";
+} from "../../../../app/pages/shared/reading/sidebar-types.ts";
 
 export const rendered = new Map<Hex, number>();
 

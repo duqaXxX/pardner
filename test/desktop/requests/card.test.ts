@@ -7,9 +7,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
-import { writeDraft } from "../../../desktop/link/writers.ts";
-import { cardControls, cardHeading } from "../../../desktop/pages/requests/cards/card.ts";
+import { REQUESTS } from "../../../app/host-interface.ts";
+import { writeDraft } from "../../../app/link/writers.ts";
+import { cardControls, cardHeading } from "../../../app/pages/requests/cards/card.ts";
 import {
   type AnswerEntry,
   chooseModel,
@@ -23,12 +23,12 @@ import {
   setupSelection,
   shownModel,
   withChoice,
-} from "../../../desktop/pages/requests/cards/entry.ts";
-import { cardState } from "../../../desktop/pages/requests/cards/state.ts";
-import { LIMIT, THEN_BYPASS } from "../../../desktop/pages/requests/cards/text.ts";
-import { ownerRequest } from "../../../desktop/pages/shared/reading/derived.ts";
-import { readOwnerRequest } from "../../../desktop/pages/shared/reading/owner-request.ts";
-import { emptyReading } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/requests/cards/entry.ts";
+import { cardState } from "../../../app/pages/requests/cards/state.ts";
+import { LIMIT, THEN_BYPASS } from "../../../app/pages/requests/cards/text.ts";
+import { ownerRequest } from "../../../app/pages/shared/reading/derived.ts";
+import { readOwnerRequest } from "../../../app/pages/shared/reading/owner-request.ts";
+import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 import * as texts from "../../../src/core/texts.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { BOT_ID, bash, CHANNEL_ID, devices, permission, REQUEST, ROOT, session } from "./rig.ts";

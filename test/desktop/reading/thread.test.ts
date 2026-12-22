@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import { type Message, readMessage, refOf } from "../../../desktop/pages/shared/reading/message.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
+import { type Message, readMessage, refOf } from "../../../app/pages/shared/reading/message.ts";
 import {
   type AnswerGroup,
   type FoldContext,
@@ -18,7 +18,7 @@ import {
   ThreadDraft,
   threadState,
   trusts,
-} from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/reading/thread.ts";
 import { linear } from "../../support/linear-time.ts";
 import { hexOf, messageView, type ViewOptions } from "./fixtures.ts";
 import { answerNameOf } from "./parity/reading-fold.ts";

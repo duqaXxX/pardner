@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isSendable, type Outgoing } from "../../../desktop/composer-rules.ts";
+import { isSendable, type Outgoing } from "../../../app/composer-rules.ts";
 import {
   canCommand,
   chooseEffort,
@@ -14,15 +14,15 @@ import {
   pressSwitch,
   STOP,
   stop,
-} from "../../../desktop/pages/composer/model/control.ts";
-import { IDLE, press } from "../../../desktop/pages/composer/model/gate.ts";
+} from "../../../app/pages/composer/model/control.ts";
+import { IDLE, press } from "../../../app/pages/composer/model/gate.ts";
 import {
   NOT_REPORTED,
   settingsOff,
   settingsView,
   valuesOff,
-} from "../../../desktop/pages/composer/model/settings.ts";
-import type { Switches } from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/pages/composer/model/settings.ts";
+import type { Switches } from "../../../app/pages/shared/reading/session-settings.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   ALICE,

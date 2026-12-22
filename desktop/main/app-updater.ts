@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { AppUpdate } from "../host-interface.ts";
+import type { AppUpdate } from "../../app/host-interface.ts";
 import { type AppManifest, keyIdOf, MAX_MANIFEST_BYTES, openManifest } from "./app-manifest.ts";
 
 /** The identifier of the release app: the development app has another, and no updater. */

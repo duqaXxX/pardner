@@ -4,9 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type FieldState, pos, sel } from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
-import { History, type StepKind } from "../../../../desktop/pages/composer/field/undo.ts";
+import { type FieldState, pos, sel } from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { History, type StepKind } from "../../../../app/pages/composer/field/undo.ts";
 import { emptyState, md, string } from "./rig.ts";
 
 const snap = (st: FieldState) => ({ doc: st.doc, sel: st.sel });

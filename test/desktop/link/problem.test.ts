@@ -11,8 +11,8 @@ import { type AddressInfo, connect, createServer, type NetConnectOpts } from "no
 import { join } from "node:path";
 import { test } from "node:test";
 import { connect as tlsConnect } from "node:tls";
-import { LinkStoreMismatch, StoreClaimed } from "../../../desktop/link/link-store.ts";
-import { PairingFault, PairingStateRefused } from "../../../desktop/link/pairing-store.ts";
+import { LinkStoreMismatch, StoreClaimed } from "../../../app/link/link-store.ts";
+import { PairingFault, PairingStateRefused } from "../../../app/link/pairing-store.ts";
 import {
   clause,
   EntryRefused,
@@ -20,8 +20,8 @@ import {
   RecoveryRefused,
   reason,
   sentence,
-} from "../../../desktop/link/problem.ts";
-import { StoreBusy, StoreError } from "../../../desktop/link/store-disk.ts";
+} from "../../../app/link/problem.ts";
+import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
 import { RenamedOnly } from "../../../src/platform-node/key-file.ts";
 import { KeyStoreFault } from "../../../src/platform-node/key-store.ts";
 
@@ -216,7 +216,7 @@ test("a sentence names what failed, the reason and the next step", () => {
 });
 
 test("no file of the link puts a raw error into a text", () => {
-  const folder = join(import.meta.dirname, "..", "..", "..", "desktop", "link");
+  const folder = join(import.meta.dirname, "..", "..", "..", "app", "link");
   const files = readdirSync(folder).filter((f) => f.endsWith(".ts") && f !== "problem.ts");
   assert.ok(files.length > 0);
   const raw = /\$\{\s*(error|err|e)\s*\}|String\(\s*(error|err|e)\s*\)|\b(error|err|e)\.toString\(/;

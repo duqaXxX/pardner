@@ -1,4 +1,4 @@
-import type { Content } from "../host-interface.ts";
+import type { Content } from "../../app/host-interface.ts";
 
 /**
  * What each window was opened with, by the id of its contents, until its page takes it: its content

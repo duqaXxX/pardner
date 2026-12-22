@@ -8,11 +8,11 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { DevicesState, Events, Phase } from "../../../desktop/host-interface.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import { openStores } from "../../../desktop/link/stores.ts";
-import { createLink } from "../../../desktop/link/table.ts";
-import type { ToMain } from "../../../desktop/link-wire.ts";
+import type { DevicesState, Events, Phase } from "../../../app/host-interface.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import { openStores } from "../../../app/link/stores.ts";
+import { createLink } from "../../../app/link/table.ts";
+import type { ToMain } from "../../../app/link-wire.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { pairingString, SIGN } from "../../../src/protocol/index.ts";
 import { makeProof } from "../../protocol/proof.ts";

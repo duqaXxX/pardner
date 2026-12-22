@@ -4,15 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
-import { replies } from "../../../desktop/pages/shared/reading/naming.ts";
-import { emptyReading, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
-import { channelJoins } from "../../../desktop/pages/shared/rows/grouping.ts";
-import {
-  answered,
-  buildRows,
-  type ThreadRow,
-} from "../../../desktop/pages/shared/rows/thread-rows.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
+import { replies } from "../../../app/pages/shared/reading/naming.ts";
+import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import { channelJoins } from "../../../app/pages/shared/rows/grouping.ts";
+import { answered, buildRows, type ThreadRow } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, READ, Session, START, shape } from "./session.ts";
 

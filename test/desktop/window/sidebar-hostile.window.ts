@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { type MenuItem, REQUESTS } from "../../../desktop/host-interface.ts";
+import { type MenuItem, REQUESTS } from "../../../app/host-interface.ts";
 import { hostileFixtureTexts } from "../markdown/fixture-texts.ts";
 import { problems } from "./components.ts";
 import { literal, type Page } from "./page-driver.ts";

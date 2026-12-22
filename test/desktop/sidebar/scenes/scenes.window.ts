@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json, Reading } from "../../../../desktop/host-interface.ts";
+import type { Json, Reading } from "../../../../app/host-interface.ts";
 import type { SectionShown } from "../../../../src/protocol/index.ts";
 import { channelId, LARGE } from "../../reading/sidebar-changes.ts";
 import { linkEvents } from "../../reading/sidebar-link.ts";

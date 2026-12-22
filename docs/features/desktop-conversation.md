@@ -2,7 +2,7 @@
 
 Back to [Features](../features.md).
 
-The centre column of the Electron app's main window (`desktop/pages/conversation/`): the chosen channel's header
+The centre column of the Electron app's main window (`app/pages/conversation/`): the chosen channel's header
 and its messages, the selection and the menus, and the deletion.
 
 What this page describes appears only once a Mac is

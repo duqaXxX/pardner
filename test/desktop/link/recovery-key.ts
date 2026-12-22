@@ -1,6 +1,6 @@
 /** A recovery key as a person holds it: the text typed back, and its public keys and id. */
 import assert from "node:assert/strict";
-import { formatRecoveryKey } from "../../../desktop/recovery-text.ts";
+import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { createRecoveryKey, showRecoveryKey } from "../../../src/protocol/index.ts";
 

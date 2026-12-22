@@ -7,7 +7,7 @@ import {
   hiddenByState,
   shownStates,
   toggled,
-} from "../../../desktop/pages/conversation/state-filter.ts";
+} from "../../../app/pages/conversation/state-filter.ts";
 import { ALICE, bash, Deck, keyOf, ONE, ONE_ID, type Ref } from "../requests/deck.ts";
 
 test("a channel shows Active and To verify until it is changed", () => {

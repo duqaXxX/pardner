@@ -1,5 +1,5 @@
 /**
- * The contract of `desktop/host-interface.ts` (design 3.5): the tables hold together, and every
+ * The contract of `app/host-interface.ts` (design 3.5): the tables hold together, and every
  * request's shape accepts what a page may send and refuses each way it can be wrong. The wrong
  * shapes are made from the good ones, so that a shape that stops checking a field fails here: at
  * every node of a good argument the value is replaced by what no shape takes, an unknown key is
@@ -25,7 +25,7 @@ import {
   setupOf,
   WINDOWS,
   type WindowKind,
-} from "../../desktop/host-interface.ts";
+} from "../../app/host-interface.ts";
 import type { FoundEffect } from "../../src/protocol/index.ts";
 import {
   ABOUT,

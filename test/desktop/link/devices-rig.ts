@@ -4,8 +4,8 @@
  * a connection tells. Made at run time.
  */
 import assert from "node:assert/strict";
-import type { RelayEvent } from "../../../desktop/link/connection.ts";
-import type { PairingState } from "../../../desktop/link/pairing-store.ts";
+import type { RelayEvent } from "../../../app/link/connection.ts";
+import type { PairingState } from "../../../app/link/pairing-store.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { buildAdd, buildRemove, type SignedEntry } from "../../../src/protocol/device-builders.ts";

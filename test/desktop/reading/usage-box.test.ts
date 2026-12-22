@@ -1,12 +1,12 @@
 /** The sidebar's usage boxes: the listed bots grouped by the login they run under, and the words of one box. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { SessionUsage } from "../../../desktop/pages/shared/reading/session-text.ts";
+import type { SessionUsage } from "../../../app/pages/shared/reading/session-text.ts";
 import {
   type UsageBot,
   usageBoxes,
   usageRows,
-} from "../../../desktop/pages/shared/reading/usage-box.ts";
+} from "../../../app/pages/shared/reading/usage-box.ts";
 import { hexOf } from "./fixtures.ts";
 
 const bot = (

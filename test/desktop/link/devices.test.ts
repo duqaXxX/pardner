@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Built } from "../../../desktop/link/connection.ts";
+import type { Built } from "../../../app/link/connection.ts";
 import { readDeviceEntry, type SignedEntry } from "../../../src/protocol/device-builders.ts";
 import {
   A,

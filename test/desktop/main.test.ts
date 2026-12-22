@@ -8,13 +8,15 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
-import { EVENT_METHODS, REQUESTS } from "../../desktop/host-interface.ts";
+import { EVENT_METHODS, REQUESTS } from "../../app/host-interface.ts";
 import { blank } from "../support/source-scan.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const DESKTOP = join(import.meta.dirname, "..", "..", "desktop");
+/** What the desktop app shares with the iPhone app: its `main/` and `link/` are the main process's too. */
+const APP = join(import.meta.dirname, "..", "..", "app");
 
-/** The folders of `desktop/` that are not the main process's: build scripts, the pages, build output. */
+/** The folders of `desktop/` and `app/` that are not the main process's: build scripts, the pages, build output. */
 const NOT_MAIN = new Set(["build", "pages", "out", "node_modules"]);
 
 /** Each `.ts` file under `folder`, at any depth, as its path from `root`. */
@@ -41,7 +43,8 @@ function sources(root: string): Map<string, string> {
   );
 }
 
-const MAIN = sources(DESKTOP);
+// Each file by its path from `desktop/` or `app/` (`main/app.ts`, `main/router.ts`).
+const MAIN = new Map([...sources(DESKTOP), ...sources(APP)]);
 
 /** What no file of the main process may contain: each a way to weaken a layer or to reach a test hook. */
 const FORBIDDEN: Record<string, RegExp> = {
@@ -65,6 +68,10 @@ const SYSTEM_FILE = join("main", "system.ts");
 test("the main process reads no variable and no argument, and weakens no layer", () => {
   assert.ok(MAIN.size >= 5, [...MAIN.keys()].join());
   assert.ok(MAIN.has(join("preload", "index.ts")), "the preload is scanned too");
+  assert.ok(MAIN.has(join("main", "router.ts")), "the shared main files are scanned too");
+  assert.ok(MAIN.has(join("link", "main.ts")), "the link is scanned too");
+  // A file of one name in both folders would hide the other from every rule below.
+  assert.equal(MAIN.size, sources(DESKTOP).size + sources(APP).size);
   for (const [file, text] of MAIN) {
     for (const [what, pattern] of Object.entries(FORBIDDEN)) {
       if (file === SYSTEM_FILE && what === "the system's browser") continue;

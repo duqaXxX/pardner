@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Events } from "../../../desktop/host-interface.ts";
+import type { Events } from "../../../app/host-interface.ts";
 import {
   asksPairAgain,
   FIRST_LIGHT,
   lightColour,
   lightWord,
-} from "../../../desktop/pages/sidebar/model/light.ts";
+} from "../../../app/pages/sidebar/model/light.ts";
 
 const LIGHTS: Events["link:light"][] = [
   "connected",
@@ -33,7 +33,7 @@ test("each state has its sidebar colour, a token of both themes", () => {
   const [on, wait, off] = ["on", "wait", "off"].map((name) => `--color-side-light-${name}`);
   assert.deepEqual(LIGHTS.map(lightColour), [on, wait, off, off, off]);
   const tokens = readFileSync(
-    new URL("../../../desktop/pages/shared/tokens.css", import.meta.url),
+    new URL("../../../app/pages/shared/tokens.css", import.meta.url),
     "utf8",
   );
   // Once in each theme, and the dark one again for a page that follows the Mac before its script.

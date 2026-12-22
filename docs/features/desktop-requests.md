@@ -2,8 +2,8 @@
 
 Back to [Features](../features.md).
 
-The cards that answer a bot's request in the Electron app (`desktop/pages/requests/cards/`), drawn in
-[the thread column](desktop-thread.md), and the sessions board (`desktop/pages/requests/board/`), which lists every
+The cards that answer a bot's request in the Electron app (`app/pages/requests/cards/`), drawn in
+[the thread column](desktop-thread.md), and the sessions board (`app/pages/requests/board/`), which lists every
 session and answers the approvals from its rows.
 
 What this page describes appears only once a Mac is

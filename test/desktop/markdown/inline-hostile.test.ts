@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inlines } from "../../../desktop/pages/shared/markdown/inline-parser.ts";
+import { inlines } from "../../../app/pages/shared/markdown/inline-parser.ts";
 import { linear, within } from "../../support/linear-time.ts";
 
 const definitions = new Map([["A", "http://a.com"]]);

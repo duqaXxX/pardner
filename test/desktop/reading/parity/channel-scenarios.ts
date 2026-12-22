@@ -5,17 +5,17 @@
  * same steps, and `parity.test.ts` compares the whole model after each. `scenarios.ts` holds the thread's.
  */
 import assert from "node:assert/strict";
-import type { Channel } from "../../../../desktop/pages/shared/reading/channel.ts";
+import type { Channel } from "../../../../app/pages/shared/reading/channel.ts";
 import {
   apiBots,
   channelNames,
   messageAt,
   sessions,
   windows,
-} from "../../../../desktop/pages/shared/reading/derived.ts";
-import { fromHex, type Ref } from "../../../../desktop/pages/shared/reading/ids.ts";
-import { personIcon, personName } from "../../../../desktop/pages/shared/reading/reading.ts";
-import { entries, type Thread } from "../../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../../app/pages/shared/reading/derived.ts";
+import { fromHex, type Ref } from "../../../../app/pages/shared/reading/ids.ts";
+import { personIcon, personName } from "../../../../app/pages/shared/reading/reading.ts";
+import { entries, type Thread } from "../../../../app/pages/shared/reading/thread.ts";
 import { fileView, filled, hexOf } from "../fixtures.ts";
 import {
   ask,

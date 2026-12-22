@@ -5,19 +5,19 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Results } from "../../../desktop/host-interface.ts";
+import type { Results } from "../../../app/host-interface.ts";
 import {
   holdsOnlyPanelMessages,
   PANELS_WORDS,
   panelsChannel,
-} from "../../../desktop/pages/panels/exchange/panels-channel.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/panels/exchange/panels-channel.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   setOwn,
   takeArrangement,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf, messageView } from "../reading/fixtures.ts";
 
 const NAMED = hexOf(0x50, 32);

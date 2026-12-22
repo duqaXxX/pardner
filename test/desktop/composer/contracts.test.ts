@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const VIEW = join(import.meta.dirname, "..", "..", "..", "desktop", "pages", "composer", "view");
+const VIEW = join(import.meta.dirname, "..", "..", "..", "app", "pages", "composer", "view");
 const EXPORTED = /^export (?:async )?function [a-z]\w*|^export const [a-z]\w* =/;
 
 /** The exported functions of `text` that no comment ends right above: `name` and the line. */

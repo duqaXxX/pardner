@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { block, doc, run, sameDoc } from "../../../../desktop/pages/composer/field/model.ts";
-import { linkAddress } from "../../../../desktop/pages/composer/field/ops.ts";
-import { parse, restored } from "../../../../desktop/pages/composer/field/parse.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
+import { block, doc, run, sameDoc } from "../../../../app/pages/composer/field/model.ts";
+import { linkAddress } from "../../../../app/pages/composer/field/ops.ts";
+import { parse, restored } from "../../../../app/pages/composer/field/parse.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 
 const TYPED = [
   "example.com/a",

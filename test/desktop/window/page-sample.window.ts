@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Prefs } from "../../../desktop/host-interface.ts";
+import type { Prefs } from "../../../app/host-interface.ts";
 import { openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 

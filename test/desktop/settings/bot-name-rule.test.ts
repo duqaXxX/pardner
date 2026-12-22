@@ -10,7 +10,7 @@ import {
   descriptionProblem,
   NAME_RULE,
   nameProblem,
-} from "../../../desktop/bot-name-rule.ts";
+} from "../../../app/bot-name-rule.ts";
 import { hiddenInName } from "../../../src/protocol/name-rule.ts";
 import { within } from "../../support/linear-time.ts";
 

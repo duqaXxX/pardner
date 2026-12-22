@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autolinkReader } from "../../../desktop/pages/shared/markdown/autolinks.ts";
-import { isPunctuation, isSpace } from "../../../desktop/pages/shared/markdown/char-classes.ts";
-import { entityText } from "../../../desktop/pages/shared/markdown/entities.ts";
-import { pointyReader } from "../../../desktop/pages/shared/markdown/raw-html.ts";
+import { autolinkReader } from "../../../app/pages/shared/markdown/autolinks.ts";
+import { isPunctuation, isSpace } from "../../../app/pages/shared/markdown/char-classes.ts";
+import { entityText } from "../../../app/pages/shared/markdown/entities.ts";
+import { pointyReader } from "../../../app/pages/shared/markdown/raw-html.ts";
 
 const classOf = (cp: number) =>
   isPunctuation(cp) ? "punctuation" : isSpace(cp) ? "space" : "other";

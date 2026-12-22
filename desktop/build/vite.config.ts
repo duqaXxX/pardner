@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Plugin, UserConfig } from "vite";
 
-const PAGES = join(import.meta.dirname, "..", "pages");
+const PAGES = join(import.meta.dirname, "..", "..", "app", "pages");
 
 // One page for each window kind that has one: the main window's at the root, the others in the folder
 // `WINDOWS` names (`app://form/` serves `form/index.html`). A part that builds a kind adds its line. Only
@@ -36,7 +36,7 @@ export default {
   base: "./",
   build: {
     // Relative to `root`: `desktop/out/pages`, which git ignores.
-    outDir: "../out/pages",
+    outDir: "../../desktop/out/pages",
     emptyOutDir: true,
     // Vite's default inlines an asset under 4 KiB as a `data:` address, which the content policy
     // (`img-src 'self' blob:`, `font-src 'self'`) refuses; the scheme serves it as a file instead.

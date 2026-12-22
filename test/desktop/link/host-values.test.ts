@@ -5,14 +5,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ArgOf, REQUESTS } from "../../../desktop/host-interface.ts";
+import { type ArgOf, REQUESTS } from "../../../app/host-interface.ts";
 import {
   arrangeAct,
   hostCandidate,
   profilePatch,
   searchFilters,
   searchScope,
-} from "../../../desktop/link/host-values.ts";
+} from "../../../app/link/host-values.ts";
 import { applyAct } from "../../../src/protocol/arrangement-act.ts";
 
 const bytes = (n: number, length = 32) => new Uint8Array(length).fill(n);

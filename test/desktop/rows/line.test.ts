@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { elapsed } from "../../../desktop/pages/shared/reading/naming.ts";
-import { lineState, type WorkLine } from "../../../desktop/pages/shared/reading/thread.ts";
+import { elapsed } from "../../../app/pages/shared/reading/naming.ts";
+import { lineState, type WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import {
   agentDetails,
   bodyRow,
@@ -26,7 +26,7 @@ import {
   shownTitle,
   tooltip,
   underHead,
-} from "../../../desktop/pages/shared/rows/line.ts";
+} from "../../../app/pages/shared/rows/line.ts";
 import { Session, START } from "./session.ts";
 
 /** The line a session holds after the bot writes it with `fields`. */

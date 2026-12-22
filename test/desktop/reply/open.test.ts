@@ -1,7 +1,7 @@
 /** What a page asks of the main process to show a reply whole (`reply/open.ts`), within what the contract takes. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { opensReply } from "../../../desktop/pages/reply/open.ts";
+import { opensReply } from "../../../app/pages/reply/open.ts";
 import { fakeHost } from "../fake-host.ts";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));

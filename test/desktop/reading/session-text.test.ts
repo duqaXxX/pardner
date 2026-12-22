@@ -9,7 +9,7 @@ import {
   readUsageWindow,
   type SessionUsage,
   usageLine,
-} from "../../../desktop/pages/shared/reading/session-text.ts";
+} from "../../../app/pages/shared/reading/session-text.ts";
 import { fixture } from "./fixtures.ts";
 
 interface Window {

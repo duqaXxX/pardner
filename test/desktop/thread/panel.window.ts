@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json, Prefs } from "../../../desktop/host-interface.ts";
+import type { Json, Prefs } from "../../../app/host-interface.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { filled } from "../reading/fixtures.ts";
 import { channelId } from "../reading/sidebar-changes.ts";

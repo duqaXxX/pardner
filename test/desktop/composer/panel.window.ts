@@ -5,12 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type {
-  DraftState,
-  OutboxItem,
-  PlaceRef,
-  TickedItem,
-} from "../../../desktop/host-interface.ts";
+import type { DraftState, OutboxItem, PlaceRef, TickedItem } from "../../../app/host-interface.ts";
 import { BOT_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";

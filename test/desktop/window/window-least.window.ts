@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WINDOWS } from "../../../desktop/host-interface.ts";
+import { WINDOWS } from "../../../app/host-interface.ts";
 import { runScenario } from "./run.ts";
 
 test("the main window cannot be made smaller than its least size, by any call", async () => {

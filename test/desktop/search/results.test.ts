@@ -4,15 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createField } from "../../../desktop/pages/shell/search/field.ts";
-import { createSearch, type SearchResult } from "../../../desktop/pages/shell/search/model.ts";
+import { createField } from "../../../app/pages/shell/search/field.ts";
+import { createSearch, type SearchResult } from "../../../app/pages/shell/search/model.ts";
 import {
   createResults,
   DATE_CHOICES,
   dateChoiceOf,
   sameSenders,
   sinceOf,
-} from "../../../desktop/pages/shell/search/results.ts";
+} from "../../../app/pages/shell/search/results.ts";
 import {
   A,
   ALICE,

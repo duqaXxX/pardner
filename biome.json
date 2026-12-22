@@ -11,6 +11,9 @@
       "test/**/*.ts",
       "!test/fixtures/sdk-d",
       "probe/**/*.ts",
+      "app/**/*.ts",
+      "app/**/*.tsx",
+      "app/**/tsconfig.json",
       "desktop/**/*.ts",
       "desktop/**/*.tsx",
       "desktop/**/tsconfig.json",
@@ -36,7 +39,7 @@
   },
   "overrides": [
     {
-      "includes": ["desktop/pages/**"],
+      "includes": ["app/pages/**"],
       "linter": {
         "domains": {
           "react": "recommended"

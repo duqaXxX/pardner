@@ -4,9 +4,9 @@ import "./problems.ts";
 import type { SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import { Markdown } from "../../../../desktop/pages/shared/markdown/view.tsx";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import { Markdown } from "../../../../app/pages/shared/markdown/view.tsx";
 
 declare global {
   var show: (text: string, foldKey?: string) => void;

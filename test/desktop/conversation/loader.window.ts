@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json, Reading } from "../../../desktop/host-interface.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Json, Reading } from "../../../app/host-interface.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";

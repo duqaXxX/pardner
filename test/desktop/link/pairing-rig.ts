@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createECDH } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Events, Phase } from "../../../desktop/host-interface.ts";
+import type { Events, Phase } from "../../../app/host-interface.ts";
 import type {
   Built,
   DeviceRequest,
@@ -16,14 +16,14 @@ import type {
   RelayEvent,
   RelayOptions,
   Submitted,
-} from "../../../desktop/link/connection.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import type { Addon } from "../../../desktop/link/key-store.ts";
-import { createPairing, type LinkEnvironment } from "../../../desktop/link/pairing.ts";
-import type { PairingStage, PairingState } from "../../../desktop/link/pairing-store.ts";
-import { openStores } from "../../../desktop/link/stores.ts";
-import { createLink } from "../../../desktop/link/table.ts";
-import type { ToMain } from "../../../desktop/link-wire.ts";
+} from "../../../app/link/connection.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import type { Addon } from "../../../app/link/key-store.ts";
+import { createPairing, type LinkEnvironment } from "../../../app/link/pairing.ts";
+import type { PairingStage, PairingState } from "../../../app/link/pairing-store.ts";
+import { openStores } from "../../../app/link/stores.ts";
+import { createLink } from "../../../app/link/table.ts";
+import type { ToMain } from "../../../app/link-wire.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { RECEIVE, SIGN, type View } from "../../../src/protocol/index.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";

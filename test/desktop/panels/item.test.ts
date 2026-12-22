@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { CARD_CACHE } from "../../../desktop/pages/panels/github/card-reader.ts";
+import { CARD_CACHE } from "../../../app/pages/panels/github/card-reader.ts";
 import {
   CHECKS_MS,
   checkRow,
@@ -23,15 +23,15 @@ import {
   readItem,
   referenceLabel,
   referenceOpens,
-} from "../../../desktop/pages/panels/github/item.ts";
+} from "../../../app/pages/panels/github/item.ts";
 import {
   type GithubIssue,
   type GithubList,
   type GithubPull,
   githubDate,
-} from "../../../desktop/pages/panels/github/list.ts";
-import { createGithubModel } from "../../../desktop/pages/panels/github/model.ts";
-import { dateTime } from "../../../desktop/pages/shared/reading/naming.ts";
+} from "../../../app/pages/panels/github/list.ts";
+import { createGithubModel } from "../../../app/pages/panels/github/model.ts";
+import { dateTime } from "../../../app/pages/shared/reading/naming.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SERVED, SHOWN, until } from "./rig.ts";
 
 const bytes = (value: unknown) =>

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type BaseWindow, type BrowserWindow, type Rectangle, screen } from "electron";
-import { placeKey } from "../composer-rules.ts";
+import { placeKey } from "../../app/composer-rules.ts";
 import {
   type Content,
   type DetachedThread,
@@ -9,13 +9,13 @@ import {
   type PlaceRef,
   WINDOWS,
   type WindowKind,
-} from "../host-interface.ts";
-import { endsPairing } from "./composer-drafts.ts";
+} from "../../app/host-interface.ts";
+import { endsPairing } from "../../app/main/composer-drafts.ts";
+import type { Router } from "../../app/main/router.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
 import { inTileOrder, threadBounds, tileFor } from "./os/thread-place.ts";
 import { CENTRED_WITHIN, cascadeFrom, centredOver, heightIn, placeIn } from "./os/window-place.ts";
-import type { Router } from "./router.ts";
 import { createWindow, logNotLoaded } from "./window.ts";
 
 type Form = Extract<Content, { kind: "form" }>["form"];

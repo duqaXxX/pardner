@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { fromHex, type Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { delivered as deliver, row as viewOf } from "../reading/history-rig.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";

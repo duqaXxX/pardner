@@ -21,9 +21,9 @@ import {
   START,
   startMention,
   type Typing,
-} from "../../../desktop/pages/composer/model/bots.ts";
-import { canSend, plan } from "../../../desktop/pages/composer/model/send.ts";
-import { emptyReading } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/composer/model/bots.ts";
+import { canSend, plan } from "../../../app/pages/composer/model/send.ts";
+import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 import {
   CHANNEL_PLACE,
   context,

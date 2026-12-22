@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { fromHex, refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { fromHex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";

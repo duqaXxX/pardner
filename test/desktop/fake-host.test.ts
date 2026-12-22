@@ -13,8 +13,8 @@ import {
   REQUESTS,
   WINDOWS,
   type WindowKind,
-} from "../../desktop/host-interface.ts";
-import { createRouter, type LinkInterface, type MainHandlers } from "../../desktop/main/router.ts";
+} from "../../app/host-interface.ts";
+import { createRouter, type LinkInterface, type MainHandlers } from "../../app/main/router.ts";
 import { fakeHost, HOST_METHODS } from "./fake-host.ts";
 import { FORM, GOOD, ID, OTHER, wrongShapes } from "./good-arguments.ts";
 

@@ -7,11 +7,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  normalizeLabel,
-  parseBlocks,
-} from "../../../desktop/pages/shared/markdown/block-parser.ts";
-import { claimMarker, type Item } from "../../../desktop/pages/shared/markdown/blocks.ts";
+import { normalizeLabel, parseBlocks } from "../../../app/pages/shared/markdown/block-parser.ts";
+import { claimMarker, type Item } from "../../../app/pages/shared/markdown/blocks.ts";
 import { linear, within } from "../../support/linear-time.ts";
 
 /** One line per block: `depth/bars marker type`, then its text. */

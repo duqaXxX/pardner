@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { BrowserWindow } from "electron";
-import type { Content, DraftState, Events } from "../../../../desktop/host-interface.ts";
+import type { Content, DraftState, Events } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { pairWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";

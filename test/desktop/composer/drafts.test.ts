@@ -1,5 +1,5 @@
 /**
- * The store of drafts (`desktop/main/composer-drafts.ts`, P7 plan 5.5 and 5.9): one draft for each place with its order of writes, the
+ * The store of drafts (`app/main/composer-drafts.ts`, P7 plan 5.5 and 5.9): one draft for each place with its order of writes, the
  * send that adds the files and answers at the call, the release of every byte at each trigger, the drop rule of
  * a pairing that ends, and the events a place's windows hear. The link, the router and the clock are fakes the test holds; nothing is read from
  * or written to the machine.
@@ -8,16 +8,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { LIMITS, type Outgoing, TOO_LONG } from "../../../desktop/composer-rules.ts";
-import type { ArgOf, DraftState, Events, Phase, Sent } from "../../../desktop/host-interface.ts";
+import { LIMITS, type Outgoing, TOO_LONG } from "../../../app/composer-rules.ts";
+import type { ArgOf, DraftState, Events, Phase, Sent } from "../../../app/host-interface.ts";
 import {
   createDrafts,
   type Drafts,
   dropsDrafts,
   forgettingRemovals,
-} from "../../../desktop/main/composer-drafts.ts";
-import { createRouter, Refusal, type Sender, unbuilt } from "../../../desktop/main/router.ts";
-import { assemble } from "../../../desktop/pages/composer/model/outgoing.ts";
+} from "../../../app/main/composer-drafts.ts";
+import { createRouter, Refusal, type Sender, unbuilt } from "../../../app/main/router.ts";
+import { assemble } from "../../../app/pages/composer/model/outgoing.ts";
 
 const ID = "ab".repeat(32);
 const BOT = "cd".repeat(32);
@@ -1327,7 +1327,7 @@ test("a failure that restored nothing leaves the generation as it was", async ()
 
 test("nothing is written to disk and nothing is printed: the store's module reaches no file system and no console", () => {
   const source = readFileSync(
-    join(import.meta.dirname, "..", "..", "..", "desktop", "main", "composer-drafts.ts"),
+    join(import.meta.dirname, "..", "..", "..", "app", "main", "composer-drafts.ts"),
     "utf8",
   );
   const code = source

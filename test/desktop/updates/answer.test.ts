@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readUpdate, readUpdates } from "../../../desktop/pages/updates/answer.ts";
+import { readUpdate, readUpdates } from "../../../app/pages/updates/answer.ts";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 

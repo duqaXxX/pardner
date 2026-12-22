@@ -25,10 +25,11 @@ import {
   type MenuItem,
   REQUESTS,
   type Results,
-} from "../../desktop/host-interface.ts";
-import type { Drafts } from "../../desktop/main/composer-drafts.ts";
-import type { Setups } from "../../desktop/main/composer-setup.ts";
-import type { Starts } from "../../desktop/main/composer-start.ts";
+} from "../../app/host-interface.ts";
+import type { Drafts } from "../../app/main/composer-drafts.ts";
+import type { Setups } from "../../app/main/composer-setup.ts";
+import type { Starts } from "../../app/main/composer-start.ts";
+import { Refusal, type Sender } from "../../app/main/router.ts";
 import {
   createMainHandlers,
   type LoginItem,
@@ -36,7 +37,6 @@ import {
   type Windows,
 } from "../../desktop/main/handlers.ts";
 import { createPrefs } from "../../desktop/main/prefs.ts";
-import { Refusal, type Sender } from "../../desktop/main/router.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { NOTICE, THREAD } from "./good-arguments.ts";
 

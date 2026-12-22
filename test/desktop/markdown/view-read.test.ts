@@ -4,12 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
 import {
   MOST_CACHED,
   MOST_KEPT_CHARACTERS,
   read,
-} from "../../../desktop/pages/shared/markdown/read.ts";
+} from "../../../app/pages/shared/markdown/read.ts";
 
 test("a text read twice is parsed once, and the decision is the parse's", () => {
   const text = "# one\n\n- [a](https://example.com/a)";

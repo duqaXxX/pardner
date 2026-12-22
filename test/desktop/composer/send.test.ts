@@ -7,25 +7,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isSendable, MAX_BODY, restoreAfterFailure } from "../../../desktop/composer-rules.ts";
-import {
-  availabilityOf,
-  disabledLine,
-} from "../../../desktop/pages/composer/model/availability.ts";
-import { failureLine, SENT_THREW } from "../../../desktop/pages/composer/model/failure.ts";
-import { IDLE, press, released } from "../../../desktop/pages/composer/model/gate.ts";
+import { isSendable, MAX_BODY, restoreAfterFailure } from "../../../app/composer-rules.ts";
+import { availabilityOf, disabledLine } from "../../../app/pages/composer/model/availability.ts";
+import { failureLine, SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
+import { IDLE, press, released } from "../../../app/pages/composer/model/gate.ts";
 import {
   assemble,
   bodySize,
   type Draft,
   type DraftPiece,
-} from "../../../desktop/pages/composer/model/outgoing.ts";
-import {
-  type Context,
-  canSend,
-  plan,
-  sendCase,
-} from "../../../desktop/pages/composer/model/send.ts";
+} from "../../../app/pages/composer/model/outgoing.ts";
+import { type Context, canSend, plan, sendCase } from "../../../app/pages/composer/model/send.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   BOBS,

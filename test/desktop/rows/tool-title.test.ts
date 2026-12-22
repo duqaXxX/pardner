@@ -5,7 +5,7 @@ import {
   previewParts,
   relativePath,
   titleParts,
-} from "../../../desktop/pages/shared/rows/tool-title.ts";
+} from "../../../app/pages/shared/rows/tool-title.ts";
 
 const FOLDER = "/srv/example/project";
 

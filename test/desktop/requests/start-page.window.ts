@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Content, Events, Json, Prefs } from "../../../desktop/host-interface.ts";
-import { ReplayLog } from "../../../desktop/link/replay-log.ts";
-import { ADVISOR_HINT } from "../../../desktop/pages/requests/setup/model.ts";
+import type { Content, Events, Json, Prefs } from "../../../app/host-interface.ts";
+import { ReplayLog } from "../../../app/link/replay-log.ts";
+import { ADVISOR_HINT } from "../../../app/pages/requests/setup/model.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { problems } from "../window/components.ts";
 import { type KeyEvent, literal, openPage, type Page } from "../window/page-driver.ts";

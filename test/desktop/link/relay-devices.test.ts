@@ -6,11 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type {
-  DeviceRequest,
-  RelayConnection,
-  RelayEvent,
-} from "../../../desktop/link/connection.ts";
+import type { DeviceRequest, RelayConnection, RelayEvent } from "../../../app/link/connection.ts";
 import { SIGN, type View } from "../../../src/protocol/index.ts";
 import { makeProof } from "../../protocol/proof.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";

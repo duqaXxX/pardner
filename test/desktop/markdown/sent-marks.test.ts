@@ -4,11 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  holdsHidden,
-  STACK_LIMIT,
-  showHidden,
-} from "../../../desktop/pages/shared/markdown/marks.ts";
+import { holdsHidden, STACK_LIMIT, showHidden } from "../../../app/pages/shared/markdown/marks.ts";
 import { linear } from "../../support/linear-time.ts";
 
 test("a code point that draws as nothing is written as its number", () => {

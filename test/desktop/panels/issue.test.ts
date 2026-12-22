@@ -8,13 +8,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { createGithubModel } from "../../../desktop/pages/panels/github/model.ts";
+import { createGithubModel } from "../../../app/pages/panels/github/model.ts";
 import {
   createIssueForm,
   ISSUE_WORDS,
   type IssueForm,
-} from "../../../desktop/pages/panels/issue/form.ts";
-import { issueOpener } from "../../../desktop/pages/panels/issue/opener.ts";
+} from "../../../app/pages/panels/issue/form.ts";
+import { issueOpener } from "../../../app/pages/panels/issue/opener.ts";
 import {
   type IssueField,
   type IssueTemplate,
@@ -22,8 +22,8 @@ import {
   readTemplates,
   withText,
   withTick,
-} from "../../../desktop/pages/panels/issue/templates.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/panels/issue/templates.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   answerFile,

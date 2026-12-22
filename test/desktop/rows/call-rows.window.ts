@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { shownInProse } from "../../../desktop/pages/shared/markdown/marks.ts";
-import { lineState } from "../../../desktop/pages/shared/reading/thread.ts";
-import { headWords, lineForm, tooltip } from "../../../desktop/pages/shared/rows/line.ts";
+import { shownInProse } from "../../../app/pages/shared/markdown/marks.ts";
+import { lineState } from "../../../app/pages/shared/reading/thread.ts";
+import { headWords, lineForm, tooltip } from "../../../app/pages/shared/rows/line.ts";
 import { computed, enter, problems } from "../window/components.ts";
 import { literal, type Page } from "../window/page-driver.ts";
 import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";

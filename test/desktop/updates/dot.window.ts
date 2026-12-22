@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { AppUpdate } from "../../../desktop/host-interface.ts";
+import type { AppUpdate } from "../../../app/host-interface.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { open, paired } from "../window/shell.ts";
 

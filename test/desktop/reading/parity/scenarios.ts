@@ -5,8 +5,8 @@
  * `parity.test.ts` folds them with the page's model and compares. What does not fit waits for R2b (`PORTED.md` in the report).
  */
 import assert from "node:assert/strict";
-import type { Ref } from "../../../../desktop/pages/shared/reading/ids.ts";
-import type { Message } from "../../../../desktop/pages/shared/reading/message.ts";
+import type { Ref } from "../../../../app/pages/shared/reading/ids.ts";
+import type { Message } from "../../../../app/pages/shared/reading/message.ts";
 import {
   type AnswerGroup,
   awaitsBot,
@@ -23,7 +23,7 @@ import {
   threadState,
   unsettledNote,
   type WorkLine,
-} from "../../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../../app/pages/shared/reading/thread.ts";
 import { fileView, hexOf } from "../fixtures.ts";
 import { ReadingFold } from "./reading-fold.ts";
 import { ALICE, BOT, type Case, refOfBytes, World } from "./world.ts";

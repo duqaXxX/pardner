@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { PanelFields, PanelWord } from "../../../desktop/pages/panels/exchange/exchange.ts";
+import type { PanelFields, PanelWord } from "../../../app/pages/panels/exchange/exchange.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, until, WORDS } from "./rig.ts";
 
 interface Case {

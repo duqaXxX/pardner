@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Candidate, Reading } from "../../../desktop/host-interface.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
-import { highlights } from "../../../desktop/pages/shell/search/match.ts";
-import { createSearch, type Scope } from "../../../desktop/pages/shell/search/model.ts";
+import type { Candidate, Reading } from "../../../app/host-interface.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { highlights } from "../../../app/pages/shell/search/match.ts";
+import { createSearch, type Scope } from "../../../app/pages/shell/search/model.ts";
 import {
   A,
   ALICE,

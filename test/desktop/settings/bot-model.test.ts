@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ArgOf, DeviceRow, DevicesState, Results } from "../../../desktop/host-interface.ts";
-import { createBotModel, hasAvatar } from "../../../desktop/pages/settings/bot-model.ts";
-import type { Made, PictureSource } from "../../../desktop/pages/settings/picture.ts";
+import type { ArgOf, DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
+import { createBotModel, hasAvatar } from "../../../app/pages/settings/bot-model.ts";
+import type { Made, PictureSource } from "../../../app/pages/settings/picture.ts";
 import { DEVICES } from "../form/form-page.ts";
 
 type Request = ArgOf<"bots:set-note">;

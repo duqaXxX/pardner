@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isKept } from "../../../desktop/pages/shared/markdown/links.ts";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
-import { styled } from "../../../desktop/pages/shared/markdown/spans.ts";
+import { isKept } from "../../../app/pages/shared/markdown/links.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
+import { styled } from "../../../app/pages/shared/markdown/spans.ts";
 import {
   DEEPEST,
   type Inline,
@@ -16,7 +16,7 @@ import {
   MOST_CHARACTERS,
   type Piece,
   textOf,
-} from "../../../desktop/pages/shared/markdown/tree.ts";
+} from "../../../app/pages/shared/markdown/tree.ts";
 
 function read(text: string): { pieces: Piece[]; links: string[] } | null {
   const decision = parse(text);

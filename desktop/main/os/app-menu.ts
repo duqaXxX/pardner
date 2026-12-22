@@ -4,7 +4,7 @@
  * Electron's are imported: what draws the menu and what a press does are the caller's.
  */
 import type { BaseWindow, MenuItemConstructorOptions } from "electron";
-import type { Content, Events, Prefs } from "../../host-interface.ts";
+import type { Content, Events, Prefs } from "../../../app/host-interface.ts";
 
 type Appearance = Prefs["appearance"];
 

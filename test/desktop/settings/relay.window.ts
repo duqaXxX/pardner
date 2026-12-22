@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Events } from "../../../desktop/host-interface.ts";
+import type { Events } from "../../../app/host-interface.ts";
 import { problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";

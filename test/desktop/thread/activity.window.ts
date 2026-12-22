@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { lineState } from "../../../desktop/pages/shared/reading/thread.ts";
+import { lineState } from "../../../app/pages/shared/reading/thread.ts";
 import { Talk } from "../conversation/data.ts";
 import { all, count, handlers, rect, redraw, texts } from "../rows/page.ts";
 import { BOT } from "../rows/session.ts";

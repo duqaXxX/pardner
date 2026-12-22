@@ -1,9 +1,9 @@
 import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Results } from "../host-interface.ts";
+import type { Results } from "../../app/host-interface.ts";
+import { Refusal } from "../../app/main/router.ts";
 import { runWithin } from "./computer-name.ts";
-import { Refusal } from "./router.ts";
 
 const SIPS = "/usr/bin/sips"; // by its path, and run with no shell
 const LIMIT_MS = 30_000; // for each run: the input is at most 32 MB

@@ -6,8 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { htmlInlines, inlines } from "../../../desktop/pages/shared/markdown/inline-parser.ts";
-import type { Inline } from "../../../desktop/pages/shared/markdown/tree.ts";
+import { htmlInlines, inlines } from "../../../app/pages/shared/markdown/inline-parser.ts";
+import type { Inline } from "../../../app/pages/shared/markdown/tree.ts";
 import { drawn, type Piece } from "./drawn.ts";
 
 const NAMED: { name: string; input: string; pieces: Piece[]; links: string[] }[] = [

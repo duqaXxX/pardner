@@ -3,7 +3,7 @@
 // synthetic channels. The words of a time are `reading/naming.test.ts`'s.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { OutboxItem } from "../../../desktop/host-interface.ts";
+import type { OutboxItem } from "../../../app/host-interface.ts";
 import {
   type Board,
   boardInputs,
@@ -14,7 +14,7 @@ import {
   unreadThreads,
   visible,
   waitingTotal,
-} from "../../../desktop/pages/requests/board/board.ts";
+} from "../../../app/pages/requests/board/board.ts";
 import {
   type Chip,
   isBold,
@@ -22,13 +22,13 @@ import {
   type Row,
   type RowTime,
   timeWords,
-} from "../../../desktop/pages/requests/board/rows.ts";
-import { LIMIT, shownLine, toolSubject } from "../../../desktop/pages/requests/cards/text.ts";
-import { codePoints, shown } from "../../../desktop/pages/shared/markdown/marks.ts";
-import type { BotsPresence } from "../../../desktop/pages/shared/presence.ts";
-import { waiting } from "../../../desktop/pages/shared/reading/derived.ts";
-import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import { setOwn, takeArrangement } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/requests/board/rows.ts";
+import { LIMIT, shownLine, toolSubject } from "../../../app/pages/requests/cards/text.ts";
+import { codePoints, shown } from "../../../app/pages/shared/markdown/marks.ts";
+import type { BotsPresence } from "../../../app/pages/shared/presence.ts";
+import { waiting } from "../../../app/pages/shared/reading/derived.ts";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { setOwn, takeArrangement } from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
 import {

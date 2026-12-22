@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SecureEnclaveKeyStore } from "../../../desktop/link/key-store.ts";
+import { SecureEnclaveKeyStore } from "../../../app/link/key-store.ts";
 import { seal } from "../../../src/platform-node/hpke.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";

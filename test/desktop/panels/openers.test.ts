@@ -5,17 +5,17 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neighbourOf, type ViewerTarget } from "../../../desktop/pages/panels/viewer/model.ts";
+import { neighbourOf, type ViewerTarget } from "../../../app/pages/panels/viewer/model.ts";
 import {
   imageOpens,
   messageOpens,
   type Openers,
   pathOpens,
-} from "../../../desktop/pages/panels/viewer/openers.ts";
-import { titledImages } from "../../../desktop/pages/shared/files/rules.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { FileInfo } from "../../../desktop/pages/shared/reading/message.ts";
-import type { WorkLine } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/panels/viewer/openers.ts";
+import { titledImages } from "../../../app/pages/shared/files/rules.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
+import type { FileInfo } from "../../../app/pages/shared/reading/message.ts";
+import type { WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import { CHANNEL_ID, Talk } from "../conversation/data.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";

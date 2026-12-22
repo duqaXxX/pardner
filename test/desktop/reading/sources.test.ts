@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { blank } from "../../support/source-scan.ts";
 
-const FOLDER = join(import.meta.dirname, "..", "..", "..", "desktop", "pages", "shared", "reading");
+const FOLDER = join(import.meta.dirname, "..", "..", "..", "app", "pages", "shared", "reading");
 const HOST_CALLS = new Set(["onReading", "onDevices", "page", "floor", "drop"]);
 
 const sources = () =>

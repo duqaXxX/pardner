@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, test } from "node:test";
 import type { Rectangle } from "electron";
-import { WINDOWS, type WindowKind } from "../../../desktop/host-interface.ts";
+import { WINDOWS, type WindowKind } from "../../../app/host-interface.ts";
 import { CENTRED_WITHIN } from "../../../desktop/main/os/window-place.ts";
 import manifest from "../../../desktop/package.json" with { type: "json" };
 import { tempDirSync } from "../../support/temp.ts";

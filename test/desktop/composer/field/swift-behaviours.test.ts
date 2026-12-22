@@ -22,10 +22,10 @@ import {
   nextWord,
   prevWord,
   run,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
-import { parse } from "../../../../desktop/pages/shared/markdown/parse.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
+import { parse } from "../../../../app/pages/shared/markdown/parse.ts";
 import { emptyState, field, md, range, STRONG, state, string } from "./rig.ts";
 
 const fixture = <T>(name: string): T =>

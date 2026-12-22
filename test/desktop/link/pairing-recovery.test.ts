@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Answered } from "../../../desktop/link/sheet.ts";
-import { formatRecoveryKey } from "../../../desktop/recovery-text.ts";
+import type { Answered } from "../../../app/link/sheet.ts";
+import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
 import { encodeDevicePossession } from "../../../src/protocol/device-log.ts";
 import type { Frame } from "../../../src/protocol/frames.ts";

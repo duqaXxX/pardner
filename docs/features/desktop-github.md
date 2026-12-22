@@ -2,7 +2,7 @@
 
 Back to [Features](../features.md).
 
-The GitHub panel in the right column of the Electron app's main window (`desktop/pages/panels/github/`).
+The GitHub panel in the right column of the Electron app's main window (`app/pages/panels/github/`).
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link.

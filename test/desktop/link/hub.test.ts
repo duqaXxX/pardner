@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChannelsState } from "../../../desktop/host-interface.ts";
-import type { RelayEvent } from "../../../desktop/link/connection.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import { isToMain, type ToMain } from "../../../desktop/link-wire.ts";
+import type { ChannelsState } from "../../../app/host-interface.ts";
+import type { RelayEvent } from "../../../app/link/connection.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import { isToMain, type ToMain } from "../../../app/link-wire.ts";
 import { filled, messageView } from "../reading/fixtures.ts";
 
 function hubbed() {

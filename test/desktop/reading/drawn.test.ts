@@ -1,7 +1,7 @@
 /** What of a channel's timeline is drawn (`drawn.ts`): what the pages reached and, below that, what still waits or runs. Synthetic content. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { drawnPositions } from "../../../desktop/pages/shared/reading/drawn.ts";
+import { drawnPositions } from "../../../app/pages/shared/reading/drawn.ts";
 import { Talk } from "../conversation/data.ts";
 import { keyOf } from "../rows/session.ts";
 

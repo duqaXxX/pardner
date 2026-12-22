@@ -2,9 +2,9 @@
  * What the conversation's tests build: the rows' `Session` (a prompt of alice's that the bot started) with what a channel's own list
  * holds beside it, and the link's events of it. Synthetic content.
  */
-import type { Json, Reading } from "../../../desktop/host-interface.ts";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
-import type { Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+import type { Json, Reading } from "../../../app/host-interface.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
+import type { Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref, Session, task } from "../rows/session.ts";
 

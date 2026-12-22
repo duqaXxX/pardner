@@ -18,14 +18,14 @@ import {
   senderMayCall,
   WINDOWS,
   type WindowKind,
-} from "../../../desktop/host-interface.ts";
+} from "../../../app/host-interface.ts";
 import {
   createRouter,
   type LinkInterface,
   type MainHandlers,
   type Sender,
-} from "../../../desktop/main/router.ts";
-import { SessionWord } from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/main/router.ts";
+import { SessionWord } from "../../../app/pages/shared/reading/session-settings.ts";
 import { ABOUT, FILE, GOOD, ID, OTHER, REF } from "../good-arguments.ts";
 
 type Form = Extract<Content, { kind: "form" }>["form"];

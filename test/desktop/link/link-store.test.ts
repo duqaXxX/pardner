@@ -30,8 +30,8 @@ import {
   LinkStoreMismatch,
   type LinkStoreNote,
   StoreClaimed,
-} from "../../../desktop/link/link-store.ts";
-import { StoreBusy, StoreError } from "../../../desktop/link/store-disk.ts";
+} from "../../../app/link/link-store.ts";
+import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
 import { RenamedOnly } from "../../../src/platform-node/key-file.ts";
 import { Boxes } from "../../../src/protocol/app-outbox.ts";
 import type { AppOutbox, AppPersist } from "../../../src/protocol/index.ts";
@@ -733,7 +733,7 @@ test("a process killed between the append of link-ids and the rename of link.jso
   write(open(place), kept(0, [id(1), id(2)], 2));
   for (const store of stores.splice(0)) store.close();
   const module = pathToFileURL(
-    join(import.meta.dirname, "..", "..", "..", "desktop", "link", "link-store.ts"),
+    join(import.meta.dirname, "..", "..", "..", "app", "link", "link-store.ts"),
   ).href;
   // The child dies where `link.json` would be renamed: after the append, with nothing cleaned up.
   const script = `

@@ -12,8 +12,8 @@ import type {
   Prefs,
   Versions,
   WindowKind,
-} from "../../desktop/host-interface.ts";
-import { endsPairing, followingPhases } from "../../desktop/main/composer-drafts.ts";
+} from "../../app/host-interface.ts";
+import { endsPairing, followingPhases } from "../../app/main/composer-drafts.ts";
 import { DEFAULT_PREFS, type PrefsChange } from "../../desktop/main/prefs.ts";
 import { appBuild, createVersions, UPDATES_NOTICE } from "../../desktop/main/versions.ts";
 

@@ -2,11 +2,7 @@
 // within a paragraph's budget of bytes. `Markup.plain`'s cases are `rows/line.test.ts`'s.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  PARAGRAPH_BYTES,
-  paragraphs,
-  preview,
-} from "../../../desktop/pages/requests/board/preview.ts";
+import { PARAGRAPH_BYTES, paragraphs, preview } from "../../../app/pages/requests/board/preview.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const all = (markdown: string) => [...paragraphs(markdown)];

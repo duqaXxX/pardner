@@ -11,7 +11,7 @@ import {
   type PictureTools,
   personPicture,
   REFUSAL_LINES,
-} from "../../../desktop/pages/settings/picture.ts";
+} from "../../../app/pages/settings/picture.ts";
 
 const LIMIT = 65_536;
 

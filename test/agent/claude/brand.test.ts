@@ -1,7 +1,7 @@
 /** The Claude module's brand words (invariant 6): a bot built on Claude Code may not carry its name. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BRAND } from "../../../desktop/bot-name-rule.ts";
+import { BRAND } from "../../../app/bot-name-rule.ts";
 import { WORDS } from "../../../src/agent/claude/backend.ts";
 import { configuredProfile } from "../../../src/chat/relay/module.ts";
 

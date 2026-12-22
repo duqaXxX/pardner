@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ArgOf, Prefs } from "../../desktop/host-interface.ts";
+import type { ArgOf, Prefs } from "../../app/host-interface.ts";
+import type { Sender } from "../../app/main/router.ts";
 import { markingBeside } from "../../desktop/main/beside.ts";
 import { DEFAULT_PREFS } from "../../desktop/main/prefs.ts";
-import type { Sender } from "../../desktop/main/router.ts";
 
 type Message = ArgOf<"channels:send">["message"];
 

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { RelayEvent, Submitted } from "../../../desktop/link/connection.ts";
+import type { RelayEvent, Submitted } from "../../../app/link/connection.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { RECEIVE, SIGN, type View } from "../../../src/protocol/index.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";

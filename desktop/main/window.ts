@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { BrowserWindow, nativeTheme } from "electron";
-import { type Content, WINDOWS, type WindowKind } from "../host-interface.ts";
+import { type Content, WINDOWS, type WindowKind } from "../../app/host-interface.ts";
+import type { Router } from "../../app/main/router.ts";
 import { GROUND } from "./ground.ts";
-import type { Router } from "./router.ts";
 
 /** The page's process (design 4.1, layer 4). `webSecurity` and `nodeIntegration` keep their safe defaults. */
 export const WEB_PREFERENCES = {

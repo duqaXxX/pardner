@@ -2,12 +2,12 @@
 import "./problems.ts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type { Sent } from "../../../../desktop/host-interface.ts";
-import { DeletionAlerts } from "../../../../desktop/pages/shared/deletion/alerts.tsx";
-import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
-import { createDeletions } from "../../../../desktop/pages/shared/deletion/deletions.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { Sent } from "../../../../app/host-interface.ts";
+import { DeletionAlerts } from "../../../../app/pages/shared/deletion/alerts.tsx";
+import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
+import { createDeletions } from "../../../../app/pages/shared/deletion/deletions.ts";
 
 declare global {
   /** What the next deletions are answered with. */

@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type BoardInputs, DONE_ROWS } from "../../../desktop/pages/shared/reading/history.ts";
-import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import { type BoardInputs, DONE_ROWS } from "../../../app/pages/shared/reading/history.ts";
+import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
 import {
   CHANNEL,
   channelKey,

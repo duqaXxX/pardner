@@ -204,19 +204,20 @@ since the tests pass on whatever was written last.
 
 ### Building the app
 
-The app is in `desktop/`: `desktop/pages/` holds the screens (React and TypeScript, built by Vite
-into `desktop/out/pages/`, which git ignores), `desktop/main/` the main process, `desktop/preload/` the
-sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/link/` the link, a utility
-process that the main process forks (`main.ts`): its key store, stores and relay connection (`connection.ts`,
-the driver of the protocol's `AppLink`; it writes out through `log.ts` alone, in words of a closed list),
-`desktop/native/` the Node-API addon over CryptoKit that it loads, `desktop/build/` the scripts that
-build, pack and test it, and `test/desktop/` its tests. `desktop/native/build.sh` builds the addon with
-`swiftc` and `clang++`; the tests that need it build it into a scratch folder on macOS
+The app is in `desktop/` and `app/`, which imports no Electron. `app/` holds `pages/`, the screens
+(React and TypeScript, built by Vite into `desktop/out/pages/`, git-ignored), `link/`, a
+utility process the main process forks (`main.ts`): its key store, stores and relay connection
+(`connection.ts`, the driver of the protocol's `AppLink`; it writes out through `log.ts` alone, in words
+of a closed list), `main/` (router, drafts) and the contract (`host-interface.ts`).
+`desktop/` holds `main/`, the main process, `preload/`, the sandboxed preload
+(built into `desktop/out/preload/index.cjs`), `native/`, the link's Node-API addon over CryptoKit, and
+`build/`, the build, pack and test scripts. Tests: `test/desktop/`. `native/build.sh` builds the addon
+with `swiftc` and `clang++`; tests build it in a scratch folder on macOS
 (`test/support/enclave-addon.ts`). In a development run Electron 45 runs the main
 process as TypeScript with no build step: its Node 24.23 strips types (Node's v24 page "Modules:
 TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
 TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
-and `desktop/link/tsconfig.json` for the link and the folders of `src/` it imports, with
+and `app/link/tsconfig.json` for the link and the folders of `src/` it imports, with
 `rewriteRelativeImportExtensions`) and no `.ts` file. `react`, `react-dom`, `vite` and `electron` are development
 dependencies: the npm package `pardner` ships none of them.
 
@@ -274,9 +275,9 @@ short commit of the checkout, when it is the root of a git work tree, as `build`
 MB; delete it after use. Both sets keep the data folder
 `~/Library/Application Support/<identifier>`.
 
-`npm run typecheck` and `npm run lint` cover `desktop/` and `test/desktop/`. A page is checked with
-the DOM's types and no Node type (`desktop/pages/tsconfig.json`); the other folders of `desktop/` with
-Node's. Biome's React rules apply to `desktop/pages/` only: they read a method named `use...` as a
+`npm run typecheck` and `npm run lint` cover `app/`, `desktop/` and `test/desktop/`. A page is checked with
+the DOM's types and no Node type (`app/pages/tsconfig.json`); the other folders of both with
+Node's. Biome's React rules apply to `app/pages/` only: they read a method named `use...` as a
 hook, so `biome.json` turns them off for the rest of the repository.
 
 Install scripts of dependencies never run. `.npmrc` sets `strict-allow-scripts=true` and the

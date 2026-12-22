@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { emptyReading, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
+import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { BIG, olderPages } from "./performance-corpus.ts";

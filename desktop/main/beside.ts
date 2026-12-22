@@ -2,8 +2,9 @@
  * The owner's `askBeside` as the bot hears it (#575): the bot asks before a prompt is written beside another thread at work in its
  * folder, so a No goes to it in the prompt itself. No page writes the field (`senderMayCall`).
  */
+
+import type { LinkInterface } from "../../app/main/router.ts";
 import type { PrefsStore } from "./prefs.ts";
-import type { LinkInterface } from "./router.ts";
 
 /** The link's `channels:send` with `beside` on a prompt while the setting is No; it is read at each send. */
 export function markingBeside(

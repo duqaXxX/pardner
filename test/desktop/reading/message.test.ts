@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fromHex, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   changesSettings,
   hidesAnswer,
@@ -13,7 +13,7 @@ import {
   type Message,
   readMessage,
   refOf,
-} from "../../../desktop/pages/shared/reading/message.ts";
+} from "../../../app/pages/shared/reading/message.ts";
 import type { FileView } from "../../../src/protocol/index.ts";
 import { linear } from "../../support/linear-time.ts";
 import { fileView, filled, fixture, hexOf, messageView, type ViewOptions } from "./fixtures.ts";

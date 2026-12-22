@@ -1,7 +1,7 @@
 /** What the app draws for a message for the tests of the inline parser. */
-import { parseBlocks } from "../../../desktop/pages/shared/markdown/block-parser.ts";
-import { htmlInlines, inlines } from "../../../desktop/pages/shared/markdown/inline-parser.ts";
-import type { Inline } from "../../../desktop/pages/shared/markdown/tree.ts";
+import { parseBlocks } from "../../../app/pages/shared/markdown/block-parser.ts";
+import { htmlInlines, inlines } from "../../../app/pages/shared/markdown/inline-parser.ts";
+import type { Inline } from "../../../app/pages/shared/markdown/tree.ts";
 
 export type Piece =
   | { kind: "paragraph" | "heading"; runs: Inline[] }

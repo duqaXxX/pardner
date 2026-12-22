@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { ageWords } from "../../../desktop/pages/panels/files/words.ts";
+import { ageWords } from "../../../app/pages/panels/files/words.ts";
 import {
   address,
   commitLine,
@@ -26,16 +26,16 @@ import {
   pullPills,
   readGithub,
   repositoryPage,
-} from "../../../desktop/pages/panels/github/list.ts";
-import { createGithubModel, keptAt } from "../../../desktop/pages/panels/github/model.ts";
+} from "../../../app/pages/panels/github/list.ts";
+import { createGithubModel, keptAt } from "../../../app/pages/panels/github/model.ts";
 import {
   GITHUB_WORDS,
   NO_BOT_HERE,
   NO_FILTERED,
   named,
   showingWords,
-} from "../../../desktop/pages/panels/github/words.ts";
-import { dateTime } from "../../../desktop/pages/shared/reading/naming.ts";
+} from "../../../app/pages/panels/github/words.ts";
+import { dateTime } from "../../../app/pages/shared/reading/naming.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SERVED, SHOWN, until } from "./rig.ts";
 
 const REGION = { locale: "en-US", timeZone: "UTC" };

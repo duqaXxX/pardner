@@ -16,9 +16,9 @@ import {
   emptyReading,
   type ReadingState,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { sidebarSource } from "../../../desktop/pages/shared/reading/sidebar-source.ts";
-import type { ReadingStore } from "../../../desktop/pages/shared/reading/store.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
+import type { ReadingStore } from "../../../app/pages/shared/reading/store.ts";
 import { hexOf } from "./fixtures.ts";
 import { answerNamesOf } from "./parity/reading-fold.ts";
 import {

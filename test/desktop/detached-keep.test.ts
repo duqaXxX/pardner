@@ -1,21 +1,16 @@
 /**
  * What the main process adds to each drop of the older history while threads have their own windows (`desktop/main/detached.ts`, #115):
- * over the link's own `history:drop` (`desktop/link/channels.ts`) and the protocol's paging and drop, on a scene's wire.
+ * over the link's own `history:drop` (`app/link/channels.ts`) and the protocol's paging and drop, on a scene's wire.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  type ArgOf,
-  type DetachedThread,
-  MAX_KEPT,
-  REQUESTS,
-} from "../../desktop/host-interface.ts";
-import { createChannels } from "../../desktop/link/channels.ts";
-import { Hub } from "../../desktop/link/hub.ts";
-import type { PairingCore } from "../../desktop/link/pairing.ts";
+import { type ArgOf, type DetachedThread, MAX_KEPT, REQUESTS } from "../../app/host-interface.ts";
+import { createChannels } from "../../app/link/channels.ts";
+import { Hub } from "../../app/link/hub.ts";
+import type { PairingCore } from "../../app/link/pairing.ts";
+import type { Sender } from "../../app/main/router.ts";
+import { refKey } from "../../app/pages/shared/reading/ids.ts";
 import { keepingDetached } from "../../desktop/main/detached.ts";
-import type { Sender } from "../../desktop/main/router.ts";
-import { refKey } from "../../desktop/pages/shared/reading/ids.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
 import { fieldDraft } from "../../src/protocol/fields.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";

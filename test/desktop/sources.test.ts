@@ -5,7 +5,7 @@
  *
  * - 3.4: a page imports and names nothing of Electron or Node, and uses none of the three features
  *   that WebKit lacks before Safari 27 or 26.2, so that the pages keep running in a `WKWebView`;
- * - 4.1, layer 1: no code in `desktop/` makes HTML from a string;
+ * - 4.1, layer 1: no code in `desktop/` or `app/` makes HTML from a string;
  * - 4.3: a page keeps nothing in the engine's storage;
  * - B4 (`actions/plans/2026-12-07-electron-base-b4-shared-pages-plan.md`, 4): `cursor` is set in
  *   one stylesheet and a colour is written in one, so that the pointing hand and the themes have
@@ -22,8 +22,11 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { blank } from "../support/source-scan.ts";
 
-const DESKTOP = join(import.meta.dirname, "..", "..", "desktop");
-const PAGES = join(DESKTOP, "pages");
+const ROOT = join(import.meta.dirname, "..", "..");
+const DESKTOP = join(ROOT, "desktop");
+/** What the desktop app shares with the iPhone app (iPhone app design, M1). */
+const APP = join(ROOT, "app");
+const PAGES = join(APP, "pages");
 
 /** The folders no rule reads: the build's output (it holds React's own source) and the native code. */
 const SKIPPED = new Set(["out", "native", "node_modules"]);
@@ -252,7 +255,7 @@ export const colorLiterals: Rule = (path, source) => {
 /** The refusals of `rule` over every file of `folder`, as `path: refusal`. */
 function refused(rule: Rule, folder: string): string[] {
   return files(folder).flatMap((path) =>
-    rule(path, readFileSync(path, "utf8")).map((what) => `${relative(DESKTOP, path)}: ${what}`),
+    rule(path, readFileSync(path, "utf8")).map((what) => `${relative(ROOT, path)}: ${what}`),
   );
 }
 
@@ -263,6 +266,8 @@ function assertRefuses(rule: Rule, path: string, source: string, count = 1): voi
 test("the rules read the tree: pages and the other folders have files", () => {
   assert.ok(files(PAGES).some((path) => path.endsWith("index.html")));
   assert.ok(files(PAGES).some((path) => path.endsWith(".tsx")));
+  assert.ok(files(APP).some((path) => path.includes(`${join("app", "link")}/`)));
+  assert.ok(files(APP).some((path) => path.includes(`${join("app", "main")}/`)));
   assert.ok(files(DESKTOP).some((path) => path.includes(`${join("desktop", "build")}/`)));
   assert.ok(files(DESKTOP).every((path) => !path.includes(`${join("desktop", "out")}/`)));
 });
@@ -332,8 +337,9 @@ test("code that makes HTML or code from a string is refused", () => {
   assert.deepEqual(htmlSinks("a.ts", "const a = Functional(1); const b = text.write(1);"), []);
 });
 
-test("no file of desktop/ makes HTML or code from a string", () => {
+test("no file of desktop/ or app/ makes HTML or code from a string", () => {
   assert.deepEqual(refused(htmlSinks, DESKTOP), []);
+  assert.deepEqual(refused(htmlSinks, APP), []);
 });
 
 // 4.3
@@ -383,11 +389,7 @@ test("a `cursor` set outside the base stylesheet is refused", () => {
     join(DESKTOP, "other", "shared", "base.css"),
     "a { cursor: grab }",
   );
-  assertRefuses(
-    cursorOutsideBase,
-    join(DESKTOP, "pages", "shared", "base.css.ts"),
-    'el.style.cursor = "x";',
-  );
+  assertRefuses(cursorOutsideBase, join(PAGES, "shared", "base.css.ts"), 'el.style.cursor = "x";');
 });
 
 test("a TypeScript `cursor` that is no style is not refused", () => {

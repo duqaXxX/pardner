@@ -1,6 +1,6 @@
 /**
  * `panel-answers.json`: each panel request the Electron app writes and the bot's answer to it, made
- * by the code of both: the app's writer (`desktop/link/writers.ts`), the relay's inbound path and
+ * by the code of both: the app's writer (`app/link/writers.ts`), the relay's inbound path and
  * the core's flows, over a scratch repository and a fake `gh`. The app's decoders are tested on the
  * file, so a shape the bot does not write cannot pass them. The test fails when what is written
  * differs from the file: `PARDNER_WRITE_PANEL_ANSWERS=1 node --test
@@ -11,8 +11,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { ArgOf } from "../../../desktop/host-interface.ts";
-import { writeDraft } from "../../../desktop/link/writers.ts";
+import type { ArgOf } from "../../../app/host-interface.ts";
+import { writeDraft } from "../../../app/link/writers.ts";
 import type { ChatInbound, PanelAbout } from "../../../src/chat/seam.ts";
 import { githubWorld } from "../../core/flows/github-world.ts";
 import { type Behavior, fakeGh } from "../../support/fake-gh.ts";

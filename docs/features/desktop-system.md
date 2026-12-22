@@ -3,7 +3,7 @@
 Back to [Features](../features.md).
 
 What the Electron app does with macOS: the item in the menu bar (`desktop/main/os/`), the panel under it
-(`desktop/pages/menu-panel/`), the notifications, the application menu and the places of its windows. What they do
+(`app/pages/menu-panel/`), the notifications, the application menu and the places of its windows. What they do
 not do is in [Limits of the relay chat: the app's menus, windows and notifications](../limits/relay-chat-system.md).
 
 Rows and notifications appear only once a Mac is [paired](desktop-pairing.md) by the

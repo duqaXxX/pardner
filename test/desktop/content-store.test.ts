@@ -1,7 +1,7 @@
 /** What a window was opened with is held until its page takes it, once (design 3.1: no message text kept). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Content } from "../../desktop/host-interface.ts";
+import type { Content } from "../../app/host-interface.ts";
 import { createContentStore } from "../../desktop/main/content-store.ts";
 
 const reply: Content = { kind: "reply", title: "t", output: "the output of a tool" };

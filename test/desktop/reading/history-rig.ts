@@ -2,19 +2,19 @@
  * What the history's tests are built on: a store over a link that answers each page as the
  * protocol's `AppLink` does, the page's messages as one batch and then its `page` effect, with the floors the pages move. Synthetic ids.
  */
-import type { Reading } from "../../../desktop/host-interface.ts";
+import type { Reading } from "../../../app/host-interface.ts";
 import {
   type BoardInputs,
   type History,
   type Key,
   keyOf,
-} from "../../../desktop/pages/shared/reading/history.ts";
-import { fromHex, type Hex, type Ref, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/shared/reading/history.ts";
+import { fromHex, type Hex, type Ref, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   type ReadingHost,
   type ReadingStore,
   startReading,
-} from "../../../desktop/pages/shared/reading/store.ts";
+} from "../../../app/pages/shared/reading/store.ts";
 import type { AppEffect, MessageView } from "../../../src/protocol/index.ts";
 import { type FakeLink, fakeLink, taken } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";

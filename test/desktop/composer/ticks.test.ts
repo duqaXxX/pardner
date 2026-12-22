@@ -12,7 +12,7 @@ import {
   type Outgoing,
   referenceLines,
   referenceName,
-} from "../../../desktop/composer-rules.ts";
+} from "../../../app/composer-rules.ts";
 import type {
   ChannelsState,
   DevicesState,
@@ -23,15 +23,15 @@ import type {
   Sent,
   TickedItem,
   TickedSource,
-} from "../../../desktop/host-interface.ts";
-import { createDrafts } from "../../../desktop/main/composer-drafts.ts";
-import { Refusal, type Sender } from "../../../desktop/main/router.ts";
-import { SENT_THREW } from "../../../desktop/pages/composer/model/failure.ts";
-import { chosenTarget, panelTargets } from "../../../desktop/pages/composer/model/targets.ts";
-import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import type { Controller } from "../../../desktop/pages/composer/view/controller.ts";
-import { placeholderOf, rowsOf } from "../../../desktop/pages/composer/view/hint.ts";
-import type { ReadingState } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/host-interface.ts";
+import { createDrafts } from "../../../app/main/composer-drafts.ts";
+import { Refusal, type Sender } from "../../../app/main/router.ts";
+import { SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
+import { chosenTarget, panelTargets } from "../../../app/pages/composer/model/targets.ts";
+import { createComposers } from "../../../app/pages/composer/view/composers.ts";
+import type { Controller } from "../../../app/pages/composer/view/controller.ts";
+import { placeholderOf, rowsOf } from "../../../app/pages/composer/view/hint.ts";
+import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { CHANNEL_ID, conversation, devices, GONE, id, item, MINE, MINI, STUDIO } from "./rig.ts";
 import { withProfile } from "./world.ts";

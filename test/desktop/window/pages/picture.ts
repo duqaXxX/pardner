@@ -1,7 +1,7 @@
 /** The picture pipeline of the app over its real decoder, canvas and `picture:convert`, for a scenario to run. */
-import type { HostApi } from "../../../../desktop/host-interface.ts";
-import { botAvatar, personPicture } from "../../../../desktop/pages/settings/picture.ts";
-import { webPictures } from "../../../../desktop/pages/settings/picture-web.ts";
+import type { HostApi } from "../../../../app/host-interface.ts";
+import { botAvatar, personPicture } from "../../../../app/pages/settings/picture.ts";
+import { webPictures } from "../../../../app/pages/settings/picture-web.ts";
 
 declare const window: { host: HostApi };
 

@@ -25,7 +25,7 @@ import {
   withChoice,
   withText,
   withTick,
-} from "../../../desktop/pages/panels/issue/templates.ts";
+} from "../../../app/pages/panels/issue/templates.ts";
 
 interface Case {
   name: string;

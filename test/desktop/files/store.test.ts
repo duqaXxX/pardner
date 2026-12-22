@@ -7,8 +7,8 @@
  */
 import assert from "node:assert/strict";
 import { beforeEach, mock, test } from "node:test";
-import type { Results } from "../../../desktop/host-interface.ts";
-import { fileStore, type Made } from "../../../desktop/pages/shared/files/store.ts";
+import type { Results } from "../../../app/host-interface.ts";
+import { fileStore, type Made } from "../../../app/pages/shared/files/store.ts";
 import { waitFor } from "../window/wait.ts";
 
 type Answer = Results["files:fetch"];

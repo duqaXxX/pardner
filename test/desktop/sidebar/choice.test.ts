@@ -1,7 +1,7 @@
 /** The channel on screen at launch (issue #498): the one the person last had, when this pairing still holds it. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { advance, type Held, type Inputs } from "../../../desktop/pages/shell/choice.ts";
+import { advance, type Held, type Inputs } from "../../../app/pages/shell/choice.ts";
 import { channel, held } from "./given.ts";
 
 const [a, b, c] = [1, 2, 3].map(channel) as [string, string, string];

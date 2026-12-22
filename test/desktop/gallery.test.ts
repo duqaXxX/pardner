@@ -1,13 +1,13 @@
 /**
  * The components' gallery is for the page tests and lives in `test/desktop/window/pages/`: nothing under
- * `desktop/pages/` names it, so that it never ships and never counts as production code.
+ * `app/pages/` names it, so that it never ships and never counts as production code.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 
-const PAGES = join(import.meta.dirname, "..", "..", "desktop", "pages");
+const PAGES = join(import.meta.dirname, "..", "..", "app", "pages");
 
 function sources(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {

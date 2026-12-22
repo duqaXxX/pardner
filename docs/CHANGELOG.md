@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- The code of the desktop app that needs nothing of Electron moved from `desktop/` to a new `app/` folder: the pages, the link, the router, the link client, the composer's drafts and flows, the content policy and the contract between the pages and the shell. `desktop/` keeps the Electron app. The app behaves as before.
 - The bot writes a folder, a file path, a branch, a name you typed and a command a session offers as one code span of the chat that nothing inside it can end or break. A folder named with a backtick, a line break or blanks at both ends is drawn as it is named in `/bind`, `/resume`, `/status`, `/diff`, `/open`, `/defaults` and `/help` (a command declared in a repository's `.claude/commands` included), and in the terminal line `/status` offers. The relay chat wrote these with no protection before. A name inside a sentence is escaped with backslashes. A chat module has a new member, `ChatProvider.code`, which writes the span. Update the bot.
 - `pardner update` and the daemon's update check run `npm view` in npm's global mode, so the `.npmrc` of a repository you stand in can no longer choose the registry or name an environment variable as the token. Your own `~/.npmrc` still applies. Update the bot.
 - The terminal line `/status` offers writes a folder name that holds a line break or another control character as `$'...'`, which bash and zsh read, so the line holds no line break. Every other name is quoted as before. Update the bot.

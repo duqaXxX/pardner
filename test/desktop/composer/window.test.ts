@@ -6,8 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeKey } from "../../../desktop/composer-rules.ts";
-import type { DraftState, HostApi } from "../../../desktop/host-interface.ts";
+import { placeKey } from "../../../app/composer-rules.ts";
+import type { DraftState, HostApi } from "../../../app/host-interface.ts";
 import {
   composerContent,
   composerPlace,
@@ -16,10 +16,10 @@ import {
   STUB,
   sendHint,
   windowTitle,
-} from "../../../desktop/pages/composer/model/window.ts";
-import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import { opensComposer } from "../../../desktop/pages/composer/view/expand.ts";
-import { linkStore } from "../../../desktop/pages/composer/view/hooks.ts";
+} from "../../../app/pages/composer/model/window.ts";
+import { createComposers } from "../../../app/pages/composer/view/composers.ts";
+import { opensComposer } from "../../../app/pages/composer/view/expand.ts";
+import { linkStore } from "../../../app/pages/composer/view/hooks.ts";
 import { fakeHost } from "../fake-host.ts";
 import { CHANNEL_ID, CHANNEL_PLACE, conversation, devices, MINE, threadPlace } from "./rig.ts";
 

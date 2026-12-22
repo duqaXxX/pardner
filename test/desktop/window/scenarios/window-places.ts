@@ -4,7 +4,7 @@
  * it was left.
  */
 import { type BrowserWindow, type Rectangle, screen } from "electron";
-import type { Content } from "../../../../desktop/host-interface.ts";
+import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT } from "../contents.ts";

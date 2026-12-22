@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createField, type FieldModel } from "../../../desktop/pages/shell/search/field.ts";
-import type { Scope, SearchResult } from "../../../desktop/pages/shell/search/model.ts";
-import { createSearch } from "../../../desktop/pages/shell/search/model.ts";
+import { createField, type FieldModel } from "../../../app/pages/shell/search/field.ts";
+import type { Scope, SearchResult } from "../../../app/pages/shell/search/model.ts";
+import { createSearch } from "../../../app/pages/shell/search/model.ts";
 import {
   A,
   ALICE,

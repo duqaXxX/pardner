@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";

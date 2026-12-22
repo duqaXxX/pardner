@@ -4,9 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emptyReading, type ReadingState } from "../../../desktop/pages/shared/reading/reading.ts";
-import { createOpenSent } from "../../../desktop/pages/shell/open-sent.ts";
-import { threadChoice } from "../../../desktop/pages/shell/state.ts";
+import { emptyReading, type ReadingState } from "../../../app/pages/shared/reading/reading.ts";
+import { createOpenSent } from "../../../app/pages/shell/open-sent.ts";
+import { threadChoice } from "../../../app/pages/shell/state.ts";
 import { ALICE, CHANNEL_ID, conversation, key } from "../composer/rig.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { channel } from "./given.ts";

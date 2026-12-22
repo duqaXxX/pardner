@@ -10,17 +10,17 @@ import {
   sameSenders,
   sendersOf,
   spokenSummary,
-} from "../../../desktop/pages/conversation/model.ts";
-import { botLight, type Presence, runsAway } from "../../../desktop/pages/shared/presence.ts";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
-import { botName } from "../../../desktop/pages/shared/reading/naming.ts";
+} from "../../../app/pages/conversation/model.ts";
+import { botLight, type Presence, runsAway } from "../../../app/pages/shared/presence.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
+import { botName } from "../../../app/pages/shared/reading/naming.ts";
 import {
   setBotAvatars,
   setBotNames,
   setOwn,
   takeNames,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { offlineBot } from "../../../desktop/pages/shared/rows/sender.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { offlineBot } from "../../../app/pages/shared/rows/sender.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { ALICE_ID, BOT_ID, Talk } from "./data.ts";

@@ -4,9 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { requestNoteId } from "../../app/note-id.ts";
 import { createNotifications } from "../../desktop/main/os/notifications.ts";
 import { UPDATES_NOTICE } from "../../desktop/main/versions.ts";
-import { requestNoteId } from "../../desktop/note-id.ts";
 import { fake, fakeNotifications, log, made } from "./window/notification.ts";
 
 const ID = requestNoteId({ channel: "ab".repeat(32), thread: "cd".repeat(48) }, "ef".repeat(48));

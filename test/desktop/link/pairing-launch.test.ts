@@ -16,9 +16,9 @@ import {
   NO_ENCLAVE,
   PUT_BACK,
   STORE_FAILED,
-} from "../../../desktop/link/advice.ts";
-import { encodePairing } from "../../../desktop/link/pairing-store.ts";
-import { openStores } from "../../../desktop/link/stores.ts";
+} from "../../../app/link/advice.ts";
+import { encodePairing } from "../../../app/link/pairing-store.ts";
+import { openStores } from "../../../app/link/stores.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { RECEIVE, SIGN } from "../../../src/protocol/index.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";

@@ -3,9 +3,9 @@
  * Settings (and the app's own update to the sidebar's dot), an Update pressed there sent back to the main window (the page that holds the panels' channel), the notification of a
  * newer version and the notice of a bot's first message. Nothing here is written to disk but the one string of the last notification.
  */
-import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../host-interface.ts";
+import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../../app/host-interface.ts";
+import type { Router } from "../../app/main/router.ts";
 import type { PrefsChange } from "./prefs.ts";
-import type { Router } from "./router.ts";
 
 /** The id of the notification of an update: a press on it opens Settings, About. */
 export const UPDATES_NOTICE = "updates";

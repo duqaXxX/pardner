@@ -1,6 +1,6 @@
 /** What a test says the shell gives the column of its harness page (`window/pages/conversation.tsx`), which is typed without Node's. */
-import type { Events } from "../../../desktop/host-interface.ts";
-import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Events } from "../../../app/host-interface.ts";
+import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
 
 export interface Given {
   channel: Hex;

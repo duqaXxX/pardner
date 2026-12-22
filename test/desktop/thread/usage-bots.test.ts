@@ -1,13 +1,13 @@
 /** The bots the usage boxes are made of: which, named how and in what order. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DevicesState } from "../../../desktop/host-interface.ts";
+import type { DevicesState } from "../../../app/host-interface.ts";
 import {
   emptyReading,
   setBotNames,
   takeProfile,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { usageBots } from "../../../desktop/pages/shared/usage/bots.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { usageBots } from "../../../app/pages/shared/usage/bots.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 import { devices } from "../window/shell.ts";
 

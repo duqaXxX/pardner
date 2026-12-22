@@ -67,12 +67,12 @@ function build(stage: string): void {
     ]);
   }
   for (const [project, folder] of [
-    ["main", "main-js"],
-    ["link", "link-js"],
+    [join(DESKTOP, "main"), "main-js"],
+    [join(ROOT, "app", "link"), "link-js"],
   ] as const) {
     run(
       ["typescript", "bin", "tsc"],
-      [...["-p", join(DESKTOP, project, "tsconfig.json")], ...["--outDir", join(stage, folder)]],
+      [...["-p", join(project, "tsconfig.json")], ...["--outDir", join(stage, folder)]],
     );
   }
   // Where the compiled link looks for it (`DEV_ADDON`). `build.sh` takes the Node-API headers of the
@@ -120,12 +120,12 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
   rmSync(join(resources, "electron.icns"));
   cpSync(join(DESKTOP, "build", "icon.icns"), join(resources, "icon.icns"));
   const files = join(resources, "app");
-  // The compiled main process holds `desktop/` and `src/` side by side, as its imports ask.
+  // The compiled main process holds `app/`, `desktop/` and `src/` side by side, as its imports ask.
   const packed = join(files, "desktop");
   mkdirSync(join(packed, "out"), { recursive: true });
-  // The whole compiled folder: `main/` imports the contract (`host-interface.js`, `shape.js`) from beside it.
+  // The whole compiled folder: the main process imports the contract (`app/host-interface.js`, `app/shape.js`) from beside it.
   cpSync(join(stage, "main-js"), files, { recursive: true });
-  // Apart from it: the link is compiled by its own project, `desktop/` and `src/` side by side too.
+  // Apart from it: the link is compiled by its own project, `app/` and `src/` side by side too.
   cpSync(join(stage, "link-js"), join(packed, "link"), { recursive: true });
   cpSync(join(stage, "pages"), join(packed, "out", "pages"), { recursive: true });
   cpSync(join(stage, "preload"), join(packed, "out", "preload"), { recursive: true });

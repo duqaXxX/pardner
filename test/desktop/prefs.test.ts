@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Prefs, REQUESTS } from "../../desktop/host-interface.ts";
+import { type Prefs, REQUESTS } from "../../app/host-interface.ts";
 import { createPrefs, DEFAULT_PREFS } from "../../desktop/main/prefs.ts";
 import { tempDirSync } from "../support/temp.ts";
 

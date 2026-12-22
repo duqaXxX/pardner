@@ -1,7 +1,7 @@
 /** The sidebar's menus, the name field's open edit and what the field does when it loses the focus. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type MenuItem, REQUESTS } from "../../../desktop/host-interface.ts";
+import { type MenuItem, REQUESTS } from "../../../app/host-interface.ts";
 import {
   addMenu,
   afterDone,
@@ -14,8 +14,8 @@ import {
   liveEdit,
   type SectionEdit,
   sectionMenu,
-} from "../../../desktop/pages/sidebar/model/menus.ts";
-import { treeOf, visibleSections } from "../../../desktop/pages/sidebar/model/tree.ts";
+} from "../../../app/pages/sidebar/model/menus.ts";
+import { treeOf, visibleSections } from "../../../app/pages/sidebar/model/tree.ts";
 import { channel, held, layout, section } from "./given.ts";
 
 /** The menu, which the router takes. */

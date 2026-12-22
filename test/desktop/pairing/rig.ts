@@ -3,14 +3,14 @@
  * host waits for the test to answer it, so that an answer can be made to arrive after the phase has moved.
  */
 import assert from "node:assert/strict";
-import { type Phase, REQUESTS } from "../../../desktop/host-interface.ts";
-import { createPairing, type PairingHost } from "../../../desktop/pages/pairing/model/pairing.ts";
+import { type Phase, REQUESTS } from "../../../app/host-interface.ts";
+import { createPairing, type PairingHost } from "../../../app/pages/pairing/model/pairing.ts";
 import {
   type Block,
   type Button,
   type Screen,
   screenOf,
-} from "../../../desktop/pages/pairing/model/screen.ts";
+} from "../../../app/pages/pairing/model/screen.ts";
 
 export type Link = Parameters<typeof createPairing>[1] extends { get(): infer L } ? L : never;
 

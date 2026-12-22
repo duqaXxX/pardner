@@ -17,14 +17,11 @@ import {
   type OutboxItem,
   REQUESTS,
   type Sent,
-} from "../../../desktop/host-interface.ts";
-import {
-  type NotifyPrefs,
-  startNotifier,
-} from "../../../desktop/pages/menu-panel/model/notifier.ts";
-import { createAnswers } from "../../../desktop/pages/requests/cards/store.ts";
-import { busy } from "../../../desktop/pages/shared/reading/naming.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+} from "../../../app/host-interface.ts";
+import { type NotifyPrefs, startNotifier } from "../../../app/pages/menu-panel/model/notifier.ts";
+import { createAnswers } from "../../../app/pages/requests/cards/store.ts";
+import { busy } from "../../../app/pages/shared/reading/naming.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {

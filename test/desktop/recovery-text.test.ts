@@ -15,7 +15,7 @@ import {
   readRecoverySymbols,
   recoverySymbols,
   symbolValue,
-} from "../../desktop/recovery-text.ts";
+} from "../../app/recovery-text.ts";
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const secret = (h: string) => new Uint8Array(Buffer.from(h, "hex"));

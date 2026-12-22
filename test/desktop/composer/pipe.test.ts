@@ -1,16 +1,16 @@
 /**
- * The page's controller in front of the real draft store (`desktop/main/composer-drafts.ts`) behind an ordered fake IPC: the page's
+ * The page's controller in front of the real draft store (`app/main/composer-drafts.ts`) behind an ordered fake IPC: the page's
  * calls and main's events cross in the order the two processes hold, one turn each way. What the card's controller must keep under
  * that order: the send and its stale answers (T1 to T3), a refused answer that must not overwrite typing (T4), a set that failed and
  * is sent again by the next flush (T5), and a first read that failed and is made again (T6). Synthetic content.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DraftState, Events, HostApi, Sent } from "../../../desktop/host-interface.ts";
-import { createDrafts } from "../../../desktop/main/composer-drafts.ts";
-import type { Sender } from "../../../desktop/main/router.ts";
-import type { Place } from "../../../desktop/pages/composer/model/place.ts";
-import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
+import type { DraftState, Events, HostApi, Sent } from "../../../app/host-interface.ts";
+import { createDrafts } from "../../../app/main/composer-drafts.ts";
+import type { Sender } from "../../../app/main/router.ts";
+import type { Place } from "../../../app/pages/composer/model/place.ts";
+import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import {
   CHANNEL_ID,
   CHANNEL_PLACE,

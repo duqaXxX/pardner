@@ -2,9 +2,9 @@
  * What the search's tests stand on: a host that answers the three search calls as a test says, a reading that tells the events a test gives it, a clock the test
  * fires by hand (nothing here waits for real time), and the fixtures of candidates, `found` values and views. Synthetic content.
  */
-import type { ArgOf, Candidate, Found, Reading, Results } from "../../../desktop/host-interface.ts";
-import { fromHex, type Hex } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { Clock } from "../../../desktop/pages/shell/search/clock.ts";
+import type { ArgOf, Candidate, Found, Reading, Results } from "../../../app/host-interface.ts";
+import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
+import type { Clock } from "../../../app/pages/shell/search/clock.ts";
 
 export const A: Hex = "0a".repeat(32);
 export const B: Hex = "0b".repeat(32);

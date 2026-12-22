@@ -10,8 +10,8 @@ import {
   devicesState,
   NO_DEVICES,
   takeDeviceNames,
-} from "../../../desktop/link/devices-state.ts";
-import type { PairingState } from "../../../desktop/link/pairing-store.ts";
+} from "../../../app/link/devices-state.ts";
+import type { PairingState } from "../../../app/link/pairing-store.ts";
 import type { DeviceView } from "../../../src/protocol/index.ts";
 
 const bytes = (n: number, length = 32) => new Uint8Array(length).fill(n);

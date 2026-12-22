@@ -12,8 +12,8 @@ import {
   needsSetup,
   removedFolder,
   setupNotice,
-} from "../../../desktop/pages/composer/model/setup.ts";
-import { shownInProse } from "../../../desktop/pages/shared/markdown/marks.ts";
+} from "../../../app/pages/composer/model/setup.ts";
+import { shownInProse } from "../../../app/pages/shared/markdown/marks.ts";
 import { CHANNEL_ID, conversation, devices, id, MINI, STUDIO } from "./rig.ts";
 import { withBound, withProfile } from "./world.ts";
 

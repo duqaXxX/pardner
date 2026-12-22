@@ -4,18 +4,18 @@
 import "./problems.ts";
 import { useMemo, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import type { DevicesState } from "../../../../desktop/host-interface.ts";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
-import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
-import { buildBoard, visible } from "../../../../desktop/pages/requests/board/board.ts";
-import { useHold } from "../../../../desktop/pages/requests/board/hold.ts";
-import { SessionRow } from "../../../../desktop/pages/requests/board/row.tsx";
-import { createAnswers } from "../../../../desktop/pages/requests/cards/store.ts";
-import { activeBotsOf } from "../../../../desktop/pages/shared/presence.ts";
-import { channelName, senderName } from "../../../../desktop/pages/shared/reading/naming.ts";
-import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
+import type { DevicesState } from "../../../../app/host-interface.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import { inFrame } from "../../../../app/pages/composer/view/animation-frame.ts";
+import { createComposers } from "../../../../app/pages/composer/view/composers.ts";
+import { buildBoard, visible } from "../../../../app/pages/requests/board/board.ts";
+import { useHold } from "../../../../app/pages/requests/board/hold.ts";
+import { SessionRow } from "../../../../app/pages/requests/board/row.tsx";
+import { createAnswers } from "../../../../app/pages/requests/cards/store.ts";
+import { activeBotsOf } from "../../../../app/pages/shared/presence.ts";
+import { channelName, senderName } from "../../../../app/pages/shared/reading/naming.ts";
+import { startReading } from "../../../../app/pages/shared/reading/store.ts";
 
 declare global {
   var showBoardRows: (given: {

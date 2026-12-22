@@ -7,9 +7,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { block, doc, type Marks, run } from "../../../../desktop/pages/composer/field/model.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
-import { parse } from "../../../../desktop/pages/shared/markdown/parse.ts";
+import { block, doc, type Marks, run } from "../../../../app/pages/composer/field/model.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
+import { parse } from "../../../../app/pages/shared/markdown/parse.ts";
 import { lcg, unmarked } from "./rig.ts";
 
 const PIECES = [

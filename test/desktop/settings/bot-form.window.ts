@@ -10,7 +10,7 @@ import type {
   DeviceRow,
   DevicesState,
   Json,
-} from "../../../desktop/host-interface.ts";
+} from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { DEVICES, PREFS } from "../form/form-page.ts";
 import { png } from "../panels/png.ts";

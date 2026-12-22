@@ -4,15 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { DevicesState, Json, Reading } from "../../../desktop/host-interface.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { DevicesState, Json, Reading } from "../../../app/host-interface.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   type HistoryDoor,
   type HistoryFeed,
   isComing,
   type ReadingStore,
   startReading,
-} from "../../../desktop/pages/shared/reading/store.ts";
+} from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";

@@ -6,13 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type {
-  ChannelsState,
-  DraftState,
-  Json,
-  OutboxItem,
-} from "../../../desktop/host-interface.ts";
-import { ROW } from "../../../desktop/pages/composer/field/tools.ts";
+import type { ChannelsState, DraftState, Json, OutboxItem } from "../../../app/host-interface.ts";
+import { ROW } from "../../../app/pages/composer/field/tools.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { BOT, keyOf } from "../rows/session.ts";

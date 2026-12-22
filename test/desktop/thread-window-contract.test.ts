@@ -1,5 +1,5 @@
 /**
- * The contract of a thread's own window (`desktop/host-interface.ts`, #115): what it is opened with, the page it is, what it may send and
+ * The contract of a thread's own window (`app/host-interface.ts`, #115): what it is opened with, the page it is, what it may send and
  * hear. What the main process does with it is `window/thread-windows.window.ts`.
  */
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import {
   senderMayCall,
   WINDOWS,
   type WindowKind,
-} from "../../desktop/host-interface.ts";
+} from "../../app/host-interface.ts";
 import { FILE_OPEN, GOOD, ID, NOTE, OTHER, PANEL_FIELDS, REF } from "./good-arguments.ts";
 
 const KINDS = Object.keys(WINDOWS) as WindowKind[];

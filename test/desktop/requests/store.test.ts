@@ -3,10 +3,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Sent } from "../../../desktop/host-interface.ts";
-import { NEW_ENTRY, withChoice } from "../../../desktop/pages/requests/cards/entry.ts";
-import { cardState } from "../../../desktop/pages/requests/cards/state.ts";
-import { createAnswers } from "../../../desktop/pages/requests/cards/store.ts";
+import type { Sent } from "../../../app/host-interface.ts";
+import { NEW_ENTRY, withChoice } from "../../../app/pages/requests/cards/entry.ts";
+import { cardState } from "../../../app/pages/requests/cards/state.ts";
+import { createAnswers } from "../../../app/pages/requests/cards/store.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { bash, CHANNEL_ID, item, REQUEST, session } from "./rig.ts";
 

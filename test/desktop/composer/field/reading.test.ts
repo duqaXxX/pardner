@@ -11,15 +11,10 @@ import {
   type Marks,
   ordered,
   textOf,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
-import {
-  parse,
-  plain,
-  restored,
-  TOO_LONG,
-} from "../../../../desktop/pages/composer/field/parse.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { parse, plain, restored, TOO_LONG } from "../../../../app/pages/composer/field/parse.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 import { CODE, EM, endOf, field, link, md, STRIKE, STRONG, string } from "./rig.ts";
 
 /** Each paragraph's block and its runs' text and marks. */

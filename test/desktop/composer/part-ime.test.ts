@@ -1,10 +1,10 @@
 /* A refused picture while an input method composes keeps the composed text (U7b, second code-review and its verdict). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DraftState, HostApi } from "../../../desktop/host-interface.ts";
-import { createDrafts } from "../../../desktop/main/composer-drafts.ts";
-import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import type { PartField, PartPort } from "../../../desktop/pages/composer/view/field-part.ts";
+import type { DraftState, HostApi } from "../../../app/host-interface.ts";
+import { createDrafts } from "../../../app/main/composer-drafts.ts";
+import { createComposers } from "../../../app/pages/composer/view/composers.ts";
+import type { PartField, PartPort } from "../../../app/pages/composer/view/field-part.ts";
 import {
   CHANNEL_PLACE,
   conversation,
@@ -178,8 +178,8 @@ function rig(slowRead = 0) {
   };
 }
 
-import { Editor } from "../../../desktop/pages/composer/field/editor.ts";
-import { restored } from "../../../desktop/pages/composer/field/parse.ts";
+import { Editor } from "../../../app/pages/composer/field/editor.ts";
+import { restored } from "../../../app/pages/composer/field/parse.ts";
 
 class RealField implements PartField {
   editor: Editor;

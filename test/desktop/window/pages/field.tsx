@@ -3,9 +3,9 @@
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import "../../../../desktop/pages/composer/field/field.css";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import "../../../../app/pages/composer/field/field.css";
 import {
   block,
   type Doc,
@@ -15,15 +15,15 @@ import {
   run,
   type Selection,
   sel,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import { Renderer } from "../../../../desktop/pages/composer/field/render.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import { Renderer } from "../../../../app/pages/composer/field/render.ts";
 import {
   fromDom,
   readSelection,
   toDom,
   writeSelection,
-} from "../../../../desktop/pages/composer/field/selection.ts";
-import { Markdown } from "../../../../desktop/pages/shared/markdown/view.tsx";
+} from "../../../../app/pages/composer/field/selection.ts";
+import { Markdown } from "../../../../app/pages/shared/markdown/view.tsx";
 
 type RunSpec = readonly [text: string, marks?: Marks, atom?: string];
 type BlockSpec = readonly [type: Parameters<typeof block>[0], runs: readonly RunSpec[]];

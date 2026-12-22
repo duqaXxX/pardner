@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { containedFile, contentPolicy, pagesHandler } from "../../desktop/main/scheme.ts";
+import { contentPolicy } from "../../app/main/content-policy.ts";
+import { containedFile, pagesHandler } from "../../desktop/main/scheme.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 /** A folder with the pages in `pages/` and, outside it, files a path must never reach. */

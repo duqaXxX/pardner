@@ -16,10 +16,10 @@ import {
   sameSel,
   sel,
   textOf,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
-import { History, type StepKind } from "../../../../desktop/pages/composer/field/undo.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
+import { History, type StepKind } from "../../../../app/pages/composer/field/undo.ts";
 import { emptyState, lcg, wellFormed } from "./rig.ts";
 
 const PIECES = [

@@ -29,7 +29,7 @@ test("what the link told before the form was drawn reaches the set-up, and the l
       sync: async () => void synced++,
     },
   };
-  const { openWorld } = await import("../../../desktop/pages/requests/setup/world.ts");
+  const { openWorld } = await import("../../../app/pages/requests/setup/world.ts");
   scope.window = before;
 
   assert.equal(listeners.get("reading"), undefined, "no message is held until a set-up asks");

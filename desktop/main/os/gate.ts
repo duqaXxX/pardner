@@ -2,7 +2,7 @@
  * The gate on a notification's buttons (P10 design 4.5 and 4.6, D5): they answer from the notification only on a Mac
  * known to be unlocked, with the link connected. At any other time a button opens the app.
  */
-import type { Events } from "../../host-interface.ts";
+import type { Events } from "../../../app/host-interface.ts";
 
 /** What is known of the Mac's lock. At the start nothing is: no call of Electron's reads it in time (design 4.6). */
 export type Lock = "unknown" | "locked" | "unlocked";

@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { DraftState, Events } from "../../../desktop/host-interface.ts";
+import type { DraftState, Events } from "../../../app/host-interface.ts";
 import { ALICE_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView } from "../reading/fixtures.ts";

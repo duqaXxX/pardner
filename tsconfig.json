@@ -21,9 +21,10 @@
     "src",
     "test",
     "probe",
-    "desktop/*.ts",
+    "app/*.ts",
+    "app/link",
+    "app/main",
     "desktop/build",
-    "desktop/link",
     "desktop/main",
     "desktop/preload"
   ],

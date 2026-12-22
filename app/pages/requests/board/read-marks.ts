@@ -1,7 +1,7 @@
 /**
  * What the owner has read of each session on this Mac (P6 plan 4, "Read marks, on disk"): the `lastReply` seen
  * per thread, under a floor, kept in this Mac's settings and never sent: thread keys and times, no text. A window writes what it holds, the
- * main process merges the writes (`main/prefs.ts`), and `prefs:changed` brings a window what the others marked.
+ * main process merges the writes (`desktop/main/prefs.ts`), and `prefs:changed` brings a window what the others marked.
  */
 import { type HostApi, MAX_MARKS, type Prefs } from "../../../host-interface.ts";
 import type { Hex } from "../../shared/reading/ids.ts";

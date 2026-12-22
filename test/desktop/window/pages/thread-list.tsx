@@ -5,22 +5,22 @@
 // `__replies` the replies the list asked to show whole. With `composer` the whole panel (`thread/panel.tsx`) stands in the list's place.
 import "./problems.ts";
 import { createRoot } from "react-dom/profiling";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type { HostApi, MenuItem } from "../../../../desktop/host-interface.ts";
-import { createReveal } from "../../../../desktop/pages/shared/column/reveal.ts";
-import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
-import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
-import { createFileStore } from "../../../../desktop/pages/shared/files/files.tsx";
-import type { History } from "../../../../desktop/pages/shared/reading/history.ts";
-import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
-import type { Message } from "../../../../desktop/pages/shared/reading/message.ts";
-import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
-import type { Reply } from "../../../../desktop/pages/shared/rows/line.ts";
-import { threadStatus } from "../../../../desktop/pages/shared/state/control.tsx";
-import { ThreadList } from "../../../../desktop/pages/thread/list.tsx";
-import { ThreadPanel } from "../../../../desktop/pages/thread/panel.tsx";
-import { ReplyRenders } from "../../../../desktop/pages/thread/rows.tsx";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { HostApi, MenuItem } from "../../../../app/host-interface.ts";
+import { createReveal } from "../../../../app/pages/shared/column/reveal.ts";
+import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
+import { personDevices } from "../../../../app/pages/shared/deletion/offer.ts";
+import { createFileStore } from "../../../../app/pages/shared/files/files.tsx";
+import type { History } from "../../../../app/pages/shared/reading/history.ts";
+import type { Hex } from "../../../../app/pages/shared/reading/ids.ts";
+import type { Message } from "../../../../app/pages/shared/reading/message.ts";
+import { startReading } from "../../../../app/pages/shared/reading/store.ts";
+import type { Reply } from "../../../../app/pages/shared/rows/line.ts";
+import { threadStatus } from "../../../../app/pages/shared/state/control.tsx";
+import { ThreadList } from "../../../../app/pages/thread/list.tsx";
+import { ThreadPanel } from "../../../../app/pages/thread/panel.tsx";
+import { ReplyRenders } from "../../../../app/pages/thread/rows.tsx";
 import type { ListGiven } from "../../thread/list-given.ts";
 
 declare global {

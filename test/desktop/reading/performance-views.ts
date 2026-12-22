@@ -2,12 +2,12 @@
  * What the reading performance cases build (`performance.test.ts` checks what they leave, `performance.bench.ts` times them): synthetic views typed
  * as `MessageView` (those of `performance-corpus.ts`, and the ones Node alone builds) and the fold as the store runs it, in batches of the link's `GET_MAX`.
  */
-import { toHex } from "../../../desktop/pages/shared/reading/ids.ts";
+import { toHex } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
 import { answerNamesOf } from "./parity/reading-fold.ts";
 import { ALICE, BOT, type Reference, refOf, threadViews, view } from "./performance-corpus.ts";

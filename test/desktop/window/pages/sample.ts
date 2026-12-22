@@ -1,7 +1,7 @@
 // The sample page of the page test driver: it asks the host for the app's name, counts clicks,
 // echoes what is typed, notes each key it sees and shows the preferences it is told of. It knows
 // `host` only, as every page does.
-import type { HostApi } from "../../../../desktop/host-interface.ts";
+import type { HostApi } from "../../../../app/host-interface.ts";
 
 declare const host: HostApi;
 const byId = (id: string) => document.getElementById(id) as HTMLElement;

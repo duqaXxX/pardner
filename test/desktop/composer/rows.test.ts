@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Entry } from "../../../desktop/composer-rules.ts";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
+import type { Entry } from "../../../app/composer-rules.ts";
+import { REQUESTS } from "../../../app/host-interface.ts";
 import {
   acknowledgement,
   heldNames,
@@ -15,8 +15,8 @@ import {
   type Row,
   type RowsWorld,
   statusWords,
-} from "../../../desktop/pages/composer/model/rows.ts";
-import { emptyReading, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/composer/model/rows.ts";
+import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 import { ALICE, CHANNEL_ID, CHANNEL_PLACE, id, item, MINE, MINI, threadPlace } from "./rig.ts";
 

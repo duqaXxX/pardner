@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { type Message, readMessage } from "../../../desktop/pages/shared/reading/message.ts";
-import { mention } from "../../../desktop/pages/shared/reading/naming.ts";
-import { emptyReading, setOwn } from "../../../desktop/pages/shared/reading/reading.ts";
-import { isBot } from "../../../desktop/pages/shared/rows/grouping.ts";
+import { type Message, readMessage } from "../../../app/pages/shared/reading/message.ts";
+import { mention } from "../../../app/pages/shared/reading/naming.ts";
+import { emptyReading, setOwn } from "../../../app/pages/shared/reading/reading.ts";
+import { isBot } from "../../../app/pages/shared/rows/grouping.ts";
 import { fileView, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import { computed, problems } from "../window/components.ts";
 import { literal, type Page } from "../window/page-driver.ts";

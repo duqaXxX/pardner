@@ -1,7 +1,7 @@
 /** The lines of a diff's body. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { diffLine, diffLines, numberedLine } from "../../../desktop/pages/shared/rows/diff.ts";
+import { diffLine, diffLines, numberedLine } from "../../../app/pages/shared/rows/diff.ts";
 
 const tint = (line: string) => diffLine(line).tint;
 

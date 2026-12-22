@@ -10,7 +10,7 @@ import {
   rowId,
   type ThreadRow,
   toggleFold,
-} from "../../../desktop/pages/shared/rows/thread-rows.ts";
+} from "../../../app/pages/shared/rows/thread-rows.ts";
 import { LISTED, RAN, READ, Session, shape } from "./session.ts";
 
 const folded = (s: Session) => shape(s.rows);

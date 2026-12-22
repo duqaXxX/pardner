@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TOP } from "../../../desktop/pages/shared/column/reveal.ts";
-import type { Opening } from "../../../desktop/pages/shell/search/results.ts";
-import { type ThreadWay, threadWay } from "../../../desktop/pages/shell/search/thread-place.ts";
+import { TOP } from "../../../app/pages/shared/column/reveal.ts";
+import type { Opening } from "../../../app/pages/shell/search/results.ts";
+import { type ThreadWay, threadWay } from "../../../app/pages/shell/search/thread-place.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref, Session } from "../rows/session.ts";
 

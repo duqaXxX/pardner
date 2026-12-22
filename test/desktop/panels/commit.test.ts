@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { CARD_CACHE, createCardReader } from "../../../desktop/pages/panels/github/card-reader.ts";
+import { CARD_CACHE, createCardReader } from "../../../app/pages/panels/github/card-reader.ts";
 import {
   COMMIT_WORDS,
   commitAddress,
@@ -19,10 +19,10 @@ import {
   readCommit,
   showsCommitter,
   summaryWords,
-} from "../../../desktop/pages/panels/github/commit.ts";
-import type { GithubCommit, GithubList } from "../../../desktop/pages/panels/github/list.ts";
-import { createGithubModel } from "../../../desktop/pages/panels/github/model.ts";
-import { diffLine, gitLine } from "../../../desktop/pages/shared/rows/diff.ts";
+} from "../../../app/pages/panels/github/commit.ts";
+import type { GithubCommit, GithubList } from "../../../app/pages/panels/github/list.ts";
+import { createGithubModel } from "../../../app/pages/panels/github/model.ts";
+import { diffLine, gitLine } from "../../../app/pages/shared/rows/diff.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SHOWN, until } from "./rig.ts";
 
 const bytes = (value: unknown) =>

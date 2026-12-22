@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { type ArgOf, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
-import { text } from "../shape.ts";
+import { type ArgOf, MAX_MARKS, type Prefs, REQUESTS } from "../../app/host-interface.ts";
+import { text } from "../../app/shape.ts";
 import { writeAtomic } from "./files.ts";
 
 /** What a Mac with no file has: the defaults, and the appearance of the Mac. */

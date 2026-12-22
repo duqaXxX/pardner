@@ -4,11 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  columnsDrawn,
-  fitOf,
-  previewLabel,
-} from "../../../desktop/pages/shared/markdown/table-fit.ts";
+import { columnsDrawn, fitOf, previewLabel } from "../../../app/pages/shared/markdown/table-fit.ts";
 
 test("the columns that fit whole are drawn from the left", () => {
   assert.equal(columnsDrawn([100, 80, 60], 400), 3);

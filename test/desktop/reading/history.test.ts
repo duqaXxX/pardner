@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DONE_ROWS } from "../../../desktop/pages/shared/reading/history.ts";
+import { DONE_ROWS } from "../../../app/pages/shared/reading/history.ts";
 import { taken } from "./fake-link.ts";
 import {
   ARRIVED,

@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Json } from "../../../desktop/host-interface.ts";
-import { contentOf, textChunks, typeWords } from "../../../desktop/pages/panels/viewer/content.ts";
+import type { Json } from "../../../app/host-interface.ts";
+import { contentOf, textChunks, typeWords } from "../../../app/pages/panels/viewer/content.ts";
 import {
   createViewer,
   homeOf,
@@ -14,9 +14,9 @@ import {
   sentFile,
   type ViewerTarget,
   viewOf,
-} from "../../../desktop/pages/panels/viewer/model.ts";
-import { fromHex, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { FileInfo } from "../../../desktop/pages/shared/reading/message.ts";
+} from "../../../app/pages/panels/viewer/model.ts";
+import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
+import type { FileInfo } from "../../../app/pages/shared/reading/message.ts";
 import { Talk } from "../conversation/data.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT as BOT_BYTE, keyOf } from "../rows/session.ts";

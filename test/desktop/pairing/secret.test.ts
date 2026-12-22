@@ -8,9 +8,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createSheet, type SheetHost } from "../../../desktop/pages/pairing/secret/sheet-model.ts";
-import { createTypedKey } from "../../../desktop/pages/pairing/secret/typed-key.ts";
-import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../desktop/recovery-text.ts";
+import { createSheet, type SheetHost } from "../../../app/pages/pairing/secret/sheet-model.ts";
+import { createTypedKey } from "../../../app/pages/pairing/secret/typed-key.ts";
+import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
 
 const bytes = () => Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + 1) & 255);
 /** The key as a person writes it down: 53 symbols with their dashes. */
@@ -301,7 +301,7 @@ test("Copy writes the public lines it is given, and a failure is silent", async 
 });
 
 test("no page names the functions that make or read a string of a recovery key", () => {
-  const pages = join(import.meta.dirname, "..", "..", "..", "desktop", "pages");
+  const pages = join(import.meta.dirname, "..", "..", "..", "app", "pages");
   const files = readdirSync(pages, { recursive: true, encoding: "utf8" }).filter((file) =>
     /\.tsx?$/.test(file),
   );

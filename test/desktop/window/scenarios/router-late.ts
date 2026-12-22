@@ -1,5 +1,5 @@
 import { BrowserWindow } from "electron";
-import type { Prefs } from "../../../../desktop/host-interface.ts";
+import type { Prefs } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { WEB_PREFERENCES } from "../../../../desktop/main/window.ts";
 

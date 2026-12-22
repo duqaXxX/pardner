@@ -5,14 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import { threadTitle } from "../../../desktop/pages/shared/reading/naming.ts";
-import {
-  emptyReading,
-  takeDropped,
-  takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import type { Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
+import { threadTitle } from "../../../app/pages/shared/reading/naming.ts";
+import { emptyReading, takeDropped, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import type { Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { type FieldValue, fieldDraft } from "../../../src/protocol/fields.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";

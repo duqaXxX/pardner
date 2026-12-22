@@ -14,7 +14,7 @@ import {
   systemPreferences,
   Tray,
 } from "electron";
-import { WINDOWS } from "../../host-interface.ts";
+import { WINDOWS } from "../../../app/host-interface.ts";
 import { logNotLoaded } from "../window.ts";
 import { imageName, type PanelState, panelPlace, titleOf } from "./menu-bar-look.ts";
 

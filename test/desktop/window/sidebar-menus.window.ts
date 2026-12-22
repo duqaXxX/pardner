@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { type MenuItem, REQUESTS } from "../../../desktop/host-interface.ts";
+import { type MenuItem, REQUESTS } from "../../../app/host-interface.ts";
 import { attribute, computed, enter, hover, problems, styleIs } from "./components.ts";
 import type { Page } from "./page-driver.ts";
 import {

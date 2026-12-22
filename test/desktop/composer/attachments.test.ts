@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMITS, type Piece, SEAL, tooLarge } from "../../../desktop/composer-rules.ts";
-import { renamed } from "../../../desktop/pages/composer/attachments/kinds.ts";
+import { LIMITS, type Piece, SEAL, tooLarge } from "../../../app/composer-rules.ts";
+import { renamed } from "../../../app/pages/composer/attachments/kinds.ts";
 import {
   type Attachment,
   attachFiles,
@@ -14,8 +14,8 @@ import {
   type Ports,
   type Source,
   THUMBNAIL_SIDE,
-} from "../../../desktop/pages/composer/attachments/read.ts";
-import { assemble } from "../../../desktop/pages/composer/model/outgoing.ts";
+} from "../../../app/pages/composer/attachments/read.ts";
+import { assemble } from "../../../app/pages/composer/model/outgoing.ts";
 
 const MIB = 1024 * 1024;
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));

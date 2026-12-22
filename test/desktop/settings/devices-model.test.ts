@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DeviceRow, DevicesState, Results } from "../../../desktop/host-interface.ts";
+import type { DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
 import {
   canAdd,
   canConfirm,
@@ -13,7 +13,7 @@ import {
   createDevicesModel,
   type DevicePane,
   pageIn,
-} from "../../../desktop/pages/settings/devices-model.ts";
+} from "../../../app/pages/settings/devices-model.ts";
 import {
   adder,
   addHint,
@@ -25,8 +25,8 @@ import {
   removingNote,
   soleWarning,
   titleOf,
-} from "../../../desktop/pages/settings/devices-words.ts";
-import { emptyReading } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/settings/devices-words.ts";
+import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 
 const id = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
 const short = (byte: number) => Array(4).fill(String(byte).repeat(4)).join("-");

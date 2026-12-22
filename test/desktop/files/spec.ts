@@ -1,5 +1,5 @@
 /** What the files' test page (`../window/pages/files.tsx`) draws, as its test asks for it. */
-import type { FileInfo } from "../../../desktop/pages/shared/reading/message.ts";
+import type { FileInfo } from "../../../app/pages/shared/reading/message.ts";
 
 export interface Spec {
   kind: "message" | "bot" | "call";

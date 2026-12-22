@@ -5,17 +5,17 @@
  */
 import assert from "node:assert/strict";
 import { setImmediate as settle } from "node:timers/promises";
-import type { DeviceRow, DevicesState, HostApi, Results } from "../../../desktop/host-interface.ts";
-import { type SetupTarget, setupView } from "../../../desktop/pages/requests/setup/model.ts";
-import { botSetup } from "../../../desktop/pages/requests/setup/run.ts";
-import type { Presence } from "../../../desktop/pages/shared/presence.ts";
+import type { DeviceRow, DevicesState, HostApi, Results } from "../../../app/host-interface.ts";
+import { type SetupTarget, setupView } from "../../../app/pages/requests/setup/model.ts";
+import { botSetup } from "../../../app/pages/requests/setup/run.ts";
+import type { Presence } from "../../../app/pages/shared/presence.ts";
 import {
   emptyReading,
   setOwn,
   takeNames,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import { CHANNEL, filled, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;

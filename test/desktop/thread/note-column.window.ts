@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { DraftState } from "../../../desktop/host-interface.ts";
+import type { DraftState } from "../../../app/host-interface.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";

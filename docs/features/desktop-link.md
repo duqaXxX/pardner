@@ -2,10 +2,10 @@
 
 Back to [Features](../features.md).
 
-The link is the part of the Electron app (`desktop/`) that holds this Mac's keys and its connection to
+The link (`app/link/`) is the part of the Electron app that holds this Mac's keys and its connection to
 the relay. It is a process of its own, which the app's main process starts and which has no window. It
 tells the pages the pairing's phase, the connection light and what it reads, over the messages of
-`desktop/host-interface.ts`.
+`app/host-interface.ts`.
 
 Of this page the Electron app's window shows the light and `Pair again…` for another relay key on a paired Mac
 ([the sidebar and the window](desktop-sidebar.md)), and the phases with the faults' sentences before it is paired
@@ -94,7 +94,7 @@ When another process holds one of the link's stores, the next step is
 `the store's folder is a link, belongs to another owner or has permissions other than 0700` and
 `the store's folder cannot be excluded from backup`. An error of a kind the link does not know is
 `an unexpected error (<kind>)`, and no reason is a system error's message, which can hold a path. The
-other reasons are in `desktop/link/problem.ts` and in the files of the stores.
+other reasons are in `app/link/problem.ts` and in the files of the stores.
 
 ## The Electron app's link process is started again when it ends, until 5 exits within 60 s leave a fault
 

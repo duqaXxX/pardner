@@ -1,5 +1,5 @@
 import { BrowserWindow } from "electron";
-import type { Content, Events } from "../../../../desktop/host-interface.ts";
+import type { Content, Events } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { DEVICES } from "../../form/form-page.ts";
 import { waitFor } from "../wait.ts";

@@ -3,8 +3,8 @@
  * process tell them, typed with the contract's and the protocol's types. A page is loaded hidden, and every event is a real one of the
  * contract: nothing of the shell is replaced.
  */
-import type { DeviceRow, Events, Json, Prefs, Reading } from "../../../desktop/host-interface.ts";
-import { fromHex, type Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { DeviceRow, Events, Json, Prefs, Reading } from "../../../app/host-interface.ts";
+import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { NameShown, SectionShown } from "../../../src/protocol/index.ts";
 import type { Fixtures, PageWindow } from "../fake-host.ts";
 import type { Page } from "./page-driver.ts";

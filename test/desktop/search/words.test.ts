@@ -1,8 +1,8 @@
 /** The words of the field and its dropdown (design 2.2 to 2.4, which fixes them) and the scopes of where the window stands. Synthetic content. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Scope, SearchState } from "../../../desktop/pages/shell/search/model.ts";
-import { placeOf, sameScope } from "../../../desktop/pages/shell/search/scope.ts";
+import type { Scope, SearchState } from "../../../app/pages/shell/search/model.ts";
+import { placeOf, sameScope } from "../../../app/pages/shell/search/scope.ts";
 import {
   CLOSE_SEARCH,
   chipWords,
@@ -23,7 +23,7 @@ import {
   statusWords,
   topMatchesWords,
   unsearchedWords,
-} from "../../../desktop/pages/shell/search/words.ts";
+} from "../../../app/pages/shell/search/words.ts";
 import { A, ALICE, nameOf } from "./rig.ts";
 
 const names = (_: string) => "#dev";

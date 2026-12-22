@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { BotVersion, DevicesState, Events, Json } from "../../../desktop/host-interface.ts";
+import type { BotVersion, DevicesState, Events, Json } from "../../../app/host-interface.ts";
 import { problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";

@@ -7,12 +7,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isSendable } from "../../../desktop/composer-rules.ts";
-import { STACK_NOTICE, stackRefused } from "../../../desktop/pages/composer/model/notice.ts";
-import type { Row } from "../../../desktop/pages/composer/model/rows.ts";
-import { plan } from "../../../desktop/pages/composer/model/send.ts";
-import { suggestion } from "../../../desktop/pages/composer/model/suggestion.ts";
-import { STACK_LIMIT } from "../../../desktop/pages/shared/markdown/marks.ts";
+import { isSendable } from "../../../app/composer-rules.ts";
+import { STACK_NOTICE, stackRefused } from "../../../app/pages/composer/model/notice.ts";
+import type { Row } from "../../../app/pages/composer/model/rows.ts";
+import { plan } from "../../../app/pages/composer/model/send.ts";
+import { suggestion } from "../../../app/pages/composer/model/suggestion.ts";
+import { STACK_LIMIT } from "../../../app/pages/shared/markdown/marks.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   ALICE,
@@ -164,7 +164,7 @@ test("a guess with an emoji, a script's joiner, a blank or a right to left text 
 });
 
 test("no model file of the composer reaches a markup path", () => {
-  const dir = join(import.meta.dirname, "../../../desktop/pages/composer/model");
+  const dir = join(import.meta.dirname, "../../../app/pages/composer/model");
   const forbidden =
     /innerHTML|outerHTML|insertAdjacentHTML|document\.write|dangerouslySetInnerHTML|insertHTML|DOMParser|createContextualFragment/;
   for (const name of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {

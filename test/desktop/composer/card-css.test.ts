@@ -9,17 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const CSS = readFileSync(
-  join(
-    import.meta.dirname,
-    "..",
-    "..",
-    "..",
-    "desktop",
-    "pages",
-    "composer",
-    "view",
-    "composer.css",
-  ),
+  join(import.meta.dirname, "..", "..", "..", "app", "pages", "composer", "view", "composer.css"),
   "utf8",
 ).replace(/\/\*[\s\S]*?\*\//g, " ");
 
@@ -63,17 +53,7 @@ test("a long bot name breaks inside the list, and a long list scrolls", () => {
   }
   assert.match(rule(".pd-bot-list")["max-height"] ?? "", /^\d+px$/);
   const list = readFileSync(
-    join(
-      import.meta.dirname,
-      "..",
-      "..",
-      "..",
-      "desktop",
-      "pages",
-      "composer",
-      "view",
-      "bot-list.tsx",
-    ),
+    join(import.meta.dirname, "..", "..", "..", "app", "pages", "composer", "view", "bot-list.tsx"),
     "utf8",
   );
   assert.match(

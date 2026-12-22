@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMainSearch } from "../../../desktop/pages/shell/search/main.ts";
-import type { Scope, SearchResult } from "../../../desktop/pages/shell/search/model.ts";
+import { createMainSearch } from "../../../app/pages/shell/search/main.ts";
+import type { Scope, SearchResult } from "../../../app/pages/shell/search/model.ts";
 import { A, ALICE, FakeHost, fakeReading, ManualClock, nameOf, until } from "./rig.ts";
 
 const EVERYWHERE: Scope = { is: "everywhere" };
