@@ -127,7 +127,7 @@ The functions of this page:
   headings, in the header, on the `Sessions` entry, on the channel's row of the sidebar and on a closed section that
   holds it. A row already there is drawn and answered as usual. An app that cannot reach the relay shows the numbers
   of what it holds.
-- `Done` is folded each time the board is shown: its heading alone, with no count. A press opens it on its 20 newest rows, and `Show 20 more` adds 20, downloading older
+- `Done` is folded each time the board is shown: its heading alone, with no count, and a chevron before its name that points right while it is folded and down while it is open, as the sidebar's sections do. A press opens it on its 20 newest rows, and `Show 20 more` adds 20, downloading older
   pages of history when they are needed, with a spinner while they come.
 - A row opens its thread in the panel beside the board, whatever its channel, and the board stays; a thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead. The panel's

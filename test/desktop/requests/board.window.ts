@@ -149,6 +149,11 @@ test("a second press on the entry leaves the board where it is", async () => {
 
 const FOLD = ".pd-board-fold";
 const fold = () => page.eval<string>(`document.querySelector(${literal(FOLD)}).textContent`);
+/** The fold's chevron, the sidebar's own: `data-folded` says which way it points. */
+const chevron = () =>
+  page.eval<string | undefined>(
+    `document.querySelector(${literal(FOLD)} + " svg")?.getAttribute("data-folded") ?? undefined`,
+  );
 
 test("a number is shown once every thread it counts has arrived, and a spinner stands in its place until then", async () => {
   const deck = new Deck();
@@ -213,10 +218,12 @@ test("Done is folded, opens on a press with 20 rows and `Show 20 more`, and is f
   await app(deck);
   await enter();
   assert.deepEqual(await rowsOf(), ["open one"]);
-  assert.equal(await fold(), "\u25b8Done", "no count");
+  assert.equal(await fold(), "Done", "no count");
+  assert.equal(await chevron(), "true", "a folded group points right");
   await page.click(FOLD);
   await page.until(`document.querySelectorAll(".pd-board-title").length === 21`);
-  assert.equal(await fold(), "\u25beDone");
+  assert.equal(await fold(), "Done");
+  assert.equal(await chevron(), "false", "an open group points down");
   assert.equal(await page.text(".pd-board-more .pd-board-link"), "Show 20 more");
   await page.click(".pd-board-more .pd-board-link");
   await page.until(`document.querySelectorAll(".pd-board-title").length === 24`);
@@ -224,6 +231,28 @@ test("Done is folded, opens on a press with 20 rows and `Show 20 more`, and is f
   await page.click(`[data-channel="${ONE_ID}"] .pd-row-main`);
   await enter();
   assert.deepEqual(await rowsOf(), ["open one"]);
+});
+
+test("Done's chevron has its name's colour, the hand shows over the header, and the other groups draw none", async () => {
+  const deck = new Deck();
+  deck.ended("open one", ONE, 1, 2);
+  deck.state(deck.ended("task", ONE, 10, 15), ONE, "done", 16);
+  await app(deck);
+  await enter();
+  const style = (selector: string, property: string) =>
+    page.eval<string>(
+      `getComputedStyle(document.querySelector(${literal(selector)}))[${literal(property)}]`,
+    );
+  assert.equal(
+    await style(`${FOLD} svg path`, "stroke"),
+    await style(FOLD, "color"),
+    "the name's contrast",
+  );
+  assert.equal(await style(FOLD, "cursor"), "pointer");
+  assert.equal(
+    await page.eval<boolean>(has(".pd-board-heading:not(:has(.pd-board-fold)) svg")),
+    false,
+  );
 });
 
 test("a Done session has no unread dot, folded or open", async () => {

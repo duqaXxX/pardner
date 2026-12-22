@@ -19,15 +19,12 @@ function filled(row: Element, list: Element): boolean {
 export function OlderRow({
   pages,
   channel,
-  thread,
   rows,
   gap = false,
   asking,
 }: {
   pages: History;
   channel: Hex;
-  /** The key of the thread whose replies the list holds; none for the channel's own list. */
-  thread?: string;
   /** The messages the list holds under this row. */
   rows: number;
   /** Messages stand above the row too, so that it can stay on screen while older ones arrive under it. */
@@ -41,7 +38,7 @@ export function OlderRow({
   // `leftTop`, the one of the cleanup too: a disconnected observer says nothing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `rows` is when to watch anew
   useEffect(() => {
-    const key = thread === undefined ? { channel } : { channel, thread };
+    const key = { channel };
     const element = row.current as HTMLDivElement;
     const list = element.closest(".pd-list") as Element;
     const again = watched.current;
@@ -81,7 +78,7 @@ export function OlderRow({
       sizes.disconnect();
       if (told) pages.leftTop(key);
     };
-  }, [pages, channel, thread, rows]);
+  }, [pages, channel, rows]);
   return (
     <div ref={row} className="pd-older">
       {asking && <span className="pd-spinner" role="img" aria-label="Loading older messages" />}

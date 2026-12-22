@@ -9,7 +9,7 @@ export interface ListGiven {
   light?: Events["link:light"];
   present?: Hex[] | null;
   bots?: Hex[];
-  /** The list asks the older history, and the thread is opened as the app's window opens it. */
+  /** The thread is opened as the app's window opens it, which asks its page. */
   paged?: boolean;
   /** The list is given a way to show a reply whole. */
   replies?: boolean;

@@ -181,7 +181,6 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             presence={presence}
             files={files}
             opens={opens}
-            pages={reading.pages}
             menus={menus}
             notes={notes}
             onOpenReply={openReply}

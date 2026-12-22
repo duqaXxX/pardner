@@ -21,6 +21,9 @@ export interface Key {
   readonly open?: true;
 }
 
+/** A channel's key, never a thread's. */
+export type ChannelKey = Pick<Key, "channel">;
+
 /** A key as the history's state holds it: a channel's id, alone or with a thread's key or the mark of the reading without `Done`. */
 export const keyOf = (key: Key): string => key.channel + (key.thread ?? (key.open ? "open" : ""));
 
@@ -58,10 +61,10 @@ export interface History {
   showBoard(): void;
   /** The thread panel opened, or closed: closing drops the thread's pages below its channel's floor. */
   open(thread: Key | undefined): void;
-  /** The top row of `key` came on screen (a thread panel's top; for a channel, the conversation's top): the next go, or the next page of the thread. */
-  scrolledToTop(key: Key): void;
+  /** The top row of a channel's conversation came on screen: the next go. A thread has no such row: its one page brings the whole of it. */
+  scrolledToTop(key: ChannelKey): void;
   /** That row went off screen. */
-  leftTop(key: Key): void;
+  leftTop(key: ChannelKey): void;
   /** The board's `Done` group wants `rows` rows loaded, none when folded: older pages are asked until it has them or none is left. */
   wantDone(rows: number): void;
   /** Loads the thread down to its root by its own pages, so that a deletion lists every member: false when a page could not be asked or was cut. */
@@ -580,16 +583,13 @@ export function paging(
     },
     scrolledToTop(key) {
       const { channel } = key;
-      if (key.thread === undefined) atTop.set(channel, (atTop.get(channel) ?? 0) + 1);
-      const id = keyOf(key.thread === undefined ? view(channel) : key);
-      if (!state().loaded || state().done.has(id)) return;
-      if (key.thread !== undefined) {
-        if (!flights.has(id)) void older(key);
-      } else if (going.has(channel)) scrolledDuringGo.add(channel);
+      atTop.set(channel, (atTop.get(channel) ?? 0) + 1);
+      if (!state().loaded || state().done.has(keyOf(view(channel)))) return;
+      if (going.has(channel)) scrolledDuringGo.add(channel);
       else goFurther(channel);
     },
     leftTop(key) {
-      const count = key.thread === undefined ? atTop.get(key.channel) : undefined;
+      const count = atTop.get(key.channel);
       if (count === undefined) return;
       if (count > 1) atTop.set(key.channel, count - 1);
       else atTop.delete(key.channel);

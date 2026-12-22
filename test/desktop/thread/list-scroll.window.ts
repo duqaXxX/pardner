@@ -1,7 +1,7 @@
 /**
  * The thread column's list as it scrolls, in a real window: it opens at its end and stays there,
- * holds what the reader looks at when an older page lands between the opening message and the replies, asks that
- * page while its top row shows, goes to a row when asked, and draws a long thread in time. Scrolls are the list's own; wheels are the
+ * holds what the reader looks at when an older page lands between the opening message and the replies, draws no older row,
+ * goes to a row when asked, and draws a long thread in time. Scrolls are the list's own; wheels are the
  * system's. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -32,7 +32,6 @@ import {
   png,
   show,
   tell,
-  threadOf,
 } from "./list-page.ts";
 
 let page: Page;
@@ -277,23 +276,19 @@ test("at the very top the first reply stays, and the opening message leaves the 
   assert.ok((await offset(".pd-thread-root .pd-msg-body")) < 0);
 });
 
-// MARK: the top row
+// MARK: no older row
 
-const SPINNER = `.pd-older [aria-label="Loading older messages"]`;
-
-test("the top row asks the thread's older replies, says that they load, and goes at the first", async () => {
+// A thread is held whole or not at all (#593) and its one page brings the whole of it: the list has nothing older to ask.
+test("the list draws no older row while the thread's page is on its way, nor after it", async () => {
   const { talk } = paged();
   fill(talk, 3);
   await list(page, talk, { paged: true });
   await waitFor("the page asked", async () => (await calls(page, "page")).length === 1);
-  await page.until(has(SPINNER));
-  assert.equal(
-    await page.eval(`document.querySelector(".pd-thread-rows").firstElementChild.className`),
-    "pd-older",
-  );
-  assert.deepEqual(await page.eval("__tops[0]"), ["shown", CHANNEL_ID, threadOf(talk)]);
+  assert.equal(await page.eval(has(".pd-older")), false);
+  assert.equal(await page.eval(has(".pd-spinner")), false);
   await answerPage(page, talk.prompt, true);
-  await page.until(`document.querySelector(".pd-older") === null`);
+  await frames(page);
+  assert.equal(await page.eval(has(".pd-older")), false);
 });
 
 // MARK: going to a row

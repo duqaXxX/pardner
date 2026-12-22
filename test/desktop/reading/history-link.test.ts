@@ -267,7 +267,7 @@ test("a page whose effect came before the request was answered is not refused by
   r.link.reading(pageEvent(threadKey(50), false));
   await settle();
   r.source.floors.set(CHANNEL + threadKey(50).thread, 40);
-  r.history.scrolledToTop(threadKey(50));
+  void r.history.loadThread(CHANNEL, ref(50));
   await settle();
   r.source.later[0]?.();
   await settle();
@@ -629,7 +629,6 @@ test("a page effect of another shape ends nothing", async () => {
 test("a thread key that is no reference asks nothing", async () => {
   const r = rig();
   r.history.open({ channel: CHANNEL, thread: "ab" });
-  r.history.scrolledToTop({ channel: CHANNEL, thread: "" });
   await settle();
   assert.equal(r.source.sent, 0);
 });

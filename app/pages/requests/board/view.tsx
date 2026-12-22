@@ -21,6 +21,7 @@ import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName } from "../../shared/reading/naming.ts";
 import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { type StateSources, StateTag, threadStatus } from "../../shared/state/control.tsx";
+import { Chevron } from "../../sidebar/icons.tsx";
 import type { Answers } from "../cards/store.ts";
 import { buildBoard, listedChannels, moved, rowLooks, visible } from "./board.ts";
 import { useHold } from "./hold.ts";
@@ -285,7 +286,7 @@ export function SessionsBoard({
             aria-expanded={open}
             onClick={() => setShownDone(open ? 0 : DONE_ROWS)}
           >
-            <span aria-hidden="true">{open ? "\u25be" : "\u25b8"}</span>
+            <Chevron folded={!open} />
             Done
           </button>
         </h2>
