@@ -118,7 +118,7 @@ The functions of this page:
   the sidebar, and `Go to #channel` in the panel, leave it.
 - The header says `Sessions` and, beside it, how many wait and run and in how many channels, or
   `Nothing waiting, nothing running`.
-- The groups are `Waiting for you`, `Running`, `Active`, `To verify` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
+- The groups are `Waiting for you`, `Running`, `To verify`, `Active` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
   that waits or runs is in its group whatever its [status](desktop-thread.md); any other is in the group of its status.
 - `Active` and `To verify` are never folded, the newest activity first, and hold every thread of their status, however
   old.
@@ -159,9 +159,9 @@ The functions of this page:
 
 - A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
   row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons and the time. A thread with a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done)
-  has its tag on a line of its own, under the sections and over the detail, in every group, so the title keeps the width
-  of its line; an `Active` thread has no tag and no extra line, unless `Not saved.` is shown after a refused status. On a row that offers `Allow` or `Run` the
+  the row's buttons and the time. A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done):
+  the groups `To verify`, `Active` and `Done` say it, and a row that waits or runs shows it in the thread's head only. A refused status pick says `Not saved.` on a line of its own, under the sections and over the detail,
+  until the next pick; a row with no note has no extra line. On a row that offers `Allow` or `Run` the
   detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
   click on the row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a
   tool's name or a command shows as a space, `↵` or `[U+XXXX]`, so nothing after it can hide from you before you press
@@ -189,7 +189,7 @@ The functions of this page:
   the still mark of a `Queued` row, and no detail, no running time and no `Stop`. They come back with the bot.
 - `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
   names that prompt. A text of the bot written after it is no sign of it.
-- With the panel open the status tag stays; the pill of a row with no answer to give goes where the row is narrow,
+- With the panel open the pill of a row with no answer to give goes where the row is narrow,
   before the detail does, which keeps about eight characters, and `Stop` is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers
   nothing and gives it no keyboard, so the Return that follows does nothing; a button of the popover's card that already

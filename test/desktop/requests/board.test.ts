@@ -1026,14 +1026,14 @@ test("no done row is on screen while Done is folded, and open it shows as many a
   assert.equal(visible(board, 20).length, 14);
 });
 
-test("the rows on screen are waiting, running, active, to verify, then done", () => {
+test("the rows on screen are waiting, running, to verify, active, then done", () => {
   const deck = new Deck();
   done(deck, "d", ONE, 30, 40);
   deck.state(deck.ended("v", ONE, 20, 25), ONE, "verify", 900);
   deck.ended("a", ONE, 10, 15);
   deck.waiting("w", bash("x"), ONE, 0, 1);
   deck.start(deck.prompt("r", ONE, 2), ONE, 3);
-  assert.deepEqual(titles(visible(built(deck), 20)), ["w", "r", "a", "v", "d"]);
+  assert.deepEqual(titles(visible(built(deck), 20)), ["w", "r", "v", "a", "d"]);
 });
 
 // MARK: what the history's board go reads

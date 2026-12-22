@@ -144,7 +144,7 @@ The functions of this page:
 - Test suite: `test/core/reply/plain-tools.test.ts`
 - Probe: n/a: the core builds the line from the call's result
 - Rests on:
-- By hand: Ask Claude to run a command that prints several lines and then fails, such as `for i in 1 2 3; do echo "line $i"; done; echo "error: boom" >&2; exit 3`: the call's row reads `Exit code 3 · error: boom`. A command that fails with no output reads `Exit code 1`, and a command that succeeds shows its first line as before.
+- By hand: Ask Claude to run a command that prints several lines and then fails, such as `for i in 1 2 3; do echo "line $i"; done; echo "error: boom" >&2; exit 3`: the call's row reads `Exit code 3 · error: boom`. A command that fails with no output reads `Exit code 1`, and a command that succeeds folds into `Ran 1 shell command`, whose rows show the call and no result line.
 
 ### Details
 

@@ -200,13 +200,13 @@ The functions of this page:
 - You change it from a menu: a right click on the session's block in the channel, on its row of the sessions board or
   on its opening message in the thread column offers `Status`, and so does the thread's `…` button. The three values
   are listed with the current one checked, and a pick saves it.
-- A tag says `To verify` or `Done`: beside the thread's summary under the opening message, in the thread's head and on
-  the thread's row of the sessions board. It is no button, and an `Active` thread has none.
+- A tag says `To verify` or `Done`: beside the thread's summary under the opening message and in the thread's head. It is
+  no button, and an `Active` thread has none. The thread's row of the sessions board draws no tag: its group says it, unless the row waits or runs.
 - The status is yours to set. A message, a command, an answer to a request or the end of a run leaves it as it is, so a
   `Done` thread you write in stays `Done`. The bot does not see it, and it can be set while the bot is offline or
   removed.
 - A picked value shows at once, offline too, and is sent when the link is back.
-- A pick that cannot be sent, or that the relay refuses, says `Not saved.` where the tag stands, and the thread keeps
+- A pick that cannot be sent, or that the relay refuses, says `Not saved.` where the tag stands (on the sessions board's row, on a line of its own), and the thread keeps
   its saved value. It stays until your next pick.
 - While the newest status cannot be read on this Mac, there is no tag and `Status` is disabled.
 - A thread that is no session (a message between people, or a typed word's) has no status.

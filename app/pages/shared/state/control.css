@@ -1,4 +1,4 @@
-/* The tag of a thread's status: a capsule of the pill's height, in the summary, in the thread's head and on the board's row. */
+/* The tag of a thread's status: a capsule of the pill's height, in the summary and in the thread's head; on the board's row only the note `Not saved.` of a refused pick. */
 .pd-state-control {
   display: inline-flex;
   flex: none;
