@@ -60,10 +60,10 @@ export interface TabGroupsOptions {
 
 export interface TabGroups {
   /**
-   * Adds the view `view` to `window` as its first tab, and makes the window a host (which follows what it does). The page of the view is
-   * loading or has loaded. A host that holds a tab takes another by `moveTab` alone.
+   * Adds the view `view` to `window` as its tab at `index` (the end past it), shown only when the host held none, and makes the window a
+   * host (which follows what it does). The page of the view is loading or has loaded.
    */
-  add(window: BrowserWindow, view: WebContentsView): void;
+  addAt(window: BrowserWindow, view: WebContentsView, index: number): void;
   /** The host that holds the tab `id`; none once the tab has ended. */
   hostOf(id: number): BrowserWindow | undefined;
   /** The ids of the tabs of `window`, in order. */
@@ -330,18 +330,15 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
   };
 
   return {
-    add(window, view) {
+    addAt(window, view, index) {
       const host = hostFor(window);
-      if (host.tabs.length > 0)
-        throw new Error("a host that holds a tab takes another by moveTab, never add");
       const { webContents } = view;
       const { id } = webContents;
       const tab: Tab = { id, view, contents: webContents, title: undefined, mark: undefined };
-      host.tabs.push(tab);
-      host.shown = id;
+      host.tabs.splice(Math.max(0, Math.min(index, host.tabs.length)), 0, tab);
+      host.shown ??= id;
       tabs.set(id, { host, tab });
       window.contentView.addChildView(view);
-      layout(host);
 
       // A page that loads again has lost what it was told. Its host is the one it is in now: a tab moves.
       webContents.on("did-finish-load", () => {
@@ -361,6 +358,9 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
         ending.delete(id);
         over(id, attach);
       });
+      // The tabs it joins are tabbed now, and the strip lists one more; a first tab is told at its load.
+      if (host.tabs.length > 1) refresh(host);
+      else layout(host);
     },
     hostOf: (id) => tabs.get(id)?.host.window,
     tabsOf: (window) => hosts.get(window)?.tabs.map((tab) => tab.id) ?? [],

@@ -115,11 +115,11 @@ function rig(options: { attach?: boolean } = {}) {
   const joined = (id: number, into: ReturnType<typeof window> = host) => {
     const made = view(id, log);
     if (groups.tabsOf(asWindow(into)).length === 0)
-      groups.add(asWindow(into), made as unknown as WebContentsView);
+      groups.addAt(asWindow(into), made as unknown as WebContentsView, 0);
     else {
       // A tab joins another window's by the one move: it was a window of its own first.
       const own = window(log);
-      groups.add(asWindow(own), made as unknown as WebContentsView);
+      groups.addAt(asWindow(own), made as unknown as WebContentsView, 0);
       groups.moveTab(id, asWindow(into), groups.tabsOf(asWindow(into)).length);
     }
     return made;
@@ -453,14 +453,41 @@ function pair() {
   return { ...r, a, b, A: r.asWindow(a), B: r.asWindow(b), views };
 }
 
-test("a host that holds a tab takes another by moveTab alone", () => {
-  const { groups, host, view, asWindow } = rig();
-  groups.add(asWindow(host), view(10, []) as unknown as WebContentsView);
-  assert.throws(
-    () => groups.add(asWindow(host), view(11, []) as unknown as WebContentsView),
-    /moveTab/,
+test("addAt puts a view at its index of a host, shown only when the host held none, and tells the host's pages the new list", async () => {
+  const { groups, host, view, asWindow, to, log } = rig();
+  const at = (id: number, index: number) => {
+    const made = view(id, log);
+    groups.addAt(asWindow(host), made as unknown as WebContentsView, index);
+    return made;
+  };
+  const first = at(10, 0);
+  assert.equal(groups.shownOf(asWindow(host)), 10);
+  const third = at(12, 1);
+  at(11, 1);
+  at(13, 99);
+  assert.deepEqual(
+    groups.tabsOf(asWindow(host)),
+    [10, 11, 12, 13],
+    "an index past the end is the end",
   );
-  assert.deepEqual(groups.tabsOf(asWindow(host)), [10]);
+  assert.equal(groups.shownOf(asWindow(host)), 10, "the shown tab stays");
+  assert.equal(first.visible, true);
+  assert.equal(third.visible, false);
+  assert.deepEqual(third.bounds, { x: 0, y: STRIP, width: 640, height: 900 - STRIP });
+  assert.deepEqual(to(12, "window:tabbed").at(-1), true);
+  assert.deepEqual(
+    (to(host.webContents.id, "tabs:changed").at(-1) as { tabs: { id: number }[] }).tabs.map(
+      ({ id }) => id,
+    ),
+    [10, 11, 12, 13],
+  );
+  groups.show(12);
+  assert.equal(groups.shownOf(asWindow(host)), 12);
+  // A tab added so ends as any other: its contents' end lets go of it.
+  third.webContents.close();
+  await settled();
+  assert.deepEqual(groups.tabsOf(asWindow(host)), [10, 11, 13]);
+  assert.ok(log.includes("over 12 false"));
 });
 
 test("a tab moved to another host keeps its page and its id, is shown there, and the app is told with both lists up to date", () => {

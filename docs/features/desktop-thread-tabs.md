@@ -15,7 +15,7 @@ The functions of this page:
 
 ## The Electron app shows several threads as tabs of one window
 
-- Test suite: `test/desktop/window/thread-tabs.window.ts`, `test/desktop/window/thread-strip.window.ts`, `test/desktop/tab-groups.test.ts`, `test/desktop/thread-frame.test.ts`
+- Test suite: `test/desktop/window/thread-tabs.window.ts`, `test/desktop/window/thread-strip.window.ts`, `test/desktop/window/thread-restore.window.ts`, `test/desktop/tab-groups.test.ts`, `test/desktop/thread-frame.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet: drag a tab along its strip, onto another thread window's strip and its head, and out onto the desktop; try the same with a window of one tab; look at the strip in the light and the dark theme with two, five and eight tabs, and at the button that lists the tabs out of view; see the blue and the amber dot on a tab, and none while a turn runs
@@ -62,3 +62,7 @@ The functions of this page:
   `Arrange Thread Windows` counts windows, not tabs.
 - A tab that moves to another window (a join, a tear, `Merge All Thread Windows`, `Move Tab to New Window`) closes the Quick Look panel it
   opened, and the temporary copy of that file is removed.
+- A window of several tabs that was open at the last quit comes back with its tabs in the same order and the same tab shown
+  when you answer `Reopen` at the next start, as
+  [the thread column](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) describes. The question counts
+  threads, so a window of three tabs counts three.

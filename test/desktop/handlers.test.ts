@@ -113,6 +113,7 @@ function harness(stageName?: () => string) {
     },
     loginItem: () => answers.login,
     appearance: (value: string) => void calls.push(["system.appearance", value]),
+    askReopen: () => assert.fail("the app asks at its start, the handlers do not"),
     setLoginItem: (on) => {
       calls.push(["setLoginItem", on]);
       answers.login = on ? "enabled" : "not-registered";

@@ -68,6 +68,12 @@ const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255
 // A folder's name, which is how a subfolder holding a repository is named.
 const folderName = text(255, 1);
 const subject = object({ channel: id, thread: maybe(text(200)), repository: maybe(folderName) });
+/**
+ * A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). The fields of a thread
+ * window's content and of a tab the main process keeps across a quit (`desktop/main/windows-file.ts`).
+ */
+export const detachedThread = { channel: id, thread: text(200, 1) };
+export type DetachedThread = { [K in keyof typeof detachedThread]: Of<(typeof detachedThread)[K]> };
 const about = maybe(subject); // a panel request's subject
 const address = text(255, 1);
 const relayKey = text(200, 1);
@@ -316,8 +322,7 @@ const plainContent = union(
   // that the row holds the hit itself and is marked.
   object({
     kind: word("thread"),
-    channel: id,
-    thread: text(200, 1),
+    ...detachedThread,
     row: maybe(text(200, 1)),
     unfold: maybe(text(200, 1)),
     exact: maybe(flag),
@@ -997,12 +1002,6 @@ export interface Candidate {
 }
 
 // Events
-
-/** A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). */
-export interface DetachedThread {
-  channel: string;
-  thread: string;
-}
 
 /** The tabs of a thread window's host, in order, for its strip: what each thread's page reports of it, and the one shown (none once the last has gone). */
 export interface TabList {

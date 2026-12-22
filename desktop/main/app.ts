@@ -38,6 +38,7 @@ import { UPDATE_KEYS } from "./update-keys.ts";
 import { appBuild, createVersions, UPDATES_NOTICE } from "./versions.ts";
 import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
+import { createWindowsFile, keepThreadWindows } from "./windows-file.ts";
 
 // The link's entry: the TypeScript file in a development run, the compiled one in the pack, which
 // keeps the layout `tsc` gives it (`app/` and `desktop/` beside `src/`).
@@ -172,12 +173,20 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         ended: (id) => previews.close(id),
         paired: (on) => appMenu.paired(on),
         threads: (count) => appMenu.threadWindows(count),
+        pairing: (held) => kept.pairing(held),
       },
     }),
   );
   router.install(ipcMain);
   const menuBar = createMenuBar(options.tray, options.macAppearance);
   const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
+  // The thread windows a quit saves and the next start offers to open again. The question is read off `system` when it is asked, so
+  // that a test replaces it.
+  const kept = keepThreadWindows({
+    file: createWindowsFile(join(app.getPath("userData"), "windows.json")),
+    windows,
+    ask: (threads) => system.askReopen(threads),
+  });
   // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9).
   const appMenu: AppMenu = createAppMenu({
     set: (template) => Menu.setApplicationMenu(Menu.buildFromTemplate(template)),
@@ -330,7 +339,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   app.on("will-quit", (event) => {
     if (stopped) return;
     event.preventDefault();
-    void client.stop().then(() => {
+    // And for the save of the thread windows: with no link process the stop is over at once, and the app would end before the write.
+    void Promise.all([client.stop(), kept.leaving()]).then(() => {
       stopped = true;
       // On a turn of its own: with no link process the stop is over at once, still inside the quit
       // that was just prevented, where Electron ignores a second one.
@@ -341,11 +351,13 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // A window that cannot be closed refuses the quit too, so Command-Q, a logout and a restart make it
   // closable first. On every `before-quit`: the quit that `will-quit` puts off asks again.
   app.on("before-quit", () => {
+    kept.quitting();
     windows.quitting();
     menuBar.quitting();
   });
 
   const window = await windows.showMain();
+  kept.shown();
   secondLaunch = () => windows.reveal();
   // A click on the Dock's icon with the main window closed or minimised.
   app.on("activate", () => {
