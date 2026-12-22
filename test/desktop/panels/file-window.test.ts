@@ -4,19 +4,19 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
-import type { OpenedFile, PanelState } from "../../../desktop/pages/panels/exchange/exchange.ts";
+import { REQUESTS } from "../../../app/host-interface.ts";
+import type { OpenedFile, PanelState } from "../../../app/pages/panels/exchange/exchange.ts";
 import {
   type ViewerTarget,
   type ViewerView,
   viewOf,
-} from "../../../desktop/pages/panels/viewer/model.ts";
+} from "../../../app/pages/panels/viewer/model.ts";
 import {
   fileWindowOf,
   openInWindow,
   windowHeader,
-} from "../../../desktop/pages/panels/viewer/window-content.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/panels/viewer/window-content.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import { Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT as BOT_BYTE } from "../rows/session.ts";

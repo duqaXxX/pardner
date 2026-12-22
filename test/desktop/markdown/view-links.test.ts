@@ -7,12 +7,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { hostOf, isKept } from "../../../desktop/pages/shared/markdown/links.ts";
-import { shown } from "../../../desktop/pages/shared/markdown/marks.ts";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
+import { hostOf, isKept } from "../../../app/pages/shared/markdown/links.ts";
+import { shown } from "../../../app/pages/shared/markdown/marks.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
 import { fixtureTexts } from "./fixture-texts.ts";
 
-const FOLDER = join(import.meta.dirname, "../../../desktop/pages/shared/markdown");
+const FOLDER = join(import.meta.dirname, "../../../app/pages/shared/markdown");
 
 test("every address the tree offers over every text of the fixtures passes isKept", () => {
   let texts = 0;

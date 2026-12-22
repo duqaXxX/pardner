@@ -5,14 +5,14 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { BotVersion, Events, Json, Versions } from "../../../desktop/host-interface.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { BotVersion, Events, Json, Versions } from "../../../app/host-interface.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import {
   createUpdates,
   FOLLOW_EVERY_MS,
   FOLLOW_MS,
   STALE_SENTENCE,
-} from "../../../desktop/pages/updates/model.ts";
+} from "../../../app/pages/updates/model.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PANELS, until } from "../panels/rig.ts";
 
 const SERVED = ["files", "updates"];

@@ -5,10 +5,10 @@ import "./problems.ts";
 import { type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import { useOpened } from "../../../../desktop/pages/shared/markdown/fold.ts";
-import { refKey } from "../../../../desktop/pages/shared/reading/ids.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import { useOpened } from "../../../../app/pages/shared/markdown/fold.ts";
+import { refKey } from "../../../../app/pages/shared/reading/ids.ts";
 import {
   type AnswerGroup,
   isRunLine,
@@ -16,26 +16,21 @@ import {
   lineState,
   type Thread,
   type WorkLine,
-} from "../../../../desktop/pages/shared/reading/thread.ts";
-import {
-  FoldRow,
-  LineBody,
-  LineRow,
-  RunLine,
-} from "../../../../desktop/pages/shared/rows/call.tsx";
-import { callKeys, type Reply } from "../../../../desktop/pages/shared/rows/line.ts";
+} from "../../../../app/pages/shared/reading/thread.ts";
+import { FoldRow, LineBody, LineRow, RunLine } from "../../../../app/pages/shared/rows/call.tsx";
+import { callKeys, type Reply } from "../../../../app/pages/shared/rows/line.ts";
 import {
   AnswerSegment,
   MessageRow,
   type MessageRowProps,
   Note,
   UnreadableRow,
-} from "../../../../desktop/pages/shared/rows/message.tsx";
+} from "../../../../app/pages/shared/rows/message.tsx";
 import {
   buildRows,
   isFoldOpen,
   toggleFold,
-} from "../../../../desktop/pages/shared/rows/thread-rows.ts";
+} from "../../../../app/pages/shared/rows/thread-rows.ts";
 
 /** One row of the column; `files` is a text the slot draws in place of U4's component. */
 export type Spec =

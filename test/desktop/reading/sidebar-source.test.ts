@@ -1,8 +1,8 @@
 /** R's real sidebar source passes the contract the stand-in passes (plan 2.6), over a real store told link events; and what the contract leaves out. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sidebarSource } from "../../../desktop/pages/shared/reading/sidebar-source.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { fakeLink } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
 import { stillHeld } from "./heap.ts";

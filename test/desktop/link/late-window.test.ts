@@ -6,13 +6,13 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { type DevicesState, type Reading, WINDOWS } from "../../../desktop/host-interface.ts";
-import type { RelayEvent } from "../../../desktop/link/connection.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import type { ToLink } from "../../../desktop/link-wire.ts";
-import { createLinkClient } from "../../../desktop/main/link-client.ts";
-import { createRouter, unbuilt } from "../../../desktop/main/router.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import { type DevicesState, type Reading, WINDOWS } from "../../../app/host-interface.ts";
+import type { RelayEvent } from "../../../app/link/connection.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import type { ToLink } from "../../../app/link-wire.ts";
+import { createLinkClient } from "../../../app/main/link-client.ts";
+import { createRouter, unbuilt } from "../../../app/main/router.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 

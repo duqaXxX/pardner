@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ChannelsBoard } from "../../../desktop/link/channels-state.ts";
+import { ChannelsBoard } from "../../../app/link/channels-state.ts";
 import type { OutboxView } from "../../../src/protocol/index.ts";
 
 const bytes = (n: number, length = 32) => new Uint8Array(length).fill(n);

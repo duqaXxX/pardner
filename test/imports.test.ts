@@ -6,15 +6,17 @@
  * imports `daemon.ts`, and nothing imports `main.ts`; a package is imported only by the module
  * (or the host layer) that lists it in `LIBRARIES`. The host layer (`src/host/`: the machine the daemon is installed
  * on) imports none of the layers, and none of them imports it: the entry files above the layers
- * do. The Electron app's link (`desktop/link/`, P1 design 2.1) has a rule of its own (`linkRefusal`).
+ * do. The apps' folders have a rule of their own (`appRefusal`), and so does the Electron app's link
+ * (`app/link/`, P1 design 2.1: `linkRefusal`).
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
 import { test } from "node:test";
 import { blank } from "./support/source-scan.ts";
 
-const SRC = join(import.meta.dirname, "..", "src");
+const ROOT = join(import.meta.dirname, "..");
+const SRC = join(ROOT, "src");
 
 /**
  * The packages each module imports, as the start of a specifier. This is the one table that is
@@ -57,11 +59,13 @@ export function unreadable(source: string): string[] {
   return found;
 }
 
-function sources(directory: string): string[] {
+function sources(directory: string, named: RegExp = /\.ts$/): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) return sources(path);
-    return entry.name.endsWith(".ts") ? [path] : [];
+    // A build's output and the installed packages are no sources.
+    if (entry.isDirectory())
+      return entry.name === "out" || entry.name === "node_modules" ? [] : sources(path, named);
+    return named.test(entry.name) ? [path] : [];
   });
 }
 
@@ -145,9 +149,9 @@ export function refusal(file: string, specifier: string): string | null {
 // the pages and the main process, the three folders of `src/` the app shares with the bot, and `src/values.ts`,
 // which imports nothing and which any layer may use.
 const LINK_MAY =
-  /^(desktop\/link\/|desktop\/(host-interface|link-wire|recovery-text)\.ts$|src\/(protocol|platform-node|relay-link)\/|src\/values\.ts$)/;
+  /^(app\/link\/|app\/(host-interface|link-wire|recovery-text)\.ts$|src\/(protocol|platform-node|relay-link)\/|src\/values\.ts$)/;
 
-/** `file`, a path under `desktop/link/` from the repository's root, may import `specifier`: null, or why not. */
+/** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
   if (!specifier.startsWith(".")) {
     return specifier.startsWith("node:") && specifier !== "node:module"
@@ -158,6 +162,24 @@ export function linkRefusal(file: string, specifier: string): string | null {
   return LINK_MAY.test(target)
     ? null
     : "the link imports its own files, the contract, the shared folders of src and src/values.ts alone";
+}
+
+// `app/` is what the desktop app and the iPhone app (`ios/`) share (iPhone app design, M1): it knows
+// neither of them, and they do not know each other.
+/** `file`, a path under `app/`, `desktop/` or `ios/` from the repository's root, may import `specifier`: null, or why not. */
+export function appRefusal(file: string, specifier: string): string | null {
+  const own = file.split("/")[0];
+  if (!specifier.startsWith(".")) {
+    return own === "app" && /^electron(\/|$)/.test(specifier) ? "app/ imports no electron" : null;
+  }
+  const there = posix.normalize(posix.join(posix.dirname(file), specifier)).split("/")[0];
+  if (own === "app" && (there === "desktop" || there === "ios")) {
+    return "app/ imports neither desktop/ nor ios/";
+  }
+  if ((own === "desktop" && there === "ios") || (own === "ios" && there === "desktop")) {
+    return "desktop/ and ios/ do not import each other";
+  }
+  return null;
 }
 
 test("the scan reads every form of import", () => {
@@ -367,7 +389,7 @@ test("the shared dial imports node:crypto, node:tls and the protocol; the relay 
 });
 
 test("the app's link imports its own files, the contract, the protocol, its platform, the dial and the shared values alone", () => {
-  const link = (specifier: string) => linkRefusal("desktop/link/connection.ts", specifier);
+  const link = (specifier: string) => linkRefusal("app/link/connection.ts", specifier);
   for (const allowed of [
     "node:tls",
     "./log.ts",
@@ -384,8 +406,9 @@ test("the app's link imports its own files, the contract, the protocol, its plat
     "electron",
     "react",
     "left-pad",
-    "../main/app.ts",
-    "../preload/index.ts",
+    "../main/router.ts",
+    "../../desktop/main/app.ts",
+    "../../desktop/preload/index.ts",
     "../pages/shared/reading/index.ts",
     "../shape.ts",
     "../../src/chat/relay/connection.ts",
@@ -398,24 +421,76 @@ test("the app's link imports its own files, the contract, the protocol, its plat
 });
 
 test("every file of the app's link keeps its rule, and the key store alone loads what the scan cannot read", () => {
-  const root = join(SRC, "..");
-  const files = sources(join(root, "desktop", "link"));
+  const files = sources(join(ROOT, "app", "link"));
   assert.ok(files.length > 5);
   const broken: string[] = [];
   const loading: string[] = [];
   for (const path of files) {
-    const file = relative(root, path).split(sep).join("/");
+    const file = relative(ROOT, path).split(sep).join("/");
     const source = readFileSync(path, "utf8");
     for (const specifier of imported(source)) {
       // `node:module` is the key store's, to load the addon.
-      if (specifier === "node:module" && file === "desktop/link/key-store.ts") continue;
+      if (specifier === "node:module" && file === "app/link/key-store.ts") continue;
       const why = linkRefusal(file, specifier);
       if (why !== null) broken.push(`${file} imports ${specifier}: ${why}`);
     }
     if (unreadable(source).length > 0) loading.push(file);
   }
   assert.deepEqual(broken, []);
-  assert.deepEqual(loading, ["desktop/link/key-store.ts"]);
+  assert.deepEqual(loading, ["app/link/key-store.ts"]);
+});
+
+test("app/ imports neither app's own folder nor electron, and desktop/ and ios/ not each other", () => {
+  const router = (specifier: string) => appRefusal("app/main/router.ts", specifier);
+  for (const refused of [
+    "electron",
+    "electron/main",
+    "../../desktop/main/handlers.ts",
+    "../../desktop",
+    "../../ios/shell.ts",
+  ])
+    assert.ok(router(refused), refused);
+  assert.ok(appRefusal("app/host-interface.ts", "../desktop/main/files.ts"));
+  for (const allowed of [
+    "node:path",
+    "react",
+    "electronics",
+    "./link-client.ts",
+    "../host-interface.ts",
+    "../../src/values.ts",
+  ])
+    assert.equal(router(allowed), null, allowed);
+  assert.ok(appRefusal("desktop/main/app.ts", "../../ios/shell.ts"));
+  assert.ok(appRefusal("ios/build.ts", "../desktop/build/pack.ts"));
+  assert.equal(appRefusal("desktop/main/app.ts", "electron"), null);
+  assert.equal(appRefusal("desktop/main/app.ts", "../../app/main/router.ts"), null);
+  assert.equal(appRefusal("ios/build.ts", "../app/shape.ts"), null);
+});
+
+test("every file of app/, desktop/ and ios/ keeps the rule between them", () => {
+  // `ios/` is not there yet.
+  const folders = ["app", "desktop", "ios"].filter((name) => existsSync(join(ROOT, name)));
+  const broken: string[] = [];
+  const loading: string[] = [];
+  const scanned = new Map<string, number>();
+  for (const folder of folders) {
+    const files = sources(join(ROOT, folder), /\.tsx?$/);
+    scanned.set(folder, files.length);
+    for (const path of files) {
+      const file = relative(ROOT, path).split(sep).join("/");
+      const source = readFileSync(path, "utf8");
+      for (const specifier of imported(source)) {
+        const why = appRefusal(file, specifier);
+        if (why !== null) broken.push(`${file} imports ${specifier}: ${why}`);
+      }
+      if (folder === "app" && unreadable(source).length > 0) loading.push(file);
+    }
+  }
+  assert.ok((scanned.get("app") ?? 0) > 100, `app/: ${scanned.get("app")} files`);
+  assert.ok((scanned.get("desktop") ?? 0) > 20, `desktop/: ${scanned.get("desktop")} files`);
+  assert.deepEqual(broken, []);
+  // The key store loads the addon; anything else could load what the scan cannot read.
+  assert.deepEqual(loading, ["app/link/key-store.ts"]);
 });
 
 test("every source file keeps the dependency rule", () => {

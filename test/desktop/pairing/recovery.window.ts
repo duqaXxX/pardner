@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Phase, RecoveryStep } from "../../../desktop/host-interface.ts";
-import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../desktop/recovery-text.ts";
+import type { Phase, RecoveryStep } from "../../../app/host-interface.ts";
+import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { calls, open } from "../window/shell.ts";

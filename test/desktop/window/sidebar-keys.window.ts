@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
+import { REQUESTS } from "../../../app/host-interface.ts";
 import { attribute, becomes, styleIs, tab, tabTo } from "./components.ts";
 import { literal, type Page } from "./page-driver.ts";
 import {

@@ -4,11 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { Events, Json } from "../../../desktop/host-interface.ts";
-import type { Exchange } from "../../../desktop/pages/panels/exchange/exchange.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { SessionUsage } from "../../../desktop/pages/shared/reading/session-text.ts";
-import { createUsageRefresh, NO_ANSWER, REQUEST_MS } from "../../../desktop/pages/usage/model.ts";
+import type { Events, Json } from "../../../app/host-interface.ts";
+import type { Exchange } from "../../../app/pages/panels/exchange/exchange.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
+import type { SessionUsage } from "../../../app/pages/shared/reading/session-text.ts";
+import { createUsageRefresh, NO_ANSWER, REQUEST_MS } from "../../../app/pages/usage/model.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PHONE, until } from "../panels/rig.ts";
 import { hexOf } from "../reading/fixtures.ts";
 

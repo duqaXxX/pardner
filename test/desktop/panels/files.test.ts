@@ -11,15 +11,15 @@ import {
   fileTree,
   readFiles,
   type TreeRow,
-} from "../../../desktop/pages/panels/files/list.ts";
-import { createFilesModel, keptAt } from "../../../desktop/pages/panels/files/model.ts";
+} from "../../../app/pages/panels/files/list.ts";
+import { createFilesModel, keptAt } from "../../../app/pages/panels/files/model.ts";
 import {
   changedWords,
   headerName,
   machineWords,
   partialWords,
   updatedWords,
-} from "../../../desktop/pages/panels/files/words.ts";
+} from "../../../app/pages/panels/files/words.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SERVED, SHOWN, until } from "./rig.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);

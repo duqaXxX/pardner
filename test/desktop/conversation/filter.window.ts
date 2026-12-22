@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Reading } from "../../../desktop/host-interface.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Reading } from "../../../app/host-interface.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "../requests/deck.ts";
 import { bash, has, QUEUED } from "../requests/page.ts";

@@ -6,12 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import {
-  emptyReading,
-  setOwn,
-  takeViews,
-} from "../../../../desktop/pages/shared/reading/reading.ts";
-import { threadState } from "../../../../desktop/pages/shared/reading/thread.ts";
+import { emptyReading, setOwn, takeViews } from "../../../../app/pages/shared/reading/reading.ts";
+import { threadState } from "../../../../app/pages/shared/reading/thread.ts";
 import { botStateSource } from "../../../../src/core/bot-state.ts";
 import { hex, stepClock } from "../../../chat/relay/relay-rig.ts";
 import { DARWIN } from "../../../relay/process-support.ts";

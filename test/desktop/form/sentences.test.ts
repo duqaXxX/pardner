@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Results } from "../../../desktop/host-interface.ts";
-import { createProblem, nameProblem } from "../../../desktop/pages/form/sentences.ts";
+import type { Results } from "../../../app/host-interface.ts";
+import { createProblem, nameProblem } from "../../../app/pages/form/sentences.ts";
 
 const channel = "09".repeat(32);
 

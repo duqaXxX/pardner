@@ -4,15 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseBlocks } from "../../../desktop/pages/shared/markdown/block-parser.ts";
+import { parseBlocks } from "../../../app/pages/shared/markdown/block-parser.ts";
 import {
   exceedsLimit,
   STACK_LIMIT,
   shown,
   shownInProse,
-} from "../../../desktop/pages/shared/markdown/marks.ts";
-import { pieces, styled } from "../../../desktop/pages/shared/markdown/spans.ts";
-import { MOST_CHARACTERS, textOf } from "../../../desktop/pages/shared/markdown/tree.ts";
+} from "../../../app/pages/shared/markdown/marks.ts";
+import { pieces, styled } from "../../../app/pages/shared/markdown/spans.ts";
+import { MOST_CHARACTERS, textOf } from "../../../app/pages/shared/markdown/tree.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const plain = (text: string) => ({ type: "plain", text });

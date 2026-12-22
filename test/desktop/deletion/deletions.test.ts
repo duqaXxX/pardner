@@ -4,16 +4,16 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type HostApi, REQUESTS, type Sent } from "../../../desktop/host-interface.ts";
-import type { Ask } from "../../../desktop/pages/shared/deletion/ask.ts";
+import { type HostApi, REQUESTS, type Sent } from "../../../app/host-interface.ts";
+import type { Ask } from "../../../app/pages/shared/deletion/ask.ts";
 import {
   createDeletions,
   type Failure,
   failureText,
   failureTitle,
-} from "../../../desktop/pages/shared/deletion/deletions.ts";
-import { offerFor } from "../../../desktop/pages/shared/deletion/offer.ts";
-import { type Ref, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/shared/deletion/deletions.ts";
+import { offerFor } from "../../../app/pages/shared/deletion/offer.ts";
+import { type Ref, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { CHANNEL, promptThread, type Rig, ref, rig, settle } from "../reading/history-rig.ts";
 

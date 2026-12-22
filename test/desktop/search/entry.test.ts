@@ -4,15 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Candidate } from "../../../desktop/host-interface.ts";
-import { hostCandidate } from "../../../desktop/link/host-values.ts";
-import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";
+import type { Candidate } from "../../../app/host-interface.ts";
+import { hostCandidate } from "../../../app/link/host-values.ts";
+import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
   candidateView,
   entryFrom,
   entryOf,
   searchable,
-} from "../../../desktop/pages/shell/search/entry.ts";
+} from "../../../app/pages/shell/search/entry.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
 import { spaceNonce } from "../../../src/protocol/member-log.ts";

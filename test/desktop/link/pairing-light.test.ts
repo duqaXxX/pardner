@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_DEVICES } from "../../../desktop/link/devices-state.ts";
-import { openStores } from "../../../desktop/link/stores.ts";
+import { NO_DEVICES } from "../../../app/link/devices-state.ts";
+import { openStores } from "../../../app/link/stores.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
 import { fill } from "./driver-rig.ts";

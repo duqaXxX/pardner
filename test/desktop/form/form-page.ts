@@ -1,11 +1,5 @@
 /** What the form window's page tests have in common: the window's opening, the link's events and the field. */
-import type {
-  Content,
-  DevicesState,
-  Events,
-  Json,
-  Prefs,
-} from "../../../desktop/host-interface.ts";
+import type { Content, DevicesState, Events, Json, Prefs } from "../../../app/host-interface.ts";
 import type { DeletionView, NameShown } from "../../../src/protocol/index.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, type Page } from "../window/page-driver.ts";

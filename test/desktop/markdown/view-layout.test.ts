@@ -16,11 +16,11 @@ import {
   lineCount,
   SHOWN_LINES,
   WHOLE_LINES,
-} from "../../../desktop/pages/shared/markdown/layout.ts";
-import type { Body, Piece } from "../../../desktop/pages/shared/markdown/tree.ts";
+} from "../../../app/pages/shared/markdown/layout.ts";
+import type { Body, Piece } from "../../../app/pages/shared/markdown/tree.ts";
 
 const TOKENS = readFileSync(
-  join(import.meta.dirname, "../../../desktop/pages/shared/tokens.css"),
+  join(import.meta.dirname, "../../../app/pages/shared/tokens.css"),
   "utf8",
 );
 const token = (name: string): string =>

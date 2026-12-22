@@ -9,9 +9,9 @@ import type {
   DevicesState,
   OutboxItem,
   Results,
-} from "../../../desktop/host-interface.ts";
-import { type CardBody, cardBody } from "../../../desktop/pages/requests/cards/card.ts";
-import { type AnswerEntry, NEW_ENTRY } from "../../../desktop/pages/requests/cards/entry.ts";
+} from "../../../app/host-interface.ts";
+import { type CardBody, cardBody } from "../../../app/pages/requests/cards/card.ts";
+import { type AnswerEntry, NEW_ENTRY } from "../../../app/pages/requests/cards/entry.ts";
 import {
   type CardState,
   cardState,
@@ -19,9 +19,9 @@ import {
   type ReplyMessage,
   replyOf,
   sendEnded,
-} from "../../../desktop/pages/requests/cards/state.ts";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
-import { emptyReading, setOwn, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/requests/cards/state.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
+import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;

@@ -4,17 +4,17 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";
-import { readOwnerRequest } from "../../../desktop/pages/shared/reading/owner-request.ts";
+import { readMessage } from "../../../app/pages/shared/reading/message.ts";
+import { readOwnerRequest } from "../../../app/pages/shared/reading/owner-request.ts";
 import {
   readChoice,
   readProfileModel,
   readThreadSettings,
-} from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/pages/shared/reading/session-settings.ts";
 import {
   readSessionUsage,
   readUsageWindow,
-} from "../../../desktop/pages/shared/reading/session-text.ts";
+} from "../../../app/pages/shared/reading/session-text.ts";
 import { fileView, messageView } from "./fixtures.ts";
 
 /** A small deterministic generator (mulberry32), so that a failure repeats. */

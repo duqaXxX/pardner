@@ -1,5 +1,5 @@
 /**
- * The rules main and the pages share (`desktop/composer-rules.ts`): the limits of a message's files with their refusal words
+ * The rules main and the pages share (`app/composer-rules.ts`): the limits of a message's files with their refusal words
  * (attachments and images), `uniqueNames`, the contract's check of an assembled message,
  * and the join of a put back (hold and put back).
  */
@@ -18,8 +18,8 @@ import {
   startsThread,
   tooLarge,
   uniqueNames,
-} from "../../../desktop/composer-rules.ts";
-import { MAX_FILE } from "../../../desktop/host-interface.ts";
+} from "../../../app/composer-rules.ts";
+import { MAX_FILE } from "../../../app/host-interface.ts";
 import { parseCommand, SHELL_PREFIX, WORD } from "../../../src/core/commands.ts";
 import { hexOf } from "../reading/fixtures.ts";
 

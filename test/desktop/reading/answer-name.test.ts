@@ -1,7 +1,7 @@
 /** The answer name through Web Crypto: every `answer-name` vector of the protocol. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerName } from "../../../desktop/pages/shared/reading/answer-name.ts";
+import { answerName } from "../../../app/pages/shared/reading/answer-name.ts";
 import { fixture } from "./fixtures.ts";
 
 interface Vector {

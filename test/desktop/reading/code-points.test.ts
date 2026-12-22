@@ -1,7 +1,7 @@
 /** The code points the protocol's text rules refuse: the reading's copy agrees with `name-rule` on every code point. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fits, hidden, hiddenInName } from "../../../desktop/pages/shared/reading/code-points.ts";
+import { fits, hidden, hiddenInName } from "../../../app/pages/shared/reading/code-points.ts";
 import {
   hidden as protocolHidden,
   hiddenInName as protocolHiddenInName,

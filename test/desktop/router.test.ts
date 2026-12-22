@@ -1,5 +1,5 @@
 /**
- * The router (`desktop/main/router.ts`, design 3.5 and 4.1 layer 5): the origin of the frame that
+ * The router (`app/main/router.ts`, design 3.5 and 4.1 layer 5): the origin of the frame that
  * sent a message decides which kind of window speaks, the contract's shape checks the argument,
  * `senderMayCall` the kind and the binding, and only then does a handler hear of it. Every request
  * of the contract is tried with a good argument, each wrong shape made from it, and every kind of
@@ -15,7 +15,7 @@ import {
   REQUESTS,
   WINDOWS,
   type WindowKind,
-} from "../../desktop/host-interface.ts";
+} from "../../app/host-interface.ts";
 import {
   createRouter,
   gateOf,
@@ -25,7 +25,7 @@ import {
   type Sender,
   type Target,
   unbuilt,
-} from "../../desktop/main/router.ts";
+} from "../../app/main/router.ts";
 import {
   BOUND,
   DONE,

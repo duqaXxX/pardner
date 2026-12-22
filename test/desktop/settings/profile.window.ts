@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Events, Json } from "../../../desktop/host-interface.ts";
+import type { Events, Json } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { png } from "../panels/png.ts";
 import { problems } from "../window/components.ts";

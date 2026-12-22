@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
-import { tooLarge } from "../composer-rules.ts";
-import { MAX_FILE } from "../host-interface.ts";
-import { typeOfFile } from "../pages/composer/attachments/kinds.ts";
-import { Refusal } from "./router.ts";
+import { tooLarge } from "../../app/composer-rules.ts";
+import { MAX_FILE } from "../../app/host-interface.ts";
+import type { Chosen, Offered } from "../../app/main/composer-drafts.ts";
+import { Refusal } from "../../app/main/router.ts";
+import { typeOfFile } from "../../app/pages/composer/attachments/kinds.ts";
 
 /** Writes `data` whole to a file beside `file` and renames it into place: a reader sees the old file or the new one. */
 export async function writeAtomic(file: string, data: string | Uint8Array): Promise<void> {
@@ -22,7 +23,6 @@ export async function writeAtomic(file: string, data: string | Uint8Array): Prom
 
 /** Why a chosen file was not read: the words `readChosen` refuses with. */
 type Cause = "not a regular file" | "file too large" | "not read";
-type Chosen = { name: string; type: string; bytes: Uint8Array };
 
 /** What `stat` says of a chosen file, or why it is not one to read. */
 type Looked = { name: string; type: string; size: number } | { name: string; cause: Cause };
@@ -93,21 +93,9 @@ export async function readChosenAll(
   return files;
 }
 
-/** A file of a pick for a composer: read, or refused with the words of the notice, which name the file and no folder. */
-export type ChosenOrRefused =
-  ({ is: "read" } & Chosen) | { is: "refused"; name: string; line: string };
-
 /** The words of the notice for a file that was not read, which name the file and no folder. */
 const refusedLine = ({ name, cause }: { name: string; cause: Cause }) =>
   cause === "file too large" ? tooLarge(name) : `Pardner could not read \u201C${name}\u201D.`;
-
-/**
- * A file of a pick before its bytes are read: its name, type and size by `stat`, and the read that makes it a `ChosenOrRefused`. The pick
- * judges the size first, so a file past a limit is refused unread, and calls `read` for one file at a time.
- */
-export type Offered =
-  | { is: "offered"; name: string; type: string; size: number; read(): Promise<ChosenOrRefused> }
-  | { is: "refused"; name: string; line: string };
 
 /**
  * The chosen files looked at, one after another, each offered or refused by its own name: a refusal stops no other file, and no

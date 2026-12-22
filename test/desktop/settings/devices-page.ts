@@ -1,5 +1,5 @@
 /** What the page tests of the Devices and Bots panes have in common: the device list and the pane over it. */
-import type { DeviceRow, DevicesState, Results } from "../../../desktop/host-interface.ts";
+import type { DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, type Page } from "../window/page-driver.ts";
 import { open, type PaneName } from "./settings-page.ts";

@@ -6,18 +6,18 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeKey } from "../../../desktop/composer-rules.ts";
+import { placeKey } from "../../../app/composer-rules.ts";
 import {
   type DraftState,
   type HostApi,
   MAX_DRAFT,
   type PickedFile,
-} from "../../../desktop/host-interface.ts";
-import type { FieldKey } from "../../../desktop/pages/composer/field/editor.ts";
-import { STACK_NOTICE } from "../../../desktop/pages/composer/model/notice.ts";
-import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import type { World } from "../../../desktop/pages/composer/view/controller.ts";
-import type { PartField, PartPort } from "../../../desktop/pages/composer/view/field-part.ts";
+} from "../../../app/host-interface.ts";
+import type { FieldKey } from "../../../app/pages/composer/field/editor.ts";
+import { STACK_NOTICE } from "../../../app/pages/composer/model/notice.ts";
+import { createComposers } from "../../../app/pages/composer/view/composers.ts";
+import type { World } from "../../../app/pages/composer/view/controller.ts";
+import type { PartField, PartPort } from "../../../app/pages/composer/view/field-part.ts";
 import {
   CHANNEL_ID,
   CHANNEL_PLACE,

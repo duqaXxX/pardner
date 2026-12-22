@@ -4,12 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChannelsState } from "../../../desktop/host-interface.ts";
-import { createChannels } from "../../../desktop/link/channels.ts";
-import type { RelayEvent } from "../../../desktop/link/connection.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import type { LinkHooks, PairingCore } from "../../../desktop/link/pairing.ts";
-import type { ToMain } from "../../../desktop/link-wire.ts";
+import type { ChannelsState } from "../../../app/host-interface.ts";
+import { createChannels } from "../../../app/link/channels.ts";
+import type { RelayEvent } from "../../../app/link/connection.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import type { LinkHooks, PairingCore } from "../../../app/link/pairing.ts";
+import type { ToMain } from "../../../app/link-wire.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 
 test("the channel effects are published as they are heard, and an erase empties them", () => {

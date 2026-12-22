@@ -1,10 +1,7 @@
 // The composer's file reading on the real web platform (plan 5.7): the adapters over `createImageBitmap` and `OffscreenCanvas` under
 // the app's content policy, and the whole read of a `File` through them. The test calls the functions below and reads the answers.
-import {
-  type Attachment,
-  attachFiles,
-} from "../../../../desktop/pages/composer/attachments/read.ts";
-import { webPorts } from "../../../../desktop/pages/composer/attachments/web.ts";
+import { type Attachment, attachFiles } from "../../../../app/pages/composer/attachments/read.ts";
+import { webPorts } from "../../../../app/pages/composer/attachments/web.ts";
 
 declare global {
   var ready: boolean;

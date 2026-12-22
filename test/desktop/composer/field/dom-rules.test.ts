@@ -1,5 +1,5 @@
 /**
- * What the field's own files (`desktop/pages/composer/field/`) may not contain, read off the text as `test/desktop/sources.test.ts`
+ * What the field's own files (`app/pages/composer/field/`) may not contain, read off the text as `test/desktop/sources.test.ts`
  * does for the whole tree (4.1, layer 1): no HTML made from a string, no way to write a `style` (the content policy has
  * `style-src 'self'`; the look is classes of `field.css`), and no `execCommand` (the model is the source of truth, plan 12.6). The
  * tree's rule names `innerHTML`, `outerHTML`, `insertAdjacentHTML` and `document.write`; the field's adds `insertHTML`, the
@@ -17,7 +17,7 @@ const FIELD = join(
   "..",
   "..",
   "..",
-  "desktop",
+  "app",
   "pages",
   "composer",
   "field",

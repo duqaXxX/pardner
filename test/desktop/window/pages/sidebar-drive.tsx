@@ -5,7 +5,7 @@
 import type {
   SidebarSnapshot,
   SidebarSource,
-} from "../../../../desktop/pages/shared/reading/sidebar-types.ts";
+} from "../../../../app/pages/shared/reading/sidebar-types.ts";
 import { fill, type Harness, LARGE } from "../../reading/sidebar-changes.ts";
 import { mountProbe, rendered } from "./sidebar-probe.tsx";
 

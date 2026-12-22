@@ -1,5 +1,5 @@
 import { BrowserWindow } from "electron";
-import type { Content } from "../../../../desktop/host-interface.ts";
+import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID } from "../contents.ts";

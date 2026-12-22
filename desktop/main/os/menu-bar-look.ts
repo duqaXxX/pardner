@@ -1,5 +1,5 @@
 /** What the menu bar item shows for the panel's `panel:state`, and where its panel opens (P10 design 4.7). */
-import type { ArgOf } from "../../host-interface.ts";
+import type { ArgOf } from "../../../app/host-interface.ts";
 
 export type PanelState = ArgOf<"panel:state">;
 

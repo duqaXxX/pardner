@@ -40,7 +40,15 @@ export interface Addon {
 }
 
 /** Where `desktop/native/build.sh` leaves the addon in a checkout. */
-export const DEV_ADDON = join(import.meta.dirname, "..", "out", "native", "keystore.node");
+export const DEV_ADDON = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "desktop",
+  "out",
+  "native",
+  "keystore.node",
+);
 
 /** Loads the addon at `file`; throws when there is none or it does not load. */
 export function loadAddon(file: string = DEV_ADDON): Addon {

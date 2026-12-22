@@ -2,7 +2,7 @@
 
 Back to [Features](../features.md).
 
-The card under the conversation and under the thread in the Electron app (`desktop/pages/composer/`): the field you
+The card under the conversation and under the thread in the Electron app (`app/pages/composer/`): the field you
 type in, the tools under it, the bot list, the files of the message, the messages on their way and `Stop`.
 
 What this page describes appears only once a Mac is

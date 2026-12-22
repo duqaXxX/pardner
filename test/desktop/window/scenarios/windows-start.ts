@@ -1,5 +1,5 @@
 import { BrowserWindow } from "electron";
-import type { Content, DraftState } from "../../../../desktop/host-interface.ts";
+import type { Content, DraftState } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";

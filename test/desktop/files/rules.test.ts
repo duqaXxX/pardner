@@ -16,8 +16,8 @@ import {
   PREVIEW_MOST,
   showsFiles,
   titledImages,
-} from "../../../desktop/pages/shared/files/rules.ts";
-import type { FileInfo } from "../../../desktop/pages/shared/reading/message.ts";
+} from "../../../app/pages/shared/files/rules.ts";
+import type { FileInfo } from "../../../app/pages/shared/reading/message.ts";
 
 const bytes = (...of: Array<number | string>): Uint8Array =>
   Uint8Array.from(

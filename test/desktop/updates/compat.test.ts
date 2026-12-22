@@ -1,17 +1,12 @@
 /**
- * The app's check of an update against what it knows of the other parts (`desktop/pages/updates/compat.ts`): the version an update
+ * The app's check of an update against what it knows of the other parts (`app/pages/updates/compat.ts`): the version an update
  * would install declares the oldest version of each other part it works with, and the app judges it against the versions it
  * reads now. `too-old` blocks, `unknown` warns and keeps the button, and nothing that cannot be read ever reads as fine.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Declared, PartName } from "../../../desktop/pages/updates/answer.ts";
-import {
-  checkUpdate,
-  type Known,
-  verdictOf,
-  wordsOf,
-} from "../../../desktop/pages/updates/compat.ts";
+import type { Declared, PartName } from "../../../app/pages/updates/answer.ts";
+import { checkUpdate, type Known, verdictOf, wordsOf } from "../../../app/pages/updates/compat.ts";
 
 const KNOWN: Known = { app: "0.17.0", bot: "0.17.0", relay: "0.17.0" };
 const needs = (requires: object): Declared =>

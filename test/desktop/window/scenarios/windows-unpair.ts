@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { Held, Phase } from "../../../../desktop/host-interface.ts";
+import type { Held, Phase } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";

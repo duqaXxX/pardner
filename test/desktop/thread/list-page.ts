@@ -4,8 +4,8 @@
  * Synthetic content.
  */
 import { crc32, deflateSync } from "node:zlib";
-import type { Reading } from "../../../desktop/host-interface.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Reading } from "../../../app/host-interface.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { keyOf, type Ref } from "../rows/session.ts";

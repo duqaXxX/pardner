@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Channel, readChannel } from "../../../desktop/pages/shared/reading/channel.ts";
+import { type Channel, readChannel } from "../../../app/pages/shared/reading/channel.ts";
 import {
   answersOf,
   apiBots,
@@ -23,9 +23,9 @@ import {
   threadOf,
   waiting,
   windows,
-} from "../../../desktop/pages/shared/reading/derived.ts";
-import { type Ref, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
+} from "../../../app/pages/shared/reading/derived.ts";
+import { type Ref, refKey } from "../../../app/pages/shared/reading/ids.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import {
   emptyReading,
   personIcon,
@@ -37,9 +37,9 @@ import {
   takeNames,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { reuse } from "../../../desktop/pages/shared/reading/share.ts";
-import { newThread, type WorkLine } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { reuse } from "../../../app/pages/shared/reading/share.ts";
+import { newThread, type WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import { CHANNEL, filled, hexOf } from "./fixtures.ts";
 import { ReadingFold, take } from "./parity/reading-fold.ts";
 import { ask, inThread, key, MAC, PERMISSION, prompt, start } from "./parity/scenarios.ts";

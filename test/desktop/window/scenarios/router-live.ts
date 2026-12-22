@@ -1,4 +1,4 @@
-import type { Prefs } from "../../../../desktop/host-interface.ts";
+import type { Prefs } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { waitFor } from "../wait.ts";
 

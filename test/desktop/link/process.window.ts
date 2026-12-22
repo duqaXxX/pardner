@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { prepareStore, StoreBusy } from "../../../desktop/link/store-disk.ts";
+import { prepareStore, StoreBusy } from "../../../app/link/store-disk.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { runScenario, spawnScenario } from "../window/run.ts";

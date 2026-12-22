@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Editor } from "../../../../desktop/pages/composer/field/editor.ts";
+import { Editor } from "../../../../app/pages/composer/field/editor.ts";
 import {
   block,
   doc,
@@ -14,8 +14,8 @@ import {
   pos,
   run,
   sel,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
 import {
   applyTool,
   formatShortcut,
@@ -24,7 +24,7 @@ import {
   ROW,
   type ToolId,
   toolOff,
-} from "../../../../desktop/pages/composer/field/tools.ts";
+} from "../../../../app/pages/composer/field/tools.ts";
 import { md, range, selecting, state } from "./rig.ts";
 
 const ALL: readonly ToolId[] = [

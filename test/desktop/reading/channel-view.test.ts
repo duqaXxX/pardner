@@ -5,13 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import type { RevealRequest } from "../../../desktop/pages/shared/column/reveal.ts";
-import { messageAt } from "../../../desktop/pages/shared/reading/derived.ts";
-import {
-  columnRows,
-  createOpening,
-  drawnRows,
-} from "../../../desktop/pages/shell/search/opening.ts";
+import type { RevealRequest } from "../../../app/pages/shared/column/reveal.ts";
+import { messageAt } from "../../../app/pages/shared/reading/derived.ts";
+import { columnRows, createOpening, drawnRows } from "../../../app/pages/shell/search/opening.ts";
 import { encodeState } from "../../../src/protocol/bot-state.ts";
 import { open, type Screens, session, settle, shownStates, text } from "./channel-view-rig.ts";
 import { type Put, type World, world } from "./whole-threads-world.ts";

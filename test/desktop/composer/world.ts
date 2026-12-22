@@ -2,14 +2,14 @@
  * What the bots, suggestion, settings and set-up tests share beyond `rig.ts`: the profiles and display names
  * given to the bots, the bot's guess and its turn-end message in a thread, a channel's state, and a place's `Where`.
  */
-import type { DevicesState } from "../../../desktop/host-interface.ts";
-import type { Where } from "../../../desktop/pages/composer/model/availability.ts";
+import type { DevicesState } from "../../../app/host-interface.ts";
+import type { Where } from "../../../app/pages/composer/model/availability.ts";
 import {
   type ReadingState,
   setBotNames,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import {
   ALICE,

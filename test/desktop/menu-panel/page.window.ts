@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json } from "../../../desktop/host-interface.ts";
+import type { Json } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { filled } from "../reading/fixtures.ts";
 import {

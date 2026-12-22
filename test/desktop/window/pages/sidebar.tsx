@@ -6,16 +6,16 @@ import "./problems.ts";
 import { useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type { HostApi } from "../../../../desktop/host-interface.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { HostApi } from "../../../../app/host-interface.ts";
 import type {
   SidebarChannel,
   SidebarSnapshot,
   SidebarSource,
-} from "../../../../desktop/pages/shared/reading/sidebar-types.ts";
-import { EmptyWindow } from "../../../../desktop/pages/sidebar/empty.tsx";
-import { Sidebar, type SidebarProps } from "../../../../desktop/pages/sidebar/sidebar.tsx";
+} from "../../../../app/pages/shared/reading/sidebar-types.ts";
+import { EmptyWindow } from "../../../../app/pages/sidebar/empty.tsx";
+import { Sidebar, type SidebarProps } from "../../../../app/pages/sidebar/sidebar.tsx";
 import type { Data, Shell } from "./sidebar-data.ts";
 
 declare global {

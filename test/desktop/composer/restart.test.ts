@@ -7,15 +7,11 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
-import type { Phase } from "../../../desktop/host-interface.ts";
-import type { ToLink } from "../../../desktop/link-wire.ts";
-import {
-  createDrafts,
-  endsPairing,
-  followingPhases,
-} from "../../../desktop/main/composer-drafts.ts";
-import { createLinkClient } from "../../../desktop/main/link-client.ts";
-import type { Sender } from "../../../desktop/main/router.ts";
+import type { Phase } from "../../../app/host-interface.ts";
+import type { ToLink } from "../../../app/link-wire.ts";
+import { createDrafts, endsPairing, followingPhases } from "../../../app/main/composer-drafts.ts";
+import { createLinkClient } from "../../../app/main/link-client.ts";
+import type { Sender } from "../../../app/main/router.ts";
 
 const ID = "ab".repeat(32);
 const PLACE = { channel: ID };

@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Content } from "../../../desktop/host-interface.ts";
-import { opensThread } from "../../../desktop/pages/shared/rows/grouping.ts";
-import { createOpenSent } from "../../../desktop/pages/shell/open-sent.ts";
-import { openThread, startShell, threadChoice } from "../../../desktop/pages/shell/state.ts";
+import type { Content } from "../../../app/host-interface.ts";
+import { opensThread } from "../../../app/pages/shared/rows/grouping.ts";
+import { createOpenSent } from "../../../app/pages/shell/open-sent.ts";
+import { openThread, startShell, threadChoice } from "../../../app/pages/shell/state.ts";
 import { fakeHost } from "../fake-host.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
 import { keyOf } from "../rows/session.ts";

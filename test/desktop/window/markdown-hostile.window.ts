@@ -6,8 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
-import type { Inline } from "../../../desktop/pages/shared/markdown/tree.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
+import type { Inline } from "../../../app/pages/shared/markdown/tree.ts";
 import { fixtureTexts, hostileFixtureTexts } from "../markdown/fixture-texts.ts";
 import { problems } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";

@@ -4,7 +4,7 @@
  * the page's must, field for field.
  */
 
-import type { Channel, OpenRequest } from "../../../../desktop/pages/shared/reading/channel.ts";
+import type { Channel, OpenRequest } from "../../../../app/pages/shared/reading/channel.ts";
 import {
   apiBots,
   channelNames,
@@ -12,14 +12,14 @@ import {
   sessions,
   waiting,
   windows,
-} from "../../../../desktop/pages/shared/reading/derived.ts";
-import { type Ref, refKey, refOfKey, toHex } from "../../../../desktop/pages/shared/reading/ids.ts";
-import type { Message } from "../../../../desktop/pages/shared/reading/message.ts";
+} from "../../../../app/pages/shared/reading/derived.ts";
+import { type Ref, refKey, refOfKey, toHex } from "../../../../app/pages/shared/reading/ids.ts";
+import type { Message } from "../../../../app/pages/shared/reading/message.ts";
 import {
   personIcon,
   personName,
   type ReadingState,
-} from "../../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../../app/pages/shared/reading/reading.ts";
 import {
   answersOf,
   awaitsBot,
@@ -38,7 +38,7 @@ import {
   textOf,
   threadState,
   unsettledNote,
-} from "../../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../../app/pages/shared/reading/thread.ts";
 
 type Json = Record<string, unknown>;
 

@@ -3,8 +3,8 @@
  * page of the window tests can use it.
  */
 
-import type { DevicesState, Reading } from "../../../desktop/host-interface.ts";
-import type { ReadingHost, ReadingStore } from "../../../desktop/pages/shared/reading/store.ts";
+import type { DevicesState, Reading } from "../../../app/host-interface.ts";
+import type { ReadingHost, ReadingStore } from "../../../app/pages/shared/reading/store.ts";
 
 export interface FakeLink {
   readonly host: ReadingHost;

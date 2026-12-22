@@ -1,10 +1,10 @@
 import { Fragment, useState } from "react";
-import { Button } from "../../../../desktop/pages/shared/components/button.tsx";
-import { Dialog } from "../../../../desktop/pages/shared/components/dialog.tsx";
-import { Menu, type MenuItem } from "../../../../desktop/pages/shared/components/menu.tsx";
-import { Badge, Pill } from "../../../../desktop/pages/shared/components/pill.tsx";
-import { Row } from "../../../../desktop/pages/shared/components/row.tsx";
-import { Tooltip } from "../../../../desktop/pages/shared/components/tooltip.tsx";
+import { Button } from "../../../../app/pages/shared/components/button.tsx";
+import { Dialog } from "../../../../app/pages/shared/components/dialog.tsx";
+import { Menu, type MenuItem } from "../../../../app/pages/shared/components/menu.tsx";
+import { Badge, Pill } from "../../../../app/pages/shared/components/pill.tsx";
+import { Row } from "../../../../app/pages/shared/components/row.tsx";
+import { Tooltip } from "../../../../app/pages/shared/components/tooltip.tsx";
 import "./gallery-view.css";
 
 /** The entries every menu of the gallery has: one that chooses, one that cannot, one that destroys. */

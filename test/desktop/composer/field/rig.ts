@@ -22,8 +22,8 @@ import {
   run,
   sel,
   textOf,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 
 export const STRONG: Marks = { strong: true };
 export const EM: Marks = { em: true };

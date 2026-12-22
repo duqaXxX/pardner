@@ -6,11 +6,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMITS, type Outgoing, SEAL } from "../../../desktop/composer-rules.ts";
-import type { Events, PlaceRef, Sent } from "../../../desktop/host-interface.ts";
-import { createDrafts } from "../../../desktop/main/composer-drafts.ts";
-import type { Offered } from "../../../desktop/main/files.ts";
-import type { Sender } from "../../../desktop/main/router.ts";
+import { LIMITS, type Outgoing, SEAL } from "../../../app/composer-rules.ts";
+import type { Events, PlaceRef, Sent } from "../../../app/host-interface.ts";
+import { createDrafts, type Offered } from "../../../app/main/composer-drafts.ts";
+import type { Sender } from "../../../app/main/router.ts";
 
 const ID = "ab".repeat(32);
 const BOT = "cd".repeat(32);

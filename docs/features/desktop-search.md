@@ -2,9 +2,9 @@
 
 Back to [Features](../features.md).
 
-The search of the Electron app's main window (`desktop/pages/shell/search/`, `desktop/pages/shell/bar/`,
-`desktop/pages/shell/results/`): the bar across the top of the window with its field, the full list of results and
-the way a result opens, and the thread panel's own search (`desktop/pages/thread/`). The search reads the messages
+The search of the Electron app's main window (`app/pages/shell/search/`, `app/pages/shell/bar/`,
+`app/pages/shell/results/`): the bar across the top of the window with its field, the full list of results and
+the way a result opens, and the thread panel's own search (`app/pages/thread/`). The search reads the messages
 this Mac can open through the app's link, matches them in the page and writes nothing to disk.
 
 What this page describes appears only once a Mac is [paired](desktop-pairing.md) by the Electron app's own link. A

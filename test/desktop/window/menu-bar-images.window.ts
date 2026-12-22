@@ -19,8 +19,8 @@ import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { finish, launch } from "./run.ts";
 
-const DESKTOP = join(import.meta.dirname, "..", "..", "..", "desktop");
-const SCRIPT = join("build", "menu-bar-images.ts");
+const ROOT = join(import.meta.dirname, "..", "..", "..");
+const SCRIPT = join("desktop", "build", "menu-bar-images.ts");
 
 /**
  * Runs a copy of the script, with `draw` in place of the drawing's source, `limit` of its time limit and, with `keptProfile`, a
@@ -31,13 +31,13 @@ async function run(change: { draw?: string | null; limit?: number; keptProfile?:
   writeFileSync(join(copy, "package.json"), '{ "type": "module" }\n');
   for (const file of [
     SCRIPT,
-    join("build", "menu-bar-draw.js"),
-    join("pages", "shared", "logo-paths.ts"),
+    join("desktop", "build", "menu-bar-draw.js"),
+    join("app", "pages", "shared", "logo-paths.ts"),
   ]) {
     mkdirSync(dirname(join(copy, file)), { recursive: true });
-    cpSync(join(DESKTOP, file), join(copy, file));
+    cpSync(join(ROOT, file), join(copy, file));
   }
-  const draw = join(copy, "build", "menu-bar-draw.js");
+  const draw = join(copy, "desktop", "build", "menu-bar-draw.js");
   if (change.draw === null) rmSync(draw);
   else if (change.draw !== undefined) writeFileSync(draw, change.draw);
   const edit = (from: string | RegExp, to: string, names: string) => {
@@ -65,7 +65,7 @@ fs.chmodSync(join(profile, "kept"), 0o500);`,
   for (const name of readdirSync(copy))
     if (change.keptProfile && name.startsWith("pardner-menu-bar-"))
       chmodSync(join(copy, name, "kept"), 0o700);
-  const out = join(copy, "build", "menu-bar");
+  const out = join(copy, "desktop", "build", "menu-bar");
   return { ...exit, images: () => readdirSync(out).length };
 }
 

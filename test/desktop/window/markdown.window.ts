@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
 import { attribute, computed, problems } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";

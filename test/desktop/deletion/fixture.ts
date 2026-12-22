@@ -3,11 +3,11 @@
  * the link delivers them, with Alice as the person's own app and one bot. Synthetic ids.
  */
 import assert from "node:assert/strict";
-import type { Channel } from "../../../desktop/pages/shared/reading/channel.ts";
-import { type Ref, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
-import { emptyReading, setOwn, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
-import type { AnswerGroup, Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+import type { Channel } from "../../../app/pages/shared/reading/channel.ts";
+import { type Ref, refKey } from "../../../app/pages/shared/reading/ids.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
+import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import type { AnswerGroup, Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, CHANNEL, row } from "../reading/history-rig.ts";
 import { answerNameOf, answerNamesOf } from "../reading/parity/reading-fold.ts";

@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { type ArgOf, REQUESTS } from "../../../desktop/host-interface.ts";
-import { MAX_CONTENT, writeDraft, writeNote, writeState } from "../../../desktop/link/writers.ts";
+import { type ArgOf, REQUESTS } from "../../../app/host-interface.ts";
+import { MAX_CONTENT, writeDraft, writeNote, writeState } from "../../../app/link/writers.ts";
 import { imagePositions } from "../../../src/chat/relay/attachments.ts";
 import { fieldName } from "../../../src/protocol/fields.ts";
 import { fits } from "../../../src/protocol/messages.ts";

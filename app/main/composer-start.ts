@@ -7,7 +7,7 @@
 import { startsThread } from "../composer-rules.ts";
 import type { PlaceRef, Results, StartChoice } from "../host-interface.ts";
 import type { Drafts } from "./composer-drafts.ts";
-import type { Windows } from "./handlers.ts";
+import type { ComposerWindows } from "./composer-windows.ts";
 import { Refusal, type Sender } from "./router.ts";
 
 export interface Starts {
@@ -29,7 +29,7 @@ export interface Starts {
 }
 
 export function createStarts(deps: {
-  windows: Pick<Windows, "open" | "close" | "startWindow"> & {
+  windows: Pick<ComposerWindows, "open" | "close" | "startWindow"> & {
     closeComposer(place: PlaceRef): void;
   };
   drafts: Pick<Drafts, "labelOf" | "messageOf" | "hold" | "sendHeld">;

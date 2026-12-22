@@ -7,9 +7,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { isKept } from "../../../desktop/pages/shared/markdown/links.ts";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
-import type { Decision, Inline } from "../../../desktop/pages/shared/markdown/tree.ts";
+import { isKept } from "../../../app/pages/shared/markdown/links.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
+import type { Decision, Inline } from "../../../app/pages/shared/markdown/tree.ts";
 
 interface Case {
   source: string;

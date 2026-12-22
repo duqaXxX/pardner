@@ -3,12 +3,12 @@
  * bot's, bob's bot's and a thread people opened), folded by the real reading, with the devices list and the helpers that build a
  * draft, a piece and an outbox item.
  */
-import type { DeviceRow, DevicesState, OutboxItem } from "../../../desktop/host-interface.ts";
-import type { Draft } from "../../../desktop/pages/composer/model/outgoing.ts";
-import type { Place } from "../../../desktop/pages/composer/model/place.ts";
-import type { Context } from "../../../desktop/pages/composer/model/send.ts";
-import type { ReadingState } from "../../../desktop/pages/shared/reading/reading.ts";
-import { emptyReading, setOwn, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
+import type { DeviceRow, DevicesState, OutboxItem } from "../../../app/host-interface.ts";
+import type { Draft } from "../../../app/pages/composer/model/outgoing.ts";
+import type { Place } from "../../../app/pages/composer/model/place.ts";
+import type { Context } from "../../../app/pages/composer/model/send.ts";
+import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
+import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;

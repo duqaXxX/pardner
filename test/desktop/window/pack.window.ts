@@ -138,8 +138,11 @@ for (const set of Object.keys(SETS) as SetName[]) {
       "src/text.js",
       "desktop/out/pages/index.html",
       "desktop/out/preload/index.cjs",
-      // The link as `tsc` lays it out, `desktop/` beside `src/`, with the key store's addon.
-      "desktop/link/desktop/link/main.js",
+      // The shared code the main process takes from `app/`, beside it.
+      "app/main/router.js",
+      "app/host-interface.js",
+      // The link as `tsc` lays it out, `app/` beside `src/`, with the key store's addon.
+      "desktop/link/app/link/main.js",
       "desktop/link/desktop/out/native/keystore.node",
       "desktop/link/src/protocol/index.js",
       // The menu bar's panel and the item's committed images, where the compiled main looks for them.

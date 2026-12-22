@@ -3,14 +3,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardHeading } from "../../../desktop/pages/requests/cards/card.ts";
-import { SEND_FAILED } from "../../../desktop/pages/requests/cards/not-sent.ts";
+import { cardHeading } from "../../../app/pages/requests/cards/card.ts";
+import { SEND_FAILED } from "../../../app/pages/requests/cards/not-sent.ts";
 import {
   type CardState,
   noteListed,
   press,
   sendEnded,
-} from "../../../desktop/pages/requests/cards/state.ts";
+} from "../../../app/pages/requests/cards/state.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, bash, item, permission, session } from "./rig.ts";
 

@@ -20,7 +20,7 @@ import {
   selectedText,
   shortcutOf,
   withNeighbours,
-} from "../../../../desktop/pages/composer/field/editor.ts";
+} from "../../../../app/pages/composer/field/editor.ts";
 import {
   block,
   collapsed,
@@ -30,10 +30,10 @@ import {
   pos,
   run,
   sel,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import { restored } from "../../../../desktop/pages/composer/field/parse.ts";
-import { STACK_NOTICE, stackRefused } from "../../../../desktop/pages/composer/model/notice.ts";
-import { STACK_LIMIT } from "../../../../desktop/pages/shared/markdown/marks.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import { restored } from "../../../../app/pages/composer/field/parse.ts";
+import { STACK_NOTICE, stackRefused } from "../../../../app/pages/composer/model/notice.ts";
+import { STACK_LIMIT } from "../../../../app/pages/shared/markdown/marks.ts";
 import { md, state } from "./rig.ts";
 
 const key = (name: string, more: Partial<KeyInfo> = {}): KeyInfo => ({

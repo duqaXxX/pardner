@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 import { app, BrowserWindow, nativeImage, nativeTheme, screen, systemPreferences } from "electron";
-import { WINDOWS } from "../../../../desktop/host-interface.ts";
+import { WINDOWS } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { MAC_APPEARANCE } from "../../../../desktop/main/os/menu-bar.ts";
 import { createWindow } from "../../../../desktop/main/window.ts";

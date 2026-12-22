@@ -12,9 +12,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MAX_FILE } from "../../desktop/host-interface.ts";
+import { MAX_FILE } from "../../app/host-interface.ts";
+import { Refusal } from "../../app/main/router.ts";
 import { offerChosen, readChosen, readChosenAll, writeAtomic } from "../../desktop/main/files.ts";
-import { Refusal } from "../../desktop/main/router.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 test("a file is written whole beside its place and renamed into it, with no mode of the old file", async () => {

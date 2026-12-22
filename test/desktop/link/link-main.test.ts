@@ -12,11 +12,11 @@ import {
   type LinkChannel,
   type Phase,
   REQUESTS,
-} from "../../../desktop/host-interface.ts";
-import type { Addon } from "../../../desktop/link/key-store.ts";
-import { type ParentPort, serveLink } from "../../../desktop/link/main.ts";
-import { openStores } from "../../../desktop/link/stores.ts";
-import { isToMain, type ToLink, type ToMain } from "../../../desktop/link-wire.ts";
+} from "../../../app/host-interface.ts";
+import type { Addon } from "../../../app/link/key-store.ts";
+import { type ParentPort, serveLink } from "../../../app/link/main.ts";
+import { openStores } from "../../../app/link/stores.ts";
+import { isToMain, type ToLink, type ToMain } from "../../../app/link-wire.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { GOOD } from "../good-arguments.ts";

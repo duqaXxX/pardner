@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isMarked, markedTitle } from "../../desktop/pages/thread-window/mark.ts";
+import { isMarked, markedTitle } from "../../app/pages/thread-window/mark.ts";
 import { bash, Deck, ONE, ONE_ID } from "./requests/deck.ts";
 
 const unread = { isUnread: () => true };

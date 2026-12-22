@@ -8,28 +8,28 @@ import "./problems.ts";
 import { Profiler } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/profiling";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
 import type {
   ChannelsState,
   DevicesState,
   Events,
   HostApi,
   MenuItem,
-} from "../../../../desktop/host-interface.ts";
-import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
-import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
-import { Frame } from "../../../../desktop/pages/frame.tsx";
-import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
-import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
-import { activeBotsOf } from "../../../../desktop/pages/shared/presence.ts";
-import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
-import type { SessionUsage } from "../../../../desktop/pages/shared/reading/session-text.ts";
-import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
-import { UsageBoxes } from "../../../../desktop/pages/shared/usage/boxes.tsx";
-import type { RefreshIcon, UsageRefresh } from "../../../../desktop/pages/shared/usage/refresh.ts";
-import { ThreadActivity } from "../../../../desktop/pages/thread/activity.tsx";
-import { ThreadHead } from "../../../../desktop/pages/thread/head.tsx";
+} from "../../../../app/host-interface.ts";
+import { inFrame } from "../../../../app/pages/composer/view/animation-frame.ts";
+import { createComposers } from "../../../../app/pages/composer/view/composers.ts";
+import { Frame } from "../../../../app/pages/frame.tsx";
+import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
+import { personDevices } from "../../../../app/pages/shared/deletion/offer.ts";
+import { activeBotsOf } from "../../../../app/pages/shared/presence.ts";
+import type { Hex } from "../../../../app/pages/shared/reading/ids.ts";
+import type { SessionUsage } from "../../../../app/pages/shared/reading/session-text.ts";
+import { startReading } from "../../../../app/pages/shared/reading/store.ts";
+import { UsageBoxes } from "../../../../app/pages/shared/usage/boxes.tsx";
+import type { RefreshIcon, UsageRefresh } from "../../../../app/pages/shared/usage/refresh.ts";
+import { ThreadActivity } from "../../../../app/pages/thread/activity.tsx";
+import { ThreadHead } from "../../../../app/pages/thread/head.tsx";
 
 /** What `showParts` mounts: the thread the panel shows, and the width of the sidebar. */
 export interface Shown {

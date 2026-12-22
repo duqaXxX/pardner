@@ -51,7 +51,6 @@ import { isPictureType } from "../pages/composer/attachments/kinds.ts";
 import { failureLine, SENT_THREW } from "../pages/composer/model/failure.ts";
 import { assemble } from "../pages/composer/model/outgoing.ts";
 import { notSentWords } from "../pages/requests/cards/not-sent.ts";
-import type { Offered } from "./files.ts";
 import { Refusal, type Router, type Sender } from "./router.ts";
 
 const PLACE_GONE = "This composer is gone. Open it again to add the file.";
@@ -120,6 +119,21 @@ interface Where {
   /** The windows that asked for this place: they hear its changes. */
   readonly windows: Set<number>;
 }
+
+/** A file a pick read: its name, its type and its bytes. */
+export type Chosen = { name: string; type: string; bytes: Uint8Array };
+
+/** A file of a pick for a composer: read, or refused with the words of the notice, which name the file and no folder. */
+export type ChosenOrRefused =
+  ({ is: "read" } & Chosen) | { is: "refused"; name: string; line: string };
+
+/**
+ * A file of a pick before its bytes are read: its name, type and size by `stat`, and the read that makes it a `ChosenOrRefused`. The pick
+ * judges the size first, so a file past a limit is refused unread, and calls `read` for one file at a time.
+ */
+export type Offered =
+  | { is: "offered"; name: string; type: string; size: number; read(): Promise<ChosenOrRefused> }
+  | { is: "refused"; name: string; line: string };
 
 /** The requests of the contract that are the store's, each with the sender and the argument the router checked. */
 export interface Drafts {

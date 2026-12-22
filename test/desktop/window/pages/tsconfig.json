@@ -1,5 +1,5 @@
 {
-  "extends": "../../../../desktop/pages/tsconfig.json",
-  "include": [".", "../../../../desktop/pages/css.d.ts"],
+  "extends": "../../../../app/pages/tsconfig.json",
+  "include": [".", "../../../../app/pages/css.d.ts"],
   "exclude": []
 }

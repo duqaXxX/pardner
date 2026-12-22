@@ -5,19 +5,19 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RevealedRow, RevealRequest } from "../../../desktop/pages/shared/column/reveal.ts";
-import type { Hex, Ref } from "../../../desktop/pages/shared/reading/ids.ts";
-import { createMainSearch } from "../../../desktop/pages/shell/search/main.ts";
-import type { Scope } from "../../../desktop/pages/shell/search/model.ts";
+import type { RevealedRow, RevealRequest } from "../../../app/pages/shared/column/reveal.ts";
+import type { Hex, Ref } from "../../../app/pages/shared/reading/ids.ts";
+import { createMainSearch } from "../../../app/pages/shell/search/main.ts";
+import type { Scope } from "../../../app/pages/shell/search/model.ts";
 import {
   createOpening,
   type Drawn,
   MARK_CLASS,
   MARK_MS,
   type OpeningDeps,
-} from "../../../desktop/pages/shell/search/opening.ts";
-import type { Opening } from "../../../desktop/pages/shell/search/results.ts";
-import type { ThreadWay } from "../../../desktop/pages/shell/search/thread-place.ts";
+} from "../../../app/pages/shell/search/opening.ts";
+import type { Opening } from "../../../app/pages/shell/search/results.ts";
+import type { ThreadWay } from "../../../app/pages/shell/search/thread-place.ts";
 import { A, ALICE, B, FakeHost, fakeReading, ManualClock, nameOf, settle } from "./rig.ts";
 
 const ROOT: Ref = { device: ALICE, name: nameOf(1) };

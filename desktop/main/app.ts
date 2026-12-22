@@ -13,18 +13,24 @@ import {
   type UtilityProcess,
   utilityProcess,
 } from "electron";
-import { WINDOWS } from "../host-interface.ts";
-import { readNoteId } from "../note-id.ts";
+import { WINDOWS } from "../../app/host-interface.ts";
+import {
+  createDrafts,
+  followingPhases,
+  forgettingRemovals,
+} from "../../app/main/composer-drafts.ts";
+import { createSetups } from "../../app/main/composer-setup.ts";
+import { createStarts } from "../../app/main/composer-start.ts";
+import type { PolicyName } from "../../app/main/content-policy.ts";
+import { createLinkClient } from "../../app/main/link-client.ts";
+import { createRouter, type Router, unbuilt } from "../../app/main/router.ts";
+import { readNoteId } from "../../app/note-id.ts";
 import manifest from "../package.json" with { type: "json" };
 import { spawnSwap, startAppUpdate } from "./app-swap.ts";
 import { markingBeside } from "./beside.ts";
-import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
-import { createSetups } from "./composer-setup.ts";
-import { createStarts } from "./composer-start.ts";
 import { computerNameOnce, userNameOnce } from "./computer-name.ts";
 import { keepingDetached } from "./detached.ts";
 import { createMainHandlers, prefsWriter, type System } from "./handlers.ts";
-import { createLinkClient } from "./link-client.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
 import { type AppMenu, createAppMenu } from "./os/app-menu.ts";
 import { createLock, mayAnswer } from "./os/gate.ts";
@@ -33,8 +39,7 @@ import { createNotifications, type NotificationMaker } from "./os/notifications.
 import { createPictures } from "./pictures.ts";
 import { createPrefs } from "./prefs.ts";
 import { createPreviews } from "./previews.ts";
-import { createRouter, type Router, unbuilt } from "./router.ts";
-import { type PolicyName, pagesHandler } from "./scheme.ts";
+import { pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
 import { UPDATE_KEYS } from "./update-keys.ts";
 import { appBuild, createVersions, UPDATES_NOTICE } from "./versions.ts";
@@ -42,10 +47,10 @@ import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
 
 // The link's entry: the TypeScript file in a development run, the compiled one in the pack, which
-// keeps the layout `tsc` gives it (`desktop/` beside `src/`).
+// keeps the layout `tsc` gives it (`app/` beside `src/`).
 const LINK_ENTRY = import.meta.filename.endsWith(".ts")
-  ? join(import.meta.dirname, "..", "link", "main.ts")
-  : join(import.meta.dirname, "..", "link", "desktop", "link", "main.js");
+  ? join(import.meta.dirname, "..", "..", "app", "link", "main.ts")
+  : join(import.meta.dirname, "..", "link", "app", "link", "main.js");
 
 /** What a test run changes. The product starts with none, so nothing in a release build can. */
 export interface Options {

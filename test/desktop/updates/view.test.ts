@@ -1,7 +1,7 @@
-/** The words and the button of the versions the pages show (`desktop/pages/updates/view.ts`): every state of a bot has its line. */
+/** The words and the button of the versions the pages show (`app/pages/updates/view.ts`): every state of a bot has its line. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AppUpdate, BotVersion, Versions } from "../../../desktop/host-interface.ts";
+import type { AppUpdate, BotVersion, Versions } from "../../../app/host-interface.ts";
 import {
   anyUpdate,
   appUpdateView,
@@ -18,7 +18,7 @@ import {
   updateBlock,
   updateCall,
   versionWord,
-} from "../../../desktop/pages/updates/view.ts";
+} from "../../../app/pages/updates/view.ts";
 
 const bot = (more: Partial<BotVersion> = {}): BotVersion => ({
   bot: "ab".repeat(32),

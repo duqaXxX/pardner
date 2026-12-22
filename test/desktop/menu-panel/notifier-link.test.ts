@@ -4,13 +4,13 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DeviceRow, DevicesState, Reading } from "../../../desktop/host-interface.ts";
-import type { RelayEvent } from "../../../desktop/link/connection.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import { readNoteId } from "../../../desktop/pages/menu-panel/model/notes.ts";
-import { startNotifier } from "../../../desktop/pages/menu-panel/model/notifier.ts";
-import { createAnswers } from "../../../desktop/pages/requests/cards/store.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import type { DeviceRow, DevicesState, Reading } from "../../../app/host-interface.ts";
+import type { RelayEvent } from "../../../app/link/connection.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import { readNoteId } from "../../../app/pages/menu-panel/model/notes.ts";
+import { startNotifier } from "../../../app/pages/menu-panel/model/notifier.ts";
+import { createAnswers } from "../../../app/pages/requests/cards/store.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
 import { fill } from "../../relay/world.ts";

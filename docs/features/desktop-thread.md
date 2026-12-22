@@ -2,9 +2,9 @@
 
 Back to [Features](../features.md).
 
-The column of one thread in the Electron app's main window (`desktop/pages/thread/`), with what it opens: the
-window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sidebar
-(`desktop/pages/shared/usage/`, with their refresh in `desktop/pages/usage/`).
+The column of one thread in the Electron app's main window (`app/pages/thread/`), with what it opens: the
+window of a whole reply (`app/pages/reply/`), and the usage boxes of the sidebar
+(`app/pages/shared/usage/`, with their refresh in `app/pages/usage/`).
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in

@@ -155,7 +155,7 @@ const promptMessage = {
   open: maybe(flag),
   panel: maybe(text(64)), // a panel's request, through the Panels channel
   start: maybe(startChoice), // a new thread's own start: the main process writes it (`start:send`), no page's send carries one
-  beside: maybe(flag), // the owner's `askBeside` No (#575): the main process writes it (`main/beside.ts`), no page's send carries one
+  beside: maybe(flag), // the owner's `askBeside` No (#575): the main process writes it (`desktop/main/beside.ts`), no page's send carries one
   about,
 };
 
@@ -626,10 +626,10 @@ export const REQUESTS = {
       askBeside: maybe(flag),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
-      read: maybe(read), // merged with what is held (`main/prefs.ts`)
+      read: maybe(read), // merged with what is held (`desktop/main/prefs.ts`)
       githubRepositories: maybe(picks), // replaced whole
       openUsage: maybe(list(id, 4096)), // replaced whole
-      stateFilters: maybe(stateFilters), // merged channel by channel; dropped at a launch (`main/prefs.ts`)
+      stateFilters: maybe(stateFilters), // merged channel by channel; dropped at a launch (`desktop/main/prefs.ts`)
     }),
   ),
   "login-item:get": toMain("loginItem", null),

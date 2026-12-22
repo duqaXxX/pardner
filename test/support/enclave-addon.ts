@@ -5,7 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { type Addon, loadAddon } from "../../desktop/link/key-store.ts";
+import { type Addon, loadAddon } from "../../app/link/key-store.ts";
 import { tempDirSync } from "./temp.ts";
 
 const BUILD = join(import.meta.dirname, "..", "..", "desktop", "native", "build.sh");

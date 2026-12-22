@@ -1,4 +1,3 @@
-import type { IpcMain, IpcMainInvokeEvent } from "electron";
 import {
   type ArgOf,
   type Binding,
@@ -66,6 +65,18 @@ export interface Target {
   once(event: "destroyed", listener: () => void): unknown;
   /** Each load: a page that loads again has lost what it was told. */
   on(event: "did-finish-load", listener: () => void): unknown;
+}
+
+/** What the router reads of a request's event: who sent it, and from which origin. */
+export interface InvokeEvent {
+  sender: { id: number };
+  /** Null once the frame that sent has navigated or gone. */
+  senderFrame: { origin: string } | null;
+}
+
+/** What `install` needs of the shell's ipc (Electron's `ipcMain`): a handler for each request by its channel. */
+export interface Ipc {
+  handle(channel: string, listener: (event: InvokeEvent, ...args: unknown[]) => unknown): void;
 }
 
 /** The events `deliver` does not take: `publishPhase` sends them, so that the gate and the sheet follow the phase. */
@@ -169,7 +180,7 @@ export interface Router {
     args: unknown[],
   ): Promise<unknown>;
   /** Registers every request of the contract on the ipc. */
-  install(ipc: Pick<IpcMain, "handle">): void;
+  install(ipc: Ipc): void;
   /** Sends an event to every window whose kind hears it, and to no other, an issue window's cut to its channel; a state is kept for the windows opened later. */
   deliver<E extends Exclude<keyof Events, Published>>(event: E, payload: Events[E]): void;
   /** Sends an event to one window, if its kind hears it: an announcement that is that window's alone, and never kept. */
@@ -259,7 +270,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     route,
     install(ipc) {
       for (const channel of Object.keys(REQUESTS))
-        ipc.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
+        ipc.handle(channel, (event, ...args) =>
           route({ id: event.sender.id, origin: event.senderFrame?.origin }, channel, args),
         );
     },

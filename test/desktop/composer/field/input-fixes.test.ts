@@ -19,12 +19,12 @@ import {
   pasted,
   selectedText,
   shortcutOf,
-} from "../../../../desktop/pages/composer/field/editor.ts";
-import * as M from "../../../../desktop/pages/composer/field/model.ts";
-import { pos, sel } from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
-import { plain, restored } from "../../../../desktop/pages/composer/field/parse.ts";
-import { applyTool, type ToolId } from "../../../../desktop/pages/composer/field/tools.ts";
+} from "../../../../app/pages/composer/field/editor.ts";
+import * as M from "../../../../app/pages/composer/field/model.ts";
+import { pos, sel } from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { plain, restored } from "../../../../app/pages/composer/field/parse.ts";
+import { applyTool, type ToolId } from "../../../../app/pages/composer/field/tools.ts";
 import { md, state } from "./rig.ts";
 
 const log = (n: number) =>
@@ -466,7 +466,7 @@ test("the suggestion's rule wraps, holds two lines of 20 pixels, and is a block 
       "..",
       "..",
       "..",
-      "desktop",
+      "app",
       "pages",
       "composer",
       "field",

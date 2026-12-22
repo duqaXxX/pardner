@@ -1,7 +1,7 @@
 /**
  * A fake `window.host` (design 3.4 and 6): what a page's tests answer its calls with, as
  * `test/support/memory-chat.ts` stands in for a chat. It is the product's own router
- * (`desktop/main/router.ts`) on fixture handlers, with one window of a given kind and content, so
+ * (`app/main/router.ts`) on fixture handlers, with one window of a given kind and content, so
  * that it refuses what the real host refuses, with the router's own error text: a request the kind
  * may not send, a wrong shape, a bound window's other channel; an event the kind does not hear never
  * reaches it. Every method of the contract answers with a fixture, so that a page test needs no
@@ -19,8 +19,8 @@ import {
   type Results,
   WINDOWS,
   type WindowKind,
-} from "../../desktop/host-interface.ts";
-import { createRouter, type LinkInterface, type MainHandlers } from "../../desktop/main/router.ts";
+} from "../../app/host-interface.ts";
+import { createRouter, type LinkInterface, type MainHandlers } from "../../app/main/router.ts";
 
 /** The name of every method of `window.host`: each request's and each event's. */
 export const HOST_METHODS: string[] = [

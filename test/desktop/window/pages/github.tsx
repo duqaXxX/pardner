@@ -2,16 +2,16 @@
 // request's, and the New issue window. It records what each was asked to open.
 import "./problems.ts";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
-import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
-import { webField } from "../../../../desktop/pages/composer/view/web-field.ts";
-import { mainExchange } from "../../../../desktop/pages/panels/exchange/exchange.ts";
-import { createGithubModel } from "../../../../desktop/pages/panels/github/model.ts";
-import { GithubPanel } from "../../../../desktop/pages/panels/github/panel.tsx";
-import { showAppearance } from "../../../../desktop/pages/shared/theme.ts";
-import { startShell } from "../../../../desktop/pages/shell/state.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import { inFrame } from "../../../../app/pages/composer/view/animation-frame.ts";
+import { createComposers } from "../../../../app/pages/composer/view/composers.ts";
+import { webField } from "../../../../app/pages/composer/view/web-field.ts";
+import { mainExchange } from "../../../../app/pages/panels/exchange/exchange.ts";
+import { createGithubModel } from "../../../../app/pages/panels/github/model.ts";
+import { GithubPanel } from "../../../../app/pages/panels/github/panel.tsx";
+import { showAppearance } from "../../../../app/pages/shared/theme.ts";
+import { startShell } from "../../../../app/pages/shell/state.ts";
 
 declare global {
   var __githubAsked: unknown[];

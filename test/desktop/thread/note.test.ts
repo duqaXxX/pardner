@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { OutboxItem } from "../../../desktop/host-interface.ts";
+import type { OutboxItem } from "../../../app/host-interface.ts";
 import {
   type Block,
   block,
@@ -14,10 +14,10 @@ import {
   doc,
   marksOf,
   run,
-} from "../../../desktop/pages/composer/field/model.ts";
-import { restored } from "../../../desktop/pages/composer/field/parse.ts";
-import { serialize } from "../../../desktop/pages/composer/field/serialize.ts";
-import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/composer/field/model.ts";
+import { restored } from "../../../app/pages/composer/field/parse.ts";
+import { serialize } from "../../../app/pages/composer/field/serialize.ts";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   commitOf,
   type NoteOpen,
@@ -27,7 +27,7 @@ import {
   refusedNotes,
   sendEnded,
   sentText,
-} from "../../../desktop/pages/thread/note.ts";
+} from "../../../app/pages/thread/note.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, keyOf, Session } from "../rows/session.ts";
 

@@ -1,7 +1,7 @@
 /** The acts on the sections: one in flight, the rest in the order made, the sentences, Move Up and Down. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REQUESTS, type Sent } from "../../../desktop/host-interface.ts";
+import { REQUESTS, type Sent } from "../../../app/host-interface.ts";
 import {
   type Act,
   actQueue,
@@ -9,8 +9,8 @@ import {
   type End,
   endOf,
   moveStep,
-} from "../../../desktop/pages/sidebar/model/acts.ts";
-import { treeOf } from "../../../desktop/pages/sidebar/model/tree.ts";
+} from "../../../app/pages/sidebar/model/acts.ts";
+import { treeOf } from "../../../app/pages/sidebar/model/tree.ts";
 import { channel, held, layout, section } from "./given.ts";
 
 const QUEUED: Sent = { is: "queued", name: "01".repeat(16) };

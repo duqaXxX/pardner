@@ -7,12 +7,12 @@ import { test } from "node:test";
 import type {
   ProfileModel,
   ThreadSettings,
-} from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/pages/shared/reading/session-settings.ts";
 import {
   choiceFacts,
   sessionFacts,
   sessionLine,
-} from "../../../desktop/pages/shared/usage/session-facts.ts";
+} from "../../../app/pages/shared/usage/session-facts.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const model = (text: string) => ({ is: "model", text }) as const;

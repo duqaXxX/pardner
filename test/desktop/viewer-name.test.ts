@@ -1,10 +1,10 @@
 /**
- * The name a viewed file is previewed and saved under (`desktop/viewer-name.ts`),
+ * The name a viewed file is previewed and saved under (`app/viewer-name.ts`),
  * and the names Quick Look is given.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isQuickLookName, viewerName } from "../../desktop/viewer-name.ts";
+import { isQuickLookName, viewerName } from "../../app/viewer-name.ts";
 
 const size = (text: string) => Buffer.byteLength(text);
 

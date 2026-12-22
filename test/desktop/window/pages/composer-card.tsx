@@ -7,25 +7,18 @@ import "./problems.ts";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type {
-  ChannelsState,
-  DevicesState,
-  TickedItem,
-} from "../../../../desktop/host-interface.ts";
-import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
-import { Composer } from "../../../../desktop/pages/composer/view/card.tsx";
-import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
-import type { FieldPart } from "../../../../desktop/pages/composer/view/field-part.ts";
-import {
-  PanelComposer,
-  useTicks,
-} from "../../../../desktop/pages/composer/view/panel-composer.tsx";
-import { PendingRows } from "../../../../desktop/pages/composer/view/pending.tsx";
-import { StopButton } from "../../../../desktop/pages/composer/view/stop-button.tsx";
-import { webField } from "../../../../desktop/pages/composer/view/web-field.ts";
-import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { ChannelsState, DevicesState, TickedItem } from "../../../../app/host-interface.ts";
+import { inFrame } from "../../../../app/pages/composer/view/animation-frame.ts";
+import { Composer } from "../../../../app/pages/composer/view/card.tsx";
+import { createComposers } from "../../../../app/pages/composer/view/composers.ts";
+import type { FieldPart } from "../../../../app/pages/composer/view/field-part.ts";
+import { PanelComposer, useTicks } from "../../../../app/pages/composer/view/panel-composer.tsx";
+import { PendingRows } from "../../../../app/pages/composer/view/pending.tsx";
+import { StopButton } from "../../../../app/pages/composer/view/stop-button.tsx";
+import { webField } from "../../../../app/pages/composer/view/web-field.ts";
+import { startReading } from "../../../../app/pages/shared/reading/store.ts";
 
 interface Shown {
   channel: string;

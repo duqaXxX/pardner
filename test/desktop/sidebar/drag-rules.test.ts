@@ -1,7 +1,7 @@
 /** Where a drop lands: the act each dragged item and hovered place make, from the shown order alone. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
+import { REQUESTS } from "../../../app/host-interface.ts";
 import {
   type Band,
   dropAct,
@@ -10,8 +10,8 @@ import {
   type Place,
   placeOf,
   type Zone,
-} from "../../../desktop/pages/sidebar/model/drag-rules.ts";
-import { type Tree, treeOf } from "../../../desktop/pages/sidebar/model/tree.ts";
+} from "../../../app/pages/sidebar/model/drag-rules.ts";
+import { type Tree, treeOf } from "../../../app/pages/sidebar/model/tree.ts";
 import { channel, held, layout, section } from "./given.ts";
 
 const [a, b, c, d] = [1, 2, 3, 4].map(channel) as [string, string, string, string];

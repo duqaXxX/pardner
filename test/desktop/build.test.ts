@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { resolveConfig } from "vite";
-import { WINDOWS } from "../../desktop/host-interface.ts";
+import { WINDOWS } from "../../app/host-interface.ts";
 import { pagesHandler } from "../../desktop/main/scheme.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { builtKindPages } from "./window/pages.ts";
@@ -19,7 +19,7 @@ const PRELOAD_CONFIG = join(ROOT, "desktop", "build", "vite.preload.config.ts");
 
 test("the config builds into desktop/out/pages, with a relative base and no inlined asset", async () => {
   const config = await resolveConfig({ configFile: CONFIG }, "build");
-  assert.equal(config.root, join(ROOT, "desktop", "pages"));
+  assert.equal(config.root, join(ROOT, "app", "pages"));
   assert.equal(resolve(config.root, config.build.outDir), join(ROOT, "desktop", "out", "pages"));
   assert.equal(config.base, "./");
   assert.equal(config.build.assetsInlineLimit, 0);
@@ -140,7 +140,7 @@ test("the pages' stylesheets point at the four font files, built as files and no
     assert.ok(assets.includes(url.slice(2)), `${url} is emitted`);
   }
   // The files built are the shared fonts', byte for byte.
-  const fonts = join(ROOT, "desktop", "pages", "shared", "fonts");
+  const fonts = join(ROOT, "app", "pages", "shared", "fonts");
   const emitted = urls.map((url) => readFileSync(join(out, "assets", url.slice(2))));
   for (const name of readdirSync(fonts).filter((file) => file.endsWith(".ttf"))) {
     const source = readFileSync(join(fonts, name));
@@ -236,7 +236,7 @@ test("a multi-entry build: a kind's page and the chunk it shares are served on i
   assert.equal((await handle(new Request("app://settings/"))).status, 200);
 });
 
-/** The messages `tsc` prints for a fixture of `desktop/pages/`'s own configuration. */
+/** The messages `tsc` prints for a fixture of `app/pages/`'s own configuration. */
 function pagesCheck(source: string): string {
   const folder = tempDirSync("pardner-test-pages-types-");
   writeFileSync(join(folder, "page.tsx"), source);
@@ -246,7 +246,7 @@ function pagesCheck(source: string): string {
   writeFileSync(
     join(folder, "tsconfig.json"),
     JSON.stringify({
-      extends: join(ROOT, "desktop", "pages", "tsconfig.json"),
+      extends: join(ROOT, "app", "pages", "tsconfig.json"),
       include: ["page.tsx"],
     }),
   );

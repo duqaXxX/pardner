@@ -3,8 +3,8 @@
 import "./problems.ts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
 import { GALLERY_HOSTILE } from "./gallery-texts.ts";
 import { Gallery } from "./gallery-view.tsx";
 

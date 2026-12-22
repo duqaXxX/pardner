@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { DevicesState } from "../../../desktop/host-interface.ts";
+import type { DevicesState } from "../../../app/host-interface.ts";
 import { Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { all, count, handlers, rect, texts } from "../rows/page.ts";

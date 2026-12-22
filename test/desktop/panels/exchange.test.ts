@@ -5,15 +5,15 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { Json } from "../../../desktop/host-interface.ts";
+import type { Json } from "../../../app/host-interface.ts";
 import {
   isWaiting,
   type OpenedFile,
   type Panel,
   type PanelWord,
   waitingWords,
-} from "../../../desktop/pages/panels/exchange/exchange.ts";
-import { fromHex, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/panels/exchange/exchange.ts";
+import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   answerFile,

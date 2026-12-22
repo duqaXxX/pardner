@@ -3,8 +3,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setOwn } from "../../../desktop/pages/shared/reading/reading.ts";
-import { showsSummary, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+import { setOwn } from "../../../app/pages/shared/reading/reading.ts";
+import { showsSummary, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import {
   channelJoins,
   isBot,
@@ -12,7 +12,7 @@ import {
   joined,
   joins,
   opensThread,
-} from "../../../desktop/pages/shared/rows/grouping.ts";
+} from "../../../app/pages/shared/rows/grouping.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, Session, START } from "./session.ts";
 

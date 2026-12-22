@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DevicesState } from "../../../desktop/host-interface.ts";
-import { toHex } from "../../../desktop/pages/shared/reading/ids.ts";
-import { type Message, readMessage } from "../../../desktop/pages/shared/reading/message.ts";
+import type { DevicesState } from "../../../app/host-interface.ts";
+import { toHex } from "../../../app/pages/shared/reading/ids.ts";
+import { type Message, readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
   activityWords,
   bareChannelName,
@@ -43,7 +43,7 @@ import {
   unreadableWords,
   waited,
   worked,
-} from "../../../desktop/pages/shared/reading/naming.ts";
+} from "../../../app/pages/shared/reading/naming.ts";
 import {
   emptyReading,
   type ReadingState,
@@ -53,9 +53,9 @@ import {
   takeNames,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
-import { newThread, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { newThread, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { CHANNEL, filled, hexOf, messageView, type ViewOptions } from "./fixtures.ts";
 

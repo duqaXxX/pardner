@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Phase } from "../../../desktop/host-interface.ts";
-import { fitName } from "../../../desktop/pages/pairing/model/fields.ts";
+import type { Phase } from "../../../app/host-interface.ts";
+import { fitName } from "../../../app/pages/pairing/model/fields.ts";
 import { buttons, field, lines, RELAY, type Rig, rig, words } from "./rig.ts";
 
 const PAIR_AGAIN_FAILED = "Pardner could not pair this Mac again. Try again.";

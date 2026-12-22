@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Phase } from "../../../desktop/host-interface.ts";
+import type { Phase } from "../../../app/host-interface.ts";
 import { buttons, field, lines, RELAY, rig, words } from "./rig.ts";
 
 const SHEET: Phase = { is: "sheet", context: "Person: 00" };

@@ -4,9 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Events } from "../../desktop/host-interface.ts";
+import type { Events } from "../../app/host-interface.ts";
+import { readNoteId, requestNoteId } from "../../app/note-id.ts";
 import { createLock, type Lock, mayAnswer } from "../../desktop/main/os/gate.ts";
-import { readNoteId, requestNoteId } from "../../desktop/note-id.ts";
 
 const LIGHTS: (Events["link:light"] | undefined)[] = [
   undefined,

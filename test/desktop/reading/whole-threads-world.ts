@@ -4,17 +4,17 @@
  * relay answers is the test's. Synthetic content.
  */
 import assert from "node:assert/strict";
-import { waitingTotal } from "../../../desktop/pages/requests/board/board.ts";
-import { type Session, sessionOf } from "../../../desktop/pages/requests/board/rows.ts";
-import type { Channel } from "../../../desktop/pages/shared/reading/channel.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { waitingTotal } from "../../../app/pages/requests/board/board.ts";
+import { type Session, sessionOf } from "../../../app/pages/requests/board/rows.ts";
+import type { Channel } from "../../../app/pages/shared/reading/channel.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
   setOwn,
   takeDropped,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { encodeDeletion } from "../../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../../src/protocol/device-log.ts";

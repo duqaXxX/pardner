@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { passes } from "../../../desktop/pages/shared/markdown/table-passes.ts";
+import { passes } from "../../../app/pages/shared/markdown/table-passes.ts";
 
 test("a pass waiting for a frame does not hold back one asked as a microtask", () => {
   const microtasks: (() => void)[] = [];

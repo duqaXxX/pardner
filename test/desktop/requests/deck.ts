@@ -3,13 +3,13 @@
  * times are seconds after `T0`. Synthetic content.
  */
 import assert from "node:assert/strict";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
   setOwn,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 

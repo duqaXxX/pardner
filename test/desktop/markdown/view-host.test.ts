@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { copyText, openAddress } from "../../../desktop/pages/shared/markdown/host.ts";
+import { copyText, openAddress } from "../../../app/pages/shared/markdown/host.ts";
 
 const scope = globalThis as { window?: unknown };
 afterEach(() => {

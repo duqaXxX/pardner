@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build, mergeConfig } from "vite";
+import { WINDOWS } from "../../../app/host-interface.ts";
 import appPages from "../../../desktop/build/vite.config.ts";
-import { WINDOWS } from "../../../desktop/host-interface.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");

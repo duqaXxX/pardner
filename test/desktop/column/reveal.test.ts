@@ -1,7 +1,7 @@
 /** The request to bring a row to the top of a list (`shared/column/reveal.ts`): who takes it, and how its asker takes it back. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createReveal } from "../../../desktop/pages/shared/column/reveal.ts";
+import { createReveal } from "../../../app/pages/shared/column/reveal.ts";
 
 const ONE = "01".repeat(32);
 const TWO = "02".repeat(32);

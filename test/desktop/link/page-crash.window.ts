@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { formatRecoveryKey } from "../../../desktop/recovery-text.ts";
+import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { hop } from "../../chat/relay/hop.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";

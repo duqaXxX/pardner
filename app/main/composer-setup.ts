@@ -7,7 +7,7 @@
  */
 import type { PlaceRef, Results } from "../host-interface.ts";
 import type { Drafts } from "./composer-drafts.ts";
-import type { Windows } from "./handlers.ts";
+import type { ComposerWindows } from "./composer-windows.ts";
 import { Refusal, type Sender } from "./router.ts";
 
 /** The steps of a set-up window: its page's three, and its closing, which the window manager tells. */
@@ -27,7 +27,7 @@ export interface Setups {
 
 /** The flow of the held message over the windows and the store of drafts. */
 export function createSetups(deps: {
-  windows: Pick<Windows, "open" | "setupWindow">;
+  windows: Pick<ComposerWindows, "open" | "setupWindow">;
   drafts: Pick<Drafts, "hold" | "putBack" | "sendHeld">;
 }): Setups {
   const { windows, drafts } = deps;

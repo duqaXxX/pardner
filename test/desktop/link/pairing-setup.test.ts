@@ -7,7 +7,7 @@ import fs, { chmodSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { formatRecoveryKey } from "../../../desktop/recovery-text.ts";
+import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { decodeDeviceEntry } from "../../../src/protocol/device-log.ts";
 import { recoveryKeyId } from "../../../src/protocol/ids.ts";

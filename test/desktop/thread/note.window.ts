@@ -7,9 +7,9 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { ChannelsState, OutboxItem } from "../../../desktop/host-interface.ts";
-import { PARAGRAPH_STYLES, ROW } from "../../../desktop/pages/composer/field/tools.ts";
-import { refOfKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { ChannelsState, OutboxItem } from "../../../app/host-interface.ts";
+import { PARAGRAPH_STYLES, ROW } from "../../../app/pages/composer/field/tools.ts";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { CHANNEL_ID, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";

@@ -10,16 +10,16 @@ import {
   changes,
   type Held,
   newest,
-} from "../../../desktop/pages/menu-panel/model/plan.ts";
-import type { Message } from "../../../desktop/pages/shared/reading/message.ts";
+} from "../../../app/pages/menu-panel/model/plan.ts";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import {
   emptyReading,
   type ReadingState,
   setOwn,
   takeArrangement,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { threadState } from "../../../app/pages/shared/reading/thread.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import {
   ALICE,

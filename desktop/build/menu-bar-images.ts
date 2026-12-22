@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow } from "electron";
-import { BAND, BUBBLE, HAT } from "../pages/shared/logo-paths.ts";
+import { BAND, BUBBLE, HAT } from "../../app/pages/shared/logo-paths.ts";
 
 const OUT = join(import.meta.dirname, "menu-bar");
 const LIMIT_MS = 60_000;

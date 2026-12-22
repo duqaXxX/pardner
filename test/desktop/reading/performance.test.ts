@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Json } from "../../../desktop/host-interface.ts";
-import { emptyReading, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
-import { sidebarSource } from "../../../desktop/pages/shared/reading/sidebar-source.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import type { Json } from "../../../app/host-interface.ts";
+import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
 import { fakeLink } from "./fake-link.ts";
 import { hexOf } from "./fixtures.ts";

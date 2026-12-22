@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { prepareStore, StoreBusy, StoreError } from "../../../desktop/link/store-disk.ts";
+import { prepareStore, StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
 
 const roots: string[] = [];
 const scratch = () => {

@@ -10,7 +10,7 @@ import { GROUND } from "../../desktop/main/ground.ts";
 
 const TOKENS = JSON.parse(
   readFileSync(
-    join(import.meta.dirname, "..", "..", "desktop", "pages", "shared", "tokens.json"),
+    join(import.meta.dirname, "..", "..", "app", "pages", "shared", "tokens.json"),
     "utf8",
   ),
 ) as { colors: { bg: { light: string; dark: string } } };

@@ -6,7 +6,7 @@ import {
   afterDeletion,
   leavesHidden,
   shownChannel,
-} from "../../../desktop/pages/sidebar/model/selection.ts";
+} from "../../../app/pages/sidebar/model/selection.ts";
 import { channel, held } from "./given.ts";
 
 const [a, b, c, other] = [1, 2, 3, 9].map(channel) as [string, string, string, string];

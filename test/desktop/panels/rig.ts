@@ -7,22 +7,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import type { TestContext } from "node:test";
-import type {
-  ArgOf,
-  DevicesState,
-  HostApi,
-  Json,
-  Results,
-} from "../../../desktop/host-interface.ts";
-import { writeDraft } from "../../../desktop/link/writers.ts";
-import { linkStore } from "../../../desktop/pages/composer/view/hooks.ts";
+import type { ArgOf, DevicesState, HostApi, Json, Results } from "../../../app/host-interface.ts";
+import { writeDraft } from "../../../app/link/writers.ts";
+import { linkStore } from "../../../app/pages/composer/view/hooks.ts";
 import {
   mainExchange,
   type PanelPlace,
   type PanelWords,
-} from "../../../desktop/pages/panels/exchange/exchange.ts";
-import { fromHex, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+} from "../../../app/pages/panels/exchange/exchange.ts";
+import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
 import { fakeHost } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";

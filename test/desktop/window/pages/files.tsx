@@ -5,16 +5,16 @@
 import "./problems.ts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type { HostApi, Results } from "../../../../desktop/host-interface.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { HostApi, Results } from "../../../../app/host-interface.ts";
 import {
   BotFile,
   CallImages,
   createFileStore,
   MessageFiles,
-} from "../../../../desktop/pages/shared/files/files.tsx";
-import type { FileInfo } from "../../../../desktop/pages/shared/reading/message.ts";
+} from "../../../../app/pages/shared/files/files.tsx";
+import type { FileInfo } from "../../../../app/pages/shared/reading/message.ts";
 import type { Spec } from "../../files/spec.ts";
 
 /** What the host answers for a blob: the relay's two refusals, bytes given, or a PNG drawn here at a size. */

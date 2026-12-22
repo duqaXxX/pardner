@@ -2,8 +2,8 @@
  * What a harness is fed with (plan 2.6), apart from the cases that need `node:test`, so that a page of the window tests can import it:
  * the abstract changes of the contract and the harness that applies them to a sidebar source.
  */
-import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
-import type { SidebarSource } from "../../../desktop/pages/shared/reading/sidebar-types.ts";
+import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
+import type { SidebarSource } from "../../../app/pages/shared/reading/sidebar-types.ts";
 
 /** What a delivery can do to the sidebar, said without the events that carry it. */
 export type Change =

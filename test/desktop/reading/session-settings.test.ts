@@ -1,7 +1,7 @@
 /** What the app reads of the session settings: the shared fixtures, the pickers' options and the terminal's words. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";
+import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
   advisorOptions,
   DEFAULT_WORD,
@@ -19,7 +19,7 @@ import {
   type ThreadSettings,
   threadSwitches,
   withSwitches,
-} from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/pages/shared/reading/session-settings.ts";
 import { fixture, messageView } from "./fixtures.ts";
 
 const message = (content: unknown) => {

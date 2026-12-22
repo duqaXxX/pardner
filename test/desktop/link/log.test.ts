@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { log } from "../../../desktop/link/log.ts";
+import { log } from "../../../app/link/log.ts";
 import { blank } from "../../support/source-scan.ts";
 
-const LINK = join(import.meta.dirname, "..", "..", "..", "desktop", "link");
+const LINK = join(import.meta.dirname, "..", "..", "..", "app", "link");
 const OUTPUT = /\bconsole\b|\bprocess\s*\.\s*(?:stdout|stderr|emitWarning)\b/;
 
 test("a word is one line of standard error", (t) => {

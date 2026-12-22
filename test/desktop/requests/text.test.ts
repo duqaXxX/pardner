@@ -4,21 +4,21 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { notSentWords } from "../../../desktop/pages/requests/cards/not-sent.ts";
+import { notSentWords } from "../../../app/pages/requests/cards/not-sent.ts";
 import {
   cutMarked,
   foldsCommand,
   LIMIT,
   shownLine,
   toolSubject,
-} from "../../../desktop/pages/requests/cards/text.ts";
+} from "../../../app/pages/requests/cards/text.ts";
 import {
   characters,
   marked,
   shown,
   shownCommand,
   shownInProse,
-} from "../../../desktop/pages/shared/markdown/marks.ts";
+} from "../../../app/pages/shared/markdown/marks.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const STACK = 30;

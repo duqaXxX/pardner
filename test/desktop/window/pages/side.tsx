@@ -3,13 +3,13 @@
 import "./problems.ts";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type { PanelAt, SideSlots } from "../../../../desktop/pages/panels/column/column.tsx";
-import { PanelHead } from "../../../../desktop/pages/panels/column/head.tsx";
-import { showAppearance } from "../../../../desktop/pages/shared/theme.ts";
-import { App } from "../../../../desktop/pages/shell/app.tsx";
-import { startShell } from "../../../../desktop/pages/shell/state.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { PanelAt, SideSlots } from "../../../../app/pages/panels/column/column.tsx";
+import { PanelHead } from "../../../../app/pages/panels/column/head.tsx";
+import { showAppearance } from "../../../../app/pages/shared/theme.ts";
+import { App } from "../../../../app/pages/shell/app.tsx";
+import { startShell } from "../../../../app/pages/shell/state.ts";
 
 // The channel of every stand-in ever mounted: a panel of the later units asks its bot as it mounts.
 declare global {

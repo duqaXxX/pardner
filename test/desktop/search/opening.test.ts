@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RevealedRow, RevealRequest } from "../../../desktop/pages/shared/column/reveal.ts";
-import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { RevealedRow, RevealRequest } from "../../../app/pages/shared/column/reveal.ts";
+import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
 import {
   createOpening,
   type Drawn,
@@ -14,8 +14,8 @@ import {
   MARK_CLASS,
   MARK_MS,
   type OpeningDeps,
-} from "../../../desktop/pages/shell/search/opening.ts";
-import type { Opening } from "../../../desktop/pages/shell/search/results.ts";
+} from "../../../app/pages/shell/search/opening.ts";
+import type { Opening } from "../../../app/pages/shell/search/results.ts";
 import { taken } from "../reading/fake-link.ts";
 import { delivered, row as message, rig } from "../reading/history-rig.ts";
 import { A, ALICE, B, ManualClock, nameOf, settle } from "./rig.ts";

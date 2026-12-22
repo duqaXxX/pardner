@@ -3,7 +3,7 @@
  * R's store exists, and the proof that the contract can be passed. It keeps the contract's identities by the rule the plan states: a part
  * of the snapshot is replaced only when it changed, and the snapshot only when a part did.
  */
-import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type {
   Arrangement,
   Names,
@@ -11,7 +11,7 @@ import type {
   SidebarChannel,
   SidebarSnapshot,
   SidebarSource,
-} from "../../../desktop/pages/shared/reading/sidebar-types.ts";
+} from "../../../app/pages/shared/reading/sidebar-types.ts";
 import type { Change, Harness } from "./sidebar-changes.ts";
 
 const EMPTY_NAMES: Names = {

@@ -15,12 +15,12 @@ import {
   pos,
   sel,
   textOf,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
-import { parse, restored } from "../../../../desktop/pages/composer/field/parse.ts";
-import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
-import { parse as readMessage } from "../../../../desktop/pages/shared/markdown/parse.ts";
-import { textOf as inlineText } from "../../../../desktop/pages/shared/markdown/tree.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { parse, restored } from "../../../../app/pages/composer/field/parse.ts";
+import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
+import { parse as readMessage } from "../../../../app/pages/shared/markdown/parse.ts";
+import { textOf as inlineText } from "../../../../app/pages/shared/markdown/tree.ts";
 import { emptyState, lcg, unmarked, wellFormed } from "./rig.ts";
 
 const PIECES = [

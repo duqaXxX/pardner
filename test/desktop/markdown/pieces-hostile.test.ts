@@ -6,8 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
-import { FILE_BOUNDS } from "../../../desktop/pages/shared/markdown/tree.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
+import { FILE_BOUNDS } from "../../../app/pages/shared/markdown/tree.ts";
 import { linear, within } from "../../support/linear-time.ts";
 
 const repeat = (part: string) => (size: number) => part.repeat(Math.ceil(size / part.length));

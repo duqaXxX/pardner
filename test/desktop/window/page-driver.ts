@@ -27,7 +27,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import type { Events } from "../../../desktop/host-interface.ts";
+import type { Events } from "../../../app/host-interface.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import type { Call, Emitted, Fixtures, PageWindow } from "../fake-host.ts";
 import { type Outcome, startScenario } from "./run.ts";

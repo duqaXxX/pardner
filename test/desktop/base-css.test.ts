@@ -1,5 +1,5 @@
 /**
- * The pages' base stylesheet (`desktop/pages/shared/base.css`): its `@font-face` rules against the
+ * The pages' base stylesheet (`app/pages/shared/base.css`): its `@font-face` rules against the
  * font files, and the pointing hand rule as text. What a browser computes from it is a page test's
  * (the real-window driver).
  */
@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { WINDOWS } from "../../desktop/host-interface.ts";
+import { WINDOWS } from "../../app/host-interface.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const PAGES = join(ROOT, "desktop", "pages");
+const PAGES = join(ROOT, "app", "pages");
 const SHARED = join(PAGES, "shared");
 const BASE = readFileSync(join(SHARED, "base.css"), "utf8");
 

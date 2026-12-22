@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindForm, FILTER_PROMPT } from "../../../desktop/pages/requests/setup/model.ts";
+import { bindForm, FILTER_PROMPT } from "../../../app/pages/requests/setup/model.ts";
 import {
   bound,
   CHANNEL_ID,

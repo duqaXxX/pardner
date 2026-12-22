@@ -1,15 +1,15 @@
 // The composer's field on the real web platform under the app's content policy (plan 12.6, U5c): `mount` makes the field as the card
 // does, over a port that records what the card would hear; `core` assembles the same editor, renderer and events with the model in
 // reach, which the in-page fuzz checks the DOM and the selection against. The test drives the keys and the input method itself.
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import { Editor, type FieldKey } from "../../../../desktop/pages/composer/field/editor.ts";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import { Editor, type FieldKey } from "../../../../app/pages/composer/field/editor.ts";
 import {
   createField,
   type Field,
   type FieldPort,
-} from "../../../../desktop/pages/composer/field/field.ts";
-import { bindInput } from "../../../../desktop/pages/composer/field/input.ts";
+} from "../../../../app/pages/composer/field/field.ts";
+import { bindInput } from "../../../../app/pages/composer/field/input.ts";
 import {
   type Block,
   boundaries,
@@ -19,14 +19,14 @@ import {
   sameDoc,
   sameSel,
   textOf,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import { Renderer } from "../../../../desktop/pages/composer/field/render.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import { Renderer } from "../../../../app/pages/composer/field/render.ts";
 import {
   fromDom,
   readSelection,
   toDom,
   writeSelection,
-} from "../../../../desktop/pages/composer/field/selection.ts";
+} from "../../../../app/pages/composer/field/selection.ts";
 
 interface Config {
   /** Return sends: the card takes it and counts a send. */

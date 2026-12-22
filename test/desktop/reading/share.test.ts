@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Draft, equal, reuse } from "../../../desktop/pages/shared/reading/share.ts";
+import { Draft, equal, reuse } from "../../../app/pages/shared/reading/share.ts";
 
 const ref = (name: string) => ({ device: "d".repeat(64), name });
 

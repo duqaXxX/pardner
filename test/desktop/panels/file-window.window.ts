@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Content, Held } from "../../../desktop/host-interface.ts";
+import type { Content, Held } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { count, rect } from "../rows/page.ts";
 import { problems } from "../window/components.ts";

@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { DraftState, OutboxItem } from "../../../desktop/host-interface.ts";
+import type { DraftState, OutboxItem } from "../../../app/host-interface.ts";
 import { ALICE_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { rect } from "../rows/page.ts";

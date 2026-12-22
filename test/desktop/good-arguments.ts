@@ -1,5 +1,5 @@
 /**
- * Arguments for the tests of the contract (`desktop/host-interface.ts`) and of the router: a good
+ * Arguments for the tests of the contract (`app/host-interface.ts`) and of the router: a good
  * argument for every request that takes one, and the wrong ones made from it. The wrong shapes are
  * made from the good ones, so that a shape that stops checking a field fails: at every node of a
  * good argument the value is replaced by what no shape takes, and an unknown key is added.

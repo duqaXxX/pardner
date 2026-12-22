@@ -1,5 +1,5 @@
 import { app, BrowserWindow } from "electron";
-import type { Phase } from "../../../../desktop/host-interface.ts";
+import type { Phase } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";

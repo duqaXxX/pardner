@@ -11,8 +11,8 @@ import {
   marksOf,
   pos,
   sel,
-} from "../../../../desktop/pages/composer/field/model.ts";
-import * as ops from "../../../../desktop/pages/composer/field/ops.ts";
+} from "../../../../app/pages/composer/field/model.ts";
+import * as ops from "../../../../app/pages/composer/field/ops.ts";
 import {
   both,
   emptyState,

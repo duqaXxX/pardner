@@ -4,9 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DevicesState, Reading } from "../../../desktop/host-interface.ts";
-import { ReplayLog } from "../../../desktop/link/replay-log.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import type { DevicesState, Reading } from "../../../app/host-interface.ts";
+import { ReplayLog } from "../../../app/link/replay-log.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";

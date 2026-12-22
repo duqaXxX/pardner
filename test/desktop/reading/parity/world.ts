@@ -4,14 +4,9 @@
  * shape fails `tsc`. A world keeps the steps it was given: they are the case's JSON, which the page's fold reads.
  */
 
-import {
-  fromHex,
-  type Hex,
-  type Ref,
-  toHex,
-} from "../../../../desktop/pages/shared/reading/ids.ts";
-import type { ReadingState } from "../../../../desktop/pages/shared/reading/reading.ts";
-import type { Thread } from "../../../../desktop/pages/shared/reading/thread.ts";
+import { fromHex, type Hex, type Ref, toHex } from "../../../../app/pages/shared/reading/ids.ts";
+import type { ReadingState } from "../../../../app/pages/shared/reading/reading.ts";
+import type { Thread } from "../../../../app/pages/shared/reading/thread.ts";
 import type { DeletionView, MessageView } from "../../../../src/protocol/index.ts";
 import { filled, hexOf } from "../fixtures.ts";
 

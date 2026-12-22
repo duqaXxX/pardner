@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sessionOf } from "../../../desktop/pages/requests/board/rows.ts";
-import { readChannel } from "../../../desktop/pages/shared/reading/channel.ts";
-import { setOwn, takeDropped, takeViews } from "../../../desktop/pages/shared/reading/reading.ts";
-import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
+import { sessionOf } from "../../../app/pages/requests/board/rows.ts";
+import { readChannel } from "../../../app/pages/shared/reading/channel.ts";
+import { setOwn, takeDropped, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import { threadState } from "../../../app/pages/shared/reading/thread.ts";
 import { ALICE, BOT, bash, Deck, keyOf, ONE, ONE_ID, type Ref, TWO } from "../requests/deck.ts";
 import { filled, hexOf, messageView } from "./fixtures.ts";
 

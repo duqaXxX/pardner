@@ -1,5 +1,5 @@
 /**
- * The pages' tokens and fonts (`desktop/pages/shared/`): `tokens.css` is
+ * The pages' tokens and fonts (`app/pages/shared/`): `tokens.css` is
  * `desktop/build/tokens-css.ts` run over `tokens.json`, and each font ships with its licence.
  */
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { TOKENS_CSS, TOKENS_JSON, tokensCss } from "../../desktop/build/tokens-css.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const SHARED = join(ROOT, "desktop", "pages", "shared");
+const SHARED = join(ROOT, "app", "pages", "shared");
 
 const SAMPLE = {
   about: "ignored",

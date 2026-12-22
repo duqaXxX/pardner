@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DevicesState } from "../../../desktop/host-interface.ts";
-import { askText, askTitle } from "../../../desktop/pages/shared/deletion/ask.ts";
+import type { DevicesState } from "../../../app/host-interface.ts";
+import { askText, askTitle } from "../../../app/pages/shared/deletion/ask.ts";
 import {
   channelAsk,
   type Offer,
@@ -14,9 +14,9 @@ import {
   offerForReply,
   offerForThread,
   personDevices,
-} from "../../../desktop/pages/shared/deletion/offer.ts";
-import type { Ref } from "../../../desktop/pages/shared/reading/ids.ts";
-import { queued } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/deletion/offer.ts";
+import type { Ref } from "../../../app/pages/shared/reading/ids.ts";
+import { queued } from "../../../app/pages/shared/reading/thread.ts";
 import { filled } from "../reading/fixtures.ts";
 import { ref } from "../reading/history-rig.ts";
 import { ALICE, BOT, CHANNEL, device, Fixture, REMOVED, WORKING } from "./fixture.ts";

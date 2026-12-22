@@ -3,9 +3,9 @@
  * `prefs:changed` tells when a test makes another writer's change.
  */
 import assert from "node:assert/strict";
-import { type ArgOf, type Prefs, REQUESTS } from "../../../desktop/host-interface.ts";
+import { type ArgOf, type Prefs, REQUESTS } from "../../../app/host-interface.ts";
+import { startReadMarks } from "../../../app/pages/requests/board/read-marks.ts";
 import { DEFAULT_PREFS } from "../../../desktop/main/prefs.ts";
-import { startReadMarks } from "../../../desktop/pages/requests/board/read-marks.ts";
 
 export function marksHost(read?: Prefs["read"]) {
   const writes: ArgOf<"prefs:set">[] = [];

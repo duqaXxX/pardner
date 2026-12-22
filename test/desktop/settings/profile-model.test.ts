@@ -5,15 +5,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Sent } from "../../../desktop/host-interface.ts";
-import type { Made, PictureSource } from "../../../desktop/pages/settings/picture.ts";
+import type { Sent } from "../../../app/host-interface.ts";
+import type { Made, PictureSource } from "../../../app/pages/settings/picture.ts";
 import {
   createProfileModel,
   notice,
   type Patch,
   picturesShown,
-} from "../../../desktop/pages/settings/profile-model.ts";
-import type { ShownProfile } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/settings/profile-model.ts";
+import type { ShownProfile } from "../../../app/pages/shared/reading/reading.ts";
 
 const A = new Uint8Array([1, 2]);
 const B = new Uint8Array([3, 4, 5]);

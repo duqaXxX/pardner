@@ -5,21 +5,21 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiBots, windows } from "../../../desktop/pages/shared/reading/derived.ts";
+import { apiBots, windows } from "../../../app/pages/shared/reading/derived.ts";
 import {
   replies,
   shownSessionTitle,
   shownTitle,
   threadTitle,
-} from "../../../desktop/pages/shared/reading/naming.ts";
+} from "../../../app/pages/shared/reading/naming.ts";
 import {
   emptyReading,
   type ReadingState,
   takeUsage,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { usageLine } from "../../../desktop/pages/shared/reading/session-text.ts";
-import { isRunLine, isTurnEnd, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { usageLine } from "../../../app/pages/shared/reading/session-text.ts";
+import { isRunLine, isTurnEnd, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { filled, hexOf, messageView } from "./fixtures.ts";
 
 const ALICE = 2;

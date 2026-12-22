@@ -1,5 +1,5 @@
 /** What each content kind of `window:open` is opened with in the window tests. */
-import type { Content } from "../../../desktop/host-interface.ts";
+import type { Content } from "../../../app/host-interface.ts";
 
 export const ID = "ab".repeat(32);
 export const CONTENT: Record<string, Content> = {

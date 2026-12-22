@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Content, Json } from "../../../desktop/host-interface.ts";
+import type { Content, Json } from "../../../app/host-interface.ts";
 import { deleted, names, PREFS } from "../form/form-page.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import {

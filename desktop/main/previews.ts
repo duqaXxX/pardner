@@ -1,9 +1,9 @@
 import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isQuickLookName, viewerName } from "../viewer-name.ts";
+import { Refusal } from "../../app/main/router.ts";
+import { isQuickLookName, viewerName } from "../../app/viewer-name.ts";
 import type { System } from "./handlers.ts";
-import { Refusal } from "./router.ts";
 
 /**
  * The files of Quick Look (P8 design, "Quick Look"): the system's panel reads a file, so the bytes a

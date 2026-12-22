@@ -5,18 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  REQUESTS,
-  senderMayCall,
-  WINDOWS,
-  type WindowKind,
-} from "../../../desktop/host-interface.ts";
+import { REQUESTS, senderMayCall, WINDOWS, type WindowKind } from "../../../app/host-interface.ts";
 import {
   createRouter,
   type LinkInterface,
   type MainHandlers,
   type Target,
-} from "../../../desktop/main/router.ts";
+} from "../../../app/main/router.ts";
 import { CHANNEL_ID } from "./rig.ts";
 
 const SETTINGS = { content: { kind: "form", form: { is: "settings", channel: CHANNEL_ID } } };

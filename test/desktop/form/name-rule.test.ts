@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalise } from "../../../desktop/pages/form/name-rule.ts";
+import { normalise } from "../../../app/pages/form/name-rule.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const NOT_ALLOWED = "Only a to z, 0 to 9, - and _ are allowed in a channel name.";

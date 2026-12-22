@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeKey } from "../../../desktop/composer-rules.ts";
+import { placeKey } from "../../../app/composer-rules.ts";
 import type {
   ChannelsState,
   DevicesState,
@@ -14,11 +14,11 @@ import type {
   HostApi,
   PlaceRef,
   Results,
-} from "../../../desktop/host-interface.ts";
-import { SENT_THREW } from "../../../desktop/pages/composer/model/failure.ts";
-import { createComposers } from "../../../desktop/pages/composer/view/composers.ts";
-import type { Controller } from "../../../desktop/pages/composer/view/controller.ts";
-import type { ReadingState } from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/host-interface.ts";
+import { SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
+import { createComposers } from "../../../app/pages/composer/view/composers.ts";
+import type { Controller } from "../../../app/pages/composer/view/controller.ts";
+import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
 import {
   CHANNEL_ID,
   CHANNEL_PLACE,

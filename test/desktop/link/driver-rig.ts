@@ -13,8 +13,8 @@ import {
   RelayConnection,
   type RelayEvent,
   type RelayOptions,
-} from "../../../desktop/link/connection.ts";
-import type { LogWord } from "../../../desktop/link/log.ts";
+} from "../../../app/link/connection.ts";
+import type { LogWord } from "../../../app/link/log.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import {
   type AppEffect,

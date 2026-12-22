@@ -20,7 +20,7 @@ import { open, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import type { AppUpdate } from "../../../desktop/host-interface.ts";
+import type { AppUpdate } from "../../../app/host-interface.ts";
 import {
   type AppManifest,
   keyIdOf,

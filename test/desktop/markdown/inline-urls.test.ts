@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { foundationUrl } from "../../../desktop/pages/shared/markdown/foundation-url.ts";
-import { inlines } from "../../../desktop/pages/shared/markdown/inline-parser.ts";
+import { foundationUrl } from "../../../app/pages/shared/markdown/foundation-url.ts";
+import { inlines } from "../../../app/pages/shared/markdown/inline-parser.ts";
 
 const { cases, gaps, runtime } = JSON.parse(
   readFileSync(new URL("fixtures/inline-urls.json", import.meta.url), "utf8"),

@@ -13,15 +13,15 @@ import {
   githubOffered,
   panelBot,
   sideOptions,
-} from "../../../desktop/pages/panels/column/side.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/panels/column/side.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
   setOwn,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { threadChoice } from "../../../desktop/pages/shell/state.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { threadChoice } from "../../../app/pages/shell/state.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
 const BOTH = { files: true, github: true };

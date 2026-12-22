@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { networkInterfaces } from "node:os";
 import { type TestContext, test } from "node:test";
-import { watchNetwork } from "../../../desktop/link/network.ts";
+import { watchNetwork } from "../../../app/link/network.ts";
 
 type Interfaces = ReturnType<typeof networkInterfaces>;
 

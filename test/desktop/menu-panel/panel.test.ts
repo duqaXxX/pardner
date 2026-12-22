@@ -4,19 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Events, REQUESTS } from "../../../desktop/host-interface.ts";
-import {
-  panelBoard,
-  panelIcon,
-  panelStatus,
-} from "../../../desktop/pages/menu-panel/model/panel.ts";
-import { rowLooks } from "../../../desktop/pages/requests/board/board.ts";
-import { waiting } from "../../../desktop/pages/shared/reading/derived.ts";
+import { type Events, REQUESTS } from "../../../app/host-interface.ts";
+import { panelBoard, panelIcon, panelStatus } from "../../../app/pages/menu-panel/model/panel.ts";
+import { rowLooks } from "../../../app/pages/requests/board/board.ts";
+import { waiting } from "../../../app/pages/shared/reading/derived.ts";
 import {
   emptyReading,
   type ReadingState,
   takeArrangement,
-} from "../../../desktop/pages/shared/reading/reading.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, BOT_ID, bash, Deck, ONE, ONE_ID, PANELS, TWO, TWO_ID } from "../requests/deck.ts";
 

@@ -1,5 +1,5 @@
 /**
- * The wire between the main process and the link (P1 design 2.1, `desktop/link-wire.ts`): each
+ * The wire between the main process and the link (P1 design 2.1, `app/link-wire.ts`): each
  * message of the table is accepted in its good forms and refused in every wrong one, and a
  * message of one direction is no message of the other. Both ends hold the other's messages as
  * untrusted: a link that crashed halfway, or a main process with a defect, must not make the
@@ -8,14 +8,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
-import { REQUESTS } from "../../desktop/host-interface.ts";
-import {
-  isToLink,
-  isToMain,
-  LINK_EVENTS,
-  type ToLink,
-  type ToMain,
-} from "../../desktop/link-wire.ts";
+import { REQUESTS } from "../../app/host-interface.ts";
+import { isToLink, isToMain, LINK_EVENTS, type ToLink, type ToMain } from "../../app/link-wire.ts";
 import { GOOD, ID, wrongShapes } from "./good-arguments.ts";
 
 const DATA = "/data/app support/io.github.duqaxxx.pardner.desktop.dev";

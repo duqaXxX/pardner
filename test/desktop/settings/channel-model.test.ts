@@ -10,14 +10,14 @@ import {
   channelFacts,
   EMPTY_LINE,
   FOOTER,
-} from "../../../desktop/pages/settings/channel-model.ts";
+} from "../../../app/pages/settings/channel-model.ts";
 import {
   emptyReading,
   setOwn,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { OPEN_THREADS_NOTE } from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { OPEN_THREADS_NOTE } from "../../../app/pages/shared/reading/session-settings.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import {
   ALICE,

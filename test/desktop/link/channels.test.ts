@@ -6,17 +6,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
-import type {
-  ArgOf,
-  ChannelsState,
-  LinkChannel,
-  Results,
-} from "../../../desktop/host-interface.ts";
-import { createChannels } from "../../../desktop/link/channels.ts";
-import type { RelayConnection } from "../../../desktop/link/connection.ts";
-import { Hub } from "../../../desktop/link/hub.ts";
-import type { LinkHooks, PairingCore } from "../../../desktop/link/pairing.ts";
-import type { ToMain } from "../../../desktop/link-wire.ts";
+import type { ArgOf, ChannelsState, LinkChannel, Results } from "../../../app/host-interface.ts";
+import { createChannels } from "../../../app/link/channels.ts";
+import type { RelayConnection } from "../../../app/link/connection.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import type { LinkHooks, PairingCore } from "../../../app/link/pairing.ts";
+import type { ToMain } from "../../../app/link-wire.ts";
 import type { AppEffect, AppOutbox } from "../../../src/protocol/index.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 import { connection, scripted, stopAll, TurnedClock } from "./driver-rig.ts";

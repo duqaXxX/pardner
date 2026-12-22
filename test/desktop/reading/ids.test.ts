@@ -12,7 +12,7 @@ import {
   refKey,
   refOfKey,
   toHex,
-} from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/shared/reading/ids.ts";
 import { filled, hexOf } from "./fixtures.ts";
 
 test("bytes become lowercase hex, and hex becomes the same bytes", () => {

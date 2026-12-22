@@ -5,24 +5,24 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { referenceLines, sameItem } from "../../../desktop/composer-rules.ts";
-import { REQUESTS } from "../../../desktop/host-interface.ts";
+import { referenceLines, sameItem } from "../../../app/composer-rules.ts";
+import { REQUESTS } from "../../../app/host-interface.ts";
 import {
   type PanelPlace,
   type PanelWord,
   samePlace,
-} from "../../../desktop/pages/panels/exchange/exchange.ts";
-import { createItemCard } from "../../../desktop/pages/panels/github/item.ts";
+} from "../../../app/pages/panels/exchange/exchange.ts";
+import { createItemCard } from "../../../app/pages/panels/github/item.ts";
 import {
   type GithubList,
   readGithub,
   repositoryMenu,
   sourceFolder,
-} from "../../../desktop/pages/panels/github/list.ts";
-import { createGithubModel, openedPlace } from "../../../desktop/pages/panels/github/model.ts";
-import { createIssueForm, ISSUE_WORDS } from "../../../desktop/pages/panels/issue/form.ts";
-import { issueOpener } from "../../../desktop/pages/panels/issue/opener.ts";
-import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+} from "../../../app/pages/panels/github/list.ts";
+import { createGithubModel, openedPlace } from "../../../app/pages/panels/github/model.ts";
+import { createIssueForm, ISSUE_WORDS } from "../../../app/pages/panels/issue/form.ts";
+import { issueOpener } from "../../../app/pages/panels/issue/opener.ts";
+import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   answerFile,

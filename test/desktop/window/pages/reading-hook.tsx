@@ -4,13 +4,10 @@
 import "./problems.ts";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Json, Reading } from "../../../../desktop/host-interface.ts";
-import { fromHex, type Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
-import {
-  type ReadingSnapshot,
-  startReading,
-} from "../../../../desktop/pages/shared/reading/store.ts";
-import { useReading } from "../../../../desktop/pages/shared/reading/use-reading.ts";
+import type { Json, Reading } from "../../../../app/host-interface.ts";
+import { fromHex, type Hex } from "../../../../app/pages/shared/reading/ids.ts";
+import { type ReadingSnapshot, startReading } from "../../../../app/pages/shared/reading/store.ts";
+import { useReading } from "../../../../app/pages/shared/reading/use-reading.ts";
 import type { MessageView } from "../../../../src/protocol/index.ts";
 import { fakeLink } from "../../reading/fake-link.ts";
 

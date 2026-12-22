@@ -3,19 +3,19 @@
  * the reading model from the link's views. Each message is one second after the one before unless it names its time. Synthetic content.
  */
 import assert from "node:assert/strict";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import type { Thread, WorkLine } from "../../../desktop/pages/shared/reading/thread.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import type { Thread, WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import {
   buildRows,
   foldWords,
   type ThreadRow,
-} from "../../../desktop/pages/shared/rows/thread-rows.ts";
+} from "../../../app/pages/shared/rows/thread-rows.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
 import { CHANNEL, filled, hexOf, messageView } from "../reading/fixtures.ts";
 

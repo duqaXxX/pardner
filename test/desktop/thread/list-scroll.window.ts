@@ -6,8 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json } from "../../../desktop/host-interface.ts";
-import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import type { Json } from "../../../app/host-interface.ts";
+import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, RAN, READ, type Ref, START, task } from "../rows/session.ts";

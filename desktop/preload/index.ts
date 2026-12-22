@@ -1,9 +1,9 @@
 // The sandboxed preload (design 3.2, 4.1 layer 4): built to CommonJS by `npm run build:preload`.
 // One method per message of the contract and no generic call: each names its own channel, and
-// `test/desktop/main.test.ts` checks them against `desktop/host-interface.ts`. No `ipcRenderer`
+// `test/desktop/main.test.ts` checks them against `app/host-interface.ts`. No `ipcRenderer`
 // (and no event) is in the page's reach (checklist item 20).
 import { contextBridge, ipcRenderer } from "electron";
-import type { HostApi } from "../host-interface.ts";
+import type { HostApi } from "../../app/host-interface.ts";
 
 /** What a page's listener gets of an event: the payload alone, never the event that names its frame. */
 const hearing =

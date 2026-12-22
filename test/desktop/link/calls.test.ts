@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import type { RelayConnection } from "../../../desktop/link/connection.ts";
+import type { RelayConnection } from "../../../app/link/connection.ts";
 import type { AppEffect, AppOutbox } from "../../../src/protocol/index.ts";
 import { connection, fill, scripted, stopAll, TurnedClock } from "./driver-rig.ts";
 

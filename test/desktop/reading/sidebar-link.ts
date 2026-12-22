@@ -3,14 +3,11 @@
  * to a real store, and `apply` resolves once the store has taken them. No Node import, so that the window test's page runs it too.
  */
 
-import type { Json, Reading } from "../../../desktop/host-interface.ts";
-import { fromHex, type Hex, toHex } from "../../../desktop/pages/shared/reading/ids.ts";
-import { sidebarSource } from "../../../desktop/pages/shared/reading/sidebar-source.ts";
-import type {
-  Section,
-  SidebarSource,
-} from "../../../desktop/pages/shared/reading/sidebar-types.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import type { Json, Reading } from "../../../app/host-interface.ts";
+import { fromHex, type Hex, toHex } from "../../../app/pages/shared/reading/ids.ts";
+import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
+import type { Section, SidebarSource } from "../../../app/pages/shared/reading/sidebar-types.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import type { Change, Harness } from "./sidebar-changes.ts";

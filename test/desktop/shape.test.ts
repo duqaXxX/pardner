@@ -1,5 +1,5 @@
 /**
- * The shapes of `desktop/shape.ts`: what each accepts at its edges and refuses beside them. The
+ * The shapes of `app/shape.ts`: what each accepts at its edges and refuses beside them. The
  * router trusts them with every argument a page sends, so each edge is tried, and so are the
  * values a page could make that a lax check lets through (a hole in an array, an own `__proto__`).
  */
@@ -20,7 +20,7 @@ import {
   text,
   union,
   word,
-} from "../../desktop/shape.ts";
+} from "../../app/shape.ts";
 
 function checks(shape: { is: (value: unknown) => boolean }, good: unknown[], bad: unknown[]) {
   for (const value of good) assert.equal(shape.is(value), true, `accepts ${inspect(value)}`);

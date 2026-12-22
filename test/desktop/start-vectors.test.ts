@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { REQUESTS } from "../../desktop/host-interface.ts";
+import { REQUESTS } from "../../app/host-interface.ts";
 
 const FIELDS = ["model", "effort", "mode", "plan", "advisor"];
 const vectors = JSON.parse(

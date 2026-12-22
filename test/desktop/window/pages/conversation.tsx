@@ -10,28 +10,23 @@
 import "./problems.ts";
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/profiling";
-import "../../../../desktop/pages/shared/tokens.css";
-import "../../../../desktop/pages/shared/base.css";
-import type {
-  ChannelsState,
-  HostApi,
-  MenuItem,
-  Reading,
-} from "../../../../desktop/host-interface.ts";
-import { BlockRenders } from "../../../../desktop/pages/conversation/block.tsx";
-import { Conversation } from "../../../../desktop/pages/conversation/conversation.tsx";
-import { popRowMenu } from "../../../../desktop/pages/shared/column/context-menu.ts";
-import { OlderRow } from "../../../../desktop/pages/shared/column/older.tsx";
-import { createReveal } from "../../../../desktop/pages/shared/column/reveal.ts";
-import { Scroller } from "../../../../desktop/pages/shared/column/scroller.tsx";
-import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
-import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
-import { createFileStore } from "../../../../desktop/pages/shared/files/files.tsx";
-import type { History } from "../../../../desktop/pages/shared/reading/history.ts";
-import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
-import { shownText } from "../../../../desktop/pages/shared/reading/naming.ts";
-import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
-import { threadStatus } from "../../../../desktop/pages/shared/state/control.tsx";
+import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/base.css";
+import type { ChannelsState, HostApi, MenuItem, Reading } from "../../../../app/host-interface.ts";
+import { BlockRenders } from "../../../../app/pages/conversation/block.tsx";
+import { Conversation } from "../../../../app/pages/conversation/conversation.tsx";
+import { popRowMenu } from "../../../../app/pages/shared/column/context-menu.ts";
+import { OlderRow } from "../../../../app/pages/shared/column/older.tsx";
+import { createReveal } from "../../../../app/pages/shared/column/reveal.ts";
+import { Scroller } from "../../../../app/pages/shared/column/scroller.tsx";
+import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
+import { personDevices } from "../../../../app/pages/shared/deletion/offer.ts";
+import { createFileStore } from "../../../../app/pages/shared/files/files.tsx";
+import type { History } from "../../../../app/pages/shared/reading/history.ts";
+import type { Hex } from "../../../../app/pages/shared/reading/ids.ts";
+import { shownText } from "../../../../app/pages/shared/reading/naming.ts";
+import { startReading } from "../../../../app/pages/shared/reading/store.ts";
+import { threadStatus } from "../../../../app/pages/shared/state/control.tsx";
 import type { Given } from "../../conversation/given.ts";
 
 declare global {

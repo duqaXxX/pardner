@@ -11,12 +11,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseBlocks } from "../../../desktop/pages/shared/markdown/block-parser.ts";
-import {
-  type Block,
-  claimMarker,
-  type Item,
-} from "../../../desktop/pages/shared/markdown/blocks.ts";
+import { parseBlocks } from "../../../app/pages/shared/markdown/block-parser.ts";
+import { type Block, claimMarker, type Item } from "../../../app/pages/shared/markdown/blocks.ts";
 
 interface Piece {
   depth: number;

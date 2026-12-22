@@ -9,8 +9,8 @@ import {
   EVENT_METHODS,
   type HostApi,
   type Prefs,
-} from "../../../desktop/host-interface.ts";
-import { startLayout, startShell } from "../../../desktop/pages/shell/state.ts";
+} from "../../../app/host-interface.ts";
+import { startLayout, startShell } from "../../../app/pages/shell/state.ts";
 import { PREFS } from "../window/shell.ts";
 import { channel } from "./given.ts";
 

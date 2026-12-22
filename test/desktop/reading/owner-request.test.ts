@@ -1,12 +1,12 @@
 /** A request of the bot's as the cards read it: by type, from the body the bot wrote. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";
+import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
   type OwnerRequest,
   ownerRequestOf,
   readOwnerRequest,
-} from "../../../desktop/pages/shared/reading/owner-request.ts";
+} from "../../../app/pages/shared/reading/owner-request.ts";
 import { hexOf, messageView } from "./fixtures.ts";
 
 const request = (fields: unknown): OwnerRequest | undefined =>

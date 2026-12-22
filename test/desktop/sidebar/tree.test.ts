@@ -19,7 +19,7 @@ import {
   treeOf,
   visibleSections,
   waitingSum,
-} from "../../../desktop/pages/sidebar/model/tree.ts";
+} from "../../../app/pages/sidebar/model/tree.ts";
 import { channel, held, layout, section } from "./given.ts";
 
 test("the tree keeps held channels in the content's order and the rest by id", () => {

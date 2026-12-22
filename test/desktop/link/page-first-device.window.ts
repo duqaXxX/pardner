@@ -10,7 +10,7 @@ import { createECDH } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { formatRecoveryKey } from "../../../desktop/recovery-text.ts";
+import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { literal } from "../window/page-driver.ts";

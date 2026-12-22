@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MAX_MARKS, type Prefs } from "../../../desktop/host-interface.ts";
+import { MAX_MARKS, type Prefs } from "../../../app/host-interface.ts";
+import { startReadMarks } from "../../../app/pages/requests/board/read-marks.ts";
+import { newThread, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { createPrefs } from "../../../desktop/main/prefs.ts";
-import { startReadMarks } from "../../../desktop/pages/requests/board/read-marks.ts";
-import { newThread, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { loadedMarks, marksHost } from "./marks-host.ts";

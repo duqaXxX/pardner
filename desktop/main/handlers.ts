@@ -9,11 +9,13 @@ import {
   type Prefs,
   type Results,
   setupOf,
-} from "../host-interface.ts";
+} from "../../app/host-interface.ts";
+import type { Drafts } from "../../app/main/composer-drafts.ts";
+import type { Setups } from "../../app/main/composer-setup.ts";
+import type { Starts } from "../../app/main/composer-start.ts";
+import type { ComposerWindows } from "../../app/main/composer-windows.ts";
+import { type MainHandlers, Refusal, type Router } from "../../app/main/router.ts";
 import { checkedLink, safeName } from "./checks.ts";
-import type { Drafts } from "./composer-drafts.ts";
-import type { Setups } from "./composer-setup.ts";
-import type { Starts } from "./composer-start.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
 import type { AppMenu } from "./os/app-menu.ts";
 import type { MenuBar } from "./os/menu-bar.ts";
@@ -21,7 +23,6 @@ import type { Notifications } from "./os/notifications.ts";
 import type { createPictures } from "./pictures.ts";
 import type { PrefsStore } from "./prefs.ts";
 import type { Previews } from "./previews.ts";
-import { type MainHandlers, Refusal, type Router } from "./router.ts";
 import type { VersionsStore } from "./versions.ts";
 
 /** What the main window is opened with: the thread it shows. */
@@ -30,7 +31,7 @@ export type MainTarget = Extract<Content, { kind: "main" }>;
 export type LoginItem = Results["login-item:get"];
 
 /** The windows the main process keeps: the handlers say which, the manager (`windows.ts`) makes them. */
-export interface Windows {
+export interface Windows extends ComposerWindows {
   /**
    * Opens the window of the content's kind, or raises the one that exists for it (a kind that has
    * only one, a value already shown). A file's content comes with what its window pulls once for each open: a new window, or the raised one.
@@ -43,14 +44,8 @@ export interface Windows {
   /** What the window `id` was opened with beside its content, once. */
   takeHeld(id: number): Held | null;
   fit(id: number, height: number): void;
-  /** The close a page asks of its own window: a thread's window closed this way does not attach. */
-  close(id: number): void;
   /** A thread's window's Attach (#115): the thread goes back to the main window and the window closes. */
   attach(id: number): void;
-  /** The id of the open window that is the first set-up of `bot` in `channel`; none when there is none (a change, another bot, a closed window). */
-  setupWindow(channel: string, bot: string): number | undefined;
-  /** The id of the open window that is the message window of `bot` in `channel`; none when there is none. */
-  startWindow(channel: string, bot: string): number | undefined;
   /**
    * Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. A target whose
    * thread is detached, with no `inChannel`, raises the thread's window instead.

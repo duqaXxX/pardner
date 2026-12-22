@@ -1,6 +1,6 @@
 // The 10,000 messages of one channel, newest first in 40 older pages, folded in a real page of the app (reading plan, 4). The bench calls
 // `rebuilds` and reads the milliseconds of each page after the first, once for each of `runs` runs.
-import { emptyReading, takeViews } from "../../../../desktop/pages/shared/reading/reading.ts";
+import { emptyReading, takeViews } from "../../../../app/pages/shared/reading/reading.ts";
 import { olderPages } from "../../reading/performance-corpus.ts";
 
 declare global {

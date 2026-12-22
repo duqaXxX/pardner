@@ -4,9 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { read } from "../../../desktop/pages/shared/markdown/read.ts";
-import type { Table } from "../../../desktop/pages/shared/markdown/tree.ts";
-import { markdownOf, tableOf, titleOf } from "../../../desktop/pages/table/source.ts";
+import { read } from "../../../app/pages/shared/markdown/read.ts";
+import type { Table } from "../../../app/pages/shared/markdown/tree.ts";
+import { markdownOf, tableOf, titleOf } from "../../../app/pages/table/source.ts";
 import { linear } from "../../support/linear-time.ts";
 
 /** The table of piece `piece` of `text`, which must be one. */

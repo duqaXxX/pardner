@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Reading } from "../../../desktop/host-interface.ts";
-import { DONE_ROWS } from "../../../desktop/pages/shared/reading/history.ts";
-import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
-import { threadState } from "../../../desktop/pages/shared/reading/thread.ts";
+import type { Reading } from "../../../app/host-interface.ts";
+import { DONE_ROWS } from "../../../app/pages/shared/reading/history.ts";
+import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { threadState } from "../../../app/pages/shared/reading/thread.ts";
 import { fakeLink } from "./fake-link.ts";
 import { stillHeld } from "./heap.ts";
 import {

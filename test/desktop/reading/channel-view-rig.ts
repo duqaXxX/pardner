@@ -4,17 +4,17 @@
  */
 import assert from "node:assert/strict";
 import { setImmediate as turn } from "node:timers/promises";
-import { Hub } from "../../../desktop/link/hub.ts";
-import { hiddenByState } from "../../../desktop/pages/conversation/state-filter.ts";
-import { messageAt } from "../../../desktop/pages/shared/reading/derived.ts";
-import { drawnPositions } from "../../../desktop/pages/shared/reading/drawn.ts";
-import { keyOf, viewOf } from "../../../desktop/pages/shared/reading/history.ts";
-import { fromHex, refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { Hub } from "../../../app/link/hub.ts";
+import { hiddenByState } from "../../../app/pages/conversation/state-filter.ts";
+import { messageAt } from "../../../app/pages/shared/reading/derived.ts";
+import { drawnPositions } from "../../../app/pages/shared/reading/drawn.ts";
+import { keyOf, viewOf } from "../../../app/pages/shared/reading/history.ts";
+import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   type ReadingHost,
   type ReadingStore,
   startReading,
-} from "../../../desktop/pages/shared/reading/store.ts";
+} from "../../../app/pages/shared/reading/store.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import type { WorkState } from "../../../src/protocol/fields.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";

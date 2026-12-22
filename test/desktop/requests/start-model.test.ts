@@ -5,19 +5,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
-import type { DevicesState, HostApi, Results } from "../../../desktop/host-interface.ts";
-import { FAILED } from "../../../desktop/pages/form/sentences.ts";
-import type { SetupWorld } from "../../../desktop/pages/requests/setup/model.ts";
-import { type StartTarget, startView } from "../../../desktop/pages/requests/start/model.ts";
-import { startRun } from "../../../desktop/pages/requests/start/run.ts";
-import type { Presence } from "../../../desktop/pages/shared/presence.ts";
+import type { DevicesState, HostApi, Results } from "../../../app/host-interface.ts";
+import { FAILED } from "../../../app/pages/form/sentences.ts";
+import type { SetupWorld } from "../../../app/pages/requests/setup/model.ts";
+import { type StartTarget, startView } from "../../../app/pages/requests/start/model.ts";
+import { startRun } from "../../../app/pages/requests/start/run.ts";
+import type { Presence } from "../../../app/pages/shared/presence.ts";
 import {
   emptyReading,
   setOwn,
   takeProfile,
   takeViews,
-} from "../../../desktop/pages/shared/reading/reading.ts";
-import { INITIAL_CHOICE } from "../../../desktop/pages/shared/reading/session-settings.ts";
+} from "../../../app/pages/shared/reading/reading.ts";
+import { INITIAL_CHOICE } from "../../../app/pages/shared/reading/session-settings.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { ALICE, CHANNEL_ID, devices, KNOWN, MINI, MINI_ID, MODELS, PICO_ID } from "./setup-rig.ts";
 

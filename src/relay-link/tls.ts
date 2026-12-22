@@ -1,6 +1,6 @@
 /**
  * The one dial to a relay, for the bot (`src/chat/relay/connection.ts`) and the app's link
- * (`desktop/link/connection.ts`): TLS 1.3 with the relay's key pinned from the pairing, and the
+ * (`app/link/connection.ts`): TLS 1.3 with the relay's key pinned from the pairing, and the
  * exporter that binds a proof to its connection (crypto.md 10). What each does with the socket's
  * events, and what it logs, is its own.
  */
