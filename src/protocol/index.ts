@@ -425,11 +425,13 @@ interface Ask {
 /**
  * What a search tells the screens of its run (search design 3.2): a message opened (`text` is its body as the sender wrote it), one that could not be
  * (`no-key`: this device holds no key of its epoch; `unopened`: the body does not open under the key held), the end of the batch (`unsearched`: the
- * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects.
+ * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects. The found of a kind 2 message
+ * with no thread and a `to` carries that `to` as `bot`, read from the signed header the reading checked: the one source of a thread's bot for a page that
+ * has not read the thread.
  */
 export type FoundEffect =
-  | { do: "found"; run: number; position: number; text: string }
-  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened" }
+  | { do: "found"; run: number; position: number; text: string; bot?: Bytes }
+  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened"; bot?: Bytes }
   | { do: "found"; run: number; done: true; unsearched?: number }
   | { do: "found"; run: number; stopped: true };
 
@@ -1188,13 +1190,16 @@ export class AppLink {
     if (!ask || run === undefined || ask.request !== request) return [];
     const { position, message } = out;
     ask.left.delete(position);
-    const key = this.#link.reading.key(message.header.channel, message.header.epoch);
-    if (!key) return [{ do: "found", run, position, unread: "no-key" }];
+    // The bot of a thread is the `to` of its root, signed: told with the root's found, whatever the body does, and never from a stub.
+    const { header } = message;
+    const bot = header.kind === 2 && !header.thread && header.to ? { bot: header.to } : {};
+    const key = this.#link.reading.key(header.channel, header.epoch);
+    if (!key) return [{ do: "found", run, position, unread: "no-key", ...bot }];
     const body = openMessage(this.#platform, key, message);
     return [
       body.ok
-        ? { do: "found", run, position, text: body.value.content }
-        : { do: "found", run, position, unread: "unopened" },
+        ? { do: "found", run, position, text: body.value.content, ...bot }
+        : { do: "found", run, position, unread: "unopened", ...bot },
     ];
   }
 

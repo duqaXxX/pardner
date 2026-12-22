@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { fromHex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
+import { task } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   answered,
@@ -23,8 +24,9 @@ import {
   paired,
   tell,
 } from "../window/shell.ts";
+import { count } from "../window/sidebar.ts";
 import { waitFor } from "../window/wait.ts";
-import { Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "./deck.ts";
+import { at, Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "./deck.ts";
 import { bash, has, QUEUED, texts } from "./page.ts";
 
 let page: Page;
@@ -289,19 +291,82 @@ test("a pick the relay refuses after its row moved says Not saved. on the row ba
   assert.deepEqual(await headings(), ["Active1"]);
 });
 
-test("a waiting row with a status tag keeps it on its first line, and Allow stands under the command", async () => {
+interface Place {
+  x: number;
+  y: number;
+  right: number;
+  bottom: number;
+}
+
+/** The boxes of the first match of each selector of the first row. */
+const placesIn = (...selectors: string[]) =>
+  page.eval<Place[]>(
+    `${literal(selectors)}.map((s) => {
+      const r = document.querySelector(".pd-board-row " + s).getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; })`,
+  );
+
+test("a waiting row with a status tag draws it on a line of its own under the place, and Allow stands under the command", async () => {
   const deck = new Deck();
   const root = deck.waiting("asks to run it", bash("ls -la"), ONE, 0, 5);
   deck.state(root, ONE, "verify", 6);
   await app(deck);
   await enter();
-  const [title, tag, detail, allow] = await page.eval<{ y: number; bottom: number }[]>(
-    `[".pd-board-title", ".pd-state", ".pd-board-detail", ".pd-board-act[data-primary]"].map((s) => {
-      const r = document.querySelector(".pd-board-row " + s).getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; })`,
+  const [title, where, tag, detail, allow] = await placesIn(
+    ".pd-board-title",
+    ".pd-board-where",
+    ".pd-state",
+    ".pd-board-detail",
+    ".pd-board-act[data-primary]",
   );
-  assert.ok(title && tag && detail && allow);
-  assert.ok(tag.y < title.bottom && tag.bottom > title.y, "the tag is level with the title");
-  assert.ok(detail.y >= title.bottom - 0.5 && allow.y >= detail.bottom - 0.5, "Allow comes last");
+  assert.ok(title && where && tag && detail && allow);
+  assert.ok(where.y >= title.bottom - 0.5, "the place is under the title");
+  assert.ok(tag.y >= where.bottom - 0.5, "the tag is under the place");
+  assert.ok(detail.y >= tag.bottom - 0.5, "the step is under the tag");
+  assert.ok(allow.y >= detail.bottom - 0.5, "Allow comes last");
+  assert.ok(Math.abs(tag.x - where.x) <= 0.5, "the tag starts where the place does");
+});
+
+test("a running row with a status tag has it between the place and the step, away from Stop", async () => {
+  const deck = new Deck();
+  const root = deck.prompt("running one", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.line(task("Run the tests", { status: "in_progress", startedAt: at(2) }), root, ONE, 2);
+  deck.state(root, ONE, "verify", 3);
+  await app(deck);
+  await enter();
+  assert.equal(await page.eval(`document.querySelector(".pd-board-row").dataset.group`), "running");
+  const [title, where, tag, detail, stop] = await placesIn(
+    ".pd-board-title",
+    ".pd-board-where",
+    ".pd-state",
+    ".pd-board-detail",
+    ".pd-board-stop",
+  );
+  assert.ok(title && where && tag && detail && stop);
+  assert.ok(where.y >= title.bottom - 0.5, "the place is under the title");
+  assert.ok(tag.y >= where.bottom - 0.5, "the tag is under the place");
+  assert.ok(detail.y >= tag.bottom - 0.5, "the step is under the tag");
+  assert.ok(tag.right <= stop.x, "the tag stands left of Stop, not beside it as a second button");
+});
+
+test("only a row with a tag has the line: an Active row is as high as it was, a To verify row one pill higher", async () => {
+  const deck = new Deck();
+  deck.ended("plain", ONE, 10, 20);
+  deck.state(deck.ended("checked", ONE, 30, 40), ONE, "verify", 41);
+  await app(deck);
+  await enter();
+  const heights = await page.eval<Record<string, number>>(
+    `Object.fromEntries([...document.querySelectorAll(".pd-board-row")].map((r) => [r.querySelector(".pd-board-title").textContent, r.getBoundingClientRect().height]))`,
+  );
+  assert.equal(await count(page, ".pd-board-row"), 2);
+  assert.equal(await count(page, ".pd-board-row .pd-state"), 1, "Active draws no tag");
+  const pill = await page.eval<number>(
+    `parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pill-height"))`,
+  );
+  assert.ok(
+    Math.abs((heights.checked ?? 0) - (heights.plain ?? 0) - pill) <= 1,
+    `${heights.checked} ${heights.plain}`,
+  );
 });
 
 test("a keyboard left on nothing, as by a press on the panel's text, stays there when the board changes", async () => {

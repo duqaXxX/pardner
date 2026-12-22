@@ -146,6 +146,7 @@ The functions of this page:
   opened. It does not follow the channel choice while it is on, and leaving it asks the channel then shown only if that
   channel was not read yet. A channel that arrives while `Done` is open is read too.
 - The clocks of the rows stop when the board is left.
+- The time of a `Running` row counts from the start of the oldest prompt whose work is still going, a turn or a background call it started. A call that begins after the turn ended, a word typed meanwhile and a prompt sent meanwhile do not restart it. A scheduled run's line that is newer than that start restarts it at the run.
 
 ## A session's row on the Electron app's board opens its thread and answers an approval
 
@@ -158,7 +159,9 @@ The functions of this page:
 
 - A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
   row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons, the tag of a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done) and the time. On a row that offers `Allow` or `Run` the
+  the row's buttons and the time. A thread with a `To verify` or `Done` [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-or-done)
+  has its tag on a line of its own, under the sections and over the detail, in every group, so the title keeps the width
+  of its line; an `Active` thread has no tag and no extra line, unless `Not saved.` is shown after a refused status. On a row that offers `Allow` or `Run` the
   detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
   click on the row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a
   tool's name or a command shows as a space, `↵` or `[U+XXXX]`, so nothing after it can hide from you before you press

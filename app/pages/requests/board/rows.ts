@@ -8,7 +8,7 @@ import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { parseObject } from "../../shared/reading/ids.ts";
+import { parseObject, refKey } from "../../shared/reading/ids.ts";
 import { type Message, refOf } from "../../shared/reading/message.ts";
 import {
   elapsed,
@@ -20,6 +20,7 @@ import {
 import type { OwnerRequest } from "../../shared/reading/owner-request.ts";
 import {
   type AnswerGroup,
+  isRunLine,
   lineState,
   newestPrompt,
   type Thread,
@@ -250,17 +251,30 @@ function lastReply(thread: Thread): Detail | undefined {
   return undefined;
 }
 
-/** The start of the newest running prompt's turn, else of the oldest running call. */
+/**
+ * When the work a running row shows began: the oldest start among the prompts whose turn runs and the prompts an open call names, so a
+ * call after the turn's end, a word typed meanwhile or a prompt sent meanwhile never restarts it; a scheduled run's line newer than
+ * that starts it again. A call that names no prompt, with no start held, counts from its own start.
+ */
 function turnStart(thread: Thread): number | undefined {
-  const turns = [...thread.prompts].flatMap(([key, status]) =>
-    status === "running" ? (thread.started.get(key) ?? []) : [],
-  );
-  if (turns.length > 0) return turns.reduce((a, b) => Math.max(a, b));
   const calls = openLines(thread).flatMap((line) => {
     const state = lineState(thread, line);
-    return state.is === "running" ? (state.since ?? []) : [];
+    return state.is === "running" ? [{ line, since: state.since }] : [];
   });
-  return calls.length > 0 ? calls.reduce((a, b) => Math.min(a, b)) : undefined;
+  const named = new Set(calls.flatMap(({ line }) => (line.prompt ? [refKey(line.prompt)] : [])));
+  const turns = [...thread.prompts].flatMap(([key, status]) =>
+    status === "running" || named.has(key) ? (thread.started.get(key) ?? []) : [],
+  );
+  // A call that names no prompt, or one whose start is not held, counts from its own start.
+  const own = calls.flatMap(({ line, since }) =>
+    line.prompt && thread.started.has(refKey(line.prompt)) ? [] : (since ?? []),
+  );
+  const starts = [...turns, ...own];
+  if (starts.length === 0) return undefined;
+  const first = starts.reduce((a, b) => Math.min(a, b));
+  if (turns.length === 0) return first;
+  const run = thread.items.findLast((item) => item.item === "message" && isRunLine(thread, item));
+  return run?.item === "message" && run.time > first ? run.time : first;
 }
 
 function read(thread: Thread, folder: string | undefined): Session | undefined {

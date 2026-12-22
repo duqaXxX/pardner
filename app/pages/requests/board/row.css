@@ -1,6 +1,6 @@
 /*
- * A session's row of the board: the icon, the title block, the pill, the buttons, the status tag and the time. The title block is the
- * title, where the session is and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
+ * A session's row of the board: the icon, the title block, the pill, the buttons and the time. The title block is the title, where the
+ * session is, the status tag and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
  * takes nothing after it off the row. With an answer to give the buttons stand on a line of their own, last, and a command with a
  * notice has a line more.
  */
@@ -363,6 +363,12 @@
     overflow: hidden;
   }
 
+  /* The status tag has a line of its own, when the row has one: an empty line takes no room. */
+  & .pd-state-control {
+    grid-area: tag;
+    justify-self: start;
+  }
+
   & .pd-board-detail {
     grid-area: detail;
     width: 100%;
@@ -411,19 +417,16 @@
 }
 
 .pd-board-line:has(> .pd-board-buttons > .pd-board-act:not(.pd-board-stop)):not(.pd-panel *) {
-  grid-template-columns: 16px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "icon title pill tag time"
-    ". where where where where"
-    ". detail detail detail detail"
-    ". answers answers answers answers";
+    "icon title pill time"
+    ". where where where"
+    ". tag tag tag"
+    ". detail detail detail"
+    ". answers answers answers";
 
   & > .pd-board-pill {
     grid-area: pill;
-  }
-
-  & > .pd-state-control {
-    grid-area: tag;
   }
 }
 

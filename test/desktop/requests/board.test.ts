@@ -246,6 +246,13 @@ test("queued rows sent together keep the newest reply first, after a turn", () =
   assert.deepEqual(titles(built(deck).running), ["busy", "b", "a"]);
 });
 
+/** A session answered with no start of its turn held: what a row falls back to its own calls' times for. */
+function unstarted(deck: Deck, text: string, seconds: number, answered: number): Ref {
+  const root = deck.prompt(text, ONE, seconds);
+  deck.answer(root, root, ONE, answered);
+  return root;
+}
+
 const running = (startedAt: number | null) =>
   task("Run: make", {
     status: "in_progress",
@@ -256,8 +263,8 @@ test("the running group is turns, rows with no turn, then queued rows, in any or
   const sessions: ((deck: Deck) => void)[] = [
     (deck) => deck.start(deck.prompt("timed", ONE, 400), ONE, 900),
     (deck) => deck.start(deck.prompt("longer", ONE, 300), ONE, 500),
-    (deck) => deck.line(running(null), deck.ended("background old", ONE, 0, 10), ONE, 310),
-    (deck) => deck.line(running(null), deck.ended("background new", ONE, 20, 30), ONE, 610),
+    (deck) => deck.line(running(null), unstarted(deck, "background old", 0, 10), ONE, 310),
+    (deck) => deck.line(running(null), unstarted(deck, "background new", 20, 30), ONE, 610),
     (deck) => deck.prompt("again", ONE, 800, deck.ended("queued sent first", ONE, 40, 100)),
     (deck) => deck.prompt("again", ONE, 900, deck.ended("queued sent last", ONE, 50, 700)),
   ];
@@ -329,9 +336,68 @@ test("the turn counts from the newest running prompt's start", () => {
   assert.deepEqual(built(deck).running[0]?.time, turn(130));
 });
 
-test("a session running on open lines alone counts from the oldest line's start", () => {
+// MARK: the time of a running row (#577): the work the owner's prompt started, background work included
+
+test("a background call after the prompt's turn ended counts from the prompt's start", () => {
   const deck = new Deck();
-  const root = deck.ended("background", ONE, 0, 10);
+  const root = deck.ended("work", ONE, 0, 10);
+  deck.line(running(5), root, ONE, 11);
+  assert.deepEqual(built(deck).running[0]?.time, turn(1));
+});
+
+test("a word the bot answered while a call runs leaves the time where it was", () => {
+  const deck = new Deck();
+  const root = deck.ended("work", ONE, 0, 10);
+  deck.line(running(5), root, ONE, 11);
+  const word = deck.prompt("/status", ONE, 300, root);
+  deck.start(word, ONE, 301);
+  deck.answer(word, root, ONE, 302);
+  assert.deepEqual(built(deck).running[0]?.time, turn(1));
+});
+
+test("a prompt sent while a turn runs does not restart the time", () => {
+  const deck = new Deck();
+  const root = deck.prompt("first", ONE, 0);
+  deck.start(root, ONE, 1);
+  deck.start(deck.prompt("second", ONE, 50, root), ONE, 51);
+  assert.deepEqual(built(deck).running[0]?.time, turn(1));
+});
+
+test("a new prompt while the first prompt's call still runs counts from the first", () => {
+  const deck = new Deck();
+  const root = deck.ended("work", ONE, 0, 10);
+  deck.line(running(5), root, ONE, 11);
+  deck.start(deck.prompt("again", ONE, 300, root), ONE, 301);
+  assert.deepEqual(built(deck).running[0]?.time, turn(1));
+});
+
+test("a scheduled run's line after the prompt's work started restarts the time at the run", () => {
+  const deck = new Deck();
+  const root = deck.ended("work", ONE, 0, 10);
+  deck.send(1, ONE, BOT, { say: "run", at: at(500) }, 500, { thread: root });
+  deck.line(running(510), root, ONE, 511);
+  assert.deepEqual(built(deck).running[0]?.time, turn(500));
+});
+
+test("an open call with no start held for its prompt counts when it is older than the prompt's turn", () => {
+  const deck = new Deck();
+  const root = unstarted(deck, "background", 0, 5);
+  deck.line(running(10), root, ONE, 11);
+  deck.start(deck.prompt("timed", ONE, 400, root), ONE, 500);
+  assert.deepEqual(built(deck).running[0]?.time, turn(10));
+});
+
+test("a scheduled run's line older than the work's start leaves the time at the start", () => {
+  const deck = new Deck();
+  const root = deck.prompt("work", ONE, 0);
+  deck.send(1, ONE, BOT, { say: "run", at: at(5) }, 5, { thread: root });
+  deck.start(root, ONE, 10);
+  assert.deepEqual(built(deck).running[0]?.time, turn(10));
+});
+
+test("a session with no start held counts from the oldest open line's start", () => {
+  const deck = new Deck();
+  const root = unstarted(deck, "background", 0, 10);
   deck.line(running(300), root, ONE, 310);
   deck.line(running(320), root, ONE, 330);
   const row = built(deck).running[0];
@@ -342,7 +408,7 @@ test("a session running on open lines alone counts from the oldest line's start"
 
 test("an open line with no time leaves the row with no time, after the timed ones", () => {
   const deck = new Deck();
-  deck.line(running(null), deck.ended("background", ONE, 0, 10), ONE, 310);
+  deck.line(running(null), unstarted(deck, "background", 0, 10), ONE, 310);
   deck.start(deck.prompt("timed", ONE, 400), ONE, 900);
   const board = built(deck);
   assert.deepEqual(titles(board.running), ["timed", "background"]);

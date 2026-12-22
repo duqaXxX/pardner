@@ -76,9 +76,8 @@ test("the text of each kind is what the design says: S7, and nothing of a call's
   for (const [kind, body, want, why] of kinds) assert.equal(textOf(1, kind, body), want, why);
 });
 
-test("what the body alone marks as never drawn is skipped: the title, footer, run and guess of a session, a control word and a click on a path", () => {
+test("what the body alone marks as never drawn is skipped: the footer, run and guess of a session, a control word and a click on a path", () => {
   const skipped: [number, string, string][] = [
-    [1, json({ say: "title", markdown: "needle title" }), "the session's title"],
     [1, json({ say: "footer", markdown: "needle" }), "the footer"],
     [1, json({ say: "turn-end", markdown: "needle" }), "the work's end"],
     [1, json({ say: "next", next: "needle" }), "the guess at the next prompt"],
@@ -87,6 +86,32 @@ test("what the body alone marks as never drawn is skipped: the title, footer, ru
     [2, json({ text: "needle", open: true }), "a click on a path"],
   ];
   for (const [kind, body, why] of skipped) assert.equal(textOf(1, kind, body), undefined, why);
+});
+
+test("the session's title is an entry whose text is the title, marked as a title; an empty one, or one outside a thread, is none", () => {
+  const title = json({ say: "title", markdown: "needle title" });
+  const entry = entryFrom(candidate(1, 1, 9), title);
+  assert.equal(entry.text, "needle title");
+  assert.equal(entry.folded, "needle title");
+  assert.equal(entry.title, true);
+  assert.equal(entry.thread, SENDER + hexOf(9, 16));
+  assert.equal(entry.time, 1_700_000_000_001, "the date of the row is the title message's own");
+  assert.equal(textOf(2, 1, json({ say: "title", markdown: "" }), 9), undefined, "a cleared title");
+  assert.equal(textOf(3, 1, title), undefined, "a title with no thread has nothing to open");
+  assert.equal(
+    "title" in entryFrom(candidate(4, 1, 9), say("needle")),
+    false,
+    "a text is no title",
+  );
+  assert.equal(
+    "title" in entryFrom(candidate(5, 1, 9), json({ say: "title", markdown: "" })),
+    false,
+    "an empty title is no title",
+  );
+  const view = candidateView(candidate(6, 1, 9), title);
+  const read = readMessage(view);
+  assert.ok(read);
+  assert.deepEqual(entryOf(read), entryFrom(candidate(6, 1, 9), title), "delivered or opened");
 });
 
 test("a body the conversation hides because of another message is searched all the same (S9)", () => {
@@ -154,7 +179,8 @@ test("a delivered message and the same candidate opened give the same entry", ()
 const named = (n: number): Bytes => Uint8Array.from([n >> 8, n & 255, ...new Array(14).fill(7)]);
 const T0 = 1_700_000_000_000;
 
-test("a candidate crossed as the page gets it, with the text a search opened, reads as the message the link delivers [O1]", () => {
+/** A scripted space with one conversation channel, and `put` to write a message into it as `from`. */
+function world() {
   const s = scene();
   addChannel(s, spaceNonce(platform, s.alice.id));
   const epoch = s.epoch();
@@ -190,6 +216,11 @@ test("a candidate crossed as the page gets it, with the text a search opened, re
     );
     return { position, ref: { device: from.id, name: over.name ?? named(n) } };
   };
+  return { s, put };
+}
+
+test("a candidate crossed as the page gets it, with the text a search opened, reads as the message the link delivers [O1]", () => {
+  const { s, put } = world();
   const first = put(
     s.alice.first,
     { kind: 2, to: s.bot.id },
@@ -234,6 +265,16 @@ test("a candidate crossed as the page gets it, with the text a search opened, re
     assert.ok(mine && theirs);
     // The entry built from the candidate is the entry built from the delivered message: header and text.
     assert.deepEqual(entryFrom(c, text), entryOf(theirs), `position ${c.position}`);
+    // A candidate of a thread names the position of its root, a prompt with no thread; none carries a bot.
+    const root = c.root === undefined ? undefined : delivered.get(c.root);
+    assert.equal(
+      c.root !== undefined,
+      c.thread !== undefined,
+      "a thread's candidate names its root",
+    );
+    if (c.thread)
+      assert.ok(root && root.kind === 2 && !root.thread, "the root is a thread-less prompt");
+    assert.equal("bot" in c, false);
     // A candidate carries no `re` and no `to` (a clear header's other fields): nothing the search reads.
     const { re: _re, to: _to, ...same } = theirs;
     assert.deepEqual(mine, same, "the composed view reads as the delivered one");
@@ -250,4 +291,30 @@ test("a hold's request is no hit: its text is the bot's own question, and the th
   assert.equal(textOf(1, 9, request("hold"), 4), undefined);
   assert.equal(textOf(2, 9, request("permission"), 4), "needle?");
   assert.equal(textOf(3, 9, request("shell"), 4), "needle?");
+});
+
+test("the session's title message is a candidate in every scope: everywhere, one channel and one thread", () => {
+  const { s, put } = world();
+  const first = put(s.alice.first, { kind: 2, to: s.bot.id }, json({ text: "a prompt" }));
+  const title = put(
+    s.bot,
+    { kind: 1, thread: first.ref },
+    json({ say: "title", markdown: "Fix the needle" }),
+  );
+  put(s.alice.first, { kind: 1 }, say("a text of the top"));
+  const r = rig(s, {}, s.alice.first);
+  r.connect(0, 0);
+  const scopes = [
+    ["everywhere", {}],
+    ["one channel", { channel: s.channel }],
+    ["one thread", { channel: s.channel, root: first.ref }],
+  ] as const;
+  for (const [what, scope] of scopes) {
+    const list = r.link.searchCandidates(scope, {}, 1);
+    assert.ok(Array.isArray(list), what);
+    const at = list.find((c) => c.position === title.position);
+    assert.ok(at, `the title message is a candidate: ${what}`);
+    assert.equal(at.kind, 1);
+    assert.deepEqual(at.thread, first.ref, what);
+  }
 });

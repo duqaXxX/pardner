@@ -21,6 +21,8 @@ export interface Entry {
   readonly text?: string;
   /** `text` folded, kept beside it so that a second run matches without folding again. */
   readonly folded?: string;
+  /** The message is a session's title (the text is the title): the thread's own name, which no row of the thread draws. Only the newest of a thread counts as its title. */
+  readonly title?: true;
 }
 
 /** A candidate's header and what the link opened, as the view a delivered message is: ids as bytes, which `readMessage` takes. */
@@ -39,15 +41,16 @@ export function candidateView(c: Candidate, text: string): unknown {
 }
 
 /**
- * The text S7 searches in a message, absent for one that is never a row or has none: the session's title, footer, scheduled run and guess, a control word, a click on a path, a
+ * The text S7 searches in a message, absent for one that is never a row or has none: the session's footer, scheduled run and guess, a control word, a click on a path, a
  * hold's request (the bot's own question, which the thread draws no more once sent anyway, #575) and the
- * kinds the search does not read. Bodies the conversation hides because of another message are searched like any other (S9).
+ * kinds the search does not read. The session's title of a thread is searched, as the thread's name, though no row draws it (an empty one, or one with no thread to open, has no text).
+ * Bodies the conversation hides because of another message are searched like any other (S9).
  */
 export function searchable(m: Message | undefined): string | undefined {
   if (!m) return undefined;
   switch (m.kind) {
     case 1:
-      if (m.sessionText) return undefined;
+      if (m.sessionText) return titleOf(m);
       break;
     case 2:
       if (m.control || m.open) return undefined;
@@ -78,12 +81,27 @@ export function searchable(m: Message | undefined): string | undefined {
   }
 }
 
-const withText = (entry: Omit<Entry, "text" | "folded">, text: string | undefined): Entry =>
-  text === undefined ? entry : { ...entry, text, folded: fold(text) };
+/** The title a session's title message of a thread carries, none for any other message and for a title that is empty. */
+const titleOf = (m: Message): string | undefined =>
+  m.thread !== undefined && m.sessionText?.is === "title" ? m.sessionText.title : undefined;
+
+const withText = (
+  entry: Omit<Entry, "text" | "folded" | "title">,
+  text: string | undefined,
+  title = false,
+): Entry =>
+  text === undefined
+    ? entry
+    : { ...entry, text, folded: fold(text), ...(title && { title: true as const }) };
+
+/** Whether `text`, the search's text of `m`, is a session's title: the only text a title message has. */
+const isTitle = (m: Message | undefined, text: string | undefined): boolean =>
+  text !== undefined && m?.sessionText?.is === "title";
 
 /** The entry of a message the screens were delivered. */
-export const entryOf = (m: Message): Entry =>
-  withText(
+export const entryOf = (m: Message): Entry => {
+  const text = searchable(m);
+  return withText(
     {
       key: m.key,
       sender: m.sender,
@@ -93,12 +111,16 @@ export const entryOf = (m: Message): Entry =>
       kind: m.kind,
       time: m.time,
     },
-    searchable(m),
+    text,
+    isTitle(m, text),
   );
+};
 
 /** The entry of a candidate the link opened to `text`, its header read from the candidate (the clear header, checked by the link). */
-export const entryFrom = (c: Candidate, text: string): Entry =>
-  withText(
+export const entryFrom = (c: Candidate, text: string): Entry => {
+  const m = readMessage(candidateView(c, text));
+  const searched = searchable(m);
+  return withText(
     {
       key: c.sender + c.name,
       sender: c.sender,
@@ -108,5 +130,7 @@ export const entryFrom = (c: Candidate, text: string): Entry =>
       kind: c.kind,
       time: c.time,
     },
-    searchable(readMessage(candidateView(c, text))),
+    searched,
+    isTitle(m, searched),
   );
+};
