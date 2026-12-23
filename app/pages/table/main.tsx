@@ -13,6 +13,7 @@ import { Table } from "../shared/markdown/table.tsx";
 import { showAppearance } from "../shared/theme.ts";
 import { markdownOf, tableOf, titleOf } from "./source.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import "../shared/markdown/view.css";
 import "./table.css";

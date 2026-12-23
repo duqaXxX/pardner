@@ -481,6 +481,25 @@ test("a channel listed while a go runs gets its first page in the go that follow
   assert.ok(r.source.asked.includes(THIRD));
 });
 
+// The phone's Sessions tabs: the go of one channel ends on another's board, with `Done` folded.
+for (const [last, moves] of [
+  ["answered", true],
+  ["stuck", false],
+] as const)
+  test(`a channel listed while a go runs gets its first page, the go's last page ${last}`, async () => {
+    const r = rig();
+    provide(r, [CHANNEL]);
+    r.source.moves = moves;
+    await heldBoard(r, () => {
+      r.history.setBoard(undefined);
+      r.history.show(undefined);
+      provide(r, [SECOND]);
+      r.history.showBoard();
+    });
+    assert.deepEqual(r.source.asked, [CHANNEL, SECOND]);
+    assert.equal(r.state().boardAsking, false);
+  });
+
 test("a restart while the board reads a home asks that channel's first page again", async () => {
   const r = rig();
   r.history.setBoard(() => ({

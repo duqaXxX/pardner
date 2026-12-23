@@ -89,6 +89,16 @@ export function followThreadLink(
   host.onPresent((present) => put({ present }));
 }
 
+/** Puts the link's phase, what a thread reads of it and the relay's answer into `put` as the events arrive. */
+export function followAppLink(
+  host: Pick<HostApi, "onPhase" | "onLight" | "onDevices" | "onChannels" | "onPresent" | "onRelay">,
+  put: (change: Partial<LinkState>) => void,
+) {
+  host.onPhase((phase) => put({ phase }));
+  followThreadLink(host, put);
+  host.onRelay(({ reachable, relay }) => put({ reachable, ...(relay && { relay }) }));
+}
+
 /** A value and its listeners, as `useSyncExternalStore` takes them. */
 export function held<T extends object>(initial: T) {
   let value = initial;
@@ -196,9 +206,7 @@ function startLink(host: HostApi, choice: ReturnType<typeof threadChoice>) {
     light: FIRST_LIGHT,
     reachable: false,
   });
-  host.onPhase((phase) => state.put({ phase }));
-  followThreadLink(host, state.put);
-  host.onRelay(({ reachable, relay }) => state.put({ reachable, ...(relay && { relay }) }));
+  followAppLink(host, state.put);
   host.onVersions(({ appUpdate }) => state.put({ ...(appUpdate && { appUpdate }) }));
   const opened = () =>
     void host

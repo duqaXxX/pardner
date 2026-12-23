@@ -7,9 +7,10 @@
  * integrity check has no anchor without a real signature (design 6). Beside the menu bar item's
  * committed images, the app holds what the pack builds itself, in a folder of its own that is
  * removed after: the pages and the preload by Vite, the main process and the link as JavaScript
- * compiled by `tsc` (design 3.3), so that no `.ts` file ships, and the link's key store addon
- * (`desktop/native/build.sh`), so that a stale build in `desktop/out/` cannot be packed. The app is
- * left under `desktop/out/` unless a folder is given; a copy of the same name there is replaced.
+ * compiled by `tsc` (design 3.3), so that no `.ts` file ships, and the two addons, the link's key
+ * store and the main process's QR code (`desktop/native/build.sh`), so that a stale build in
+ * `desktop/out/` cannot be packed. The app is left under `desktop/out/` unless a folder is given; a
+ * copy of the same name there is replaced.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -40,7 +41,7 @@ export type SetName = keyof typeof SETS;
 
 /**
  * Builds the pages and the preload (Vite), compiles the main process and the link (`tsc`) and builds
- * the addon into `stage`. The environment has no `NODE_ENV`: a test run sets it, and React would
+ * the addons into `stage`. The environment has no `NODE_ENV`: a test run sets it, and React would
  * build its development runtime.
  */
 function build(stage: string): void {
@@ -82,6 +83,11 @@ function build(stage: string): void {
     ...env,
     PATH: `${dirname(process.execPath)}${delimiter}${env.PATH}`,
   });
+  // The QR code's goes beside the main process, which alone loads it (`main/qr-code.ts`): the link's
+  // folder holds the key store's alone.
+  const own = join(stage, "main-js", "desktop", "out", "native");
+  mkdirSync(own, { recursive: true });
+  renameSync(join(addon, "qrcode.node"), join(own, "qrcode.node"));
 }
 
 /**

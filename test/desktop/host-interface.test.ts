@@ -19,6 +19,7 @@ import {
   MAX_FILES,
   MAX_PICTURE_SOURCE,
   MAX_THUMBNAIL,
+  opensTables,
   type Phase,
   REQUESTS,
   senderMayCall,
@@ -485,7 +486,7 @@ test("link:sync is a request to the link with no argument, sent by every kind th
       .filter(([, window]) => (window.may as readonly string[]).includes("link:sync"))
       .map(([name]) => name)
       .sort(),
-    ["composer", "form", "issue", "main", "menu-panel", "settings", "thread"],
+    ["composer", "form", "issue", "main", "menu-panel", "phone", "settings", "thread"],
   );
   // The bound window sends it with no channel or bot to check.
   assert.equal(senderMayCall("issue", OWN, "link:sync", undefined), true);
@@ -707,11 +708,11 @@ test("the recovery key is not in any event: the window that shows it asks for it
     ),
     ["main"],
   );
-  // `link:phase` goes to the window that shows the pairing screens alone; the menu panel hears
-  // only whether the app is ready.
+  // `link:phase` goes to the windows that show the pairing screens alone, the Mac's and the phone's;
+  // the menu panel hears only whether the app is ready.
   assert.deepEqual(
     kinds.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes("link:phase")),
-    ["main"],
+    ["main", "phone"],
   );
   assert.deepEqual(
     kinds.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes("link:gate")),
@@ -1032,7 +1033,7 @@ test("a thread's note is channels:send's, up to 500 code points, and the main an
     );
 });
 
-test("a thread's state is channels:send's, one of four values, and the main and thread windows' alone", () => {
+test("a thread's state is channels:send's, one of four values, and the main window's, a thread's and the phone's alone", () => {
   const send = REQUESTS["channels:send"].arg;
   const message = { is: "state", channel: ID, thread: REF, state: "done" };
   for (const state of ["active", "verify", "publish", "done"])
@@ -1047,7 +1048,7 @@ test("a thread's state is channels:send's, one of four values, and the main and 
   for (const kind of Object.keys(WINDOWS) as WindowKind[])
     assert.equal(
       senderMayCall(kind, OWN, "channels:send", { message }),
-      kind === "main" || kind === "thread",
+      kind === "main" || kind === "thread" || kind === "phone",
       `${kind}`,
     );
 });
@@ -1130,14 +1131,22 @@ const NOT_A_THREADS: readonly string[] = [
   "composer:setup",
   "composer:start",
 ];
+/** The phone has no attachments, no panel's item and no composer window yet. */
+const NOT_A_PHONES: readonly string[] = [
+  "composer:attach",
+  "composer:remove",
+  "composer:tick",
+  "composer:address",
+];
 
-test("the composer's messages are the main process's, sent by the main and composer windows, by a thread's but for what its composer never sends, and by no other, and its event is not a state", () => {
+test("the composer's messages are the main process's, sent by the main and composer windows and the phone's page, by a thread's but for what its composer never sends, and by no other, and its event is not a state", () => {
   for (const channel of COMPOSER) {
     assert.equal(REQUESTS[channel].to, "main", channel);
     for (const kind of Object.keys(WINDOWS) as WindowKind[]) {
       const sender =
         kind === "main" ||
         kind === "composer" ||
+        (kind === "phone" && !NOT_A_PHONES.includes(channel)) ||
         (kind === "thread" && !NOT_A_THREADS.includes(channel));
       assert.equal(
         (WINDOWS[kind].may as readonly string[]).includes(channel),
@@ -1162,7 +1171,7 @@ test("the composer's messages are the main process's, sent by the main and compo
       .filter(([, window]) => (window.hears as readonly string[]).includes("composer:changed"))
       .map(([name]) => name)
       .sort(),
-    ["composer", "main", "thread"],
+    ["composer", "main", "phone", "thread"],
   );
   assert.equal(EVENT_METHODS["composer:changed"], "onComposerChanged");
 });
@@ -1269,7 +1278,7 @@ test("settings may ask to pair again, print is the main window's alone, and a pi
   const kinds = Object.keys(WINDOWS) as WindowKind[];
   const may = (channel: keyof typeof REQUESTS, argument: unknown) =>
     kinds.filter((kind) => senderMayCall(kind, null, channel, argument));
-  assert.deepEqual(may("pairing:pair-again", undefined), ["main", "settings"]);
+  assert.deepEqual(may("pairing:pair-again", undefined), ["main", "settings", "phone"]);
   assert.deepEqual(may("window:print", undefined), ["main"]);
   assert.deepEqual(may("picture:convert", { bytes: new Uint8Array(1) }), ["settings", "form"]);
   assert.deepEqual([REQUESTS["window:print"].to, REQUESTS["window:print"].arg], ["main", null]);
@@ -1280,6 +1289,15 @@ test("settings may ask to pair again, print is the main window's alone, and a pi
     senderMayCall("form", setup, "picture:convert", { bytes: new Uint8Array(1) }),
     false,
   );
+});
+
+test("the QR code of a join code is drawn by the main process, for Settings alone", () => {
+  const kinds = Object.keys(WINDOWS) as WindowKind[];
+  assert.deepEqual(
+    kinds.filter((kind) => senderMayCall(kind, null, "devices:qr", { text: "t" })),
+    ["settings"],
+  );
+  assert.equal(REQUESTS["devices:qr"].to, "main");
 });
 
 test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the main window hears them for the app's own update, the form window hears them for the Edit bot form's version, the composer asks the notice", () => {
@@ -1403,12 +1421,12 @@ test("the message window is a form bound to its channel alone, which no set-up r
   assert.equal(setupOf("form", binding), undefined);
 });
 
-test("start:send is the form kind's, bound or not to a bot, and taken only from a bound form that is no set-up", () => {
+test("start:send is the form kind's and the phone's, and a form sends it only when bound and no set-up", () => {
   const kinds = Object.keys(WINDOWS) as WindowKind[];
   const send = { choice: START };
   assert.deepEqual(
     kinds.filter((kind) => (WINDOWS[kind].may as readonly string[]).includes("start:send")),
-    ["form"],
+    ["form", "phone"],
   );
   assert.equal(REQUESTS["start:send"].to, "main");
   assert.equal(senderMayCall("form", { channel: ID }, "start:send", send), true);
@@ -1416,8 +1434,9 @@ test("start:send is the form kind's, bound or not to a bot, and taken only from 
   // The create and rename forms have no binding, and a set-up's binding names its bot: neither sends it.
   assert.equal(senderMayCall("form", null, "start:send", send), false);
   assert.equal(senderMayCall("form", { channel: ID, bot: OTHER }, "start:send", send), false);
+  // The phone's page draws the message screen itself; the main process answers it only while that screen shows.
   for (const kind of kinds.filter((kind) => kind !== "form"))
-    assert.equal(senderMayCall(kind, { channel: ID }, "start:send", send), false, kind);
+    assert.equal(senderMayCall(kind, { channel: ID }, "start:send", send), kind === "phone", kind);
   for (const bad of [
     { choice: { ...START, mode: "bypass", plan: false } },
     { choice: null },
@@ -1426,12 +1445,12 @@ test("start:send is the form kind's, bound or not to a bot, and taken only from 
     assert.equal(REQUESTS["start:send"].arg.is(bad), false, inspect(bad));
 });
 
-test("composer:start is the main and composer windows' alone, as composer:setup is", () => {
+test("composer:start is the main and composer windows' and the phone's, as composer:setup is", () => {
   const kinds = Object.keys(WINDOWS) as WindowKind[];
   const argument = { place: COMPOSER_PLACE, bot: ID };
   assert.deepEqual(
     kinds.filter((kind) => senderMayCall(kind, null, "composer:start", argument)).sort(),
-    ["composer", "main"],
+    ["composer", "main", "phone"],
   );
   for (const bad of [{ place: COMPOSER_PLACE }, { bot: ID }, { place: COMPOSER_PLACE, bot: "x" }])
     assert.equal(REQUESTS["composer:start"].arg.is(bad), false, inspect(bad));
@@ -1472,6 +1491,14 @@ test("the devices kept on a recovery's list are as many as the list showed: the 
   assert.equal(answer.is(kept(300)), true, "more than 256 ticked rows");
   assert.equal(answer.is(kept(65_536)), true);
   assert.equal(answer.is(kept(65_537)), false, "the shape's own bound");
+});
+
+test("a table's own window is offered only where the page may open it", () => {
+  const offered = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
+    opensTables(WINDOWS[kind].origin),
+  );
+  // The phone's page opens a set-up's screen alone, and a form's window a set-up of its channel alone.
+  assert.deepEqual(offered, ["main", "settings", "menu-panel", "thread"]);
 });
 
 // A thread's agent is read in place (#617), in the thread's own window too, which names the Panels channel and checks it is private.

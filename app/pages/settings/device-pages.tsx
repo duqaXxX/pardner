@@ -4,7 +4,14 @@
  * and Return presses the page's button, as a default button does; a held Return presses nothing twice, so
  * that no device is added or removed unseen.
  */
-import { type MouseEvent, type ReactNode, useEffect, useId, useSyncExternalStore } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "../shared/components/button.tsx";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingSnapshot } from "../shared/reading/store.ts";
@@ -57,9 +64,25 @@ function Value({ title, variable, value }: { title: string; variable: string; va
   );
 }
 
+/** The three values as a QR code, which the iPhone's join screen scans. */
+function Scan({ png }: { png: Uint8Array }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const made = URL.createObjectURL(new Blob([png.slice()], { type: "image/png" }));
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [png]);
+  return (
+    <div className="pd-settings-field">
+      <h3>Scan with your iPhone</h3>
+      {url && <img className="pd-devices-qr" src={url} alt="QR code of the three values" />}
+    </div>
+  );
+}
+
 function AddPage({ state }: { state: DevicesPaneState }) {
   const hint = useId();
-  const { handoff, pasted, candidate, refusal, owner, checking, addAsked } = state;
+  const { handoff, qr, pasted, candidate, refusal, owner, checking, addAsked } = state;
   const under = refusal?.field ? refusal.line : undefined;
   return (
     <>
@@ -71,6 +94,8 @@ function AddPage({ state }: { state: DevicesPaneState }) {
           <Value title="Person id" variable="RELAY_OWNER" value={handoff.person} />
         </>
       )}
+      {/* Gone while a candidate is compared: the code has been scanned by then. */}
+      {owner === "Devices" && !candidate && qr && <Scan png={qr.png} />}
       <div className="pd-settings-field">
         <h3>Pairing string</h3>
         <input

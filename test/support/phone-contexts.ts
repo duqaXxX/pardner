@@ -350,6 +350,7 @@ export class Phone {
       system: {
         writeText: () => {},
         openExternal: () => {},
+        checkedLink: () => undefined,
         share: () => {},
         scanCode: () => {},
       },

@@ -6,6 +6,7 @@
 import "./problems.ts";
 import { createRoot } from "react-dom/profiling";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import type { HostApi, MenuItem } from "../../../../app/host-interface.ts";
 import { createReveal } from "../../../../app/pages/shared/column/reveal.ts";

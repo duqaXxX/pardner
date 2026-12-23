@@ -3,13 +3,16 @@
  * first asked and told what the main process says of their place. What a panel's composer queued is told to the channel's others, which
  * then draw none of it. `stop` is the one function the activity row and a board row call (plan 5.8).
  */
+
 import { opensThread, placeKey } from "../../../composer-rules.ts";
-import type { HostApi } from "../../../host-interface.ts";
+import type { Device, HostApi } from "../../../host-interface.ts";
+import type { ReadingStore } from "../../shared/reading/store.ts";
 import { canCommand, stop as stopWord } from "../model/control.ts";
 import type { Place } from "../model/place.ts";
 import type { Claims } from "../model/rows.ts";
 import { type Controller, createController, type World } from "./controller.ts";
 import { createPart, type FieldPart, type PartDeps, type PartHost } from "./field-part.ts";
+import type { LinkStore } from "./hooks.ts";
 
 export interface ComposersDeps {
   host: PartHost & Pick<HostApi, "onComposerChanged" | "moveDraft">;
@@ -24,12 +27,33 @@ export interface ComposersDeps {
   expand?: (place: Place) => void;
   /** Opens a channel's settings window, for a bare `/bind`; a window that may not open one has none and shows a notice. */
   openSettings?: (channel: string) => void;
+  /** The device a refusal's line names; the Mac where none. */
+  device?: Device;
   /**
    * Hears a send of a channel's own composer that opens a thread, when it starts; what it gives back is told once how it ended: the
    * message's name, or nothing when it was not queued.
    */
   sending?: (channel: string) => (name: string | undefined) => void;
 }
+
+/** A composer's `world` and `changes` over a page's reading and link stores. */
+export const composerSources = (
+  reading: Pick<ReadingStore, "subscribe" | "snapshot">,
+  link: LinkStore,
+): Pick<ComposersDeps, "world" | "changes"> => ({
+  world: () => {
+    const { devices, channels } = link.get();
+    return { reading: reading.snapshot().reading, devices, channels };
+  },
+  changes: (listener) => {
+    const offReading = reading.subscribe(listener);
+    const offLink = link.subscribe(listener);
+    return () => {
+      offReading();
+      offLink();
+    };
+  },
+});
 
 /** The Stop of a session: whether it can be pressed, and its press. */
 export interface Stopper {
@@ -131,6 +155,7 @@ export function createComposers(deps: ComposersDeps): Composers {
         changes: deps.changes,
         frame,
         ...(deps.openSettings && { openSettings: deps.openSettings }),
+        ...(deps.device && { device: deps.device }),
       });
       controllers.set(key, controller);
       const { channel } = place;

@@ -4,12 +4,13 @@
  * appears where an `OK` was clicked. The words are `ask.ts`'s and `deletions.ts`'s.
  */
 import { useSyncExternalStore } from "react";
+import type { Device } from "../../../host-interface.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { askText, askTitle } from "./ask.ts";
 import { type Deletions, failureText, failureTitle } from "./deletions.ts";
 
 /** The alert the model has to show now, or nothing: a window mounts it once. */
-export function DeletionAlerts({ deletions }: { deletions: Deletions }) {
+export function DeletionAlerts({ deletions, device }: { deletions: Deletions; device?: Device }) {
   const { ask, failure } = useSyncExternalStore(deletions.subscribe, deletions.snapshot);
   // A key for each question and one for the failure: an alert closes before the next one opens, which takes the focus
   // as a dialog that just opened, so a question never inherits a focus left on the one it replaces.
@@ -42,7 +43,7 @@ export function DeletionAlerts({ deletions }: { deletions: Deletions }) {
         onConfirm={deletions.acknowledge}
         onCancel={deletions.acknowledge}
       >
-        {failureText(failure)}
+        {failureText(failure, device)}
       </Dialog>
     );
   return null;

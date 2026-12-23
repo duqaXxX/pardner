@@ -1,9 +1,10 @@
 /**
  * The composer's drafts (P7 plan 5.5 and 5.9): one for each place, kept by the main process in memory so that a closed window loses
  * none. An exception to design 3.1, by the owner's decision of 2026-12-09:
- * the text, the label and the files of messages not yet sent stay here until they go, and nothing is written to disk or printed
- * (invariant 3). The keys stay in the link. A panel place's draft also holds the items its panel ticked, which are written into the
- * message it sends or holds.
+ * the text, the label and the files of messages not yet sent stay here until they go, and nothing is printed (invariant 3). The Mac
+ * writes nothing of them to disk; the phone writes their text and label to one file (`drafts-file.ts`, iPhone app design, M10). The
+ * keys stay in the link. A panel place's draft also holds the items its panel ticked, which are written into the message it sends or
+ * holds.
  *
  * A place has the draft, the sends in flight or failed (its entries) and the windows that asked for it. The draft has a generation:
  * the page sets its text with the one it was told last, and a set that carries an older one is dropped, so that a late set of a
@@ -14,6 +15,7 @@
  * message names and the rest go), the call's answer, a drop. A picture is a held file like any other: the draft's files are one list in the
  * order of arrival, and the page shows its pictures apart from the text.
  */
+
 import {
   blank,
   composedWith,
@@ -36,6 +38,7 @@ import {
   UNTYPED,
   uniqueNames,
 } from "../composer-rules.ts";
+import type { Device } from "../host-interface.ts";
 import {
   type ArgOf,
   type DraftFile,
@@ -112,6 +115,13 @@ interface Where {
   readonly entries: Kept[];
   /** The windows that asked for this place: they hear its changes. */
   readonly windows: Set<number>;
+}
+
+/** A draft as the phone's file holds it: its place, its text and the bot its label names. */
+export interface SavedDraft {
+  place: PlaceRef;
+  text: string;
+  label?: string;
 }
 
 /** A file a pick read: its name, its type and its bytes. */
@@ -195,14 +205,21 @@ export interface Drafts {
   forgetChannel(channel: string): void;
   /** Drops the places that answer in a thread, the panel's own included. */
   forgetThread(channel: string, thread: string): void;
+  /**
+   * The unsent text of each place, for the phone's file (iPhone app design, M10): the draft's, with a message held for a set-up in
+   * front of it as `putBack` joins them. A send in flight and a failed one are rows, no drafts; a file's bytes are never written.
+   */
+  saved(): SavedDraft[];
+  /** Puts the drafts a file held into their places, but where a text was typed meanwhile; the windows that show a place are told. */
+  load(saved: readonly SavedDraft[]): void;
   /** What the store holds, counted from its own records: the bytes of files and thumbnails, the files, the entries and the places. */
   stats(): { bytes: number; files: number; entries: number; places: number };
 }
 
 /**
  * Whether the drafts go at `phase`: every phase but `paired` and a failed fault.
- * `restart`: a `starting` that is the link's process coming back, which ends no pairing; the link
- * client marks it (`main/link-client.ts`).
+ * `restart`: a `starting` that ends no pairing, as the link client marks it (`main/link-client.ts`):
+ * the link's process coming back, and every one on the phone.
  */
 export function dropsDrafts(phase: Phase, restart = false): boolean {
   if (phase.is === "paired" || (phase.is === "fault" && phase.kind === "failed")) return false;
@@ -252,6 +269,10 @@ export interface DraftsDeps {
   windowOpen?(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one: at the call of a send. */
   closeWindow?(place: PlaceRef): void;
+  /** A draft's text or label may have changed: the phone's file follows (M10). */
+  changed?(): void;
+  /** The device a refusal's line names; the Mac where none. */
+  device?: Device;
 }
 
 /** The store of drafts. */
@@ -265,8 +286,8 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   // windows were told is the one the page's first `set` must carry. Holds no bytes.
   const dropped = new Map<string, Slot>();
 
-  /** The place of a request that makes one: `draft`, `set` and `attach`. */
-  const at = (from: Sender, place: PlaceRef): Where => {
+  /** The place, made when there is none. */
+  const made = (place: PlaceRef): Where => {
     const key = keyOf(place);
     let where = places.get(key);
     if (where === undefined) {
@@ -280,6 +301,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       dropped.delete(key);
       places.set(key, where);
     }
+    return where;
+  };
+  /** The place of a request that makes one: `draft`, `set` and `attach`. */
+  const at = (from: Sender, place: PlaceRef): Where => {
+    const where = made(place);
     where.windows.add(from.id);
     return where;
   };
@@ -316,6 +342,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   const tell = (where: Where) => {
     for (const id of where.windows)
       deps.router.deliverTo(id, "composer:changed", { place: where.ref, state: stateOf(where) });
+    deps.changed?.();
   };
   /** The draft's items are `items`, ticked on `source`; with none it holds neither. */
   const tickedOn = (draft: Slot, source: ArgOf<"composer:tick">["source"], items: TickedItem[]) => {
@@ -358,7 +385,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   function answered(where: Where, kept: Kept, sent: Sent | undefined) {
     if (!live(where, kept)) return;
     kept.files = [];
-    const line = sent === undefined ? SENT_THREW : failureLine(sent);
+    const line = sent === undefined ? SENT_THREW : failureLine(sent, deps.device);
     if (line === undefined && sent?.is === "queued") {
       kept.entry = { ...kept.entry, phase: "queued", name: sent.name };
     } else {
@@ -476,6 +503,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       draft.text = text;
       if (label === undefined) delete draft.label;
       else draft.label = label;
+      deps.changed?.();
       return { kept: true, generation };
     },
 
@@ -824,6 +852,24 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     forgetThread(channel, thread) {
       for (const [key, where] of [...places])
         if (where.ref.channel === channel && where.ref.thread === thread) drop(key, where);
+    },
+
+    saved: () =>
+      [...places.values()].flatMap(({ ref, draft, held }) => {
+        const { text, label } = held === undefined ? draft : putBack(held, draft);
+        return text === "" ? [] : [{ place: ref, text, ...(label !== undefined && { label }) }];
+      }),
+
+    load(saved) {
+      for (const { place, text, label } of saved) {
+        const where = made(place);
+        const { draft } = where;
+        if (draft.text !== "") continue;
+        draft.text = text;
+        if (label !== undefined) draft.label = label;
+        draft.generation = ++clock;
+        tell(where);
+      }
     },
 
     stats() {

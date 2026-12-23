@@ -16,15 +16,15 @@ type RemovalRefused = NonNullable<Results["devices:confirm-removal"]["refused"]>
 /** The word for a device's kind. */
 export const kindName = (kind: DeviceRow["kind"]) => (kind === "bot" ? "Bot" : "App");
 
-/** The active Macs, newest first: what the Devices pane lists. The bots are the Bots pane's. */
-export const macs = (devices: DevicesState): DeviceRow[] =>
+/** The active Macs and iPhones, newest first: what the Devices pane lists. The bots are the Bots pane's. */
+export const apps = (devices: DevicesState): DeviceRow[] =>
   devices.rows.filter((row) => row.kind === "app" && row.active);
 
 /** What a removal offers: every active device but this Mac, bots too. */
 export const choices = (devices: DevicesState): DeviceRow[] =>
   devices.rows.filter((row) => row.active && !row.isThisMac);
 
-/** The name a row shows: a bot's as everywhere else, none when only its short id names it; a Mac's label. */
+/** The name a row shows: a bot's as everywhere else, none when only its short id names it; an app's label. */
 export const shownName = (row: DeviceRow, reading: ReadingState): string | undefined =>
   row.kind === "bot" ? namedBot(row.id, reading, row.label) : row.label;
 
@@ -116,7 +116,7 @@ export function addingNote({
 export const addIntro = (owner: DevicePane): string =>
   owner === "Bots"
     ? "On the bot's machine, give these three values: pardner setup asks for them as RELAY_ADDRESS, RELAY_KEY and RELAY_OWNER."
-    : "On the new Mac, choose I already use Pardner on another device on its first screen, and give these three values.";
+    : "On the new Mac or iPhone, choose I already use Pardner on another device on its first screen, and give these three values.";
 
 /** Where the pairing string comes from. */
 export const addHint = (owner: DevicePane): string =>

@@ -1,10 +1,12 @@
 import { join } from "node:path";
 import type { Plugin, UserConfig } from "vite";
+import { PAGE_BUILD } from "../../app/pages/build-options.ts";
 
 const PAGES = join(import.meta.dirname, "..", "..", "app", "pages");
 
 // One page for each window kind that has one: the main window's at the root, the others in the folder
-// `WINDOWS` names (`app://form/` serves `form/index.html`). A part that builds a kind adds its line. Only
+// `WINDOWS` names (`app://form/` serves `form/index.html`). A part that builds a kind adds its line; the
+// kind `phone` is the iPhone app's, which `ios/build-resources.ts` builds. Only
 // for the app's own pages: the test builds take this configuration with a root and entries of their own.
 const pageKinds: Plugin = {
   name: "pardner-page-kinds",
@@ -33,16 +35,11 @@ const pageKinds: Plugin = {
 export default {
   root: PAGES,
   plugins: [pageKinds],
-  // The app's scheme serves the files, so every address in the built page is relative.
-  base: "./",
+  base: PAGE_BUILD.base,
   build: {
     // Relative to `root`: `desktop/out/pages`, which git ignores.
     outDir: "../../desktop/out/pages",
     emptyOutDir: true,
-    // Vite's default inlines an asset under 4 KiB as a `data:` address, which the content policy
-    // (`img-src 'self' blob:`, `font-src 'self'`) refuses; the scheme serves it as a file instead.
-    assetsInlineLimit: 0,
-    // The polyfill is for old browsers and makes requests the policy (`connect-src 'none'`) blocks.
-    modulePreload: { polyfill: false },
+    ...PAGE_BUILD.build,
   },
 } satisfies UserConfig;

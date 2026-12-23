@@ -38,9 +38,11 @@ export const STOPPED_ADVICE =
 
 const NOT_READY = { refused: "notReady" } as const;
 const ENDED = { is: "ended" } as const;
+/** For a request none of whose answers can say that no link read it: it is refused, and its page says it failed. */
+export const REFUSED = Symbol("refused");
 
 /** The answer to each request while no link can give one. */
-export const DOWN: { readonly [C in LinkChannel]: Results[C] } = {
+export const DOWN: { readonly [C in LinkChannel]: Results[C] | typeof REFUSED } = {
   "pairing:set-up": NOT_READY,
   "pairing:retype-secret": NOT_READY,
   "pairing:cancel": {
@@ -51,6 +53,8 @@ export const DOWN: { readonly [C in LinkChannel]: Results[C] } = {
   "pairing:retry": false,
   "pairing:join": NOT_READY,
   "pairing:recover": NOT_READY,
+  // `null` would say that the text is no join code.
+  "pairing:read-code": REFUSED,
   "pairing:answer-devices": false,
   "pairing:answer-new-key": NOT_READY,
   "pairing:another-key": undefined,
@@ -97,7 +101,8 @@ interface Pending {
 /**
  * Forks the link and gives it `init`; call it once the app is ready. A phase is published with `restart` when it is a `starting` that is the
  * link's process coming back, which ends no pairing: the client's own after a process ended (or that `pairing:retry` forks), and the first
- * `starting` a process it forked again tells before any other phase (a replay of the same restart).
+ * `starting` a process it forked again tells before any other phase (a replay of the same restart). `startingKeeps` says so of every
+ * `starting`.
  */
 export function createLinkClient(deps: {
   fork(): LinkProcess;
@@ -105,6 +110,11 @@ export function createLinkClient(deps: {
   monotonic: MainHost["monotonic"];
   timer: MainHost["timer"];
   init: Omit<Extract<ToLink, { is: "init" }>, "is">;
+  /**
+   * No `starting` ends a pairing for the app's drafts: the phone's leave when the pairing ends and at nothing else (design M7,
+   * M10), and its cold start and `pairing:retry` pass through `starting`.
+   */
+  startingKeeps?: boolean;
   router: Pick<Router, "deliver" | "deliverTo"> & {
     publishPhase(phase: Phase, restart?: boolean): void;
   };
@@ -120,11 +130,17 @@ export function createLinkClient(deps: {
   let stopping: Promise<void> | undefined;
   let patience: (() => void) | undefined;
   let stopped: (() => void) | undefined;
-  // A process ended or was forked by a retry, and it has not yet told a phase other than `starting`.
+  // A process ended or was forked by a retry, and no phase other than `starting` has been told.
   let returning = false;
 
+  function down(channel: LinkChannel): unknown {
+    const answer = DOWN[channel];
+    if (answer !== REFUSED) return answer;
+    return Promise.reject(new Refusal(channel, "the link is not running"));
+  }
+
   function answerDown(): void {
-    for (const { channel, resolve } of pending.values()) resolve(DOWN[channel]);
+    for (const { channel, resolve } of pending.values()) resolve(down(channel));
     pending.clear();
   }
 
@@ -172,7 +188,10 @@ export function createLinkClient(deps: {
       // The router reads `is` to pick the gate: a payload without it would throw here.
       if (typeof (payload as Partial<Phase> | null)?.is === "string") {
         const phase = payload as Phase;
-        router.publishPhase(phase, returning && phase.is === "starting");
+        router.publishPhase(
+          phase,
+          phase.is === "starting" && (returning || deps.startingKeeps === true),
+        );
         if (phase.is !== "starting") returning = false;
       }
     } else if (to === undefined) router.deliver(event, payload as never);
@@ -211,9 +230,9 @@ export function createLinkClient(deps: {
   }
 
   function call(channel: LinkChannel, from: Sender, argument: unknown): unknown {
-    if (stopping) return DOWN[channel];
+    if (stopping) return down(channel);
     const link = child;
-    if (!link) return channel === "pairing:retry" ? retry() : DOWN[channel];
+    if (!link) return channel === "pairing:retry" ? retry() : down(channel);
     const id = ++calls;
     return new Promise((resolve, reject) => {
       pending.set(id, { channel, resolve, reject });

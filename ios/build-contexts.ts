@@ -12,22 +12,28 @@ const SCRIPTS = [
   { file: "main.js", entry: join("app", "main", "phone-script.ts"), global: "PardnerMain" },
 ];
 
+/** What Vite writes for: the app's iOS floor. */
+export const IOS_TARGET = "safari26";
+
+/** Builds `entry` and what it imports as the one classic script `file` of the folder `out`. */
+export async function buildScript(entry: string, global: string, file: string, out: string) {
+  await build({
+    configFile: false,
+    root: ROOT,
+    logLevel: "warn",
+    build: {
+      outDir: resolve(out), // Vite takes a relative one from `root`
+      emptyOutDir: false, // the folder holds other scripts
+      copyPublicDir: false,
+      minify: false,
+      target: IOS_TARGET,
+      lib: { entry: join(ROOT, entry), formats: ["iife"], name: global, fileName: () => file },
+    },
+  });
+}
+
 export async function buildContexts(out = join(ROOT, "ios", "out", "contexts")): Promise<void> {
-  for (const { file, entry, global } of SCRIPTS) {
-    await build({
-      configFile: false,
-      root: ROOT,
-      logLevel: "warn",
-      build: {
-        outDir: resolve(out), // Vite takes a relative one from `root`
-        emptyOutDir: false, // the other script is there
-        copyPublicDir: false,
-        minify: false,
-        target: "safari26", // the app's iOS floor
-        lib: { entry: join(ROOT, entry), formats: ["iife"], name: global, fileName: () => file },
-      },
-    });
-  }
+  for (const { file, entry, global } of SCRIPTS) await buildScript(entry, global, file, out);
 }
 
 if (import.meta.main) await buildContexts(process.argv[2]);

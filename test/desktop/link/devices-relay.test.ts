@@ -24,24 +24,7 @@ test("a second device joins, is added by the first and is removed by it", {
   const second = macLink("Second Mac");
   try {
     const target = await relay.open();
-    assert.ok(target.secret, "the fresh relay gave no enrolment secret");
-    await first.pairing.launch();
-    const asked = first.table["pairing:set-up"](
-      {
-        address: `localhost:${target.port}`,
-        relayKey: toHex(target.relay),
-        secret: toHex(target.secret),
-        name: "Alice",
-      },
-      1,
-    );
-    await first.phase("sheet");
-    await first.table["pairing:sheet-answer"]({ confirmed: true }, 1);
-    assert.deepEqual(await asked, {});
-    await first.phase("paired");
-    await first.wait(() => first.list().rows.length === 1, "the first device reads its log");
-    const values = await first.table["devices:handoff"](null, 1);
-    assert.ok(values);
+    const values = await first.setUp(`localhost:${target.port}`, target);
     assert.equal(values.relayAddress, `localhost:${target.port}`);
     assert.equal(values.relayKey, toHex(target.relay));
 
@@ -67,11 +50,10 @@ test("a second device joins, is added by the first and is removed by it", {
     const now = joining();
     assert.ok(now.is === "joining");
 
-    const shown = await first.table["devices:inspect"]({ pairingString: now.pairingString }, 1);
-    assert.ok(shown.is === "candidate", JSON.stringify(shown));
+    const shown = await first.inspect(now.pairingString);
     assert.equal(shown.name, "Second Mac");
     assert.equal(shown.shortForm, now.shortForm, "the two screens show one short form");
-    assert.deepEqual(await first.table["devices:confirm-add"]({ token: shown.token }, 1), {});
+    await first.add(shown.token);
 
     await second.phase("paired");
     await first.wait(
@@ -95,10 +77,9 @@ test("a second device joins, is added by the first and is removed by it", {
     const proof = makeProof(bot.platform, SIGN, Buffer.from(values.person, "hex"), keys);
     const text = pairingString(bot.platform, keys, proof, "Helper");
     assert.ok(text.ok);
-    const botShown = await first.table["devices:inspect"]({ pairingString: text.value }, 1);
-    assert.ok(botShown.is === "candidate", JSON.stringify(botShown));
+    const botShown = await first.inspect(text.value);
     assert.equal(botShown.kind, "bot");
-    assert.deepEqual(await first.table["devices:confirm-add"]({ token: botShown.token }, 1), {});
+    await first.add(botShown.token);
     const botRow = () => first.list().rows.find((row) => row.kind === "bot");
     await first.wait(
       () => botRow()?.active === true && !first.list().pendingEntry,

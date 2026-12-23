@@ -35,7 +35,8 @@ import { preview } from "./preview.ts";
 export type Group = "waiting" | "running" | WorkState;
 
 /** A session at rest, in one of the four state groups: no buttons on its row, and the unread dot. */
-export const isAtRest = (group: Group): boolean => group !== "waiting" && group !== "running";
+export const isAtRest = (group: Group): group is WorkState =>
+  group !== "waiting" && group !== "running";
 
 /** The words of a row's state. `Waiting for you` is a request this device cannot read, which still waits for the owner. */
 export type Chip =

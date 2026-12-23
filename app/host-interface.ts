@@ -15,6 +15,7 @@
  */
 
 import type { Entry } from "./composer-rules.ts";
+import type { JoinValues } from "./join-code.ts";
 import {
   bytes,
   codePoints,
@@ -46,6 +47,11 @@ export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the s
 export const MAX_PICTURE = 65_536; // a person's picture (`MAX_ICON`)
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
 export const MAX_BOT_AVATAR = 300_000;
+/**
+ * The longest text of a join code (`join-code.ts`), in UTF-16 units: what `devices:qr` draws and what
+ * a scanned code may hold. The longest values the three fields take stay well under it.
+ */
+export const MAX_JOIN_CODE = 1024;
 /** The picked picture file `picture:convert` takes. */
 export const MAX_PICTURE_SOURCE = 32_000_000;
 /** A message's files at most: the contract's own limit of `channels:send`. */
@@ -76,9 +82,10 @@ const subject = object({ channel: id, thread: maybe(text(200)), repository: mayb
 export const detachedThread = { channel: id, thread: text(200, 1) };
 export type DetachedThread = { [K in keyof typeof detachedThread]: Of<(typeof detachedThread)[K]> };
 const about = maybe(subject); // a panel request's subject
-const address = text(255, 1);
-const relayKey = text(200, 1);
-const person = text(256, 1);
+/** The bounds of the three fields of a join (`join-code.ts` reads a scanned code by them too). */
+export const address = text(255, 1);
+export const relayKey = text(200, 1);
+export const person = text(256, 1);
 const inChannel = object({ channel: id });
 const inPlace = object({ channel: id, root: maybe(ref), open: maybe(flag) }); // `open`: the channel read without its `Done` threads
 const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most))); // absent keeps it
@@ -482,6 +489,8 @@ export const REQUESTS = {
   "pairing:retry": toLink("retry", null),
   "pairing:join": toLink("join", object({ address, relayKey, person, name: codePoints(64, 1) })),
   "pairing:recover": toLink("recover", object({ person, address, relayKey })),
+  // The text of a scanned QR code, of which the link alone says whether it is a join code (`join-code.ts`)
+  "pairing:read-code": toLink("readJoinCode", object({ text: text(MAX_TEXT) })),
   // The devices the person kept, of those the list showed: none after `Yes`. The protocol bounds no device count and the link keeps
   // only the ids it showed, so the shape's bound is an input limit, never one a long list can pass.
   "pairing:answer-devices": toLink("answerDevices", object({ kept: list(id, 65_536) })),
@@ -506,6 +515,8 @@ export const REQUESTS = {
     object({ chosen: list(id, 256), clicked: id }),
   ),
   "devices:handoff": toLink("handoff", null),
+  // The QR code of a join code's text, as PNG bytes: the main process draws it (`desktop/native/`)
+  "devices:qr": toMain("deviceQr", object({ text: text(MAX_JOIN_CODE, 1) })),
   // An absent name or description clears it
   "bots:set-note": toLink(
     "setBotNote",
@@ -637,6 +648,9 @@ export const REQUESTS = {
     }),
   ),
   "clipboard:write": toMain("writeClipboard", object({ text: text(MAX_TEXT) })),
+  // The iPhone's alone (design M8): the system's share sheet and the camera's scanner, each answered once it closed
+  "share:open": toMain("shareText", object({ text: text(MAX_TEXT, 1) })),
+  "qr:scan": toMain("scanCode", null),
   // With a `place`, for the main and composer windows alone, the files go to that place's draft (P7 plan 5.5)
   "dialog:open": toMain(
     "openPanel",
@@ -831,6 +845,10 @@ export interface Prefs {
   stateFilters?: Record<string, ("active" | "verify" | "publish" | "done")[]>;
 }
 
+/** What the iPhone's QR code scanner ended in: the text of the code read, or why there is none. */
+export type Scanned =
+  { is: "scanned"; text: string } | { is: "cancelled" | "denied" | "unavailable" };
+
 /** The answer to each request. */
 export interface Results {
   // The sweep still to do, `before` being this start of the app; null once one is done
@@ -843,6 +861,8 @@ export interface Results {
     build?: string;
     computerName: string;
     userName: string;
+    /** The device's camera can scan a QR code: an iPhone's alone, absent elsewhere. */
+    scans?: true;
   };
   "pairing:set-up": Entered;
   "pairing:retype-secret": Entered & { retyped?: boolean };
@@ -856,6 +876,9 @@ export interface Results {
   "pairing:retry": boolean;
   "pairing:join": Entered;
   "pairing:recover": Entered;
+  "pairing:read-code": JoinValues | null; // null when the text is no join code
+  "share:open": undefined;
+  "qr:scan": Scanned;
   "pairing:answer-devices": boolean;
   "pairing:answer-new-key": Entered;
   "pairing:another-key": undefined;
@@ -881,6 +904,7 @@ export interface Results {
       | { failed: string };
   };
   "devices:handoff": { relayAddress: string; relayKey: string; person: string } | null;
+  "devices:qr": Uint8Array;
   "bots:set-note": "saved" | "not-ready" | "not-a-bot" | "not-saved";
   "channels:create": { is: "created" | "not-saved"; channel: string } | Why | Ended;
   "channels:alone": boolean;
@@ -1335,7 +1359,7 @@ export const WINDOWS = {
     ...kind("app://settings", "settings", { width: 900, height: 720 }, false),
     least: { width: 760, height: 560 },
     may: names<Channel>(
-      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff pairing:change-relay profile:set",
+      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
       "pairing:pair-again channels:person-name-fits bots:set-note window:open dialog:open picture:convert prefs:set login-item:get",
       `login-item:set notifications:access versions:act ${SYNC} ${SYSTEM}`,
     ),
@@ -1408,6 +1432,19 @@ export const WINDOWS = {
     hears: names<keyof Events>(
       `window:content-changed composer:changed setup:changed window:edit window:seen window:tabbed window:view ${LIVE}`,
     ),
+  },
+  // The iPhone app's one page (iPhone app design, M5), which draws every screen itself: the pairing of an added device, the channels
+  // and threads with their request cards, the composer, a bot's set-up and a new thread's settings. A request listed here serves the
+  // phone, and the phone's main half answers it. It has no window to size: the figures are the screens document's.
+  phone: {
+    ...kind("app://phone", "phone", { width: 393, height: 852 }, false),
+    may: names<Channel>(
+      "app:info pairing:join pairing:read-code pairing:cancel pairing:pair-again pairing:retry qr:scan share:open",
+      `${MESSAGES} files:fetch history:page history:floor history:drop`,
+      "composer:draft composer:set composer:send composer:dismiss composer:settled composer:setup composer:start start:send",
+      `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}`,
+    ),
+    hears: names<keyof Events>(`link:phase setup:changed composer:changed ${LIVE}`),
   },
   // The host of the thread windows (#571, point 6): its own page is the strip of tabs, and each thread is a view over it (`desktop/main/tab-groups.ts`).
   // It is the size of a thread's window. It asks for its own tabs (`tab-groups.ts` checks that each id is one of this window's) and hears their list.
@@ -1553,9 +1590,9 @@ const carriesBeside = (argument: unknown): boolean =>
   (argument as { message?: { beside?: unknown } } | undefined)?.message?.beside !== undefined;
 
 /** Whether a message to send is a thread's field: its note or its state. */
-const isThreadField = (argument: unknown): boolean => {
+const threadField = (argument: unknown): "note" | "state" | undefined => {
   const is = (argument as { message?: { is?: unknown } } | undefined)?.message?.is;
-  return is === "note" || is === "state";
+  return is === "note" || is === "state" ? is : undefined;
 };
 
 /** Whether a `window:open` asks for a file's window, whose bytes only a page that draws a thread holds. */
@@ -1579,6 +1616,9 @@ function mayFromThread(request: Channel, argument: unknown): boolean {
  * could use) writes only the prompts of `mayAskIssue` and names no channel or bot but its own, and
  * no subject but the one it was opened with. An issue window with no binding may send nothing.
  *
+ * The phone's page is bound to nothing and draws every screen: of the windows it opens a set-up's screen alone (the others are its
+ * own), and it tells that set-up's steps and the message screen's Send, which the main process holds to the screen it follows.
+ *
  * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
  * other form tells a set-up's step. The composer's window opens no window (its set-up goes through
@@ -1598,12 +1638,15 @@ export function senderMayCall(
   if (request === "window:open" && !drawsThreads && opensFile(argument)) return false;
   if (request === "channels:send" && !drawsThreads && kind !== "issue" && asksPanel(argument))
     return false;
-  // A thread's note is written from the thread's head, its state from the head, the channel's summary and the board's row.
-  if (request === "channels:send" && !drawsThreads && isThreadField(argument)) return false;
+  // A thread's note is written from the thread's head, its state from the head, the channel's summary, the board's row and the
+  // phone's thread, which shows no note.
+  const field = request === "channels:send" && !drawsThreads ? threadField(argument) : undefined;
+  if (field && !(kind === "phone" && field === "state")) return false;
   // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows. Nor does it
   // write `beside`, which the main process adds to what it hands the link.
   const sends = request === "channels:send" || request === "composer:send";
   if (sends && (carriesStart(argument) || carriesBeside(argument))) return false;
+  if (kind === "phone") return request !== "window:open" || setupAsked(argument) !== undefined;
   const setup = setupOf(kind, binding);
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));
@@ -1623,3 +1666,17 @@ export function senderMayCall(
     key === "about" ? aboutIs(id, binding.about) : id === binding[key as "channel" | "bot"],
   );
 }
+
+/**
+ * Whether a page at `origin` may open a table's own window. Where it may not, a wide table scrolls in its card: a preview would
+ * leave out columns nothing could show.
+ */
+export const opensTables = (origin: string): boolean =>
+  (Object.keys(WINDOWS) as WindowKind[]).some(
+    (kind) =>
+      WINDOWS[kind].origin === origin &&
+      senderMayCall(kind, null, "window:open", { content: { kind: "table" } }),
+  );
+
+/** What the pages' words call the device they are drawn on. */
+export type Device = "Mac" | "iPhone";

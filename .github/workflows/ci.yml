@@ -1,7 +1,7 @@
 # Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
 # below). The jobs are kept separate: a leak is not a reason to stop reporting a broken test, nor the
 # reverse, so a red check names what broke. The tests run on macOS alone, the one system the daemon
-# supports, as four jobs at once and a fifth, `Tests (macOS)`, that reports their result; lint and
+# supports, as five jobs at once and a sixth, `Tests (macOS)`, that reports their result; lint and
 # types run on Linux, which claims no support. The main ruleset requires three checks by name:
 # `Sensitive-data scan`, `Types and lint` and `Tests (macOS)`.
 name: CI
@@ -156,13 +156,43 @@ jobs:
         env:
           PARDNER_TEST_SKIP_DIRS: desktop
 
+  # The iPhone app (`ios/`): built for a device, unsigned, then its Swift tests on the Mac and its XCUITest in a
+  # simulator, against a relay, a bot and a second device on the runner (`test/support/phone-e2e.ts`). `macos-26` is
+  # pinned for the Xcode and the simulators of its image (actions/runner-images, macos-26-arm64, image 20261215, read
+  # 2026-12-22: Xcode 26.6 by default, simulators of iOS 26.2, 26.4 and 26.5); its Xcode 27 image has no iOS 26
+  # simulator. The XCUITest takes the newest iOS runtime the runner has (`--newest`), so no version is named here. One
+  # run alone, for the job's time: the runner has no runtime of the oldest iOS the app runs on, which a Mac's run covers.
+  ios-tests:
+    name: iOS tests (macOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: ios/build.sh -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios-release" CODE_SIGNING_ALLOWED=NO
+        timeout-minutes: 15
+      # `xcodebuild` hands a `TEST_RUNNER_` variable to the tests, which run Node.
+      - run: TEST_RUNNER_PARDNER_NODE="$(command -v node)" xcodebuild test -project ios/Pardner.xcodeproj -scheme PardnerTests -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/ios-mac"
+        timeout-minutes: 20
+      - run: node test/support/phone-e2e.ts --newest --derived "$RUNNER_TEMP/ios-e2e"
+        timeout-minutes: 45
+      # The Release build holds no software key store; the XCUITest's Debug build shows that the check finds one.
+      - run: sh .github/scripts/check-ios-release.sh "$RUNNER_TEMP/ios-release/Build/Products/Release-iphoneos/Pardner.app" "$RUNNER_TEMP/ios-e2e/Build/Products/Debug-iphonesimulator/Pardner.app"
+        timeout-minutes: 5
+
   # The required check of the main ruleset keeps its name, `Tests (macOS)`, so that the ruleset needs no change; this job
-  # runs nothing and is the one place that says whether the four above passed. `if: always()` is what keeps it
+  # runs nothing and is the one place that says whether the five above passed. `if: always()` is what keeps it
   # from being skipped when one of them fails: a skipped required check counts as passing. Anything but `success`
   # (failed, cancelled, skipped) fails it.
   tests-result:
     name: Tests (macOS)
-    needs: [node-tests, desktop-tests, electron-node-tests, node-floor-tests]
+    needs: [node-tests, desktop-tests, electron-node-tests, node-floor-tests, ios-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:

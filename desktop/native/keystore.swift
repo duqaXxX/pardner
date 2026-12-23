@@ -1,5 +1,5 @@
-// The Secure Enclave keys through CryptoKit, for the Node-API bridge (`bridge.mm`). A key is a blob only this
-// Mac's enclave can use; the bridge keeps none. The mechanism is the prototype's (`k-enclave/addon`, measured
+// The Secure Enclave keys through CryptoKit, for the desktop app's Node-API bridge (`bridge.mm`) and for the
+// iPhone app. A key is a blob only the enclave of the device that made it can use; this file keeps none. The mechanism is the prototype's (`k-enclave/addon`, measured
 // 2026-12-06), with what the prototype did not have: the access
 // control (usable after the first unlock since boot, only on this device, never a prompt: decision D1) and
 // the raw signature, r then s.

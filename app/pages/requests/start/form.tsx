@@ -1,15 +1,16 @@
 /**
  * The message window: what a message that opens a thread is sent with, chosen before it goes, and the Send that sends it. It draws what
- * `startView` says and decides nothing. Return is Send wherever the focus is, and Escape and the traffic lights are Cancel.
+ * `startView` says and decides nothing. Return is Send wherever the focus is, and Escape and the traffic lights are Cancel. A phone draws
+ * it as a sheet.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FormWindow } from "../../form/form-window.tsx";
-import { host } from "../../form/host.ts";
+import { useDoor } from "../../form/frame.ts";
 import type { Form } from "../../form/types.ts";
 import { Avatar } from "../../shared/avatar.tsx";
 import { botPictures } from "../../shared/reading/naming.ts";
 import { StartPickers } from "../setup/pickers.tsx";
-import { openWorld } from "../setup/world.ts";
+import { useOpenWorld } from "../setup/world.ts";
 import { startView } from "./model.ts";
 import { startRun } from "./run.ts";
 import "../setup/setup.css";
@@ -19,10 +20,13 @@ const NOTE = "The channel's defaults stay.";
 
 /** The window's content for `form`, with a run of its own for as long as it is open. */
 export function NewThread({ form }: { form: Extract<Form, { is: "start" }> }) {
+  const door = useDoor();
+  const openScreenWorld = useOpenWorld();
   const [{ world, run }] = useState(() => {
-    const world = openWorld();
-    return { world, run: startRun(form, { host, world }) };
+    const world = openScreenWorld();
+    return { world, run: startRun(form, { host: door, world }) };
   });
+  useEffect(() => run.stop, [run]);
   const state = useSyncExternalStore(run.subscribe, run.snapshot);
   const seen = useSyncExternalStore(world.subscribe, world.get);
   const view = startView(form, seen, state);

@@ -105,7 +105,7 @@ test("a text that is no encoding throws", () => {
   for (const text of ["", "{", '{"~":"!!"}']) assert.throws(() => decode(text), text);
 });
 
-test("a tag beside another key, or one that holds neither text nor 0, throws", () => {
+test("a tag beside another key, or one that holds neither text, 0 nor pairs, throws", () => {
   for (const text of [
     '{"~":"AQID","x":1}',
     '{"x":1,"~":0}',
@@ -113,9 +113,24 @@ test("a tag beside another key, or one that holds neither text nor 0, throws", (
     '{"~":1}',
     '{"~":null}',
     '{"~":false}',
-    '{"~":[]}',
+    '{"~":[1]}',
+    '{"~":[["a"]]}',
     '{"~":{}}',
     '[{"a":{"~":5}}]',
   ])
     assert.throws(() => decode(text), SyntaxError, text);
+});
+
+// The link's `loaded` effect carries its positions as two `Map`s: the Mac's structured clone keeps them.
+test("a map comes back as a map, its keys and values whole, and a set is refused", () => {
+  const value = {
+    heads: new Map<unknown, unknown>([
+      ["aa", 5],
+      ["~bb", new Uint8Array([1])],
+      ["cc", new Map([["dd", undefined]])],
+    ]),
+    passed: new Map(),
+  };
+  assert.deepStrictEqual(decode(encode(value)), value);
+  assert.throws(() => encode({ seen: new Set(["aa"]) }), TypeError);
 });

@@ -157,6 +157,32 @@ async function open(channel: Channel = {}): Promise<void> {
   await page.until("document.querySelector('.pd-setup-place bdi')");
 }
 
+test("what the link told before the form was drawn reaches it", async () => {
+  const content: Content = {
+    kind: "form",
+    form: { is: "setup", channel: CHANNEL_ID, bot: MINI_ID, mode: "first" },
+  };
+  await page.load(
+    "form.html",
+    {
+      windowContent: content,
+      closeWindow: undefined,
+      fitWindow: undefined,
+      sync: undefined,
+      setupStep: undefined,
+      prefs: PREFS,
+    },
+    { kind: "form", content, held: ["windowContent"] },
+  );
+  // As the main process does at the page's load: once, before the form is drawn.
+  await page.emit("link:devices", devices());
+  await page.release("windowContent");
+  await page.until("document.querySelector('.pd-setup-field')");
+  for (const event of replay({ folder: API })) await page.emit("link:reading", event);
+  // The button is off while no device is known.
+  await page.until("document.querySelector('button[type=submit]')?.disabled === false");
+});
+
 const asked = async (method: string) =>
   (await page.calls()).filter((call) => call.method === method).map((call) => call.argument);
 const sent = async () =>

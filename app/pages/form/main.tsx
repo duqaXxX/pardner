@@ -6,8 +6,10 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import { BotSetup } from "../requests/setup/form.tsx";
+import { followWorld } from "../requests/setup/world.ts";
 import { NewThread } from "../requests/start/form.tsx";
 import { EditBot } from "../settings/bot-form.tsx";
 import { ChannelSettings } from "../settings/channel-panel.tsx";
@@ -26,6 +28,8 @@ const FORMS: { [Is in Form["is"]]?: (form: Extract<Form, { is: Is }>) => ReactNo
   start: (form) => <NewThread form={form} />,
 };
 
+// Before anything is drawn: what a set-up reads of the link is told once, when the page has loaded.
+followWorld();
 // The app's appearance. The answer and the events come in the order the main process sends them.
 host.onPrefs(showAppearance);
 void host.prefs().then(showAppearance);

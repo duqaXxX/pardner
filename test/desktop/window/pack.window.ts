@@ -22,6 +22,7 @@ import { after, test } from "node:test";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { frameworkBinary, readFuses } from "../../../desktop/build/fuses.ts";
 import { pack, SETS, type SetName } from "../../../desktop/build/pack.ts";
+import { createQrCode } from "../../../desktop/main/qr-code.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { quietData } from "./quiet.ts";
 import { finish, launch } from "./run.ts";
@@ -144,6 +145,8 @@ for (const set of Object.keys(SETS) as SetName[]) {
       // The link as `tsc` lays it out, `app/` beside `src/`, with the key store's addon.
       "desktop/link/desktop/link-node/main.js",
       "desktop/link/desktop/out/native/keystore.node",
+      // The QR code's addon, beside the main process, which alone loads it.
+      "desktop/out/native/qrcode.node",
       "desktop/link/src/protocol/index.js",
       // The menu bar's panel and the item's committed images, where the compiled main looks for them.
       "desktop/out/pages/menu-panel/index.html",
@@ -153,6 +156,11 @@ for (const set of Object.keys(SETS) as SetName[]) {
       assert.ok(existsSync(join(files, file)), file);
     }
     assert.deepEqual(typeScriptFiles(files), [], "no TypeScript file is in the app");
+    assert.ok(!existsSync(join(files, "desktop/link/desktop/out/native/qrcode.node")));
+    // Signed, and it draws from the pack.
+    const qr = join(files, "desktop", "out", "native", "qrcode.node");
+    execFileSync("/usr/bin/codesign", ["--verify", "--strict", qr]);
+    assert.ok(createQrCode(qr)("x").length > 0);
     // The compiled imports name the compiled files.
     const appJs = readFileSync(join(files, "desktop", "main", "app.js"), "utf8");
     assert.match(appJs, /from "\.\/lockdown\.js"/);

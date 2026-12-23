@@ -3,7 +3,7 @@
  * first screen, the forms' text and their lines, and the acts. The link decides the phase and `screen.ts` draws it; no answer moves
  * a screen, it only sets a line. It lives as long as the screens do, so a Cancel or a refused value finds the form still filled.
  */
-import type { Entered, Events, HostApi, Phase, Results } from "../../../host-interface.ts";
+import type { Device, Entered, Events, HostApi, Phase, Results } from "../../../host-interface.ts";
 import { FAILED } from "../../form/sentences.ts";
 import {
   type FieldName,
@@ -26,6 +26,9 @@ export type PairingHost = Pick<
   | "pairAgain"
   | "retry"
   | "writeClipboard"
+  | "shareText"
+  | "scanCode"
+  | "readJoinCode"
   | "recover"
   | "answerDevices"
   | "answerNewKey"
@@ -70,6 +73,8 @@ export interface PairingState {
   readonly givingUp?: string | undefined;
   /** The list `No` opens, by the ids ticked on it; `undefined` while the question shows. */
   readonly choosing?: readonly string[] | undefined;
+  /** The iPhone can scan a QR code, as `app:info` says. */
+  readonly scans?: true;
 }
 
 type Form = "setUp" | "join";
@@ -79,6 +84,14 @@ const STOPPED = {
   join: "Joining was stopped before it finished. Nothing was kept; start again.",
 };
 const NOT_A_SECRET = "The enrolment secret is 64 hexadecimal characters.";
+/** Why a scan filled nothing. */
+const NO_SCAN = {
+  denied:
+    "Pardner cannot use the camera. Allow it in the Settings app, under Pardner, or paste the three values.",
+  unavailable: "The camera cannot scan now. Paste the three values.",
+  "not-a-code":
+    "That code does not hold the three values. Scan the code your other device shows under Add a device, or paste them.",
+};
 
 const EMPTY: Record<FieldName, string> = {
   address: "",
@@ -163,7 +176,7 @@ function moved(
 }
 
 /** The pairing screens' model over `host` and the link's store. Call `follow` while the screens are drawn. */
-export function createPairing(host: PairingHost, link: LinkStore) {
+export function createPairing(host: PairingHost, link: LinkStore, device?: Device) {
   let state: PairingState = {
     link: link.get(),
     page: "first",
@@ -180,6 +193,14 @@ export function createPairing(host: PairingHost, link: LinkStore) {
     for (const listener of [...listeners]) listener();
   };
   const set = (name: FieldName, value: string) => ({ ...state.values, [name]: value });
+  // What the iPhone can do is asked once. Of the Mac nothing is read before a form opens.
+  if (device === "iPhone")
+    void host
+      .appInfo()
+      .then((info) => {
+        if (info.scans) put({ scans: true });
+      })
+      .catch(() => {});
   const inPhase = () => {
     const asked = JSON.stringify(state.link.phase);
     return () => JSON.stringify(state.link.phase) === asked;
@@ -261,6 +282,8 @@ export function createPairing(host: PairingHost, link: LinkStore) {
     return phase.is === "recovering" && phase.step.is === "ask-devices" ? phase.step : undefined;
   };
   const earlierKey = () => ask(host.earlierKey());
+  /** The share sheet is open: it is asked for once. */
+  let sharing = false;
 
   /** Fills an empty name with the one the machine gives, unless the person typed one meanwhile. */
   function prefill(field: "name" | "joinName", of: "userName" | "computerName") {
@@ -271,6 +294,19 @@ export function createPairing(host: PairingHost, link: LinkStore) {
         if (!state.values[field]) put({ values: set(field, fitName(info[of])) });
       })
       .catch(() => {});
+  }
+
+  /** What a scan ends in: the three fields filled, a line that says why not, or nothing for a scanner closed. */
+  async function scanned(): Promise<Partial<PairingState>> {
+    const outcome = await host.scanCode();
+    if (outcome.is === "cancelled") return {};
+    if (outcome.is !== "scanned") return { problem: NO_SCAN[outcome.is] };
+    const read = await host.readJoinCode({ text: outcome.text });
+    if (!read) return { problem: NO_SCAN["not-a-code"] };
+    const { address, relayKey, person } = read;
+    return {
+      values: { ...state.values, joinAddress: address, joinKey: relayKey, person },
+    };
   }
 
   return {
@@ -294,6 +330,25 @@ export function createPairing(host: PairingHost, link: LinkStore) {
       prefill("joinName", "computerName");
     },
     openRecover: () => put({ page: "recover" }),
+    /** `Scan QR code`: one scan at a time, its outcome kept only while the join form is still the screen. */
+    scan() {
+      if (state.working) return;
+      put({ working: true, refused: undefined, problem: undefined });
+      const onJoin = () => state.page === "join" && state.link.phase.is === "unpaired";
+      const settled = (change: Partial<PairingState>) =>
+        put({ ...(onJoin() && change), working: false });
+      void scanned().then(settled, () => settled({ problem: FAILED }));
+    },
+    /** `Share…`: the pairing string in the system's share sheet. */
+    share() {
+      const { phase } = state.link;
+      if (phase.is !== "joining" || sharing) return;
+      sharing = true;
+      const closed = () => {
+        sharing = false;
+      };
+      void host.shareText({ text: phase.pairingString }).then(closed, closed);
+    },
     /**
      * Text pasted into a field of the recovery's form. True when it is a block of lines, which fills the three fields or says why
      * not, and the field is not to take it.

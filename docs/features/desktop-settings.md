@@ -14,7 +14,7 @@ The functions of this page:
 - [The Electron app's Relay pane shows the relay, changes its address and offers to pair again](#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again)
 - [The Electron app's Profile pane keeps your picture, your name and your id](#the-electron-apps-profile-pane-keeps-your-picture-your-name-and-your-id)
 - [The Electron app's Edit bot form sets a bot's picture, name and description on this Mac](#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-on-this-mac)
-- [The Electron app's Devices pane lists your Macs, adds one by its pairing string and removes devices](#the-electron-apps-devices-pane-lists-your-macs-adds-one-by-its-pairing-string-and-removes-devices)
+- [The Electron app's Devices pane lists your devices, adds one by its pairing string and removes devices](#the-electron-apps-devices-pane-lists-your-devices-adds-one-by-its-pairing-string-and-removes-devices)
 - [The Electron app's Bots pane lists your bots, adds one, edits one and removes one](#the-electron-apps-bots-pane-lists-your-bots-adds-one-edits-one-and-removes-one)
 - [The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot](#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
 
@@ -153,23 +153,27 @@ and when its window takes the focus again, so no line shows before a first notif
   development pack, and none until the app has read the bot's versions), the bot's short form, who added it with its
   position, and when this Mac read it. The short form tells two bots with one description apart.
 
-## The Electron app's Devices pane lists your Macs, adds one by its pairing string and removes devices
+## The Electron app's Devices pane lists your devices, adds one by its pairing string and removes devices
 
-- Test suite: `test/desktop/settings/devices.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`
+- Test suite: `test/desktop/settings/devices.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/join-code.test.ts`, `test/desktop/qr-code.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: the pane as drawn, and adding a second Mac that runs the packed app; neither has been tried yet
+- By hand: the pane as drawn, adding a second Mac that runs the packed app, and scanning the QR code with a phone's camera; none has been tried yet
 
 ### Details
 
-- The list holds your active Macs, newest first: the name in quotes, or `App`; its short form; who added it and its
-  position in the log; when this Mac first read it. A hidden character in a name shows as its code point.
+- The list holds your active devices, bots apart, newest first: the name in quotes, or `App`; its short form; who
+  added it and its position in the log; when this Mac first read it. A hidden character in a name shows as its code
+  point.
 - Above the list stand an act that did not go through, a removal or an add still in progress, and
   `Pardner is still reading your devices.` while the list is unread.
 - `Rename…`, on this Mac, opens the form of its name.
 - `Add a device` gives the relay address, the relay public key and your person id, each with `Copy`, and takes the
-  new Mac's pairing string. `Check` shows the name and the short form it holds, to compare with the new Mac's screen,
-  and `Add` adds it.
+  new device's pairing string. `Check` shows the name and the short form it holds, to compare with the new device's
+  screen, and `Add` adds it.
+- Under the three values, `Scan with your iPhone` shows them as a QR code, until `Check` shows a device. It holds
+  those three public values and a format version, nothing else. The page `Bots` opens to add a bot has no QR code. No
+  released app scans it yet.
 - `Remove` opens the one confirmation: every active device but this Mac, bots too, with the clicked one ticked. It
   says which chosen devices alone hold the keys to some earlier messages.
 - When a bot reads a removal, it stops what the removed device had started with it. A prompt of that device that had not

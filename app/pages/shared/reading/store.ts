@@ -37,9 +37,8 @@ export interface HistoryState {
   /** The link reported a state in which no read ends. */
   readonly stopped: boolean;
   /**
-   * Whether the start's cover may go: no read will end, or the start set is answered and there is no channel to show, or the shown one's first
-   * page is answered and the threads on their way at the start have arrived (`coming.all`). A channel that still lacks a thread does not hold
-   * it: the relay may never send one.
+   * Whether the desktop's start cover may go: the list is read (`isListed`) and, unless no read will end or there is no listed
+   * channel, the shown one's first page is answered too.
    */
   readonly startEnded: boolean;
   readonly asking: ReadonlySet<string>;
@@ -63,6 +62,17 @@ export interface Coming {
 const EVERYTHING: Coming = { all: true, channels: new Set() };
 
 /**
+ * Whether the start set is read and the threads on their way at the start have arrived, or no read will end. With no listed
+ * channel, no thread is on its way. A channel that still lacks a thread does not hold it: the relay may never send one.
+ */
+export const isListed = (
+  history: Pick<HistoryState, "loaded" | "stopped" | "coming">,
+  reading: ReadingState,
+): boolean =>
+  history.stopped ||
+  (history.loaded && (listedChannels(reading).length === 0 || !history.coming.all));
+
+/**
  * Whether what is counted over `channel`, or over every channel, may still lack a thread that is on its way: no number is said then. Not once
  * no read will end: what is held is all there is to say.
  */
@@ -75,6 +85,12 @@ export const isComing = (
     (channel === undefined
       ? history.coming.channels.size > 0
       : history.coming.channels.has(channel)));
+
+/** The open groups still fill: the link has not told the threads not done, so their counts are not known. Not once no read will end. */
+export const isFilling = (
+  history: Pick<HistoryState, "stated" | "stopped">,
+  online: boolean,
+): boolean => !history.stated && !history.stopped && online;
 
 /** What the history's pages write: the rest of `HistoryState` the store makes from the link's events. */
 export type Paging = Pick<
@@ -281,10 +297,10 @@ export function startReading(
     const next = { ...held, ...change };
     const shown = pages?.shown;
     const startEnded =
-      next.stopped ||
-      (next.loaded &&
-        (listedChannels(reading).length === 0 ||
-          (!next.coming.all && !!shown && next.answered.has(shown))));
+      isListed(next, reading) &&
+      (next.stopped ||
+        listedChannels(reading).length === 0 ||
+        (!!shown && next.answered.has(shown)));
     const whole: HistoryState = { ...next, startEnded };
     const same = (Object.keys(whole) as (keyof HistoryState)[]).every((k) => whole[k] === held[k]);
     if (reading !== snapshot.reading || !same) snapshot = { reading, history: same ? held : whole };

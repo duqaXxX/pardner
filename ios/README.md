@@ -1,0 +1,113 @@
+# The iPhone app
+
+The app is not released: it is built from this repository. It is for iOS 26 and later and takes no
+third-party package. What it does is in [the features](../docs/features/iphone-app.md), and what it
+does not do in [the limits](../docs/limits/relay-chat-iphone.md).
+
+| Folder | What it holds |
+|---|---|
+| `App/` | The app's entry and what it takes from UIKit: its life cycle, the pasteboard, the browser, the share sheet and the QR code scanner |
+| `Shell/` | The two JavaScript contexts, their thread, and what they ask of the phone (`linkHost`, `mainHost`) over CryptoKit, POSIX files and Network.framework. The locked web view of the pages (`PageView`), the `app://phone/` scheme it loads them from (`PageScheme`) and the bridge between the page and the main context (`PageBridge`) |
+| `built/` | What `build-resources.ts` writes for the app to bundle; git keeps its `.gitignore` alone |
+| `Tests/`, `test-support/` | The Swift tests and the Node scripts they run |
+| `UITests/` | The XCUITest that drives the app in a simulator |
+
+The Secure Enclave keys are made by `desktop/native/keystore.swift`, the file the desktop app uses.
+
+The app's icon, in `App/Assets.xcassets`, is two 1024 px images of the mark that
+`app/pages/shared/logo.tsx` draws (its outlines are in `logo-paths.ts`): the default one on the Mac
+icon's tile, with no alpha channel, and the dark one in the dark colours of
+`app/pages/shared/tokens.css`, on a transparent ground that iOS fills. Draw both again when the mark
+or those colours change.
+
+The colour `Ground`, in the same catalog, is the pages' `--color-bg`, light and dark. `Info.plist`
+names it for the launch screen, and the app shows it behind the web view until a page draws. The
+other keys of the app's `Info.plist` are the project's `INFOPLIST_KEY_` settings.
+
+## Build
+
+```bash
+npm ci
+ios/build.sh -destination 'generic/platform=iOS Simulator'
+```
+
+`build.sh` builds the shared code into `built/` and then the app, with the version of
+`package.json`; its arguments go to `xcodebuild`. It takes the `node` in your `PATH`, which has to
+be the project's (`.node-version`). An app built from Xcode alone bundles what `built/` last held,
+and shows an empty screen while that is nothing. The unified log then says why in one fixed word, under the
+category `main`.
+
+### On an iPhone
+
+Run `node ios/build-resources.ts`, open `ios/Pardner.xcodeproj` in Xcode, choose your team under
+the `Pardner` target's Signing & Capabilities, select your iPhone and run. Xcode writes the team
+into the project file: do not commit it. A free Apple developer account signs an app that opens for
+7 days. An app run from Xcode carries the version `0.0.0`: `ios/build.sh` alone passes the one of `package.json`.
+
+## Pairing
+
+`Scan QR code` on the join screen opens VisionKit's `DataScannerViewController` over the camera. The
+text of the code goes to the page and from there to the link, which reads it with the rules of the
+typed fields (`app/join-code.ts`). The button shows only where
+`DataScannerViewController.isSupported` is true. It is false in the simulator, which has no camera,
+so the three values are pasted there.
+
+## The page and the main context
+
+The pages get `window.host`, the API of `app/host-interface.ts`, with one method for each request
+and event of the window kind `phone`. `app/pages/phone/bridge.ts` defines it at the start of each
+document; requests go to one `WKScriptMessageHandlerWithReply` named `host` as the text of
+`app/codec.ts`, and events come back through `callAsyncJavaScript`. The page reports its own `load`
+to the main context. `WKNavigationDelegate`'s `didFinish` came before the page's module script had
+run when the Mac's CPU was busy (WebKit of macOS 27.3, measured 2026-12-22).
+
+A long press on a picture must not offer `Save to Photos`, which ends an app that has no usage
+description for the photos. The web view turns link previews off and gives no menu for a link; a
+page that draws pictures is also to set `-webkit-touch-callout: none` in its CSS.
+
+## Tests
+
+The Swift tests run on macOS, with no simulator:
+
+```bash
+npm ci
+xcodebuild test -project ios/Pardner.xcodeproj -scheme PardnerTests -destination 'platform=macOS'
+```
+
+They run Node: the one `PARDNER_NODE` names, else the project's own in
+`~/.local/share/pardner-node`; with neither, they fail. `xcodebuild` passes a variable on to the
+tests when its name starts with `TEST_RUNNER_`, as in `TEST_RUNNER_PARDNER_NODE`.
+`TEST_RUNNER_PARDNER_MEASURE=1` also runs the measurement of a drafts write. The web view's tests open
+listeners on the Mac and need a network interface with an IPv4 address, for WebRTC.
+
+## The test in the simulator
+
+`UITests/DailyFlowTests.swift` drives the built app: it pairs with the three values pasted, reads,
+writes, allows a command on its card, stops a turn, and goes to the background and back. It needs a
+relay, a bot and a second device, which `test/support/phone-e2e.ts` runs on the Mac before it starts
+the test. The bot is the daemon with the tests' own agent, so no Claude token is used. Run it on an
+Apple silicon Mac:
+
+```bash
+npm ci
+timeout -k 10 1500 node test/support/phone-e2e.ts
+```
+
+`--derived <folder>` keeps the build for the next run; without it the build goes to a temporary folder.
+`--newest` runs on the newest runtime alone, as CI does.
+The script takes the oldest iOS runtime of 26 or later that is installed and, when it differs, the
+newest, and makes a simulator for each, which it deletes at the end, or when it is stopped. The run
+fails on a runtime where the test did not reach its last step. The test asks the script for what
+happens off the phone, over `127.0.0.1`, so it cannot be run from Xcode alone.
+
+The web view runs in Lockdown Mode, and XCUITest reads its pages through accessibility, by the labels
+the pages give. Not covered: the camera and the QR code, `Share…`, the keys' use of a phone's Secure
+Enclave, a bot's set-up and a channel's settings, and a suspension by iOS (the simulator kept the app
+running in the background under the test).
+
+A Debug build in a simulator or on a Mac with no Secure Enclave keeps its keys in files
+(`Shell/SoftwareEnclave.swift`). CI checks that the Release build holds none of it:
+
+```bash
+sh .github/scripts/check-ios-release.sh <Release Pardner.app> <Debug Pardner.app>
+```

@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { HostApi } from "../../host-interface.ts";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import { startPanel } from "./engine.ts";
 import { hidePanel, PanelView } from "./view.tsx";

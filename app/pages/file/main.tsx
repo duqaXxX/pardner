@@ -10,6 +10,7 @@ import { closesOnEscape } from "../shared/escape.ts";
 import { shown } from "../shared/markdown/marks.ts";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 
 declare const window: { host: HostApi };

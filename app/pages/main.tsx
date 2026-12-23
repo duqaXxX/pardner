@@ -5,6 +5,7 @@ import { showAppearance } from "./shared/theme.ts";
 import { App } from "./shell/app.tsx";
 import { startShell } from "./shell/state.ts";
 import "./shared/tokens.css";
+import "./shared/fonts.css";
 import "./shared/base.css";
 
 declare const window: { host: HostApi };

@@ -4,6 +4,7 @@ import "./problems.ts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import { GALLERY_HOSTILE } from "./gallery-texts.ts";
 import { Gallery } from "./gallery-view.tsx";

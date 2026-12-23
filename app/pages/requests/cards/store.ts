@@ -3,7 +3,14 @@
  * an answer. It lives above the panel, which unmounts on close: a thread's card, the board's popover and its buttons read the same entry.
  * No DOM here.
  */
-import type { ChannelsState, DevicesState, HostApi, Sent } from "../../../host-interface.ts";
+
+import type {
+  ChannelsState,
+  Device,
+  DevicesState,
+  HostApi,
+  Sent,
+} from "../../../host-interface.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import { callEach, type ReadingStore } from "../../shared/reading/store.ts";
 import type { Answer } from "./card.ts";
@@ -12,6 +19,8 @@ import { type CardWorld, noteListed, press, replyOf, sendEnded } from "./state.t
 
 export interface AnswerSources {
   readonly host: Pick<HostApi, "send">;
+  /** The device a refusal's line names; the Mac where none. */
+  readonly device?: Device;
   readonly reading: Pick<ReadingStore, "subscribe" | "snapshot">;
   /** The window's store of the link: its devices and its channels' state. */
   readonly link: {
@@ -44,7 +53,7 @@ export interface Answers {
 const keyOf = (request: Message): string => request.channel + request.key;
 
 /** The store of one window; it hears the link for its whole life. */
-export function createAnswers({ host, reading, link }: AnswerSources): Answers {
+export function createAnswers({ host, reading, link, device }: AnswerSources): Answers {
   const held = new Map<string, { request: Message; entry: AnswerEntry }>();
   const listeners = new Set<() => void>();
   const entry = (request: Message) => held.get(keyOf(request))?.entry ?? NEW_ENTRY;
@@ -88,7 +97,7 @@ export function createAnswers({ host, reading, link }: AnswerSources): Answers {
         if (entry(request).send !== next.send) return;
         // Each on its own: a listener that throws on the first does not leave the answer unnoted by the outbox.
         callEach([
-          () => put(request, sendEnded(entry(request), sent)),
+          () => put(request, sendEnded(entry(request), sent, device)),
           // The outbox may have named it before the call answered.
           () => put(request, noteListed(world(request))),
         ]);

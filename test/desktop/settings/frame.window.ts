@@ -20,7 +20,7 @@ after(() => page.close());
 const PANES: [PaneName, string][] = [
   ["General", "How Pardner looks, what its panels show and when it asks before sending."],
   ["Profile", "How you appear on every device of yours."],
-  ["Devices", "Every Mac that holds your keys."],
+  ["Devices", "Every device that holds your keys."],
   ["Relay", "The relay this Mac talks to."],
   ["Bots", "Every bot that holds your keys."],
   ["Notifications", "What Pardner tells you while you are in another app."],

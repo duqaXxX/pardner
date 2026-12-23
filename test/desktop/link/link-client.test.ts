@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { type Channel, type LinkChannel, REQUESTS } from "../../../app/host-interface.ts";
 import { isToLink, type ToLink } from "../../../app/link-wire.ts";
-import { createLinkClient, DOWN, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
+import { createLinkClient, DOWN, REFUSED, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
 import { Refusal, type Router, type Sender } from "../../../app/main/router.ts";
 import { nodeTime } from "../../../desktop/link-node/time.ts";
 import { GOOD } from "../good-arguments.ts";
@@ -20,6 +20,8 @@ const CHANNELS = (Object.keys(REQUESTS) as Channel[]).filter(
 );
 const FROM: Sender = { id: 7, kind: "main", binding: null };
 const INIT = { data: "/tmp/data", set: "dev" as const, ownName: "mini" };
+/** The requests a link that is down answers: the rest it refuses. */
+const ANSWERED = CHANNELS.filter((channel) => DOWN[channel] !== REFUSED);
 
 /** One process of the link: what was posted to it, and how often it was killed. */
 class FakeProcess extends EventEmitter {
@@ -182,6 +184,8 @@ test("every request of the link has an answer for a link that is down, none of t
     "pairing:retry": false,
     "pairing:join": notReady,
     "pairing:recover": notReady,
+    // The phone's scan: `null` would say the code is no join code.
+    "pairing:read-code": REFUSED,
     "pairing:answer-devices": false,
     "pairing:answer-new-key": notReady,
     "pairing:another-key": undefined,
@@ -223,11 +227,12 @@ test("every request of the link has an answer for a link that is down, none of t
 
 test("a link that ends answers every pending call with its channel's answer, and says it is starting", async (t) => {
   const r = rig(t);
-  const answers = CHANNELS.map((channel) => r.call(channel));
+  // The one refused has its own test.
+  const answers = ANSWERED.map((channel) => r.call(channel));
   r.link.exit();
   assert.deepStrictEqual(
     await Promise.all(answers),
-    CHANNELS.map((channel) => DOWN[channel]),
+    ANSWERED.map((channel) => DOWN[channel]),
   );
   assert.deepEqual(r.told, [
     ["publishPhase", { is: "starting" }],
@@ -239,11 +244,23 @@ test("while the link is down a call is answered at once, and posted to no proces
   const r = rig(t);
   const dead = r.link;
   dead.exit();
-  for (const channel of CHANNELS.filter((c) => c !== "pairing:retry"))
+  for (const channel of ANSWERED.filter((c) => c !== "pairing:retry"))
     assert.deepStrictEqual(await r.call(channel), DOWN[channel], channel);
   r.client.networkUp();
   assert.equal(dead.posted.length, 1, "the init alone");
   assert.equal(r.processes.length, 1);
+});
+
+test("a code is not read while the link is down: the request fails, never answered as no join code", async (t) => {
+  const r = rig(t);
+  const refused = /^Refusal: refused: pairing:read-code \(the link is not running\)$/;
+  const pending = r.call("pairing:read-code") as Promise<unknown>;
+  r.link.exit();
+  await assert.rejects(pending, refused);
+  await assert.rejects(async () => r.call("pairing:read-code"), refused);
+  r.advance(1000);
+  void r.client.stop();
+  await assert.rejects(async () => r.call("pairing:read-code"), refused);
 });
 
 test("a late answer is dropped, and nothing of a dead process is heard", async (t) => {
@@ -416,7 +433,7 @@ test("after a stop nothing is posted and nothing forked, a retry included", asyn
   const r = rig(t);
   const stopped = r.client.stop();
   // Also while the link has yet to answer the stop.
-  for (const channel of CHANNELS)
+  for (const channel of ANSWERED)
     assert.deepStrictEqual(await r.call(channel), DOWN[channel], channel);
   r.client.networkUp();
   assert.deepEqual(

@@ -1,13 +1,13 @@
 /**
  * The `Channel Settings…` window: the bots set up in a channel, a card each, and the bots that are not, a row each, in the form window. It
  * asks the bot nothing: `Change…` and `Set up…` open the bot's set-up window, which takes this one's place. What a card says is `botCards`
- * and what is offered is `botsToSetUp`.
+ * and what is offered is `botsToSetUp`. A phone draws it as a screen, over which the set-up's screen stands.
  */
 import { useState, useSyncExternalStore } from "react";
 import { FormWindow } from "../form/form-window.tsx";
-import { host } from "../form/host.ts";
+import { useDoor } from "../form/frame.ts";
 import type { Form } from "../form/types.ts";
-import { openWorld } from "../requests/setup/world.ts";
+import { useOpenWorld } from "../requests/setup/world.ts";
 import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { bareChannelName, botPictures } from "../shared/reading/naming.ts";
@@ -18,7 +18,8 @@ import "./channel-panel.css";
 
 export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings" }> }) {
   // The set-up window's reading, with the messages: a bot's folder is in its states and its answers.
-  const [world] = useState(openWorld);
+  const door = useDoor();
+  const [world] = useState(useOpenWorld());
   const seen = useSyncExternalStore(world.subscribe, world.get);
   const cards = botCards(seen, form.channel);
   const offers = botsToSetUp(seen, form.channel);
@@ -49,7 +50,7 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
                 aria-label={`Change ${card.shownName}`}
                 disabled={!card.canChange}
                 onClick={() =>
-                  void host.openWindow({
+                  void door.openWindow({
                     content: {
                       kind: "form",
                       form: { is: "setup", channel: form.channel, bot: card.bot, mode: "change" },
@@ -92,7 +93,7 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
                   aria-label={`Set up ${offer.shownName}`}
                   disabled={!offer.canSetUp}
                   onClick={() =>
-                    void host.openWindow({
+                    void door.openWindow({
                       content: {
                         kind: "form",
                         form: {

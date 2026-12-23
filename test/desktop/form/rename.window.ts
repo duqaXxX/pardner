@@ -216,6 +216,21 @@ test("a hostile name now shown is the field's text alone", async () => {
   assert.deepEqual(await problems(page), []);
 });
 
+test("a form drawn as a screen leaves by the screen's door once its act is done", async () => {
+  await page.load(
+    "form-screen.html",
+    { ...queued, fitWindow: undefined, sync: undefined, closeWindow: undefined },
+    { kind: "form", content: { kind: "form", form: device } },
+  );
+  await page.until("document.activeElement?.tagName === 'INPUT'");
+  await page.emit("link:devices", DEVICES);
+  await paste(page, "Mac two");
+  await on(page);
+  await page.type("\r");
+  await page.until("document.body.dataset.left === 'screen'");
+  assert.deepEqual(await asked(page, "closeWindow"), [], "not the window's own host");
+});
+
 test("the app's own build serves the form's page to the form window", async () => {
   const app = await openPage();
   try {

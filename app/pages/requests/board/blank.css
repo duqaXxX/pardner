@@ -1,0 +1,34 @@
+/* The board with no session to draw: a spinner, or what is said of none, in the middle. */
+.pd-board-blank {
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+}
+
+.pd-board-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.pd-board-none svg {
+  fill: none;
+  stroke: var(--color-muted);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.pd-board-none h2 {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.pd-board-none p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--color-muted);
+}

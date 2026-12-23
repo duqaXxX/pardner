@@ -5,6 +5,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import { type Columns, Frame } from "../../../../app/pages/frame.tsx";
 import { Dialog } from "../../../../app/pages/shared/components/dialog.tsx";

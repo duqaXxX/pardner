@@ -1,8 +1,10 @@
 /**
- * The main window before this Mac is paired: the model's screen drawn, and its buttons
+ * The main window before this Mac is paired, or the phone before it is: the model's screen drawn, and its buttons
  * pressed. The screens are one form, so Return presses the screen's own button; they stay mounted through every phase but `paired`.
  */
+
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import type { Device } from "../../../host-interface.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Logo } from "../../shared/logo.tsx";
 import { createPairing, type Pairing, type PairingHost } from "../model/pairing.ts";
@@ -21,6 +23,8 @@ const ACTS: Record<Act, (pairing: Pairing, key?: string) => void> = {
   back: (pairing) => pairing.back(),
   "set-up": (pairing) => pairing.setUp(),
   join: (pairing) => pairing.join(),
+  scan: (pairing) => pairing.scan(),
+  share: (pairing) => pairing.share(),
   retype: (pairing) => pairing.retype(),
   cancel: (pairing) => pairing.cancel(),
   "erase-and-cancel": (pairing) => pairing.cancel(true),
@@ -112,7 +116,15 @@ function Part({ block, pairing }: { block: Block; pairing: Pairing }) {
       return <Input block={block} pairing={pairing} />;
     case "buttons":
       return (
-        <div className={block.line === undefined ? "pd-pairing-actions" : "pd-pairing-choice"}>
+        <div
+          className={
+            block.line !== undefined
+              ? "pd-pairing-choice"
+              : block.wide
+                ? "pd-pairing-actions pd-pairing-wide"
+                : "pd-pairing-actions"
+          }
+        >
           {block.buttons.map((button) => (
             <Press key={button.act} button={button} pairing={pairing} />
           ))}
@@ -196,14 +208,17 @@ const Parts = ({ blocks, pairing }: { blocks: readonly Block[]; pairing: Pairing
 export function PairingScreens({
   host,
   link,
+  device,
 }: {
   host: PairingHost & SheetHost & EntryHost;
   link: Parameters<typeof createPairing>[1];
+  /** The phone's form of the screens: its words, and no first device or recovery. */
+  device?: Device;
 }) {
-  const [pairing] = useState(() => createPairing(host, link));
+  const [pairing] = useState(() => createPairing(host, link, device));
   useEffect(() => pairing.follow(), [pairing]);
   const state = useSyncExternalStore(pairing.subscribe, pairing.get);
-  const screen = screenOf(state);
+  const screen = screenOf(state, device);
   const submit = screen.blocks
     .flatMap((block) => (block.is === "buttons" ? block.buttons : []))
     .find((button) => button.submit);

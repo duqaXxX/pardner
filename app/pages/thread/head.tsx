@@ -6,7 +6,7 @@
  * attribute values.
  */
 import { type ReactNode, useSyncExternalStore } from "react";
-import type { Attention, HostApi } from "../../host-interface.ts";
+import type { Attention, HostApi, MenuItem } from "../../host-interface.ts";
 import { PanelHead } from "../panels/column/head.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { Dot } from "../shared/components/dot.tsx";
@@ -14,16 +14,19 @@ import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
-import {
-  DEFAULT_WORD,
-  type ProfileModel,
-  type ThreadSettings,
-} from "../shared/reading/session-settings.ts";
+import type { BotProfile } from "../shared/reading/reading.ts";
+import { DEFAULT_WORD } from "../shared/reading/session-settings.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
-import { isSession } from "../shared/reading/thread.ts";
+import { isSession, type Thread } from "../shared/reading/thread.ts";
 import { StateTag, threadStatus } from "../shared/state/control.tsx";
-import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
+import {
+  type Fact,
+  type SessionFacts,
+  sessionFacts,
+  sessionLine,
+} from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
+import { Ellipsis } from "../sidebar/icons.tsx";
 import { menuPoint } from "../sidebar/keys.ts";
 import {
   NoteButton,
@@ -79,22 +82,7 @@ function Part({ part, right }: { part: Fact; right: true | undefined }) {
 }
 
 /** The session's data on one line, in the order the bot wrote them; the whole line is its tooltip. */
-function SessionRow({
-  line,
-  advisor,
-  settings,
-  current,
-  models,
-}: {
-  line: string | undefined;
-  advisor: string | undefined;
-  settings: ThreadSettings | undefined;
-  current: boolean;
-  models: readonly ProfileModel[] | undefined;
-}) {
-  const { parts, text, firstRight } = sessionFacts(line, advisor, settings, current, models);
-  // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
-  if (parts.length === 0) return null;
+function SessionRow({ parts, text, firstRight }: SessionFacts) {
   return (
     <div className="pd-session" title={text}>
       {parts.map((part, at) => (
@@ -103,6 +91,85 @@ function SessionRow({
       ))}
     </div>
   );
+}
+
+/** What a thread's session data says: mode, model, effort, branch, context; undefined when the bot sent none. */
+export function sessionData(
+  thread: Thread,
+  profile: BotProfile | undefined,
+): SessionFacts | undefined {
+  const line = sessionLine(thread.session, thread.costUsage, profile);
+  // The advisor the thread runs with, by the name of the bot's list; none when its newest settings name none.
+  const stored = thread.settings?.choice.advisor;
+  const advisor = stored && (profile?.models.find((m) => m.value === stored)?.name ?? stored);
+  const { settings } = thread;
+  const marked =
+    settings !== undefined &&
+    (settings.choice.mode !== "normal" ||
+      settings.runs !== undefined ||
+      settings.choice.model !== DEFAULT_WORD ||
+      settings.choice.effort !== DEFAULT_WORD);
+  if (line === undefined && advisor === undefined && !marked) return undefined;
+  const facts = sessionFacts(line, advisor, settings, !thread.settingsBehind, profile?.models);
+  // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
+  return facts.parts.length > 0 ? facts : undefined;
+}
+
+/** The session's data line under a thread's title; none when the bot sent none. */
+export function SessionData({
+  thread,
+  profile,
+}: {
+  thread: Thread;
+  profile: BotProfile | undefined;
+}) {
+  const facts = sessionData(thread, profile);
+  return facts ? <SessionRow {...facts} /> : null;
+}
+
+/**
+ * The entries of the `…` menu of the thread `key` as it is when called, none when it has nothing to offer, and what a chosen
+ * one does.
+ */
+export function threadMenu({
+  store,
+  channel,
+  thread: key,
+  menus,
+  notes,
+  onDetach,
+  onAttach,
+}: {
+  store: ReadingStore;
+  channel: Hex;
+  thread: string;
+  menus: Pick<HeadMenus, "devices" | "onDelete">;
+  notes: NoteSources;
+  onDetach?: (() => void) | undefined;
+  onAttach?: (() => void) | undefined;
+}): { items: MenuItem[]; choose(choice: string | null): void } {
+  const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
+  const statuses = threadStatus(store, notes);
+  const thread = held();
+  const offered = thread && offerForThread(thread, menus.devices());
+  const status = statuses.entry(channel, key);
+  return {
+    items: [
+      ...(status ? [status] : []),
+      ...(onDetach ? [{ is: "item" as const, id: "detach", label: "Detach" }] : []),
+      ...(onAttach ? [{ is: "item" as const, id: "attach", label: "Attach" }] : []),
+      ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
+    ],
+    choose(choice) {
+      if (statuses.pick(channel, key, choice)) return;
+      if (choice === "detach") return onDetach?.();
+      if (choice === "attach") return onAttach?.();
+      // The thread as it is held when the choice is made, not when the menu opened.
+      const now = choice === "delete" ? held() : undefined;
+      const offer = now && offerForThread(now, menus.devices());
+      if (offer) menus.onDelete(offer.ask);
+    },
+  };
 }
 
 /** The head of the column of one thread: its title, its note, its actions, close, and the session's data when the bot sent them. */
@@ -164,31 +231,13 @@ export function ThreadHead({
   const popover = usePopoverNames();
   if (!thread) return null;
   const title = shownSessionTitle(thread);
-  const line = sessionLine(thread.session, thread.costUsage, profile);
-  // The advisor the thread runs with, by the name of the bot's list; none when its newest settings name none.
-  const stored = thread.settings?.choice.advisor;
-  const advisor = stored && (profile?.models.find((m) => m.value === stored)?.name ?? stored);
-  const offered = offerForThread(thread, menus.devices());
   // A note is written on a thread whose opening message is held, and never over one that did not read here: a field open when it locks stays.
   const notable = thread.root !== undefined && (!note.view?.locked || note.open?.is === "edit");
-  const statuses = threadStatus(store, notes);
+  const menu = () => threadMenu({ store, channel, thread: key, menus, notes, onDetach, onAttach });
   /** `at` for a menu asked from the keyboard, which the pointer may be nowhere near; without one it opens at the pointer. */
   const actions = async (at?: { x: number; y: number }) => {
-    const status = statuses.entry(channel, key);
-    const items = [
-      ...(status ? [status] : []),
-      ...(onDetach ? [{ is: "item" as const, id: "detach", label: "Detach" }] : []),
-      ...(onAttach ? [{ is: "item" as const, id: "attach", label: "Attach" }] : []),
-      ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
-    ];
-    const choice = await menus.host.popMenu({ items, ...(at && { at }) }).catch(() => null);
-    if (statuses.pick(channel, key, choice)) return;
-    if (choice === "detach") return onDetach?.();
-    if (choice === "attach") return onAttach?.();
-    // The thread as it is held when the choice is made, not when the menu opened.
-    const now = choice === "delete" ? held() : undefined;
-    const offer = now && offerForThread(now, menus.devices());
-    if (offer) menus.onDelete(offer.ask);
+    const { items, choose } = menu();
+    choose(await menus.host.popMenu({ items, ...(at && { at }) }).catch(() => null));
   };
   const heading = agent
     ? agent.title
@@ -230,7 +279,7 @@ export function ThreadHead({
       )}
       {selector === undefined && state}
       {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
-      {(session || onDetach || onAttach || offered) && (
+      {menu().items.length > 0 && (
         <Button
           kind="icon"
           aria-label="Thread actions"
@@ -239,11 +288,7 @@ export function ThreadHead({
             void actions(event.detail === 0 ? menuPoint(event.currentTarget) : undefined)
           }
         >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <circle cx="3" cy="8" r="1.4" />
-            <circle cx="8" cy="8" r="1.4" />
-            <circle cx="13" cy="8" r="1.4" />
-          </svg>
+          <Ellipsis side={16} />
         </Button>
       )}
       {thread.root !== undefined && (
@@ -251,24 +296,7 @@ export function ThreadHead({
       )}
     </>
   );
-  const { settings } = thread;
-  const marked =
-    settings !== undefined &&
-    (settings.choice.mode !== "normal" ||
-      settings.runs !== undefined ||
-      settings.choice.model !== DEFAULT_WORD ||
-      settings.choice.effort !== DEFAULT_WORD);
-  const data = agent
-    ? agent.data
-    : (line !== undefined || advisor !== undefined || marked) && (
-        <SessionRow
-          line={line}
-          advisor={advisor}
-          settings={settings}
-          current={!thread.settingsBehind}
-          models={profile?.models}
-        />
-      );
+  const data = agent ? agent.data : <SessionData thread={thread} profile={profile} />;
   if (selector !== undefined)
     return (
       <PanelHead className="pd-thread-head" selector={selector} actions={buttons} onClose={onClose}>

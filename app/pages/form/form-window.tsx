@@ -1,16 +1,19 @@
 /**
  * What every form of this window is: a title, its fields, the last answer's sentence and, in a form that has
- * one, the button, which Return presses. The window takes the page's height, and Escape closes it.
+ * one, the button, which Return presses. The window takes the page's height, and Escape closes it. A phone
+ * draws it as a screen (`frame.ts`), which has its own size.
  */
 import {
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { Button } from "../shared/components/button.tsx";
+import { FormScreen, useDoor } from "./frame.ts";
 import { host } from "./host.ts";
 import { FAILED } from "./sentences.ts";
 import "./form.css";
@@ -19,13 +22,12 @@ import "./form.css";
 const LEAST = 100;
 const MOST = 4000;
 
-const close = () => void host.closeWindow();
-
 /**
  * One act of a form at a time. `act` answers with the sentence of what went wrong, or nothing when it is
  * done: the window then closes, and no other act is taken.
  */
 export function useAct() {
+  const door = useDoor();
   const busy = useRef(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -37,7 +39,7 @@ export function useAct() {
     void act()
       .catch(() => FAILED)
       .then((sentence) => {
-        if (sentence === undefined) return close();
+        if (sentence === undefined) return void door.closeWindow();
         busy.current = false;
         setWorking(false);
         setProblem(sentence);
@@ -46,10 +48,10 @@ export function useAct() {
   return { working, problem, run, say: setProblem };
 }
 
-function useFit(page: RefObject<HTMLElement | null>): void {
+function useFit(page: RefObject<HTMLElement | null>, off: boolean): void {
   useLayoutEffect(() => {
     const element = page.current;
-    if (element === null) return;
+    if (off || element === null) return;
     const observer = new ResizeObserver(() => {
       const height = Math.ceil(element.getBoundingClientRect().height);
       // A window the system no longer has takes no size.
@@ -57,7 +59,7 @@ function useFit(page: RefObject<HTMLElement | null>): void {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [page]);
+  }, [page, off]);
 }
 
 /**
@@ -93,7 +95,9 @@ export function FormWindow(props: {
   const { windowTitle, title, button, buttonLabel, disabled, problem, onSubmit, children } = props;
   const { note, noteClassName, className, onClose, onPress, cancel } = props;
   const page = useRef<HTMLFormElement>(null);
-  useFit(page);
+  const screen = useContext(FormScreen);
+  const door = useDoor();
+  useFit(page, screen !== undefined);
   useEffect(() => {
     document.title = windowTitle;
   }, [windowTitle]);
@@ -101,12 +105,14 @@ export function FormWindow(props: {
     const onKey = (event: KeyboardEvent) => {
       // An Escape that ends a composition is the composition's.
       if (event.key !== "Escape" || event.isComposing) return;
+      // A phone keeps the forms under the one shown: each hears the key, and only the one on top is left.
+      if (page.current?.closest("[inert]")) return;
       onClose?.();
-      close();
+      void door.closeWindow();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, door]);
   return (
     <form
       ref={page}
@@ -134,7 +140,7 @@ export function FormWindow(props: {
             <Button
               onClick={() => {
                 onClose?.();
-                close();
+                void door.closeWindow();
               }}
             >
               Cancel

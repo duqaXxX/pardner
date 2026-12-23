@@ -1,0 +1,38 @@
+/*
+ * The desktop pages' faces of the three families base.css names. The phone's page declares its own, static
+ * (`phone/fonts.css`): Lockdown Mode draws a variable font at its default weight alone.
+ */
+
+/* Variable fonts: the weight range of each is its `wght` axis (`base-css.test.ts` reads it off the file), so
+   a weight inside it is drawn by the font and never synthesised. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("./fonts/InterVariable.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("./fonts/InterVariable-Italic.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: block;
+  src: url("./fonts/SpaceGrotesk[wght].ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: block;
+  src: url("./fonts/JetBrainsMono[wght].ttf") format("truetype");
+}

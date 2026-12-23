@@ -1,0 +1,915 @@
+/*
+ * The phone's layout (iPhone app design M6): one column that keeps clear of the safe areas and the
+ * keyboard, 16 px type so that a focused field does not zoom, and what the shared views assume of a
+ * desktop set for a finger. No callout on a long press, no tap flash.
+ */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-size: 16px;
+  line-height: 23px;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.phone-screen,
+.pd-gate {
+  position: fixed;
+  top: var(--phone-top, 0);
+  right: 0;
+  left: 0;
+  height: var(--phone-height, 100%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+.phone-screen {
+  --space-margin: 16px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+}
+
+/* The keyboard covers the home indicator: nothing is left to keep clear of. */
+:root[data-keyboard] :is(.phone-screen, .pd-gate, .phone-sheet-box) {
+  padding-bottom: 0;
+}
+
+/* A screen under another keeps its place and its scroll, out of sight. */
+.phone-screen[inert] {
+  visibility: hidden;
+}
+
+.phone-glyph {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The bar at a screen's top. */
+.phone-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  user-select: none;
+}
+
+.phone-nav-titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-nav h1 {
+  margin: 0;
+  font: 600 17px/22px var(--font-display);
+}
+
+.phone-nav-sub {
+  display: block;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.phone-round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: inherit;
+}
+
+.phone-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 16px;
+}
+
+/* The desktop's empty board, filling the list's room. */
+.phone-body .pd-board-blank {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* The channel list, in the sidebar's colours. */
+.phone-screen[data-screen="list"] {
+  --focus-ring: var(--color-side-brand);
+  --dot-color: var(--color-side-brand); /* as the desktop's sidebar: its own ground */
+  background: var(--color-side);
+  color: var(--color-side-text);
+}
+
+.phone-list {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px 24px;
+  user-select: none;
+}
+
+.phone-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px 14px;
+  font: 700 22px/28px var(--font-display);
+}
+
+.phone-light {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.phone-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  /* The first section keeps its distance from them. */
+  margin-bottom: 16px;
+}
+
+.phone-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  height: 74px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-side-line);
+  border-radius: 10px;
+  background: var(--color-side-surface);
+  color: inherit;
+  font-size: 13px;
+}
+
+.phone-tile-count {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.phone-section,
+.phone-heading {
+  margin: 16px 0 4px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.phone-section {
+  color: var(--color-side-muted);
+}
+
+.phone-heading {
+  color: var(--color-muted);
+}
+
+/* The list's sections stand half as far apart as headings do elsewhere. */
+.phone-fold.phone-section {
+  min-height: 36px;
+  margin-top: 0;
+}
+
+/* The channels in no section: their heading folds nothing, and stands where a section's does. */
+h2.phone-section {
+  margin-top: 8px;
+}
+
+/* The thread's status, under its title. */
+.phone-nav-sub .pd-state-control {
+  margin-left: 8px;
+}
+
+/* A deletion is asked with a finger's room. */
+.pd-dialog .pd-button {
+  min-height: 44px;
+}
+
+.phone-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  margin-bottom: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* What a folded section hides: a reply not read, and its count. */
+.phone-section-marks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.phone-channel,
+.phone-under {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.phone-channel {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.phone-channel bdi {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-channel[data-unread] {
+  font-weight: 700;
+}
+
+.phone-hash {
+  color: var(--color-side-muted);
+}
+
+.phone-unders {
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--color-side-line);
+}
+
+.phone-unders:empty {
+  display: none;
+}
+
+.phone-under {
+  min-height: 44px;
+  padding: 4px;
+}
+
+.phone-under-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* One line, cut at its end. */
+.phone-nav h1,
+.phone-channel bdi,
+.phone-under-title,
+.phone-under-state,
+.phone-session-title,
+.phone-session-where,
+.phone-session-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-under-title {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.phone-under-state {
+  color: var(--color-side-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.phone-empty {
+  margin: 4px;
+  color: var(--color-side-muted);
+  font-size: 14px;
+}
+
+/* A session's mark: the dot of a request, the spinner of a turn, the dot of a reply not read. */
+.phone-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+}
+
+/* The sessions as cards. */
+.phone-cards {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+}
+
+.phone-cards:empty {
+  display: none;
+}
+
+.phone-session {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  user-select: none;
+}
+
+.phone-session:first-child {
+  border-top: 0;
+}
+
+.phone-session-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.phone-session-text > * {
+  max-width: 100%;
+}
+
+.phone-session-title {
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.phone-session-title[data-bold] {
+  font-weight: 700;
+}
+
+.phone-session-where,
+.phone-session-detail,
+.phone-session-time {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.phone-session-detail[data-mono] {
+  font-family: var(--font-mono);
+}
+
+.phone-session-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.phone-session-time {
+  flex: none;
+  font-size: 12px;
+}
+
+.phone-link {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-brand-text);
+}
+
+.phone-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Under the groups while the link still reads their sessions. */
+.phone-filling {
+  display: flex;
+  justify-content: center;
+  padding-top: 10px;
+}
+
+/* The channel's status filter, a round button of the bar like its neighbour; its menu hangs from the button's right edge. */
+.phone-nav .pd-results-chip[data-icon] {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-line);
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+.phone-nav .pd-results-chip[data-icon][data-marked] {
+  background: var(--color-brand-soft);
+}
+
+.phone-nav .pd-results-chip .pd-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.phone-nav .pd-results-chip-menu {
+  right: 0;
+  left: auto;
+}
+
+.phone-nav .pd-results-chip-choice {
+  min-height: 44px;
+}
+
+/* A thread's summary is pressed with a finger. */
+.phone-screen .pd-summary {
+  min-height: 40px;
+}
+
+/* A table's whole view is a window of the desktop's: the preview stays. */
+.phone-screen .pd-md-table-open {
+  display: none;
+}
+
+/* A thread. Its session's data is in a sheet, a part on each line and whole. */
+.phone-session-info .pd-session {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  height: auto;
+  padding: 0;
+  font-size: 16px;
+  line-height: 23px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.phone-session-info .pd-session > [data-right] {
+  margin-left: 0;
+}
+
+.phone-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.phone-action:disabled {
+  color: var(--color-muted);
+}
+
+.phone-action[data-destructive] {
+  color: var(--color-del-text);
+}
+
+.phone-thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* A step, a summary of steps, a hook's row and the cuts' buttons open on a tap: each a finger's height, but for a thread's
+   summaries and steps, below. */
+.phone-screen :is(.pd-call-toggle, .pd-call-hook, .pd-fold-row, .pd-body-fold, .pd-detail-more) {
+  align-items: center;
+  min-height: 44px;
+}
+
+/* A thread's summaries and steps take the room they take on the Mac. A row's target reaches past it, unseen: up, as far as half
+   the gap above the row, which `--turn-gap` says; down, 2, which with a call's own 2 is half the least gap between rows, 8. So no
+   target covers another, and each is 24 points or more (WCAG 2.5.8). Under the bot's name it reaches into that line, which
+   opens nothing. It stands over the rows beside it: an open step's preview
+   starts on its row's last 2. */
+.phone-thread .pd-thread-row :is(.pd-call-toggle, .pd-fold-row) {
+  position: relative;
+  min-height: 0;
+}
+
+.phone-thread .pd-thread-row :is(.pd-call-toggle, .pd-fold-row)::after {
+  position: absolute;
+  z-index: 1;
+  inset: calc(2px - var(--turn-gap) / 2) 0 -2px;
+  content: "";
+}
+
+/* A failed hook's row starts where the reach of its call's ends. */
+.phone-thread .pd-call-hook {
+  margin-top: 2px;
+}
+
+.phone-screen .pd-activity {
+  font-size: 14px;
+}
+
+.phone-screen .pd-activity-stop {
+  height: 36px;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+/* The composer: the bot's mention, the session's settings and Send. */
+.phone-composer .pd-composer {
+  padding: 0 12px 8px;
+}
+
+.phone-composer .pd-composer-card {
+  border-radius: 18px;
+}
+
+.phone-composer .pd-composer-field {
+  min-height: 44px;
+  padding: 10px 14px 0;
+  font-size: 16px;
+}
+
+/* The words of an empty field are longer than the line: they wrap. */
+.phone-composer .pd-field.blank::before {
+  white-space: normal;
+}
+
+.phone-composer .pd-composer-tools {
+  padding-block: 2px 6px;
+  border-top: 0;
+}
+
+/* The settings at the row's start, Send at its end. */
+.phone-composer .pd-composer-end {
+  flex: 1;
+  margin-left: 0;
+  padding-left: 0;
+}
+
+.phone-composer .pd-tool {
+  width: 40px;
+  height: 36px;
+}
+
+.phone-composer .pd-tool:not([aria-label="Mention a bot"], [aria-label="Session settings"]),
+.phone-composer[data-thread] .pd-tool[aria-label="Mention a bot"],
+.phone-composer .pd-commands,
+.phone-composer .pd-composer-hint {
+  display: none;
+}
+
+.phone-composer .pd-send {
+  margin-left: auto;
+  width: 44px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+/* The sheets from the bottom: the desktop's popovers, and the phone's own. */
+.phone-screen :is(.pd-settings, .pd-tasks),
+.phone-sheet-box {
+  border-radius: 16px 16px 0 0;
+  background: var(--color-bg);
+}
+
+.phone-screen :is(.pd-settings, .pd-tasks)::backdrop,
+.phone-sheet::backdrop {
+  background: var(--color-viewer-scrim);
+}
+
+/* A popover is placed in the viewport, which the keyboard does not shrink: it stands on the screens' lower edge. */
+.phone-screen :is(.pd-settings, .pd-tasks) {
+  position-area: none;
+  position-try-fallbacks: none;
+  inset: auto 0 calc(100% - var(--phone-top, 0px) - var(--phone-height, 100%));
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(var(--phone-height, 100%) * 0.7);
+  margin: 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+:root[data-keyboard] .phone-screen :is(.pd-settings, .pd-tasks) {
+  padding-bottom: 16px;
+}
+
+/* `Bypass permissions` needs a wider column at this type. */
+.phone-screen .pd-settings-pickers {
+  grid-template-columns: 84px minmax(0, 1fr);
+}
+
+.phone-screen .pd-settings select {
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.phone-screen .pd-settings-modes button {
+  min-height: 36px;
+}
+
+.phone-screen .pd-task {
+  min-height: 44px;
+}
+
+/* A sheet over the screen, as high as the screens: above the keyboard. */
+.phone-sheet {
+  top: var(--phone-top, 0px);
+  bottom: auto;
+  width: 100%;
+  max-width: 100%;
+  height: var(--phone-height, 100%);
+  max-height: var(--phone-height, 100%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+}
+
+.phone-sheet[open] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.phone-sheet-box {
+  display: flex;
+  flex-direction: column;
+  max-height: 85%;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-line);
+}
+
+.phone-sheet-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 8px;
+}
+
+.phone-sheet-head h2 {
+  flex: 1;
+  min-width: 0;
+  max-height: 100px;
+  margin: 0;
+  font: 600 15px/20px var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.phone-sheet-body {
+  min-height: 0;
+  padding: 0 16px 16px;
+}
+
+/* A request's card (`requests/cards/`): its controls a finger's height, and 16 px in its fields. */
+.phone-screen .pd-card {
+  gap: 9px;
+  padding: 14px;
+}
+
+/* The ring says that Return and Escape answer the card: a tap has no such keys. */
+.phone-screen .pd-card:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.phone-screen
+  :is(.pd-card-text, .pd-card-muted, .pd-card-words, .pd-card-line, .pd-card-note, .pd-card-mono) {
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.phone-screen .pd-card-actions {
+  gap: 10px;
+}
+
+.phone-screen .pd-card-actions > .pd-button {
+  flex: 1;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.phone-screen :is(.pd-card-more, .pd-card-option, .pd-card-pick, .pd-card-other) {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.phone-screen .pd-card-option {
+  align-items: center;
+}
+
+.phone-screen :is(.pd-card-other, .pd-card-pick select) {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.phone-screen .pd-card-pick input {
+  width: 22px;
+  height: 22px;
+}
+
+/*
+ * The desktop's forms (`form/form-window.tsx`) on a screen: a set-up and a channel's settings are
+ * pushed, their title beside Back; a new thread's settings are a sheet. The button stays at the bottom.
+ */
+.phone-form-back {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 8px);
+  left: calc(env(safe-area-inset-left) + 16px);
+  z-index: 2;
+}
+
+.phone-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.phone-screen :is(.phone-form, .phone-start) > .pd-form {
+  flex: 1 0 auto;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.phone-screen .pd-form h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 17px/22px var(--font-display);
+}
+
+.phone-screen .phone-form .pd-form h1 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 60px;
+  padding: 8px 0 8px 54px;
+  background: var(--color-bg);
+}
+
+/* The channel's name stands under the title, as a screen's second line. */
+.phone-screen .phone-form .pd-channel-panel h1 {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.phone-screen .phone-form .pd-channel-name {
+  margin: -12px 0 0 54px;
+}
+
+.phone-screen .pd-channel-panel .pd-button {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.phone-screen .pd-form-actions {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+  padding: 8px 0;
+  background: var(--color-bg);
+}
+
+.phone-screen .pd-form-note {
+  flex-basis: 100%;
+  text-align: center;
+}
+
+.phone-screen .pd-form-actions > .pd-button {
+  flex: 1;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.phone-screen .pd-setup-field {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+/* Four rows, their padding and the border. */
+.phone-screen .pd-setup-list {
+  flex: none;
+  height: 186px;
+}
+
+.phone-screen .pd-setup-row {
+  flex: none;
+  height: 44px;
+  font-size: 14px;
+}
+
+.phone-screen .pd-setup-pickers {
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px 10px;
+}
+
+.phone-screen .pd-setup-pickers > :is(label, span) {
+  white-space: normal;
+}
+
+.phone-screen .pd-setup-pickers select {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.phone-screen .pd-setup-pickers .pd-setup-hint {
+  margin-top: 0;
+}
+
+.phone-screen .pd-setup-modes {
+  justify-self: stretch;
+}
+
+.phone-screen .pd-setup-modes label {
+  flex: 1;
+}
+
+.phone-screen .pd-setup-modes span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 40px;
+  font-size: 15px;
+}
+
+/* The sheet of a new thread's settings, over the screen of its message, dimmed. */
+.phone-screen[data-form="start"] {
+  padding-bottom: 0;
+  background: var(--color-viewer-scrim);
+}
+
+.phone-screen[inert]:has(+ .phone-screen[data-form="start"]) {
+  visibility: visible;
+}
+
+.phone-ground {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+}
+
+.phone-screen .phone-start {
+  max-height: 100%;
+}
+
+.phone-screen .phone-start h1 {
+  justify-content: center;
+  padding-top: 16px;
+}
+
+/* The pairing screens: a finger's targets, and no title bar to keep clear of. */
+.pd-gate {
+  padding-top: calc(env(safe-area-inset-top) + 16px);
+}
+
+.pd-gate .pd-pairing {
+  padding: 0 16px 16px;
+}
+
+.pd-gate .pd-button {
+  min-height: 44px;
+}
+
+.pd-gate .pd-field-input {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+/* A tap on it, to select it, zooms nothing. */
+.pd-gate .pd-pairing-string {
+  font-size: 16px;
+  line-height: 23px;
+}

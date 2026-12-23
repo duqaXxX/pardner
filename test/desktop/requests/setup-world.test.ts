@@ -1,6 +1,7 @@
 /**
  * What a set-up window reads of the link when it came before the form was drawn: the main process tells the device list, the light and the
- * present bots once, at the page's load, which a page test cannot place before the form. The host is a stand-in for `window.host`.
+ * present bots once, at the page's load. A phone's page imports the same forms with its own link, so the import alone hears nothing. The
+ * host is a stand-in for `window.host`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,9 +30,13 @@ test("what the link told before the form was drawn reaches the set-up, and the l
       sync: async () => void synced++,
     },
   };
-  const { openWorld } = await import("../../../app/pages/requests/setup/world.ts");
+  const { followWorld, openWorld } = await import("../../../app/pages/requests/setup/world.ts");
   scope.window = before;
 
+  assert.deepEqual([...listeners.keys()], [], "importing the forms hears nothing");
+  followWorld();
+  followWorld();
+  assert.equal(listeners.get("devices")?.size, 1, "one listener, however often it is asked");
   assert.equal(listeners.get("reading"), undefined, "no message is held until a set-up asks");
   emit("devices", devices());
   emit("light", "connected");

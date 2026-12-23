@@ -2,6 +2,7 @@
 // does, over a port that records what the card would hear; `core` assembles the same editor, renderer and events with the model in
 // reach, which the in-page fuzz checks the DOM and the selection against. The test drives the keys and the input method itself.
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import { Editor, type FieldKey } from "../../../../app/pages/composer/field/editor.ts";
 import {

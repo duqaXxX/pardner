@@ -3,7 +3,7 @@
  * alerts show it (`alerts.tsx`), and `Delete` hands the messages to the link. What is deleted leaves the screens when the link tells the
  * reading, so nothing here shows progress.
  */
-import type { HostApi, Sent } from "../../../host-interface.ts";
+import type { Device, HostApi, Sent } from "../../../host-interface.ts";
 import type { History } from "../reading/history.ts";
 import type { Ask } from "./ask.ts";
 
@@ -17,11 +17,12 @@ export const failureTitle = (failure: Failure): string =>
 const FAILURES: Record<Failure, string> = {
   later: "Pardner could not delete it. Try again in a moment.",
   never: "Pardner cannot delete it.",
-  "not-saved": "It is gone from this Mac for now, but may come back after Pardner restarts.",
+  "not-saved": "It is gone from this {device} for now, but may come back after Pardner restarts.",
 };
 
-/** The text of that alert. */
-export const failureText = (failure: Failure): string => FAILURES[failure];
+/** The text of that alert, on `device`. */
+export const failureText = (failure: Failure, device: Device = "Mac"): string =>
+  FAILURES[failure].replace("{device}", device);
 
 export interface DeletionState {
   /** The deletion that waits for the person's answer. */

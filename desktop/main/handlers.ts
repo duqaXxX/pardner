@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import {
   type Attention,
   type Content,
-  type Events,
   type Held,
   type MenuItem,
   type Prefs,
@@ -16,6 +15,7 @@ import { composerHandlers } from "../../app/main/composer-handlers.ts";
 import type { Setups } from "../../app/main/composer-setup.ts";
 import type { Starts } from "../../app/main/composer-start.ts";
 import type { ComposerWindows } from "../../app/main/composer-windows.ts";
+import { formHandlers, systemHandlers } from "../../app/main/page-handlers.ts";
 import { type PrefsStore, storingPrefs } from "../../app/main/prefs-store.ts";
 import { type MainHandlers, Refusal, type Router } from "../../app/main/router.ts";
 import { checkedLink, safeName } from "./checks.ts";
@@ -147,6 +147,8 @@ export function createMainHandlers(deps: {
   previews: Pick<Previews, "show" | "close">;
   /** The pictures a page cannot decode. */
   pictures: Pick<ReturnType<typeof createPictures>, "convert">;
+  /** The QR code of a text, as PNG bytes (`qr-code.ts`). */
+  qrCode(text: string): Uint8Array;
   /** The composer's drafts: its requests are the store's own. */
   drafts: Drafts;
   /** The first mention of a bot not set up: the flow that holds the composer's message while its set-up works. */
@@ -163,16 +165,22 @@ export function createMainHandlers(deps: {
   versions: Pick<VersionsStore, "tell" | "act" | "banner">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
-}): Omit<MainHandlers, "appInfo"> {
-  const { windows, system, previews, pictures, prefs, router, drafts, setups, starts } = deps;
+  // `shareText` and `scanCode` are the iPhone's: the router answers them on no window of the Mac.
+}): Omit<MainHandlers, "appInfo" | "shareText" | "scanCode"> {
+  const { windows, system, previews, pictures, qrCode, prefs, router, drafts, setups, starts } =
+    deps;
   const { menuBar, appMenu, notifications, versions } = deps;
   const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
+  const forms = formHandlers({
+    windows,
+    setups,
+    router,
+    setupOf: (from) => setupOf(from.kind, from.binding),
+  });
   // This start of the app, and whether what an earlier one left of its agent views is deleted: asked for until it is.
   const started = Date.now();
   let swept = false;
-  const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
-    router.deliver(event, payload);
   /** A press in the panel that opens a window closes it. */
   const leavePanel = (from: { kind: string }) => {
     if (from.kind === "menu-panel") menuBar.hidePanel();
@@ -183,37 +191,17 @@ export function createMainHandlers(deps: {
       swept = true;
       return undefined;
     },
-    openWindow: async (from, asked) => {
+    openWindow: (from, asked) => {
       leavePanel(from);
-      const { content } = asked;
-      // The main process reads no file of a file's content: its bytes come in `held`, from the page that shows it.
-      const held = "held" in asked ? asked.held : undefined;
-      const answer = await windows.open(content, held, from.id);
-      // A first set-up another window opened holds the channel's own composer's message; a change and a set-up of the channel's settings (`settings`) hold none.
-      if (
-        content.kind === "form" &&
-        content.form.is === "setup" &&
-        content.form.mode === "first" &&
-        answer?.is === "opened"
-      )
-        setups.opened(from, content.form.channel, content.form.bot);
-      return answer;
+      return forms.openWindow(from, asked);
     },
-    setupStep: (from, { step }) => {
-      // The router lets only a set-up's window send this, so its binding names both.
-      const setup = setupOf(from.kind, from.binding);
-      if (!setup) return;
-      deliver("setup:changed", { ...setup, step });
-      setups.step(from.id, step);
-    },
-    windowContent: (from) => windows.take(from.id),
+    setupStep: forms.setupStep,
+    windowContent: forms.windowContent,
     windowHeld: (from) => windows.takeHeld(from.id),
     fitWindow: (from, { height }) => {
       windows.fit(from.id, height);
     },
-    closeWindow: (from) => {
-      windows.close(from.id);
-    },
+    closeWindow: forms.closeWindow,
     attachThread: (from) => {
       windows.attach(from.id);
     },
@@ -252,6 +240,7 @@ export function createMainHandlers(deps: {
       await system.print(from.id);
     },
     convertPicture: (_from, { bytes }) => pictures.convert(bytes),
+    deviceQr: (_from, { text }) => qrCode(text),
     popMenu: async (from, { items, at }) => {
       if (items.length === 0) return null;
       // A separator has nothing to be off.
@@ -281,9 +270,6 @@ export function createMainHandlers(deps: {
       );
       const entry = chosen === null ? undefined : entries[chosen];
       return entry?.item.is === "item" && entry.on ? entry.item.id : null;
-    },
-    writeClipboard: async (_from, { text }) => {
-      await system.writeText(text);
     },
     openPanel: async (from, { purpose, place }) => {
       const paths = await system.pickFiles(from.id, purpose);
@@ -330,11 +316,12 @@ export function createMainHandlers(deps: {
     showEmoji: () => {
       system.showEmoji();
     },
-    openLink: async (_from, { url }) => {
-      const href = checkedLink(url);
-      if (href === undefined) throw new Refusal("link:open", "not allowed");
-      await system.openInBrowser(href);
-    },
+    // Read at each call, not copied: a window test replaces `system`'s members after the handlers exist.
+    ...systemHandlers({
+      writeText: (text) => system.writeText(text),
+      checkedLink,
+      openInBrowser: (url) => system.openInBrowser(url),
+    }),
     prefs: () => prefs.get(),
     setPrefs: (_from, change) => storePrefs(change),
     loginItem: () => system.loginItem(),

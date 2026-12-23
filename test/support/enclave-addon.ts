@@ -17,7 +17,8 @@ export function enclaveAddon(): Addon | undefined {
   built = undefined;
   if (process.platform === "darwin") {
     const folder = tempDirSync("pardner-test-addon-");
-    execFileSync(BUILD, [folder], { stdio: "pipe", timeout: 120_000 });
+    // `build.sh` compiles both addons: the bound is for a slow runner.
+    execFileSync(BUILD, [folder], { stdio: "pipe", timeout: 300_000 });
     const addon = loadAddon(join(folder, "keystore.node"));
     if (addon.available()) built = addon;
   }

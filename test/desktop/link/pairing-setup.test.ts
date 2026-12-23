@@ -7,6 +7,7 @@ import fs, { chmodSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { mock, test } from "node:test";
+import { writeJoinCode } from "../../../app/join-code.ts";
 import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { decodeDeviceEntry } from "../../../src/protocol/device-log.ts";
@@ -555,4 +556,26 @@ test("each new pairing starts with maps of its own", async () => {
   const second = await launched();
   await joinWith(second);
   assert.deepEqual(second.core.state()?.labels, {});
+});
+
+// MARK: a scanned code
+
+test("a scanned code's values are read by the link's own rules, and nothing is written", async () => {
+  const r = await launched();
+  const read = (text: string) => r.table["pairing:read-code"]({ text }, 1);
+  const values = { address: JOIN.address, relayKey: KEY, person: JOIN.person };
+  assert.deepEqual(await read(writeJoinCode(values)), values);
+  for (const bad of [
+    { address: "no-port" },
+    // 130 hexadecimal characters that are no point of the curve.
+    { relayKey: `04${"11".repeat(64)}` },
+    { person: "cd" },
+  ])
+    assert.equal(await read(writeJoinCode({ ...values, ...bad })), null, JSON.stringify(bad));
+  assert.equal(await read("https://example.com/"), null);
+  // A code with no text in it, and one far past the longest join code.
+  assert.equal(await read(""), null);
+  assert.equal(await read("x".repeat(8192)), null);
+  assert.equal(r.pairingFile(), false);
+  assert.equal(r.links.length, 0);
 });

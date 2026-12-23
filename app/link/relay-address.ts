@@ -40,6 +40,20 @@ export function readRelay(
   return { ...at, key };
 }
 
+/**
+ * The three values a device that joins is given, or the name of the first one that does not read: the
+ * one rule of the join and recovery forms and of a scanned code (`../join-code.ts`).
+ */
+export function readJoinValues(
+  crypto: Pick<Primitives, "p256OnCurve">,
+  { address, relayKey, person }: { address: string; relayKey: string; person: string },
+): { relay: PairingState["relay"]; person: Bytes } | "address" | "relayKey" | "person" {
+  const relay = readRelay(crypto, address, relayKey);
+  if (typeof relay === "string") return relay;
+  const id = readHex(person, 32);
+  return id ? { relay, person: id } : "person";
+}
+
 /** The address as a person reads and types it: an IPv6 host in brackets. */
 export const relayAddress = ({ host, port }: { host: string; port: number }): string =>
   `${host.includes(":") ? `[${host}]` : host}:${port}`;

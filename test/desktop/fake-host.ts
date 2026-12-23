@@ -35,6 +35,8 @@ export type Fixtures = { [C in Channel as (typeof REQUESTS)[C]["as"]]?: Results[
 export interface PageWindow {
   kind?: WindowKind;
   content?: Content;
+  /** The methods held from the page's start, for what a case tells it before it is answered; `release` answers them. */
+  held?: string[];
 }
 
 /** A call a page made: the method and its argument (undefined for a method that takes none). */

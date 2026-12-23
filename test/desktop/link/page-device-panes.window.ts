@@ -96,6 +96,8 @@ test("a device and a bot are added and removed through the Devices and Bots pane
   );
   const [shownAddress, shownKey, person] = await texts(first, ".pd-settings-value");
   assert.deepEqual([shownAddress, shownKey], [address, relayKey]);
+  // The main process draws their QR code with its own addon.
+  await see(first, "the QR code", `${find(".pd-devices-qr")}?.naturalWidth > 0`);
   await press(first, "Back to the devices");
 
   const second = openApp(t);

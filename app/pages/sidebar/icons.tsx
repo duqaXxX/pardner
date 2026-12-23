@@ -1,4 +1,4 @@
-/** The sidebar's glyphs, drawn for the page in the colour of the text around them. */
+/** The sidebar's glyphs, some shared with other bars, drawn for the page in the colour of the text around them. */
 
 export const Glyph = ({ side, children }: { side: number; children: React.ReactNode }) => (
   <svg
@@ -38,11 +38,20 @@ export const Plus = () => (
 );
 
 /** The `…` of a row's or a header's menu. */
-export const Ellipsis = () => (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+export const Ellipsis = ({ side = 14 }: { side?: number }) => (
+  <svg width={side} height={side} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
     <circle cx="3" cy="8" r="1.5" />
     <circle cx="8" cy="8" r="1.5" />
     <circle cx="13" cy="8" r="1.5" />
+  </svg>
+);
+
+/** The `ⓘ`: a thread's note, a phone's session data and the settings' About. The circle says `none` itself: a holder may fill its `svg`. */
+export const Info = ({ side = 16 }: { side?: number }) => (
+  <svg width={side} height={side} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    <circle cx="8" cy="4.9" r="1" />
+    <path d="M8 7.3v4.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
 

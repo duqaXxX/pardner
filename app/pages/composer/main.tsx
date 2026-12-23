@@ -8,10 +8,11 @@ import type { HostApi } from "../../host-interface.ts";
 import { startReading } from "../shared/reading/store.ts";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import { composerPlace } from "./model/window.ts";
 import { inFrame } from "./view/animation-frame.ts";
-import { createComposers } from "./view/composers.ts";
+import { composerSources, createComposers } from "./view/composers.ts";
 import { followEditMenu } from "./view/edit-menu.ts";
 import { linkStore } from "./view/hooks.ts";
 import { webField } from "./view/web-field.ts";
@@ -37,18 +38,7 @@ const composers = createComposers({
   field: webField,
   // Return is a new line here, and Command-Return sends.
   sends: false,
-  world: () => {
-    const { devices, channels } = link.get();
-    return { reading: reading.snapshot().reading, devices, channels };
-  },
-  changes: (listener) => {
-    const offReading = reading.subscribe(listener);
-    const offLink = link.subscribe(listener);
-    return () => {
-      offReading();
-      offLink();
-    };
-  },
+  ...composerSources(reading, link),
 });
 void host.windowContent().then((content) => {
   const place = composerPlace(content ?? undefined);

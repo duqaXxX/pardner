@@ -142,6 +142,8 @@ test("a failure says whether it can pass, and a not-saved says what happened", a
       const label = `${JSON.stringify(outcome)} ${ask.subject}`;
       assert.equal(deletions.snapshot().failure, failure, label);
       if (failure) assert.deepEqual([failureTitle(failure), failureText(failure)], words, label);
+      if (failure === "not-saved")
+        assert.match(failureText(failure, "iPhone"), /^It is gone from this iPhone for now/);
       deletions.acknowledge();
       assert.equal(deletions.snapshot().failure, undefined, "told once, then forgotten");
     }
