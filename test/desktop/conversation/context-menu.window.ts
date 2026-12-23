@@ -267,8 +267,8 @@ test("an answer's segment copies its selection or the whole answer, and deletes 
   assert.deepEqual(await menu(await at(page, segment, "short")), ["Copy", ...MINE]);
   await answer("Copy");
   assert.deepEqual(await wrote(), ["short"]);
-  const width = await page.eval<number>(`document.querySelector(".pd-list").clientWidth`);
-  const room = await inside(page, segment, width - 120);
+  // Past the words and inside the text's box, which spans the text's column.
+  const room = await inside(page, `${segment} .pd-msg-body`, 500);
   assert.deepEqual(await menu(room), ["Copy", ...MINE], "the selection is still its text's");
   await press(page, await inside(page, ".pd-day", 100));
   assert.deepEqual(await menu(room), MINE, "the room beside it");
@@ -287,10 +287,9 @@ test("a fold, a call of an open one and the room beside them offer the exchange'
   await answer("Delete…");
   await page.until("__deletions.length === 1");
   await press(page, await inside(page, `${fold} .pd-fold-row`));
-  await page.until(has(`${fold} .pd-fold-calls [data-line]`));
-  assert.deepEqual(await menu(await inside(page, `${fold} .pd-fold-calls [data-line]`, 40)), [
-    "Delete…",
-  ]);
+  const step = row("[data-line]:has(> .pd-step)");
+  await page.until(has(step));
+  assert.deepEqual(await menu(await inside(page, step, 40)), ["Delete…"]);
   assert.equal((await asked())[0]?.targets[0]?.name, keyOf(word).slice(64));
 });
 

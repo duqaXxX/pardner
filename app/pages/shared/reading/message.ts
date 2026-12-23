@@ -61,6 +61,10 @@ export interface LineFold {
 export const foldSentence = (fold: LineFold, count: number): string =>
   (count === 1 ? fold.one : fold.many).replaceAll("{n}", String(count));
 
+/** The kinds of step a line can be (#608). */
+const LINE_KINDS = ["shell", "read", "write", "skill", "agent", "message"] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
+
 /** A hook of the owner's that failed on a call, as the bot writes it (`HookFailure`): the row's title and last line, and all it said. */
 export interface HookFailure {
   readonly title: string;
@@ -71,6 +75,14 @@ export interface HookFailure {
 
 /** The most rows a line draws: five distinct failures and the row that counts the rest. */
 const HOOK_ROWS = 6;
+
+/** What a step's row shows when it is opened (#608): what the call was given and what it said. */
+export interface LineDetail {
+  readonly input?: string;
+  readonly output?: string;
+  /** The input is words to read, drawn as Markdown. */
+  readonly prose?: true;
+}
 
 /** A `TaskUpdate` as the bot writes it into a line's body: without `id`, `name` and `folded`, `startedAt` as wall-clock milliseconds. */
 export interface LineFields {
@@ -96,8 +108,20 @@ export interface LineFields {
   readonly hookFailures?: readonly HookFailure[];
   /** The file the call named, as the agent wrote it (file-content design, 3.1). */
   readonly path?: string;
-  /** The words the line's tool folds finished calls by. */
+  /** The words the line is counted by once it is a finished step of a fold. */
   readonly fold?: LineFold;
+  /** What kind of step the line is; none for a tool the bot knows nothing of. */
+  readonly kind?: LineKind;
+  /** The owner denied the call: it ended in error and is no failure. */
+  readonly denied?: true;
+  /** A step of the daemon's own (a task's end, a message between agents, a resume): its title is a whole sentence. */
+  readonly step?: true;
+  /** The line runs or ran in the background. An older bot writes none: `backgroundWords` then reads the rest of the line. */
+  readonly background?: true;
+  /** What the row shows when opened; only a newer bot writes it. */
+  readonly detail?: LineDetail;
+  /** The run of the agent whose launch this line is, opaque: what its view asks the bot's `agent` panel about. */
+  readonly run?: string;
 }
 
 /** `body` cut at line ends into rows of at most `ROW_LINES` lines; none for an empty body. On "\n" alone: the core keeps a hunk's lines as the SDK wrote them. */
@@ -143,15 +167,38 @@ function readFailures(value: unknown): HookFailure[] {
   return failures;
 }
 
-function readLine(o: unknown): LineFields | undefined {
+// A string of line ends alone draws nothing.
+const words = (value: unknown) =>
+  typeof value === "string" && /[^\r\n]/.test(value) ? value : undefined;
+
+/** A line's detail, the well-formed parts of it; none when it holds no text to show. */
+function readDetail(value: unknown): LineDetail | undefined {
+  if (!isRecord(value)) return undefined;
+  const input = words(value.input);
+  const output = words(value.output);
+  if (input === undefined && output === undefined) return undefined;
+  return {
+    ...(input !== undefined && { input }),
+    ...(output !== undefined && { output }),
+    ...(value.prose === true && { prose: true as const }),
+  };
+}
+
+/** The longest `run` the window's request takes (`app/host-interface.ts`). */
+const MOST_RUN = 256;
+
+/** A line's fields as a message's body holds them, which the answer of the `agent` panel holds too; undefined for no line. */
+export function readLine(o: unknown): LineFields | undefined {
   if (!isRecord(o) || typeof o.title !== "string" || !STATUSES.includes(o.status)) return undefined;
   const preview = readPreview(o.preview);
+  const detail = readDetail(o.detail);
   const hookFailures = readFailures(o.hookFailures);
   const startedAt = jsonNumber(o.startedAt);
   const fold =
     Array.isArray(o.fold) && o.fold.length === 2 && o.fold.every((word) => typeof word === "string")
       ? { one: o.fold[0] as string, many: o.fold[1] as string }
       : undefined;
+  const kind = LINE_KINDS.find((known) => known === o.kind);
   return {
     title: o.title,
     status: o.status as LineStatus,
@@ -169,6 +216,12 @@ function readLine(o: unknown): LineFields | undefined {
     ...(hookFailures.length > 0 && { hookFailures }),
     ...(typeof o.path === "string" && { path: o.path }),
     ...(fold && { fold }),
+    ...(kind && { kind }),
+    ...(o.denied === true && { denied: true as const }),
+    ...(o.step === true && { step: true as const }),
+    ...(o.background === true && { background: true as const }),
+    ...(detail && { detail }),
+    ...(typeof o.run === "string" && o.run !== "" && o.run.length <= MOST_RUN && { run: o.run }),
   };
 }
 

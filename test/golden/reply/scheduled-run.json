@@ -8,7 +8,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:CronCreate\nmax_results: 1"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
       "message": false,
@@ -26,7 +33,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:CronCreate\nmax_results: 1"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
       "message": false,
@@ -44,7 +58,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "cron: * * * * *\nprompt: Reply with just the word CRONRUN.\nrecurring: true"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
       "message": false,
@@ -62,7 +83,15 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "cron: * * * * *\nprompt: Reply with just the word CRONRUN.\nrecurring: true",
+       "output": "Scheduled recurring job cafea5eb (Every minute). Next run: Nov 13 8:10am. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner."
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
       "message": false,
@@ -119,7 +148,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:CronCreate\nmax_results: 1"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
      "message": false,
@@ -137,7 +173,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:CronCreate\nmax_results: 1"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
      "message": false,
@@ -155,7 +198,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "cron: * * * * *\nprompt: Reply with just the word CRONRUN.\nrecurring: true"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
      "message": false,
@@ -173,7 +223,15 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "cron: * * * * *\nprompt: Reply with just the word CRONRUN.\nrecurring: true",
+      "output": "Scheduled recurring job cafea5eb (Every minute). Next run: Nov 13 8:10am. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner."
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
      "message": false,

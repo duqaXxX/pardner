@@ -1,6 +1,7 @@
 /**
  * A column's list as it scrolls: it opens on its newest and stays there while the reader is
- * at the end, holds the row in view when older ones arrive above, and goes to a row when asked. A row is an element with its key in
+ * at the end, holds the row in view when older ones arrive above, and goes to a row when asked. A click that opens what stands under a
+ * row (`data-opens`) leaves that row where it is. A row is an element with its key in
  * `data-row`, and no row stands inside another. Chromium's own anchoring stays on beside it. A class, for `getSnapshotBeforeUpdate`:
  * what is on screen is read before a commit changes it, which no hook does. So is the selection, which a growing text would lose
  * (`selection.ts`).
@@ -8,6 +9,7 @@
  */
 import { Component, createRef, type MouseEvent, type ReactNode } from "react";
 import type { Hex } from "../reading/ids.ts";
+import { firstMark } from "../rows/found.ts";
 import { atEnd, follows } from "./follow.ts";
 import { REVEAL_INPUTS, type Reveal, type RevealRequest, TOP } from "./reveal.ts";
 import { holdSelection, keptSelection } from "./selection.ts";
@@ -62,6 +64,10 @@ export class Scroller extends Component<ScrollerProps> {
   private lastEnd = 0;
   /** The key of the row the list holds at its top. */
   private revealing: string | undefined;
+  /** The row held is a search's hit: the words marked in it come into view too. */
+  private searched = false;
+  /** A click has just opened something: the end is read again once it is drawn. */
+  private opened = false;
   private sizes: ResizeObserver | undefined;
   private unsubscribe: (() => void) | undefined;
   private release: (() => void) | undefined;
@@ -70,6 +76,9 @@ export class Scroller extends Component<ScrollerProps> {
     const list = this.list.current as HTMLDivElement;
     // The list too: a shorter window changes neither its content nor its position, and would hide the newest lines.
     this.sizes = new ResizeObserver(() => {
+      // What was opened may have left the reader at the end still, as in a list too short to scroll.
+      if (this.opened) this.following = atEnd(list.scrollTop, end(list));
+      this.opened = false;
       this.settle();
       this.lastEnd = end(list);
     });
@@ -170,6 +179,7 @@ export class Scroller extends Component<ScrollerProps> {
     const row = request && this.row(request.root);
     if (!request || !row) return;
     this.revealing = request.root;
+    this.searched = request.words !== undefined;
     this.following = false;
     for (const input of REVEAL_INPUTS) addEventListener(input, this.letGo, LISTEN);
     this.toRow();
@@ -182,8 +192,34 @@ export class Scroller extends Component<ScrollerProps> {
     const row = this.row(this.revealing);
     if (!row) return;
     list.scrollTop += under(row, list);
+    if (this.searched) this.toMark(this.revealing);
     this.lastTop = list.scrollTop;
   }
+
+  /**
+   * The words a search marked in the row held, or in the rows of its preview's body: the first comes to the middle of the view when it
+   * stands past the view's foot, as under a long message or preview.
+   */
+  private toMark(key: string) {
+    const list = this.list.current as HTMLDivElement;
+    const mark = firstMark(
+      this.drawn().filter(
+        ({ dataset }) => dataset.row === key || dataset.row?.startsWith(`${key}.`),
+      ),
+    );
+    const view = list.getBoundingClientRect();
+    if (mark && mark.bottom > view.bottom)
+      list.scrollTop += mark.top - view.top - (view.height - mark.height) / 2;
+  }
+
+  private readonly clicked = ({ target }: MouseEvent) => {
+    const button = (target as Element).closest("[data-opens]");
+    if (!button) return;
+    // Opening keeps the reader where they are. A close may leave them at the end with no scroll to say so: the end is read
+    // again once drawn, either way.
+    if (button.getAttribute("aria-expanded") === "false") this.following = false;
+    this.opened = true;
+  };
 
   private readonly letGo = () => {
     const list = this.list.current as HTMLDivElement;
@@ -211,6 +247,7 @@ export class Scroller extends Component<ScrollerProps> {
         ref={this.list}
         className={this.props.kept ? "pd-list pd-list-kept scroll" : "pd-list scroll"}
         onScroll={this.scrolled}
+        onClickCapture={this.clicked}
         onContextMenu={this.props.onContextMenu}
       >
         <div ref={this.rows} className="pd-list-rows">

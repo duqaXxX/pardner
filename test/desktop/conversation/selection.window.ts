@@ -450,6 +450,8 @@ test("a preview's body is a text of its own: it can be selected and copied, and 
   );
   await column(page, talk);
   const diff = `${block(word)} .pd-diff`;
+  await page.until(`document.querySelector(${literal(`${block(word)} .pd-call-toggle`)}) !== null`);
+  await page.click(`${block(word)} .pd-call-toggle`);
   await page.until(`document.querySelector(${literal(diff)}) !== null`);
   await drag(page, await at(page, diff, "kept"), await at(page, body(after), "word", true));
   assert.deepEqual(await ends(page), [keyOf(word), keyOf(word)]);

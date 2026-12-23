@@ -121,7 +121,7 @@ export function formatUntil(delta: number): string {
 
 /**
  * `value` in dollars with two decimals as `String(format: "%.2f")` writes it: a tie that is exact in binary (0.125) goes to the even cent, where
- * `toFixed` takes the larger. The rule of `formatFixed` in `src/core/turn-end.ts`, written again because a page imports nothing of `src/core/`.
+ * `toFixed` takes the larger. The rule of `formatFixed` in `src/core/turn-end.ts`, written again because `turn-end.ts` needs Node, which a page has not.
  */
 function dollars(value: number): string {
   const rounded = value.toFixed(2);

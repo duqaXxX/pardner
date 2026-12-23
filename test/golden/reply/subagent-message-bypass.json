@@ -8,14 +8,21 @@
      "update": {
       "agent": "Worker: send message, then sleep",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -27,15 +34,22 @@
      "update": {
       "agent": "Worker: send message, then sleep",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-5-5",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -60,15 +74,22 @@
       {
        "agent": "Worker: send message, then sleep",
        "agentType": "general-purpose",
+       "background": true,
        "calls": 0,
        "details": "Running in background",
+       "fold": [
+        "Started {n} agent",
+        "Started {n} agents"
+       ],
        "folded": null,
        "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+       "kind": "agent",
        "message": false,
        "model": "claude-haiku-5-5",
        "name": "Agent",
        "output": null,
        "preview": null,
+       "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
        "startedAt": 0,
        "status": "in_progress",
        "task": true,
@@ -92,9 +113,18 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "halfway there",
+       "prose": true
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01SmiBP25PJ2TRrhCQqi5wAz",
+      "kind": "message",
       "message": false,
       "name": "SendMessage",
       "output": null,
@@ -110,9 +140,18 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "halfway there",
+       "prose": true
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01SmiBP25PJ2TRrhCQqi5wAz",
+      "kind": "message",
       "message": false,
       "name": "SendMessage",
       "output": "InputValidationError: SendMessage failed due to the following issue:",
@@ -128,7 +167,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:SendMessage\nmax_results: 1"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01UbprGk22bj89cSGJBoT4a8",
       "message": false,
@@ -146,7 +192,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:SendMessage\nmax_results: 1"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01UbprGk22bj89cSGJBoT4a8",
       "message": false,
@@ -164,9 +217,18 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "halfway there",
+       "prose": true
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_016XNRKJSuHXQU8csppvMVYf",
+      "kind": "message",
       "message": false,
       "name": "SendMessage",
       "output": null,
@@ -182,9 +244,18 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "halfway there",
+       "prose": true
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_016XNRKJSuHXQU8csppvMVYf",
+      "kind": "message",
       "message": false,
       "name": "SendMessage",
       "output": "{\"success\":true,\"message\":\"Message queued for the main conversation's next turn.\"}",
@@ -206,6 +277,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c \"import time; time.sleep(25)\""
+      },
       "details": "$ python3 -c \"import time; time.sleep(25)\"",
       "fold": [
        "Ran {n} shell command",
@@ -213,6 +287,7 @@
       ],
       "folded": null,
       "id": "toolu_01SFZY22x3oGU6aLnmZJYgy7",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -319,6 +394,9 @@
       {
        "agent": null,
        "calls": 0,
+       "detail": {
+        "input": "python3 -c \"import time; time.sleep(25)\""
+       },
        "details": "$ python3 -c \"import time; time.sleep(25)\"",
        "fold": [
         "Ran {n} shell command",
@@ -326,6 +404,7 @@
        ],
        "folded": null,
        "id": "toolu_01SFZY22x3oGU6aLnmZJYgy7",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -352,6 +431,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-afb61a70a642ac9b1",
       "message": false,
@@ -370,6 +453,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-afb61a70a642ac9b1",
       "message": false,
@@ -516,14 +603,21 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -535,15 +629,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -567,15 +668,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -587,15 +695,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 2,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -607,15 +722,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 3,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -633,15 +755,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 4,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -743,15 +872,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 4,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -763,15 +899,22 @@
     "update": {
      "agent": "Worker: send message, then sleep",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 4,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": "finished",
      "preview": null,
+     "run": "2e4f4b91-962c-4d0b-a2b0-705a67fa0309/afb61a70a642ac9b1",
      "startedAt": 0,
      "status": "complete",
      "task": true,

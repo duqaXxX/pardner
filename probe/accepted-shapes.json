@@ -186,7 +186,8 @@
       "tool_result_meta[].parts:array": "2.1.352",
       "tool_result_meta[].parts[].kind:string": "2.1.352",
       "tool_result_meta[].parts[].length:number": "2.1.352",
-      "tool_result_meta[].write_kind:string": "2.1.352"
+      "tool_result_meta[].write_kind:string": "2.1.352",
+      "tool_use_result.queuedForAgent:boolean": "2.1.352"
     },
     "stream_event/message_start": {
       "event.message.input_transformations[].path:string": "2.1.318",

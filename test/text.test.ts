@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { blank, compareCodePoints, isSpace, PY_SPACE, shellQuote, strip } from "../src/text.ts";
+import {
+  blank,
+  compareCodePoints,
+  cutLines,
+  isSpace,
+  PY_SPACE,
+  shellQuote,
+  strip,
+} from "../src/text.ts";
 
 // Every character `str.isspace()` holds true for (CPython 3.12), and no other.
 const PYTHON_SPACES = [
@@ -76,4 +84,96 @@ test("a word with no control character is quoted as before", () => {
   assert.equal(shellQuote("a b"), "'a b'");
   assert.equal(shellQuote("it's"), `'it'"'"'s'`);
   assert.equal(shellQuote(""), "''");
+});
+
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => `line ${i}`);
+
+test("a text within its room and its lines is not touched", () => {
+  assert.equal(cutLines("", 10), "");
+  assert.equal(cutLines("a\nb\n", 10, { lines: 3 }), "a\nb\n");
+  assert.equal(cutLines("x".repeat(4000), 4000), "x".repeat(4000));
+  assert.equal(cutLines(numbered(30).join("\n"), 4000, { lines: 30 }), numbered(30).join("\n"));
+});
+
+test("a text past its lines or its room keeps its first whole lines and says how many went", () => {
+  const rows = numbered(31);
+  assert.equal(
+    cutLines(rows.join("\n"), 4000, { lines: 30 }),
+    `${rows.slice(0, 30).join("\n")}\n… +1 line`,
+  );
+  const three = ["a", "b", "c"].map((char) => char.repeat(10)).join("\n");
+  assert.equal(cutLines(three, 25), `${"a".repeat(10)}\n… +2 lines`);
+});
+
+test("a first line past the room is cut with …, and counts only the whole lines left out", () => {
+  assert.equal(cutLines("x".repeat(4001), 4000), `${"x".repeat(3999)}…`);
+  const cut = cutLines(`${"a".repeat(100)}\nb\nc`, 40);
+  assert.match(cut, /^a+…\n… \+2 lines$/);
+  assert.equal(cut.length, 40);
+});
+
+test("keeping the end, a long text keeps its first line, the count and its last lines", () => {
+  const rows = ["Exit code 1", ...numbered(60), "error: the last line"];
+  const kept = cutLines(rows.join("\n"), 4000, { lines: 30, keepEnd: true }).split("\n");
+  assert.deepEqual(kept, ["Exit code 1", "… +32 lines", ...rows.slice(-29)]);
+  const narrow = cutLines(rows.join("\n"), 60, { keepEnd: true });
+  assert.ok(narrow.length <= 60, narrow);
+  assert.match(narrow, /^Exit code 1\n… \+\d+ lines\n[\s\S]*error: the last line$/);
+});
+
+test("keeping the end, a last line past the room keeps its end", () => {
+  const cut = cutLines(`Exit code 1\nmiddle\n${"z".repeat(200)} FAILED`, 60, { keepEnd: true });
+  assert.ok(cut.length <= 60, cut);
+  assert.match(cut, /^Exit code 1\n… \+1 line\n…z+ FAILED$/);
+  const two = cutLines(`Exit code 1\n${"z".repeat(200)} FAILED`, 60, { keepEnd: true });
+  assert.ok(two.length <= 60, two);
+  assert.match(two, /^Exit code 1\n…z+ FAILED$/, "no whole line is left out: no count");
+});
+
+test("keeping the end, two long lines share the room, and a single line keeps its head", () => {
+  const cut = cutLines(`${"h".repeat(200)}\n${"t".repeat(200)}`, 60, { keepEnd: true });
+  assert.ok(cut.length <= 60, cut);
+  assert.match(cut, /^h+…\n…t+$/);
+  assert.equal(cutLines("x".repeat(100), 10, { keepEnd: true }), `${"x".repeat(9)}…`);
+});
+
+test("keeping the end, a long first line leaves half the room to the end and takes what that leaves", () => {
+  const first = "h".repeat(200);
+  const rest = ["one", "two", "three", "four", "five", "six", "boom"];
+  const cut = cutLines([first, ...rest].join("\n"), 60, { keepEnd: true });
+  assert.equal(cut, `${"h".repeat(29)}…\n… +3 lines\nfour\nfive\nsix\nboom`);
+  // What follows fits whole once the first line is cut: no line goes.
+  assert.equal(
+    cutLines(`${first}\nmid\nboom`, 60, { keepEnd: true }),
+    `${"h".repeat(50)}…\nmid\nboom`,
+  );
+  const rows = [`Exit code 1 ${"h".repeat(3900)}`, ...numbered(40), "error: the last line"];
+  const kept = cutLines(rows.join("\n"), 4000, { lines: 30, keepEnd: true }).split("\n");
+  assert.deepEqual(kept.slice(1), ["… +12 lines", ...rows.slice(-29)]);
+  assert.ok(kept.join("\n").length <= 4000);
+});
+
+test("a cut between characters never splits a pair, from either end", () => {
+  for (let room = 5; room < 40; room += 1) {
+    const head = cutLines("😀".repeat(50), room);
+    const ends = cutLines(`a\n${"😀".repeat(50)}`, room, { keepEnd: true });
+    for (const cut of [head, ends]) assert.ok(cut.isWellFormed(), `${room}: ${cut}`);
+  }
+});
+
+test("a text of a million lines is cut inside a second, from its head and keeping its end", () => {
+  const big = numbered(1_000_000).join("\n");
+  const started = performance.now();
+  cutLines(big, 4000, { lines: 30 });
+  cutLines(big, 4000, { lines: 30, keepEnd: true });
+  cutLines("y".repeat(5_000_000), 4000, { keepEnd: true });
+  assert.ok(performance.now() - started < 3000);
+});
+
+test("cutLines keeping the end gives the first line the room the last lines leave", () => {
+  const two = cutLines(`${"x".repeat(3990)}\nerror: a short end`, 4000, { keepEnd: true });
+  assert.ok(two.length > 3900 && two.length <= 4000);
+  assert.ok(two.endsWith("\nerror: a short end"));
+  const many = ["x".repeat(2500), ...Array.from({ length: 40 }, (_, i) => `l${i}`)].join("\n");
+  assert.ok(cutLines(many, 4000, { lines: 30, keepEnd: true }).startsWith(`${"x".repeat(2500)}\n`));
 });

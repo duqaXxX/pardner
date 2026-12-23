@@ -146,6 +146,28 @@ test("a panel's own fields are written beside its word, keys sorted at every lev
   );
 });
 
+test("an agent's request is written with its run and, after the first answer, what the window holds", () => {
+  const ask = (have?: string) =>
+    written({
+      is: "prompt",
+      channel,
+      bot,
+      text: "/agent",
+      files: [],
+      open: true,
+      panel: "agent",
+      about: { channel: bot, thread: "t:1" },
+      run: "s/a",
+      ...(have !== undefined && { have }),
+    }).content;
+  const about = `{"about":{"channel":"${bot}","thread":"t:1"},`;
+  assert.equal(ask(), `${about}"open":true,"panel":"agent","run":"s/a","text":"/agent"}`);
+  assert.equal(
+    ask("h1"),
+    `${about}"have":"h1","open":true,"panel":"agent","run":"s/a","text":"/agent"}`,
+  );
+});
+
 test("a new issue's text past what one message holds is refused as too long", () => {
   const made = writeDraft(platform, {
     is: "prompt",

@@ -51,14 +51,14 @@ export function lineCount(text: string): number {
   return text.endsWith("\n") && lines > 1 ? lines - 1 : lines;
 }
 
-export const isLong = (lines: number): boolean => lines > WHOLE_LINES;
+export const isLong = (lines: number, whole = WHOLE_LINES): boolean => lines > whole;
 
-/** The first `SHOWN_LINES` lines of `text`. */
-export const foldedText = (text: string): string =>
-  text.split("\n").slice(0, SHOWN_LINES).join("\n");
+/** The first `shown` lines of `text`. */
+export const foldedText = (text: string, shown = SHOWN_LINES): string =>
+  text.split("\n").slice(0, shown).join("\n");
 
 /** The footer's words for a block of `lines` lines, or undefined when it is drawn whole. */
-export function foldLabel(lines: number, open: boolean): string | undefined {
-  if (!isLong(lines)) return undefined;
+export function foldLabel(lines: number, open: boolean, whole = WHOLE_LINES): string | undefined {
+  if (!isLong(lines, whole)) return undefined;
   return open ? "Show less" : `Show all ${lines} lines`;
 }

@@ -44,14 +44,21 @@
      "update": {
       "agent": "Run background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -63,15 +70,22 @@
      "update": {
       "agent": "Run background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -125,15 +139,22 @@
      "update": {
       "agent": "Run background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -175,6 +196,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c \"import time; time.sleep(40)\""
+      },
       "details": "$ python3 -c \"import time; time.sleep(40)\"",
       "fold": [
        "Ran {n} shell command",
@@ -182,6 +206,7 @@
       ],
       "folded": null,
       "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -197,15 +222,22 @@
      "update": {
       "agent": "Run background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": null,
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
       "startedAt": 0,
       "status": "complete",
       "task": true,
@@ -217,15 +249,22 @@
      "update": {
       "agent": "Run background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": null,
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": "Done! I've started the background command with ID `bc0v28vjw`. It will sleep for 15 seconds and then echo \"done\". You'll be notified when it completes.",
       "preview": null,
+      "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
       "startedAt": 0,
       "status": "complete",
       "task": true,
@@ -237,6 +276,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c \"import time; time.sleep(40)\""
+      },
       "details": "$ python3 -c \"import time; time.sleep(40)\"",
       "fold": [
        "Ran {n} shell command",
@@ -244,6 +286,7 @@
       ],
       "folded": null,
       "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Run 40-second sleep in Python",
@@ -259,6 +302,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c \"import time; time.sleep(40)\"",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ python3 -c \"import time; time.sleep(40)\"",
       "fold": [
        "Ran {n} shell command",
@@ -266,6 +313,7 @@
       ],
       "folded": null,
       "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -428,14 +476,21 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -447,15 +502,22 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -509,15 +571,22 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -559,6 +628,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c \"import time; time.sleep(40)\""
+     },
      "details": "$ python3 -c \"import time; time.sleep(40)\"",
      "fold": [
       "Ran {n} shell command",
@@ -566,6 +638,7 @@
      ],
      "folded": null,
      "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -581,15 +654,22 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -601,15 +681,22 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "Done! I've started the background command with ID `bc0v28vjw`. It will sleep for 15 seconds and then echo \"done\". You'll be notified when it completes.",
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -621,6 +708,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c \"import time; time.sleep(40)\""
+     },
      "details": "$ python3 -c \"import time; time.sleep(40)\"",
      "fold": [
       "Ran {n} shell command",
@@ -628,6 +718,7 @@
      ],
      "folded": null,
      "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Run 40-second sleep in Python",
@@ -643,6 +734,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c \"import time; time.sleep(40)\"",
+      "output": "(Bash completed with no output)"
+     },
      "details": "$ python3 -c \"import time; time.sleep(40)\"",
      "fold": [
       "Ran {n} shell command",
@@ -650,6 +745,7 @@
      ],
      "folded": null,
      "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "(Bash completed with no output)",
@@ -701,15 +797,22 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -721,15 +824,22 @@
     "update": {
      "agent": "Run background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "The background command has completed successfully. The 15-second sleep finished and the \"done\" message was echoed (exit code 0).",
      "preview": null,
+     "run": "099281bc-a0fa-4f12-ae65-a595a5a13ee9/ac6eb99b25fd70fc8",
      "startedAt": 0,
      "status": "complete",
      "task": true,

@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { HostApi, Prefs } from "../../host-interface.ts";
 import { linkStore } from "../composer/view/hooks.ts";
 import { createExchange } from "../panels/exchange/exchange.ts";
+import { givenChannel } from "../panels/exchange/panels-channel.ts";
 import { createIssueForm } from "../panels/issue/form.ts";
 import { IssueWindow } from "../panels/issue/window.tsx";
 import { personName } from "../shared/reading/reading.ts";
@@ -42,12 +43,7 @@ void host.windowContent().then((content) => {
     reading,
     link,
     githubPanel: () => githubPanel,
-    gate: {
-      target: async () => ({ is: "channel", channel }),
-      // A link that cannot answer is a no.
-      allows: async (asked) =>
-        asked === channel && (await host.aloneIn({ channel }).catch(() => false)),
-    },
+    gate: givenChannel(host, channel),
   });
   const form = createIssueForm({
     exchange,

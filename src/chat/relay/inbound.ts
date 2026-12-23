@@ -24,6 +24,7 @@ import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
 import type {
+  AgentPanel,
   ChatInbound,
   CreatedIssue,
   FilesPanel,
@@ -34,6 +35,7 @@ import type {
   IssueAnswers,
   IssueTemplates,
   OwnerAnswer,
+  PanelAbout,
   ThreadRef,
   ThreadSettings,
   UpdateAnswer,
@@ -98,6 +100,8 @@ interface Turn {
   root: Reference | undefined;
   /** It went to `target.message`: a panel or `/open` request, which has no session, did not. */
   core?: true;
+  /** A panel request that waits for something to say (`#held`): aborted when it is dropped. */
+  held?: AbortController;
 }
 
 /** The message the bot waits to read, and the blobs of it it holds, by hex id: `"gone"` is one the relay did not give (design 3.3). */
@@ -665,6 +669,7 @@ export class Inbound {
     const cut: { ref: Reference; root: Reference | undefined }[] = [];
     for (const [key, t] of this.#turns) {
       if (!over(t.channel, t.thread)) continue;
+      t.held?.abort();
       this.#turns.delete(key);
       const held = { sender: t.ref.device, name: t.ref.name };
       if (!this.#o.outbox.covers(channel, held, referenceOf(t.thread))) cut.push(t);
@@ -711,7 +716,8 @@ export class Inbound {
     for (const { channel, notices } of refused) this.#queue(channel, notices);
     const gone = (device: Bytes) => devices.some((d) => bytesEqual(d, device));
     for (const [key, turn] of this.#turns) {
-      if (!turn.core || !gone(turn.ref.device)) continue;
+      if (!(turn.core || turn.held) || !gone(turn.ref.device)) continue;
+      turn.held?.abort();
       this.#turns.delete(key);
       this.#answered.add(key); // the core's `handled` writes no answer
       this.#replies.delete(key);
@@ -1001,6 +1007,7 @@ export class Inbound {
       | CreatedIssue
       | UpdatesPanel
       | UpdateAnswer
+      | AgentPanel
       | undefined;
     try {
       if (panel === "updates") {
@@ -1044,6 +1051,10 @@ export class Inbound {
         answer = await target.panelIssue(asked, issue);
       } else if (panel === "commit" && target?.panelCommit && typeof fields.sha === "string") {
         answer = await target.panelCommit(asked, fields.sha);
+      } else if (panel === "agent" && target?.panelAgent && typeof fields.run === "string") {
+        const got = await this.#held(run, channel, target, asked, fields.run, fields.have);
+        if (got === undefined) return;
+        answer = got;
       } else if (panel === "github-item" && target?.panelGithubItem && item) {
         answer = await target.panelGithubItem(asked, item.kind, item.number);
       }
@@ -1079,6 +1090,34 @@ export class Inbound {
       // The Panels channel holds no session, whatever the answer: the app draws a message.
       await this.#finish(run, channel, thread, "", undefined, false, blob, String(panel));
     }
+  }
+
+  /**
+   * A subagent's transcript, which the core holds until it has something new to say. Undefined
+   * when there is no one to answer: the request was deleted, its device removed, or the bot stops
+   * (the next start then says it cut, and the app asks again). The channel's members are judged
+   * again, the request having waited as long as the transcript stayed the same.
+   */
+  async #held(
+    run: Prompt,
+    channel: Bytes,
+    target: ChatInbound,
+    about: PanelAbout,
+    followed: string,
+    have: unknown,
+  ) {
+    const held = new AbortController();
+    const turn = this.#turns.get(refKey(run.ref));
+    if (turn) turn.held = held;
+    const request = {
+      run: followed,
+      have: typeof have === "string" ? have : null,
+      asker: toHex(run.ref.device),
+    };
+    const answer = await target.panelAgent?.(about, request, held.signal);
+    if (held.signal.aborted || !this.#target) return undefined;
+    if (answer === undefined || ownerAlone(this.#o.owner, channel)) return answer;
+    return { refusal: texts.PANEL_NOT_ALONE };
   }
 
   /**

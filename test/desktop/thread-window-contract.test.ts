@@ -30,6 +30,8 @@ test("a thread's window is opened with its channel and thread, and a row and its
   assert.equal(open({ ...THREAD, row: "l12", unfold: "l12" }), true);
   assert.equal(open({ ...THREAD, row: "l12", exact: true }), true);
   assert.equal(open({ ...THREAD, row: "r".repeat(200), unfold: "u".repeat(200) }), true);
+  assert.equal(open({ ...THREAD, row: "l12", exact: true, words: "found" }), true);
+  assert.equal(open({ ...THREAD, row: "l12", words: "w".repeat(200) }), true);
   for (const bad of [
     { kind: "thread", channel: ID },
     { kind: "thread", thread: KEY },
@@ -39,6 +41,9 @@ test("a thread's window is opened with its channel and thread, and a row and its
     { ...THREAD, row: "" },
     { ...THREAD, row: "r".repeat(201) },
     { ...THREAD, unfold: "u".repeat(201) },
+    { ...THREAD, words: "" },
+    { ...THREAD, words: "w".repeat(201) },
+    { ...THREAD, words: 3 },
     { ...THREAD, inChannel: true },
     { ...THREAD, row: "l12", exact: "yes" },
   ])
@@ -58,7 +63,8 @@ test("a thread's window may send this list and no other request", () => {
   assert.deepEqual(
     [...WINDOWS.thread.may].sort(),
     [
-      ...["channels:acknowledge", "channels:delete-messages", "channels:send", "clipboard:write"],
+      ...["channels:acknowledge", "channels:alone", "channels:delete-messages", "channels:send"],
+      "clipboard:write",
       ...["composer:attach", "composer:dismiss", "composer:draft", "composer:remove"],
       ...["composer:send", "composer:set", "composer:settled", "dialog:open", "dialog:save"],
       ...["emoji:show", "file:preview", "file:preview-close", "files:fetch", "history:floor"],
@@ -151,10 +157,11 @@ test("a thread's window stores the read marks and no other setting", () => {
   assert.equal(senderMayCall("main", null, "prefs:set", { appearance: "Dark" }), true);
 });
 
-// A call's path is asked in the thread's channel, and its composer is a thread's: no first mention, no panel's items.
+// A call's path is asked in the thread's channel, and its composer is a thread's: no first mention, no panel's items. Of a channel it
+// asks only whether the person is alone in it, before a shown agent asks in the Panels channel (#617).
 test("a thread's window touches no channel and no section, and sends no set-up, start or panel's item", () => {
   for (const request of [
-    ...["channels:create", "channels:alone", "channels:own-alone-named", "sections:arrange"],
+    ...["channels:create", "channels:own-alone-named", "sections:arrange"],
     ...["composer:tick", "composer:address", "composer:setup", "composer:start"],
   ] as Channel[]) {
     assert.ok(GOOD[request]?.length, request);

@@ -1,7 +1,7 @@
 /** The search's match (design 4.2): a fold by code point that ignores case and accents, and the ranges and snippet it gives for a row on screen. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fold, highlights, matches, snippetAround } from "../../../app/pages/shell/search/match.ts";
+import { fold, highlights, matches, snippetAround } from "../../../app/pages/shared/match.ts";
 
 const finds = (text: string, query: string): boolean => matches(fold(text), fold(query));
 

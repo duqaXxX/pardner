@@ -149,7 +149,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
         data-joins={joins || undefined}
         data-selected={selected || undefined}
         data-done={props.done || undefined}
-        data-opens={session !== undefined || undefined}
+        data-opens-thread={session !== undefined || undefined}
         // The pointerup comes before the click, so only a cancel clears the press here; a press that ends in no click is stale, and the
         // click that finds it with `detail` 0 does not compare with it.
         onPointerDown={

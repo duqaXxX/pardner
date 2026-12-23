@@ -125,6 +125,8 @@ export function rig() {
   const panels = {
     asked: [] as [string, unknown, unknown?][],
     run: (async () => ({ refusal: "no" })) as (...given: unknown[]) => Promise<unknown>,
+    /** What each held request (`panel: "agent"`) is dropped by. */
+    dropped: [] as AbortSignal[],
   };
   const target = {
     panelFiles: (about: unknown) => {
@@ -154,6 +156,11 @@ export function rig() {
     panelUpdates: () => {
       panels.asked.push(["updates", undefined]);
       return panels.run();
+    },
+    panelAgent: (about: unknown, request: unknown, signal: AbortSignal) => {
+      panels.asked.push(["agent", about, request]);
+      panels.dropped.push(signal);
+      return panels.run(about, request);
     },
     panelUsage: () => {
       panels.asked.push(["usage", undefined]);

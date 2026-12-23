@@ -21,11 +21,12 @@ import type {
   PromptContent,
   Question,
   QuestionRequest,
+  StepKind,
   UsageLimit,
 } from "../agent/seam.ts";
 import type { Declaration } from "../requires.ts";
 
-export type { AgentAccount, ModelInfo, UsageLimit } from "../agent/seam.ts";
+export type { AgentAccount, ModelInfo, StepKind, UsageLimit } from "../agent/seam.ts";
 
 /**
  * A thread, by the two names its chat gives it. Only the provider that made them can read
@@ -80,16 +81,16 @@ export interface HookFailure {
   readonly count: number;
 }
 
-/** One line of a reply: a tool call, or a subagent's or a background command's task. */
+/** One line of a reply: a tool call, a subagent's or a background command's task, or a step of the daemon's own (`ReplySink.step`). */
 export interface TaskUpdate {
   readonly id: string;
   readonly title: string;
   readonly status: TaskStatus;
   readonly details: string | null;
   readonly output: string | null;
-  /** The tool's name, which chooses its preview. */
+  /** The tool's name, which chooses its preview; empty on a line of no tool. */
   readonly name: string;
-  /** A subagent's or a background command's line. */
+  /** A subagent's or a background command's line, or a step of the daemon's own, which no chat draws as a call. */
   readonly task: boolean;
   /**
    * A card of words to read (a subagent's message), not a call: its `output` is its body, which
@@ -116,15 +117,34 @@ export interface TaskUpdate {
   /** Calls made inside it (a subagent's), counted in its title. */
   readonly calls: number;
   readonly preview: Preview | null;
+  /**
+   * What the line's step opens to (step detail design D1): what the call was given, from the moment
+   * the line opens, and what it answered, from its end; `prose` marks an input that is words to
+   * read. The core cuts both to its caps. Absent when there is neither, on a line a preview stands
+   * for and on a question's record.
+   */
+  readonly detail?: { readonly input?: string; readonly output?: string; readonly prose?: true };
   /** The file the call names, as the agent wrote it (`ToolVocabulary.files`); absent on any other line. */
   readonly path?: string;
   /**
-   * How the agent's terminal words this call when finished calls are folded into one line: the
-   * sentence for one call and for several (`ToolVocabulary.words`), `{n}` standing for the count.
-   * Absent on a call of a tool that declares none. The core fills it on every line of such a tool;
-   * a chat that folds a run of finished calls reads it, one that does not may ignore it.
+   * How a step is worded when finished calls are folded into one line: the sentence for
+   * one and for several, `{n}` standing for the count. The agent's terminal words for the tool
+   * where it declares them (`ToolVocabulary.words`), else the daemon's for its kind. The core
+   * fills it on every call's line and step, finished or not; absent on a question's record, on a
+   * compaction's line and on a hook's card. A chat that folds a run of finished steps reads it,
+   * one that does not may ignore it.
    */
   readonly fold?: readonly [one: string, many: string];
+  /** The kind of a step (`ToolVocabulary.kinds`), absent with `fold` or when the tool has none. */
+  readonly kind?: StepKind;
+  /** The owner refused this call (a denied approval): its error is no failure of the work. */
+  readonly denied?: true;
+  /**
+   * A step of the daemon's own (`TurnRenderer.feedStep`: a task's end, a message between
+   * agents, a resume), whose title is a whole sentence: a chat draws it as it is and adds no
+   * words for how it ended. Absent on every other line.
+   */
+  readonly step?: true;
   /**
    * Null on every line the core hands to a sink. A provider that shows a run of calls as
    * counts folds the lines itself and sets this on the lines it makes:
@@ -139,6 +159,13 @@ export interface TaskUpdate {
    * it against that clock, and may ignore it.
    */
   readonly startedAt: number | null;
+  /** The work of this line runs or ran in the background. */
+  readonly background?: true;
+  /**
+   * A subagent's run, on the line of its launch: opaque to the chat and to the app, which sends
+   * it back to read the subagent's transcript (`ChatInbound.panelAgent`).
+   */
+  readonly run?: string;
 }
 
 /** The turn-end message as fields. A provider formats them in its own markup. */
@@ -215,6 +242,12 @@ export interface ReplySink {
     },
   ): Promise<void>;
   task(update: TaskUpdate): Promise<void>;
+  /**
+   * A step of the daemon's own about the work (a task's end, a message between agents, a resume):
+   * a line, finished when written, and edited by the same id if it fails after all. A sink
+   * without it is given the notice as text.
+   */
+  step?(update: TaskUpdate): Promise<void>;
   /**
    * The images the call of line `id` returned, once, after its end: the chat shows them with that
    * line. Resolves once the chat holds them, never on their delivery; never rejects. Present with
@@ -1129,6 +1162,48 @@ export interface OpenedFile {
   readonly modified: number;
 }
 
+/** One entry of a subagent's transcript, in the order the subagent wrote it. */
+export type AgentPanelEntry =
+  /** What it was asked, what it was told later, and what it wrote. */
+  | {
+      readonly is: "prompt" | "instruction" | "text";
+      readonly text: string;
+      /** A `text` the agent handed back as its report. */
+      readonly report?: true;
+    }
+  /** A call it made, as the line the thread would show, with no clock. */
+  | {
+      readonly is: "call";
+      readonly id: string;
+      readonly line: Omit<TaskUpdate, "id" | "name" | "folded">;
+    };
+
+/** The details of a subagent's run; a fact the agent does not say is absent. */
+export interface AgentFacts {
+  readonly ended: boolean;
+  /** Absent for an ended run whose outcome the daemon no longer knows. */
+  readonly status?: "running" | "finished" | "failed" | "stopped";
+  readonly calls: number;
+  readonly tokens: number;
+  /** Milliseconds since the epoch. */
+  readonly start?: number;
+  readonly end?: number;
+  readonly model?: string;
+  readonly effort?: string;
+  /** The folder the run worked in. */
+  readonly folder?: string;
+}
+
+/** A subagent's transcript as its view draws it (`ChatInbound.panelAgent`). */
+export interface AgentPanel {
+  /** How many leading entries the view keeps: `entries` follow them. */
+  readonly base: number;
+  /** What names the state of this answer, sent back as the next request's `have`. */
+  readonly have: string;
+  readonly facts: AgentFacts;
+  readonly entries: readonly AgentPanelEntry[];
+}
+
 /**
  * What a panel request is about (`ChatInbound.panelFiles`): a channel and, when the owner has one
  * open, a thread of it. The core serves it from its own record of them, never from the channel the
@@ -1621,6 +1696,20 @@ export interface ChatInbound {
    * channel or thread it keeps no record of.
    */
   panelFiles?(about: PanelAbout): Promise<FilesPanel | { readonly refusal: string }>;
+  /**
+   * The owner opened a subagent's view: `run` is what its line carried (`TaskUpdate.run`),
+   * `have` what the last answer the view holds gave (null with none), `asker` names the device
+   * asking. Answered once the transcript differs from what `have` names, so the call lasts as long
+   * as the record says nothing new, after the run's end too; a second call for the same `asker` and
+   * `run` answers the first. A run that does not run and has no record is refused on a call with no
+   * `have` and on one a second call answers. Undefined when nothing is to be said: `signal`
+   * aborted, or the daemon stops.
+   */
+  panelAgent?(
+    about: PanelAbout,
+    request: { readonly run: string; readonly have: string | null; readonly asker: string },
+    signal: AbortSignal,
+  ): Promise<AgentPanel | { readonly refusal: string } | undefined>;
   /**
    * The owner opened the file `path` from the Files panel of `about`: inside the folder that panel
    * lists, or, with a thread, one a call of its session named (`openFile`'s rule). A refusal is

@@ -14,15 +14,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEvent, TaskOutcome } from "../../../../src/agent/seam.ts";
 import type { TaskUpdate } from "../../../../src/chat/seam.ts";
+import { resultSummary, taskTitle } from "../../../../src/core/reply/call-line.ts";
 import {
   endedLine,
   formatDuration,
   goalAchievedLine,
-  resultSummary,
   type Sink,
   stopHookLines,
   TurnRenderer,
-  taskTitle,
   terminalStatus,
 } from "../../../../src/core/reply/renderer.ts";
 import { BACKGROUND, STOPPED } from "../../../../src/core/reply/words.ts";
@@ -161,7 +160,7 @@ test("a running command is titled by its description, any other call by its firs
   );
 });
 
-test("a line of a tool that declares words carries them as its fold; any other tool's line carries none (#27)", async () => {
+test("a finished line of a tool that declares words carries them as its fold; any other tool's reads Called (#27, #608)", async () => {
   const [command] = eventsOf(recordedEvents("tools"), "call_started");
   assert.ok(command !== undefined);
   const bash: SessionEvent = {
@@ -201,11 +200,14 @@ test("a line of a tool that declares words carries them as its fold; any other t
     "Ran {n} shell commands",
   ]);
   assert.deepEqual(last.get("toolu_read")?.fold, ["Read {n} file", "Read {n} files"]);
-  assert.equal(last.get("toolu_web")?.fold, undefined);
-  assert.equal(
-    sink.tasks.filter((t) => t.id === "toolu_bash").every((t) => t.fold !== undefined),
-    true,
-    "every write of the line carries it, the running one too",
+  assert.deepEqual(last.get("toolu_web")?.fold, ["Called {n} tool", "Called {n} tools"]);
+  assert.deepEqual(
+    sink.tasks.filter((t) => t.id === "toolu_bash").map((t) => [t.status, t.fold !== undefined]),
+    [
+      ["in_progress", true],
+      ["complete", true],
+    ],
+    "a line carries its words from its start: a chat folds finished lines alone",
   );
 });
 
@@ -2198,4 +2200,136 @@ test("an ending that stops the calls draws a call still running as stopped (#10)
       `callsStopped ${callsStopped}`,
     );
   }
+});
+
+/** Every line's last state, over what was written and what `close` wrote. */
+const lastStates = (sink: RecordingSink): TaskUpdate[] => [
+  ...finals([...sink.tasks, ...(sink.finished ?? [])]).values(),
+];
+
+test("an agent's launch line names its run, in the background or waited for", async () => {
+  for (const name of ["subagent", "subagent-foreground"]) {
+    const events = recordedEvents(name);
+    const [task] = eventsOf(events, "task_started");
+    assert.ok(task?.run, name);
+    assert.match(task.run, /^[0-9a-f-]{36}\/a[0-9a-f]+$/);
+    const [sink] = await render(events);
+    const agents = lastStates(sink).filter((line) => line.agent !== null);
+    assert.deepEqual(
+      agents.map((line) => line.run),
+      [task.run],
+      name,
+    );
+  }
+});
+
+test("a subagent's calls name its run, after a restart too", () => {
+  // Recordings of CLI 2.1.296 and later, whose messages name the agent (`agent_id`).
+  for (const name of ["subagent-handback", "subagent-resume-after-restart"]) {
+    const events = recordedEvents(name);
+    const runs = new Set(
+      eventsOf(events, "task_started")
+        .filter((event) => event.kind === "subagent")
+        .map((event) => event.run),
+    );
+    const nested = [...eventsOf(events, "call_started"), ...eventsOf(events, "call_ended")].filter(
+      (event) => event.parentCallId !== null,
+    );
+    assert.ok(nested.length > 0, name);
+    assert.deepEqual(new Set(nested.map((event) => event.run)), runs, name);
+  }
+});
+
+test("a forked skill's line names no run", async () => {
+  const [sink] = await render(recordedEvents("skill-fork"));
+  assert.deepEqual(
+    lastStates(sink).map((line) => [line.kind, line.run]),
+    [["skill", undefined]],
+  );
+});
+
+test("a line keeps the background mark once its agent ended, and a waited one never has it", async () => {
+  const [background] = await render(recordedEvents("subagent"));
+  const [line] = lastStates(background);
+  assert.deepEqual([line?.background, line?.details], [true, null]);
+  const [waited] = await render(recordedEvents("subagent-foreground"));
+  assert.deepEqual(
+    lastStates(waited).map((l) => l.background),
+    lastStates(waited).map(() => undefined),
+  );
+});
+
+test("an agent moved to the background keeps the mark through its progress", async () => {
+  const [sink] = await render([
+    {
+      type: "call_started",
+      callId: "toolu_a",
+      toolName: "Agent",
+      input: { description: "Look around" },
+      parentCallId: null,
+    },
+    started("agent-1", "toolu_a", false),
+    callEnded("toolu_a", false, "Async agent launched successfully."),
+    {
+      type: "task_progress",
+      taskId: "agent-1",
+      description: "Reading a file",
+    } as SessionEvent,
+  ]);
+  const [line] = lastStates(sink);
+  assert.equal(line?.background, true);
+});
+
+test("the line of a subagent this reply holds no call of is marked, a command's own is not", async () => {
+  const [other] = await render([{ ...started("nested", "toolu_unknown", false), run: "s/nested" }]);
+  const [ran] = await render([
+    { ...started("nested", "toolu_unknown", false), run: "s/nested" },
+    ended("nested"),
+  ]);
+  for (const sink of [other, ran]) {
+    const [line] = lastStates(sink);
+    assert.deepEqual([line?.background, line?.run], [true, "s/nested"]);
+  }
+  // A forked skill typed as a command is waited for by the command (`skill-fork-command`).
+  const [forked] = await render(recordedEvents("skill-fork-command"));
+  assert.ok(lastStates(forked).length > 0);
+  assert.ok(lastStates(forked).every((line) => line.background === undefined));
+});
+
+test("a skill that runs in the background keeps the mark after its end", async () => {
+  const [sink] = await render([
+    {
+      type: "call_started",
+      callId: "toolu_s",
+      toolName: "Skill",
+      input: { skill: "review" },
+      parentCallId: null,
+    },
+    started("skill-1", "toolu_s", true),
+    callEnded("toolu_s", false, "Launched."),
+    ended("skill-1"),
+  ]);
+  const [line] = lastStates(sink);
+  assert.deepEqual([line?.kind, line?.background, line?.details], ["skill", true, null]);
+});
+
+test("every command of the background-forms recording that ran in the background is marked", async () => {
+  const events = recordedEvents("background-forms");
+  const calls = new Set(
+    eventsOf(events, "task_started")
+      .filter((event) => event.background === true)
+      .map((event) => event.callId),
+  );
+  const [sink] = await render(events);
+  const marked = lastStates(sink).filter((line) => line.background === true);
+  assert.deepEqual(new Set(marked.map((line) => line.id)), calls);
+});
+
+test("a line running when its turn's part is closed is marked", async () => {
+  const events = recordedEvents("subagent").filter((event) => event.type !== "task_ended");
+  const [sink] = await render(events.filter((event) => event.type !== "task_updated"));
+  assert.deepEqual(
+    (sink.finished ?? []).map((line) => [line.details, line.background]),
+    [[BACKGROUND, true]],
+  );
 });

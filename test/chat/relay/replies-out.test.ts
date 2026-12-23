@@ -234,6 +234,62 @@ test(
 );
 
 test(
+  "a step is a text of the thread of its own, whether the prompt's answer is open or sent, and no part of it (#608)",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      b.connection.start();
+      await b.rested();
+      const { chat, message } = await prompted(r, b);
+      const reply = chat.openReply(() => {}, message.id);
+      const step: TaskUpdate = {
+        id: "step:1",
+        title: 'Agent "x" finished',
+        status: "complete",
+        details: null,
+        output: null,
+        name: "",
+        task: true,
+        message: false,
+        agent: null,
+        calls: 0,
+        preview: null,
+        folded: null,
+        startedAt: null,
+        kind: "agent",
+        fold: ["Finished {n} agent", "Finished {n} agents"],
+      };
+      assert.ok(reply.step);
+      await reply.text("Looking.");
+      await reply.step(step);
+      await reply.finish([]);
+      message.handled?.(true);
+      await b.until(async () => (await kind(r, 5)).length === 1);
+      await reply.step({ ...step, id: "step:2" });
+      await reply.waitLanded();
+      assert.deepEqual(
+        (await kind(r, 4)).map((part) => r.body(part).markdown),
+        ["Looking."],
+      );
+      assert.equal(r.body((await kind(r, 5))[0] as never).markdown, "Looking.");
+      const lines = (await kind(r, 1)).map((m) => r.body(m) as { say?: string; task?: object });
+      assert.deepEqual(
+        lines.map((line) => [line.say, (line.task as { kind?: string } | undefined)?.kind]),
+        [
+          ["task", "agent"],
+          ["task", "agent"],
+        ],
+      );
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
   "a top-level prompt answered as no session says so in its answer, and its channel lines name it (#68)",
   DARWIN,
   async () => {

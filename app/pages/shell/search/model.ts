@@ -6,12 +6,12 @@
  * thread when it holds its root; never a stub's `to` (search by title design 2026-12-22, stub headers design R5).
  */
 import type { ArgOf, Candidate, Found, HostApi, Results } from "../../../host-interface.ts";
+import { fold, matches, snippetAround } from "../../shared/match.ts";
 import { type Hex, isRecord, readBytesId, readRef, refKey } from "../../shared/reading/ids.ts";
 import { readMessage } from "../../shared/reading/message.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { type Clock, realClock } from "./clock.ts";
 import { type Entry, entryFrom, entryOf } from "./entry.ts";
-import { fold, matches, snippetAround } from "./match.ts";
 import { EVERYWHERE } from "./scope.ts";
 
 /** Where a search looks, as the link's `search:candidates` takes it. */

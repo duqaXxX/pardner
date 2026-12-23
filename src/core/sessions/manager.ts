@@ -3,6 +3,7 @@
  * release for its delete, and the drain of a stop. How its waits are made is the header of
  * `session.ts`.
  */
+
 import type { ListedSession, ModelInfo, Repository, SavedMessage } from "../../agent/seam.ts";
 import type { ThreadChat, ThreadRef } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
@@ -10,6 +11,7 @@ import { bindableFolders } from "../folders.ts";
 import type { Choice } from "../setup.ts";
 import { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
+import type { AgentRuns } from "./agent-runs.ts";
 import { DRAIN_POLL_SECONDS } from "./constants.ts";
 import type { SessionDeps } from "./deps.ts";
 import { checkDirectory, repositoryBy, trustedBy } from "./directory.ts";
@@ -134,6 +136,12 @@ export class SessionManager {
   planning(channelId: string, threadId: string): boolean {
     const session = this.sessions.get(keyOf(channelId, threadId));
     return session !== undefined && !session.closed && session.planning;
+  }
+
+  /** The subagent runs of the thread's live session; null with none. Asked with no effect. */
+  agentRuns(channelId: string, threadId: string): AgentRuns | null {
+    const session = this.sessions.get(keyOf(channelId, threadId));
+    return session !== undefined && !session.closed ? session.agentRuns : null;
   }
 
   /**

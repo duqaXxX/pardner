@@ -65,9 +65,11 @@ The dropdown
 What is searched
 
 - The messages of the conversation: your texts and prompts, the bots' texts and answers, the titles of requests, the
-  names of files, and the title of each call line (the command or the action). The details and output of a call, the
-  session's state, profiles, names, edits and the question of a held message are not searched. The session's footer, a scheduled run's
-  line, a control word and the click on a path are never drawn as rows, so they are not searched either.
+  names of files, and the title of each call line (the command or the action). A step of the bot's own (a message
+  between agents, an agent's end) is searched with its output too. The details and output of a call, the session's
+  state, profiles, names, edits and the question of a held message are not searched. The session's footer, a
+  scheduled run's line, a control word and the click on a path are never drawn as rows, so they are not searched
+  either.
 - A thread's title, the session title the bot sends, is searched too: the words of the title find the thread in every
   scope. The result reads `Thread in #channel` as for any message of the thread, shows the title with the match marked,
   and carries the date the bot sent that title. No row of the thread draws the title, so a click opens the thread from
@@ -111,7 +113,9 @@ Opening a result
   message is held, brings the message's row to the top of the list and marks it with a tint for 1.4 s. A message taller
   than the list opens at its start. Under Reduce Motion the tint holds for the 1.4 s and does not fade.
 - A result inside a thread opens the thread in the side column, loaded whole, with the row brought to the top and
-  marked; a call that sits in a fold of finished calls opens its fold. A result in a typed word's thread opens in
+  marked; a step that sits in a closed summary line opens that line. When the row holds words of the search that its closed step
+  hides, the step opens too, with its `Show more` and a long code block's folded lines where the words are past the
+  cut, and the words are marked until you click the step's row or its summary line. A result in a typed word's thread opens in
   the conversation, at the word's block. An answer opens at the segment that holds the match. A thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised and scrolled to the row, in place of the side column.
 - A message the page draws no row for (the bot's confirmation of a control word, a text a later message withdrew) opens

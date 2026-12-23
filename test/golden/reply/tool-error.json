@@ -15,6 +15,7 @@
       ],
       "folded": null,
       "id": "toolu_01YYyHT3cAveY6vGoBUSEazb",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": null,
@@ -31,6 +32,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "output": "File does not exist. Note: your current working directory is /home/dev/project."
+      },
       "details": null,
       "fold": [
        "Read {n} file",
@@ -38,6 +42,7 @@
       ],
       "folded": null,
       "id": "toolu_01YYyHT3cAveY6vGoBUSEazb",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": "File does not exist. Note: your current working directory is /home/dev/project.",
@@ -54,6 +59,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import sys; sys.exit(1)'"
+      },
       "details": "$ python3 -c 'import sys; sys.exit(1)'",
       "fold": [
        "Ran {n} shell command",
@@ -61,6 +69,7 @@
       ],
       "folded": null,
       "id": "toolu_01Q8BHFdBEFU1YJffhnsR7fb",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -76,6 +85,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import sys; sys.exit(1)'",
+       "output": "Exit code 1"
+      },
       "details": "$ python3 -c 'import sys; sys.exit(1)'",
       "fold": [
        "Ran {n} shell command",
@@ -83,6 +96,7 @@
       ],
       "folded": null,
       "id": "toolu_01Q8BHFdBEFU1YJffhnsR7fb",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Exit code 1",
@@ -173,6 +187,7 @@
      ],
      "folded": null,
      "id": "toolu_01YYyHT3cAveY6vGoBUSEazb",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": null,
@@ -189,6 +204,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "output": "File does not exist. Note: your current working directory is /home/dev/project."
+     },
      "details": null,
      "fold": [
       "Read {n} file",
@@ -196,6 +214,7 @@
      ],
      "folded": null,
      "id": "toolu_01YYyHT3cAveY6vGoBUSEazb",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": "File does not exist. Note: your current working directory is /home/dev/project.",
@@ -212,6 +231,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import sys; sys.exit(1)'"
+     },
      "details": "$ python3 -c 'import sys; sys.exit(1)'",
      "fold": [
       "Ran {n} shell command",
@@ -219,6 +241,7 @@
      ],
      "folded": null,
      "id": "toolu_01Q8BHFdBEFU1YJffhnsR7fb",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -234,6 +257,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import sys; sys.exit(1)'",
+      "output": "Exit code 1"
+     },
      "details": "$ python3 -c 'import sys; sys.exit(1)'",
      "fold": [
       "Ran {n} shell command",
@@ -241,6 +268,7 @@
      ],
      "folded": null,
      "id": "toolu_01Q8BHFdBEFU1YJffhnsR7fb",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Exit code 1",

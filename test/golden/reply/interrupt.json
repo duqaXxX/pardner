@@ -8,6 +8,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(30)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(30)'",
       "fold": [
        "Ran {n} shell command",
@@ -15,6 +18,7 @@
       ],
       "folded": null,
       "id": "toolu_014RM24vF5EeUNHQ57579Vma",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -30,6 +34,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(30)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(30)'",
       "fold": [
        "Ran {n} shell command",
@@ -37,6 +44,34 @@
       ],
       "folded": null,
       "id": "toolu_014RM24vF5EeUNHQ57579Vma",
+      "kind": "shell",
+      "message": false,
+      "name": "Bash",
+      "output": "Stopped",
+      "preview": null,
+      "startedAt": 0,
+      "status": "complete",
+      "task": false,
+      "title": "Sleep for 30 seconds using Python"
+     }
+    },
+    {
+     "call": "task",
+     "update": {
+      "agent": null,
+      "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(30)'",
+       "output": "Stopped"
+      },
+      "details": "$ python3 -c 'import time; time.sleep(30)'",
+      "fold": [
+       "Ran {n} shell command",
+       "Ran {n} shell commands"
+      ],
+      "folded": null,
+      "id": "toolu_014RM24vF5EeUNHQ57579Vma",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Stopped",
@@ -66,6 +101,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import time; time.sleep(30)'"
+     },
      "details": "$ python3 -c 'import time; time.sleep(30)'",
      "fold": [
       "Ran {n} shell command",
@@ -73,6 +111,7 @@
      ],
      "folded": null,
      "id": "toolu_014RM24vF5EeUNHQ57579Vma",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -88,6 +127,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import time; time.sleep(30)'"
+     },
      "details": "$ python3 -c 'import time; time.sleep(30)'",
      "fold": [
       "Ran {n} shell command",
@@ -95,6 +137,34 @@
      ],
      "folded": null,
      "id": "toolu_014RM24vF5EeUNHQ57579Vma",
+     "kind": "shell",
+     "message": false,
+     "name": "Bash",
+     "output": "Stopped",
+     "preview": null,
+     "startedAt": 0,
+     "status": "complete",
+     "task": false,
+     "title": "Sleep for 30 seconds using Python"
+    }
+   },
+   {
+    "call": "task",
+    "update": {
+     "agent": null,
+     "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import time; time.sleep(30)'",
+      "output": "Stopped"
+     },
+     "details": "$ python3 -c 'import time; time.sleep(30)'",
+     "fold": [
+      "Ran {n} shell command",
+      "Ran {n} shell commands"
+     ],
+     "folded": null,
+     "id": "toolu_014RM24vF5EeUNHQ57579Vma",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Stopped",

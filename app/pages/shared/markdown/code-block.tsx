@@ -58,6 +58,7 @@ export function CodeBlock({
         <button
           type="button"
           className="pd-md-fold"
+          data-opens
           aria-expanded={open}
           aria-controls={block}
           onClick={() => toggle(foldKey)}

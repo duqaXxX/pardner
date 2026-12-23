@@ -9,8 +9,13 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Used {n} skill",
+       "Used {n} skills"
+      ],
       "folded": null,
       "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+      "kind": "skill",
       "message": false,
       "name": "Skill",
       "output": null,
@@ -27,8 +32,13 @@
       "agent": null,
       "calls": 1,
       "details": "List files in the skill directory",
+      "fold": [
+       "Used {n} skill",
+       "Used {n} skills"
+      ],
       "folded": null,
       "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+      "kind": "skill",
       "message": false,
       "name": "Skill",
       "output": null,
@@ -45,8 +55,13 @@
       "agent": null,
       "calls": 2,
       "details": "List files in the skill directory\nRead: /home/dev/project/.claude/skills/list-files/notes.txt",
+      "fold": [
+       "Used {n} skill",
+       "Used {n} skills"
+      ],
       "folded": null,
       "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+      "kind": "skill",
       "message": false,
       "name": "Skill",
       "output": null,
@@ -63,8 +78,13 @@
       "agent": null,
       "calls": 2,
       "details": null,
+      "fold": [
+       "Used {n} skill",
+       "Used {n} skills"
+      ],
       "folded": null,
       "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+      "kind": "skill",
       "message": false,
       "name": "Skill",
       "output": "/list-files",
@@ -81,8 +101,13 @@
       "agent": null,
       "calls": 2,
       "details": null,
+      "fold": [
+       "Used {n} skill",
+       "Used {n} skills"
+      ],
       "folded": null,
       "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+      "kind": "skill",
       "message": false,
       "name": "Skill",
       "output": "Skill \"list-files\" completed (forked execution).",
@@ -329,8 +354,13 @@
      "agent": null,
      "calls": 0,
      "details": null,
+     "fold": [
+      "Used {n} skill",
+      "Used {n} skills"
+     ],
      "folded": null,
      "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+     "kind": "skill",
      "message": false,
      "name": "Skill",
      "output": null,
@@ -347,8 +377,13 @@
      "agent": null,
      "calls": 1,
      "details": "List files in the skill directory",
+     "fold": [
+      "Used {n} skill",
+      "Used {n} skills"
+     ],
      "folded": null,
      "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+     "kind": "skill",
      "message": false,
      "name": "Skill",
      "output": null,
@@ -365,8 +400,13 @@
      "agent": null,
      "calls": 2,
      "details": "List files in the skill directory\nRead: /home/dev/project/.claude/skills/list-files/notes.txt",
+     "fold": [
+      "Used {n} skill",
+      "Used {n} skills"
+     ],
      "folded": null,
      "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+     "kind": "skill",
      "message": false,
      "name": "Skill",
      "output": null,
@@ -383,8 +423,13 @@
      "agent": null,
      "calls": 2,
      "details": null,
+     "fold": [
+      "Used {n} skill",
+      "Used {n} skills"
+     ],
      "folded": null,
      "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+     "kind": "skill",
      "message": false,
      "name": "Skill",
      "output": "/list-files",
@@ -401,8 +446,13 @@
      "agent": null,
      "calls": 2,
      "details": null,
+     "fold": [
+      "Used {n} skill",
+      "Used {n} skills"
+     ],
      "folded": null,
      "id": "toolu_015nYaxg1PDzv98FXiMfWDbC",
+     "kind": "skill",
      "message": false,
      "name": "Skill",
      "output": "Skill \"list-files\" completed (forked execution).",

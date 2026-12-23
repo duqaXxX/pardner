@@ -443,12 +443,14 @@ test("no test of the core or the scenarios reaches a chat module", () => {
 export function toolNames(tools: ToolVocabulary): string[] {
   return [
     ...Object.keys(tools.words),
+    ...Object.keys(tools.kinds),
     ...Object.keys(tools.previews),
     ...tools.askers,
     ...tools.launchers,
     ...tools.failsCounted,
     ...Object.keys(tools.described),
     ...Object.keys(tools.commanded),
+    ...Object.keys(tools.inputs),
     ...Object.keys(tools.continuers),
     ...(tools.plan === null ? [] : [tools.plan.tool]),
   ];

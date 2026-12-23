@@ -252,6 +252,10 @@ test("a long body's footer offers Open file, which asks for the call's path", as
   talk.line("Write: /work/long.txt", { path: "/work/long.txt", preview });
   await open(talk);
   await openThread(talk);
+  // The path is no link while the row has a preview to open.
+  await page.until(has(`${PANEL} button.pd-call-head`));
+  assert.equal(await count(page, `${PANEL} .pd-call-open`), 0);
+  await page.click(`${PANEL} button.pd-call-head`);
   const button = `${PANEL} .pd-body-open`;
   await page.until(has(button));
   assert.deepEqual(await texts(page, button), ["Open file"]);
@@ -262,6 +266,22 @@ test("a long body's footer offers Open file, which asks for the call's path", as
   assert.equal(await read(LINE), "/work/long.txt");
   await waitFor("the request", async () => (await opens()).length === 1);
   assert.equal((await opens())[0]?.text, "/open /work/long.txt");
+});
+
+test("a short preview, once opened, offers Open file with no fold button", async () => {
+  const preview = { title: "Write(a.txt)", summary: "2 lines", body: "one\ntwo", language: null };
+  const talk = new Talk();
+  talk.line("Write: /work/a.txt", { path: "/work/a.txt", preview });
+  await open(talk);
+  await openThread(talk);
+  await page.until(has(`${PANEL} button.pd-call-head`));
+  assert.equal(await count(page, `${PANEL} .pd-body-open`), 0, "closed by default");
+  await page.click(`${PANEL} button.pd-call-head`);
+  await page.until(has(`${PANEL} .pd-body-open`));
+  assert.equal(await count(page, `${PANEL} .pd-body-fold`), 0);
+  await clickOpens(`${PANEL} .pd-body-open`);
+  await waitFor("the request", async () => (await opens()).length === 1);
+  assert.equal((await opens())[0]?.text, "/open /work/a.txt");
 });
 
 test("a call under a typed word links its path too", async () => {
@@ -283,6 +303,8 @@ test("a failed or running call, and a call of a bot that is no longer one's own,
   await open(talk);
   await openThread(talk);
   await page.until(`document.querySelectorAll("${PANEL} .pd-call").length === 3`);
+  await page.click(`${PANEL} button.pd-call-head`);
+  await page.until(has(`${PANEL} .pd-body-fold`));
   assert.equal(await count(page, `${PANEL} .pd-call-open`), 0);
   assert.equal(await count(page, `${PANEL} .pd-body-open`), 0);
   assert.deepEqual(await texts(page, `${PANEL} .pd-body-fold`), ["Show all 40 lines"]);
@@ -291,6 +313,8 @@ test("a failed or running call, and a call of a bot that is no longer one's own,
   gone.line("Edit: /work/a.ts", { path: "/work/a.ts", preview });
   await open(gone, {}, devices({ bot: false }));
   await openThread(gone);
+  await page.until(has(`${PANEL} button.pd-call-head`));
+  await page.click(`${PANEL} button.pd-call-head`);
   await page.until(has(`${PANEL} .pd-body-fold`));
   assert.equal(await count(page, `${PANEL} .pd-call-open`), 0);
   assert.equal(await count(page, `${PANEL} .pd-body-open`), 0);

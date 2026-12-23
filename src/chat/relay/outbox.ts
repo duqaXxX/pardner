@@ -72,6 +72,7 @@ export const refusedText = (name: string, code: number | undefined) =>
 /** The panels whose answer is a list or a result, not a file the owner knows by name. */
 type ListPanel =
   | "files"
+  | "agent"
   | "github"
   | "issue-templates"
   | "issue"
@@ -82,6 +83,7 @@ type ListPanel =
   | "usage";
 const LIST_REFUSED = {
   files: texts.PANEL_LIST_REFUSED,
+  agent: texts.AGENT_ANSWER_REFUSED,
   github: texts.GITHUB_LIST_REFUSED,
   commit: texts.COMMIT_ANSWER_REFUSED,
   "github-item": texts.GITHUB_ITEM_ANSWER_REFUSED,
@@ -94,6 +96,7 @@ const LIST_REFUSED = {
 } as const;
 const LIST_LOST = {
   files: texts.PANEL_LIST_LOST,
+  agent: texts.AGENT_ANSWER_LOST,
   github: texts.GITHUB_LIST_LOST,
   commit: texts.COMMIT_ANSWER_LOST,
   "github-item": texts.GITHUB_ITEM_ANSWER_LOST,
@@ -106,6 +109,7 @@ const LIST_LOST = {
 /** Whether `panel` (the `panel` of an answer's body) is one whose answer is a list or a result, with its own refusal texts. */
 export const isListPanel = (panel: unknown): panel is ListPanel =>
   panel === "files" ||
+  panel === "agent" ||
   panel === "github" ||
   panel === "issue-templates" ||
   panel === "issue" ||

@@ -8,6 +8,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 5; echo done"
+      },
       "details": "$ sleep 5; echo done",
       "fold": [
        "Ran {n} shell command",
@@ -15,6 +18,7 @@
       ],
       "folded": null,
       "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -29,7 +33,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 5; echo done"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -37,6 +45,7 @@
       ],
       "folded": null,
       "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -58,7 +67,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 5; echo done"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -66,6 +79,7 @@
        ],
        "folded": null,
        "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -94,6 +108,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bny2rux7d",
       "message": false,
@@ -112,6 +130,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bny2rux7d",
       "message": false,
@@ -287,6 +309,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5; echo done"
+     },
      "details": "$ sleep 5; echo done",
      "fold": [
       "Ran {n} shell command",
@@ -294,6 +319,7 @@
      ],
      "folded": null,
      "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -308,7 +334,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5; echo done"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -316,6 +346,7 @@
      ],
      "folded": null,
      "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -336,7 +367,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5; echo done"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -344,6 +379,7 @@
      ],
      "folded": null,
      "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -358,7 +394,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5; echo done"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -366,6 +406,7 @@
      ],
      "folded": null,
      "id": "toolu_01LiZwhcy5g12fYSVLgAq5TS",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Sleep for 5 seconds then print done\" completed (exit code 0)",

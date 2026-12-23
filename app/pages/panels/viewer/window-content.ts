@@ -21,7 +21,7 @@ const PATH = 4096;
 const PICTURE = 65_536;
 
 /** `text` within `most` units, never cut between the two halves of a character. */
-const within = (text: string, most: number): string =>
+export const within = (text: string, most: number): string =>
   text.length <= most ? text : text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "");
 
 /** A name within `most` units: a longer one as it is saved, with its extension, which says whether Quick Look may be given the file. */

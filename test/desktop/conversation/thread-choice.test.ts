@@ -126,6 +126,22 @@ test("the request goes when the thread changes or closes, when its asker lets it
   assert.notEqual(panel.target(), undefined, "a panel over the thread leaves its request");
 });
 
+// What stands in the thread's place, an agent's view, gives it back at each opening, the thread already open included.
+test("each opening in the column is counted, and no other change", () => {
+  const thread = threadChoice();
+  const held = { channel: CHANNEL_ID, root: "r" };
+  assert.equal(thread.opened(), 0);
+  thread.choose(held);
+  thread.choose(held);
+  assert.equal(thread.opened(), 2, "the same thread again");
+  thread.chooseInChannel(held);
+  assert.equal(thread.opened(), 3);
+  thread.show({ is: "files", channel: CHANNEL_ID });
+  thread.follow(OTHER);
+  thread.close();
+  assert.equal(thread.opened(), 3);
+});
+
 test("the shell chooses the thread the window is opened with, and hears who is present", async () => {
   const root = "ab".repeat(48);
   const fake = fakeHost({

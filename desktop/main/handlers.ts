@@ -168,6 +168,9 @@ export function createMainHandlers(deps: {
   const { menuBar, appMenu, notifications, versions } = deps;
   const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
+  // This start of the app, and whether what an earlier one left of its agent views is deleted: asked for until it is.
+  const started = Date.now();
+  let swept = false;
   const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
     router.deliver(event, payload);
   /** A press in the panel that opens a window closes it. */
@@ -175,6 +178,11 @@ export function createMainHandlers(deps: {
     if (from.kind === "menu-panel") menuBar.hidePanel();
   };
   return {
+    agentSweep: () => (swept ? null : { before: started }),
+    agentSwept: () => {
+      swept = true;
+      return undefined;
+    },
     openWindow: async (from, asked) => {
       leavePanel(from);
       const { content } = asked;

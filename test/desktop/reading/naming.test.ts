@@ -12,6 +12,7 @@ import { type Message, readMessage } from "../../../app/pages/shared/reading/mes
 import {
   activityWords,
   bareChannelName,
+  bareTime,
   botName,
   botPictures,
   busy,
@@ -410,6 +411,18 @@ test("the hour keeps two digits in the twelve-hour clock too", () => {
 test("with no region given, a time is the page's own locale and time zone", () => {
   const own = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
   assert.equal(time(at(26, 1)), own.format(at(26, 1)));
+});
+
+test("the time beside a text has no day period, in a clock of twelve hours and of twenty-four", () => {
+  const bare = (hour: number, minute: number, region: { locale: string; timeZone: string }) =>
+    bareTime(at(26, hour, 11, 2026, minute), region);
+  assert.equal(bare(14, 52, UTC), "02:52");
+  assert.equal(bare(2, 52, UTC), "02:52");
+  assert.equal(bare(0, 34, UTC), "12:34");
+  assert.equal(bare(14, 52, { locale: "en-GB", timeZone: "UTC" }), "14:52");
+  // A locale that writes the day period before the hour.
+  assert.equal(bare(14, 52, { locale: "ko-KR", timeZone: "UTC" }), "02:52");
+  assert.equal(bare(14, 52, { locale: "zh-TW", timeZone: "UTC" }), "02:52");
 });
 
 test("the date and the time of a message, for a tooltip", () => {

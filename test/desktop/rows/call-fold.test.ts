@@ -1,5 +1,5 @@
 /**
- * The finished calls folded into one line (#27): the words of a fold, what breaks a run and what keeps its own row, the fold's identity
+ * The finished steps folded into one line (#27, #608; the stretch's own cases are `stretch.test.ts`): the words of a fold, what breaks a run and what keeps its own row, the fold's identity
  * across a rebuild, and the space round a call.
  */
 import assert from "node:assert/strict";
@@ -7,9 +7,9 @@ import { test } from "node:test";
 import {
   buildRows,
   isFoldOpen,
-  rowId,
   type ThreadRow,
   toggleFold,
+  toggleStep,
 } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { LISTED, RAN, READ, Session, shape } from "./session.ts";
 
@@ -66,7 +66,7 @@ test("a text breaks the run into two folds", () => {
   assert.deepEqual(folded(s), ["fold(2) Read 2 files", "message", "fold(1) Ran 1 shell command"]);
 });
 
-test("a running call, one that waits, a failed one and a background one keep their own rows", () => {
+test("a running call and one that waits keep their own rows, and a failed one and a background one fold", () => {
   const s = new Session();
   s.call("Bash: a");
   s.call("Bash: running", { status: "in_progress" });
@@ -77,54 +77,22 @@ test("a running call, one that waits, a failed one and a background one keep the
   s.call("Bash: d");
   s.call("Bash: sleep", { task: true });
   s.call("Bash: e");
-  const one = "fold(1) Ran 1 shell command";
   assert.deepEqual(folded(s), [
-    one,
+    "fold(1) Ran 1 shell command",
     "line Bash: running",
-    one,
+    "fold(1) Ran 1 shell command",
     "line Bash: waiting",
-    one,
-    "line Bash: failed",
-    one,
-    "line Bash: sleep",
-    one,
+    "fold(5) Ran 5 shell commands \u00b7 1 failed",
   ]);
 });
 
-test("an agent, a message card and a preview keep their own rows", () => {
-  const s = new Session();
-  const preview = { title: "Update(f)", summary: "", body: "", language: "diff" };
-  s.call("Read: a", {}, READ);
-  s.call("Agent(look)", { agent: "look" }, null);
-  s.call("Read: b", {}, READ);
-  s.call("Agent replied", { message: true, agent: "look" }, READ);
-  s.call("Read: c", {}, READ);
-  s.call("Edit: f", { preview }, READ);
-  s.call("Read: d", {}, READ);
-  const one = "fold(1) Read 1 file";
-  assert.deepEqual(folded(s), [
-    one,
-    "line Agent(look)",
-    one,
-    "line Agent replied",
-    one,
-    "line Edit: f",
-    one,
-  ]);
-});
-
-test("a call that returned an image keeps its row, so that the thumbnail shows", () => {
+test("a call that returned an image folds with the calls around it", () => {
   const s = new Session();
   s.call("Read: a", {}, READ);
   const shot = s.call("Read: shot.png", {}, READ);
   s.call("Read: b", {}, READ);
-  assert.deepEqual(folded(s), ["fold(3) Read 3 files"], "no image yet: it folds");
   s.image(shot);
-  assert.deepEqual(folded(s), [
-    "fold(1) Read 1 file",
-    "line Read: shot.png",
-    "fold(1) Read 1 file",
-  ]);
+  assert.deepEqual(folded(s), ["fold(3) Read 3 files"]);
 });
 
 test("a call with no fold words keeps its row, and a fold that is no pair of words is none", () => {
@@ -166,7 +134,7 @@ test("a fold keeps the id of its first line when a call joins it", () => {
   assert.equal(before.length, 1);
   assert.equal(after.length, 1);
   assert.equal(before[0]?.id, after[0]?.id);
-  assert.equal(after[0]?.id, rowId(s.firstLine));
+  assert.equal(after[0]?.id, `f${s.firstLine.position}`, "not the id of the line's own row");
   assert.equal(foldOf(after, 0).lines.length, 3);
 });
 
@@ -276,6 +244,13 @@ test("a text under a preview's body stands a call's gap from it", () => {
   const s = new Session();
   s.line("Edit", { preview: { title: "t", summary: "", body: "+a", language: "diff" } });
   s.text("After.");
-  assert.deepEqual(shape(s.rows), ["line Edit", "body", "message"]);
-  assert.equal(s.rows[2]?.gap, "call");
+  const rows = buildRows(
+    s.thread,
+    () => false,
+    () => true,
+    false,
+    toggleStep(s.firstLine, new Set()),
+  );
+  assert.deepEqual(shape(rows), ["line Edit", "body", "message"]);
+  assert.equal(rows[2]?.gap, "call");
 });

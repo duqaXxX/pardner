@@ -8,7 +8,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "output": "recording only"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01P24zAVmj8jzZshmnA3vd6n",
       "message": false,
@@ -388,7 +395,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "output": "recording only"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01P24zAVmj8jzZshmnA3vd6n",
      "message": false,

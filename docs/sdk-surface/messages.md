@@ -25,6 +25,8 @@ The sections of this page:
 | `SDKAssistantMessage` | `error` | field | translate.ts: assistant | reference | none |
 | `SDKAssistantMessage` | `message` | field | translate.ts: assistant | reference | none |
 | `SDKAssistantMessage` | `parent_tool_use_id` | field | translate.ts: parentOf | reference | none |
+| `SDKAssistantMessage` | `agent_id` | field | translate.ts: inRun | package | P54 |
+| `SDKAssistantMessage` | `session_id` | field | translate.ts: inRun | reference | P54 |
 | `SDKBackgroundTasksChangedMessage` | `tasks` | field | translate.ts: tasksLive; session.ts: ClaudeSession.#observe | package | none |
 | `SDKBackgroundTasksChangedMessage.tasks` | `ambient` | field | translate.ts: tasksLive | package | none |
 | `SDKBackgroundTasksChangedMessage.tasks` | `task_id` | field | translate.ts: tasksLive | package | none |
@@ -116,6 +118,7 @@ The sections of this page:
 | `SDKTaskStartedMessage` | `description` | field | translate.ts: taskStarted | reference | none |
 | `SDKTaskStartedMessage` | `is_backgrounded` | field | translate.ts: taskStarted | reference | none |
 | `SDKTaskStartedMessage` | `parent_task_id` | field | translate.ts: taskStarted | package | none |
+| `SDKTaskStartedMessage` | `session_id` | field | translate.ts: taskStarted | reference | P54 |
 | `SDKTaskStartedMessage` | `run_id` | field | translate.ts: taskStarted | package | none |
 | `SDKTaskStartedMessage` | `subagent_type` | field | translate.ts: taskStarted | package | none |
 | `SDKTaskStartedMessage` | `task_id` | field | translate.ts: taskStarted | reference | none |
@@ -127,6 +130,8 @@ The sections of this page:
 | `SDKUserMessage` | `message` | field | translate.ts: user | reference | none |
 | `SDKUserMessage` | `origin` | field | translate.ts: user | reference | P25 |
 | `SDKUserMessage` | `parent_tool_use_id` | field | translate.ts: parentOf | reference | none |
+| `SDKUserMessage` | `agent_id` | field | translate.ts: inRun | package | P54 |
+| `SDKUserMessage` | `session_id` | field | translate.ts: inRun | reference | P54 |
 | `SDKUserMessage` | `tool_use_result` | field | translate.ts: user | reference | P13 |
 | `SDKAssistantMessage.message` | `content` | key | translate.ts: assistant | measured | none |
 | `SDKAssistantMessage.message` | `id` | key | translate.ts: assistant | measured | P20 |
@@ -140,7 +145,7 @@ The sections of this page:
 | `SDKAssistantMessage.message.content[]` | `type` | key | translate.ts: assistant, wordsOf | measured | none |
 | `SDKAssistantMessage.message.content[].content` | `text` | key | translate.ts: resultText | measured | none |
 | `SDKAssistantMessage.message.content[].content` | `source` | key | translate.ts: resultImages | measured | none |
-| `SDKAssistantMessage.message.content[].content` | `type` | key | translate.ts: resultText, resultImages | measured | none |
+| `SDKAssistantMessage.message.content[].content` | `type` | key | translate.ts: resultImages | measured | none |
 | `SDKAssistantMessage.message.content[].content.source` | `data` | key | translate.ts: resultImages | measured | none |
 | `SDKAssistantMessage.message.content[].content.source` | `media_type` | key | translate.ts: resultImages | measured | none |
 | `SDKAssistantMessage.message.content[].content.source` | `type` | key | translate.ts: resultImages | measured | none |
@@ -162,10 +167,11 @@ The sections of this page:
 | `SDKUserMessage.message.content[]` | `type` | key | translate.ts: user | measured | none |
 | `SDKUserMessage.message.content[].content` | `text` | key | translate.ts: resultText | measured | none |
 | `SDKUserMessage.message.content[].content` | `source` | key | translate.ts: resultImages | measured | none |
-| `SDKUserMessage.message.content[].content` | `type` | key | translate.ts: resultText, resultImages | measured | none |
+| `SDKUserMessage.message.content[].content` | `type` | key | translate.ts: resultImages | measured | none |
 | `SDKUserMessage.message.content[].content.source` | `data` | key | translate.ts: resultImages | measured | none |
 | `SDKUserMessage.message.content[].content.source` | `media_type` | key | translate.ts: resultImages | measured | none |
 | `SDKUserMessage.message.content[].content.source` | `type` | key | translate.ts: resultImages | measured | none |
+| `SDKUserMessage.tool_use_result` | `backgroundTaskId` | key | translate.ts: backgrounded | measured | none |
 | `SDKUserMessage.tool_use_result` | `content` | key | translate.ts: fileChange | measured | none |
 | `SDKUserMessage.tool_use_result` | `filePath` | key | translate.ts: fileChange | measured | none |
 | `SDKUserMessage.tool_use_result` | `resolvedModel` | key | translate.ts: agentModel | measured | none |

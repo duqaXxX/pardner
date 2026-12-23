@@ -17,6 +17,8 @@ git's behaviour, its measurements are in the header of `src/core/files/listing.t
 
 | Name | Observed | Method | Date | Version |
 |---|---|---|---|---|
+| Subagent record lag | A subagent's call is not yet in its record file when the call's start event arrives (0 of 5) or its end event (0 of 5), and its last text is not there when the run ends (0 of 3). [More](#subagent-record-lag) | one session on Haiku with two subagents, one of them sent a second instruction, through the daemon's back end; the write times are a read of the records' file times | 2026-12-23 | @anthropic-ai/claude-agent-sdk 0.3.352, Claude Code 2.1.352 |
+| An agent's own agent in a record | Of 9 subagent records that launched another agent with an `Agent` call, the launch's result names the agent's id in its text in 9 and in `toolUseResult.agentId` in 5, and the named record exists in 9 | a read of the records on disk, counts only | 2026-12-23 | Claude Code up to 2.1.352 |
 | Stopped task, no report turn | Claude Code starts no turn to report a task stopped with `ClaudeSDKClient.stop_task` of the Python SDK. Not measured again on the TypeScript SDK | not recorded | 2026-09-27 | Claude Code 2.1.283 |
 | Prompt replay | With `--replay-user-messages`, Claude Code re-emits each prompt as a `user` frame with the daemon's uuid: after the turn's `init` and before its first stream event for a prompt that gets its own turn, inside the running turn for one the CLI takes in, which then ends with one result of origin `task-notification` | Haiku, one run per scene | 2026-10-06 | claude-agent-sdk 0.2.163, bundled CLI 2.1.286 |
 | Usage before first turn | `get_context_usage()` of the Python SDK answers before a session's first turn and during a turn. Not measured again on the TypeScript SDK (`getContextUsage()`) | not recorded | 2026-09-25 | claude-agent-sdk 0.2.158, bundled CLI 2.1.280 |
@@ -63,3 +65,9 @@ Of the 119 built-in commands in Claude Code's commands reference, `get_server_in
 ### Two processes on one session
 
 An SDK session kept alive between turns does not see a turn the terminal wrote meanwhile, and a terminal left open does not see a turn written from the SDK; the next message of either hangs off its own last one, a branch, and a later resume continues the newest branch. Opening the session in the terminal and closing it without writing leaves no branch. A background command of the SDK's process that ends after the terminal wrote opens a report turn of its own, a branch too
+
+### Subagent record lag
+
+The record is `<session>/subagents/agent-<task_id>.jsonl`. Once it is written, the report on the run's end equals one of
+its texts (3 of 3). Across 4,635 records on disk the file's modification time is 18 ms (median) after the `timestamp` of
+its last entry and 128 ms at the 99th percentile.

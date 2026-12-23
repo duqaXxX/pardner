@@ -367,6 +367,35 @@ test("W4 fix 5: a result opened from the thread's panel list, then Return before
   assert.equal(world.inputs.size, 0, "nothing listens any more");
 });
 
+test("the row that holds the hit is asked with the words searched, so that its step opens and marks them", async () => {
+  const { world, controller } = make();
+  await controller.run(opening(5));
+  assert.equal(world.opened[0]?.request?.words, "alpha");
+  // A nearest row that is not the hit: nothing of it opens.
+  const near = make();
+  near.world.way = { is: "session", place: { row: "m3", exact: false } };
+  await near.controller.run(opening(5));
+  assert.equal(near.world.opened.length, 1);
+  assert.equal(near.world.opened[0]?.request?.words, undefined);
+});
+
+test("a long query is passed to a thread's window cut to what its contract takes", async () => {
+  const taken: (string | undefined)[] = [];
+  const rig = make({
+    thread: {
+      load: async () => true,
+      way: () => ({ is: "session", place: { row: "m3", exact: true } }),
+      open: (_channel, _key, _request, at) => {
+        taken.push(at?.words);
+        return true;
+      },
+      cancel: () => {},
+    },
+  });
+  await rig.controller.run({ ...opening(5), query: "a".repeat(500) });
+  assert.deepEqual(taken, ["a".repeat(200)]);
+});
+
 test("a thread with a window of its own takes the row the result holds, and the opening ends there (#115)", async () => {
   const taken: unknown[] = [];
   const place = { row: "m3", unfold: "m5", exact: true };
@@ -382,6 +411,6 @@ test("a thread with a window of its own takes the row the result holds, and the 
     },
   });
   await rig.controller.run(opening(5));
-  assert.deepEqual(taken, [{ channel: A, key: KEY, root: "m5", at: place }]);
+  assert.deepEqual(taken, [{ channel: A, key: KEY, root: "m5", at: { ...place, words: "alpha" } }]);
   assert.equal(rig.world.inputs.size, 0, "nothing waits for the reader's input");
 });

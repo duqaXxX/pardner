@@ -202,6 +202,8 @@ export interface CallOptions {
   readonly fileChange?: FileChange;
   /** The images the call's result holds, as the end of a call reports them; none when absent. */
   readonly images?: readonly CallImage[];
+  /** The model the call's agent ran on, as the end of a call reports it; none when absent. */
+  readonly model?: string;
   /** A hook of the owner's fails on the call, said between its start and its end. */
   readonly hookFailed?: { readonly hook: string; readonly text: string };
 }
@@ -1071,7 +1073,7 @@ export class PlainSession implements AgentSession {
       output: allowed ? (options.output ?? "done") : message,
       images: options.images ?? [],
       fileChange: options.fileChange ?? null,
-      model: null,
+      model: options.model ?? null,
       parentCallId: null,
     });
   }

@@ -89,7 +89,10 @@ globalThis.showList = ({
   pending,
   composer,
   width = 480,
+  target,
 }) => {
+  // The panel does this with its own `Reveal`.
+  if (target && composer === undefined) reveal.to(target.request);
   if (paged) history.open({ channel, thread });
   const presence = { light, present, activeBots: new Set(bots) };
   const sending = pending === undefined ? undefined : <div className="test-pending">{pending}</div>;
@@ -117,6 +120,7 @@ globalThis.showList = ({
             onOpenReply={replies ? onOpenReply : undefined}
             card={carded ? card : undefined}
             pending={sending}
+            target={target}
           />
         ) : (
           <ThreadPanel
@@ -131,6 +135,7 @@ globalThis.showList = ({
             onClose={() => {}}
             pending={sending}
             composer={<div className="test-composer">{composer}</div>}
+            target={target}
           />
         )}
       </main>

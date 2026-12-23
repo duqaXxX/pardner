@@ -976,3 +976,14 @@ test("the open panel with a place stores what it reads and answers each file, a 
     false,
   );
 });
+
+test("the sweep of the agent exchanges is asked once per run of the app, with the run's start, until it is done", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+  const { handlers } = harness();
+  t.mock.timers.tick(60_000);
+  // A main window made again before the sweep ended is asked again, of the same start.
+  assert.deepEqual(handlers.agentSweep(from, NONE), { before: 1_800_000_000_000 });
+  assert.deepEqual(handlers.agentSweep(from, NONE), { before: 1_800_000_000_000 });
+  handlers.agentSwept(from, NONE);
+  assert.equal(handlers.agentSweep(from, NONE), null);
+});

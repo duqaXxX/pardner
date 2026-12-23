@@ -10,6 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import type { TaskUpdate } from "../../../../src/chat/seam.ts";
 import type { ThreadSession } from "../../../../src/core/sessions/session.ts";
 import {
   type Harness,
@@ -91,7 +92,7 @@ function cut(messages: Item[]): Recording {
  */
 async function playTheContinuedAgent(
   t: TestContext,
-  options: { readonly restarted: boolean },
+  options: { readonly restarted: boolean; readonly steps?: boolean },
 ): Promise<[Harness, ThreadSession]> {
   const r = cut(sdkMessages("report-turn-agent-resume"));
   const m = r.messages;
@@ -107,10 +108,16 @@ async function playTheContinuedAgent(
   let h: Harness;
   let session: ThreadSession;
   if (options.restarted) {
-    h = memoryHarnessFor(t)({ turns: [sendTurn] });
+    h = memoryHarnessFor(t, {}, { steps: options.steps })({ turns: [sendTurn] });
     session = h.session();
   } else {
-    h = memoryHarnessFor(t)({ turns: [m.slice(0, owner + 1), sendTurn] });
+    h = memoryHarnessFor(
+      t,
+      {},
+      { steps: options.steps },
+    )({
+      turns: [m.slice(0, owner + 1), sendTurn],
+    });
     session = h.session();
     await (await session.submit("start an agent")).done.wait();
     h.clients[0]?.inject(m.slice(owner + 1, firstReport + 1));
@@ -203,6 +210,46 @@ test("a report turn in the daemon that saw the first call opens its own reply be
     '✓ Agent "Test background agent" finished · 35s · 2 calls\nREPORTED\nPINEAPPLE',
     "KIWI",
   ]);
+});
+
+test("a background agent's end in a report turn is a step, and the resume is one too (#608)", async (t) => {
+  const [h] = await playTheContinuedAgent(t, { restarted: false, steps: true });
+  const rows = h.room
+    .calls()
+    .filter((one) => one.call === "step" || one.call === "task")
+    .map((one) => one.args[0] as TaskUpdate)
+    .filter((update) => /^(Report from|Resumed|Agent ")/.test(update.title));
+  assert.deepEqual(
+    rows.map((s) => [s.title, s.status, s.kind, s.fold?.[0], s.details]),
+    [
+      [
+        "Report from general-purpose(Test background agent)",
+        "complete",
+        "agent",
+        "Finished {n} agent",
+        "· 5s · 1 call",
+      ],
+      [
+        "Resumed general-purpose(Test background agent)",
+        "complete",
+        "agent",
+        "Resumed {n} agent",
+        null,
+      ],
+      [
+        "Report from general-purpose(Test background agent)",
+        "complete",
+        "agent",
+        "Finished {n} agent",
+        "· 35s · 2 calls",
+      ],
+    ],
+  );
+  // The words are lines, never text of a reply, which would hold them under the mark.
+  assert.ok(
+    h.replies().every((reply) => !reply.includes("\u2713 Agent")),
+    h.replies().join("\n"),
+  );
 });
 
 test("an agent that ended inside its own turn and is continued later gets no second line", async (t) => {

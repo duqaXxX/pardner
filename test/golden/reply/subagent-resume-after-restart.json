@@ -8,7 +8,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:SendMessage\nmax_results: 1"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01MJGutPenwisjAow67jmTGs",
       "message": false,
@@ -26,7 +33,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:SendMessage\nmax_results: 1"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01MJGutPenwisjAow67jmTGs",
       "message": false,
@@ -44,9 +58,18 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+       "prose": true
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+      "kind": "message",
       "message": false,
       "name": "SendMessage",
       "output": null,
@@ -61,10 +84,20 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+       "prose": true
+      },
       "details": "Running in background",
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+      "kind": "message",
       "message": false,
       "name": "SendMessage",
       "output": null,
@@ -104,10 +137,20 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+        "prose": true
+       },
        "details": "Running in background",
+       "fold": [
+        "Called {n} tool",
+        "Called {n} tools"
+       ],
        "folded": null,
        "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+       "kind": "message",
        "message": false,
        "name": "SendMessage",
        "output": null,
@@ -135,6 +178,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 5"
+      },
       "details": "$ sleep 5",
       "fold": [
        "Ran {n} shell command",
@@ -142,6 +188,7 @@
       ],
       "folded": null,
       "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -156,7 +203,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 5"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -164,6 +215,7 @@
       ],
       "folded": null,
       "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -180,6 +232,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-af22137d3f2cf9aa4",
       "message": false,
@@ -198,6 +254,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-af22137d3f2cf9aa4",
       "message": false,
@@ -233,7 +293,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 5"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -241,6 +305,7 @@
        ],
        "folded": null,
        "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -269,6 +334,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bu05w70lu",
       "message": false,
@@ -287,6 +356,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bu05w70lu",
       "message": false,
@@ -343,7 +416,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:SendMessage\nmax_results: 1"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01MJGutPenwisjAow67jmTGs",
      "message": false,
@@ -361,7 +441,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:SendMessage\nmax_results: 1"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01MJGutPenwisjAow67jmTGs",
      "message": false,
@@ -379,9 +466,18 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+      "prose": true
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+     "kind": "message",
      "message": false,
      "name": "SendMessage",
      "output": null,
@@ -396,10 +492,20 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+      "prose": true
+     },
      "details": "Running in background",
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+     "kind": "message",
      "message": false,
      "name": "SendMessage",
      "output": null,
@@ -439,6 +545,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5"
+     },
      "details": "$ sleep 5",
      "fold": [
       "Ran {n} shell command",
@@ -446,6 +555,7 @@
      ],
      "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -460,7 +570,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -468,6 +582,7 @@
      ],
      "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -482,10 +597,20 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+      "prose": true
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+     "kind": "message",
      "message": false,
      "name": "SendMessage",
      "output": null,
@@ -500,10 +625,20 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+      "prose": true
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+     "kind": "message",
      "message": false,
      "name": "SendMessage",
      "output": "Waiting for the sleep command to complete...",
@@ -536,7 +671,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -544,6 +683,7 @@
      ],
      "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -558,7 +698,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 5"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -566,6 +710,7 @@
      ],
      "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Sleep for 5 seconds in the background\" completed (exit code 0)",
@@ -580,10 +725,20 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+      "prose": true
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+     "kind": "message",
      "message": false,
      "name": "SendMessage",
      "output": null,
@@ -598,10 +753,20 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "Run `sleep 5` with the Bash tool. Set run_in_background to true. Wait until the command completes, then answer done2.",
+      "prose": true
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
+     "kind": "message",
      "message": false,
      "name": "SendMessage",
      "output": "done2",

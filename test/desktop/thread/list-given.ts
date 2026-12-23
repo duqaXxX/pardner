@@ -1,5 +1,6 @@
 /** What a test says the panel gives the thread's list on its harness page (`window/pages/thread-list.tsx`), typed without Node's. */
 import type { Events } from "../../../app/host-interface.ts";
+import type { RevealTarget } from "../../../app/pages/shared/column/reveal.ts";
 import type { Hex } from "../../../app/pages/shared/reading/ids.ts";
 
 export interface ListGiven {
@@ -21,4 +22,6 @@ export interface ListGiven {
   composer?: string;
   /** The column's width. */
   width?: number;
+  /** A row the list is to open at, as a search result names it. */
+  target?: RevealTarget;
 }

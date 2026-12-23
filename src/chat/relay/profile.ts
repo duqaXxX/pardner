@@ -59,6 +59,8 @@ export interface ProfileOptions {
  * `github-item` is an issue or a pull request opened from the panel (`item` and `number`): a bot without it is never asked.
  * `updates` stands for the bot's update state (the read `updates`) and for installing one (the word `update`): neither takes `about`.
  * `usage` is a read of the account's usage made now, at the owner's ask; it takes no `about` either.
+ * `agent` is a subagent's transcript, opened from its line: a bot without it is never asked. It is the
+ * last name `MAX_PANELS` allows.
  */
 export const PROFILE_PANELS = [
   "files",
@@ -68,6 +70,7 @@ export const PROFILE_PANELS = [
   "github-item",
   "updates",
   "usage",
+  "agent",
 ];
 
 /** The most often a run writes a profile into one epoch (session settings design 3.9). */

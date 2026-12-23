@@ -177,6 +177,16 @@ function unannounced(memory: Memory, messageId: string) {
   return !memory.streamed.has(messageId) && !memory.open && !memory.unnamed;
 }
 
+/**
+ * The effort a launch asked of its agent, or null. A level is a word (`AgentInput.effort`: low,
+ * medium, high, xhigh, max): the input is the model's own, so what is no word is dropped, and a
+ * line stays small.
+ */
+export function askedEffort(input: Readonly<Record<string, unknown>>): string | null {
+  const effort = words(input.effort);
+  return effort !== null && EFFORT_WORD.test(effort) ? effort : null;
+}
+
 function callStarted(
   memory: Memory,
   block: WireRecord,
@@ -189,10 +199,8 @@ function callStarted(
   const verb = mcpVerb(toolName, memory.servers);
   // The only place the effort of an agent is told: no message of its own carries it (measured
   // 2026-12-19, SDK 0.3.352, `agent-effort`).
-  // A level is a word (`AgentInput.effort`: low, medium, high, xhigh, max): the input is the model's
-  // own, so what is no word is dropped, and a line stays small.
-  const effort = TOOLS.launchers.includes(toolName) ? words(input.effort) : null;
-  if (effort !== null && EFFORT_WORD.test(effort)) memory.efforts.set(callId, effort);
+  const effort = TOOLS.launchers.includes(toolName) ? askedEffort(input) : null;
+  if (effort !== null) memory.efforts.set(callId, effort);
   return [
     { type: "call_started", callId, toolName, input, parentCallId, ...(verb !== null && { verb }) },
   ];
@@ -209,11 +217,11 @@ function unwrapped(text: string): string {
 }
 
 /**
- * The text of a tool result, whatever its form: a string, the text parts of a list a line each,
- * or the type of a single object (a server tool's result). Null for anything else. A failed
+ * The text of a tool result: a string, or the text parts of a list a line each. Null for anything
+ * else, a single object (the advisor's result) included: its type name is no output. A failed
  * call's words come without the SDK's `tool_use_error` tag.
  */
-function resultText(content: unknown, isError: boolean): string | null {
+export function resultText(content: unknown, isError: boolean): string | null {
   const text = (value: string) => (isError ? unwrapped(value) : value);
   if (typeof content === "string") return text(content);
   if (Array.isArray(content)) {
@@ -223,7 +231,6 @@ function resultText(content: unknown, isError: boolean): string | null {
         .join("\n"),
     );
   }
-  if (isRecord(content)) return string(content.type) ?? "";
   return null;
 }
 
@@ -252,6 +259,7 @@ function callEnded(
   isError: boolean,
   change: FileChange | null,
   model: string | null = null,
+  background = false,
 ): SessionEvent[] {
   const callId = string(block.tool_use_id);
   if (callId === null) return [];
@@ -265,8 +273,29 @@ function callEnded(
       fileChange: change,
       model,
       parentCallId,
+      ...(background && { background: true }),
     },
   ];
+}
+
+/**
+ * A subagent's run as `AgentBackend.agentRecord` takes it, `<session id>/<task id>`; null when
+ * either is missing. The task id is also the `agent_id` of the subagent's messages and the name
+ * of its record file.
+ */
+export function runOf(sessionId: unknown, agentId: unknown): string | null {
+  const session = words(sessionId);
+  const agent = words(agentId);
+  return session === null || agent === null ? null : `${session}/${agent}`;
+}
+
+/** The calls of a subagent's message, each naming its run (`agent_id`, `sdk.d.ts` 0.3.352). */
+function inRun(record: WireRecord, events: SessionEvent[]): SessionEvent[] {
+  const run = runOf(record.session_id, record.agent_id);
+  if (run === null) return events;
+  return events.map((event) =>
+    event.type === "call_started" || event.type === "call_ended" ? { ...event, run } : event,
+  );
 }
 
 function assistant(memory: Memory, record: WireRecord): SessionEvent[] {
@@ -306,7 +335,7 @@ function assistant(memory: Memory, record: WireRecord): SessionEvent[] {
       events.push(...callEnded(block, parentCallId, false, null));
     }
   }
-  return events;
+  return inRun(record, events);
 }
 
 function hunkOf(value: unknown): DiffHunk | null {
@@ -359,8 +388,16 @@ export function fileChange(result: unknown): FileChange | null {
  * `background-forms`), whatever the main thread's: the head of an agent names it always. Null for
  * any other result and when the result names none.
  */
-function agentModel(result: unknown): string | null {
+export function agentModel(result: unknown): string | null {
   return isRecord(result) ? words(result.resolvedModel) : null;
+}
+
+/**
+ * Whether a `Bash` result says its command goes on in the background, started there or moved there
+ * (`BashOutput.backgroundTaskId`, `sdk-tools.d.ts` of SDK 0.3.352; recorded: `background.jsonl`).
+ */
+export function backgrounded(result: unknown): boolean {
+  return isRecord(result) && words(result.backgroundTaskId) !== null;
 }
 
 // Refusals. A fallback of "local" scope (a subagent, a side question, a fork) leaves the
@@ -454,14 +491,16 @@ function user(memory: Memory, record: WireRecord): SessionEvent[] {
   const results = blocks.filter((block) => block.type === "tool_result");
   const change = results.length === 1 ? fileChange(record.tool_use_result) : null;
   const model = results.length === 1 ? agentModel(record.tool_use_result) : null;
+  const background = results.length === 1 && backgrounded(record.tool_use_result);
   const events: SessionEvent[] = [];
   for (const block of blocks) {
     if (block.type === "tool_use") events.push(...callStarted(memory, block, parentCallId));
     else if (block.type === "tool_result") {
-      events.push(...callEnded(block, parentCallId, block.is_error === true, change, model));
+      const isError = block.is_error === true;
+      events.push(...callEnded(block, parentCallId, isError, change, model, background));
     }
   }
-  return events;
+  return inRun(record, events);
 }
 
 // System records.
@@ -573,11 +612,14 @@ function taskStarted(memory: Memory, record: WireRecord): SessionEvent[] {
       memory.agents.delete(kept);
     }
   }
+  const kind = TASK_KINDS.get(taskType ?? "") ?? "other";
+  const run = kind === "subagent" ? runOf(record.session_id, taskId) : null;
   return [
     {
       type: "task_started",
       taskId,
-      kind: TASK_KINDS.get(taskType ?? "") ?? "other",
+      ...(run !== null && { run }),
+      kind,
       taskType,
       description,
       callId: call,
@@ -627,19 +669,23 @@ function taskNotification(memory: Memory, record: WireRecord): SessionEvent[] {
   const runId = string(record.run_id);
   // A subagent's words: with a hand-back (auto mode, `SubagentHandback`), the report apart from
   // the summary, which is then a note for Claude ("This agent's report was delivered to you as a
-  // message ..."); with none (bypass), the summary itself. `handback_report` is not in `sdk.d.ts`
-  // 0.3.309: measured in `subagent-handback` (2.1.296) and on 2.1.309 on 2026-10-24, in both
-  // modes. A task this process did not see start is no known subagent.
+  // message ..."); with none (bypass), the summary itself. A run that did not complete gives no
+  // report: its summary is an error or the task's description, and a hand-back of it stays in its
+  // record, not in the thread. `handback_report` is not
+  // in `sdk.d.ts` 0.3.309: measured in `subagent-handback` (2.1.296) and on 2.1.309 on
+  // 2026-10-24, in both modes. A task this process did not see start is no known subagent.
   // A hand-back with no text says nothing: its summary is still the note, never the words.
   const handBack = isRecord(record.handback_report) ? record.handback_report : null;
   const handedBack = handBack === null ? null : words(handBack.text);
-  const own = handBack === null ? words(summary) : handedBack;
+  const status = outcomeOf(reported);
+  const said = handBack === null ? words(summary) : handedBack;
+  const own = status === "completed" ? said : null;
   const report = memory.agents.has(taskId) ? own : null;
   return [
     {
       type: "task_ended",
       taskId,
-      status: outcomeOf(reported),
+      status,
       summary,
       durationMs: number(usage.duration_ms),
       calls: integer(usage.tool_uses),
@@ -906,6 +952,11 @@ export class Translator {
       }
     }
     return events;
+  }
+
+  /** The names of the MCP servers the last `init` listed. */
+  get servers(): readonly string[] {
+    return this.#memory.servers;
   }
 
   /** The terminal's words for a call to `toolName`, or null (`mcpVerb`), by the servers of the last `init`. */

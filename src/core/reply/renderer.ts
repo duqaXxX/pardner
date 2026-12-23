@@ -1,27 +1,38 @@
 /**
- * Turn an agent's session events into what the owner sees: text as it is written, and one line
- * per tool call or background task. Generic over the events: no branch names a tool, so a tool
- * the agent adds tomorrow renders with no change here. The few tools the terminal shows in words
- * of its own live in `previews`, which falls back to this generic view for any other.
+ * Turn an agent's session events into what the owner sees: text as it is written, one line per
+ * tool call or background task, and a line per notice of the daemon's (a task's end, a message
+ * between agents, a resume) for a reply that draws them as steps. Generic over the events: no
+ * branch names a tool, so a tool the agent adds tomorrow renders with no change here. The few
+ * tools the terminal shows in words of its own live in `previews`, which falls back to this
+ * generic view for any other.
  *
  * The events are the agent seam's (`SessionEvent`). What the SDK's stream repeats or leaves
  * unsaid is settled before they get here, by the back end: a text arrives once, as pieces or
  * whole, and a call's result arrives as its text and as what it did to a file.
  */
-import type { Question, SessionEvent, TaskOutcome } from "../../agent/seam.ts";
+import type { Question, SessionEvent, TaskKind, TaskOutcome } from "../../agent/seam.ts";
 import type {
   HookFailure,
   MessageId,
   Preview,
   ReplySink,
-  TaskStatus,
+  StepKind,
   TaskUpdate,
 } from "../../chat/seam.ts";
 import { monotonicClock } from "../../clock.ts";
-import { blank } from "../../text.ts";
-import { TASK_WORDS } from "../sessions/constants.ts";
 import * as texts from "../texts.ts";
 import { formatTokens } from "../turn-end.ts";
+import {
+  agentHead,
+  callStart,
+  detailed,
+  endedCall,
+  keptResult,
+  line,
+  OUTPUT_LIMIT,
+  saidOutput,
+  worded,
+} from "./call-line.ts";
 import { answered, type Previews, resuming } from "./previews.ts";
 import {
   BACKGROUND,
@@ -35,10 +46,58 @@ import {
   TITLE_LIMIT,
 } from "./words.ts";
 
-export const OUTPUT_LIMIT = 200;
-/** The longest first line of a failed command's result that is its exit code, so that the last line joins it. */
-const FAILURE_HEAD_LIMIT = 40;
 export const CHILD_LINES = 10;
+
+type FoldWords = NonNullable<TaskUpdate["fold"]>;
+
+/** A line of the daemon's own about the work, finished when written (`TurnRenderer.feedStep`). */
+export interface NoticeStep {
+  readonly title: string;
+  readonly output: string | null;
+  readonly status: "complete" | "error";
+  readonly kind?: StepKind;
+  readonly fold: FoldWords;
+  /** Words to read (a message), whose `output` is its body. */
+  readonly message?: boolean;
+}
+
+/** A subagent's type and the task it was given, as the head of its launch row writes them. */
+export function agentNamed(agentType: string, description: string): string {
+  return description === "" ? agentType : `${agentType}(${description})`;
+}
+
+/** The end of a subagent whose report is its one row: the row's title, and its time and calls. */
+export interface EndedReport {
+  readonly title: string;
+  readonly details: string | null;
+}
+
+/** The kind and the words of a message between agents, as a step or as a card. */
+const MESSAGE_WORDS = { kind: "message", fold: texts.MESSAGES_RECEIVED } as const;
+
+/**
+ * The words and the kind of a task's end, by its kind and outcome: the session's end step and the
+ * line of a task no call holds read them. `waiting` is a subagent whose own work still runs.
+ */
+export function endWords(
+  kind: TaskKind,
+  status: TaskOutcome,
+  waiting = false,
+): Pick<NoticeStep, "kind" | "fold"> {
+  const stopped = terminalStatus(status)[1] !== null;
+  if (kind === "subagent") {
+    const fold = waiting
+      ? texts.AGENTS_WAITING
+      : stopped
+        ? texts.AGENTS_STOPPED
+        : texts.AGENTS_FINISHED;
+    return { kind: "agent", fold };
+  }
+  if (kind === "command") {
+    return { kind: "shell", fold: stopped ? texts.COMMANDS_STOPPED : texts.COMMANDS_FINISHED };
+  }
+  return { fold: texts.TASKS_FINISHED };
+}
 
 /** The reply the renderer writes: the chat seam's `ReplySink`. The turn-end message is not its concern. */
 export type Sink = ReplySink;
@@ -50,78 +109,11 @@ export type HookFailed = EventOf<"hook_failed">;
 /** An event of a task's life. */
 export type TaskEvent = EventOf<"task_started" | "task_progress" | "task_updated" | "task_ended">;
 
-function line(
-  id: string,
-  title: string,
-  status: TaskStatus,
-  fields: Partial<TaskUpdate> = {},
-): TaskUpdate {
-  return {
-    id,
-    title,
-    status,
-    details: null,
-    output: null,
-    name: "",
-    task: false,
-    message: false,
-    agent: null,
-    calls: 0,
-    preview: null,
-    folded: null,
-    startedAt: null,
-    ...fields,
-  };
-}
-
-/**
- * The fields of an agent's line beside its task: its type, always (the generic word when the
- * agent names none, so that its presence says the bot is a newer one), and the effort its call
- * asked for. Nothing for a line that is no agent's.
- */
-function agentHead(event: TaskStarted, agent: boolean): Partial<TaskUpdate> {
+/** A task's line as an agent's (`agentHead`), or with no agent for a line that is none. */
+function taskHead(event: TaskStarted, agent: boolean): Partial<TaskUpdate> {
   if (!agent) return { agent: null };
-  return {
-    agent: event.description,
-    agentType: event.agentType ?? TASK_WORDS.subagent[1],
-    ...(event.effort !== null && { effort: event.effort }),
-  };
-}
-
-/** `Name: first non-empty string argument`, whatever the tool; `verb`, the agent's words for it, stands for the name. */
-export function taskTitle(
-  name: string,
-  input: Readonly<Record<string, unknown>>,
-  verb = name,
-): string {
-  for (const value of Object.values(input)) {
-    if (typeof value === "string" && !blank(value)) {
-      return oneLine(`${verb}: ${value}`, TITLE_LIMIT);
-    }
-  }
-  return verb;
-}
-
-/** A result's text as a line of its call: its first line that says something, or null. */
-export function resultSummary(output: string | null): string | null {
-  if (output === null) return null;
-  const first = splitLines(output).find((text) => !blank(text)) ?? "";
-  return oneLine(first, OUTPUT_LIMIT) || null;
-}
-
-/**
- * A failed command's result as its line says it: the first line, which holds the exit code, then the last line it printed, where the
- * error usually is. A result of one line, or whose first line is longer than an exit code's (a refusal's sentence), is its first line.
- */
-export function failureSummary(output: string | null): string | null {
-  if (output === null) return null;
-  const said = splitLines(output).filter((text) => !blank(text));
-  const first = said[0];
-  const last = said.at(-1);
-  if (first === undefined || last === undefined || said.length < 2) return resultSummary(output);
-  const head = oneLine(first, OUTPUT_LIMIT);
-  if (Array.from(head).length > FAILURE_HEAD_LIMIT) return resultSummary(output);
-  return `${head} · ${oneLine(last, OUTPUT_LIMIT - Array.from(head).length - 3)}`;
+  const { description: name, agentType: type, effort, run } = event;
+  return agentHead({ name, type, effort, run });
 }
 
 export function formatDuration(seconds: number): string {
@@ -196,7 +188,10 @@ export function endedLine(
   return parts.join(" · ");
 }
 
-export function terminalStatus(status: TaskOutcome): [status: TaskStatus, output: string | null] {
+/** How a line closes for a task's outcome: its status, and the word of a stopped one. */
+export function terminalStatus(
+  status: TaskOutcome,
+): [status: NoticeStep["status"], output: string | null] {
   if (status === "failed") return ["error", null];
   if (status === "stopped" || status === "killed") return ["complete", STOPPED];
   return ["complete", null];
@@ -315,6 +310,7 @@ export class TurnRenderer {
   readonly #modelName: (id: string) => string;
   /** Whether the session saw the task start in an earlier reply and it has ended since. */
   readonly #endedBefore: (taskId: string) => boolean;
+  readonly #agentOf: (taskId: string) => readonly [type: string, description: string] | null;
   /** Seconds on the clock the chat compares `TaskUpdate.startedAt` with. */
   readonly #now: () => number;
   /** Text the agent passed on from elsewhere, made to show as written in the reply's Markdown. */
@@ -325,9 +321,17 @@ export class TurnRenderer {
   readonly #lineImages: boolean;
   /** The calls the terminal times (their line carries `startedAt` when they run). */
   readonly #clocked = new Set<string>();
-  // Calls that continue an agent that has ended: a line of words and no card, kept by id so that a
-  // call that fails can still draw the card that says why.
-  readonly #resumed = new Map<string, TaskUpdate>();
+  // Calls that continue an agent that has ended: a line of words and no card, kept by id with the
+  // tool's name so that a call that fails can still say why, on its step where the reply draws steps
+  // and else on a card.
+  readonly #resumed = new Map<
+    string,
+    { readonly tool: string; readonly line: TaskUpdate; readonly failedTitle?: string }
+  >();
+  /** Calls the owner refused, until they end. */
+  readonly #denied = new Set<string>();
+  /** The daemon's steps written, which number their ids. */
+  #steps = 0;
 
   constructor(
     sink: Sink,
@@ -342,6 +346,7 @@ export class TurnRenderer {
     asWritten: (text: string) => string = (text) => text,
     asked: (callId: string) => boolean = () => false,
     lineImages = false,
+    agentOf: (taskId: string) => readonly [type: string, description: string] | null = () => null,
   ) {
     this.#sink = sink;
     this.#names = names;
@@ -355,6 +360,7 @@ export class TurnRenderer {
     this.#asWritten = asWritten;
     this.#asked = asked;
     this.#lineImages = lineImages;
+    this.#agentOf = agentOf;
   }
 
   /** One event of the session into the reply. An event that shows nothing is left out. */
@@ -389,14 +395,21 @@ export class TurnRenderer {
         await this.#refused(event);
         break;
       case "peer_message":
-        // Markdown another session's agent wrote, drawn as the agent's own text is: its
-        // formatting lives, and the chat keeps any mention in a reply from notifying.
-        await this.#line(texts.fill(texts.PEER_MESSAGE, { text: quoted(event.text) }));
+        // Markdown another session's agent wrote: a step whose body is the message, or, for a
+        // reply with no steps, text drawn as the agent's own is, so its formatting lives. The
+        // chat keeps any mention in a reply from notifying.
+        await this.#message(
+          texts.PEER_MESSAGE_TITLE,
+          event.text,
+          texts.fill(texts.PEER_MESSAGE, { text: quoted(event.text) }),
+        );
         break;
       case "subagent_message":
-        // A line in the reply already open. The text is quoted, so that markup it opens (a code
+        // A line in the reply already open. As text it is quoted, so that markup it opens (a code
         // fence) cannot swallow the lines after it; the chat keeps any mention from notifying.
-        await this.#line(
+        await this.#message(
+          texts.fill(texts.MESSAGE_FROM, { name: event.from }),
+          event.text,
           texts.fill(texts.SUBAGENT_MESSAGE, { name: event.from, text: quoted(event.text) }),
         );
         break;
@@ -597,7 +610,13 @@ export class TurnRenderer {
     const closing: TaskUpdate[] = [];
     for (const entry of this.#lines.values()) {
       if (running.has(entry.id)) {
-        closing.push({ ...entry, status: "in_progress", details: BACKGROUND, task: true });
+        closing.push({
+          ...entry,
+          status: "in_progress",
+          details: BACKGROUND,
+          background: true,
+          task: true,
+        });
       } else if (entry.id === this.#compaction) {
         // A compaction still open when the turn ended on its own failed: `complete` would read as done.
         closing.push({
@@ -614,16 +633,22 @@ export class TurnRenderer {
         });
       }
     }
-    for (const entry of closing) this.#lines.set(entry.id, entry);
+    const written = closing.map((entry) => worded(this.#previews, entry));
+    for (const entry of written) this.#lines.set(entry.id, entry);
     this.#compaction = null;
     // A later turn of the same reply (a report) is not the stop's.
     this.#stopAsked = false;
-    await this.#sink.finish(closing, signal);
+    await this.#sink.finish(written, signal);
   }
 
   /** The owner asked to stop the turn: a call the agent ends in error from now on reads `Stopped`. */
   stopAsked(): void {
     this.#stopAsked = true;
+  }
+
+  /** The owner refused the call: its line, when it ends in error, says so. */
+  deny(callId: string): void {
+    this.#denied.add(callId);
   }
 
   /** The core ends this task itself (a stop): its line reads as cut, not as the agent's own end of it. */
@@ -693,7 +718,8 @@ export class TurnRenderer {
    * A card of the daemon's, closed with `title` and open with `body`: what a subagent said back,
    * as the terminal's `ctrl+o` opens it. A task's card, which a chat does not fold among the
    * calls; `id` keeps it one card through the reply's rewrites, `agent` is the task the agent
-   * was given and `agentType` its type, which says a newer bot wrote the card.
+   * was given and `agentType` its type, which says a newer bot wrote the card. `ended` is the
+   * time and calls of a card that is also the agent's end: it then counts among the agents.
    */
   async feedCard(
     id: string,
@@ -701,24 +727,72 @@ export class TurnRenderer {
     body: string,
     agent: string | null,
     agentType: string,
+    ended?: EndedReport,
   ): Promise<void> {
-    await this.#set({
-      id,
-      title,
-      status: "complete",
-      details: null,
-      output: body,
-      name: "",
-      task: true,
-      message: true,
-      agent,
-      agentType,
-      calls: 0,
-      preview: null,
-      folded: null,
-      startedAt: null,
-    });
+    await this.#set(
+      line(id, title, "complete", {
+        output: body,
+        task: true,
+        message: true,
+        agent,
+        agentType,
+        ...(ended === undefined ? MESSAGE_WORDS : { kind: "agent", fold: texts.AGENTS_FINISHED }),
+        ...(ended?.details != null && { details: ended.details }),
+      }),
+    );
     this.#wroteLine = true;
+  }
+
+  /** Whether the reply draws the daemon's notices as lines of their own (`ReplySink.step`). */
+  get drawsSteps(): boolean {
+    return this.#sink.step !== undefined;
+  }
+
+  /**
+   * A line of the daemon's own about the work (a task's end), for a reply that `drawsSteps`.
+   * Never kept in `#lines`, `#drawn` or `#rootOf`, which are the calls' and their tasks': a step
+   * kept under a call's id would be rewritten at the call's end and reopened by `close`.
+   */
+  async feedStep(step: NoticeStep): Promise<void> {
+    await this.#newStep(this.#stepLine(step));
+  }
+
+  /** A step's line: no tool's name and no agent, a task's line so that no chat draws it as a call. */
+  #stepLine(step: NoticeStep, id?: string): TaskUpdate {
+    if (id === undefined) this.#steps += 1;
+    const { title, output, status, kind, fold, message = false } = step;
+    return line(id ?? `step:${this.#steps}`, title, status, {
+      output,
+      task: true,
+      message,
+      step: true,
+      fold,
+      ...(kind !== undefined && { kind }),
+    });
+  }
+
+  /** A step the reply does not hold yet, which stands after what it holds. */
+  async #newStep(update: TaskUpdate): Promise<void> {
+    this.#afterText = false;
+    await this.#drawStep(update);
+  }
+
+  async #drawStep(update: TaskUpdate): Promise<void> {
+    await this.#handOver();
+    this.#wroteLine = true;
+    await this.#sink.step?.(update);
+  }
+
+  /** A message between agents: a step where the reply draws them, `text` otherwise. */
+  async #message(title: string, body: string, text: string): Promise<void> {
+    if (!this.drawsSteps) return this.#line(text);
+    await this.feedStep({
+      title: oneLine(title, TITLE_LIMIT),
+      output: body || null,
+      status: "complete",
+      ...MESSAGE_WORDS,
+      message: true,
+    });
   }
 
   /**
@@ -881,26 +955,52 @@ export class TurnRenderer {
   }
 
   async #callStarted(event: EventOf<"call_started">): Promise<void> {
-    const title =
-      this.#previews.described(event.toolName, event.input) ??
-      taskTitle(event.toolName, event.input, event.verb);
+    const { title, fields } = callStart(this.#previews, event);
     const parent = event.parentCallId;
     const root = parent === null ? null : (this.#rootOf.get(parent) ?? parent);
-    const file = this.#previews.file(event.toolName, event.input);
-    const path = file === null ? {} : { path: file };
+    // The detail's input is on the line from here: every later writing of it carries it.
+    const { detail } = fields;
+    const opened = detail === undefined ? {} : { detail };
     if (root !== null && (this.#lines.has(root) || this.#launched.has(root))) {
       this.#rootOf.set(event.callId, root);
       await this.#child(root, title);
     } else if (this.#continues(event)) {
       // The terminal draws no line for a message to an agent it knows: it writes under the agent
       // that it resumes. The task that starts again under this call finds no card (`#taskStarted`).
-      this.#resumed.set(
-        event.callId,
-        line(event.callId, title, "in_progress", { name: event.toolName }),
-      );
-      await this.feedLine(
-        resuming(this.#previews.continued(event.toolName, event.input) as string),
-      );
+      const task = this.#previews.continued(event.toolName, event.input) as string;
+      const words = resuming(task);
+      if (this.drawsSteps) {
+        const agent = this.#agentOf(task);
+        // Under the call's id, so that a call that fails edits this step.
+        const drawn = this.#stepLine(
+          {
+            title:
+              agent === null
+                ? words
+                : texts.fill(texts.AGENT_RESUMED, { agent: agentNamed(...agent) }),
+            output: null,
+            status: "complete",
+            kind: "agent",
+            fold: texts.AGENTS_RESUMED,
+          },
+          event.callId,
+        );
+        const step = { ...drawn, ...opened, ...(agent !== null && { agentType: agent[0] }) };
+        const failedTitle =
+          agent === null
+            ? undefined
+            : texts.fill(texts.AGENT_RESUMING, { agent: agentNamed(...agent) });
+        this.#resumed.set(event.callId, {
+          tool: event.toolName,
+          line: step,
+          ...(failedTitle !== undefined && { failedTitle }),
+        });
+        await this.#newStep(step);
+      } else {
+        const card = line(event.callId, title, "in_progress", { name: event.toolName, ...opened });
+        this.#resumed.set(event.callId, { tool: event.toolName, line: card });
+        await this.feedLine(words);
+      }
     } else if (this.#previews.holds(event.toolName)) {
       // Kept from the sink until it ends: what shows it then is its preview with no card (a
       // question's record, once answered), or a card that says why it failed. An approval has a
@@ -914,7 +1014,7 @@ export class TurnRenderer {
         line(event.callId, title, "in_progress", {
           name: event.toolName,
           startedAt: launcher ? this.#now() : null,
-          ...path,
+          ...fields,
         }),
       );
       this.#afterText = false;
@@ -924,10 +1024,10 @@ export class TurnRenderer {
       // A call that asks the owner first waits: no timer until it runs (`release`).
       if (this.#asked(event.callId)) {
         await this.#set(
-          line(event.callId, title, "pending", { ...timed, ...path, startedAt: null }),
+          line(event.callId, title, "pending", { ...timed, ...fields, startedAt: null }),
         );
       } else {
-        await this.#set(line(event.callId, title, "in_progress", { ...timed, ...path }));
+        await this.#set(line(event.callId, title, "in_progress", { ...timed, ...fields }));
       }
     }
   }
@@ -985,12 +1085,27 @@ export class TurnRenderer {
   async #callEnded(event: EventOf<"call_ended">): Promise<void> {
     const command = this.#commandCalls.delete(event.callId);
     await this.#outlived(event.callId);
+    const denied: Pick<TaskUpdate, "denied"> =
+      this.#denied.delete(event.callId) && event.isError ? { denied: true } : {};
     const entry = this.#lines.get(event.callId);
     if (entry === undefined) {
       const resumed = this.#resumed.get(event.callId);
       if (resumed !== undefined && event.isError) {
-        // The words were drawn; a call that failed says why on a card, as any failed call does.
-        await this.#set({ ...resumed, status: "error", output: this.#said(event, command) });
+        // The words were drawn; a call that failed says why: on its step, edited where it is, or
+        // else on a card, as any failed call does.
+        const failed = {
+          ...resumed.line,
+          ...(resumed.failedTitle !== undefined && { title: resumed.failedTitle }),
+          ...denied,
+          ...detailed(
+            resumed.line.detail,
+            keptResult(this.#previews, resumed.tool, event, this.#stopAsked),
+          ),
+          status: "error" as const,
+          output: saidOutput(event, command, this.#stopAsked),
+        };
+        if (this.drawsSteps) await this.#drawStep(failed);
+        else await this.#set(failed);
       }
       return;
     }
@@ -1005,6 +1120,7 @@ export class TurnRenderer {
     for (const [taskId, lineId] of this.#running) {
       if (lineId === entry.id && this.#waited.delete(taskId)) waited.add(taskId);
     }
+    let moved = false;
     let outliving = this.#carded()
       .filter(([, lineId]) => lineId === entry.id)
       .map(([taskId]) => taskId);
@@ -1016,7 +1132,13 @@ export class TurnRenderer {
       // any other, and is counted so. The command goes on with no line of its own.
       for (const taskId of outliving) this.#quiet.add(taskId);
       outliving = [];
+      moved = true;
     }
+    // The result of a call whose task went to the background is a launch text or names a path of the
+    // bot's machine: no step keeps it, also when the call ends like any other. The agent says so on
+    // the result, whatever order its events came in; a command seen still running here and `#launched`
+    // cover a result that says nothing.
+    const background = moved || event.background === true || this.#launched.has(entry.id);
     if (outliving.length > 0) {
       // The call only launched a task, which is still running: it outlives the call, so its
       // line becomes a task's line and stays open. The call's result is no output of the work
@@ -1028,6 +1150,7 @@ export class TurnRenderer {
         ...entry,
         ...model,
         details: BACKGROUND,
+        background: true,
         task: true,
         status: cut ? "error" : entry.status,
         output: cut ? STOPPED : null,
@@ -1035,22 +1158,30 @@ export class TurnRenderer {
     } else if (entry.output === STOPPED) {
       // Its task already ended as stopped; the result that follows only reports the rejection
       // (recorded: `interrupt.jsonl`, CLI 2.1.283), and must not replace the line's `Stopped`
-      // with the agent's words.
+      // with the agent's words. Its step says `Stopped` as its result.
+      if (!background && this.#previews.keepsResult(entry.name) === "all") {
+        await this.#set({ ...entry, ...detailed(entry.detail, STOPPED) });
+      }
     } else {
       const kept = this.#answers.get(event.callId) ?? null;
       this.#answers.delete(event.callId);
-      const shown = event.isError
-        ? null
-        : (kept ?? this.#previews.preview(entry.name, event.fileChange, this.#cwd));
       // A call that ends as a record has no head to carry a row: its failures are cards.
-      const { hookFailures = [], ...rest } = entry;
-      const record = shown?.record === true;
+      const { detail: opened, ...held } = entry;
+      const { hookFailures = [], ...rest } = held;
+      const ended = endedCall(this.#previews, entry.name, opened, event, {
+        cwd: this.#cwd,
+        command,
+        background,
+        stopped: this.#stopAsked,
+        answer: kept,
+      });
+      const record = ended.preview?.record === true;
       await this.#set({
-        ...(record ? rest : entry),
+        ...(record ? rest : held),
         ...model,
-        status: event.isError ? "error" : "complete",
-        output: this.#said(event, command),
-        preview: shown,
+        ...denied,
+        ...(background && { background: true as const }),
+        ...ended,
       });
       if (record) for (const failure of hookFailures) await this.#hookCard(failure);
     }
@@ -1058,12 +1189,6 @@ export class TurnRenderer {
     // its line), to a chat that shows them (E2 3.1). The bytes are the chat's alone.
     if (this.#lineImages && event.images.length > 0 && event.parentCallId === null)
       await this.#sink.image?.(entry.id, event.images);
-  }
-
-  /** What a call's line says of its end: the agent's words, but not its rejection of a call the owner's stop cut. */
-  #said(event: EventOf<"call_ended">, command: boolean): string | null {
-    if (event.isError && this.#stopAsked) return STOPPED;
-    return event.isError && command ? failureSummary(event.output) : resultSummary(event.output);
   }
 
   async #taskStarted(event: TaskStarted): Promise<void> {
@@ -1110,7 +1235,7 @@ export class TurnRenderer {
     // An agent the call waits for: its card, from here on, with no clock (only the work of a task
     // in the background keeps its call's start).
     if (held !== undefined) {
-      await this.#set({ ...held, ...agentHead(event, agent !== null), startedAt: null });
+      await this.#set({ ...held, ...taskHead(event, agent !== null), startedAt: null });
     }
     if (call !== null && this.#lines.has(call)) {
       // A call's task: the agent starts one for a long command in the foreground too
@@ -1144,13 +1269,18 @@ export class TurnRenderer {
     const call = line.id;
     this.#bind(event.taskId, call);
     this.#launched.add(call);
-    if (!held) return;
+    // The mark is kept on a line already written too: its next writing carries it.
+    if (!held) {
+      this.#lines.set(call, { ...line, background: true });
+      return;
+    }
     await this.#set({
       ...line,
       status: "in_progress",
       details: BACKGROUND,
+      background: true,
       task: true,
-      ...agentHead(event, event.kind === "subagent"),
+      ...taskHead(event, event.kind === "subagent"),
     });
   }
 
@@ -1184,8 +1314,13 @@ export class TurnRenderer {
       line(lineId, title, "in_progress", {
         name,
         task: true,
+        // A call this reply does not hold: the work goes on apart from it. With no call, it is
+        // the running command's own (a forked skill), which waits for it.
+        ...(event.callId !== null && { background: true as const }),
         // A forked skill typed as a command is the command's line: no agent.
-        ...agentHead(event, event.kind === "subagent" && event.callId !== null),
+        ...taskHead(event, event.kind === "subagent" && event.callId !== null),
+        // Its words from the start, as any line: a task's type names no tool. The end's replace them.
+        ...(event.kind === "subagent" && { kind: "agent" as const, fold: texts.AGENTS_STARTED }),
       }),
     );
   }
@@ -1229,10 +1364,20 @@ export class TurnRenderer {
       line(lineId, oneLine(summary || taskId, TITLE_LIMIT), "in_progress", {
         name: "task",
         task: true,
+        // No `step`: a summary can be a command's bare description, which needs its end's words.
       });
     const [final, stopped] = terminalStatus(status);
+    // A line no call holds is worded by its task, not by a tool. An agent's stands for the agent
+    // it was given, whose end the session says (`endWords`).
+    const words =
+      lineId !== `task-${taskId}`
+        ? {}
+        : entry.agent !== null
+          ? { kind: "agent" as const, fold: texts.AGENTS_STARTED }
+          : endWords(this.#kinds.get(taskId) ?? "other", status);
     await this.#set({
       ...entry,
+      ...words,
       status: stopped !== null && (this.#cut.has(taskId) || this.#stopAsked) ? "error" : final,
       // The command line of a timed call that is still a call's card is the card's content, which
       // a run lists once it has ended (a provider that folds a run of calls); any other details were progress.
@@ -1277,9 +1422,7 @@ export class TurnRenderer {
   }
 
   async #set(raw: TaskUpdate): Promise<void> {
-    // The module's words for folding the call (a tool that declares none carries none): data to the chat, which words nothing itself.
-    const fold = this.#previews.foldWords(raw.name);
-    const update = fold === null ? raw : { ...raw, fold };
+    const update = worded(this.#previews, raw);
     if (!this.#lines.has(update.id)) {
       // Only a new line puts a card after the text. A line that changes does so where its card
       // sits, and the text stays the last thing in the reply.

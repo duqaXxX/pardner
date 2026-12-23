@@ -306,3 +306,25 @@ test("a listed session with no title of its own, no branch and no size has none"
   });
   assert.equal(listedSession({ ...bare, gitBranch: "" }).branch, null);
 });
+
+test("a model whose listed name has no version gets a full name from its id", () => {
+  const named = (displayName: string, resolvedModel: string) =>
+    agentInfo({ models: [{ value: "v", displayName, resolvedModel }] }).models[0]?.fullName;
+  assert.equal(named("Sonnet", "claude-sonnet-5-6"), "Sonnet 5.6");
+  assert.equal(named("Sonnet", "claude-sonnet-5"), "Sonnet 5");
+  assert.equal(named("Haiku", "claude-haiku-4-5-20251001"), "Haiku 4.5");
+  assert.equal(named("Sonnet", "claude-sonnet-4-20250514"), "Sonnet 4");
+  assert.equal(named("Opus (1M context)", "claude-opus-5-5[1m]"), "Opus 5.5");
+  // A name that has a version stands, and an id of another shape names nothing.
+  assert.equal(named("Sonnet 5.5", "claude-sonnet-5-5"), undefined);
+  assert.equal(named("Fable 5", "claude-fable-5"), undefined);
+  assert.equal(named("Custom", "my-gateway/model-9"), undefined);
+  assert.equal(named("Custom", ""), undefined);
+});
+
+test("the recorded list's names have their versions, so none gets a full name", () => {
+  assert.deepEqual(
+    agentInfo(SERVER_INFO).models.filter((model) => model.fullName !== undefined),
+    [],
+  );
+});

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neighbourOf, type ViewerTarget } from "../../../app/pages/panels/viewer/model.ts";
 import {
+  agentOpens,
   imageOpens,
   messageOpens,
   type Openers,
@@ -168,4 +169,18 @@ test("a running, failed or pathless call, a bot that is not active and no opener
   const { opens: others } = openers({ bots: new Set() });
   assert.equal(pathOpens(others, CHANNEL_ID, key(), done), undefined, "not an active bot");
   assert.equal(pathOpens(undefined, CHANNEL_ID, key(), done), undefined);
+});
+
+test("an agent's step of an active bot shows its agent; another bot's, or with no opener, gives no click", () => {
+  const talk = new Talk();
+  const work = line(talk, talk.line("look", { task: true, agent: "look" }));
+  const asked: unknown[] = [];
+  const open = (argument: unknown) => void asked.push(argument);
+  const { opens } = openers();
+  agentOpens(opens, open, work)?.();
+  assert.deepEqual(asked, [work]);
+  const { opens: others } = openers({ bots: new Set() });
+  assert.equal(agentOpens(others, open, work), undefined, "not an active bot");
+  assert.equal(agentOpens(undefined, open, work), undefined);
+  assert.equal(agentOpens(opens, undefined, work), undefined);
 });

@@ -6,7 +6,7 @@
  * the reveal.
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
-import type { OutboxItem } from "../../../host-interface.ts";
+import { MAX_WORDS, type OutboxItem } from "../../../host-interface.ts";
 import { hiddenByState } from "../../conversation/state-filter.ts";
 import type { Reveal, RevealedRow, RevealRequest } from "../../shared/column/reveal.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -171,6 +171,9 @@ export function createOpening(deps: OpeningDeps): OpeningController {
     run.unmark?.();
   }
 
+  /** The query as a request carries it: a thread's window takes no more than `MAX_WORDS` of it. */
+  const searched = (run: Run): string => run.opening.query.slice(0, MAX_WORDS);
+
   /** The request for `place`'s row of a list: told when the row lands, which marks it when it holds the hit itself. */
   function requestFor(
     run: Run,
@@ -180,6 +183,7 @@ export function createOpening(deps: OpeningDeps): OpeningController {
       channel: run.channel,
       root: place.key,
       ...(place.unfold !== undefined && { unfold: place.unfold }),
+      ...(place.exact && { words: searched(run) }),
       landed: (row) => {
         run.request = undefined;
         run.unlisten?.();
@@ -226,7 +230,8 @@ export function createOpening(deps: OpeningDeps): OpeningController {
       });
       run.inColumn = true;
     }
-    const taken = deps.thread.open(run.channel, key, run.request, row);
+    const at = row?.exact ? { ...row, words: searched(run) } : row;
+    const taken = deps.thread.open(run.channel, key, run.request, at);
     if (taken || !row) end(run);
   }
 

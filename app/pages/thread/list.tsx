@@ -9,9 +9,11 @@ import {
   type MouseEvent,
   type ReactNode,
   useCallback,
+  useId,
   useState,
   useSyncExternalStore,
 } from "react";
+import type { OpenAgent } from "../panels/agent/content.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
 import type { Reveal, RevealTarget } from "../shared/column/reveal.ts";
@@ -27,16 +29,26 @@ import type { Message } from "../shared/reading/message.ts";
 import { dayLabels, dividerWords, mention, replies } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
-import { isRunLine, lineState, type RequestStatus, type Thread } from "../shared/reading/thread.ts";
+import {
+  isRunLine,
+  lineState,
+  type RequestStatus,
+  type Thread,
+  type WorkLine,
+} from "../shared/reading/thread.ts";
+import type { Found } from "../shared/rows/found.ts";
 import { isSystemEvent } from "../shared/rows/grouping.ts";
-import { callKeys, type Reply } from "../shared/rows/line.ts";
+import { callKey, callKeys, type Reply, stepHides } from "../shared/rows/line.ts";
 import { offlineBot, senderOf } from "../shared/rows/sender.ts";
 import {
   buildRows,
   type CallFold,
   isFoldOpen,
+  isStepOpen,
+  rowId,
   type ThreadRow,
   toggleFold,
+  toggleStep,
 } from "../shared/rows/thread-rows.ts";
 import { ReplyRow } from "./rows.tsx";
 import "./list.css";
@@ -52,11 +64,16 @@ export interface ThreadListProps {
   opens?: Openers | undefined;
   /** The requests to bring a row to the top, each by the row's id (`buildRows`): a `Reveal` of this list's own. */
   reveal?: Reveal | undefined;
-  /** The panel's target: the fold of the call it names (`unfold`) is opened once for each `n`, so that the reveal finds the call's row drawn. */
+  /**
+   * The panel's target: the fold of the call it names (`unfold`) is opened once for each `n`, so that the reveal finds the call's row
+   * drawn; with the words searched, the step that holds them opens and marks them.
+   */
   target?: RevealTarget | undefined;
   menus: Menus;
-  /** Shows a reply whole. One function for the list's life, or every row renders again. */
+  /** Shows a failed hook's words whole. One function for the list's life, or every row renders again. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
+  /** Shows the agent of a step in the replies' place, one function as above. */
+  onOpenAgent?: OpenAgent | undefined;
   /** The card that answers a request; one that gives none leaves the line that says where it stands. One function, as above:
    * a row renders again only for what it is given, so a card reads anything else of its request from the reading itself. */
   card?: ((request: Message) => ReactNode) | undefined;
@@ -76,9 +93,27 @@ type RepliesProps = Omit<ThreadListProps, "reading" | "channel" | "thread" | "me
   onContextMenu(event: MouseEvent): void;
 };
 
-/** The rows a target opens: the call it names, which opens the fold that holds it. */
-const unfolded = (target: RevealTarget | undefined): string[] =>
-  target?.request.unfold === undefined ? [] : [target.request.unfold];
+/** The line a target's search hit is, with the words searched; none for a row that is no line, or a request with no words. */
+function hitOf(target: RevealTarget | undefined, thread: Thread) {
+  const { words, unfold, root } = target?.request ?? {};
+  if (words === undefined) return undefined;
+  const line = thread.items.find(
+    (item): item is WorkLine => item.item === "line" && rowId(item) === (unfold ?? root),
+  );
+  return line && { line, found: { line: callKey(line), words } satisfies Found };
+}
+
+/**
+ * What a target opens: the call it names, which opens the fold that holds it, and the step of its hit when the closed step hides the
+ * words. A hit in the head alone is marked where it stands.
+ */
+const openedBy = (target: RevealTarget | undefined, thread: Thread): string[] => {
+  const hit = hitOf(target, thread);
+  return [
+    ...(target?.request.unfold === undefined ? [] : [target.request.unfold]),
+    ...(hit && stepHides(hit.line.fields, hit.found.words) ? [hit.found.line] : []),
+  ];
+};
 
 function Replies({
   reading,
@@ -91,25 +126,39 @@ function Replies({
   target,
   onContextMenu,
   onOpenReply,
+  onOpenAgent,
   card,
   pending,
   kept,
 }: RepliesProps) {
   const today = useToday();
   const blocks = useOpened(callKeys(thread.items));
-  const [folds, setFolds] = useState<ReadonlySet<string>>(new Set(unfolded(target)));
+  const [found, setFound] = useState(() => hitOf(target, thread)?.found);
+  // The folds and the steps the owner has open.
+  const [folds, setFolds] = useState<ReadonlySet<string>>(() => new Set(openedBy(target, thread)));
   // Set while drawing, so that the commit that takes the request already holds the fold open: the scroller lets a row it does not draw go.
   const [opened, setOpened] = useState(target?.n);
   if (target?.n !== undefined && target.n !== opened) {
     setOpened(target.n);
-    setFolds((now) => new Set([...now, ...unfolded(target)]));
+    setFound(hitOf(target, thread)?.found);
+    setFolds((now) => new Set([...now, ...openedBy(target, thread)]));
   }
-  const onToggle = useCallback((fold: CallFold) => setFolds((now) => toggleFold(fold, now)), []);
+  // The words stay marked until the owner clicks their step's row or its fold's: what they close is then opened as any other.
+  const onToggle = useCallback((fold: CallFold) => {
+    setFolds((now) => toggleFold(fold, now));
+    setFound((now) => (fold.lines.some((line) => callKey(line) === now?.line) ? undefined : now));
+  }, []);
+  const onToggleStep = useCallback((line: WorkLine, folded?: boolean) => {
+    setFolds((now) => toggleStep(line, now, folded));
+    setFound((now) => (now?.line === callKey(line) ? undefined : now));
+  }, []);
+  const ids = useId();
   const rows = buildRows(
     thread,
     (message) => isSystemEvent(message, reading),
     (key) => blocks.has(key),
     true,
+    folds,
   );
   const { root, bot } = thread;
   const days = dayLabels([root?.time, ...rows.map((row) => row.time)], Date.now());
@@ -126,8 +175,7 @@ function Replies({
           ? content.first
           : undefined;
     const author = message?.sender ?? row.head?.author;
-    const lines =
-      content.is === "line" ? [content.line] : content.is === "fold" ? content.fold.lines : [];
+    const lines = content.is === "line" ? [content.line] : [];
     const named = message && mention(message, reading);
     const own = content.is === "message" && !opening ? content.message : undefined;
     return (
@@ -162,12 +210,26 @@ function Replies({
         queued={message !== undefined && waiting.has(message.key)}
         offline={message && offlineBot(message, thread, presence, reading)}
         folder={folder}
-        open={content.is === "fold" && isFoldOpen(content.fold, folds)}
+        open={
+          content.is === "fold"
+            ? isFoldOpen(content.fold, folds)
+            : content.is === "line" && isStepOpen(content.line, folds)
+        }
+        found={
+          found &&
+          (content.is === "line" || content.is === "body") &&
+          callKey(content.line) === found.line
+            ? found
+            : undefined
+        }
+        ids={ids}
         today={today}
         files={files}
         opens={opens}
         onToggle={onToggle}
+        onToggleStep={onToggleStep}
         onOpenReply={onOpenReply}
+        onOpenAgent={onOpenAgent}
         card={card}
       />
     );

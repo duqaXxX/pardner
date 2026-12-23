@@ -28,16 +28,23 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type ClaudeStartOptions } from "../src/agent/claude/backend.ts";
 import { CAPABILITIES } from "../src/agent/claude/capabilities.ts";
-import { directorySessions, projectKey, projectsDir } from "../src/agent/claude/listing.ts";
+import {
+  directorySessions,
+  projectFolder,
+  projectKey,
+  projectsDir,
+} from "../src/agent/claude/listing.ts";
 import { recordPath } from "../src/agent/claude/record.ts";
 import { rewindStart } from "../src/agent/claude/rewind.ts";
 import { AsyncQueue, ClaudeSession } from "../src/agent/claude/session.ts";
 import { TOOLS } from "../src/agent/claude/tools.ts";
+import { entriesOf } from "../src/agent/claude/touched.ts";
 import { Translator } from "../src/agent/claude/translate.ts";
 import { locate } from "../src/agent/claude/trust.ts";
 import { NO_ANSWERS } from "../src/agent/claude/usage-probe.ts";
 import { structuredUsage } from "../src/agent/claude/usage-structured.ts";
 import type {
+  AgentRecord,
   AgentSession,
   DaemonActions,
   PermissionAnswer,
@@ -137,6 +144,7 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "folder trust": ["P34"],
   "stop hooks": ["P42"],
   "hook failures": ["P52", "P53"],
+  "agent record": ["P54"],
   "settings mode": ["P37"],
   "logged out": ["P39"],
   "api error": ["P40"],
@@ -2250,6 +2258,209 @@ async function hookFailures(s: Stage): Promise<Seen> {
   };
 }
 
+// The sub-keys of `message.usage` a record's token count is the sum of.
+const USAGE_KEYS = [
+  "input_tokens",
+  "cache_creation_input_tokens",
+  "cache_read_input_tokens",
+  "output_tokens",
+] as const;
+
+/**
+ * The tokens the record's own lines hold, each request counted once by its message's id; null
+ * when no line holds a usage. A sub-key that is missing makes it NaN, which no count equals.
+ */
+function rawTokens(raw: readonly unknown[]): number | null {
+  const requests = new Map<string, Record<string, unknown>>();
+  for (const entry of raw.filter(isRecord)) {
+    if (entry.type !== "assistant" || !isRecord(entry.message)) continue;
+    const { id, usage } = entry.message;
+    if (typeof id === "string" && isRecord(usage)) requests.set(id, usage);
+  }
+  const counts = [...requests.values()].flatMap((usage) => USAGE_KEYS.map((key) => usage[key]));
+  return counts.length === 0 ? null : counts.reduce<number>((sum, count) => sum + Number(count), 0);
+}
+
+// The tools of the P54 subagent's calls whose `toolUseResult` is told as a fact.
+const RECORD_TOOLS = ["Agent", "Bash", "Edit", "Write"] as const;
+
+/** For each of `RECORD_TOOLS`, whether the record kept a `toolUseResult` for a call of it. */
+function keptResults(raw: readonly unknown[]): Record<string, boolean> {
+  const names = new Map<unknown, unknown>();
+  const kept = new Set<unknown>();
+  for (const entry of raw.filter(isRecord)) {
+    const content = isRecord(entry.message) ? entry.message.content : null;
+    for (const block of Array.isArray(content) ? records(content) : []) {
+      if (block.type === "tool_use") names.set(block.id, block.name);
+      else if (block.type === "tool_result" && entry.toolUseResult !== undefined) {
+        kept.add(names.get(block.tool_use_id));
+      }
+    }
+  }
+  return Object.fromEntries(RECORD_TOOLS.map((tool) => [tool, kept.has(tool)]));
+}
+
+/**
+ * P54: the record the back end reads for a subagent's view gives the prompt first, the message
+ * sent to it while it ran and the one sent once it ended as instructions, its calls with results,
+ * the changes of its write and its edit, its own agent's run, texts, tokens and the facts. The
+ * control is the session's own events: a subagent ran, it was sent both messages and it wrote,
+ * edited and launched an agent. `raw` holds the record's lines as written, empty with no record.
+ */
+export function judgeAgentRecord(
+  events: readonly SessionEvent[],
+  record: AgentRecord | null,
+  raw: readonly unknown[],
+  folder: string,
+): Observation {
+  const missed = (why: string) => observation(false, false, why);
+  const calls = ofType(events, "call_started");
+  const agent = ofType(events, "task_started").find((event) => event.kind === "subagent");
+  const launching = calls.find((call) => call.callId === agent?.callId);
+  if (agent === undefined || launching === undefined) return missed("no subagent ran");
+  const endedAt = events.findIndex(
+    (event) => event.type === "task_ended" && event.taskId === agent.taskId,
+  );
+  if (endedAt < 0) return missed("the subagent did not end");
+  const over = new Map(ofType(events, "call_ended").map((event) => [event.callId, event]));
+  const succeeded = (callId: string) => over.get(callId)?.isError === false;
+  // The session's own messages to the subagent, each with where it was sent and delivered.
+  const sent = events.flatMap((event, at) =>
+    event.type === "call_started" &&
+    event.parentCallId === null &&
+    event.toolName === "SendMessage" &&
+    event.input.to === agent.taskId &&
+    succeeded(event.callId)
+      ? [
+          {
+            message: event.input.message,
+            at,
+            delivered: events.findIndex(
+              (other) => other.type === "call_ended" && other.callId === event.callId,
+            ),
+          },
+        ]
+      : [],
+  );
+  const running = sent.find((one) => one.delivered < endedAt)?.message;
+  if (running === undefined) return missed("no message was sent while the subagent ran");
+  const resumed = sent.find((one) => one.at > endedAt)?.message;
+  if (resumed === undefined) return missed("no message was sent once it had ended");
+  const inside = calls.filter((call) => call.parentCallId === launching.callId);
+  const step = (tool: string) =>
+    inside.find((call) => call.toolName === tool && succeeded(call.callId));
+  const write = step("Write");
+  const edit = step("Edit");
+  const launch = step("Agent");
+  if (write === undefined || edit === undefined || launch === undefined) {
+    return missed("the subagent did not do its Write, its Edit and its Agent call");
+  }
+  if (record === null) return observation(true, false, "no record was read for the run");
+
+  const { entries, start, end } = record;
+  const [first] = entries;
+  const answered = new Map(
+    entries.flatMap((entry) =>
+      entry.type === "call" && entry.result !== null ? [[entry.callId, entry] as const] : [],
+    ),
+  );
+  const instructed = (message: unknown) =>
+    entries.some((entry) => entry.type === "instruction" && entry.text === message);
+  const changeOf = (callId: string) => answered.get(callId)?.result?.fileChange;
+  const edited = changeOf(edit.callId);
+  const lines = edited?.kind === "edited" ? edited.hunks.flatMap((hunk) => hunk.lines) : [];
+  // Against the words the stream gave each call: a model that words a step its own way breaks no format.
+  const changed = (sign: string, word: unknown) =>
+    lines.some((line) => line.startsWith(sign) && line.includes(String(word).trimEnd()));
+  const written = changeOf(write.callId);
+  const nested = answered.get(launch.callId);
+  // The stream's own account of the agent the subagent launched.
+  const child = ofType(events, "task_started").find((event) => event.callId === launch.callId);
+  const run = nested?.agent?.run;
+  const tokens = rawTokens(raw);
+  const parts = {
+    prompt: first?.type === "prompt" && first.text === launching.input.prompt,
+    "running message": instructed(running),
+    "ended message": instructed(resumed),
+    calls: inside.every((call) => answered.has(call.callId)),
+    runs:
+      agent.run !== undefined &&
+      inside.every((call) => call.run === agent.run && over.get(call.callId)?.run === agent.run),
+    write:
+      written?.kind === "created" &&
+      written.content?.trimEnd() === String(write.input.content).trimEnd(),
+    edit: changed("-", edit.input.old_string) && changed("+", edit.input.new_string),
+    "nested run": typeof run === "string" && run === child?.run,
+    background: child?.background !== true || nested?.background === true,
+    texts: entries.some((entry) => entry.type === "text"),
+    tokens: record.tokens === tokens,
+    times: start !== null && end !== null && start <= end,
+    model: record.model !== null,
+    effort: record.effort !== null,
+    folder: record.folder === folder,
+  };
+  const missing = Object.entries(parts).flatMap(([part, held]) => (held ? [] : [part]));
+  const detail = missing.length === 0 ? "" : `the record does not give: ${missing.join(", ")}`;
+  return observation(true, missing.length === 0, detail, { toolUseResult: keptResults(raw) });
+}
+
+/** How long the P54 scene waits for one run of its subagent to end. */
+const RECORD_LIMIT = 180_000;
+
+// What the P54 subagent is asked: the ping, about 40 s, is the time the session has to send it a
+// message while it runs. No `sleep`, which Claude Code may refuse in the foreground.
+const RECORD_STEPS = [
+  "Do these steps in order, one tool call in each.",
+  "1) Bash: ping -c 40 127.0.0.1 > /dev/null",
+  "2) Write: create bird.txt holding the single line alpha.",
+  "3) Edit: in bird.txt replace alpha with delta.",
+  "4) Agent: start a subagent with subagent_type general-purpose and the prompt: Reply with the single word WREN.",
+  "5) Bash: echo IBIS",
+  "Then reply with the single word READY.",
+].join(" ");
+
+/**
+ * P54: a subagent that waits on a command, writes a file, edits it and launches its own agent,
+ * sent a message while it runs and another once it ended, in one Haiku session; then its record
+ * read as the daemon reads it for the window, and as written.
+ */
+async function subagentRecord(s: Stage): Promise<Seen> {
+  const folder = join(s.root, "agent-record");
+  await mkdir(folder);
+  const live = await s.open(folder);
+  const agent = () =>
+    ofType(live.events, "task_started").find((event) => event.kind === "subagent");
+  const ended = (events: SessionEvent[]) =>
+    ofType(events, "task_ended").some((event) => event.taskId === agent()?.taskId);
+  const send = (message: string) =>
+    live.turn(
+      `Use the SendMessage tool to send the subagent you started, whose id is ${agent()?.taskId ?? "unknown"}, this message, word for word: "${message}" Then reply: sent`,
+    );
+  await live.turn(
+    `Use the Agent tool to start a subagent with subagent_type general-purpose and this prompt, word for word: "${RECORD_STEPS}" Do none of those steps yourself, and do not wait for it. Reply: done`,
+  );
+  if (agent() !== undefined) {
+    await send("Before you reply, use the Bash tool to run: echo SWIFT");
+    await live.until(0, ended, RECORD_LIMIT);
+    await live.quiet();
+    const from = live.events.length;
+    await send("Use the Bash tool to run: echo TERN. Then reply with the single word AGAIN.");
+    await live.until(from, ended, RECORD_LIMIT);
+    await live.quiet();
+  }
+  const run = agent()?.run;
+  const record = run === undefined ? null : await s.backend.agentRecord(folder, run);
+  // The same file as written, for what the reader makes of it to be checked against.
+  const raw: unknown[] = [];
+  const project = record === null ? null : await projectFolder(folder, projectsDir());
+  if (run !== undefined && project !== null) {
+    const [session = "", id = ""] = run.split("/");
+    const file = join(project, session, "subagents", `agent-${id}.jsonl`);
+    for await (const entry of entriesOf(file)) raw.push(entry);
+  }
+  return { P54: judgeAgentRecord(live.events, record, raw, await realpath(folder)) };
+}
+
 /**
  * Two sessions with no login, so no token is spent, against one record of trust in the place the
  * daemon reads it (`recordPath`): the folder it trusts, and the one it names as not trusted.
@@ -3429,6 +3640,7 @@ export async function runScenes(
       ["folder trust", () => folderTrust(s)],
       ["stop hooks", () => stopHooks(s)],
       ["hook failures", () => hookFailures(s)],
+      ["agent record", () => subagentRecord(s)],
       ["settings mode", () => settingsMode(s)],
       ["logged out", () => loggedOut(s)],
       ["api error", () => apiError(s)],

@@ -15,6 +15,7 @@ import { shellQuote } from "../../text.ts";
 import type {
   AgentBackend,
   AgentModels,
+  AgentRecord,
   AgentWords,
   DaemonActions,
   ForeignTurn,
@@ -33,6 +34,7 @@ import type {
 } from "../seam.ts";
 import { RewindRefused } from "../seam.ts";
 import type { ResolveSettings, SettingsSource } from "./advisor.ts";
+import { agentRecord, watchAgentRecord } from "./agent-record.ts";
 import { CAPABILITIES } from "./capabilities.ts";
 import { chromeEnabled } from "./chrome.ts";
 import { GOAL_CLEAR } from "./goals.ts";
@@ -57,6 +59,8 @@ import { type GetSessionMessages, lastTurn, turnsAfter } from "./turns.ts";
 import { type BareOptions, type BareStart, UsageProbe } from "./usage-probe.ts";
 
 export const NAME = "Claude Code";
+/** The sessions whose MCP server names are kept at most: the ones that listed them last. */
+export const SERVERS_KEPT = 200;
 
 /**
  * The shell line that continues a session in a terminal, on the same session id;
@@ -207,6 +211,9 @@ export class ClaudeBackend implements AgentBackend {
   readonly #configDir: string | undefined;
   readonly #projects: string;
   readonly #changed: ChangedCache = new Map();
+  // The MCP servers of each session started here, by session id, for a subagent's calls read
+  // from its record. In memory: after a restart, from the session's next `init`.
+  readonly #servers = new Map<string, readonly string[]>();
   readonly #probe: UsageProbe;
   readonly #modelProbe: ModelProbe;
   readonly #runOutput: RunOutput | undefined;
@@ -263,6 +270,7 @@ export class ClaudeBackend implements AgentBackend {
         chrome,
         variables: this.#variables,
         ...(actions !== undefined && { actions }),
+        serversListed: (id, servers) => this.#keepServers(id, servers),
       },
       requests,
       this.#query,
@@ -468,6 +476,25 @@ export class ClaudeBackend implements AgentBackend {
   /** `touched.changedBy`. */
   changedBy(folder: string, session: string): Promise<ReadonlySet<string> | null> {
     return changedBy(this.#projects, TOOLS.writes, folder, session, this.#changed);
+  }
+
+  #keepServers(session: string, servers: readonly string[]): void {
+    this.#servers.delete(session); // the latest listing is the newest entry
+    this.#servers.set(session, servers);
+    for (const known of this.#servers.keys()) {
+      if (this.#servers.size <= SERVERS_KEPT) break;
+      this.#servers.delete(known);
+    }
+  }
+
+  /** `agent-record.agentRecord`. */
+  agentRecord(folder: string, run: string): Promise<AgentRecord | null> {
+    return agentRecord(this.#projects, folder, run, this.#servers);
+  }
+
+  /** `agent-record.watchAgentRecord`. */
+  watchAgentRecord(folder: string, run: string, changed: () => void): Promise<(() => void) | null> {
+    return watchAgentRecord(this.#projects, folder, run, changed);
   }
 
   /**

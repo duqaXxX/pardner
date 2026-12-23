@@ -668,6 +668,43 @@ test("a subagent's calls name the call that runs it", () => {
   assert.ok(ended?.output?.startsWith("total 8\n"));
 });
 
+test("a command's result that names a background task says its call went to the background", () => {
+  // `tool_use_result.backgroundTaskId` of a Bash result (`sdk-tools.d.ts`, SDK 0.3.352):
+  // `background.jsonl` ran its command with `run_in_background`, `foreground.jsonl` none.
+  const [launched, ...others] = of(events("background"), "call_ended");
+  assert.equal(launched?.background, true);
+  assert.equal(others.length, 0);
+  for (const event of of(events("foreground"), "call_ended")) {
+    assert.equal("background" in event, false, event.callId);
+  }
+});
+
+test("an advisor's result says nothing, whatever its type", () => {
+  // The other two shapes of an advisor's result (`BetaAdvisorToolResultBlock`, the Anthropic
+  // TypeScript SDK's beta types).
+  const contents = [
+    { type: "advisor_result", text: "Check the bound.", stop_reason: "end_turn" },
+    { type: "advisor_tool_result_error", error_code: "overloaded" },
+  ];
+  for (const content of contents) {
+    const [ended] = of(
+      translated([
+        {
+          type: "assistant",
+          parent_tool_use_id: null,
+          message: {
+            id: "msg-1",
+            role: "assistant",
+            content: [{ type: "advisor_tool_result", tool_use_id: "srvtoolu_1", content }],
+          },
+        },
+      ]),
+      "call_ended",
+    );
+    assert.equal(ended?.output, null, content.type);
+  }
+});
+
 test("a server tool's call starts and ends like any other", () => {
   // `advisor.jsonl` (Claude Code 2.1.312, 2026-10-28): one consultation of the advisor is a
   // `server_tool_use` block and an `advisor_tool_result` whose guidance is encrypted.
@@ -686,7 +723,7 @@ test("a server tool's call starts and ends like any other", () => {
       type: "call_ended",
       callId: "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
       isError: false,
-      output: "advisor_redacted_result",
+      output: null,
       images: [],
       fileChange: null,
       model: null,
@@ -959,6 +996,7 @@ test("a subagent is a task with its progress and the time it took", () => {
     {
       type: "task_started",
       taskId: task,
+      run: "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
       kind: "subagent",
       taskType: "local_agent",
       description: "Run ls and report contents",
@@ -1005,6 +1043,7 @@ test("a task no call started names none", () => {
     {
       type: "task_started",
       taskId: "ac1ab5ef6df9df287",
+      run: "5c07e35c-e305-4b08-96df-36fdea364ef7/ac1ab5ef6df9df287",
       kind: "subagent",
       taskType: "local_agent",
       description: "/list-files",
@@ -1570,6 +1609,32 @@ test("a hand-back with no text shows no words, never the note for Claude", () =>
   const agent = of(all, "task_started").find((event) => event.taskType === "local_agent");
   const own = of(all, "task_ended").find((event) => event.taskId === agent?.taskId);
   assert.equal(own?.report, null);
+});
+
+test("an end that did not complete carries no words, a report handed back included", () => {
+  const all = sdkRecords("subagent-handback");
+  const agent = of(events("subagent-handback"), "task_started").find(
+    (event) => event.taskType === "local_agent",
+  );
+  // `summary` alone for a run with no hand-back: the key the recording holds goes.
+  const reportOf = (status: string, summary?: string) => {
+    const translator = new Translator();
+    const records = all.map((record) => {
+      if (record.subtype !== "task_notification" || record.task_id !== agent?.taskId) return record;
+      if (summary === undefined) return { ...record, status };
+      const { handback_report: _, ...rest } = record;
+      return { ...rest, status, summary };
+    });
+    const own = records.flatMap((record) => translator.translate(record));
+    const end = of(own, "task_ended").find((event) => event.taskId === agent?.taskId);
+    return [end?.status, end?.report, end?.reportSent];
+  };
+  for (const status of ["failed", "stopped", "killed"]) {
+    // With no hand-back the summary is an error, or the task's description.
+    assert.deepEqual(reportOf(status, "API Error: overloaded"), [status, null, false]);
+    assert.deepEqual(reportOf(status), [status, null, false]);
+  }
+  assert.deepEqual(reportOf("completed", "Done."), ["completed", "Done.", false]);
 });
 
 test("a notification with a status the seam has no word for ends the task as completed", () => {

@@ -267,6 +267,7 @@ for (const [panel, lost, refused] of [
   ["updates", texts.UPDATES_ANSWER_LOST, texts.UPDATES_ANSWER_REFUSED],
   ["update", texts.UPDATE_ANSWER_LOST, texts.UPDATE_ANSWER_REFUSED],
   ["usage", texts.USAGE_ANSWER_LOST, texts.USAGE_ANSWER_REFUSED],
+  ["agent", texts.AGENT_ANSWER_LOST, texts.AGENT_ANSWER_REFUSED],
 ] as const) {
   const answer = JSON.stringify({ markdown: "", panel });
   test(

@@ -8,6 +8,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 20"
+      },
       "details": "$ sleep 20",
       "fold": [
        "Ran {n} shell command",
@@ -15,6 +18,7 @@
       ],
       "folded": null,
       "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -29,7 +33,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 20"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -37,6 +45,7 @@
       ],
       "folded": null,
       "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -58,7 +67,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 20"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -66,6 +79,7 @@
        ],
        "folded": null,
        "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -94,6 +108,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-b90ua4icr",
       "message": false,
@@ -112,6 +130,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-b90ua4icr",
       "message": false,
@@ -129,6 +151,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 15"
+      },
       "details": "$ sleep 15",
       "fold": [
        "Ran {n} shell command",
@@ -136,6 +161,7 @@
       ],
       "folded": null,
       "id": "toolu_01JTnajtU3fJhEjrcoTjZxN8",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -151,6 +177,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 15"
+      },
       "details": "$ sleep 15",
       "fold": [
        "Ran {n} shell command",
@@ -158,6 +187,7 @@
       ],
       "folded": null,
       "id": "toolu_01JTnajtU3fJhEjrcoTjZxN8",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Sleep for 15 seconds in foreground",
@@ -173,6 +203,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 15",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ sleep 15",
       "fold": [
        "Ran {n} shell command",
@@ -180,6 +214,7 @@
       ],
       "folded": null,
       "id": "toolu_01JTnajtU3fJhEjrcoTjZxN8",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -234,6 +269,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 20"
+     },
      "details": "$ sleep 20",
      "fold": [
       "Ran {n} shell command",
@@ -241,6 +279,7 @@
      ],
      "folded": null,
      "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -255,7 +294,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 20"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -263,6 +306,7 @@
      ],
      "folded": null,
      "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -283,7 +327,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 20"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -291,6 +339,7 @@
      ],
      "folded": null,
      "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -305,7 +354,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 20"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -313,6 +366,7 @@
      ],
      "folded": null,
      "id": "toolu_01LCo5tHeWDBK4833FMV9SQi",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Sleep for 20 seconds in background\" completed (exit code 0)",
@@ -328,6 +382,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 15"
+     },
      "details": "$ sleep 15",
      "fold": [
       "Ran {n} shell command",
@@ -335,6 +392,7 @@
      ],
      "folded": null,
      "id": "toolu_01JTnajtU3fJhEjrcoTjZxN8",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -350,6 +408,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 15"
+     },
      "details": "$ sleep 15",
      "fold": [
       "Ran {n} shell command",
@@ -357,6 +418,7 @@
      ],
      "folded": null,
      "id": "toolu_01JTnajtU3fJhEjrcoTjZxN8",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Sleep for 15 seconds in foreground",
@@ -372,6 +434,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 15",
+      "output": "(Bash completed with no output)"
+     },
      "details": "$ sleep 15",
      "fold": [
       "Ran {n} shell command",
@@ -379,6 +445,7 @@
      ],
      "folded": null,
      "id": "toolu_01JTnajtU3fJhEjrcoTjZxN8",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "(Bash completed with no output)",

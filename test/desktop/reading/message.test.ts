@@ -756,6 +756,68 @@ test("the body is read once by kind", () => {
   );
 });
 
+test("a line's kind is one of the known words, and a denial is the flag alone", () => {
+  const fields = (extra: object) => {
+    const body = read({
+      kind: 1,
+      text: { say: "task", task: { title: "x", status: "complete", ...extra } },
+    }).body;
+    assert.ok(body.is === "line");
+    return body.fields;
+  };
+  for (const kind of ["shell", "read", "write", "skill", "agent", "message"])
+    assert.equal(fields({ kind }).kind, kind);
+  for (const kind of ["other", "Shell", "", 1, null, ["shell"]])
+    assert.equal("kind" in fields({ kind }), false, JSON.stringify(kind));
+  assert.equal(fields({ denied: true }).denied, true);
+  for (const denied of [false, "true", 1, null])
+    assert.equal("denied" in fields({ denied }), false, JSON.stringify(denied));
+  assert.equal(fields({ step: true }).step, true);
+  assert.equal(fields({ background: true }).background, true);
+  for (const background of [false, "true", 1, null])
+    assert.equal("background" in fields({ background }), false, JSON.stringify(background));
+  for (const step of [false, "true", 1, null])
+    assert.equal("step" in fields({ step }), false, JSON.stringify(step));
+});
+
+test("a line's detail is read leniently: what a call was given and what it said, else nothing", () => {
+  const fields = (detail: unknown) => {
+    const body = read({
+      kind: 1,
+      text: { say: "task", task: { title: "x", status: "complete", detail } },
+    }).body;
+    assert.ok(body.is === "line");
+    return body.fields;
+  };
+  assert.deepEqual(fields({ input: "ls -la", output: "a\nb" }).detail, {
+    input: "ls -la",
+    output: "a\nb",
+  });
+  assert.deepEqual(fields({ input: "words", prose: true }).detail, {
+    input: "words",
+    prose: true,
+  });
+  assert.deepEqual(fields({ output: "o" }).detail, { output: "o" });
+  // A wrong shape is left out, and what is left of it stands.
+  assert.deepEqual(fields({ input: 3, output: "o", prose: "yes" }).detail, { output: "o" });
+  assert.deepEqual(fields({ input: "i", output: ["o"], prose: 1 }).detail, { input: "i" });
+  for (const none of [
+    undefined,
+    null,
+    "ls",
+    3,
+    [],
+    ["a"],
+    {},
+    { input: "" },
+    { output: "" },
+    { prose: true },
+    { input: null, output: null },
+    { input: "\n", output: "\r\n\n" },
+  ])
+    assert.equal("detail" in fields(none), false, JSON.stringify(none));
+});
+
 test("a line is a task with a title and a status, and its optional fields read by shape", () => {
   const task = (fields: unknown) => read({ kind: 1, text: { say: "task", task: fields } }).body;
   assert.deepEqual(task({ title: "Edit", status: "pending" }), {
@@ -1040,6 +1102,8 @@ test("the other fields of a kind 1, 2 and 5 are read by kind", () => {
   assert.equal(two.panel, "files");
   assert.equal(read({ kind: 2, text: { text: "go", open: 1 } }).open, false, "1 is no boolean");
   assert.equal(read({ kind: 2, text: { text: "go", panel: 3 } }).panel, undefined);
+  const answered = read({ kind: 5, text: { markdown: "", panel: "files" } });
+  assert.equal(answered.panel, undefined, "an answer is no request");
   assert.equal(
     read({ kind: 1, text: { markdown: "x", open: true, panel: "files" } }).open,
     false,
@@ -1103,4 +1167,18 @@ test("a body nested past 512 levels did not open, and one at 512 does", () => {
 test("a body nested a million levels deep is refused without throwing", () => {
   assert.doesNotThrow(() => read({ kind: 1, text: deep(1_000_000, "0") }));
   assert.equal(read({ kind: 1, text: deep(1_000_000, "0") }).body.is, "unreadable");
+});
+
+test("a line's run is an opaque string of 1 to 256 characters, kept as the agent's view sends it back", () => {
+  const fields = (run: unknown) => {
+    const body = read({
+      kind: 1,
+      text: { say: "task", task: { title: "x", status: "complete", run } },
+    }).body;
+    assert.ok(body.is === "line");
+    return body.fields;
+  };
+  for (const run of ["a/b", "r".repeat(256)]) assert.equal(fields(run).run, run);
+  for (const run of ["", "r".repeat(257), 1, null, ["a"], undefined])
+    assert.equal("run" in fields(run), false, JSON.stringify(run));
 });

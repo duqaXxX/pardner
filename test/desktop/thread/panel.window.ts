@@ -304,7 +304,19 @@ test("a task of the list brings its line into view and the end is followed no mo
 const replies = async () =>
   (await calls(page, "openWindow")).map((c) => (c as { content: object }).content);
 
-test("a reply of the thread opens its window: from an agent's head and from Show", async () => {
+/** A failed hook's row is what still opens a window from a call. */
+const hooked = {
+  hookFailures: [
+    { title: "PreToolUse:Bash hook failed", line: "boom", text: "Traceback", count: 1 },
+  ],
+};
+const hookReply = {
+  kind: "reply",
+  title: "PreToolUse:Bash hook failed",
+  output: "```\nTraceback\n```",
+};
+
+test("a reply of the thread opens in its row, and only a failed hook's row opens a window", async () => {
   const talk = new Talk();
   talk.line("Message from @look", {
     agent: "look",
@@ -312,42 +324,29 @@ test("a reply of the thread opens its window: from an agent's head and from Show
     message: true,
     output: "The **whole** reply",
   });
-  talk.line("A note", { message: true, output: "A note's body" });
+  talk.line("A note", hooked);
   await app(talk);
   await openThread(talk.prompt);
-  await page.click(`${PANEL} .pd-call-open`);
-  await page.click(`${PANEL} .pd-call-show`);
-  await waitFor("both windows", async () => (await replies()).length === 2);
-  assert.deepEqual(await replies(), [
-    { kind: "reply", title: "Message from @look", output: "The **whole** reply" },
-    { kind: "reply", title: "A note", output: "A note's body" },
-  ]);
+  await page.click(`${PANEL} .pd-call-toggle`);
+  await page.until(has(`${PANEL} .pd-detail-prose strong`));
+  await page.click(`${PANEL} .pd-call-hook`);
+  await waitFor("the window", async () => (await replies()).length === 1);
+  assert.deepEqual(await replies(), [hookReply]);
 });
 
-test("Show under a typed word opens the reply's window too", async () => {
+test("a message under a typed word opens in its row too, and a failed hook's row opens its window", async () => {
   const talk = new Talk();
   const word = talk.word("/context");
   talk.under(word, "A note", { message: true, output: "Under a word" });
-  talk.under(word, "Message from @look", {
-    agent: "look",
-    agentType: "look",
-    message: true,
-    output: "An agent's",
-  });
+  talk.under(word, "Bash: ls", hooked);
   await app(talk);
   const answered = "#pd-conversation .pd-answered";
-  await page.until(has(`${answered} .pd-call-show`));
-  assert.equal(
-    await page.eval(`document.querySelector("${answered} .pd-call-show").disabled`),
-    false,
-  );
-  await page.click(`${answered} .pd-call-show`);
-  await page.click(`${answered} .pd-call-open`);
-  await waitFor("both windows", async () => (await replies()).length === 2);
-  assert.deepEqual(await replies(), [
-    { kind: "reply", title: "A note", output: "Under a word" },
-    { kind: "reply", title: "Message from @look", output: "An agent's" },
-  ]);
+  await page.until(has(`${answered} .pd-call-toggle`));
+  await page.click(`${answered} .pd-call-toggle`);
+  await page.until(has(`${answered} .pd-detail-prose`));
+  await page.click(`${answered} .pd-call-hook`);
+  await waitFor("the window", async () => (await replies()).length === 1);
+  assert.deepEqual(await replies(), [hookReply]);
 });
 
 // MARK: the usage boxes

@@ -408,7 +408,7 @@ export class RelayProvider implements ChatProvider {
       return (first ? order.row(ref, name, token, send) : send()).catch(() => false);
     };
     const writing = () => !!reference && !finished && !inbound.closed(reference);
-    // A line's edit follows when its status, task, output, model, hook failures or preview changed; at the turn's end, when any field did.
+    // A line's edit follows when its status, task, output, model, background mark, run, hook failures, preview or detail changed; at the turn's end, when any field did.
     const changed = (a: TaskUpdate, b: TaskUpdate, any: boolean) =>
       any
         ? JSON.stringify(a) !== JSON.stringify(b)
@@ -416,8 +416,11 @@ export class RelayProvider implements ChatProvider {
           a.task !== b.task ||
           a.output !== b.output ||
           a.model !== b.model ||
+          a.background !== b.background ||
+          a.run !== b.run ||
           JSON.stringify(a.hookFailures) !== JSON.stringify(b.hookFailures) ||
-          JSON.stringify(a.preview) !== JSON.stringify(b.preview);
+          JSON.stringify(a.preview) !== JSON.stringify(b.preview) ||
+          JSON.stringify(a.detail) !== JSON.stringify(b.detail);
     const update = async (u: TaskUpdate, closing: boolean) => {
       const held = lines.get(u.id);
       if (!held) {
@@ -428,6 +431,12 @@ export class RelayProvider implements ChatProvider {
       } else if (changed(held.last, u, closing) && (await putLine(u, held.name, false)))
         held.last = u;
     };
+    // A call's line and a step of the daemon's alike: after what is still held, as a line of its own.
+    const writeLine = (u: TaskUpdate) =>
+      enqueue(async () => {
+        await flush();
+        await update(u, false);
+      });
     // The module flushes this reply before it writes anything else into the thread (a request's card).
     const flushNow = () => enqueue(flush);
     const open = this.#open.get(threadKey) ?? new Set<() => Promise<void>>();
@@ -526,11 +535,8 @@ export class RelayProvider implements ChatProvider {
         arm();
         return Promise.resolve();
       },
-      task: (u) =>
-        enqueue(async () => {
-          await flush();
-          await update(u, false);
-        }),
+      task: writeLine,
+      step: writeLine,
       finish: (closing, signal) =>
         enqueue(async () => {
           await flush();

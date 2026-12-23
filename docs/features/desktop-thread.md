@@ -3,8 +3,7 @@
 Back to [Features](../features.md).
 
 The column of one thread in the Electron app's main window (`app/pages/thread/`), with what it opens: the
-window of a whole reply (`app/pages/reply/`), and the usage boxes of the sidebar
-(`app/pages/shared/usage/`, with their refresh in `app/pages/usage/`).
+window of a failed hook's words (`app/pages/reply/`), and the view of an agent (`app/pages/panels/agent/`).
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in
@@ -19,13 +18,14 @@ The functions of this page:
 - [The Electron app's thread column keeps a note on a thread](#the-electron-apps-thread-column-keeps-a-note-on-a-thread)
 - [The Electron app gives a thread a status: Active, To verify, To publish or Done](#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
+- [The Electron app's thread column draws a line under the bot's avatar through each turn, with the marks of what to look at and each text's time](#the-electron-apps-thread-column-draws-a-line-under-the-bots-avatar-through-each-turn-with-the-marks-of-what-to-look-at-and-each-texts-time)
 - [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
 - [The Electron app's thread column stays at its end](#the-electron-apps-thread-column-stays-at-its-end)
 - [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
 - [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
 - [The Electron app shows a hook that failed under the call or the agent it ran for](#the-electron-app-shows-a-hook-that-failed-under-the-call-or-the-agent-it-ran-for)
-- [The Electron app shows a reply whole in a window of its own](#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own)
-- [The Electron app's sidebar shows the usage of each account](#the-electron-apps-sidebar-shows-the-usage-of-each-account)
+- [The Electron app shows all a failed hook printed in a window of its own](#the-electron-app-shows-all-a-failed-hook-printed-in-a-window-of-its-own)
+- [The Electron app shows an agent's transcript in the thread's place](#the-electron-app-shows-an-agents-transcript-in-the-threads-place)
 
 ## The Electron app opens a thread beside the conversation and closes it
 
@@ -242,13 +242,31 @@ The functions of this page:
   whenever the bot wrote a turn-end message with a length, also when a person's message stands inside the turn. A turn
   that was stopped or interrupted writes no turn-end message and has no line. A search result is never this line.
 - A message under one of the same author and day has no avatar and no name.
-- The blocks of a bot's reply (its texts, folds of calls, calls and previews) stand 16 points apart in the thread, and
-  so do a person's messages under one another, where the channel's list keeps them closer; a preview's body stays under
-  its own line.
-- Tool calls, folds of finished calls, previews and the images a call returned are drawn as under a typed word in
+- The blocks of a bot's reply (its texts, summary lines of steps, calls and previews) stand 16 points apart in the
+  thread, and so do a person's messages under one another, where the channel's list keeps them closer; the rows of an
+  opened summary line stand 8 points apart, and a preview's body stays under its own line.
+- Tool calls, [summary lines of finished steps](replies.md#the-finished-steps-between-two-texts-of-the-bot-are-one-summary-line-read-1-file-ran-1-shell-command-with-the-icons-of-their-kinds-which-a-click-opens-into-a-row-for-each-step),
+  [the rows that open](replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then)
+  and the images a call returned are drawn as under a typed word in
   [the conversation](desktop-conversation.md#the-electron-app-shows-what-a-typed-word-answered-under-it).
 - A prompt behind one that still runs says `Queued`, and one its offline bot has not taken says
   `<bot> is offline. It gets this message when it is back.`
+
+## The Electron app's thread column draws a line under the bot's avatar through each turn, with the marks of what to look at and each text's time
+
+- Test suite: `test/desktop/rows/turn.test.ts`, `test/desktop/thread/turn-column.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: Not run yet. In the built app, in light and dark, ask for a turn with two texts, a command that fails, a command that needs your approval and one that runs `sleep 20`: the line runs from under the avatar through the whole turn, a red triangle, an amber dot and a spinner stand on it beside their rows, and pointing at a text shows its time
+
+### Details
+
+- A thin line runs from under the bot's avatar down through every row of its turn.
+- Three marks stand on the line: a red triangle beside a summary line that holds a failed step, an amber dot beside a
+  request that waits for your answer, and a spinner beside the step that runs.
+- Pointing at a text of the bot shows, under the avatar's column, the time it was sent, without AM or PM. The
+  time's tooltip holds the date and the whole time. A bot's notice has none.
+- A bot's text takes the width of the column, here and in the channel.
 
 ## The Electron app's thread column shows notices, scheduled runs and requests
 
@@ -274,6 +292,9 @@ The functions of this page:
 
 - A thread opens at its newest reply; a short one starts under the top. While the end is in view the list stays
   there, and a reader who scrolled up is not moved.
+- A click that opens a step or a fold, a step's `Show more`, a preview's or a code block's `Show all N lines`
+  leaves the clicked row where it is, also at the end. New replies are followed again once you scroll back to the
+  end, or close it and are at the end.
 - A thread is drawn with all its replies or not at all, so reaching the top of the column loads nothing more.
 - A test paints a thread of 1,000 rows in under 3 s, a limit with room for a slow CI runner (153 ms on an
   Apple silicon Mac with Electron 45.6.1, 2026-12-09).
@@ -333,21 +354,21 @@ The functions of this page:
 - Test suite: `test/agent/claude/hook-failures.test.ts`, `test/agent/claude/agent-files.test.ts`, `test/core/reply/hook-failures.test.ts`, `test/core/sessions/hook-failures.test.ts`, `test/chat/relay/lines-out.test.ts`, `test/desktop/rows/line.test.ts`, `test/desktop/rows/thread-rows.test.ts`, `test/desktop/reading/message.test.ts`, `test/desktop/rows/call-rows.window.ts`
 - Probe: P52, P53
 - Rests on:
-- By hand: In a folder whose settings have a `PreToolUse` hook for `Bash` that prints a Python error to stderr and exits 1, ask Claude to run `echo hi`: the call shows its result as usual and a red row `✗ PreToolUse:Bash hook failed: TypeError: …` under it; a click on the row opens a window with all the hook printed. Ask for an agent that runs two commands in the background: its head carries one row, `✗ PreToolUse:Bash hook failed ×2: …`
+- By hand: In a folder whose settings have a `PreToolUse` hook for `Bash` that prints a Python error to stderr and exits 1, ask Claude to run `echo hi`: the summary line reads `1 hook failure`, and opened, the call shows its result as usual and a red row `✗ PreToolUse:Bash hook failed: TypeError: …` under it; a click on the row opens a window with all the hook printed. Ask for an agent that runs two commands in the background: its head carries one row, `✗ PreToolUse:Bash hook failed ×2: …`
 
 ### Details
 
-- A hook of yours that fails shows as a red row under the call it ran for, in the words of the terminal: `✗ <hook name> hook failed`, then the last line of what the hook printed to stderr (a Python crash ends on the error, not on `Traceback (most recent call last):`), cut at 300 characters. The row ends with a chevron, and a click on it opens the window of a whole reply with the hook's name as its title and everything the hook printed in a code block, as written, cut at 1,500 characters. A longer text keeps its end, where a crash puts its error, and starts with `…`.
-- A call that a failed hook sits under does not fold into the line `Ran 3 shell commands` with the calls around it: it keeps its own row.
+- A hook of yours that fails shows as a red row under the call it ran for, in the words of the terminal: `✗ <hook name> hook failed`, then the last line of what the hook printed to stderr (a Python crash ends on the error, not on `Traceback (most recent call last):`), cut at 300 characters. The row ends with a chevron, and a click on it opens a window of its own with the hook's name as its title and everything the hook printed in a code block, as written, cut at 1,500 characters. A longer text keeps its end, where a crash puts its error, and starts with `…`.
+- A call that a failed hook sits under folds into the line `Ran 3 shell commands` with the calls around it, which adds `· 1 hook failure`: the hook's row shows when you open the line.
 - The hooks that fail without blocking (any exit code but 0 and 2) and a `PostToolUse` hook that exits 2 give this row; a `PreToolUse` hook that exits 2 on a call of the main session gives no row, because the call's result already says it. Inside an agent it gives a row under the agent's head, which has no line for its calls. A hook that succeeds, and what a hook prints to stdout, show nothing. A hook that printed nothing reads `No output (exit code 1)`.
 - A hook that fails on a call a subagent makes shows under the subagent's head, whether the agent runs in the thread's turn or on in the background after it, with the other failures of its calls. The bot reads them from the subagent's own file while the agent runs, one read with each record the agent sends.
 - The same failure on the same line again, a broken hook that fails on every call of an agent, raises a count in place of adding a row: `✗ PreToolUse:Bash hook failed ×23: TypeError: …`. A line keeps five distinct failures; the ones past them are counted in a last row, `+3 more hook failures`, which opens nothing.
-- A failure that belongs to no call of the thread (a `SessionStart` hook, a call of an earlier reply, an answered question, which shows as a record) is a card of the reply with a red mark, titled `<hook name> hook failed` (and `×N` when it repeats), that opens the same window. With no reply open it waits and opens the thread's next reply.
+- A failure that belongs to no call of the thread (a `SessionStart` hook, a call of an earlier reply, an answered question, which shows as a record) is a card of the reply with a red mark, titled `<hook name> hook failed` (and `×N` when it repeats), which a click opens in place on what the hook printed. With no reply open it waits and opens the thread's next reply.
 - A `Stop` hook is not shown by this row: its failure already shows as `⎿ Stop hook error:` at the turn's end.
 - A bot of an earlier release sends none of this, and an app of an earlier release draws a newer bot's line as it did, with no row.
 - What the terminal prints and this does not: the hook's whole output where the row shows its last line (the window shows all), and no `×N`. See [the limits](../limits/sdk-session-and-tools.md).
 
-## The Electron app shows a reply whole in a window of its own
+## The Electron app shows all a failed hook printed in a window of its own
 
 - Test suite: `test/desktop/reply/reply.window.ts`, `test/desktop/reply/open.test.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/window/windows.window.ts`
 - Probe: n/a: the app does not use the SDK
@@ -356,50 +377,59 @@ The functions of this page:
 
 ### Details
 
-- A click on an agent's reply (`Message from @implementer`), or `Show` on a message's line, in a thread or under a typed word, opens a window of
-  640 by 520. Its title is the line's; it holds the whole output drawn as a bot's text, and
-  `Copy`, which copies the output as written.
-- One reply has one window: asked again, the one that is open comes forward. Another title or output opens a
-  second one.
+- A click on a failed hook's row under a call or an agent, in a thread or under a typed word, opens a window of 640
+  by 520. Its title is the hook's; it holds everything the hook printed, drawn as a bot's text, and `Copy`, which
+  copies it as written.
+- One text has one window: asked again, the one that is open comes forward. Another title or text opens a second
+  one.
 - The window cannot be minimised, and Esc closes it. It also closes when the Mac's pairing ends.
 - A title over 512 UTF-16 units (an emoji counts as two) is cut.
 
-## The Electron app's sidebar shows the usage of each account
+## The Electron app shows an agent's transcript in the thread's place
 
-- Test suite: `test/desktop/thread/usage.window.ts`, `test/desktop/thread/usage-bots.test.ts`, `test/desktop/reading/usage-box.test.ts`, `test/desktop/usage/model.test.ts`, `test/desktop/thread/panel.window.ts`
-- Probe: n/a: the app does not use the SDK
+- Test suite: `test/desktop/panels/agent.test.ts`, `test/desktop/panels/agent.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/host-interface.test.ts`, `test/agent/claude/agent-record.test.ts`, `test/core/flows/agent-panel.test.ts`, `test/chat/relay/panel-agent.test.ts`, `test/agent/claude/relay/agent-panel-over-relay.test.ts`
+- Probe: P54
 - Rests on:
-- By hand: none
+- By hand: Not run yet. In a thread, ask for a background agent and click its step: the thread's rows give way to the agent, which fills while it works, a spinner stands on the step that runs, and at the end the report and `Copy report` appear. Press `‹`, click the step again, and save the transcript.
 
 ### Details
 
-- At the foot of the sidebar, over the person's row, stands one box for each account of the person's bots. A box
-  starts closed: the account, cut in the middle when long, and a donut for each of the 5-hour and the 7-day window
-  it knows, filled to the window's share and followed by `5h 23%` or `7d 48%`. The window's reset (`Resets in 3h`)
-  is the tooltip of the donut and its words. A click on the box's title row, or Return or Space on its chevron,
-  opens the box: the account, the plan, and for each window its share, when it resets and a bar. The chevron points
-  right while the box is closed and down while it is open. The lines about
-  the login show closed and open. Each box opens and closes on its own, and this Mac's settings keep it that way
-  across a restart, as the ids of the box's bots; an unpairing closes them all. An `API` box has no chevron. In the
-  menu bar panel the boxes are always open, with no chevron and no donuts.
-- The boxes are drawn again each minute, the resets in the tooltips included. The reset of a 5-hour window shows once the turn of the
-  message that opened the window has ended: the bot reads the usage again then. It leaves that read out for 5
-  minutes after one that failed or found no reset, for 30 after one that found no 5-hour window, and after a turn
-  that failed to authenticate.
-- In the sidebar, each box with a plan has a refresh button left of its chevron, closed and open. A click asks each
-  bot of the box that is online and lists `usage` in its profile's `panels` to read its usage now, with no message
-  sent to a session, and the icon turns (under Reduce Motion it stands still) until each has answered or its request
-  has ended. A request ends after 120 seconds, or at once when the relay reports its bot offline before the bot has
-  answered. The numbers a bot answers with show in this window at once; the menu bar panel,
-  which has no button, and the person's other devices get them with the bot's own usage message, which it writes at
-  most once a minute. The icon's tooltip is `Refresh usage`. After a request that brought no numbers it says why
-  until the next click: the bot's refusal (`pardner is updating. Try again in a moment.`,
-  `The usage could not be read. Try again in a few seconds.`, `The bot is stopping.`),
-  `The bot did not answer. Try again.`, `The request could not be sent.`, `The answer of the bot could not be read.`,
-  `<bot> restarted before it answered.` or `<bot> did not read the request.` With no bot to ask the icon is dim and a
-  click does nothing: `The bot is offline` (also while the app is not connected to the relay), or
-  `Update the bot to refresh usage` when no bot of the box is new enough. The answered numbers are kept in memory
-  until the bot's usage message is as new, and an unpairing drops them.
-- A bot with no plan that wrote a cost has a box of its own that says `API`, with no refresh button.
-- A box whose account has a bot with no valid login says `Not signed in` in the sidebar's amber, one short line however many bots it covers; the line's tooltip names them: ``Claude Code is not signed in on <bots>. Run `claude` and `/login` on the bot's machine.`` The windows of the account stay while another bot of the account is signed in, and are left out when every bot of it is signed out (they were the last ones read). The same box shows in the menu bar panel, and Settings, Bots shows `Not signed in` on a line of its own below the bot's four lines. A login that expired, a `/logout` and a bot never signed in read alike, so the line claims no cause. The bot learns it at a session start or when a turn's request fails to authenticate, and after the owner signs in again the line goes at the bot's next usage read on the working login: at the start of the next turn that reads, at a turn's end while the 5-hour window has no reset to come, or at a click on the box's refresh button (or when the bot restarts on a working login); a login that expires with no turn after it shows no warning until one. A bot of an older version writes no mark, and its box goes as before.
-- A box whose account has a login that ends in 5 days or less says `Login ends in about N days` (`1 day` for one), in the same amber, and the menu bar panel shows it too; the tooltip of the line reads ``Claude Code login ends in about N days on <bot>. Run `claude` and `/login` on the bot's machine.`` Settings, Bots shows `Login ends in about N days` on a line of its own below the bot's four lines. A date that has passed reads `Login may have ended` in the box and in Settings, Bots, and its tooltip ``Claude Code login may have ended on <bot>. Run `claude` and `/login` on the bot's machine.``: an idle bot sets no signed-out mark, and the SDK calls a past date "probably ended". The date is the end of the login's refresh chain, so the real end can come up to 3 days earlier. The box names the bot whose login ends first among those that are signed in; a signed-out bot shows the signed-out line only. The bot reads the date when it reads the usage (at a turn's start, for `/status`, at some turns' ends while the 5-hour window has no reset to come, and at a click on the box's refresh button), so after `/login` on the bot's machine the line stays until the bot's next usage read, at the latest the one of the next prompt to that bot that reads, and longer when the `/usage` run that carries the date fails on that read: the bot's log then says `usage: login end date not read (timeout)` or `(error)`, and the old date stays. An API-key login has no date and no line.
+- In a thread, a click on a step of one of your own bots that launched an agent shows the agent in the thread's place,
+  while it runs or after, on its own row or inside a summary line. It does so in the panel you clicked: the main
+  window's column, a thread's own window, or the thread beside a viewed file. The step of an agent's end or reply, the
+  `Resumed` step and the steps of a typed word's answer in the conversation do not open it.
+- The head keeps its tabs and buttons. In place of the thread's title and session line it has `‹`, then
+  `<type> · <task>` (the type, or `Agent`), then one line with `Status` (with a spinner while the agent runs), `Model`,
+  `Effort`, `Duration`, the tokens and the calls, and `Details`, which opens `Agent type`, `Start`, `End` and `Folder`.
+  Each value shows only when it is known.
+- Below are the `Prompt`, cut at 3 lines with `Show more`, then the `Transcript`: the agent's texts and its steps,
+  drawn and folded as a thread's are, with each later instruction in a box labelled `Instruction`. An earlier run's
+  report stands in a box cut at 3 lines. The `Report` comes when the agent finishes. Until then its place reads `Comes when the agent finishes.`
+- `Copy report` (for a finished agent) and `Save transcript…` stand at the foot, where the thread has its activity row
+  and composer. `Save transcript…` writes what the view shows as a Markdown file named after the agent and its task.
+- `‹` goes back one level: to the agent that started this one, else to the thread, with its scroll and open folds as
+  they were. Esc does the same while you are in the view. An agent that the agent started opens from its step, when the
+  run's record names it; going back to its parent reads the parent's transcript again from the start.
+- A blue dot on `‹` marks a reply in the thread that you have not read, once the session is at rest, as the dots of the
+  channels and the board do. While the session waits for your answer, a bar
+  over the foot reads `The session is waiting for you in the thread.`, with `Go to thread`.
+- While an agent is shown the thread is not on screen: its replies stay unread and notify you as those of any thread
+  you are not looking at.
+- In the main window, a press of the thread's notification, a click on its summary or its row on the board, a search
+  result, the magnifier or a search of the thread returns to the thread. In a thread's own window a search result does,
+  while a press of its notification brings the window forward as it is. Leaving the thread or closing
+  the column closes the view.
+- The view follows the run's record as it is written, so the step that runs and the text before it show at once. The
+  app asks the bot again after each answer while the view is on screen, the bot holds the request until the record
+  changes, and the app counts a running agent's duration itself. What is written after the end shows too, and so does
+  an agent that is started again. One resumed in a terminal is followed, and reads as ended while it works. In the
+  main window, under `Files`, `GitHub` or a card the view asks nothing, and asks again when you come back. A tab of a thread's window that
+  is not the one shown keeps asking until you leave the view or close the tab.
+- Once an agent has finished, a later request that fails says nothing: the transcript stays as it is, and opening the
+  agent again asks anew.
+- The view asks through the hidden channel the panels use, and deletes what it exchanged when you leave it. What a
+  crash or an answer that came too late leaves there is deleted at the next start of the app.
+- With no transcript to ask for, the view shows the head and what the step knows, with no `Status` for a step that was
+  still running, and says why: `This bot does not send transcripts. Update it to see this agent's steps.`,
+  `This bot has no transcript for this agent.`, or, from a thread's own window when the panels' channel does not exist
+  yet, `Open an agent from the main window once.`

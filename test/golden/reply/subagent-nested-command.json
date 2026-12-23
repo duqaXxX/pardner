@@ -8,14 +8,21 @@
      "update": {
       "agent": "Run two 12-second sleep commands and report finished",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -27,15 +34,22 @@
      "update": {
       "agent": "Run two 12-second sleep commands and report finished",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -54,15 +68,22 @@
       {
        "agent": "Run two 12-second sleep commands and report finished",
        "agentType": "general-purpose",
+       "background": true,
        "calls": 0,
        "details": "Running in background",
+       "fold": [
+        "Started {n} agent",
+        "Started {n} agents"
+       ],
        "folded": null,
        "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+       "kind": "agent",
        "message": false,
        "model": "claude-haiku-4-5-20251001",
        "name": "Agent",
        "output": null,
        "preview": null,
+       "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
        "startedAt": 0,
        "status": "in_progress",
        "task": true,
@@ -86,6 +107,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(12)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(12)'",
       "fold": [
        "Ran {n} shell command",
@@ -93,6 +117,7 @@
       ],
       "folded": null,
       "id": "toolu_01VuYf3xvrqBf6xe5UN5uDWh",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -108,6 +133,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(12)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(12)'",
       "fold": [
        "Ran {n} shell command",
@@ -115,6 +143,7 @@
       ],
       "folded": null,
       "id": "toolu_01VuYf3xvrqBf6xe5UN5uDWh",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Sleep for 12 seconds",
@@ -130,6 +159,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(12)'",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ python3 -c 'import time; time.sleep(12)'",
       "fold": [
        "Ran {n} shell command",
@@ -137,6 +170,7 @@
       ],
       "folded": null,
       "id": "toolu_01VuYf3xvrqBf6xe5UN5uDWh",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -152,6 +186,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(12)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(12)'",
       "fold": [
        "Ran {n} shell command",
@@ -159,6 +196,7 @@
       ],
       "folded": null,
       "id": "toolu_01UHhHBJqasUoU6SUJjct3zq",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -174,6 +212,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(12)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(12)'",
       "fold": [
        "Ran {n} shell command",
@@ -181,6 +222,7 @@
       ],
       "folded": null,
       "id": "toolu_01UHhHBJqasUoU6SUJjct3zq",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Sleep for 12 seconds",
@@ -196,6 +238,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(12)'",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ python3 -c 'import time; time.sleep(12)'",
       "fold": [
        "Ran {n} shell command",
@@ -203,6 +249,7 @@
       ],
       "folded": null,
       "id": "toolu_01UHhHBJqasUoU6SUJjct3zq",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -219,6 +266,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a99ac728588823f5a",
       "message": false,
@@ -237,6 +288,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a99ac728588823f5a",
       "message": false,
@@ -310,14 +365,21 @@
     "update": {
      "agent": "Run two 12-second sleep commands and report finished",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -329,15 +391,22 @@
     "update": {
      "agent": "Run two 12-second sleep commands and report finished",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -355,15 +424,22 @@
     "update": {
      "agent": "Run two 12-second sleep commands and report finished",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -375,15 +451,22 @@
     "update": {
      "agent": "Run two 12-second sleep commands and report finished",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 2,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -395,15 +478,22 @@
     "update": {
      "agent": "Run two 12-second sleep commands and report finished",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 2,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -415,15 +505,22 @@
     "update": {
      "agent": "Run two 12-second sleep commands and report finished",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 2,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KmpaRqZVqZ3qZNs2Vqbjv1",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "finished",
      "preview": null,
+     "run": "94a8728d-54c9-4e71-bb9f-ec2102737c06/a99ac728588823f5a",
      "startedAt": 0,
      "status": "complete",
      "task": true,

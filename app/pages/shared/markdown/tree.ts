@@ -75,6 +75,21 @@ export const FILE_BOUNDS: Bounds = {
   addresses: MOST_ADDRESSES,
 };
 
+/** A piece's text as drawn, a table's rows one to a line; a rule has none. */
+export function bodyText(body: Body): string {
+  switch (body.type) {
+    case "paragraph":
+    case "heading":
+      return textOf(body.inlines);
+    case "code":
+      return body.text;
+    case "table":
+      return body.table.rows.map((row) => row.map(textOf).join(" ")).join("\n");
+    case "rule":
+      return "";
+  }
+}
+
 /** The text of a cell, a paragraph or a heading. */
 export function textOf(inlines: readonly Inline[]): string {
   return inlines.map((inline) => inline.text).join("");

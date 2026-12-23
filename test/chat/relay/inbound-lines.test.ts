@@ -51,7 +51,9 @@ const closes = (r: Rig) => r.queued.filter((q) => q.draft.kind === 11);
 test("a line the journal holds open is closed at the rest, as last read", async () => {
   const r = rig();
   await wrote(r, 1, line("pending", { title: "old" }));
-  await wrote(r, 1, line("in_progress", { title: "newest" }), true);
+  // The step's input is on the line from its opening, so the close carries it, with no output.
+  const newest = { title: "newest", detail: { input: "npm test" } };
+  await wrote(r, 1, line("in_progress", newest), true);
   assert.deepEqual(closes(r), [], "nothing before the rest");
   rest(r);
   await new Promise((done) => setTimeout(done, 20));
@@ -60,7 +62,7 @@ test("a line the journal holds open is closed at the rest, as last read", async 
   assert.deepEqual(close?.draft.re, { device: r.bot.id, name: fill(1, 16) });
   assert.deepEqual(close?.draft.thread, root, "the close is in the line's thread, from its header");
   assert.deepEqual(JSON.parse(close?.draft.content ?? "null"), {
-    task: line("error", { title: "newest", output: "Stopped: the bot restarted", details: null }),
+    task: line("error", { ...newest, output: "Stopped: the bot restarted", details: null }),
   });
   rest(r);
   await new Promise((done) => setTimeout(done, 20));

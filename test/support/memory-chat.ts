@@ -91,6 +91,8 @@ export interface MemoryChatOptions {
   readonly nextPromptHint?: boolean;
   /** The provider declares `lineImages`, whose reply records the call `image`, as the relay does: off unless asked for. */
   readonly lineImages?: boolean;
+  /** Its replies have `ReplySink.step`, as the relay's do: off unless asked for. */
+  readonly steps?: boolean;
   /** The provider declares `channelLists` unless false: the relay does not. */
   readonly channelLists?: boolean;
   /** The provider declares `lookups` unless false: the relay does not. */
@@ -220,6 +222,7 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
       scheduledRunLine: options.scheduledRunLine,
       nextPromptHint: options.nextPromptHint,
       lineImages: options.lineImages,
+      steps: options.steps,
       channelLists: options.channelLists,
       lookups: options.lookups,
       index: options.index,

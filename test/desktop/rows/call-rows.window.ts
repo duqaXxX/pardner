@@ -49,6 +49,13 @@ function threadWith(title: string, fields: Record<string, unknown>) {
   return { is: "thread", thread: s.thread };
 }
 
+/** Draws `specs` and opens every row that opens: a preview is closed until its row is clicked. */
+async function drawOpen(specs: readonly object[], options: Parameters<typeof draw>[2] = {}) {
+  await draw(page, specs, options);
+  await page.eval(`document.querySelectorAll(".pd-call-toggle").forEach((row) => row.click())`);
+  await page.until("document.querySelector('.pd-body') !== null");
+}
+
 const selectedText = (selector: string) =>
   page.eval<string>(`(() => {
     getSelection().selectAllChildren(document.querySelector(${literal(selector)}));
@@ -226,22 +233,57 @@ test("the halves of a split text are laid out left to right, whatever it holds",
   assert.equal(await page.eval(`document.querySelector(".pd-call-subject").dir`), "ltr");
 });
 
-test("the details take the room up to the state words", async () => {
-  const details = "a long run of details that more than fills the room ".repeat(4);
+test("the state stands right after the words, which are cut before it", async () => {
+  const stopped = (details: string) => ({
+    ...call("Bash", { details }),
+    state: { is: "interrupted" },
+  });
+  const gap = async () =>
+    (await rect(page, ".pd-call-state")).left - (await rect(page, ".pd-call-words")).right;
+  await draw(page, [stopped("a few words")], { width: 600 });
+  near(await gap(), 8, 0.5, "short words");
+  assert.ok((await rect(page, ".pd-call-state")).right < 450, "not pushed to the right edge");
   for (const width of [360, 380, 400]) {
-    await draw(page, [{ ...call("Bash", { details }), state: { is: "interrupted" } }], { width });
-    near(
-      (await rect(page, ".pd-call-state")).left - (await rect(page, ".pd-call-words")).right,
-      8,
-      0.5,
-      `${width}`,
-    );
-    near((await rect(page, ".pd-call-state")).right, width, 0.5, "the state is at the right");
+    await draw(page, [stopped("a long run of details that more than fills the room ".repeat(4))], {
+      width,
+    });
+    near(await gap(), 8, 0.5, `${width}`);
+    near((await rect(page, ".pd-call-state")).right, width, 0.5, "long words leave it whole");
     assert.equal((await texts(page, ".pd-call-verb"))[0], "Bash");
     assert.ok(
       await page.eval(`(() => { const v = document.querySelector(".pd-call-verb .pd-cut-start");
         return v.scrollWidth <= v.clientWidth; })()`),
       "the title is not cut while the details can be",
+    );
+  }
+});
+
+test("a row that opens, and one whose title opens a file, keep the state after the words", async () => {
+  const fields = { details: "a few words", path: "/srv/a.txt", detail: { input: "x" } };
+  const row = (more: object) => ({
+    ...call("Read: /srv/a.txt", fields),
+    state: { is: "interrupted" },
+    ...more,
+  });
+  // One button over the head; the file's link beside a button over the rest; the link alone.
+  for (const [spec, what] of [
+    [row({}), "one button"],
+    [row({ file: true }), "two buttons"],
+    [
+      {
+        ...call("Read: /srv/a.txt", { details: "a few words" }),
+        state: { is: "interrupted" },
+        file: true,
+      },
+      "the link",
+    ],
+  ] as const) {
+    await draw(page, [spec], { width: 600 });
+    near(
+      (await rect(page, ".pd-call-state")).left - (await rect(page, ".pd-call-words")).right,
+      8,
+      0.5,
+      what,
     );
   }
 });
@@ -317,44 +359,52 @@ test("a failed call has a red triangle and its output, a stopped one a square, a
   assert.deepEqual(await texts(page, ".pd-call-text"), ["exit code 1", "Stopped"]);
 });
 
-test("the state words stand at the right in their colours", async () => {
-  const closed = (status: string, seconds: number) => {
-    const s = new Session();
-    const at = 1_700_000_000_000 + (s.position + 1) * 1000;
-    const fields = { task: true, startedAt: at - seconds * 1000 };
-    const ref = s.line("Run: sleep", { ...fields, status: "in_progress" });
-    s.edit(ref, "Run: sleep", { ...fields, status });
-    return { is: "line", line: s.firstLine, state: lineState(s.thread, s.firstLine) };
-  };
+/** A background command's line, closed `status` after `seconds`. */
+function closedCommand(status: string, seconds?: number) {
+  const s = new Session();
+  const at = 1_700_000_000_000 + (s.position + 1) * 1000;
+  const fields = { task: true, ...(seconds !== undefined && { startedAt: at - seconds * 1000 }) };
+  const ref = s.line("Run: sleep", { ...fields, status: "in_progress" });
+  s.edit(ref, "Run: sleep", { ...fields, status });
+  return { is: "line", line: s.firstLine, state: lineState(s.thread, s.firstLine) };
+}
+
+test("a line's state is its time in the muted colour, and a word in its own where the time does not say it", async () => {
   await draw(page, [
-    closed("complete", 300),
-    closed("error", 12),
+    closedCommand("complete", 300),
+    closedCommand("error", 12),
+    closedCommand("complete"),
+    closedCommand("error"),
     { ...call("Bash"), state: { is: "waiting" } },
     { ...call("Bash"), state: { is: "interrupted" } },
     { ...call("Bash"), state: { is: "running" } },
   ]);
   assert.deepEqual(await texts(page, ".pd-call-state"), [
-    "✓ Done · 5m 00s",
-    "× Failed · 12s",
-    "Waiting for you",
-    "Interrupted",
-    "Running",
+    "· 5m 00s",
+    "· 12s · failed",
+    "· failed",
+    "· Waiting for you",
+    "· Interrupted",
   ]);
   const colour = (token: string) => computed(page, "color", `var(--color-${token})`);
-  assert.deepEqual(await all(page, ".pd-call-state", "getComputedStyle(el).color"), [
-    await colour("ok-text"),
+  assert.deepEqual(
+    await all(page, ".pd-call-state", "getComputedStyle(el).color"),
+    Array(5).fill(await colour("muted")),
+    "the times",
+  );
+  assert.deepEqual(await all(page, ".pd-call-word", "getComputedStyle(el).color"), [
+    await colour("del-text"),
     await colour("del-text"),
     await colour("agent-text"),
     await colour("muted"),
-    await colour("agent-text"),
   ]);
 });
 
-test("a running call's time counts on, in digits of one width", async () => {
+test("a running call's time counts on, alone, in digits of one width", async () => {
   await draw(page, [{ ...call("Bash"), state: { is: "running", since: Date.now() - 71_000 } }]);
   assert.equal(await page.style(".pd-call-state", "font-variant-numeric"), "tabular-nums");
   const first = await page.text(".pd-call-state");
-  assert.match(first, /^Running · 1m 1\ds$/);
+  assert.match(first, /^· 1m 1\ds$/);
   await waitFor("the time to count on", async () => (await page.text(".pd-call-state")) !== first);
   const widths: number[] = [];
   for (const ago of [71_500, 488_500]) {
@@ -362,6 +412,55 @@ test("a running call's time counts on, in digits of one width", async () => {
     widths.push((await rect(page, ".pd-call-state")).width);
   }
   near(widths[0] as number, widths[1] as number, 0.01, "1m 11s and 8m 08s");
+});
+
+test("a line in the background has an icon after its time, whose words are its tooltip and its name", async () => {
+  const runs = "Running in background";
+  const running = {
+    ...call("Bash: sleep 300", { task: true, details: runs, status: "in_progress" }),
+    state: { is: "running", since: Date.now() - 12_000 },
+  };
+  const agent = call("Agent(look)", {
+    task: true,
+    agent: "Fix the fold",
+    agentType: "implementer",
+    model: "Sonnet 5.5",
+    details: runs,
+    status: "in_progress",
+  });
+  await draw(page, [running, agent, closedCommand("complete", 5), call("Bash")], { width: 600 });
+  const icons = ".pd-call-background";
+  assert.deepEqual(await all(page, icons, "el.title"), [runs, runs, "Ran in background"]);
+  assert.deepEqual(await all(page, icons, "el.getAttribute('aria-label')"), [
+    runs,
+    runs,
+    "Ran in background",
+  ]);
+  assert.deepEqual(await all(page, icons, "el.getAttribute('role')"), ["img", "img", "img"]);
+  assert.equal(await count(page, `${icons} svg path`), 3);
+  assert.deepEqual(await texts(page, ".pd-call-words"), ["\u00b7 Sonnet 5.5"]);
+  assert.equal(await count(page, ".pd-call-text"), 0, "no row of words under the agent's head");
+  near(
+    (await rect(page, icons)).left - (await rect(page, ".pd-call-state")).right,
+    8,
+    0.5,
+    "after the time",
+  );
+  assert.ok(!(await page.eval<string>("document.body.textContent")).includes("background"));
+  // A row whose rest is a button, and that rest holds the icon alone, takes its name from the icon.
+  const launched = call("Read: /srv/a.txt", {
+    task: true,
+    details: runs,
+    status: "in_progress",
+    path: "/srv/a.txt",
+    detail: { input: "x" },
+  });
+  await draw(page, [{ ...launched, file: true }]);
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-call-rest").getAttribute("aria-label")`),
+    null,
+  );
+  assert.equal(await count(page, `.pd-call-rest ${icons}`), 1);
 });
 
 test("a record is its words alone, and a call's thumbnails stand under its head", async () => {
@@ -383,11 +482,39 @@ test("a record is its words alone, and a call's thumbnails stand under its head"
   assert.deepEqual(await texts(page, ".pd-call-text"), ["x[U+202E]y"]);
 });
 
-// MARK: a message's Show and an agent's reply
+// MARK: a message and an agent's reply
+
+test("a row that opens is drawn at the size of one that does not, its chevron after what the row says", async () => {
+  await draw(page, [
+    call("Bash(npm run check)", { detail: { input: "npm run check" } }),
+    call(
+      "Read(a.txt)",
+      { detail: { output: "one" }, path: "/srv/example/project/a.txt" },
+      { file: true },
+    ),
+    call("Bash(npm run build)"),
+  ]);
+  // The heads and the button beside a file's link, which holds no words here.
+  const sizes = "getComputedStyle(el).fontSize + ' ' + getComputedStyle(el).lineHeight";
+  assert.deepEqual(
+    await all<string>(page, ".pd-call-head, .pd-call-rest", sizes),
+    Array.from({ length: 4 }, () => "12.5px 16px"),
+  );
+  // From the end of what the row says, the last of its parts.
+  const said =
+    ".pd-call-title, .pd-call-words, .pd-call-state, .pd-call-count, .pd-call-background";
+  const gaps = await all<number>(
+    page,
+    ".pd-call-chevron",
+    `el.getBoundingClientRect().left - Math.max(...[...el.closest(".pd-call-head").querySelectorAll("${said}")].map((part) => part.getBoundingClientRect().right))`,
+  );
+  assert.equal(gaps.length, 2);
+  for (const gap of gaps) assert.ok(gap <= 12, `chevron ${gap} from the words`);
+});
 
 const replies = () => page.eval("globalThis.__replies");
 
-test("with an opener, Show and an agent's reply head give the whole output, and only they show the hand", async () => {
+test("a message's and an agent's reply row show the hand and open in place, with no Show and no window", async () => {
   const output = `**Counts**: 3 files\n${"line\n".repeat(400)}`;
   await draw(page, [
     call("A note", { message: true, output }, { opener: true }),
@@ -397,35 +524,12 @@ test("with an opener, Show and an agent's reply head give the whole output, and 
       { opener: true },
     ),
   ]);
-  assert.deepEqual(await texts(page, ".pd-call-show"), ["Show"]);
-  assert.deepEqual(await texts(page, ".pd-call-open .pd-call-title"), ["Message from @look"]);
-  assert.equal(await count(page, ".pd-call-open .pd-call-words"), 0, "no first line");
-  await page.click(".pd-call-show");
-  await page.until("globalThis.__replies.length === 1");
-  await page.click(".pd-call-open");
-  await page.until("globalThis.__replies.length === 2");
-  assert.deepEqual(await replies(), [
-    { title: "A note", output },
-    { title: "Message from @look", output },
-  ]);
-  assert.deepEqual(await cursors(".pd-call-show, .pd-call-open"), ["pointer", "pointer"]);
-  assert.deepEqual(
-    await cursors(".pd-call-head"),
-    ["auto", "auto"],
-    "the row's blank part is no link",
-  );
-  assert.ok((await rect(page, ".pd-call-open")).right < (await rect(page, "#root")).right - 100);
-});
-
-test("without an opener nothing of them shows the hand", async () => {
-  await draw(page, [
-    call("A note", { message: true, output: "x" }),
-    call("Agent(look)", { agent: "look", agentType: "look", message: true, output: "x" }),
-  ]);
-  assert.deepEqual(await texts(page, ".pd-call-show"), ["Show"]);
-  assert.equal(await page.eval(`document.querySelector(".pd-call-show").disabled`), true);
-  assert.equal(await count(page, ".pd-call-open"), 0);
-  assert.equal((await cursors("#root *")).includes("pointer"), false);
+  assert.equal(await count(page, ".pd-call-show"), 0);
+  assert.deepEqual(await cursors("button.pd-call-head"), ["pointer", "pointer"]);
+  assert.equal(await count(page, ".pd-call-words"), 0, "no first line");
+  await page.eval(`document.querySelectorAll("button.pd-call-head").forEach((row) => row.click())`);
+  await page.until("document.querySelectorAll('.pd-detail-prose strong').length === 2");
+  assert.deepEqual(await replies(), []);
 });
 
 test("a failed hook is a red row of its words under the head; a click opens what it said, under a call and under an agent's head", async () => {
@@ -510,23 +614,23 @@ test("a long failure line stays on one row, cut at its end, and no hook row is a
 
 // MARK: a preview's body
 
-test("a diff stands 8 under its head, its rows with no room between them", async () => {
-  await draw(page, [threadWith("Edit", diffPreview(numbered(450)))]);
+test("a diff stands 6 under its head, its rows with no room between them", async () => {
+  await drawOpen([threadWith("Edit", diffPreview(numbered(450)))]);
   await page.click(".pd-body-fold");
   await page.until("document.querySelectorAll('.pd-body').length === 3");
-  const head = await rect(page, ".pd-call-head");
+  const head = await rect(page, ".pd-call");
   const rows = await all<{ top: number; bottom: number }>(
     page,
     ".pd-body",
     "({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })",
   );
-  near((rows[0]?.top ?? 0) - head.bottom, 8, 0.5, "under the head");
+  near((rows[0]?.top ?? 0) - head.bottom, 6, 0.5, "under the head");
   near(rows[1]?.top ?? 0, rows[0]?.bottom ?? 1, 0.5, "the second under the first");
   near(rows[2]?.top ?? 0, rows[1]?.bottom ?? 1, 0.5, "the third under the second");
   const lines = await all<number>(page, ".pd-diff-line", "el.getBoundingClientRect().height");
   assert.deepEqual(
     [lines[0], lines[1], lines[199], lines[200], lines[449]],
-    [24, 20, 20, 20, 24],
+    [26, 18, 18, 18, 18],
     "the body's room is inside the first and the last line's ground, a middle row has none",
   );
 });
@@ -535,7 +639,7 @@ test("a diff is each line's sign, number and text on its own ground, without the
   const body = ["    5 node cli.js", "-\u{1F7E5} 6 old line", "+\u{1F7E9} 6 new line", "..."].join(
     "\n",
   );
-  await draw(page, [threadWith("Edit", diffPreview(body))]);
+  await drawOpen([threadWith("Edit", diffPreview(body))]);
   assert.equal(await selectedText(".pd-diff"), "  5 node cli.js\n- 6 old line\n+ 6 new line\n...");
   assert.deepEqual(await texts(page, ".pd-diff-number"), ["5", "6", "6"]);
   const colour = (token: string) => computed(page, "color", `var(--color-${token})`);
@@ -557,20 +661,19 @@ test("a diff is each line's sign, number and text on its own ground, without the
   assert.equal(await page.style(".pd-diff", "font-size"), "12px");
 });
 
-test("a line's ground spans the column and follows the source line, whatever its text holds", async () => {
+test("a line's ground spans the column and follows the source line, one line each, whatever its text holds", async () => {
   const body = [
     "+\u{1F7E9} 1 a long added line with an emoji \u{1F600} that wraps onto a second and a third line of this column",
     "",
     "-\u{1F7E5} 2 a\rb",
     "+\u{1F7E9} 3 a\u2029b",
-    "  4 שלום",
   ].join("\n");
-  await draw(page, [threadWith("Edit", diffPreview(body))], { width: 240 });
-  assert.equal(await count(page, ".pd-diff-line"), 5, "one block per source line");
+  await drawOpen([threadWith("Edit", diffPreview(body))], { width: 240 });
+  assert.equal(await count(page, ".pd-diff-line"), 4, "one block per source line");
   assert.deepEqual(
     await all(page, ".pd-diff-line", "el.getBoundingClientRect().width"),
-    Array(5).fill(240 - 16 - 1),
-    "the column less the body's indent and its guide line",
+    Array(4).fill(240 - 22),
+    "the column less the body's indent",
   );
   const boxes = await all<[number, number]>(
     page,
@@ -579,9 +682,12 @@ test("a line's ground spans the column and follows the source line, whatever its
   );
   for (const [at, [top]] of boxes.slice(1).entries())
     near(top, boxes[at]?.[1] ?? 0, 0.5, "no strip between");
-  const [wrapped, empty] = boxes.map(([top, bottom]) => bottom - top);
-  assert.ok((wrapped as number) >= 64, "the wrapped line keeps one ground for all its pieces");
-  assert.equal(empty, 20, "an empty line is a line");
+  assert.deepEqual(
+    boxes.map(([top, bottom]) => bottom - top),
+    [26, 18, 18, 26],
+    "each on one line, an empty one too, the box's room inside the first and the last",
+  );
+  assert.equal(await page.style(".pd-diff-line", "text-overflow"), "ellipsis");
   near(
     (await page.eval<number>(`(() => { const r = document.createRange();
       const line = document.querySelector(".pd-diff-line");
@@ -594,9 +700,9 @@ test("a line's ground spans the column and follows the source line, whatever its
 });
 
 test("a body that is no diff is its text in monospace with the same room, hidden characters written", async () => {
-  await draw(page, [threadWith("Write", textPreview("one\n  two\u200B"))]);
+  await drawOpen([threadWith("Write", textPreview("one\n  two\u200B"))]);
   assert.deepEqual(await texts(page, ".pd-body-text"), ["one\n  two[U+200B]"]);
-  assert.equal(await page.style(".pd-body-text", "padding"), "6px 12px");
+  assert.equal(await page.style(".pd-body-text", "padding"), "8px 12px");
   assert.match(await page.style(".pd-body-text", "font-family"), /JetBrains Mono/);
   assert.equal(await count(page, ".pd-diff"), 0);
   assert.notEqual(await page.style(".pd-body-text", "user-select"), "none");
@@ -611,7 +717,9 @@ const written = (lines: string[]) =>
 test("a created file's lines are a muted column of numbers and the text, a copy the same text as before", async () => {
   const lines = Array.from({ length: 12 }, (_, at) => (at === 3 ? "" : `line ${at + 1}`));
   const body = written(lines);
-  await draw(page, [threadWith("Write", textPreview(body))]);
+  await drawOpen([threadWith("Write", textPreview(body))]);
+  await page.click(".pd-body-fold");
+  await page.until("document.querySelectorAll('.pd-body-line').length === 12");
   assert.deepEqual(await texts(page, ".pd-body-number"), [
     ...Array.from({ length: 12 }, (_, at) => `${String(at + 1).padStart(2)} `),
   ]);
@@ -623,39 +731,21 @@ test("a created file's lines are a muted column of numbers and the text, a copy 
   assert.equal(await count(page, ".pd-body-line"), 12);
 });
 
-test("a created file's long line wraps under its text, never under its number", async () => {
+test("a created file's long line stays on one line, cut at its end", async () => {
   const body = written(["short", `${"word ".repeat(40)}end`, "last"]);
-  await draw(page, [threadWith("Write", textPreview(body))], { width: 300 });
-  const line = await page.eval<{
-    number: number;
-    left: number[];
-    lineHeight: number;
-    height: number;
-  }>(
-    `(() => {
-      const long = document.querySelectorAll(".pd-body-line")[1];
-      const number = long.querySelector(".pd-body-number").getBoundingClientRect();
-      const range = document.createRange();
-      range.setStartAfter(long.querySelector(".pd-body-number"));
-      range.setEndBefore(long.lastChild);
-      const rects = [...range.getClientRects()];
-      return {
-        number: number.right,
-                left: [...new Set(rects.map((r) => r.top))].map((top) =>
-          Math.min(...rects.filter((r) => r.top === top).map((r) => r.left))).slice(1),
-        lineHeight: 16,
-        height: long.getBoundingClientRect().height,
-      };
-    })()`,
+  await drawOpen([threadWith("Write", textPreview(body))], { width: 300 });
+  const heights = await all<number>(page, ".pd-body-line", "el.getBoundingClientRect().height");
+  assert.deepEqual(heights, [18, 18, 18]);
+  assert.equal(await page.style(".pd-body-line", "text-overflow"), "ellipsis");
+  assert.ok(
+    await page.eval(
+      `((l) => l.scrollWidth > l.clientWidth)(document.querySelectorAll(".pd-body-line")[1])`,
+    ),
   );
-  assert.ok(line.height >= 3 * line.lineHeight, "it wrapped");
-  assert.ok(line.left.length >= 2, "it has later lines");
-  for (const left of line.left)
-    near(left, line.number, 0.5, "each later line starts where the text does");
 });
 
 test("a body that is no created file's has no numbers drawn, whatever its text says", async () => {
-  await draw(page, [
+  await drawOpen([
     threadWith("Edit", diffPreview("+\u{1F7E9} 1 new")),
     threadWith("Asked", diffPreview("1 one\n2 two", { language: "", plain: true })),
   ]);
@@ -664,42 +754,40 @@ test("a body that is no created file's has no numbers drawn, whatever its text s
   assert.deepEqual(await texts(page, "pre.pd-body-text"), ["1 one\n2 two"]);
 });
 
-test("a preview stands apart: the guide line of an open fold, an indent and a code block's ground", async () => {
+test("a preview stands apart: a box of 8 px radius under the row's words, on a code block's ground", async () => {
   for (const theme of ["light", "dark"] as const) {
-    await draw(
-      page,
+    await drawOpen(
       [
         threadWith("Edit", diffPreview("+\u{1F7E9} 1 new")),
         threadWith("Write", textPreview(written(["a"]))),
       ],
       { theme },
     );
+    await page.until("document.querySelectorAll('.pd-body').length === 2");
     const ground = await computed(page, "background-color", "var(--color-code-bg)");
     assert.deepEqual(
       await all(page, ".pd-body", "getComputedStyle(el).backgroundColor"),
       [ground, ground],
       theme,
     );
-    const line = await computed(page, "border-left-color", "var(--color-line)");
-    assert.deepEqual(await all(page, ".pd-body", "getComputedStyle(el).borderLeftColor"), [
-      line,
-      line,
-    ]);
-    assert.deepEqual(await all(page, ".pd-body", "getComputedStyle(el).borderLeftWidth"), [
-      "1px",
-      "1px",
-    ]);
-    assert.deepEqual(await all(page, ".pd-body", "getComputedStyle(el).marginLeft"), [
-      "16px",
-      "16px",
-    ]);
+    for (const [property, value] of [
+      ["borderTopLeftRadius", "8px"],
+      ["borderBottomRightRadius", "8px"],
+      ["borderLeftWidth", "0px"],
+      ["marginLeft", "22px"],
+    ] as const)
+      assert.deepEqual(
+        await all(page, ".pd-body", `getComputedStyle(el).${property}`),
+        [value, value],
+        property,
+      );
   }
 });
 
 test("a long body is closed on its first lines, and its footer opens and closes all its rows", async () => {
-  await draw(page, [threadWith("Edit", diffPreview(numbered(450)))]);
+  await drawOpen([threadWith("Edit", diffPreview(numbered(450)))]);
   assert.equal(await count(page, ".pd-body"), 1);
-  assert.equal(await count(page, ".pd-diff-line"), 24);
+  assert.equal(await count(page, ".pd-diff-line"), 4);
   assert.deepEqual(await texts(page, ".pd-body-fold"), ["Show all 450 lines"]);
   assert.deepEqual(await cursors(".pd-body-fold"), ["pointer"]);
   assert.equal(await page.eval(`document.querySelector(".pd-body-fold").ariaExpanded`), "false");
@@ -708,7 +796,7 @@ test("a long body is closed on its first lines, and its footer opens and closes 
   assert.deepEqual(await texts(page, ".pd-body-fold"), ["Show less"]);
   assert.equal(await count(page, ".pd-body-fold"), 1, "under the last row alone");
   await page.click(".pd-body-fold");
-  await page.until("document.querySelectorAll('.pd-diff-line').length === 24");
+  await page.until("document.querySelectorAll('.pd-diff-line').length === 4");
 });
 
 /** `lines` lines, those at the places of `blank` (counted from 1) with nothing in them. */
@@ -717,22 +805,24 @@ const withBlanks = (lines: number, ...blank: number[]) =>
     "\n",
   );
 
-// A body's rows, a line's height and the room above the first line and under the last, for each kind of body.
+// A body's rows for each kind of body. A line is 18 high, with 8 of the box above the first and under the last, or 4 to the footer.
 const BODIES = [
-  { preview: textPreview, row: ".pd-body-text", line: 16, room: 6 },
-  { preview: diffPreview, row: ".pd-diff", line: 20, room: 4 },
+  { preview: textPreview, row: ".pd-body-text" },
+  { preview: diffPreview, row: ".pd-diff" },
 ];
+const LINE = 18;
+const ROOM = 8;
 const heights = (selector: string) =>
   all<number>(page, selector, "el.getBoundingClientRect().height");
 
 test("a blank line at a row's edge is drawn and copied, closed and open", async () => {
-  const body = withBlanks(210, 24, 200);
-  for (const { preview, row, line, room } of BODIES) {
-    await draw(page, [threadWith("Write", preview(body))]);
-    assert.deepEqual(await heights(row), [24 * line + 2 * room], `${row} closed`);
+  const body = withBlanks(210, 4, 200);
+  for (const { preview, row } of BODIES) {
+    await drawOpen([threadWith("Write", preview(body))]);
+    assert.deepEqual(await heights(row), [4 * LINE + ROOM], `${row} closed`);
     await page.click(".pd-body-fold");
     await page.until("document.querySelectorAll('.pd-body').length === 2");
-    assert.deepEqual(await heights(row), [200 * line + room, 10 * line + room], `${row} open`);
+    assert.deepEqual(await heights(row), [200 * LINE + ROOM, 10 * LINE], `${row} open`);
     assert.equal(
       await page.eval(`(() => { const rows = document.querySelectorAll(${literal(row)});
         getSelection().setBaseAndExtent(rows[0], 0, rows[1], rows[1].childNodes.length);
@@ -745,21 +835,23 @@ test("a blank line at a row's edge is drawn and copied, closed and open", async 
   }
 });
 
-test("a blank 24th line of a closed body of one row is drawn", async () => {
-  for (const { preview, row, line, room } of BODIES) {
-    await draw(page, [threadWith("Write", preview(withBlanks(100, 24)))]);
-    assert.deepEqual(await heights(row), [24 * line + 2 * room], row);
+test("a blank 4th line of a closed body of one row is drawn", async () => {
+  for (const { preview, row } of BODIES) {
+    await drawOpen([threadWith("Write", preview(withBlanks(100, 4)))]);
+    assert.deepEqual(await heights(row), [4 * LINE + ROOM], row);
   }
 });
 
 test("a body's own final line end draws no line, also past a blank line at a row's edge", async () => {
-  for (const { preview, row, line, room } of BODIES) {
-    await draw(page, [threadWith("Write", preview("one\ntwo\n"))]);
-    assert.deepEqual(await heights(row), [2 * line + 2 * room], row);
-    await draw(page, [threadWith("Write", preview(`${withBlanks(200, 200)}\n`))]);
+  for (const { preview, row } of BODIES) {
+    await drawOpen([threadWith("Write", preview("one\ntwo\n"))]);
+    assert.deepEqual(await heights(row), [2 * LINE + 2 * ROOM], row);
+    await drawOpen([threadWith("Write", preview(`${withBlanks(200, 200)}\n`))]);
     await page.click(".pd-body-fold");
-    await page.until("document.querySelectorAll('.pd-body').length === 2");
-    assert.deepEqual(await heights(row), [200 * line + room, room], `${row}, 200 lines`);
+    await page.until("document.querySelectorAll('.pd-body-fold')[0]?.textContent === 'Show less'");
+    // The row the final line end opens holds no line: the footer alone stands in it.
+    assert.deepEqual((await heights(row))[0], 200 * LINE + ROOM, `${row}, 200 lines`);
+    assert.ok(((await heights(row))[1] ?? 0) === 0, `${row}, nothing drawn after them`);
   }
 });
 
@@ -769,7 +861,7 @@ const focused = () =>
     ? document.activeElement.textContent : document.activeElement.tagName`);
 
 test("a footer used by keyboard leaves the focus on the footer that takes its place, and the view where it was", async () => {
-  await draw(page, [threadWith("Edit", diffPreview(numbered(450)))]);
+  await drawOpen([threadWith("Edit", diffPreview(numbered(450)))]);
   await page.eval(`void document.querySelector(".pd-body-fold").focus()`);
   const view = await page.eval<number>("scrollY");
   await enter(page);
@@ -777,7 +869,7 @@ test("a footer used by keyboard leaves the focus on the footer that takes its pl
   assert.equal(await focused(), "Show less");
   assert.equal(await page.eval("scrollY"), view, "the lines being read do not move");
   await enter(page);
-  await page.until("document.querySelectorAll('.pd-diff-line').length === 24");
+  await page.until("document.querySelectorAll('.pd-diff-line').length === 4");
   assert.equal(await focused(), "Show all 450 lines");
   await page.click(".pd-body-fold");
   await page.until("document.querySelectorAll('.pd-diff-line').length === 450");
@@ -800,33 +892,86 @@ function folded(...titles: string[]) {
   return { s, spec: { is: "thread", thread: s.thread } };
 }
 
-test("a fold is a check, its words and a chevron at 12.5, and a click opens its calls along a guide line", async () => {
+test("a fold is its kinds' icons, its words and a chevron at 12.5, and a click opens its calls along a guide line", async () => {
   const { spec } = folded("Bash: ls", "Bash: pwd");
   await draw(page, [spec]);
-  assert.deepEqual(await texts(page, ".pd-fold-row"), ["✓Ran 2 shell commands"]);
+  assert.deepEqual(await texts(page, ".pd-fold-row"), ["Ran 2 shell commands"]);
   assert.equal(await page.style(".pd-fold-row", "font-size"), "12.5px");
-  assert.equal(
-    await page.style(".pd-fold-check", "color"),
-    await computed(page, "color", "var(--color-ok-text)"),
-  );
-  assert.equal(await page.eval(`document.querySelector(".pd-fold-check").ariaHidden`), "true");
+  assert.equal(await page.eval(`document.querySelector(".pd-fold-icons").ariaHidden`), "true");
   assert.equal(await page.eval(`document.querySelector(".pd-fold-row").ariaExpanded`), "false");
-  assert.equal(await page.style(".pd-fold-row svg", "transform"), "none");
+  assert.equal(await page.style(".pd-fold-chevron", "transform"), "none");
   assert.deepEqual(await cursors(".pd-fold-row"), ["pointer"]);
   assert.equal(await count(page, ".pd-call-head"), 0);
   await page.click(".pd-fold-row");
   await page.until("document.querySelectorAll('.pd-call-head').length === 2");
   assert.equal(await page.eval(`document.querySelector(".pd-fold-row").ariaExpanded`), "true");
-  assert.equal(await page.style(".pd-fold-row svg", "transform"), "matrix(0, 1, -1, 0, 0, 0)");
-  assert.equal(await page.style(".pd-fold-calls", "border-left-width"), "1px");
+  assert.equal(await page.style(".pd-fold-chevron", "transform"), "matrix(0, 1, -1, 0, 0, 0)");
+  const guide = (part: string) =>
+    page.eval<string>(`getComputedStyle(document.querySelector(".pd-step"), "::before").${part}`);
+  assert.equal(await guide("borderLeftWidth"), "1px");
+  assert.equal(await guide("top"), "-8px", "the guide reaches up over the gap above its row");
+  assert.equal(
+    await page.eval(
+      `document.getElementById(document.querySelector(".pd-fold-row").getAttribute("aria-controls"))
+        === document.querySelector(".pd-step").parentElement`,
+    ),
+    true,
+    "the summary names the first step's row",
+  );
   const row = await rect(page, ".pd-fold-row");
-  near((await rect(page, ".pd-fold-calls")).left - row.left, 16, 0.5, "the guide");
+  near((await rect(page, ".pd-step")).left - row.left, 16, 0.5, "the guide");
   near((await rect(page, ".pd-call-head")).left - row.left, 16 + 1 + 10, 0.5, "the calls");
   const heads = await all<number>(page, ".pd-call-head", "el.getBoundingClientRect().top");
   near((await rect(page, ".pd-call-head")).top - row.bottom, 8, 0.5, "8 under the row");
   near((heads[1] as number) - (await rect(page, ".pd-call-head")).bottom, 8, 0.5, "8 apart");
   await page.click(".pd-fold-row");
   await page.until("document.querySelectorAll('.pd-call-head').length === 0");
+});
+
+const KINDS = ["shell", "read", "write", "skill", "agent", "message"] as const;
+
+test("each kind of step draws its own icon, a tool of none the wrench, and a failed or stopped one its mark", async () => {
+  await draw(page, [
+    ...KINDS.map((kind) => call("Step", { kind })),
+    call("Step"),
+    call("Step", { kind: "shell", status: "error" }),
+    call("Step", { kind: "shell", status: "error", output: "Stopped" }),
+  ]);
+  assert.deepEqual(
+    await all(page, ".pd-call-mark", "el.dataset.kind ?? el.getAttribute('aria-label')"),
+    [...KINDS, "tool", "Failed", "Stopped"],
+  );
+  const drawings = await all<string>(page, ".pd-call-mark[data-kind]", "el.innerHTML");
+  assert.equal(new Set(drawings).size, KINDS.length + 1, "no two icons alike");
+  const sizes = await all(page, ".pd-call-mark", "el.getBoundingClientRect().width");
+  assert.deepEqual(
+    sizes,
+    sizes.map(() => 14),
+  );
+});
+
+test("a fold's summary draws the icons of the kinds it holds, in order of first appearance, before its words", async () => {
+  const s = new Session();
+  s.call("Read: a", { kind: "read" });
+  s.call("Bash: ls", { kind: "shell" });
+  s.call("Read: b", { kind: "read" });
+  s.call("WebFetch: x");
+  await draw(page, [{ is: "thread", thread: s.thread }]);
+  assert.deepEqual(await all(page, ".pd-fold-icons svg", "el.dataset.kind"), [
+    "read",
+    "shell",
+    "tool",
+  ]);
+  const icons = await rect(page, ".pd-fold-icons");
+  near(icons.width, 3 * 14 + 2 * 4, 0.5, "three icons, 4 apart");
+  assert.ok((await rect(page, ".pd-fold-said")).left >= icons.right, "before the words");
+  await page.click(".pd-fold-row");
+  await page.until("document.querySelectorAll('.pd-call-head').length === 4");
+  assert.deepEqual(await all(page, ".pd-fold-icons svg", "getComputedStyle(el).transform"), [
+    "none",
+    "none",
+    "none",
+  ]);
 });
 
 test("two folds open apart, and an open one stays open when a call joins it", async () => {
@@ -848,6 +993,45 @@ test("two folds open apart, and an open one stays open when a call joins it", as
   assert.equal(await count(page, ".pd-call-head"), 2);
 });
 
+test("a failed step adds its count in red to a closed line", async () => {
+  const s = new Session();
+  s.call("Bash: ls", { status: "error", output: "Exit code 1" });
+  s.call("Bash: pwd");
+  await draw(page, [{ is: "thread", thread: s.thread }]);
+  assert.deepEqual(await texts(page, ".pd-fold-row"), ["Ran 2 shell commands \u00b7 1 failed"]);
+  assert.equal(
+    await page.style(".pd-fold-failed", "color"),
+    await computed(page, "color", "var(--color-del-text)"),
+  );
+  assert.equal(await page.eval(`document.querySelector(".pd-fold-row").ariaExpanded`), "false");
+  await page.click(".pd-fold-row");
+  await page.until("document.querySelectorAll('.pd-call-mark-failed').length === 1");
+  // One run of text with the words, so that the count follows the last of them also when they wrap.
+  const lastWord = await page.eval<number>(
+    `[...((r) => (r.selectNodeContents(document.querySelector(".pd-fold-said bdi")), r))(
+      document.createRange()).getClientRects()].at(-1).right`,
+  );
+  const gap = (await rect(page, ".pd-fold-failed")).left - lastWord;
+  assert.ok(Math.abs(gap) < 1, `${gap} px`);
+});
+
+test("a step's preview stands under its row's words, 6 down, once the row is clicked", async () => {
+  const s = new Session();
+  const written = Array.from({ length: 11 }, (_, i) => `${i + 1} line`).join("\n");
+  s.line("Write", { ...textPreview(written), fold: ["Wrote {n} file", "Wrote {n} files"] });
+  await draw(page, [{ is: "thread", thread: s.thread }]);
+  await page.click(".pd-fold-row");
+  await page.until("document.querySelector('.pd-call-toggle') !== null");
+  await page.click(".pd-call-toggle");
+  await page.until("document.querySelector('.pd-body-fold') !== null");
+  assert.equal(await count(page, ".pd-body-line"), 4);
+  assert.deepEqual(await texts(page, ".pd-body-fold"), ["Show all 11 lines"]);
+  near((await rect(page, ".pd-body")).left - (await rect(page, ".pd-call")).left, 22, 0.5, "in");
+  near((await rect(page, ".pd-body")).top - (await rect(page, ".pd-call")).bottom, 6, 0.5, "under");
+  await page.click(".pd-body-fold");
+  await page.until("document.querySelectorAll('.pd-body-line').length === 11");
+});
+
 test("a run's line says when the scheduled task started", async () => {
   const s = new Session();
   s.run();
@@ -858,7 +1042,12 @@ test("a run's line says when the scheduled task started", async () => {
 // MARK: hostile text
 
 test("a hostile title, path, details, output, diff, folder and fold words make no element and run nothing", async () => {
-  const ALLOWED = ["DIV", "SPAN", "BDI", "PRE", "BUTTON", "SVG", "PATH", "RECT"];
+  // The second list is what the app's Markdown makes of an opened message.
+  const ALLOWED = [
+    ...["DIV", "SPAN", "BDI", "PRE", "BUTTON", "SVG", "PATH", "RECT"],
+    ...["P", "A", "CODE", "EM", "STRONG", "DEL", "UL", "OL", "LI", "BLOCKQUOTE", "HR", "BR"],
+    ...["H1", "H2", "H3", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD"],
+  ];
   for (const hostile of GALLERY_HOSTILE) {
     const s = new Session();
     s.line(`Read: ${hostile}`, {
@@ -879,7 +1068,9 @@ test("a hostile title, path, details, output, diff, folder and fold words make n
     await draw(page, [{ is: "thread", thread: s.thread, folder: hostile, opener: true }]);
     assert.ok((await texts(page, ".pd-fold-row"))[0]?.length);
     await page.click(".pd-fold-row");
-    await page.until("document.querySelector('.pd-fold-calls') !== null");
+    await page.until("document.querySelector('.pd-step') !== null");
+    await page.eval(`document.querySelectorAll(".pd-call-toggle").forEach((row) => row.click())`);
+    await page.until("document.querySelector('.pd-body') !== null");
     assert.equal(await count(page, ".pd-call-record"), 1, hostile);
     assert.deepEqual(await texts(page, ".pd-call-record"), [shownInProse(hostile)]);
     assert.deepEqual(await strangers(page, ALLOWED), [], hostile);
@@ -899,6 +1090,8 @@ test("very long unbroken texts stay inside the column, and a long title keeps it
   s.line("Asked", { preview: { title: "Asked", summary: "", body: long, record: true } });
   s.call("Bash: ls", {}, [long, long]);
   await draw(page, [{ is: "thread", thread: s.thread }], { width: 400 });
+  await page.eval(`document.querySelectorAll(".pd-call-toggle").forEach((row) => row.click())`);
+  await page.until("document.querySelector('.pd-body') !== null");
   assert.equal(await page.text(".pd-call-subject"), long);
   assert.equal(await page.text(".pd-call-subject .pd-cut-end"), "aaaaaaaaaaathe-end.swift");
   const rights = await all<number>(

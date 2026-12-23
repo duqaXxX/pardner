@@ -158,6 +158,11 @@ export const PANEL_FOLDER_GONE = "The folder is not there any more.";
 // A panel request that came in a channel with another person in it: the bot serves panels in a
 // channel of the owner's alone (the relay module checks it, before the core is asked).
 export const PANEL_NOT_ALONE = "Panels are served only in a channel where you are the one member.";
+// A subagent's view with no record to show: gone, or written on another machine.
+export const AGENT_NO_TRANSCRIPT = "The bot found no transcript for this agent.";
+export const AGENT_ANSWER_REFUSED = "The agent's transcript could not be shared: {error}.";
+export const AGENT_ANSWER_LOST =
+  "The agent's transcript could not be sent: the bot lost its copy when it stopped.";
 export const PANEL_LIST_REFUSED = "The list of files could not be shared: {error}.";
 // The list whose copy the bot lost when it stopped, as `FILE_LOST` says for a file.
 export const PANEL_LIST_LOST =
@@ -462,6 +467,12 @@ export const RESTART_HOLD_REPORT = "a background task is about to report, within
 // `@` in the screenshot of 2026-12-19, 2.1.352).
 // The card opens and closes as the chat draws it; the report is its body.
 export const MESSAGE_FROM = "Message from {name}";
+// The one row of a subagent's end and its report, where a reply draws steps, and of an agent a
+// message resumes: `{agent}` is its type, with the task it was given as a launch row writes it.
+export const REPORT_FROM = "Report from {agent}";
+export const AGENT_RESUMED = "Resumed {agent}";
+// The same row when the message failed, which resumed nothing.
+export const AGENT_RESUMING = "Resuming {agent}";
 // How much of a subagent's words the message keeps: the core's own choice (set with the card,
 // #53, 2026-10-24), not a limit of any chat; a chat cuts what its own message cannot hold.
 export const MESSAGE_LIMIT = 1500;
@@ -491,6 +502,33 @@ export const REFUSED_RETRACTED = "↩ Retracted: the {model} attempt above.";
 export const PEER_MESSAGE = "📨 From another session:\n{text}";
 // A message a background subagent sent while it ran, at its place in the reply.
 export const SUBAGENT_MESSAGE = "Message from {name}:\n{text}";
+// The title of the line of another session's message, where the reply draws lines for notices.
+export const PEER_MESSAGE_TITLE = "From another session";
+// The words a chat folds finished steps by, one and several (#608). The terminal words no skill,
+// agent, message or written file inside a folded line (captured 2026-12-22, Claude Code 2.1.354),
+// so these are the daemon's; a tool's own words stay the terminal's (`ToolVocabulary.words`).
+type FoldWords = readonly [one: string, many: string];
+export const SKILLS_USED: FoldWords = ["Used {n} skill", "Used {n} skills"];
+export const AGENTS_STARTED: FoldWords = ["Started {n} agent", "Started {n} agents"];
+export const FILES_WRITTEN: FoldWords = ["Wrote {n} file", "Wrote {n} files"];
+export const TOOLS_CALLED: FoldWords = ["Called {n} tool", "Called {n} tools"];
+export const MESSAGES_RECEIVED: FoldWords = ["Received {n} message", "Received {n} messages"];
+export const AGENTS_FINISHED: FoldWords = ["Finished {n} agent", "Finished {n} agents"];
+export const AGENTS_STOPPED: FoldWords = ["Stopped {n} agent", "Stopped {n} agents"];
+export const AGENTS_RESUMED: FoldWords = ["Resumed {n} agent", "Resumed {n} agents"];
+export const AGENTS_WAITING: FoldWords = [
+  "{n} agent waiting on background work",
+  "{n} agents waiting on background work",
+];
+export const COMMANDS_FINISHED: FoldWords = [
+  "Finished {n} background command",
+  "Finished {n} background commands",
+];
+export const COMMANDS_STOPPED: FoldWords = [
+  "Stopped {n} background command",
+  "Stopped {n} background commands",
+];
+export const TASKS_FINISHED: FoldWords = ["Finished {n} task", "Finished {n} tasks"];
 // A compaction's line in its reply, in the terminal's words (read in Claude Code 2.1.292).
 export const COMPACTING = "Compacting conversation";
 export const COMPACTED = "Conversation compacted";
@@ -704,6 +742,8 @@ export const PLAN_STAYS_BYPASS_OFF = naming(
 export const STOPPED = "Stopped the current turn.";
 // An answered question, as the terminal keeps it in the transcript.
 export const ANSWERED = naming("User answered {author}'s questions:");
+// An edit of every occurrence whose count the agent does not say: no count is made up.
+export const EDITED_EVERYWHERE = "Replaced every occurrence";
 export const STOPPED_CHANNEL = "Stopped what was running in this channel.";
 // The same as a message, where the chat draws no activity line.
 export const RESTART_WAITS_MESSAGE =

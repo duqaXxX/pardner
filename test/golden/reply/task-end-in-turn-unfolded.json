@@ -8,6 +8,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 2"
+      },
       "details": "$ sleep 2",
       "fold": [
        "Ran {n} shell command",
@@ -15,6 +18,7 @@
       ],
       "folded": null,
       "id": "toolu_01S6eNniLhyVRRXJdAG6mt2n",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -30,14 +34,21 @@
      "update": {
       "agent": "Run sleep 7 and answer ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -49,15 +60,22 @@
      "update": {
       "agent": "Run sleep 7 and answer ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -69,6 +87,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 2",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ sleep 2",
       "fold": [
        "Ran {n} shell command",
@@ -76,6 +98,7 @@
       ],
       "folded": null,
       "id": "toolu_01S6eNniLhyVRRXJdAG6mt2n",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -91,15 +114,22 @@
      "update": {
       "agent": "Run sleep 7 and answer ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -2115,15 +2145,22 @@
      "update": {
       "agent": "Run sleep 7 and answer ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": null,
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
       "startedAt": 0,
       "status": "complete",
       "task": true,
@@ -2135,15 +2172,22 @@
      "update": {
       "agent": "Run sleep 7 and answer ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": null,
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": "ok",
       "preview": null,
+      "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
       "startedAt": 0,
       "status": "complete",
       "task": true,
@@ -2321,6 +2365,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 2"
+     },
      "details": "$ sleep 2",
      "fold": [
       "Ran {n} shell command",
@@ -2328,6 +2375,7 @@
      ],
      "folded": null,
      "id": "toolu_01S6eNniLhyVRRXJdAG6mt2n",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -2343,14 +2391,21 @@
     "update": {
      "agent": "Run sleep 7 and answer ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -2362,15 +2417,22 @@
     "update": {
      "agent": "Run sleep 7 and answer ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -2382,6 +2444,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 2",
+      "output": "(Bash completed with no output)"
+     },
      "details": "$ sleep 2",
      "fold": [
       "Ran {n} shell command",
@@ -2389,6 +2455,7 @@
      ],
      "folded": null,
      "id": "toolu_01S6eNniLhyVRRXJdAG6mt2n",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "(Bash completed with no output)",
@@ -2404,15 +2471,22 @@
     "update": {
      "agent": "Run sleep 7 and answer ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -4428,15 +4502,22 @@
     "update": {
      "agent": "Run sleep 7 and answer ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -4448,15 +4529,22 @@
     "update": {
      "agent": "Run sleep 7 and answer ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01KkRY99bzbWDtq8jy5Mtyv5",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "ok",
      "preview": null,
+     "run": "52f76ce2-2c63-4305-b89e-20acd0b88ded/af698ca9f6d6b076a",
      "startedAt": 0,
      "status": "complete",
      "task": true,

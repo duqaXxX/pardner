@@ -1,7 +1,7 @@
 /*
  * A turn's calls: a head of 12.5 muted text on one line, what stands under it,
- * the fold of finished calls and a preview's body. None has an indent of its
- * own: the holder places the row. Only a preview's body can be selected.
+ * the summary of a stretch of finished steps and a preview's body. None has an indent of its
+ * own: the holder places the row. Only a preview's body and an opened detail (`detail.css`) can be selected.
  */
 .pd-call {
   display: flex;
@@ -30,19 +30,63 @@
   fill: none;
   stroke: currentColor;
   stroke-width: 1.4;
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .pd-call-mark-failed {
   color: var(--color-del-text);
-  stroke-linecap: round;
 }
 
 .pd-call-mark-stopped {
   fill: currentColor;
 }
 
-/* The title and the words take the room the state leaves; the words are cut first. */
+/* The title, the words and how the line stands follow one another; the words are cut first. */
+/* A row that opens: one button over the head, or over all but the file's link, with no room of its own around the words. */
+.pd-call-toggle {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  text-align: left;
+}
+
+/* A head that is a button spans the row, its padding in the margins. No size on `.pd-call-toggle`: `.pd-call-head` sets a head's, and
+   `base.css` gives the button beside a link its holder's. */
+button.pd-call-head {
+  width: calc(100% + 8px);
+}
+
+.pd-call-toggle:hover {
+  background: var(--color-raised);
+  color: var(--color-text);
+}
+
+.pd-call-rest {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-gap);
+  min-width: 0;
+  color: inherit;
+}
+
+.pd-call-chevron {
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+
+[aria-expanded="true"] > .pd-call-chevron {
+  transform: rotate(90deg);
+}
+
 .pd-call-said,
 .pd-call-open {
   display: flex;
@@ -51,8 +95,9 @@
   min-width: 0;
 }
 
+/* What the row says takes its own width, so that the chevron follows it. */
 .pd-call-said {
-  flex: 1;
+  flex: 0 1 auto;
 }
 
 .pd-call-open {
@@ -128,6 +173,9 @@
 
 .pd-call-state {
   font-variant-numeric: tabular-nums;
+}
+
+.pd-call-word {
   font-weight: 500;
 }
 
@@ -135,12 +183,31 @@
   color: var(--color-agent-text);
 }
 
-.pd-call-ok {
-  color: var(--color-ok-text);
-}
-
 .pd-call-failed {
   color: var(--color-del-text);
+}
+
+.pd-call-background {
+  display: flex;
+  flex: none;
+  align-self: center;
+}
+
+.pd-call-background svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The spinner of a row with no column beside it (`LineRow`, `spins`), as small as the column's. */
+.pd-call-head .pd-spinner {
+  align-self: center;
+  width: 12px;
+  height: 12px;
 }
 
 .pd-call-text {
@@ -191,25 +258,7 @@
   stroke-width: 2.4;
 }
 
-.pd-call-show {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
-}
-
-.pd-call-show:disabled {
-  opacity: 0.4;
-}
-
-.pd-call-show svg,
-.pd-fold-row svg {
+.pd-fold-chevron {
   flex: none;
   width: 9px;
   height: 9px;
@@ -230,7 +279,6 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-call-gap);
   min-width: 0;
   user-select: none;
 }
@@ -255,45 +303,83 @@
   background: var(--color-hover);
 }
 
-.pd-fold-row[aria-expanded="true"] svg {
+.pd-fold-row[aria-expanded="true"] .pd-fold-chevron {
   transform: rotate(90deg);
 }
 
-.pd-fold-check {
-  color: var(--color-ok-text);
+/* The icons of the kinds the fold holds, before its words. */
+.pd-fold-icons {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
 }
 
-.pd-fold-calls {
-  display: flex;
-  align-self: stretch;
-  flex-direction: column;
-  gap: var(--space-call-gap);
+.pd-fold-said {
+  min-width: 0;
+}
+
+.pd-fold-failed {
+  color: var(--color-del-text);
+}
+
+/*
+ * A step of an open fold: indented under its summary along a guide line, which reaches up over the gap above it, so that the rows of one
+ * fold read as one list. `flow-root` keeps a body's own margin inside it, under the line.
+ */
+.pd-step {
+  position: relative;
+  display: flow-root;
   margin-left: var(--space-tool-indent);
-  padding-left: 10px;
+  padding-left: calc(10px + var(--space-tool-guide));
+}
+
+.pd-step::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--space-call-gap));
+  bottom: 0;
+  left: 0;
   border-left: var(--space-tool-guide) solid var(--color-line);
 }
 
 /*
- * The first row of a body stands 8 under its head, each later one right under the row above. The body stands apart as an open fold's list
- * does (its guide line, its indent) on the ground of a code block.
+ * A preview's body (#566, #608): a box of 8 px radius on the ground of a code block, under its head and on its words. The first row
+ * stands 6 under its head's words, as an opened detail does, each later one right under the row above. One line each, cut at its end; a copy
+ * takes it whole.
  */
 .pd-body {
-  margin-left: var(--space-tool-indent);
-  border-left: var(--space-tool-guide) solid var(--color-line);
+  margin-left: calc(14px + var(--space-gap));
+  /* A diff line's ground stops at the rounded corners. */
+  overflow: clip;
   background: var(--color-code-bg);
   margin-top: calc(-1 * var(--rows-gap, var(--space-gap)));
 }
 
 .pd-body-first {
-  margin-top: calc(8px - var(--rows-gap, var(--space-gap)));
+  margin-top: calc(6px - var(--rows-gap, var(--space-gap)));
+  border-radius: 8px 8px 0 0;
+}
+
+.pd-body-last {
+  border-radius: 0 0 8px 8px;
+}
+
+.pd-body-first.pd-body-last {
+  border-radius: 8px;
 }
 
 .pd-body-text,
 .pd-diff {
   margin: 0;
-  font: 400 12px / 16px var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  font: 400 12px / 18px var(--font-mono);
+}
+
+.pd-body-line,
+.pd-diff-line,
+pre.pd-body-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 .pd-body-text {
@@ -301,16 +387,11 @@
 }
 
 .pd-body-first .pd-body-text {
-  padding-top: var(--space-preview-pad-y);
+  padding-top: var(--space-gap);
 }
 
 .pd-body-last .pd-body-text {
-  padding-bottom: var(--space-preview-pad-y);
-}
-
-/* A diff's lines are 20 apart, 2 of them above and below the text: the body's room adds the rest, inside the ground. */
-.pd-diff {
-  line-height: 20px;
+  padding-bottom: var(--space-gap);
 }
 
 .pd-diff-line {
@@ -318,11 +399,11 @@
 }
 
 .pd-body-first .pd-diff-line:first-child {
-  padding-top: calc(var(--space-preview-pad-y) - 2px);
+  padding-top: var(--space-gap);
 }
 
 .pd-body-last .pd-diff-line:last-child {
-  padding-bottom: calc(var(--space-preview-pad-y) - 2px);
+  padding-bottom: var(--space-gap);
 }
 
 .pd-diff-added {
@@ -343,7 +424,14 @@
 .pd-body-foot {
   display: flex;
   gap: 12px;
-  margin: 0 var(--space-preview-pad-x) var(--space-preview-pad-y);
+  margin: 0 var(--space-preview-pad-x);
+  padding: 4px 0 var(--space-gap);
+}
+
+/* Over a footer the text ends at its last line: the footer keeps the box's room under itself. */
+.pd-body-last:has(> .pd-body-foot) > .pd-body-text,
+.pd-body-last:has(> .pd-body-foot) .pd-diff-line:last-child {
+  padding-bottom: 0;
 }
 
 .pd-body-fold,
@@ -352,7 +440,8 @@
   border: 0;
   background: transparent;
   color: var(--color-muted);
-  font-size: 12.5px;
-  line-height: 16px;
+  font-size: 12px;
+  line-height: 18px;
+  text-decoration: underline;
   user-select: none;
 }

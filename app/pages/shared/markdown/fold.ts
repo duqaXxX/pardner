@@ -30,6 +30,13 @@ export function useOpened(keys: readonly string[]): ReadonlySet<string> {
   return new Set(among.split("\n"));
 }
 
+/** Opens the blocks named `keys`; one already open stays so. */
+export function openBlocks(keys: readonly string[]): void {
+  if (keys.every((key) => opened.has(key))) return;
+  opened = new Set([...opened, ...keys]);
+  for (const listener of listeners) listener();
+}
+
 /** Opens the block named `key`, or closes it. */
 export function toggle(key: string): void {
   const next = new Set(opened);

@@ -2,13 +2,21 @@
  * One row of a thread's list: a message, a segment
  * of an answer, a call, a fold or a row of a preview's body, a bot's notice or a request, under the head the row model gives it. A row
  * names what it draws (`data-message`, `data-answer`, `data-line`, `data-notice`, `data-request`) for its context menu, and carries its
- * id in `data-row` for the scroll; an open fold gives that to each of its calls. A row is memoised on everything it draws, so that a
- * streamed part renders its own row alone.
+ * id in `data-row` for the scroll; the rows of an open fold's steps stand indented under its summary. Beside what it draws, a row holds
+ * its part of the column under the bot's avatar (`turn-column.tsx`). A row is memoised on everything it draws, so that a streamed part
+ * renders its own row alone.
  */
 
 import type { ReactNode } from "react";
 import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
-import { imageOpens, messageOpens, type Openers, pathOpens } from "../panels/viewer/openers.ts";
+import type { OpenAgent } from "../panels/agent/content.ts";
+import {
+  agentOpens,
+  imageOpens,
+  messageOpens,
+  type Openers,
+  pathOpens,
+} from "../panels/viewer/openers.ts";
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import { shownInProse } from "../shared/markdown/marks.ts";
@@ -16,17 +24,26 @@ import { Markdown } from "../shared/markdown/view.tsx";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import type { FileInfo, Message } from "../shared/reading/message.ts";
 import { requestWords, shownText, worked } from "../shared/reading/naming.ts";
-import type { LineState, RequestStatus, WorkLine } from "../shared/reading/thread.ts";
-import { FoldRow, LineBody, LineRow, RunLine } from "../shared/rows/call.tsx";
+import {
+  type LineState,
+  type RequestStatus,
+  shownOf,
+  type WorkLine,
+} from "../shared/reading/thread.ts";
+import { FoldRow, LineBody, LineRow, RunLine, StepGuide } from "../shared/rows/call.tsx";
+import type { Found } from "../shared/rows/found.ts";
 import type { Reply } from "../shared/rows/line.ts";
 import { AnswerSegment, Block, MessageRow, Note, UnreadableRow } from "../shared/rows/message.tsx";
 import { OFFLINE_WORDS, type Sender, sameSender } from "../shared/rows/sender.ts";
 import {
   type CallFold,
+  failedCount,
+  foldControls,
   type RowContent,
-  rowId,
+  stepElementId,
   type ThreadRow,
 } from "../shared/rows/thread-rows.ts";
+import { TurnMark, TurnText } from "./turn-column.tsx";
 
 /** Told of each row that renders, by its id. Only React's profiling build calls it, which the app is not built with. */
 export const ReplyRenders = createContext<ProfilerOnRenderCallback>(() => {});
@@ -48,7 +65,7 @@ export interface ReplyRowProps {
   opening: boolean;
   /** Who wrote the message, or the bot whose head stands over the call or the answer. */
   sender: Sender | undefined;
-  /** The row's line, or the lines of its fold. */
+  /** The row's line; none for any other content. */
   calls: readonly Call[];
   /** What a message of the daemon's own is drawn as. */
   as: "run" | "notice" | undefined;
@@ -59,14 +76,21 @@ export interface ReplyRowProps {
   offline: string | undefined;
   /** The folder the channel is bound to, which a call's path is written from. */
   folder: string | undefined;
-  /** The row's fold is open. */
+  /** The row's fold, or its line's step, is open. */
   open: boolean;
+  /** The search hit the row's line is. */
+  found: Found | undefined;
+  /** What the `id`s of the list's step rows start with: a fold names its first one. */
+  ids: string;
   /** The day and the time zone its times are written in: either changed, they are written again. */
   today: string;
   files: FileStore;
   opens: Openers | undefined;
   onToggle(fold: CallFold): void;
+  /** `folded` for a step of an open fold (`toggleStep`). */
+  onToggleStep(line: WorkLine, folded?: boolean): void;
   onOpenReply: ((reply: Reply) => void) | undefined;
+  onOpenAgent: OpenAgent | undefined;
   card: ((request: Message) => ReactNode) | undefined;
 }
 
@@ -104,9 +128,16 @@ const Indented = ({ children }: { children: ReactNode }) => (
   <div className="pd-thread-indent">{children}</div>
 );
 
+/** What hangs on the text's column: a step of an open fold also under its guide line. */
+const Held = ({ step, children }: { step: true | undefined; children: ReactNode }) => (
+  <Indented>
+    <StepGuide step={step}>{children}</StepGuide>
+  </Indented>
+);
+
 /** What a row draws under its names. */
 function drawn(props: ReplyRowProps): ReactNode {
-  const { channel, thread, row, sender, calls, files, opens, onOpenReply } = props;
+  const { channel, thread, row, sender, calls, files, opens, onOpenReply, onOpenAgent } = props;
   const { content, showsHead } = row;
   const who = sender as Sender;
   const call = ({ line, state, images }: Call) => (
@@ -115,7 +146,11 @@ function drawn(props: ReplyRowProps): ReactNode {
       state={state}
       folder={props.folder}
       onOpenReply={onOpenReply}
+      onOpenAgent={agentOpens(opens, onOpenAgent, line)}
       onOpenFile={pathOpens(opens, channel, thread, line)}
+      open={props.open}
+      onToggle={() => props.onToggleStep(line, content.is === "line" && content.step)}
+      found={props.found}
       thumbnails={
         images && (
           <CallImages
@@ -204,23 +239,19 @@ function drawn(props: ReplyRowProps): ReactNode {
         </Block>
       );
     }
-    case "line":
-      return headed(call(calls[0] as Call));
-    case "fold": {
-      const of = new Map(calls.map((one) => [one.line, one]));
+    case "line": {
+      const drawnCall = call(calls[0] as Call);
+      return content.step ? <Held step>{drawnCall}</Held> : headed(drawnCall);
+    }
+    case "fold":
       return headed(
         <FoldRow
           fold={content.fold}
           open={props.open}
+          controls={foldControls(props.ids, content.fold)}
           onToggle={() => props.onToggle(content.fold)}
-          renderCall={(line) => (
-            <div data-row={rowId(line)} data-line={refKey(line.ref)}>
-              {call(of.get(line) as Call)}
-            </div>
-          )}
         />,
       );
-    }
     case "worked":
       return (
         <Indented>
@@ -229,14 +260,40 @@ function drawn(props: ReplyRowProps): ReactNode {
       );
     case "body":
       return (
-        <Indented>
+        <Held step={content.step}>
           <LineBody
             line={content.line}
             index={content.index}
             onOpenFile={pathOpens(opens, channel, thread, content.line)}
+            found={props.found}
           />
-        </Indented>
+        </Held>
       );
+  }
+}
+
+/**
+ * What the column under the bot's avatar holds beside the row: the mark of a stretch with a failed step, of a request that waits or of
+ * the running step, and the time of a text of the bot.
+ */
+function column({ row, calls, request, sender, as }: ReplyRowProps): ReactNode {
+  const { content } = row;
+  switch (content.is) {
+    case "fold":
+      return failedCount(content.fold) > 0 && <TurnMark mark="failed" />;
+    case "line":
+      return calls[0]?.state.is === "running" && <TurnMark mark="running" />;
+    case "segment":
+      return <TurnText at={content.answer.time} text={shownOf(content.answer)} />;
+    case "message": {
+      const { message } = content;
+      if (request?.is === "open") return <TurnMark mark="waiting" />;
+      // A notice and a run's line are events, not texts; a file is its card.
+      if (!sender?.bot || as !== undefined || message.body.is !== "text") return null;
+      return <TurnText at={message.time} text={shownText(message)} />;
+    }
+    default:
+      return null;
   }
 }
 
@@ -292,6 +349,7 @@ const sameRow = (a: ThreadRow, b: ThreadRow): boolean =>
   a.joins === b.joins &&
   a.showsHead === b.showsHead &&
   a.gap === b.gap &&
+  a.turn === b.turn &&
   a.head?.time === b.head?.time &&
   a.content.is === b.content.is &&
   sameList(parts(a.content), parts(b.content));
@@ -317,17 +375,22 @@ const sameProps = (a: ReplyRowProps, b: ReplyRowProps): boolean =>
   });
 
 export const ReplyRow = memo(function ReplyRow(props: ReplyRowProps) {
-  const { row, opening, open } = props;
+  const { row, opening, ids } = props;
+  const { content } = row;
   return (
     <Profiler id={row.id} onRender={useContext(ReplyRenders)}>
       <div
         className={opening ? "pd-thread-row pd-thread-root" : "pd-thread-row"}
-        data-row={opening || open ? undefined : row.id}
+        id={stepElementId(ids, content)}
+        data-row={opening ? undefined : row.id}
         data-gap={opening ? undefined : row.gap}
         data-body={row.content.is === "body" || undefined}
+        data-turn={row.turn}
+        data-head={row.showsHead || undefined}
         {...named(props)}
       >
         {drawn(props)}
+        {column(props)}
       </div>
     </Profiler>
   );

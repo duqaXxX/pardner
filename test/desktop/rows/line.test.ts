@@ -8,10 +8,12 @@ import { elapsed } from "../../../app/pages/shared/reading/naming.ts";
 import { lineState, type WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import {
   agentDetails,
+  backgroundWords,
   bodyRow,
   bounded,
   callCount,
   callsWords,
+  canOpen,
   endWords,
   formWords,
   headWords,
@@ -20,10 +22,18 @@ import {
   lineForm,
   lineMark,
   lineStateWords,
+  messageWords,
   numbersLines,
   OUTPUT_LINES,
-  replyContent,
+  opensAgent,
+  outputCutHolds,
+  outputShown,
+  previewCutHolds,
+  rowsDrawn,
+  rowWords,
   shownTitle,
+  stepHides,
+  stepParts,
   tooltip,
   underHead,
 } from "../../../app/pages/shared/rows/line.ts";
@@ -69,15 +79,13 @@ test("the time a line has run is counted like the terminal", () => {
   ]);
 });
 
-test("a background command's closed line says done or failed with the time it took", () => {
-  assert.deepEqual(endWords(closedTask("complete", 300)), {
-    text: "✓ Done · 5m 00s",
-    failed: false,
-  });
-  assert.deepEqual(endWords(closedTask("error", 12)), { text: "× Failed · 12s", failed: true });
-  assert.equal(endWords(closedTask("complete", 3725))?.text, "✓ Done · 1h 02m");
-  assert.equal(endWords(closedTask("complete", undefined))?.text, "✓ Done");
-  assert.equal(endWords(closedTask("error", undefined))?.text, "× Failed");
+test("a background command's closed line says the time it took, and whether it failed", () => {
+  assert.deepEqual(endWords(closedTask("complete", 300)), { time: "5m 00s", failed: false });
+  assert.deepEqual(endWords(closedTask("error", 12)), { time: "12s", failed: true });
+  assert.deepEqual(endWords(closedTask("complete", 3725)), { time: "1h 02m", failed: false });
+  assert.deepEqual(endWords(closedTask("complete", 0)), { time: "0s", failed: false });
+  assert.deepEqual(endWords(closedTask("complete", undefined)), { failed: false });
+  assert.deepEqual(endWords(closedTask("error", undefined)), { failed: true });
 });
 
 test("every other closed line says nothing at its end", () => {
@@ -92,11 +100,98 @@ test("every other closed line says nothing at its end", () => {
     undefined,
   );
   assert.equal(endWords(closedTask("in_progress", 5)), undefined);
-  assert.equal(
-    endWords(closedTask("error", 300, { output: "Background command failed with exit code 1" }))
-      ?.text,
-    "× Failed · 5m 00s",
+  // A skill, a file or a message is no command that runs: its row says nothing at its end.
+  for (const kind of ["read", "write", "skill", "agent", "message"])
+    for (const status of ["complete", "error"] as const)
+      assert.equal(endWords(closedTask(status, 5, { kind })), undefined, `${kind} ${status}`);
+  // A background command keeps it, and so does the task line of an older bot, which has no kind.
+  assert.equal(endWords(closedTask("complete", 300, { kind: "shell" }))?.time, "5m 00s");
+  assert.equal(endWords(closedTask("error", 12, { kind: "shell" }))?.failed, true);
+  assert.deepEqual(
+    endWords(closedTask("error", 300, { output: "Background command failed with exit code 1" })),
+    { time: "5m 00s", failed: true },
   );
+});
+
+const RUNS = "Running in background";
+const RAN = "Ran in background";
+
+test("a line in the background says so for its icon, not as words", () => {
+  const running = workLine("Bash: sleep 300", {
+    task: true,
+    status: "in_progress",
+    details: RUNS,
+  });
+  assert.equal(backgroundWords(running), RUNS);
+  assert.equal(rowWords(running.fields, "call"), undefined);
+  assert.equal(tooltip(running.fields, "call"), "Bash(sleep 300)");
+  // The words other readers take stay (the Sessions board).
+  assert.equal(headWords(running.fields, "call"), RUNS);
+  // An agent's stand on a row of their own, under its model and effort.
+  const agent = workLine("Agent: look", {
+    task: true,
+    status: "in_progress",
+    agent: "look",
+    agentType: "implementer",
+    model: "Sonnet 5.5",
+    details: RUNS,
+  });
+  assert.equal(backgroundWords(agent), RUNS);
+  assert.equal(agentDetails(agent.fields, "agent-asked"), undefined);
+  assert.equal(rowWords(agent.fields, "agent-asked"), "\u00b7 Sonnet 5.5");
+  // Any other details are words.
+  const other = workLine("Bash", { details: `${RUNS} of the bots` });
+  assert.equal(backgroundWords(other), undefined);
+  assert.equal(rowWords(other.fields, "call"), `${RUNS} of the bots`);
+});
+
+test("a finished line that ran in the background keeps the icon", () => {
+  for (const status of ["complete", "error"] as const) {
+    assert.equal(backgroundWords(closedTask(status, 5)), RAN, status);
+    assert.equal(backgroundWords(closedTask(status, undefined)), RAN, `${status}, not timed`);
+    // An agent's line keeps its start only where its task went to the background.
+    assert.equal(backgroundWords(closedTask(status, 5, { agent: "look", kind: "agent" })), RAN);
+    // A line closed with the words still on it (the owner's stop cut the launch).
+    assert.equal(backgroundWords(closedTask(status, 5, { details: RUNS })), RAN);
+  }
+  const no = (fields: Record<string, unknown>, seconds: number | null = 5) =>
+    assert.equal(
+      backgroundWords(closedTask("complete", seconds ?? undefined, fields)),
+      undefined,
+      JSON.stringify(fields),
+    );
+  // An agent the call waited for has no start, and one that never went to a task is no task.
+  no({ agent: "look", kind: "agent" }, null);
+  no({ agent: "look", kind: "agent", task: false });
+  no({ agent: "look", kind: "message", message: true });
+  no({ agent: "look", kind: "agent", output: "Stopped" });
+  no({ output: "Stopped" });
+  no({ task: false });
+  no({ kind: "skill" });
+  no({ step: true });
+  assert.equal(backgroundWords(closedTask("in_progress", 5)), undefined, "running, no words");
+});
+
+test("a line the bot marks `background` says so while it runs and after, whatever else it holds", () => {
+  const marked = (fields: Record<string, unknown>) =>
+    workLine("Explore", { background: true, ...fields });
+  for (const fields of [
+    { task: true, details: "$ sleep 300" },
+    { task: true, agent: "look", agentType: "Explore", kind: "agent" },
+    { task: true, agent: "look", kind: "agent", message: true },
+    { kind: "skill" },
+    { step: true },
+    {},
+  ]) {
+    for (const status of ["pending", "in_progress"])
+      assert.equal(backgroundWords(marked({ ...fields, status })), RUNS, JSON.stringify(fields));
+    for (const status of ["complete", "error"])
+      assert.equal(backgroundWords(marked({ ...fields, status })), RAN, JSON.stringify(fields));
+  }
+  // A stopped one ran there too.
+  assert.equal(backgroundWords(marked({ status: "error", output: "Stopped" })), RAN);
+  // Its other details stay words.
+  assert.equal(rowWords(marked({ details: "$ sleep 300" }).fields, "call"), "$ sleep 300");
 });
 
 test("the mark and the end words agree on what is a stop", () => {
@@ -212,6 +307,52 @@ test("an agent's reply is its card's title, with no first line of its output", (
   assert.equal(headWords(f, "agent-replied"), undefined);
   assert.equal(tooltip(f, "agent-replied"), "Message from @look");
   assert.deepEqual(shownTitle(f, "agent-replied", undefined), { verb: "Message from @look" });
+});
+
+// An agent's report is its end, and a resumed agent is named: both titled `type(task)`.
+test("a report's row and a resumed agent's are drawn as a launch row, the time after the report", () => {
+  const report = of({
+    title: "Report from issue-reader(Digest issues: all)",
+    agent: "Digest issues: all",
+    agentType: "issue-reader",
+    message: true,
+    details: "\u00b7 46s \u00b7 4 calls",
+  });
+  assert.deepEqual(shownTitle(report, "agent-replied", undefined), {
+    verb: "Report from issue-reader",
+    subject: "Digest issues: all",
+  });
+  assert.equal(rowWords(report, "agent-replied"), "\u00b7 46s \u00b7 4 calls");
+  const resumed = of({
+    title: "Resumed issue-reader(Digest issues)",
+    agentType: "issue-reader",
+    step: true,
+  });
+  assert.deepEqual(shownTitle(resumed, "call", undefined), {
+    verb: "Resumed issue-reader",
+    subject: "Digest issues",
+  });
+  assert.equal(opensAgent(resumed), false);
+  // A sentence of the daemon's that ends in a parenthesis, with no type, is drawn whole.
+  const sentence = of({ title: "Background command (build) completed (exit 0)", step: true });
+  assert.deepEqual(shownTitle(sentence, "call", undefined), {
+    verb: "Background command (build) completed (exit 0)",
+  });
+});
+
+test("a described command leaves the command to the opened row", () => {
+  const command = { details: "$ git log --oneline", detail: { input: "git log --oneline" } };
+  const words = (fields: Record<string, unknown>) => rowWords(of(fields), "call");
+  assert.equal(words({ title: "List recent commits", ...command }), undefined);
+  assert.equal(words({ title: "Check: recent commits", ...command }), undefined);
+  // With no description the title is the command, and the row keeps it.
+  assert.equal(words({ title: "Bash: git log --oneline", ...command }), "$ git log --oneline");
+  // A line a click shows nothing of keeps it too.
+  assert.equal(
+    words({ title: "List recent commits", details: command.details }),
+    "$ git log --oneline",
+  );
+  assert.equal(headWords(of({ title: "List", ...command }), "call"), "$ git log --oneline");
 });
 
 test("an agent's task is its head and its details stand apart", () => {
@@ -381,84 +522,159 @@ test("a final line end is no hidden line", () => {
   assert.ok(bounded(`${forty}\nmore\n`).endsWith("… +1 lines"));
 });
 
-test("a reply's content is the whole output and its title, for a card of words alone", () => {
+test("a message's words are its whole output, and no other line has any", () => {
   const output = `# Result\n${"line\n".repeat(400)}`;
-  const reply = call("Message from @look", {
-    agent: "look",
-    agentType: "look",
-    message: true,
-    output,
-  });
-  assert.deepEqual(replyContent(reply), { title: "Message from @look", output });
-  // An older bot's reply line names no type: its window keeps the words the app wrote for it.
-  const older = call("Message from look", { agent: "look", message: true, output });
-  assert.deepEqual(replyContent(older), { title: "Agent replied", output });
-  assert.deepEqual(shownTitle(older, "agent-replied", undefined), { verb: "Agent replied" });
-  assert.equal(replyContent(of({ message: true, output: "x" }))?.title, "Agent(look)");
-  assert.equal(replyContent(of({ output: "x" })), undefined);
-  assert.equal(replyContent(of({ agent: "look", message: true })), undefined);
-  const stacked = call(`${STACKED} \u202E`, { message: true, output: "x" });
-  assert.equal(replyContent(stacked)?.title, `${WRITTEN} [U+202E]`);
+  assert.equal(messageWords(of({ message: true, output })), output);
+  assert.equal(messageWords(of({ agent: "look", message: true, output })), output);
+  assert.equal(messageWords(of({ output: "x" })), undefined);
+  assert.equal(messageWords(of({ message: true })), undefined);
 });
 
-test("under a head with no preview stands a message's Show, or a failed call's output", () => {
-  assert.deepEqual(underHead(of({ message: true, output: "x" })), {
-    is: "show",
-    reply: { title: "Agent(look)", output: "x" },
-  });
-  assert.deepEqual(underHead(of({ status: "error", output: "boom" })), {
-    is: "output",
-    text: "boom",
-  });
-  const long = Array.from({ length: 41 }, () => "e").join("\n");
-  assert.deepEqual(underHead(of({ status: "error", output: long })), {
-    is: "output",
-    text: bounded(long),
-  });
-  assert.deepEqual(
-    underHead(of({ agent: "x", message: true, status: "error", output: "boom" })),
-    { is: "output", text: "boom" },
-    "an agent's reply is opened by its head",
+/** A preview's fields, `n` numbered lines, `at` of them saying `needle`. */
+const previewOf = (n: number, at: number) => ({
+  preview: {
+    title: "Write(/work/report.md)",
+    summary: "Wrote lines",
+    body: Array.from({ length: n }, (_, i) => `${i + 1} ${i === at ? "a needle" : "text"}`).join(
+      "\n",
+    ),
+    language: "",
+  },
+  path: "/work/report.md",
+});
+
+test("a search's words open a step only where it hides them: a title's alone leave it closed", () => {
+  const hides = (fields: Record<string, unknown>, words: string) => stepHides(of(fields), words);
+  assert.equal(hides(previewOf(9, 7), "report.md"), false, "in the title alone");
+  assert.equal(hides(previewOf(9, 7), "NEEDLE"), true);
+  assert.equal(
+    hides(previewOf(2, 0), "needle"),
+    true,
+    "a short preview is hidden while closed too",
   );
+  assert.equal(hides(previewOf(9, 7), "8"), false, "a line's number is no word of it");
+  const diff = { title: "Update(a)", summary: "", body: "+  1 the needle", language: "diff" };
+  assert.equal(hides({ preview: diff }, "needle"), true);
+  assert.equal(hides({ detail: { input: "ls -la" }, kind: "shell" }, "$ ls"), true, "as drawn");
+  assert.equal(hides({ detail: { output: "a needle" } }, "needle"), true);
+  const message = { message: true, output: "With a **fallback** font." };
+  assert.equal(hides(message, "fallback font"), true, "across the Markdown's marks, as drawn");
+  assert.equal(hides(message, "**fallback**"), true, "as written, as the search matches it");
+  const sent = { detail: { input: "Run **again** please", prose: true } };
+  assert.equal(hides(sent, "again please"), true);
+  assert.equal(hides(message, "absent"), false);
+  assert.equal(hides(message, ""), false);
+  assert.equal(hides({ status: "error", output: "a needle" }, "needle"), false, "under the head");
+});
+
+test("the cut of an output and of a preview hides what stands past it", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => `row ${i + 1}.`).join("\n");
+  assert.equal(outputCutHolds(ten, false, "row 4."), false);
+  assert.equal(outputCutHolds(ten, false, "row 5."), true);
+  // A failed call's closed output is its first line and its last 3.
+  assert.equal(outputCutHolds(ten, true, "row 1."), false);
+  assert.equal(outputCutHolds(ten, true, "row 5."), true);
+  assert.equal(outputCutHolds(ten, true, "row 8."), false);
+  assert.equal(outputCutHolds("a\nb", false, "b"), false);
+  assert.equal(previewCutHolds(of(previewOf(9, 3)).preview, "needle"), false, "the 4th line");
+  assert.equal(previewCutHolds(of(previewOf(9, 4)).preview, "needle"), true, "the 5th");
+  assert.equal(previewCutHolds(of(previewOf(9, 4)).preview, "report"), false);
+  assert.equal(previewCutHolds(undefined, "needle"), false);
+});
+
+test("under a head with no preview stands a failed call's output, until its detail holds it", () => {
+  assert.equal(underHead(of({ status: "error", output: "boom" })), "boom");
+  const long = Array.from({ length: 41 }, () => "e").join("\n");
+  assert.equal(underHead(of({ status: "error", output: long })), bounded(long));
+  assert.equal(
+    underHead(of({ agent: "x", message: true, status: "error", output: "boom" })),
+    "boom",
+    "an agent's reply that failed says it while closed",
+  );
+  assert.equal(underHead(of({ message: true, output: "x" })), undefined, "a message is opened");
+  assert.equal(underHead(of({ message: true, status: "error", output: "x" })), undefined);
   assert.equal(underHead(of({ output: "x" })), undefined);
   assert.equal(underHead(of({ status: "error" })), undefined);
   assert.equal(underHead(of({ message: true })), undefined);
   const preview = { title: "t", summary: "", body: "" };
   assert.equal(underHead(of({ status: "error", output: "boom", preview })), undefined);
+  // The detail holds the error: no line under the closed head says it twice.
+  const failed = { status: "error", output: "boom" };
+  assert.equal(underHead(of({ ...failed, detail: { output: "boom\nand more" } })), undefined);
+  assert.equal(underHead(of({ ...failed, detail: { input: "ls" } })), "boom", "no output in it");
 });
 
-test("a line's state is said in the app's words", () => {
+test("a row opens on a detail, a preview with lines, or a message's words", () => {
+  const opens = (fields: Record<string, unknown>) => canOpen(of(fields));
+  assert.ok(opens({ detail: { input: "ls" } }));
+  assert.ok(opens({ detail: { output: "a" } }));
+  assert.ok(opens({ preview: { title: "Write(a)", summary: "", body: "1 a" } }));
+  assert.ok(opens({ message: true, output: "the words" }), "a message received");
+  assert.ok(opens({ agent: "look", message: true, output: "the reply" }), "an agent's reply");
+  for (const [fields, why] of [
+    [{}, "nothing to show"],
+    [{ status: "error", output: "boom" }, "the error stands under the head already"],
+    [
+      { agent: "look", agentType: "look" },
+      "an agent's launch shows its own view, never a step opened in place",
+    ],
+    [{ message: true }, "a message with no words"],
+    [{ preview: { title: "Write(a)", summary: "", body: "" } }, "an empty preview"],
+    [{ preview: { title: "Asked", summary: "", body: "x", record: true } }, "a record"],
+    [{ path: "/a.txt", kind: "read" }, "a read step: its path opens the file"],
+  ] as const)
+    assert.equal(opens(fields), false, why);
+});
+
+test("a step's output shows its first 4 lines, a failed call's its first line and its last 3", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n");
+  assert.deepEqual(outputShown(ten, false, false), {
+    text: "line 1\nline 2\nline 3\nline 4",
+    more: true,
+  });
+  assert.deepEqual(outputShown(ten, true, false), {
+    text: "line 1\nline 8\nline 9\nline 10",
+    more: true,
+  });
+  assert.deepEqual(outputShown(ten, false, true), { text: ten, more: true });
+  assert.deepEqual(outputShown(ten, true, true), { text: ten, more: true });
+  const four = "a\nb\nc\nd";
+  for (const failed of [false, true])
+    assert.deepEqual(outputShown(four, failed, false), { text: four, more: false });
+  // A final line end opens no line, so it pushes nothing out of the 4 or the last 3.
+  assert.deepEqual(outputShown(`${four}\n\n`, false, false), { text: four, more: false });
+  assert.deepEqual(outputShown(`${ten}\n`, true, false), {
+    text: "line 1\nline 8\nline 9\nline 10",
+    more: true,
+  });
+  assert.deepEqual(outputShown("\n\n", false, false), { text: "", more: false });
+  assert.deepEqual(outputShown("a\u200Bb", false, false), { text: "a[U+200B]b", more: false });
+});
+
+test("a line's state is its time alone, and a word where the time does not say it", () => {
   const line = workLine("Bash", { status: "in_progress", startedAt: 1000 });
   assert.deepEqual(lineStateWords(line, { is: "running", since: 1000 }, 66_000), {
-    text: "Running · 1m 05s",
-    tone: "agent",
+    time: "1m 05s",
   });
-  assert.deepEqual(lineStateWords(line, { is: "running" }, 66_000), {
-    text: "Running",
-    tone: "agent",
-  });
+  assert.deepEqual(lineStateWords(line, { is: "running", since: 0 }, 5000), { time: "5s" });
+  assert.equal(lineStateWords(line, { is: "running" }, 66_000), undefined);
   assert.deepEqual(lineStateWords(line, { is: "waiting" }, 0), {
-    text: "Waiting for you",
-    tone: "agent",
+    word: { text: "Waiting for you", tone: "agent" },
   });
   assert.deepEqual(lineStateWords(line, { is: "interrupted" }, 0), {
-    text: "Interrupted",
-    tone: "muted",
+    word: { text: "Interrupted", tone: "muted" },
   });
   assert.equal(lineStateWords(line, { is: "written" }, 0), undefined);
-  const done = closedTask("complete", 300);
-  const failed = closedTask("error", 12);
   const s = new Session();
   s.line("Bash");
   assert.deepEqual(lineState(s.thread, s.firstLine), { is: "written" });
-  assert.deepEqual(lineStateWords(done, { is: "written" }, 0), {
-    text: "✓ Done · 5m 00s",
-    tone: "ok",
-  });
-  assert.deepEqual(lineStateWords(failed, { is: "written" }, 0), {
-    text: "× Failed · 12s",
-    tone: "failed",
-  });
+  const written = (status: string, seconds: number | undefined) =>
+    lineStateWords(closedTask(status, seconds), { is: "written" }, 0);
+  const failed = { text: "failed", tone: "failed" };
+  assert.deepEqual(written("complete", 300), { time: "5m 00s" });
+  assert.deepEqual(written("error", 12), { time: "12s", word: failed });
+  assert.equal(written("complete", undefined), undefined);
+  assert.deepEqual(written("error", undefined), { word: failed });
 });
 
 // MARK: a preview's body
@@ -471,24 +687,26 @@ const bodyOf = (body: string) => {
 const numbered = (count: number) =>
   Array.from({ length: count }, (_, i) => `line ${i + 1}`).join("\n");
 
-test("a body of up to 30 lines is one row drawn whole, with no footer", () => {
-  assert.deepEqual(bodyRow(bodyOf(numbered(30)), 0, false), {
-    text: numbered(30),
+test("a preview of up to 4 lines is drawn whole, with no footer", () => {
+  assert.deepEqual(bodyRow(bodyOf(numbered(4)), 0, false), {
+    text: numbered(4),
     first: true,
     last: true,
   });
-  assert.equal(bodyRow(bodyOf(`${numbered(30)}\n`), 0, false)?.footer, undefined);
+  assert.equal(bodyRow(bodyOf(`${numbered(4)}\n`), 0, false)?.footer, undefined);
 });
 
-test("a long body shows its first 24 lines and its footer closed, every row open", () => {
+test("a longer preview shows its first 4 lines and Show all, every row open", () => {
   const preview = bodyOf(numbered(450));
   assert.deepEqual(bodyRow(preview, 0, false), {
-    text: numbered(24),
+    text: numbered(4),
     first: true,
     last: true,
     footer: "Show all 450 lines",
   });
   assert.equal(bodyRow(preview, 1, false), undefined, "a closed body draws no later row");
+  assert.equal(rowsDrawn(preview, false), 1);
+  assert.equal(rowsDrawn(preview, true), 3);
   const open = [0, 1, 2].map((index) => bodyRow(preview, index, true));
   assert.deepEqual(
     open.map((row) => [row?.first, row?.last, row?.footer]),
@@ -502,6 +720,26 @@ test("a long body shows its first 24 lines and its footer closed, every row open
   assert.equal(bodyRow(preview, 3, true), undefined);
   assert.equal(bodyRow(preview, -1, true), undefined);
   assert.equal(bodyRow(bodyOf(""), 0, true), undefined);
+});
+
+test("a preview the bot cut says how many of the file's lines it holds", () => {
+  const cut = (held: number, more: string) => bodyOf(`${numbered(held)}\n${more}`);
+  assert.equal(bodyRow(cut(10, "\u2026 +4 lines"), 0, false)?.footer, "Show 10 of 14 lines");
+  assert.equal(bodyRow(cut(200, "\u2026 +1 line"), 0, false)?.footer, "Show 200 of 201 lines");
+  assert.equal(
+    bodyRow(cut(200, "\u2026 +12000 lines\n"), 0, false)?.footer,
+    "Show 200 of 12200 lines",
+  );
+  assert.equal(bodyRow(cut(200, "\u2026 +4 lines"), 1, true)?.footer, "Show less");
+  // The count of the rest is no line of the file, so 4 held lines are whole, and the count is drawn with them.
+  assert.deepEqual(bodyRow(cut(4, "\u2026 +9 lines"), 0, false), {
+    text: `${numbered(4)}\n\u2026 +9 lines`,
+    first: true,
+    last: true,
+  });
+  assert.equal(bodyRow(cut(5, "\u2026 +9 lines"), 0, false)?.text, numbered(4));
+  // Words that only look like a count stay a line of the body.
+  assert.equal(bodyRow(cut(10, "\u2026 +4 lines more"), 0, false)?.footer, "Show all 11 lines");
 });
 
 test("a body's row writes its invisible code points as their numbers", () => {
@@ -655,5 +893,78 @@ test("a hook failure on a failed call keeps the call's own output under it", () 
     output: "boom",
     hookFailures: [{ title: "t hook failed", line: "l", text: "l", count: 1 }],
   });
-  assert.deepEqual(underHead(f), { is: "output", text: "boom" });
+  assert.equal(underHead(f), "boom");
+});
+
+test("a step of the daemon's own is drawn whole, with no words of an end", () => {
+  const notice = { task: true, step: true, fold: ["Finished {n} agent", "Finished {n} agents"] };
+  const title = 'Agent "Review: the diff" finished \u00b7 1m';
+  const step = workLine(title, notice);
+  assert.deepEqual(shownTitle(step.fields, lineForm(step.fields), undefined), { verb: title });
+  assert.equal(endWords(step), undefined);
+  assert.equal(
+    endWords(workLine('Agent "x" failed', { ...notice, status: "error", output: "boom" })),
+    undefined,
+  );
+});
+
+// As the bot writes them (test/golden/reply/monitor-ended-in-turn.json and skill-fork.json): a task
+// with words to fold by, no agent, no start, no command, no file and no `step`.
+test("a finished Monitor and a forked skill are calls, drawn with their subject; the Monitor, of no kind, says how it ended", () => {
+  const monitor = {
+    task: true,
+    fold: ["Called {n} tool", "Called {n} tools"],
+    output: 'Monitor "tick watch" stream ended',
+  };
+  const skill = {
+    task: true,
+    kind: "skill",
+    fold: ["Used {n} skill", "Used {n} skills"],
+    calls: 2,
+    output: 'Skill "list-files" completed (forked execution).',
+  };
+  const drawn = (title: string, fields: Record<string, unknown>) => {
+    const line = workLine(title, fields);
+    const shownAs = shownTitle(line.fields, lineForm(line.fields), undefined);
+    return [shownAs.verb, shownAs.subject, endWords(line)];
+  };
+  assert.deepEqual(drawn("Monitor: tick watch", monitor), [
+    "Monitor",
+    "tick watch",
+    { failed: false },
+  ]);
+  assert.deepEqual(drawn("Monitor: tick watch", { ...monitor, status: "error" }), [
+    "Monitor",
+    "tick watch",
+    { failed: true },
+  ]);
+  assert.deepEqual(drawn("Skill: list-files", skill), ["Skill", "list-files", undefined]);
+});
+
+test("an output line's end spaces are not drawn, so that they never count as a line cut short", () => {
+  assert.deepEqual(outputShown("name   \nvalue\t \n   ", false, false), {
+    text: "name\nvalue",
+    more: false,
+  });
+});
+
+test("a step's parts are in the order they are drawn, a closed one's those under its head", () => {
+  const kinds = (open: boolean, fields: ReturnType<typeof of>) =>
+    stepParts(fields, open).map((part) => part.is);
+  const hooks = { hookFailures: [{ title: "t hook failed", line: "l", text: "l", count: 1 }] };
+  const failed = call("Bash(ls)", { status: "error", output: "boom", ...hooks });
+  assert.deepEqual(kinds(false, failed), ["hook", "error"]);
+  const whole = call("Bash(ls)", {
+    detail: { input: "ls", output: "a" },
+    preview: { title: "Update(a)", summary: "", body: "+ b", language: "diff" },
+    ...hooks,
+  });
+  assert.deepEqual(kinds(false, whole), ["hook"]);
+  assert.deepEqual(kinds(true, whole), ["hook", "input", "output", "preview"]);
+  // An opened message says its failure in its own words.
+  const message = call("A note", { message: true, status: "error", output: "words" });
+  assert.deepEqual(kinds(false, message), []);
+  assert.deepEqual(kinds(true, message), ["words"]);
+  const agent = of({ agent: "look", agentType: "Explore", details: "Read(a)" });
+  assert.deepEqual(kinds(false, agent), ["agent"]);
 });

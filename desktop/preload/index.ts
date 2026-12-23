@@ -13,6 +13,8 @@ const hearing =
 
 const host: HostApi = {
   appInfo: () => ipcRenderer.invoke("app:info"),
+  agentSweep: () => ipcRenderer.invoke("agent:sweep"),
+  agentSwept: () => ipcRenderer.invoke("agent:swept"),
   setUp: (argument) => ipcRenderer.invoke("pairing:set-up", argument),
   retypeSecret: (argument) => ipcRenderer.invoke("pairing:retype-secret", argument),
   cancel: (argument) => ipcRenderer.invoke("pairing:cancel", argument),

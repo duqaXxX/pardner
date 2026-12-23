@@ -232,6 +232,16 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
   };
   // A person's space exists from setup: a bot that found none would make one at its first rest.
   const home = options.bare ? undefined : await open(spaceNonce(platform, alice.id));
+  /** A message `held` gave, decoded and opened in the first epoch's key that opens it. */
+  const unsealed = (m: { signed: Bytes }) => {
+    const d = decodeMessage(m.signed);
+    assert.ok(d.ok);
+    for (const key of everyKey) {
+      const opened = openMessage(platform, key, d.value);
+      if (opened.ok) return { header: d.value.header, ...opened.value };
+    }
+    return assert.fail("no epoch's key opens the message");
+  };
   const first = options.space ? (home as Awaited<ReturnType<typeof open>>) : await open(3);
   const talk = options.space ? await open(3) : first;
   return {
@@ -258,19 +268,14 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     relayKey: target.relay,
     /** The content of a message `held` gave, opened in the first epoch's key, as the device would, with the header's thread as `thread` in hex. */
     body(m: { signed: Bytes }): Record<string, unknown> {
-      const d = decodeMessage(m.signed);
-      assert.ok(d.ok);
-      for (const key of everyKey) {
-        const opened = openMessage(platform, key, d.value);
-        if (opened.ok) {
-          // The thread lives in the header alone: a body that still carries one is not lifted.
-          const { thread: _ignored, ...content } = JSON.parse(opened.value.content);
-          const { thread } = d.value.header;
-          return { ...content, ...(thread && { thread: idOf(thread) }) };
-        }
-      }
-      return assert.fail("no epoch's key opens the message");
+      const opened = unsealed(m);
+      // The thread lives in the header alone: a body that still carries one is not lifted.
+      const { thread: _ignored, ...content } = JSON.parse(opened.content);
+      const { thread } = opened.header;
+      return { ...content, ...(thread && { thread: idOf(thread) }) };
     },
+    /** The files a message `held` gave lists, each with the key that opens its blob. */
+    files: (m: { signed: Bytes }) => unsealed(m).files,
     close: () => device({ ...addBody(alice, keyed("app", `${tag}-more`)) }),
     /** The next entry of alice's device log, signed by her first device: how a test adds a device of its own. */
     entry: device,
@@ -336,6 +341,8 @@ export function botOn(
     scansFolders?: boolean;
     /** The folder of another bot of alice's (`addBot`); the rig's own by default. */
     dir?: string;
+    /** The inbound knows whose bot it is, as the module's does: what a check of a channel's members reads. */
+    owner?: boolean;
     /** What the fake core does when told of a deletion, after it is recorded. */
     deleted?: (gone: Gone) => Promise<void>;
   } = {},
@@ -391,6 +398,7 @@ export function botOn(
     uploads: join(dir, "uploads"),
     images: () => IMAGE_LIMITS,
     log: (l) => lines.push(l),
+    ...(over.owner ? { owner: { person: pairing.person, reading: connection.reading } } : {}),
   });
   const profile =
     over.profile &&

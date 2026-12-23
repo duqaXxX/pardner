@@ -1,0 +1,77 @@
+{
+  "base": 0,
+  "have": "opaque-token-of-this-answer",
+  "facts": {
+    "ended": false,
+    "status": "running",
+    "calls": 3,
+    "tokens": 212000,
+    "start": 1798017582000,
+    "end": 1798017757000,
+    "model": "Sonnet 5.6",
+    "effort": "high",
+    "folder": "/srv/example/project"
+  },
+  "entries": [
+    { "is": "prompt", "text": "Add one row to the limits page and write a check in the probe." },
+    { "is": "text", "text": "I read how the probe declares its checks before adding one.", "report": true },
+    {
+      "is": "call",
+      "id": "call-1",
+      "line": {
+        "title": "Read: /srv/example/project/probe/limits.ts",
+        "status": "complete",
+        "details": null,
+        "output": null,
+        "task": false,
+        "message": false,
+        "calls": 0,
+        "startedAt": null,
+        "kind": "read",
+        "path": "/srv/example/project/probe/limits.ts",
+        "fold": ["Read {n} file", "Read {n} files"]
+      }
+    },
+    { "is": "instruction", "text": "Run the live part once, in an empty folder." },
+    {
+      "is": "call",
+      "id": "call-2",
+      "line": {
+        "title": "Update: /srv/example/project/probe/limits.ts",
+        "status": "complete",
+        "details": null,
+        "output": null,
+        "task": false,
+        "message": false,
+        "calls": 0,
+        "startedAt": null,
+        "kind": "write",
+        "path": "/srv/example/project/probe/limits.ts",
+        "preview": {
+          "title": "Update(probe/limits.ts)",
+          "summary": "Added 2 lines, removed 1 line",
+          "body": "- const KINDS = [\"permission\"];\n+ const KINDS = [\"permission\", \"question\",\n+   \"plan\"];",
+          "language": "diff",
+          "plain": false,
+          "record": false
+        }
+      }
+    },
+    {
+      "is": "call",
+      "id": "call-3",
+      "line": {
+        "title": "Bash(npm run probe -- limits)",
+        "status": "in_progress",
+        "details": null,
+        "output": null,
+        "task": false,
+        "message": false,
+        "calls": 0,
+        "startedAt": null,
+        "kind": "shell",
+        "detail": { "input": "npm run probe -- limits" }
+      }
+    }
+  ]
+}

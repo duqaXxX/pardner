@@ -211,6 +211,27 @@ The sections of this page:
 | `SessionStoreEntry.message.content[]` | `is_error` | key | goals.ts: blockedCalls | measured | none |
 | `SessionStoreEntry.message.content[]` | `tool_use_id` | key | goals.ts: blockedCalls | measured | none |
 | `SessionStoreEntry.message.content[]` | `content` | key | goals.ts: blockedCalls | measured | none |
+| `SessionStoreEntry` | `cwd` | key | agent-record.ts: Reading.take | measured | P54 |
+| `SessionStoreEntry` | `effort` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry` | `origin` | key | agent-record.ts: Reading.#user | measured | P54 |
+| `SessionStoreEntry.origin` | `kind` | key | agent-record.ts: Reading.#user | measured | P54 |
+| `SessionStoreEntry.origin.kind` | `"coordinator"` | value | agent-record.ts: Reading.#user, Reading.#queued | measured | P54 |
+| `SessionStoreEntry.attachment.type` | `"queued_command"` | value | agent-record.ts: Reading.#queued | measured | P54 |
+| `SessionStoreEntry.attachment` | `prompt` | key | agent-record.ts: Reading.#queued | measured | P54 |
+| `SessionStoreEntry.attachment` | `origin` | key | agent-record.ts: Reading.#queued | measured | P54 |
+| `SessionStoreEntry` | `toolUseResult` | key | agent-record.ts: Reading.#user | measured | none |
+| `SessionStoreEntry.toolUseResult` | `agentId` | key | agent-record.ts: Reading.#result | measured | none |
+| `SessionStoreEntry.toolUseResult` | `resolvedModel` | key | translate.ts: agentModel | measured | none |
+| `SessionStoreEntry.toolUseResult` | `backgroundTaskId` | key | translate.ts: backgrounded | measured | none |
+| `SessionStoreEntry.toolUseResult` | `status` | key | agent-record.ts: Reading.#result | measured | none |
+| `SessionStoreEntry.toolUseResult.status` | `"async_launched"` | value | agent-record.ts: Reading.#result | measured | none |
+| `SessionStoreEntry.message` | `id` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry.message` | `model` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry.message` | `usage` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry.message.usage` | `input_tokens` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry.message.usage` | `cache_creation_input_tokens` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry.message.usage` | `cache_read_input_tokens` | key | agent-record.ts: Reading.#assistant | measured | P54 |
+| `SessionStoreEntry.message.usage` | `output_tokens` | key | agent-record.ts: Reading.#assistant | measured | P54 |
 | `command_lifecycle` | `command_uuid` | key | session.ts: ClaudeSession.#readCommand | measured | P28 |
 | `command_lifecycle` | `state` | key | session.ts: ClaudeSession.#readCommand; translate.ts: commandLifecycle | measured | P28 |
 | `command_lifecycle` | `type` | key | session.ts: ClaudeSession.#readCommand | measured | P28 |

@@ -1473,3 +1473,17 @@ test("the devices kept on a recovery's list are as many as the list showed: the 
   assert.equal(answer.is(kept(65_536)), true);
   assert.equal(answer.is(kept(65_537)), false, "the shape's own bound");
 });
+
+// A thread's agent is read in place (#617), in the thread's own window too, which names the Panels channel and checks it is private.
+test("a thread's window may ask whether a channel is private, and no window opens an agent", () => {
+  assert.equal(senderMayCall("thread", null, "channels:alone", { channel: ID }), true);
+  const content = {
+    kind: "agent",
+    bot: ID,
+    about: { channel: ID, thread: ID + REF.name.slice(0, 16) },
+    task: "Probe check",
+  };
+  // The content an earlier design opened a window with.
+  assert.equal(REQUESTS["window:open"].arg.is({ content }), false);
+  assert.equal("agent" in WINDOWS, false);
+});

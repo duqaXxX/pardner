@@ -20,18 +20,38 @@ import type {
 } from "../seam.ts";
 import { number, string, strings, type WireRecord, words } from "./wire.ts";
 
+// A model id of Claude Code's, `claude-sonnet-5-6`, with or without a date and a `[1m]`: the
+// family, the major and the minor version.
+const MODEL_ID = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[[^\]]*\])?$/;
+// A version in a name (`Sonnet 5`, `Opus 5.5`): a number that is no part of a word, as `1M` is.
+const VERSION = /(?<![\w.])\d+(?:\.\d+)?(?![\w.])/;
+
+/** `Sonnet 5.6` for `claude-sonnet-5-6` when the listed name has no version; null otherwise. */
+function fullName(listed: string, id: string | null): string | null {
+  const read = id === null || VERSION.test(listed) ? null : MODEL_ID.exec(id);
+  if (read === null) return null;
+  const [, family = "", major, minor] = read;
+  const version = minor === undefined ? major : `${major}.${minor}`;
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`;
+}
+
 function modelOf(entry: WireRecord): ModelInfo | null {
   // The setup keys every option on `value`: an entry without one is left out here, so a CLI
   // that lists one cannot stop every first prompt.
   const value = words(entry.value);
   if (value === null) return null;
   const supportsEffort = entry.supportsEffort === true;
+  // The list's own entry for the model Claude Code picks when none is set (`default`).
+  const isDefault = value === "default";
+  const resolvedModel = words(entry.resolvedModel);
+  const displayName = words(entry.displayName) ?? value;
+  const full = isDefault ? null : fullName(displayName, resolvedModel);
   return {
     value,
-    // The list's own entry for the model Claude Code picks when none is set (`default`).
-    isDefault: value === "default",
-    resolvedModel: words(entry.resolvedModel),
-    displayName: words(entry.displayName) ?? value,
+    isDefault,
+    resolvedModel,
+    displayName,
+    ...(full !== null && { fullName: full }),
     description: words(entry.description),
     supportsEffort,
     supportedEffortLevels: supportsEffort ? strings(entry.supportedEffortLevels) : [],

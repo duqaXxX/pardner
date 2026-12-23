@@ -4,10 +4,10 @@ A part of [the relay chat provider](relay-provider.md)'s page, for someone chang
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"` or `"usage"`, with `about: {channel, thread?, repository?}`, ids in hex) is
+A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"` or `"agent"`, with `about: {channel, thread?, repository?}`, ids in hex) is
 routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
 click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
-`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
+`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
 the core serves it from its own record of them, never from the channel the request came in. The relay
 answers a panel request only when the channel it came in has the owner alone as a member, as the module read
 the channel's member log (`ownerAlone`, the check of the usage in a work's end, a read of memory with no
@@ -30,7 +30,7 @@ and it goes to `ChatInbound.panelUsage`. The core refuses while an install block
 asked read started starts no process and repeats that read's outcome, or counts as read when any read has given limits since
 that one started. The answer is `usage.json`, the content a kind 18 would
 hold at that moment, encoded as its writer encodes it (see
-[The bot's usage and each channel's state](relay-provider.md#the-bots-usage-and-each-channels-state)); kind 18 itself keeps its
+[The bot's usage and each channel's state](relay-provider-profile.md#the-bots-usage-and-each-channels-state)); kind 18 itself keeps its
 writer's rule. A read that fails, a read that leaves nothing to say, a date the codec does not read and an agent that reports no
 limits get `The usage could not be read. Try again in a few seconds.` A relay that refuses the blob gets `USAGE_ANSWER_REFUSED`,
 and a blob lost at a restart `USAGE_ANSWER_LOST`.
@@ -40,7 +40,7 @@ the name of the subfolder a GitHub panel request is about, that is no string of 
 gets `PANEL_NO_FOLDER` without asking the core, and a panel the bot does not serve, a `panel` that is no known
 word, an `open` whose text is not `/open <path>` and a core that throws get `The bot did not run this
 prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served); the GitHub panel, `commit`, `github-item` and `issue` are the channel's alone, so for them a thread of that channel gets it too (for `issue`, once its title has passed the title check, which answers `ISSUE_BAD_TITLE` first). A `commit` request also carries `sha` (a string, the full hash of a commit the GitHub panel's list names; one that is missing or is no string gets the same sentence, and the core is not asked), and like `github` it is the channel's alone. A `github-item` request is the channel's alone: whatever its thread, the bot reads the channel's folder or `about.repository`'s subfolder repository. It also carries `item` (`"issue"` or `"pull"`) and `number` (a safe integer above 0; any other kind or number gets the same sentence and the core is not asked); the word `issue` stays the one that creates an issue. An `issue` request also carries `title` and `body` (strings) and, optionally, `by` (a string: the owner's person name, which the bot puts in the issue's last line); one that is missing or is no string gets the same sentence, and the core is not asked. It may also carry `template` (`{file, oid}`, both strings) and `answers` (an object whose values are each a string, a list of strings or a list of booleans); a `template` or `answers` of any other shape gets the same sentence and the core is not asked, so that a malformed one never becomes a blank issue. An `issue-templates` request has no field of its own. The answer is the prompt's kind 5, `{markdown: "", panel}` (and `modified` for `open`; its thread is in the header: the request's thread, or for a top-level request the request's own id, the thread it starts), with
-the result as its one blob: the JSON of the Files panel (`files.json`), of the GitHub panel (`github.json`), of the New issue window's templates (`issue-templates.json`), a commit's message, files and diffs (`commit.json`), an issue or a pull request with its fields and comments (`github-item.json`), the new issue's `{number, url}` (`issue.json`) or the file. The answer holds no session
+the result as its one blob: the JSON of the Files panel (`files.json`), of the GitHub panel (`github.json`), of the New issue window's templates (`issue-templates.json`), a commit's message, files and diffs (`commit.json`), an issue or a pull request with its fields and comments (`github-item.json`), the new issue's `{number, url}` (`issue.json`), a subagent's transcript (`agent.json`, [below](#a-subagents-transcript)) or the file. The answer holds no session
 whatever it is, so it carries `"session": false`, as a refusal does: a refusal is the sentence in `markdown`, with
 no blob and no row, as the click's. A relay that refuses the blob gives a sentence in the same shape, with
 `"session": false` and no `panel`: `SHARE_REFUSED` for a file, `The list of files could not be shared: <reason>.`
@@ -51,3 +51,20 @@ bot lost its copy when it stopped.` (`PANEL_LIST_LOST`, `GITHUB_LIST_LOST`, `ISS
 (`SHARE_REFUSED`, `FILE_LOST`). The files list is one blob the chat
 takes up to its `fileLimit`, counted with the longer `partial: false` as its head: past it the list stops and the
 panel says it is partial.
+
+## A subagent's transcript
+
+The word `agent` asks for the transcript of one subagent run. Beside `about` it carries `run`, the string the agent's
+line carries in its own content, and optionally `have`, the string of the last answer. A `have` that is no string is read
+as none; a request with no string `run` gets `The bot did not run this prompt.`. The request goes to
+`ChatInbound.panelAgent`, which holds it until the answer differs from the one `have` names, after the run's end too
+([what it answers](architecture/rendering-and-approvals.md#a-subagents-transcript)), so the app sends a new request
+after every answer while the window is open. A held request has no turn, and no
+drain or restart waits for it. Just before the answer is written the bot checks the channel's members again. A request
+whose device was removed, or that the app deleted, is dropped with no answer. A bot that stops answers nothing either, so
+the next start says the request cut and the app can ask again. The answer's blob is `agent.json`. A relay that refuses it
+gets `AGENT_ANSWER_REFUSED` (`The agent's transcript could not be shared: <reason>.`) and a blob lost at a restart
+`AGENT_ANSWER_LOST` (`The agent's transcript could not be sent: the bot lost its copy when it stopped.`).
+
+The profile names `agent` in `panels`, so an app asks only a bot that serves it. It is the eighth name of the eight the
+profile's list takes (`MAX_PANELS`).

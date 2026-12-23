@@ -8,7 +8,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "output": "The user answered: \"Which color do you prefer?\"=\"Blue\", \"Do you also like green?\"=\"Yes,Only in spring\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01KUZwgzwcuiX6bQPhxHr2r6",
       "message": false,
@@ -76,7 +83,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "output": "The user answered: \"Which color do you prefer?\"=\"Blue\", \"Do you also like green?\"=\"Yes,Only in spring\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01KUZwgzwcuiX6bQPhxHr2r6",
      "message": false,

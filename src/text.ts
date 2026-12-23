@@ -115,3 +115,112 @@ export function shellQuote(word: string): string {
   }
   return `'${word.replaceAll("'", "'\"'\"'")}'`;
 }
+
+/** The largest `n` in `[low, high]` for which `fits(n)`, or `low - 1` when none does. */
+function largest(low: number, high: number, fits: (n: number) => boolean): number {
+  let best = low - 1;
+  for (let a = low, b = high; a <= b; ) {
+    const mid = (a + b) >> 1;
+    if (fits(mid)) {
+      best = mid;
+      a = mid + 1;
+    } else b = mid - 1;
+  }
+  return best;
+}
+
+/** The first `count` UTF-16 units of `text`, none cut inside a surrogate pair. */
+function prefix(text: string, count: number): string {
+  return text.slice(0, isHigh(text.charCodeAt(count - 1)) ? count - 1 : count);
+}
+
+/** The last `count` units of `text`, none cut inside a surrogate pair. */
+function suffix(text: string, count: number): string {
+  const from = text.length - count;
+  return text.slice(isLow(text.charCodeAt(from)) ? from + 1 : from);
+}
+
+/**
+ * `text` within `room`, as `size` measures it (characters when not said), and within `lines` lines:
+ * its first whole lines and `… +N lines`, N the lines left out. With `keepEnd`, for a failure, the
+ * first line and the last ones with that count between them, since the error is at the end; the
+ * first line never takes from the last ones the half of the room they may need. A line with no
+ * room is cut between characters with `…` (a last line at its start), and the count then stands for
+ * the whole lines left out alone. Lines end at "\n".
+ */
+export function cutLines(
+  text: string,
+  room: number,
+  options: {
+    readonly size?: (text: string) => number;
+    readonly lines?: number;
+    readonly keepEnd?: boolean;
+  } = {},
+): string {
+  const { size = len, lines: most = Number.POSITIVE_INFINITY, keepEnd = false } = options;
+  const all = text.split("\n");
+  if (all.length <= most && size(text) <= room) return text;
+  const marker = (dropped: number) => `… +${dropped} ${dropped === 1 ? "line" : "lines"}`;
+  const newline = size("\n");
+  const first = all[0] as string;
+  /** `line` cut to `space` with `…` at its end, or at its start to keep its end. */
+  const cut = (line: string, space: number, fromStart = false) => {
+    if (size(line) <= space) return line;
+    const part = fromStart ? suffix : prefix;
+    const spare = space - size("…");
+    const units = Math.max(
+      0,
+      largest(0, line.length, (n) => size(part(line, n)) <= spare),
+    );
+    return fromStart ? `…${part(line, units)}` : `${part(line, units)}…`;
+  };
+  /** The sizes of the first `n` of `lines`, each with a newline, at `n`. */
+  const sums = (lines: readonly string[]) => {
+    const running = [0];
+    for (const [i, line] of lines.entries())
+      running.push((running[i] as number) + size(line) + newline);
+    return running;
+  };
+  if (keepEnd && all.length > 1) {
+    const head = cut(first, Math.floor(room / 2));
+    // The half is what the first line is sure of while the last lines are chosen; it then takes what they leave.
+    if (all.length <= most) {
+      const rest = all.slice(1).join("\n");
+      if (size(head) + newline + size(rest) <= room)
+        return `${cut(first, room - newline - size(rest))}\n${rest}`;
+    }
+    const tails = sums(all.slice(1).reverse());
+    const kept = largest(
+      1,
+      Math.min(most - 1, all.length - 2),
+      (k) => size(head) + newline + size(marker(all.length - 1 - k)) + (tails[k] as number) <= room,
+    );
+    if (kept >= 1) {
+      const end = `${marker(all.length - 1 - kept)}\n${all.slice(-kept).join("\n")}`;
+      return `${cut(first, room - newline - size(end))}\n${end}`;
+    }
+    // The first line and the last one share the room: a short one whole, else half each.
+    const last = all.at(-1) as string;
+    const between = all.length > 2 ? `${marker(all.length - 2)}\n` : "";
+    const space = room - size(between) - newline;
+    const half = Math.floor(space / 2);
+    const headRoom =
+      size(first) <= half ? size(first) : size(last) <= half ? space - size(last) : space - half;
+    return `${cut(first, headRoom)}\n${between}${cut(last, space - headRoom, true)}`;
+  }
+  const heads = sums(all);
+  const kept = largest(
+    1,
+    Math.min(most, all.length - 1),
+    (n) => (heads[n] as number) + size(marker(all.length - n)) <= room,
+  );
+  if (kept >= 1) return `${all.slice(0, kept).join("\n")}\n${marker(all.length - kept)}`;
+  const tail = all.length > 1 ? `\n${marker(all.length - 1)}` : "";
+  const space = room - size(tail);
+  // Cut even when it fits: with no room for the count after it, the `…` says there is more.
+  const units = Math.max(
+    0,
+    largest(0, first.length, (n) => size(prefix(first, n)) <= space - size("…")),
+  );
+  return `${prefix(first, units)}…${tail}`;
+}
