@@ -13,7 +13,7 @@ import { channelName, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { HistoryState } from "../../shared/reading/store.ts";
 import { isSession, type Thread } from "../../shared/reading/thread.ts";
-import { stateView } from "../../shared/state/state.ts";
+import { STATE_WORDS, stateView } from "../../shared/state/state.ts";
 import { sectionPath, treeOf } from "../../sidebar/model/tree.ts";
 import { placeKey, type ReadMarks } from "./read-marks.ts";
 import { isAtRest, offlineSession, type Row, type Session, sessionOf } from "./rows.ts";
@@ -252,13 +252,18 @@ export function boardInputs(world: Pick<BoardWorld, "reading" | "history">): Boa
   return { channels, shownDone: board.done.length, horizonChannel: board.horizonChannel };
 }
 
+/** The groups above `Done` with their headings, in screen order: the one list both apps' boards draw. */
+export const OPEN_GROUPS = [
+  { group: "waiting", title: "Waiting for you" },
+  { group: "running", title: "Running" },
+  { group: "verify", title: STATE_WORDS.verify },
+  { group: "publish", title: STATE_WORDS.publish },
+  { group: "active", title: STATE_WORDS.active },
+] as const;
+
 /** The rows on screen, top to bottom, with `shownDone` rows of `Done` open (none when folded): the keyboard reaches no row folded away. */
 export const visible = (board: Board, shownDone: number): readonly Row[] => [
-  ...board.waiting,
-  ...board.running,
-  ...board.verify,
-  ...board.publish,
-  ...board.active,
+  ...OPEN_GROUPS.flatMap(({ group }) => board[group]),
   ...board.done.slice(0, shownDone),
 ];
 

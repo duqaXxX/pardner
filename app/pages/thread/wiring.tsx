@@ -6,7 +6,11 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { HostApi } from "../../host-interface.ts";
 import { inFrame } from "../composer/view/animation-frame.ts";
-import { type ComposersDeps, createComposers } from "../composer/view/composers.ts";
+import {
+  type ComposersDeps,
+  composerSources,
+  createComposers,
+} from "../composer/view/composers.ts";
 import { opensComposer } from "../composer/view/expand.ts";
 import { webField } from "../composer/view/web-field.ts";
 import type { Viewer } from "../panels/viewer/model.ts";
@@ -17,13 +21,13 @@ import { createAnswers } from "../requests/cards/store.ts";
 import { RequestCard } from "../requests/cards/view.tsx";
 import type { Menus } from "../shared/column/context-menu.ts";
 import type { Deletions } from "../shared/deletion/deletions.ts";
-import { personDevices } from "../shared/deletion/offer.ts";
+import { linkDevices } from "../shared/deletion/offer.ts";
 import { createFileStore } from "../shared/files/files.tsx";
-import { activeBotsOf } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { threadStatus } from "../shared/state/control.tsx";
+import { usePresence } from "../shared/use-presence.ts";
 import type { ThreadLink } from "../shell/state.ts";
 
 /** The link's state as a page holds it, of which the thread's parts read `ThreadLink`. */
@@ -52,7 +56,9 @@ export function useThreadWiring({
   /** Hears a send of a channel's own composer that opens a thread, in a window that has one. */
   sending?: ComposersDeps["sending"];
 }) {
-  const { light, present, devices } = useSyncExternalStore(link.subscribe, link.get);
+  const { devices } = useSyncExternalStore(link.subscribe, link.get);
+  const presence = usePresence(link);
+  const { activeBots } = presence;
   // What the owner chose and answered on the cards: above the panel, which unmounts when it is closed.
   const [answers] = useState(() => createAnswers({ host, reading, link }));
   const card = useCallback(
@@ -77,27 +83,13 @@ export function useThreadWiring({
         void host
           .openWindow({ content: { kind: "form", form: { is: "settings", channel } } })
           .catch(() => {}),
-      world: () => {
-        const { devices, channels } = link.get();
-        return { reading: reading.snapshot().reading, devices, channels };
-      },
-      changes: (listener) => {
-        const offReading = reading.subscribe(listener);
-        const offLink = link.subscribe(listener);
-        return () => {
-          offReading();
-          offLink();
-        };
-      },
+      ...composerSources(reading, link),
     }),
   );
 
   // The fetched images of one pairing.
   const [files] = useState(() => createFileStore(host));
 
-  const activeBots = useMemo(() => activeBotsOf(devices), [devices]);
-  // One object while nothing it holds changes: the board is built again when it is another.
-  const presence = useMemo(() => ({ light, present, activeBots }), [light, present, activeBots]);
   // What a click on a file or on a call's path opens, and whose text files show their first lines.
   const opens = useMemo<Openers>(
     () => ({
@@ -110,10 +102,7 @@ export function useThreadWiring({
   const openReply = useMemo(() => opensReply(host), [host]);
   const menus: Menus = {
     host,
-    devices: () => {
-      const list = link.get().devices;
-      return list ? personDevices(list) : new Set<Hex>();
-    },
+    devices: () => linkDevices(link.get()),
     onDelete: deletions.request,
     status: threadStatus(reading, notes),
   };

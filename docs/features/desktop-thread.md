@@ -242,7 +242,7 @@ The functions of this page:
   whenever the bot wrote a turn-end message with a length, also when a person's message stands inside the turn. A turn
   that was stopped or interrupted writes no turn-end message and has no line. A search result is never this line.
 - A message under one of the same author and day has no avatar and no name.
-- The blocks of a bot's reply (its texts, summary lines of steps, calls and previews) stand 16 points apart in the
+- The blocks of a bot's reply (its texts, summary lines of steps, calls and previews) stand 12 points apart in the
   thread, and so do a person's messages under one another, where the channel's list keeps them closer; the rows of an
   opened summary line stand 8 points apart, and a preview's body stays under its own line.
 - Tool calls, [summary lines of finished steps](replies.md#the-finished-steps-between-two-texts-of-the-bot-are-one-summary-line-read-1-file-ran-1-shell-command-with-the-icons-of-their-kinds-which-a-click-opens-into-a-row-for-each-step),

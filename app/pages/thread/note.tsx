@@ -25,6 +25,7 @@ import { Button } from "../shared/components/button.tsx";
 import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { Info } from "../sidebar/icons.tsx";
 import {
   commitOf,
   type NoteOpen,
@@ -259,11 +260,7 @@ export function NoteButton({
       style={{ anchorName: anchor }}
       onClick={note.press}
     >
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <circle cx="8" cy="4.9" r="1" />
-        <path d="M8 7.3v4.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
+      <Info />
     </Button>
   );
 }

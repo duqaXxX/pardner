@@ -14,6 +14,7 @@ import { personName } from "../shared/reading/reading.ts";
 import { startReading } from "../shared/reading/store.ts";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 
 declare const window: { host: HostApi };

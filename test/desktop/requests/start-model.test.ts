@@ -309,3 +309,13 @@ test("the run listens to the world only until the channel's defaults are read, a
     "what changes them after is not this thread's",
   );
 });
+
+test("a run stopped with its screen listens to nothing and sends nothing", async () => {
+  const early = rig();
+  early.run.stop();
+  await early.run.send();
+  assert.deepEqual(early.calls, []);
+  const late = rig({ late: true });
+  late.run.stop();
+  assert.equal(late.listening(), 0);
+});

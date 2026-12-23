@@ -290,7 +290,7 @@ test("setup:step takes one of three words and nothing the main process knows by 
   const senders = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
     (WINDOWS[kind].may as readonly string[]).includes("setup:step"),
   );
-  assert.deepEqual(senders, ["form"]);
+  assert.deepEqual(senders, ["form", "phone"]);
 });
 
 test("setup:changed is heard by the windows that compose, and is no state", () => {
@@ -299,7 +299,7 @@ test("setup:changed is heard by the windows that compose, and is no state", () =
   const hearers = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
     (WINDOWS[kind].hears as readonly string[]).includes("setup:changed"),
   );
-  assert.deepEqual(hearers, ["main", "composer", "thread"]);
+  assert.deepEqual(hearers, ["main", "composer", "thread", "phone"]);
 });
 
 // Through the router
@@ -373,8 +373,11 @@ test("the router holds a set-up's window to its binding, and gives its handler t
 
 test("setup:step is refused to every window that is no set-up", async () => {
   const h = harness();
+  // The phone's page draws the set-up's screen itself; the main process follows the screen it shows (`phone-main.test.ts`).
   const windows = [
-    ...(Object.keys(WINDOWS) as WindowKind[]).map((kind) => h.open(kind)),
+    ...(Object.keys(WINDOWS) as WindowKind[])
+      .filter((kind) => kind !== "phone")
+      .map((kind) => h.open(kind)),
     ...[...OTHERS.map(form), SETTINGS].map((content) => h.open("form", content)),
   ];
   for (const from of windows)
@@ -393,7 +396,9 @@ test("a set-up's window that closes is told to the composing windows, with its c
   for (const other of others) h.close(other.id);
   assert.deepEqual(h.sent, [], "another form that closes says nothing");
   h.close(window.id);
-  const hearers = kinds.filter(({ kind }) => ["main", "composer", "thread"].includes(kind));
+  const hearers = kinds.filter(({ kind }) =>
+    ["main", "composer", "thread", "phone"].includes(kind),
+  );
   assert.deepEqual(
     h.sent,
     hearers.map(({ id }) => ({

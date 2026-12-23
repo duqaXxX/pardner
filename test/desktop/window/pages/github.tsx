@@ -3,6 +3,7 @@
 import "./problems.ts";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import { inFrame } from "../../../../app/pages/composer/view/animation-frame.ts";
 import { createComposers } from "../../../../app/pages/composer/view/composers.ts";

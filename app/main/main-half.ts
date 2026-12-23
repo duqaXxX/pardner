@@ -4,7 +4,8 @@
  * wraps its requests. An app gives what differs: its windows, then, once it has them, its settings,
  * its link's process, its clock and its own wrappers. Its handlers are its own: it adds them to `main`.
  */
-import type { Phase, PlaceRef } from "../host-interface.ts";
+
+import type { Device, Phase, PlaceRef } from "../host-interface.ts";
 import { markingBeside } from "./beside.ts";
 import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
@@ -29,8 +30,15 @@ export type LinkWiring = Omit<Parameters<typeof createLinkClient>[0], "router"> 
   wrapped?(link: LinkInterface): Partial<LinkInterface>;
 };
 
-/** `windowsOf` makes the app's windows over the router. */
-export function createMainHalf<W extends MainWindows>(windowsOf: (router: Router) => W) {
+/**
+ * `windowsOf` makes the app's windows over the router; `draftsChanged` follows the drafts (the phone's file, M10); `device` is what a
+ * failed send's line names, the Mac where none.
+ */
+export function createMainHalf<W extends MainWindows>(
+  windowsOf: (router: Router) => W,
+  draftsChanged?: () => void,
+  device?: Device,
+) {
   const main = unbuilt("main");
   // Filled by the link's client, which delivers through the router.
   const link = unbuilt("link");
@@ -42,6 +50,8 @@ export function createMainHalf<W extends MainWindows>(windowsOf: (router: Router
     send: async (from, message) => link.send(from, { message }),
     windowOpen: (place) => windows.composerOpen(place),
     closeWindow: (place) => windows.closeComposer(place),
+    ...(draftsChanged && { changed: draftsChanged }),
+    ...(device && { device }),
   });
   const setups = createSetups({ windows, drafts });
   const starts = createStarts({ windows, drafts });

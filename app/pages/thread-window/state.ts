@@ -29,13 +29,13 @@ export interface Subject {
 
 /**
  * Calls `close` once when the thread's channel is deleted, or when a thread held in a reading of one `generation` is gone in the same
- * one: a reconnection and a link restart raise the generation, so an emptied reading closes nothing.
+ * one: a reconnection and a link restart raise the generation, so an emptied reading closes nothing. What it gives back ends the watch.
  */
 export function closeWhenDeleted(
   reading: Pick<ReadingStore, "subscribe" | "snapshot">,
   { channel, thread }: Subject,
   close: () => void,
-): void {
+): () => void {
   let heldAt: number | undefined;
   let off: (() => void) | undefined;
   let closed = false;
@@ -51,6 +51,10 @@ export function closeWhenDeleted(
   };
   off = reading.subscribe(look);
   look();
+  return () => {
+    closed = true;
+    off?.();
+  };
 }
 
 /** Starts the window's stores on `host` and asks what it was opened with; call it once, before anything is drawn. */

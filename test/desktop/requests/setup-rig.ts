@@ -186,6 +186,8 @@ export function rig(options: WorldOptions = {}) {
   let outcome: Results["channels:send"] | Error | undefined;
   /** Called while a send is out, before it resolves. */
   let during: ((index: number) => void) | undefined;
+  /** Called while a step is out, before it resolves. */
+  let stepping: ((step: string) => void) | undefined;
   const host: Pick<HostApi, "send" | "setupStep" | "closeWindow"> = {
     send: async ({ message }) => {
       if (outcome instanceof Error) throw outcome;
@@ -198,6 +200,7 @@ export function rig(options: WorldOptions = {}) {
     },
     setupStep: async ({ step }) => {
       steps.push(step);
+      stepping?.(step);
       return undefined;
     },
     closeWindow: async () => {
@@ -235,6 +238,8 @@ export function rig(options: WorldOptions = {}) {
     get view() {
       return setupView(target, get(), setup.snapshot());
     },
+    /** As the phone's screen draws it. */
+    onScreen: () => setupView(target, get(), setup.snapshot(), true),
     get closed() {
       return closed;
     },
@@ -250,6 +255,9 @@ export function rig(options: WorldOptions = {}) {
     },
     whileSending(call: typeof during) {
       during = call;
+    },
+    whileStepping(call: typeof stepping) {
+      stepping = call;
     },
     set(change: { devices?: DevicesState | null; faulted?: string[]; presence?: Presence }) {
       if (change.devices !== undefined) list = change.devices ?? undefined;

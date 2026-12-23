@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import "./fact-values.css";
 
 /** What new threads start with, each fact a value of its own and a ` · ` between them: the text reads as the words joined. */
@@ -10,4 +10,23 @@ export function FactValues({ values }: { values: readonly string[] }) {
       <span className="pd-fact-value">{value}</span>
     </Fragment>
   ));
+}
+
+/** A channel's facts line (`channelFacts`): `lead` and the values of what new threads start with, else `text` whole. */
+export function FactsLine({
+  text,
+  lead,
+  values,
+}: {
+  text: string;
+  lead: ReactNode;
+  values: readonly string[];
+}) {
+  return values.length === 0 ? (
+    text
+  ) : (
+    <>
+      {lead} <FactValues values={values} />
+    </>
+  );
 }

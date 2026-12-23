@@ -32,6 +32,7 @@ import { createNotifications, type NotificationMaker } from "./os/notifications.
 import { createPictures } from "./pictures.ts";
 import { createPrefs } from "./prefs.ts";
 import { createPreviews } from "./previews.ts";
+import { createQrCode } from "./qr-code.ts";
 import { pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
 import { UPDATE_KEYS } from "./update-keys.ts";
@@ -289,6 +290,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       system,
       previews,
       pictures,
+      qrCode: createQrCode(),
       prefs,
       router,
       drafts,

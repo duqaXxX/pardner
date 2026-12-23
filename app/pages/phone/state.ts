@@ -1,0 +1,187 @@
+/**
+ * What the phone's page holds of the host, started by the entry module before anything is drawn: the
+ * stores the screens read, the composers, the answers on the request cards, and the stack of screens,
+ * which says what history is read. One page draws every screen, so these are the desktop's stores with
+ * no window around them.
+ */
+import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { HostApi, Prefs } from "../../host-interface.ts";
+import { inFrame } from "../composer/view/animation-frame.ts";
+import { composerSources, createComposers } from "../composer/view/composers.ts";
+import { webField } from "../composer/view/web-field.ts";
+import { shownStates, toggled } from "../conversation/state-filter.ts";
+import { boardInputs } from "../requests/board/board.ts";
+import { startReadMarks } from "../requests/board/read-marks.ts";
+import { createAnswers } from "../requests/cards/store.ts";
+import { worldOver } from "../requests/setup/world.ts";
+import { createFileStore } from "../shared/files/files.tsx";
+import type { Hex } from "../shared/reading/ids.ts";
+import { sidebarSource } from "../shared/reading/sidebar-source.ts";
+import { startReading } from "../shared/reading/store.ts";
+import { showAppearance } from "../shared/theme.ts";
+import { createOpenSent } from "../shell/open-sent.ts";
+import { followAppLink, held, type LinkState } from "../shell/state.ts";
+import { FIRST_LIGHT } from "../sidebar/model/light.ts";
+import {
+  composing,
+  cut,
+  NAV,
+  type Nav,
+  phased,
+  popped,
+  pushed,
+  sent,
+  type View,
+  wanted,
+} from "./nav.ts";
+import { phoneHost } from "./phone-host.ts";
+
+/** The phone's stores, its composers and its screens, over `raw`, the host of the page. */
+export function startPhone(raw: HostApi) {
+  const nav = held<Nav>(NAV);
+  const hasForm = ({ stack }: Nav) => stack.some((view) => view.is === "form");
+  /** Takes the stack to what `next` makes of it: a form that leaves it tells the main half. */
+  const go = (next: (now: Nav) => Nav) => {
+    const was = nav.get();
+    const now = next(was);
+    if (now === was) return;
+    nav.put(now);
+    if (hasForm(was) && !hasForm(now)) void raw.closeWindow().catch(() => {});
+  };
+  const host = phoneHost(raw, () => {
+    void raw.windowContent().then(
+      (content) => {
+        // None once it was taken: a later open was asked first, and was given the form now followed.
+        const form = content?.kind === "form" ? content.form : undefined;
+        if (form?.is !== "setup" && form?.is !== "start") return;
+        // A form that opens as the pairing ends has no screen to stand on.
+        if (nav.get().paired) go((now) => pushed(now, { is: "form", form }));
+        else void raw.closeWindow().catch(() => {});
+      },
+      () => {},
+    );
+  });
+
+  const reading = startReading(host, { messages: true, pages: true });
+  const link = held<LinkState>({ phase: { is: "starting" }, light: FIRST_LIGHT, reachable: false });
+  followAppLink(host, link.put);
+  const marks = startReadMarks(host);
+  const answers = createAnswers({ host, reading, link, device: "iPhone" });
+  // The thread a mention in a channel starts comes up over the channel.
+  const openSent = createOpenSent({
+    reading,
+    thread: {
+      // Every way off a channel is a change of the screen, which ends the wait.
+      subscribe: () => () => {},
+      choose({ channel, root }) {
+        go((now) => {
+          const view = composing(now);
+          return view?.channel === channel ? sent(now, view, root) : now;
+        });
+        return false;
+      },
+    },
+  });
+  const composers = createComposers({
+    host,
+    frame: inFrame,
+    field: webField,
+    // Return makes a new line and the button sends.
+    sends: false,
+    device: "iPhone",
+    // A bare `/bind` leads to the channel's settings, as on the desktop.
+    openSettings: (channel) =>
+      go((now) => pushed(now, { is: "settings", channel: channel as Hex })),
+    ...composerSources(reading, link),
+    sending: openSent.sending,
+  });
+  const files = createFileStore(host);
+  host.onPhase((phase) => {
+    const was = nav.get().paired;
+    go((now) => phased(now, phase.is));
+    // The pairing ended: its drafts' controllers, its fetched images and its answers go with it.
+    if (was && !nav.get().paired) {
+      composers.drop();
+      files.drop();
+      answers.drop();
+    }
+  });
+  host.onPrefs(showAppearance);
+  void host.prefs().then(showAppearance, () => {});
+
+  // A channel deleted takes its screens with it; a thread deleted is its own screen's to see.
+  reading.subscribe(() => {
+    const { erased } = reading.snapshot().reading;
+    go((now) => cut(now, (view) => "channel" in view && erased.has(view.channel)));
+  });
+
+  // Each channel's ticked thread statuses, for as long as the app runs.
+  const filters = held<NonNullable<Prefs["stateFilters"]>>({});
+
+  // The history of what is on screen, asked when that changes. What the channel's filter hides is not read either.
+  const { pages } = reading;
+  const asked = () => {
+    const next = wanted(nav.get());
+    // A thread opened from the sessions screen keeps reading `Done`: the board under it keeps the pages it asked.
+    const done =
+      next.channel !== undefined &&
+      (nav.get().stack.some((view) => view.is === "sessions") ||
+        shownStates(filters.get(), next.channel).includes("done"));
+    return { ...next, done };
+  };
+  let read = JSON.stringify(asked());
+  const ask = () => {
+    const next = asked();
+    const key = JSON.stringify(next);
+    if (!pages || key === read) return;
+    read = key;
+    if (next.board) {
+      // A board has no thread open: the one left is dropped.
+      pages.open(undefined);
+      pages.setBoard(() => boardInputs(reading.snapshot()));
+      pages.showBoard();
+      return;
+    }
+    pages.setBoard(undefined);
+    pages.show(next.channel, next.done);
+    pages.open(next.thread);
+  };
+  nav.subscribe(() => {
+    openSent.screen(composing(nav.get())?.channel);
+    ask();
+  });
+  filters.subscribe(ask);
+  void host.sync().catch(() => {});
+
+  // The forms read the page's own reading: one of their own would stay for the page's life.
+  const world = worldOver(reading, link);
+
+  return {
+    host,
+    // What a thread's status is written through, and where a pick on its way is read.
+    states: { host, link, marks },
+    answers,
+    openWorld: () => world,
+    nav,
+    link,
+    reading,
+    source: sidebarSource(reading),
+    marks,
+    composers,
+    files,
+    open: (view: View) => go((now) => pushed(now, view)),
+    back: () => go(popped),
+    filters,
+    /** The owner does something else on the channel's screen: the thread of a send no longer comes up over it. */
+    stay: () => openSent.cancel(),
+    /** Ticks `state` the other way in `channel`'s filter. */
+    toggleState(channel: Hex, state: WorkState) {
+      const shown = shownStates(filters.get(), channel);
+      filters.put({ [channel]: [...toggled(shown, state)] });
+    },
+    /** Takes away the first screen `gone` names, with what stands over it. */
+    drop: (gone: (view: View) => boolean) => go((now) => cut(now, gone)),
+  };
+}
+
+export type Phone = ReturnType<typeof startPhone>;

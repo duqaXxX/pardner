@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import { useOpened } from "../../../../app/pages/shared/markdown/fold.ts";
 import { refKey } from "../../../../app/pages/shared/reading/ids.ts";

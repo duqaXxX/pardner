@@ -3,6 +3,7 @@
  * `../link/host.ts`. The Mac's main process does not implement it: it keeps its Electron code and
  * gives the shared files what their `deps` ask.
  */
+import type { Scanned } from "../host-interface.ts";
 import type { Disk, LinkHost } from "../link/host.ts";
 
 export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
@@ -14,6 +15,8 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     readonly build?: string;
     /** `ownName` of the link's `init`. */
     readonly deviceName: string;
+    /** The camera can scan a QR code (`qr:scan`). */
+    readonly scans?: boolean;
   };
   readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove">;
   /** A new link context. `exit` comes at most once, never after `kill`. */
@@ -22,12 +25,17 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     kill(): void;
   };
   readonly page: PageHost;
-  /** Provisional until the phone's handlers fix what a page may ask (`phone.may`). */
+  /** What the phone's handlers ask of the system. A `done` comes later, never during its call. */
   readonly system: {
     writeText(text: string, done: (ok: boolean) => void): void;
+    /** Opens an address `checkedLink` answered. */
     openExternal(url: string, done: (ok: boolean) => void): void;
+    /** The address a link opens, as the platform's parser writes it: `http:` and `https:` alone, else undefined. */
+    checkedLink(url: string): string | undefined;
+    /** Shows the system's share sheet with `text`; `done` once it closed. */
     share(text: string, done: () => void): void;
-    scanCode(done: (text: string | null) => void): void;
+    /** Shows the camera's QR code scanner; `done` once it closed, with the text of the code it read. */
+    scanCode(done: (scanned: Scanned) => void): void;
   };
   /** The app is `.active` again after `.background` (design M7). */
   onReturn(listener: () => void): void;

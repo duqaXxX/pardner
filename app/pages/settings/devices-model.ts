@@ -1,13 +1,14 @@
 /**
  * The state of the Devices and Bots panes, one for both (P9 design 4.5): the device
- * list, the page open over it, the pairing string and what the link said of it, and the devices ticked for
- * a removal. The link decides; this holds what the page needs between two of its states.
+ * list, the page open over it, the pairing string and what the link said of it, the QR code of the values
+ * an iPhone scans (iPhone app design, M8), and the devices ticked for a removal. The link decides; this holds what the page needs between two of its states.
  *
  * An answer applies to the form or the confirmation it was asked on: typing or leaving the page drops it, a
  * change of pane does not. While one is awaited no other page opens, so a refusal has its page to be read on.
  * An add or a removal that was asked stands whatever the page shows meanwhile.
  */
 import type { ArgOf, DeviceRow, DevicesState, Results } from "../../host-interface.ts";
+import { writeJoinCode } from "../../join-code.ts";
 import { FAILED } from "../form/sentences.ts";
 import { choices, type Refusal, refusalLine, removalLine } from "./devices-words.ts";
 import { createStore } from "./store.ts";
@@ -34,6 +35,8 @@ export interface DevicesPaneState {
   readonly page: Page;
   readonly owner: DevicePane;
   readonly handoff?: Handoff | undefined;
+  /** The PNG of the hand-over's join code, with the text it was drawn from: the Devices add page's. */
+  readonly qr?: { readonly text: string; readonly png: Uint8Array } | undefined;
   readonly pasted: string;
   readonly candidate?: Candidate | undefined;
   readonly refusal?: Refusal | undefined;
@@ -58,7 +61,12 @@ export interface DevicesCalls {
     request: ArgOf<"devices:confirm-removal">,
   ): Promise<Results["devices:confirm-removal"]>;
   handoff(): Promise<Results["devices:handoff"]>;
+  qr(text: string): Promise<Results["devices:qr"]>;
 }
+
+/** The text of the QR code of a hand-over. */
+const codeOf = ({ relayAddress, relayKey, person }: Handoff): string =>
+  writeJoinCode({ address: relayAddress, relayKey, person });
 
 /** The page `pane` shows: the one it opened, else its list. */
 export const pageIn = (state: DevicesPaneState, pane: DevicePane): Page =>
@@ -119,7 +127,27 @@ export function createDevicesModel(calls: DevicesCalls) {
 
   function askHandoff(): void {
     void calls.handoff().then(
-      (handoff) => store.set({ handoff: handoff ?? undefined }),
+      (handoff) => {
+        store.set({ handoff: handoff ?? undefined });
+        askQr();
+      },
+      () => {},
+    );
+  }
+
+  /** The QR code of the values held, for the Devices pane alone: a bot's machine scans nothing. */
+  function askQr(): void {
+    const { handoff, owner, qr } = store.get();
+    const text = handoff && codeOf(handoff);
+    if (qr !== undefined && qr.text !== text) store.set({ qr: undefined });
+    if (text === undefined || owner !== "Devices" || qr?.text === text) return;
+    void calls.qr(text).then(
+      (png) => {
+        // The values may have changed or gone meanwhile: the code is theirs or nobody's.
+        const held = store.get().handoff;
+        if (held && codeOf(held) === text) store.set({ qr: { text, png } });
+      },
+      // Not drawn: the three values are on the page, each with `Copy`.
       () => {},
     );
   }

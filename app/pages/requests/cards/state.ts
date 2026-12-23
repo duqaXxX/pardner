@@ -2,7 +2,8 @@
  * Where a card stands, in the order of the plan: ended, sending, not sent, not delivered, refused by the bot, asking, or waiting with no
  * button. And what a press and the call's end do to its entry. All pure: the answer store holds the entries and calls `host.send`.
  */
-import type { ArgOf, ChannelsState, DevicesState, Sent } from "../../../host-interface.ts";
+
+import type { ArgOf, ChannelsState, Device, DevicesState, Sent } from "../../../host-interface.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { answersOf, ownerRequest } from "../../shared/reading/derived.ts";
 import { type Hex, parseObject, refOfKey } from "../../shared/reading/ids.ts";
@@ -223,10 +224,15 @@ export function press(world: CardWorld, answer: Answer | undefined): AnswerEntry
 }
 
 /** The entry once the call answered, `undefined` for one that threw. */
-export function sendEnded(entry: AnswerEntry, sent: Sent | undefined): AnswerEntry {
+export function sendEnded(
+  entry: AnswerEntry,
+  sent: Sent | undefined,
+  device?: Device,
+): AnswerEntry {
   if (sent?.is === "queued")
     return { ...entry, send: { is: "queued", name: sent.name, listed: false } };
-  return { ...entry, send: { is: "failed", line: sent ? notSentWords(sent) : SEND_FAILED } };
+  const line = sent ? notSentWords(sent, device) : SEND_FAILED;
+  return { ...entry, send: { is: "failed", line } };
 }
 
 /**

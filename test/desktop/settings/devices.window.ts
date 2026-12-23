@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { writeJoinCode } from "../../../app/join-code.ts";
 import { problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -185,14 +186,29 @@ test("the add page gives the three values, each with Copy, and Check is off whil
   assert.deepEqual(await texts(page, ".pd-pane header p"), []);
   await body(
     page,
-    "On the new Mac, choose I already use Pardner on another device on its first screen, and give these three values.",
+    "On the new Mac or iPhone, choose I already use Pardner on another device on its first screen, and give these three values.",
   );
   await body(page, "The new device shows it when its values are set. Paste it here.");
-  await page.until("document.querySelector('.pd-settings-value')");
+  // The picture the main process drew shows as a blob image, which the content policy allows.
+  await page.until("document.querySelector('.pd-devices-qr')?.naturalWidth === 1");
+  assert.equal(
+    await page.eval("document.querySelector('.pd-devices-qr').src.startsWith('blob:')"),
+    true,
+  );
+  assert.deepEqual(await asked(page, "deviceQr"), [
+    {
+      text: writeJoinCode({
+        address: HANDOFF.relayAddress,
+        relayKey: HANDOFF.relayKey,
+        person: HANDOFF.person,
+      }),
+    },
+  ]);
   assert.deepEqual(await texts(page, ".pd-pane h3"), [
     "Relay address (RELAY_ADDRESS)",
     "Relay public key (RELAY_KEY)",
     "Person id (RELAY_OWNER)",
+    "Scan with your iPhone",
     "Pairing string",
   ]);
   assert.deepEqual(await texts(page, ".pd-settings-value"), Object.values(HANDOFF));
@@ -221,8 +237,10 @@ test("Check shows the candidate to compare, and Add adds it and returns to the l
     "Check that the device shows this name and this short form",
   ]);
   assert.deepEqual(await texts(page, ".pd-settings-actions button"), ["Cancel", "Add"]);
+  assert.equal(await page.eval("document.querySelector('.pd-devices-qr')"), null);
   await put("other");
   assert.equal(await noCandidate(), true, "typing takes the candidate back");
+  await page.until("document.querySelector('.pd-devices-qr') !== null");
   await button(page, "Check the pairing string");
   await candidate();
   await button(page, "Add this device");

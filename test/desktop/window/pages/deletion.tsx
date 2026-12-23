@@ -3,6 +3,7 @@ import "./problems.ts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import type { Sent } from "../../../../app/host-interface.ts";
 import { DeletionAlerts } from "../../../../app/pages/shared/deletion/alerts.tsx";

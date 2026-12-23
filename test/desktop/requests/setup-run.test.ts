@@ -379,6 +379,17 @@ test("the bot has not answered yet after the patience, and the next word starts 
   assert.equal(w.view.waiting, undefined, "an ended run leaves no clock behind");
 });
 
+test("a phone's screen, which is left by its back arrow, is not called a window", async () => {
+  const w = ready({ patience: 60_000 });
+  w.set({ presence: { light: "connected", present: [] } });
+  await w.submit();
+  assert.equal(
+    w.onScreen().waiting,
+    "mini is offline. Go back to keep your message in the composer.",
+  );
+  w.setup.stop();
+});
+
 test("a bot whose light is offline is said so at once, and the line follows the light", async () => {
   const w = ready({ patience: 60_000 });
   w.set({ presence: { light: "connected", present: [] } });
@@ -610,4 +621,14 @@ test("bypass added after a plan goes as /plan on, then /bypass on once the bot a
   await flow;
   assert.equal(w.sent.length, 2);
   assert.equal(w.closed, 1);
+});
+
+test("a set-up left while its last step is told closes nothing: on the phone another screen may be there", async () => {
+  const w = rig({ bound: [API, "untrusted", true], defaults: KNOWN });
+  w.whileStepping((step) => step === "done" && w.setup.stop());
+  const { flow } = await w.submit();
+  await w.answer(0, bound());
+  await flow;
+  assert.deepEqual(w.steps, ["started", "done"]);
+  assert.equal(w.closed, 0);
 });

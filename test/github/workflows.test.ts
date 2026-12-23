@@ -440,8 +440,9 @@ test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even whe
   const macJobs = [...jobs]
     .filter(([id, text]) => id !== reportId && /runs-on: macos-/.test(text))
     .map(([id]) => id);
-  assert.equal(macJobs.length, 4, "four jobs run the tests on macOS");
+  assert.equal(macJobs.length, 5, "five jobs run the tests on macOS");
   assert.ok(macJobs.includes("node-floor-tests"), "one of them is the run on the Node floor");
+  assert.ok(macJobs.includes("ios-tests"), "one of them is the iPhone app's");
   const needs = /^ {4}needs: \[(.*)\]\s*$/m
     .exec(job)?.[1]
     ?.split(",")
@@ -449,7 +450,7 @@ test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even whe
   assert.deepEqual(
     [...(needs ?? [])].sort(),
     [...macJobs].sort(),
-    "it needs every macOS job, and no other, in the inline form `needs: [a, b, c, d]`",
+    "it needs every macOS job, and no other, in the inline form `needs: [a, b, c, d, e]`",
   );
   // A skipped required check counts as passing: without `always()` a failed job would let this one be skipped.
   assert.match(job, /^ {4}if: always\(\)\s*$/m);
@@ -470,6 +471,29 @@ test("each test command runs in exactly one macOS job, `npm test` in the two tha
   assert.deepEqual(where("npm test").sort(), ["node-floor-tests", "node-tests"]);
   assert.deepEqual(where("npm run test:desktop -- --windows-only"), ["desktop-tests"]);
   assert.deepEqual(where("npm run test:electron-node"), ["electron-node-tests"]);
+});
+
+test("the iPhone job builds the app unsigned, runs both its test suites and checks the Release build", () => {
+  const job = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8")).get("ios-tests") ?? "";
+  // The runner image with the Xcode and the iOS 26 simulators the job takes.
+  assert.match(job, /^ {4}runs-on: macos-26$/m);
+  const steps = items(codeOf(job));
+  for (const command of [
+    /ios\/build\.sh -configuration Release -destination 'generic\/platform=iOS' .*CODE_SIGNING_ALLOWED=NO$/,
+    /xcodebuild test -project ios\/Pardner\.xcodeproj -scheme PardnerTests /,
+    /^node test\/support\/phone-e2e\.ts /,
+    /^sh \.github\/scripts\/check-ios-release\.sh .*Release-iphoneos.* .*Debug-iphonesimulator/,
+  ]) {
+    const found = steps.filter((step) =>
+      step.some((line) => entry(line)?.key === "run" && command.test(entry(line)?.value ?? "")),
+    );
+    assert.equal(found.length, 1, `one step runs ${command}`);
+    // The default limit is 360 minutes, and a simulator that hangs would take them all.
+    assert.ok(
+      found[0]?.some((line) => entry(line)?.key === "timeout-minutes"),
+      `${command} has a limit`,
+    );
+  }
 });
 
 /** The `npm test` step of a job, and whether it has a time limit: the default is 360 minutes. */

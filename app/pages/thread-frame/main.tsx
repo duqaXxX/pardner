@@ -5,6 +5,7 @@
 import { createRoot } from "react-dom/client";
 import type { HostApi } from "../../host-interface.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import { startStrip } from "./state.ts";
 import { Strip } from "./strip.tsx";

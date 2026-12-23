@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readRelay, relayAddress } from "../../../app/link/relay-address.ts";
+import { readJoinValues, readRelay, relayAddress } from "../../../app/link/relay-address.ts";
 import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { fill } from "./driver-rig.ts";
@@ -123,6 +123,20 @@ test("the form takes host:port and a bracketed IPv6 address, and a P-256 point a
     "zz".repeat(65),
   ])
     assert.equal(readRelay(nodePrimitives, "h:1", bad), "relayKey", bad);
+});
+
+test("the three values of a join read as one, and the first field that does not read is named", () => {
+  const good = { address: "h:1", relayKey: toHex(RELAY_KEY), person: "9F".repeat(32) };
+  const read = (change: Partial<typeof good>) =>
+    readJoinValues(nodePrimitives, { ...good, ...change });
+  assert.deepEqual(read({ person: ` ${good.person}\n` }), {
+    relay: { host: "h", port: 1, key: RELAY_KEY },
+    person: new Uint8Array(32).fill(0x9f),
+  });
+  assert.equal(read({ address: "h", relayKey: "", person: "" }), "address");
+  assert.equal(read({ relayKey: "04", person: "" }), "relayKey");
+  for (const person of ["", "9f".repeat(31), "9f".repeat(33), "zz".repeat(32)])
+    assert.equal(read({ person }), "person", person);
 });
 
 test("a Mac that is not paired refuses and writes nothing", async () => {

@@ -361,6 +361,10 @@ test("Add a bot opens the add page in the bot's words, and Devices keeps its lis
     page,
     "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here.",
   );
+  // A bot's machine scans nothing: no QR code is asked or drawn.
+  await page.until("document.querySelector('.pd-settings-value')");
+  assert.equal(await page.eval("document.querySelector('.pd-devices-qr')"), null);
+  assert.deepEqual(await asked(page, "deviceQr"), []);
   await page.click("nav button:nth-of-type(3)");
   await shows(page, "Devices");
   await page.click("nav button:nth-of-type(5)");

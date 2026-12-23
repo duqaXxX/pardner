@@ -1,0 +1,3 @@
+# What ios/build-resources.ts writes for the app to bundle; this file alone is kept.
+*
+!.gitignore

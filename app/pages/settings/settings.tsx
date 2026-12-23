@@ -4,13 +4,13 @@
  */
 import { type ReactNode, useEffect } from "react";
 import { Avatar } from "../shared/avatar.tsx";
-import { Gear, Person } from "../sidebar/icons.tsx";
+import { Gear, Info, Person } from "../sidebar/icons.tsx";
 import { AboutPane } from "./about.tsx";
 import { BotsPane } from "./bots.tsx";
 import { DevicesPane } from "./devices.tsx";
 import { GeneralPane } from "./general.tsx";
 import { host } from "./host.ts";
-import { Bell, Info, Laptop, Network } from "./icons.tsx";
+import { Bell, Laptop, Network } from "./icons.tsx";
 import { NotificationsPane } from "./notifications.tsx";
 import { ProfilePane } from "./profile.tsx";
 import { RelayPane } from "./relay.tsx";

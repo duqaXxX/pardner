@@ -241,7 +241,7 @@ does either use a global that a JavaScriptCore context lacks, such as `Buffer`, 
 still allow, `globalThis` and `SharedArrayBuffer`. The messages between the halves are those of
 `app/link-wire.ts`. On the Mac they pass between the two processes as objects. The iPhone's two
 contexts exchange only strings, so there they cross as text in the codec of `app/codec.ts`, JSON
-that carries bytes as base64.
+that carries bytes as base64 and keeps a `Map` and `undefined`.
 
 On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and the link is a utility process
 whose entry is `desktop/link-node/main.ts`. Both main processes wire `app/main/` through

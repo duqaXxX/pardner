@@ -23,7 +23,7 @@ import type { RecoveryReading, RelayEvent } from "./connection.ts";
 import type { PairingCore } from "./pairing.ts";
 import { PairingFault, type PairingLog, type PairingState } from "./pairing-store.ts";
 import { EntryRefused, RecoveryRefused, reason, sentence } from "./problem.ts";
-import { readHex, readRelay } from "./relay-address.ts";
+import { readJoinValues } from "./relay-address.ts";
 import { made, makeKeys, none, sheetContext } from "./setup.ts";
 import type { Handlers } from "./table.ts";
 
@@ -302,10 +302,9 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     const before = core.phase();
     const open = ["unpaired", "removed", "keys-missing"].includes(before.is);
     if (core.isShutDown || !open) return { refused: "notReady" as const };
-    const relay = readRelay(core.env.host.crypto, form.address, form.relayKey);
-    if (typeof relay === "string") return { refused: relay };
-    const person = readHex(form.person, 32);
-    if (!person) return { refused: "person" as const };
+    const values = readJoinValues(core.env.host.crypto, form);
+    if (typeof values === "string") return { refused: values };
+    const { relay, person } = values;
     const { earlier, made: keys, log } = carried(core, person);
     at(core, { is: "starting" }); // claimed before the first wait: a second start is refused
     core.cancelRequested = false;

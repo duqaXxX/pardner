@@ -1,17 +1,25 @@
 /**
  * The set-up window of a bot in a channel: the folder the bot works in, what its new threads start with, and the
- * button, which Return presses. It draws what `setupView` says and decides nothing.
+ * button, which Return presses. It draws what `setupView` says and decides nothing. A phone draws it as a screen.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { FormWindow } from "../../form/form-window.tsx";
-import { host } from "../../form/host.ts";
+import { FormScreen, useDoor } from "../../form/frame.ts";
 import type { Form } from "../../form/types.ts";
 import { Avatar } from "../../shared/avatar.tsx";
 import { botPictures } from "../../shared/reading/naming.ts";
 import { FILTER_PROMPT, setupView } from "./model.ts";
 import { StartPickers } from "./pickers.tsx";
 import { botSetup } from "./run.ts";
-import { openWorld } from "./world.ts";
+import { useOpenWorld } from "./world.ts";
 import "./setup.css";
 
 /** A path on one line, its start cut off when it does not fit: the end of it is what tells folders apart. */
@@ -25,23 +33,31 @@ function Path({ children }: { children: string }) {
 
 /** The window's content for `form`, with a run of its own for as long as it is open. */
 export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
+  const screen = useContext(FormScreen);
+  const host = useDoor();
+  const openScreenWorld = useOpenWorld();
   const [{ world, setup }] = useState(() => {
-    const world = openWorld();
-    return { world, setup: botSetup(form, { host, world }) };
+    const world = openScreenWorld();
+    const door = { host, world, ...(screen && { device: screen.device }) };
+    return { world, setup: botSetup(form, door) };
   });
   const state = useSyncExternalStore(setup.subscribe, setup.snapshot);
   const seen = useSyncExternalStore(world.subscribe, world.get);
-  const view = setupView(form, seen, state);
+  const view = setupView(form, seen, state, screen !== undefined);
   const field = useRef<HTMLInputElement>(null);
   const ids = { folder: useId() };
   const valuesOff = view.pickersOff !== undefined || !view.editing;
 
-  useEffect(() => field.current?.focus(), []);
+  // A phone's keyboard would cover the list: its field takes the focus when tapped.
+  const focuses = screen === undefined;
+  useEffect(() => {
+    if (focuses) field.current?.focus();
+  }, [focuses]);
   // The folder the window opens with is selected, as an AppKit field that takes the focus: typing replaces it and filters.
   const prefill = state.typed === undefined ? view.folder : "";
   useLayoutEffect(() => {
-    if (prefill !== "") field.current?.select();
-  }, [prefill]);
+    if (focuses && prefill !== "") field.current?.select();
+  }, [focuses, prefill]);
   useEffect(() => {
     // Return presses the button wherever the focus is, as a default action does; a field, a radio and a button act on their own.
     const onKey = (event: KeyboardEvent) => {
@@ -55,6 +71,8 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
     return () => {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("pagehide", setup.stop);
+      // A screen left, or replaced by another set-up, sends nothing more.
+      setup.stop();
     };
   }, [setup]);
 

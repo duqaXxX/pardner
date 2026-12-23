@@ -13,6 +13,7 @@ export const model = createDevicesModel({
   confirmAdd: (token) => host.confirmAdd({ token }),
   confirmRemoval: (request) => host.confirmRemoval(request),
   handoff: () => host.handoff(),
+  qr: (text) => host.deviceQr({ text }),
 });
 host.onDevices(model.apply);
 

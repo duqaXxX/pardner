@@ -29,6 +29,11 @@ export interface Offer {
 export const personDevices = (list: DevicesState): ReadonlySet<Hex> =>
   new Set(list.rows.map((row) => row.id));
 
+/** `personDevices` of what the link says, none before it named the devices. */
+export const linkDevices = (link: {
+  readonly devices?: DevicesState | undefined;
+}): ReadonlySet<Hex> => (link.devices ? personDevices(link.devices) : new Set());
+
 const working = (thread: Thread): boolean => threadState(thread) !== "idle";
 
 /** The root's deletion takes its thread (design 3.3): it lists the root alone. */

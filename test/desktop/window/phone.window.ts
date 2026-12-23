@@ -1,0 +1,1593 @@
+/**
+ * The phone's page on the fake host, at an iPhone's size (iPhone app design M6): what each screen
+ * draws of the link and what it asks of the host, which has only the phone's methods here as on the
+ * phone. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Json, Reading } from "../../../app/host-interface.ts";
+import { fromHex, type Hex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import type { Fixtures } from "../fake-host.ts";
+import { filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { pageEvent } from "../reading/history-rig.ts";
+import { computed } from "./components.ts";
+import { openPage, type Page } from "./page-driver.ts";
+import { testPages } from "./pages.ts";
+import {
+  CALLS,
+  CUT,
+  extras,
+  GENERAL,
+  LONG_COMMAND,
+  NOTES,
+  phoneDevices,
+  RATES,
+  RESTING,
+  RUNNING,
+  scene,
+  UNREAD_PROMPT,
+  WAITING,
+} from "./phone-scene.ts";
+import { calls, FIXTURES, frames, PREFS } from "./shell.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+  await page.resize(393, 852);
+});
+after(async () => {
+  await page.close();
+});
+
+const PHONE: Fixtures = {
+  ...FIXTURES,
+  appInfo: { name: "Pardner", version: "1", computerName: "iPhone", userName: "" },
+  prefs: PREFS,
+  draft: { text: "", files: [], generation: 0, window: false, entries: [] },
+  setDraft: { kept: true, generation: 1 },
+  send: { is: "queued", name: "0".repeat(32) },
+  sendDraft: { is: "sent", entry: "1", generation: 2 },
+  askStart: { is: "opened" },
+  windowContent: {
+    kind: "form",
+    form: { is: "start", channel: NOTES, bot: hexOf(4, 32) },
+  },
+  askSetup: { is: "opened" },
+  closeWindow: undefined,
+  deleteMessages: { is: "queued", name: "0".repeat(32) },
+  acknowledgeUndelivered: undefined,
+  join: {},
+  floor: null,
+  page: { is: "ended" },
+};
+
+const until = (selector: string) =>
+  page.until(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+const gone = (selector: string) =>
+  page.until(`document.querySelector(${JSON.stringify(selector)}) === null`);
+/** The top screen's text. */
+const shown = () =>
+  page.eval<string>(`document.querySelector("main:not([inert])")?.innerText ?? ""`);
+const on = (screen: string) => until(`main[data-screen="${screen}"]:not([inert])`);
+const tap = (selector: string) => page.click(`main:not([inert]) ${selector}`);
+
+/** The sheet of a new thread's settings has no cross: its `Cancel`. */
+const CANCEL = ".phone-start .pd-form-actions button:first-of-type";
+
+/** A fresh paired page on the channel list. */
+async function open(): Promise<void> {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:light", "connected");
+  await page.emit("link:devices", phoneDevices());
+  for (const event of scene(Date.now())) await page.emit("link:reading", event);
+  await listed();
+  await until('[data-screen="list"] .phone-section');
+}
+
+/** The history answers: with the scene's threads arrived, the list is read and the start cover goes. */
+async function listed(): Promise<void> {
+  await page.emit("link:reading", { is: "loaded" });
+  await until(".pd-cover[data-done]");
+}
+
+/** Nothing went wrong in the page: a call of a method the phone's bridge has not would be an uncaught error. */
+const clean = async () => assert.deepEqual(await page.eval("globalThis.__problems"), []);
+
+/** The arguments of the calls of `method`, once the page has made `count` of them. */
+async function asked<T>(method: string, count = 1): Promise<T[]> {
+  for (let left = 200; left > 0; left--) {
+    const made = (await calls(page, method)) as T[];
+    if (made.length >= count) return made;
+    await frames(page);
+  }
+  throw new Error(`${method} was not asked ${count} times`);
+}
+
+test("an unpaired phone offers the join alone and sends the values pasted", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "unpaired" });
+  await until(".pd-pairing button");
+  const buttons = await page.eval<string[]>(
+    `[...document.querySelectorAll(".pd-pairing button")].map((b) => b.textContent)`,
+  );
+  assert.deepEqual(buttons, ["I already use Pardner on another device"]);
+  await page.click(".pd-pairing button");
+  await until(".pd-pairing input[aria-label], .pd-pairing label");
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-pairing h1").textContent`),
+    "Add this iPhone to your devices",
+  );
+  const values = ["relay.example:7443", `04${"a".repeat(128)}`, "b".repeat(64), "Phone of alice"];
+  await page.eval(`document.querySelectorAll(".pd-pairing input")[0].focus()`);
+  for (const [at, value] of values.entries()) {
+    await page.eval(`document.querySelectorAll(".pd-pairing input")[${at}].select()`);
+    await page.type(value);
+  }
+  await page.click('.pd-pairing button[type="submit"]');
+  const [join] = await asked<{ address: string; name: string }>("join");
+  assert.equal(join?.address, "relay.example:7443");
+  await clean();
+});
+
+test("Scan QR code fills the form from the code read, and Share… hands on the pairing string", async () => {
+  const values = {
+    address: "alices-Mac-mini.local:7443",
+    relayKey: `04${"a".repeat(128)}`,
+    person: "b".repeat(64),
+  };
+  const fixtures: Fixtures = {
+    ...PHONE,
+    appInfo: { name: "Pardner", version: "1", computerName: "iPhone", userName: "", scans: true },
+    scanCode: { is: "scanned", text: "a code" },
+    readJoinCode: values,
+    shareText: undefined,
+  };
+  await page.load("phone.html", fixtures, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "unpaired" });
+  await until(".pd-pairing button");
+  await page.click(".pd-pairing button");
+  await until(".pd-pairing-wide button");
+  /** The buttons' row is filled from side to side. */
+  const filled = () =>
+    page.eval<boolean>(`(() => {
+      const row = document.querySelector(".pd-pairing-wide");
+      const buttons = [...row.children].map((b) => b.getBoundingClientRect().width);
+      const gap = parseFloat(getComputedStyle(row).columnGap);
+      const sum = buttons.reduce((a, b) => a + b, gap * (buttons.length - 1));
+      return Math.abs(sum - row.getBoundingClientRect().width) < 1;
+    })()`);
+  assert.equal(await filled(), true, "Scan QR code");
+  await page.click(".pd-pairing-wide button");
+  assert.deepEqual(await asked("readJoinCode"), [{ text: "a code" }]);
+  await page.until(`document.querySelector(".pd-pairing input").value !== ""`);
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll(".pd-pairing input")].map((i) => i.value)`),
+    [values.address, values.relayKey, values.person, "iPhone"],
+  );
+
+  const pairingString = "ab".repeat(200);
+  await page.emit("link:phase", {
+    is: "joining",
+    pairingString,
+    shortForm: "3f9a-1c02",
+    waiting: true,
+    name: "iPhone",
+  });
+  await until(".pd-pairing-string");
+  assert.equal(await filled(), true, "Copy and Share…");
+  await page.click(".pd-pairing-wide button:nth-of-type(2)");
+  assert.deepEqual(await asked("shareText"), [{ text: pairingString }]);
+  await clean();
+});
+
+test("the list has the tiles, the sections and channels, and each waiting or running session", async () => {
+  await open();
+  await until(".phone-section[aria-expanded]");
+  assert.equal(await page.eval(`document.querySelectorAll(".phone-under").length`), 0, "folded");
+  await tap(".phone-section[aria-expanded]");
+  await until(`[data-channel="${RATES}"]`);
+  const text = await shown();
+  for (const word of [
+    "Pardner",
+    "Waiting for you",
+    "Running",
+    "To verify",
+    "rates-engine",
+    "general",
+  ])
+    assert.ok(text.includes(word), `${word} in ${text}`);
+  await until(`.phone-under[data-thread="${WAITING}"]`);
+  await until(`.phone-under[data-thread="${RUNNING}"]`);
+  await gone(`.phone-under[data-thread="${RESTING}"]`);
+  await clean();
+});
+
+test("a tile opens the sessions of every channel, whose row opens its thread", async () => {
+  await open();
+  await tap(".phone-tile");
+  await on("sessions");
+  await until(`main[data-screen="sessions"] [data-thread="${WAITING}"]`);
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  const text = await shown();
+  assert.ok(text.includes("Fix rounding in the rates table"), text);
+  assert.ok(text.includes("#rates-engine · atlas"), text);
+  await tap('[aria-label="Back"]');
+  await on("sessions");
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await clean();
+});
+
+test("a reply in a thread is sent from its composer, and Stop sends the word", async () => {
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${RUNNING}"]`);
+  await on("thread");
+  await until("main:not([inert]) .pd-activity-stop");
+  await tap(".pd-activity-stop");
+  await page.until(
+    `document.querySelector("main:not([inert]) .pd-composer-field [contenteditable]") !== null`,
+  );
+  const stopped = await asked<{ message: { text: string } }>("send");
+  assert.equal(stopped.length, 1);
+  assert.equal(stopped[0]?.message.text, "/stop");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("and the totals");
+  await page.press("Enter");
+  await page.type("too");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  assert.equal((await calls(page, "sendDraft")).length, 0, "Return makes a line");
+  await tap(".pd-send");
+  const [posted] = await asked<{ place: { channel: string; thread?: string } }>("sendDraft");
+  assert.deepEqual(posted?.place, { channel: NOTES, thread: RUNNING });
+  await clean();
+});
+
+test("a thread folds its finished steps into a line, which a tap opens, and a step opens in place", async () => {
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await tap(".pd-fold-row");
+  await until('main:not([inert]) [data-line] [title^="Read"]');
+  await tap(`${await call("Update")} .pd-call-toggle`);
+  await until("main:not([inert]) .pd-thread-row[data-body] .pd-body");
+  await gone(".phone-sheet");
+  await clean();
+});
+
+/** The state the owner's app wrote on the session that `name` opens in `channel`. */
+const marked = (channel: Hex, name: number, state: string, position: number) => ({
+  ...messageView({
+    kind: 11,
+    sender: 2,
+    name: position,
+    position,
+    time: Date.now(),
+    text: { state },
+    thread: [2, name],
+    re: [2, 0xf0],
+    field: { slot: "state", senderKind: "app" },
+  }),
+  channel: fromHex(channel),
+});
+
+test("the sessions screen groups by state as the Mac's board, its rows with no state tag", async () => {
+  await openAll();
+  await page.emit("link:reading", {
+    is: "delivered",
+    views: [marked(RATES, 0x60, "publish", 700), marked(RATES, 0xa0, "verify", 701)] as unknown[],
+  } as Reading);
+  await tap(".phone-tile");
+  await on("sessions");
+  await until(`main:not([inert]) [data-thread="${RESTING}"]`);
+  const headings = await page.eval<string[]>(
+    `[...document.querySelectorAll("main:not([inert]) h2.phone-heading")].map((h) => h.textContent)`,
+  );
+  assert.deepEqual(headings, ["Waiting for you", "Running", "To verify", "To publish", "Active"]);
+  for (const thread of [RESTING, CUT]) {
+    const row = await page.text(`main:not([inert]) [data-thread="${thread}"]`);
+    assert.ok(!/To (publish|verify)/.test(row), row);
+  }
+  await clean();
+});
+
+test("a channel opens on its conversation and composer", async () => {
+  await open();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer");
+  assert.ok((await shown()).includes("Lunch at one?"));
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("yes");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  assert.equal((await asked("sendDraft")).length, 1);
+  await clean();
+});
+
+test("a new thread's message opens the settings screen, and leaving it says so", async () => {
+  await open();
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${NOTES}"]`);
+  await on("channel");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("@bru");
+  await until(".pd-bot-list .pd-bot");
+  await page.press("Enter");
+  await page.type("plan the beds");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  await on("form");
+  assert.equal((await calls(page, "closeWindow")).length, 0);
+  await tap(CANCEL);
+  await on("channel");
+  assert.equal((await asked("closeWindow")).length, 1);
+  await clean();
+});
+
+test("a pairing that ends takes the screens away and ends an open form", async () => {
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await page.emit("link:phase", { is: "starting" });
+  await frames(page);
+  await on("thread");
+  await page.emit("link:phase", { is: "removed" });
+  await until(".pd-gate");
+  await gone("main");
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-pairing h1").textContent`),
+    "This iPhone was removed from your devices",
+  );
+  await clean();
+});
+
+test("a pairing that ends with a form open ends the form in the main half", async () => {
+  await open();
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${NOTES}"]`);
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("@bru");
+  await until(".pd-bot-list .pd-bot");
+  await page.press("Enter");
+  await page.type("plan the beds");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  await on("form");
+  await page.emit("link:phase", { is: "unpaired" });
+  await until(".pd-gate");
+  assert.equal((await asked("closeWindow")).length, 1);
+  await clean();
+});
+
+/** A deletion as the link delivers it: of a whole channel, or of the messages it covers. */
+const deletion = (channel: string, covered?: { device: string; name: string }[]): Reading => ({
+  is: "delivered",
+  views: [
+    {
+      do: "deletion",
+      channel: fromHex(channel as Hex),
+      scope: covered ? "messages" : "channel",
+      covered: (covered ?? []).map((ref) => ({
+        device: fromHex(ref.device as Hex),
+        name: fromHex(ref.name as Hex),
+      })),
+    },
+  ] as unknown as Json[],
+});
+
+test("a thread deleted under its screen goes back to the screen before", async () => {
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  const covered = Array.from({ length: 16 }, (_, at) => [
+    { device: "02".repeat(32), name: (0x20 + at).toString(16).repeat(16) },
+    { device: "03".repeat(32), name: (0x20 + at).toString(16).repeat(16) },
+  ]).flat();
+  await page.emit("link:reading", deletion(RATES, covered));
+  await on("sessions");
+  await clean();
+});
+
+test("a channel deleted takes its screens away", async () => {
+  await open();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await page.emit("link:reading", deletion(GENERAL));
+  await on("list");
+  await clean();
+});
+
+/** What the main half tells of the sends of `channel`'s composer. */
+const drafted = (channel: Hex, entries: Record<string, unknown>[]) =>
+  page.emit("composer:changed", {
+    place: { channel },
+    state: {
+      text: "",
+      files: [],
+      generation: 2,
+      window: false,
+      entries: entries as never,
+    },
+  });
+
+const SENT = hexOf(0x77, 16);
+/** The person's own prompt read back under the name it was queued under. */
+const readBack = (channel: Hex): Reading => ({
+  is: "delivered",
+  views: [
+    {
+      ...messageView({
+        kind: 2,
+        sender: 2,
+        name: 0x77,
+        position: 900,
+        time: Date.now(),
+        to: 4,
+        text: { text: "plan the beds" },
+      }),
+      channel: fromHex(channel),
+    },
+  ] as unknown as Json[],
+});
+
+/** The channel of `NOTES`, its composer drawn. */
+async function writing(): Promise<void> {
+  await open();
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${NOTES}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer");
+  await frames(page);
+}
+
+const prompt = { id: "e1", text: "plan the beds", label: "04".repeat(32) };
+test("a send that was not queued opens no thread", async () => {
+  await writing();
+  await drafted(NOTES, [{ ...prompt, phase: "calling" }]);
+  await drafted(NOTES, [{ ...prompt, phase: "failed", line: "No relay" }]);
+  await frames(page);
+  await on("channel");
+  await clean();
+});
+
+test("a send in a channel opens the thread it starts", async () => {
+  await writing();
+  await drafted(NOTES, [{ ...prompt, phase: "calling" }]);
+  await drafted(NOTES, [{ ...prompt, phase: "queued", name: SENT }]);
+  await frames(page);
+  await on("channel");
+  await page.emit("link:reading", readBack(NOTES));
+  await on("thread");
+  assert.ok((await shown()).includes("plan the beds"));
+  await tap('[aria-label="Back"]');
+  await on("channel");
+  await clean();
+});
+
+test("a send from the settings screen opens its thread under it", async () => {
+  await writing();
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("@bru");
+  await until(".pd-bot-list .pd-bot");
+  await page.press("Enter");
+  await page.type("plan the beds");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  await on("form");
+  await drafted(NOTES, [{ ...prompt, phase: "calling" }]);
+  await drafted(NOTES, [{ ...prompt, phase: "queued", name: SENT }]);
+  await page.emit("link:reading", readBack(NOTES));
+  await until('main[data-screen="thread"]');
+  await on("form");
+  assert.equal((await calls(page, "closeWindow")).length, 0, "main ends its own form");
+  await tap(CANCEL);
+  await on("thread");
+  await clean();
+});
+
+test("a channel left before the answer is not followed", async () => {
+  await writing();
+  await drafted(NOTES, [{ ...prompt, phase: "calling" }]);
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await drafted(NOTES, [{ ...prompt, phase: "queued", name: SENT }]);
+  await page.emit("link:reading", readBack(NOTES));
+  await frames(page);
+  await on("list");
+  await clean();
+});
+
+/** The channel of `GENERAL`, whose word's reply has a sheet, with a mention on its way there. */
+async function sending(): Promise<void> {
+  await openAll();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-answered .pd-call-hook");
+  await drafted(GENERAL, [{ ...prompt, phase: "calling" }]);
+  await frames(page);
+}
+
+/** The mention of `sending` is queued and read back: its thread is now held. */
+async function arrives(): Promise<void> {
+  await drafted(GENERAL, [{ ...prompt, phase: "queued", name: SENT }]);
+  await page.emit("link:reading", readBack(GENERAL));
+  for (let i = 0; i < 10; i++) await frames(page);
+}
+
+test("a sent thread does not come up over a reply's sheet opened meanwhile", async () => {
+  await sending();
+  await tap(".pd-answered .pd-call-hook");
+  await until(".phone-sheet[open]");
+  await arrives();
+  // A thread pushed now would hide the channel with its modal sheet still open, and nothing would answer a touch.
+  await on("channel");
+  await tap('.phone-sheet [aria-label="Close"]');
+  await gone(".phone-sheet");
+  await clean();
+});
+
+test("a sent thread does not slide under the channel's settings opened meanwhile", async () => {
+  await sending();
+  await tap('[aria-label="Channel Settings"]');
+  await on("settings");
+  await arrives();
+  await tap('[aria-label="Back"]');
+  await on("channel");
+  await clean();
+});
+
+/** The two sides of what `selector` draws of a message of the person's own: its mark, its head and where its words stand. */
+const own = (selector: string) =>
+  page.eval<{ mark: number; head: string; words: number; list: number }>(
+    `(() => {
+      const msg = document.querySelector("main:not([inert]) " + ${JSON.stringify(selector)});
+      const mark = msg.querySelector(".pd-msg-mark .pd-avatar");
+      return {
+        mark: mark ? mark.getBoundingClientRect().width : 0,
+        head: msg.querySelector(".pd-msg-name")?.checkVisibility() ? msg.querySelector(".pd-msg-name").textContent : "",
+        words: msg.querySelector(".pd-msg-column").getBoundingClientRect().left,
+        list: msg.getBoundingClientRect().left,
+      };
+    })()`,
+  );
+
+test("in a channel a message of the person's own is drawn as on the desktop, on its way too", async () => {
+  await open();
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${RATES}"]`);
+  await until("main:not([inert]) .pd-composer");
+  await drafted(RATES, [{ id: "e1", text: "yes", phase: "calling" }]);
+  await until("main:not([inert]) .pd-pending .pd-msg");
+  const posted = `.pd-block[data-message="${RESTING}"] .pd-msg`;
+  for (const selector of [posted, ".pd-pending .pd-msg"]) {
+    const drawn = await own(selector);
+    assert.equal(drawn.mark, 36, `${selector}: the mark`);
+    assert.notEqual(drawn.head, "", `${selector}: the name`);
+    assert.equal(drawn.words - drawn.list, 48, `${selector}: the words stand beside the mark`);
+  }
+  // A thread's summary stands under the words, as on the desktop.
+  const [summary, words] = await page.eval<[number, number]>(
+    `[".pd-summary", ".pd-msg-column"].map((s) => document.querySelector('main:not([inert]) .pd-block[data-message="${RESTING}"] ' + s).getBoundingClientRect().left)`,
+  );
+  assert.equal(summary, words);
+  await clean();
+});
+
+test("the start cover stays until the list is read, and goes once", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:devices", phoneDevices());
+  const events = scene(Date.now());
+  for (const event of events.slice(0, -1)) await page.emit("link:reading", event);
+  await until('[data-screen="list"] .phone-section');
+  const covering = () =>
+    page.eval<[boolean, boolean]>(
+      `[!document.querySelector(".pd-cover").hasAttribute("data-done"), document.querySelector("main").inert]`,
+    );
+  assert.deepEqual(await covering(), [true, true], "before the history answers");
+  await page.emit("link:reading", { is: "loaded" });
+  await frames(page);
+  assert.deepEqual(await covering(), [true, true], "threads of the start are still on their way");
+  await page.emit("link:reading", events.at(-1) as Reading);
+  await until(".pd-cover[data-done]");
+  assert.deepEqual(await covering(), [false, false]);
+  // A new connection reads the sequence again: the cover does not come back.
+  await page.emit("link:reading", { is: "reset" });
+  await frames(page);
+  assert.deepEqual(await covering(), [false, false], "after a new connection");
+  await clean();
+});
+
+test("a launch shows the cover while the link starts, not the pairing's words", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until(".pd-cover:not([data-done])");
+  assert.equal(await page.eval(`document.querySelector(".pd-pairing")`), null);
+  await clean();
+});
+
+test("a link that starts again keeps the join form and what was typed in it", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "unpaired" });
+  await until(".pd-pairing button");
+  await page.click(".pd-pairing button");
+  await until(".pd-pairing input");
+  await page.click(".pd-pairing input");
+  await page.type("relay.example:7443");
+  await page.emit("link:phase", { is: "starting" });
+  await frames(page);
+  await page.emit("link:phase", { is: "unpaired" });
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-pairing input")?.value ?? "gone"`),
+    "relay.example:7443",
+  );
+  await clean();
+});
+
+test("in a thread the person's own messages are drawn as in a channel, with their mark and name", async () => {
+  await openThread(CALLS);
+  // The thread's first message is its prompt, the person's own.
+  const selector = ".pd-msg";
+  await until(`main:not([inert]) ${selector}`);
+  const drawn = await own(selector);
+  assert.equal(drawn.mark, 32, "a thread's mark");
+  assert.notEqual(drawn.head, "", "the name");
+  assert.equal(drawn.words - drawn.list, 42, "the words stand beside the mark");
+  await clean();
+});
+
+test("the start cover goes when no read will end", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await until(".pd-cover:not([data-done])");
+  await page.emit("link:reading", { is: "unreached" });
+  await until(".pd-cover[data-done]");
+  await clean();
+});
+
+/** The keyboard as the page reads it: the screens take `height` and the root says so. */
+const keyboard = (height: number) =>
+  page.eval(
+    `document.documentElement.style.setProperty("--phone-height", "${height}px"), document.documentElement.toggleAttribute("data-keyboard", true)`,
+  );
+
+const rect = (selector: string) =>
+  page.eval<{ top: number; bottom: number; left: number; right: number; height: number }>(
+    `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`,
+  );
+
+test("the session settings and the task list open above the keyboard", async () => {
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${RUNNING}"]`);
+  await on("thread");
+  await until("main:not([inert]) .pd-activity-open");
+  await keyboard(470);
+  for (const [button, sheet] of [
+    ['[aria-label="Session settings"]', ".pd-settings"],
+    [".pd-activity-open", ".pd-tasks"],
+  ] as const) {
+    await tap(button);
+    await until(`main:not([inert]) ${sheet}:popover-open`);
+    const { top, bottom } = await rect(`main:not([inert]) ${sheet}`);
+    assert.ok(top >= 0 && bottom <= 470, `${sheet}: ${top} to ${bottom}`);
+    await page.press("Escape");
+    await gone(`main:not([inert]) ${sheet}:popover-open`);
+  }
+  await clean();
+});
+
+/** A paired page with the extra sessions, its history read from a link that answers no page. */
+async function openAll(
+  floor: number | null = null,
+  read: Fixtures["page"] = { is: "ended" },
+): Promise<void> {
+  await page.load("phone.html", { ...PHONE, floor, page: read }, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:light", "connected");
+  await page.emit("link:devices", phoneDevices());
+  for (const event of scene(Date.now())) await page.emit("link:reading", event);
+  await page.emit("link:reading", extras(Date.now()));
+  await page.emit("link:reading", { is: "loaded" });
+  await until('[data-screen="list"] .phone-section');
+}
+
+test("the history follows the screen: a thread is asked, and dropped on the way back", async () => {
+  await openAll();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await asked("floor", 1);
+  await page.until("true");
+  for (let i = 0; i < 20; i++) await frames(page);
+  const roots = ((await calls(page, "floor")) as { root?: unknown }[]).filter((one) => one.root);
+  assert.ok(roots.length > 0, "the thread on screen is read");
+  const before = (await calls(page, "drop")).length;
+  await tap('[aria-label="Back"]');
+  await on("sessions");
+  const dropped = await asked<{ channel: string; keep: unknown[] }>("drop", before + 1);
+  assert.equal(dropped.at(-1)?.channel, RATES);
+  await clean();
+});
+
+/** The sessions screen's row of `thread`, opened. */
+async function openThread(thread: string): Promise<void> {
+  await openAll();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${thread}"]`);
+  await on("thread");
+}
+
+test("a session the bot lost or never ran says so", async () => {
+  await openAll();
+  await tap(".phone-tile");
+  await on("sessions");
+  for (const [thread, word] of [
+    [CUT, "Interrupted"],
+    [UNREAD_PROMPT, "Not run"],
+  ] as const) {
+    await until(`main:not([inert]) [data-thread="${thread}"]`);
+    const text = await page.text(`main:not([inert]) [data-thread="${thread}"]`);
+    assert.ok(text.includes(word), `${word} in ${text}`);
+  }
+  await clean();
+});
+
+/** The open sheet's text. */
+const sheet = () => page.eval<string>(`document.querySelector(".phone-sheet[open]").innerText`);
+const closeSheet = async () => {
+  await tap('.phone-sheet [aria-label="Close"]');
+  await gone(".phone-sheet");
+};
+/** The row of the thread's call whose head holds `words`. */
+const call = async (words: string) => {
+  // The words go in alone: a value spliced into a function's code reads as injection (CodeQL).
+  await page.eval(`globalThis.wanted = ${JSON.stringify(words)}`);
+  await page.eval(
+    `[...document.querySelectorAll("main:not([inert]) [data-line] .pd-call")].find((e) => e.textContent.includes(globalThis.wanted)).setAttribute("data-wanted", "")`,
+  );
+  return "[data-wanted]";
+};
+
+test("a tap opens a call's command in place, as the bot sent it, wrapped", async () => {
+  await openThread(CALLS);
+  await tap(`${await call("npm run export")} .pd-call-toggle`);
+  const input = "main:not([inert]) .pd-detail-input";
+  await until(input);
+  assert.ok((await page.text(input)).includes(LONG_COMMAND), await page.text(input));
+  assert.ok(
+    await page.eval(
+      `(() => { const e = document.querySelector("${input}"); return e.scrollWidth <= e.clientWidth; })()`,
+    ),
+    "the command wraps",
+  );
+  await gone(".phone-sheet");
+  await clean();
+});
+
+test("a message and an agent's reply open in place, a hook's words whole in a sheet", async () => {
+  await openThread(CALLS);
+  for (const [words, end] of [
+    ["SendMessage", "LAST-WORD"],
+    ["Agent replied", "AGENT-END"],
+  ] as const) {
+    const row = await call(words);
+    await tap(`${row} .pd-call-toggle`);
+    await until(`main:not([inert]) ${row} .pd-detail-prose`);
+    const text = await page.text(`main:not([inert]) ${row}`);
+    assert.ok(text.includes(end), `${end}: ${text}`);
+    await page.eval(`document.querySelector("[data-wanted]").removeAttribute("data-wanted")`);
+  }
+  await tap(".pd-call-hook");
+  await until(".phone-sheet[open]");
+  assert.ok((await sheet()).includes("HOOK-END"), await sheet());
+  await closeSheet();
+  await clean();
+});
+
+/** The top and the bottom of what a finger reaches of each element of `selector`: its box, and its `::after` past it. */
+const targets = (selector: string) =>
+  page.eval<[number, number][]>(
+    `[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => {
+      const box = e.getBoundingClientRect();
+      const after = getComputedStyle(e, "::after");
+      const past = (side) => after.content === '""' && after.position === "absolute" ? -parseFloat(after[side]) : 0;
+      return [box.top - past("top"), box.bottom + past("bottom")];
+    })`,
+  );
+
+/** Fails where a row that opens has a target under WCAG's 24 points, or where an end of its target answers another element. */
+const reached = async () => {
+  const rows = "main:not([inert]) .phone-thread :is(.pd-call-toggle, .pd-fold-row)";
+  const boxes = await targets(rows);
+  assert.ok(boxes.length > 1, `${boxes.length} targets`);
+  for (const [top, bottom] of boxes) assert.ok(bottom - top >= 23.5, JSON.stringify(boxes));
+  const missed = await page.eval<string[]>(
+    `[...document.querySelectorAll(${JSON.stringify(rows)})].flatMap((e) => {
+      e.scrollIntoView({ block: "center" });
+      const box = e.getBoundingClientRect();
+      const after = getComputedStyle(e, "::after");
+      const ends = [box.top + parseFloat(after.top) + 1.5, box.bottom - parseFloat(after.bottom) - 1.5];
+      return ends.filter((y) => document.elementFromPoint(box.left + 20, y) !== e).map((y) => e.textContent + " at " + (y - box.top));
+    })`,
+  );
+  assert.deepEqual(missed, []);
+};
+
+/** Fails where one target of the thread's rows covers the next. */
+const apart = async () => {
+  const boxes = await targets(
+    "main:not([inert]) :is(.pd-call-toggle, .pd-call-hook, .pd-fold-row, .pd-detail-more)",
+  );
+  assert.ok(boxes.length > 1, `${boxes.length} targets`);
+  for (let at = 1; at < boxes.length; at++)
+    assert.ok((boxes[at]?.[0] ?? 0) >= (boxes[at - 1]?.[1] ?? 0) - 0.5, JSON.stringify(boxes));
+};
+
+test("no row's target covers another's, in an open summary and over a hook's row", async () => {
+  await openThread(CALLS);
+  await reached();
+  assert.ok((await rect("main:not([inert]) .pd-call-hook")).height >= 44);
+  await tap(`${await call("npm run export")} .pd-call-toggle`);
+  await apart();
+  await reached();
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await tap(".pd-fold-row");
+  await tap(`${await call("Update")} .pd-call-toggle`);
+  await apart();
+  await reached();
+  // A step of a summary that draws its output under its own head.
+  await tap(`${await call("Grep")} .pd-call-toggle`);
+  await reached();
+  await clean();
+});
+
+test("a wide table is scrolled to its last column", async () => {
+  await openThread(CALLS);
+  await until("main:not([inert]) .pd-md-table");
+  const [card, cell, scrolls, overflow] = await page.eval<[number, number, boolean, string]>(
+    `(() => { const card = document.querySelector("main:not([inert]) .pd-md-table");
+      const wider = card.scrollWidth > card.clientWidth;
+      card.scrollLeft = card.scrollWidth;
+      return [card.getBoundingClientRect().right, card.querySelector("tbody td:last-child").getBoundingClientRect().right, wider, getComputedStyle(card).overflowX]; })()`,
+  );
+  assert.ok(scrolls, "the card is narrower than its table");
+  // A script scrolls a hidden overflow too: the owner's finger does not.
+  assert.match(overflow, /^(auto|scroll)$/);
+  assert.ok(card <= 393, `the card is on the screen: ${card}`);
+  assert.ok(cell <= card + 1, `the last cell: ${cell} of ${card}`);
+  await clean();
+});
+
+test("the parts of a long preview follow one another under its row", async () => {
+  await openThread(CALLS);
+  await tap(`${await call("Write")} .pd-call-toggle`);
+  await tap(".pd-body-fold");
+  const parts = "main:not([inert]) .pd-body";
+  await page.until(`document.querySelectorAll("${parts}").length > 1`);
+  const bodies = await page.eval<[number, number][]>(
+    `[...document.querySelectorAll("${parts}")].map((e) => [e.getBoundingClientRect().top, e.getBoundingClientRect().bottom])`,
+  );
+  for (let at = 1; at < bodies.length; at++)
+    assert.ok((bodies[at]?.[0] ?? 0) >= (bodies[at - 1]?.[1] ?? 0) - 0.5, JSON.stringify(bodies));
+  await gone(".phone-sheet");
+  await clean();
+});
+
+test("a sheet's ground is not a code block's, in either theme", async () => {
+  await openThread(CALLS);
+  await tap(".pd-call-hook");
+  await until(".phone-sheet[open]");
+  for (const theme of ["light", "dark"]) {
+    await page.eval(`document.documentElement.setAttribute("data-theme", "${theme}")`);
+    assert.notEqual(
+      await page.style(".phone-sheet-box", "background-color"),
+      await computed(page, "background-color", "var(--color-code-bg)"),
+      theme,
+    );
+  }
+  await clean();
+});
+
+test("a folded section marks what it hides: a reply not read, and a count on its way", async () => {
+  await open();
+  await gone(".phone-section .pd-dot");
+  await page.emit("link:reading", {
+    is: "delivered",
+    views: [
+      {
+        ...messageView({
+          kind: 5,
+          sender: 3,
+          name: 0x78,
+          position: 901,
+          time: Date.now() + 1000,
+          re: [2, 0x60],
+          thread: [2, 0x60],
+          text: { thread: RESTING, markdown: "And the totals too." },
+        }),
+        channel: fromHex(RATES),
+      },
+    ] as unknown as Json[],
+  });
+  await until(".phone-section .pd-dot");
+  // The list stands on the sidebar's ground: its dots take the sidebar's brand colour, in either theme.
+  for (const theme of ["light", "dark"]) {
+    await page.eval(`document.documentElement.setAttribute("data-theme", "${theme}")`);
+    assert.equal(
+      await page.style(".phone-section .pd-dot", "background-color"),
+      await computed(page, "background-color", "var(--color-side-brand)"),
+      theme,
+    );
+  }
+  await page.emit("link:reading", {
+    is: "coming",
+    value: { do: "coming", all: false, channels: [fromHex(NOTES)] } as unknown as Json,
+  });
+  await until(".phone-section .pd-spinner");
+  assert.equal(await page.eval(`document.querySelectorAll(".phone-section .pd-badge").length`), 0);
+  await clean();
+});
+
+test("a channel whose bot has not said how its threads start says that", async () => {
+  await openAll();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  const sub = await page.text("main:not([inert]) .phone-nav-sub");
+  assert.ok(sub.includes("New threads: not known yet"), sub);
+  await clean();
+});
+
+const STATUS = '[data-chip="state"]';
+const block = (thread: string) => `main:not([inert]) .pd-block[data-message="${thread}"]`;
+/** The statuses the open menu has ticked. */
+const ticked = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll('main:not([inert]) [role="menuitemcheckbox"][aria-checked="true"]')].map((e) => e.lastChild.textContent)`,
+  );
+/** The calls that asked the channel's own list of `RATES`, a thread's left out. */
+const listAsks = async () =>
+  ((await calls(page, "page")) as { channel: string; root?: unknown; open?: boolean }[]).filter(
+    (one) => one.channel === RATES && one.root === undefined,
+  );
+
+test("a thread opened from the sessions screen reads its channel with Done", async () => {
+  await openThread(WAITING);
+  await asked("page", 1);
+  for (let i = 0; i < 20; i++) await frames(page);
+  const asks = await listAsks();
+  assert.ok(asks.length > 0 && asks.every((one) => one.open !== true), JSON.stringify(asks));
+  await clean();
+});
+
+test("a channel hides its Done threads until Done is ticked, and reads them only then", async () => {
+  await openAll();
+  await page.emit("link:reading", {
+    is: "delivered",
+    views: [marked(RATES, 0x60, "done", 702)] as unknown[],
+  } as Reading);
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${RATES}"]`);
+  await on("channel");
+  await until(block(WAITING));
+  await gone(block(RESTING));
+  await asked("page", 1);
+  for (let i = 0; i < 10; i++) await frames(page);
+  const before = await listAsks();
+  assert.ok(before.length > 0 && before.every((one) => one.open === true), JSON.stringify(before));
+
+  await tap(STATUS);
+  assert.deepEqual(await ticked(), ["Active", "To verify", "To publish"]);
+  // The menu is on the screen, its entries a finger high.
+  const menu = await rect("main:not([inert]) .pd-results-chip-menu");
+  assert.ok(menu.left >= 0 && menu.right <= 393, `${menu.left} to ${menu.right}`);
+  const done = 'main:not([inert]) [role="menuitemcheckbox"]:last-child';
+  assert.ok((await rect(done)).height >= 44);
+  await page.click(done);
+  await until(block(RESTING));
+  await until(`main:not([inert]) ${STATUS}[data-marked]`);
+  for (let i = 0; i < 10; i++) await frames(page);
+  const after = await listAsks();
+  assert.ok(
+    after.slice(before.length).some((one) => one.open !== true),
+    `the channel is read with Done: ${JSON.stringify(after)}`,
+  );
+
+  // Each channel keeps its own ticks.
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until(`main:not([inert]) ${STATUS}`);
+  await gone(`main:not([inert]) ${STATUS}[data-marked]`);
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await tap(`[data-channel="${RATES}"]`);
+  await on("channel");
+  await until(block(RESTING));
+  await clean();
+});
+
+test("the sessions screen says it is loading, then that there is none", async () => {
+  await page.load("phone.html", { ...PHONE, page: { is: "ended" } }, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:light", "connected");
+  await listed();
+  await until('[data-screen="list"] .phone-tile');
+  await tap(".phone-tile");
+  await on("sessions");
+  await until('main:not([inert]) [aria-label="Loading sessions"]');
+  await page.emit("link:reading", { is: "states" });
+  await page.emit("link:reading", {
+    is: "coming",
+    value: { do: "coming", all: false, channels: [] } as unknown as Json,
+  });
+  await until("main:not([inert]) .pd-board-none");
+  assert.ok((await shown()).includes("No sessions yet"));
+  await clean();
+});
+
+test("the pairing string is large enough that a tap zooms nothing", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", {
+    is: "joining",
+    pairingString: "pardner-join:abc",
+    shortForm: "3f9a-1c02",
+    waiting: true,
+    name: "Phone",
+  });
+  await until(".pd-pairing-string");
+  assert.ok(Number.parseFloat(await page.style(".pd-pairing-string", "font-size")) >= 16);
+  await clean();
+});
+
+/** A request's card on the thread of `WAITING`, the permission of `scene`. */
+const CARD = "main:not([inert]) .pd-card";
+
+test("a request's card in a thread is answered from the phone", async () => {
+  await openThread(WAITING);
+  await until(`${CARD} .pd-card-actions button`);
+  const text = await shown();
+  assert.ok(text.includes("Allow this command?"), text);
+  assert.ok(text.includes("node scripts/invoice-totals.js"), text);
+  for (const button of ["1", "2"]) {
+    const { height } = await rect(`${CARD} .pd-card-actions button:nth-child(${button})`);
+    assert.ok(height >= 44, `button ${button}: ${height}`);
+  }
+  await tap(".pd-card-actions button:nth-child(1)");
+  const [reply] = await asked<{ message: Record<string, unknown> }>("send");
+  assert.equal(reply?.message.is, "reply");
+  assert.equal(reply?.message.channel, RATES);
+  assert.deepEqual(reply?.message.answer, { type: "permission", allow: true });
+  await until(`${CARD} .pd-card-actions button:disabled`);
+  assert.ok((await shown()).includes("Sending\u2026"));
+  // The answer on its way is kept above the screen: the thread left and opened again says it.
+  await tap('[aria-label="Back"]');
+  await on("sessions");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await until(`${CARD} .pd-card-actions button:disabled`);
+  assert.equal((await calls(page, "send")).length, 1);
+  await clean();
+});
+
+/** A question of atlas's, the second card of the thread of `WAITING`. */
+const question = (): Reading => ({
+  is: "delivered",
+  views: [
+    messageView({
+      kind: 9,
+      sender: 3,
+      name: 0x2f,
+      position: 960,
+      time: Date.now(),
+      re: [2, 0x20],
+      thread: [2, 0x20],
+      text: {
+        thread: WAITING,
+        title: "Which rounding?",
+        request: {
+          type: "question",
+          questions: [
+            {
+              header: "Rounding",
+              text: "Which rounding should the table use?",
+              multiSelect: false,
+              options: [{ label: "Half up" }, { label: "Half even" }],
+            },
+          ],
+        },
+      },
+    }),
+  ].map((view) => ({ ...view, channel: fromHex(RATES) })) as unknown as Json[],
+});
+
+test("a question is answered from the phone", async () => {
+  await openThread(WAITING);
+  await page.emit("link:reading", question());
+  await until("main:not([inert]) .pd-card-option");
+  for (const part of [".pd-card-option", ".pd-card-other"]) {
+    const { height } = await rect(`main:not([inert]) ${part}`);
+    assert.ok(height >= 44, `${part}: ${height}`);
+  }
+  assert.ok(
+    ((await page.eval(
+      `parseFloat(getComputedStyle(document.querySelector("main:not([inert]) .pd-card-other")).fontSize)`,
+    )) as number) >= 16,
+  );
+  await tap(".pd-card-option");
+  // The permission card stands above.
+  await tap(".pd-card:has(.pd-card-option) .pd-card-actions button:first-child");
+  const [reply] = await asked<{ message: Record<string, unknown> }>("send");
+  assert.equal(reply?.message.is, "reply");
+  assert.partialDeepStrictEqual(reply?.message.answer, { type: "question" });
+  await clean();
+});
+
+/** `ATLAS` or `BRUNO` as it tells the app what a set-up and a new thread's settings offer. */
+const profile = (bot: number, name: string): Reading => ({
+  is: "profile",
+  value: {
+    do: "profile",
+    bot: filled(bot, 32),
+    profile: {
+      name,
+      start: true,
+      models: [
+        { value: "opus", name: "Opus 5.5", effort: ["low", "high"] },
+        { value: "haiku", name: "Haiku" },
+      ],
+      root: "/srv/code",
+      folders: ["rates-engine", "booking-site"],
+    },
+  } as unknown as Json,
+});
+
+const ATLAS_ID = hexOf(3, 32);
+const START = { kind: "form", form: { is: "start", channel: RATES, bot: ATLAS_ID } } as const;
+const setUp = (channel: Hex, bot: string, mode: "first" | "change" | "settings") => ({
+  kind: "form" as const,
+  form: { is: "setup" as const, channel, bot, mode },
+});
+
+/** The paired page with the scene and atlas's whole profile, on the channel list. */
+async function openBots(fixtures: Fixtures = {}): Promise<void> {
+  await page.load("phone.html", { ...PHONE, ...fixtures }, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:light", "connected");
+  await page.emit("link:devices", phoneDevices());
+  for (const event of scene(Date.now())) await page.emit("link:reading", event);
+  await page.emit("link:reading", profile(3, "atlas"));
+  await listed();
+  await until('[data-screen="list"] .phone-section');
+  await tap(".phone-section[aria-expanded]");
+  await until(`[data-channel="${RATES}"]`);
+}
+
+/** The settings of `channel`, opened from its header. */
+async function openSettings(channel: Hex): Promise<void> {
+  await tap(`[data-channel="${channel}"]`);
+  await on("channel");
+  await tap('[aria-label="Channel Settings"]');
+  await on("settings");
+}
+
+/** A new thread's message with a mention of atlas, sent: the sheet of its settings is up. */
+async function toStart(fixtures: Fixtures = {}): Promise<void> {
+  await openBots({ windowContent: START, sendStart: { is: "sent" }, ...fixtures });
+  await tap(`[data-channel="${RATES}"]`);
+  await on("channel");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("@atl");
+  await until(".pd-bot-list .pd-bot");
+  await page.press("Enter");
+  await page.type("add a column");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  await on("form");
+}
+
+test("a new thread's settings are a sheet over its message, and Send leaves it", async () => {
+  await toStart();
+  const text = await shown();
+  for (const word of ["Send to atlas", "Send with", "Model", "Effort", "Advisor", "Mode"])
+    assert.ok(text.includes(word), `${word} in ${text}`);
+  assert.ok(text.includes("The channel's defaults stay."), text);
+  // The message stays in sight under the sheet, which stands on the lower edge.
+  assert.equal(
+    await page.style('main[data-screen="channel"]', "visibility"),
+    "visible",
+    "the screen under the sheet",
+  );
+  const sheet = await rect("main:not([inert]) .phone-start");
+  assert.ok(sheet.top > 0 && sheet.bottom <= 852, `${sheet.top} to ${sheet.bottom}`);
+  for (const selector of ["select", ".pd-setup-modes label", ".pd-form-actions button"]) {
+    const { height } = await rect(`main:not([inert]) .phone-start ${selector}`);
+    assert.ok(height >= 40, `${selector}: ${height}`);
+  }
+  assert.equal(await page.style(".phone-start select", "font-size"), "16px");
+  // Plan is picked, and Send sends the five values.
+  await tap('.pd-setup-modes input[value="plan"]');
+  await tap('.pd-form-actions button[type="button"]:last-child');
+  const [start] = await asked<{ choice: Record<string, unknown> }>("sendStart");
+  assert.equal(start?.choice.mode, "plan");
+  await on("channel");
+  await asked("closeWindow");
+  assert.equal((await calls(page, "closeWindow")).length, 1);
+  await clean();
+});
+
+test("Cancel, the ground around it and Escape leave the sheet and say so", async () => {
+  const ways = {
+    Cancel: () => tap(CANCEL),
+    // The ground above the sheet.
+    ground: async () => {
+      await page.mouse("down", 196, 20);
+      await page.mouse("up", 196, 20);
+    },
+    Escape: () => page.press("Escape"),
+  };
+  for (const [way, leave] of Object.entries(ways)) {
+    await toStart();
+    await leave();
+    await on("channel");
+    await asked("closeWindow");
+    assert.equal((await calls(page, "closeWindow")).length, 1, way);
+    assert.equal((await calls(page, "sendStart")).length, 0, way);
+  }
+  await clean();
+});
+
+test("a send not taken keeps the sheet and says why", async () => {
+  await toStart({ sendStart: { is: "no-mention" } });
+  await tap('.pd-form-actions button[type="button"]:last-child');
+  await until("main:not([inert]) .pd-form-problem");
+  assert.ok((await shown()).includes("The message no longer mentions atlas."));
+  await on("form");
+  await clean();
+});
+
+test("a channel's settings list its bots, with their folder and what new threads start with", async () => {
+  await openBots();
+  await openSettings(RATES);
+  await until("main:not([inert]) .pd-channel-card");
+  const text = await shown();
+  for (const word of ["Channel Settings", "#rates-engine", "atlas", "/srv/code/rates-engine"])
+    assert.ok(text.includes(word), `${word} in ${text}`);
+  const { height } = await rect('main:not([inert]) [aria-label="Change atlas"]');
+  assert.ok(height >= 44, `${height}`);
+  await tap('[aria-label="Back"]');
+  await on("channel");
+  // Not a form the main half follows: nothing to close.
+  assert.equal((await calls(page, "closeWindow")).length, 0);
+  await clean();
+});
+
+/**
+ * The word `said` queued in `channel` under the name the fake host answers every send with, read back,
+ * and the bot's notice to it.
+ */
+const answered = (channel: Hex, said: string, text: Record<string, unknown>): Reading => ({
+  is: "delivered",
+  views: [
+    messageView({
+      kind: 2,
+      sender: 2,
+      name: 0x55,
+      position: 950,
+      time: Date.now(),
+      to: 3,
+      text: { text: said, control: true },
+    }),
+    messageView({
+      kind: 1,
+      sender: 3,
+      name: 0x99,
+      position: 951,
+      time: Date.now(),
+      re: [2, 0x55],
+      text,
+    }),
+  ].map((view) => ({ ...view, channel: fromHex(channel) })) as unknown as Json[],
+});
+const QUEUED = { is: "queued" as const, name: hexOf(0x55, 16) };
+const DEFAULTS = { model: "opus", effort: "low", mode: "normal" };
+
+test("Change opens the set-up over the settings, whose Save sends the word and comes back", async () => {
+  await openBots({
+    send: QUEUED,
+    openWindow: { is: "opened" },
+    windowContent: setUp(RATES, ATLAS_ID, "change"),
+  });
+  await openSettings(RATES);
+  await tap('[aria-label="Change atlas"]');
+  await on("form");
+  await until("main:not([inert]) .pd-setup-row");
+  const text = await shown();
+  for (const word of ["atlas in #rates-engine", "Folder", "New threads start with", "Save"])
+    assert.ok(text.includes(word), `${word} in ${text}`);
+  assert.notEqual(
+    await page.eval(`document.activeElement.tagName`),
+    "INPUT",
+    "no keyboard on open",
+  );
+  for (const selector of [
+    ".pd-setup-row",
+    ".pd-setup-field",
+    "select",
+    ".pd-form-actions button",
+  ]) {
+    const { height } = await rect(`main:not([inert]) ${selector}`);
+    assert.ok(height >= 44, `${selector}: ${height}`);
+  }
+  for (const selector of [".pd-setup-field", "select"])
+    assert.equal(await page.style(`main:not([inert]) ${selector}`, "font-size"), "16px");
+  // The effort is changed, and Save sends its word alone.
+  await page.eval(
+    `(() => { const e = document.querySelectorAll("main:not([inert]) select")[1];
+      e.value = "low"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+  );
+  await page.until(
+    `document.querySelector('main:not([inert]) .pd-form-actions button:not(:disabled)') !== null`,
+  );
+  await tap('.pd-form-actions button[type="submit"]');
+  const [word] = await asked<{ message: { text: string; control: boolean } }>("send");
+  assert.equal(word?.message.text, "/effort low");
+  assert.equal(word?.message.control, true);
+  await page.emit(
+    "link:reading",
+    answered(RATES, "/effort low", { say: "notice", markdown: "Effort set.", defaults: DEFAULTS }),
+  );
+  await on("settings");
+  await asked("closeWindow");
+  assert.equal((await calls(page, "closeWindow")).length, 1);
+  await clean();
+});
+
+test("a set-up screen left while it waits sends nothing more", async () => {
+  await openBots({
+    send: QUEUED,
+    openWindow: { is: "opened" },
+    windowContent: setUp(NOTES, ATLAS_ID, "settings"),
+  });
+  await openSettings(NOTES);
+  await tap('[aria-label="Set up atlas"]');
+  await on("form");
+  await until("main:not([inert]) .pd-setup-row");
+  await tap(".pd-setup-row");
+  await tap('.pd-form-actions button[type="submit"]');
+  await asked("send", 1);
+  await tap('[aria-label="Back"]');
+  await on("settings");
+  await asked("closeWindow");
+  // The answer to the bind arrives: the run that was waiting for it is stopped.
+  await page.emit(
+    "link:reading",
+    answered(NOTES, "/bind /srv/code/rates-engine", {
+      say: "notice",
+      markdown: "Bound.",
+      bind: { folder: "/srv/code/rates-engine", state: "usable", applied: true },
+    }),
+  );
+  for (let i = 0; i < 10; i++) await frames(page);
+  assert.equal((await calls(page, "send")).length, 1);
+  assert.equal((await calls(page, "closeWindow")).length, 1);
+  await clean();
+});
+
+test("a first mention of a bot not set up opens its screen, and Back closes the form", async () => {
+  await openBots({ askSetup: { is: "opened" }, windowContent: setUp(NOTES, ATLAS_ID, "first") });
+  await tap(`[data-channel="${NOTES}"]`);
+  await on("channel");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("@atl");
+  await until(".pd-bot-list .pd-bot");
+  await page.press("Enter");
+  await page.type("plan the beds");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  await on("form");
+  await until("main:not([inert]) .pd-setup-row");
+  const text = await shown();
+  assert.ok(text.includes("Set up atlas in #garden-notes"), text);
+  assert.ok(text.includes("Set up and send"), text);
+  await tap('[aria-label="Back"]');
+  await on("channel");
+  await asked("closeWindow");
+  assert.equal((await calls(page, "closeWindow")).length, 1);
+  await clean();
+});
+
+test("Escape on a set-up over the channel's settings leaves the set-up alone", async () => {
+  await openBots({
+    openWindow: { is: "opened" },
+    windowContent: setUp(RATES, ATLAS_ID, "change"),
+  });
+  await openSettings(RATES);
+  await tap('[aria-label="Change atlas"]');
+  await on("form");
+  await until("main:not([inert]) .pd-setup-row");
+  await page.press("Escape");
+  await on("settings");
+  for (let i = 0; i < 5; i++) await frames(page);
+  await on("settings");
+  await clean();
+});
+
+test("a bare /bind opens the channel's settings", async () => {
+  await openBots();
+  await tap(`[data-channel="${RATES}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("@atl");
+  await until(".pd-bot-list .pd-bot");
+  await page.press("Enter");
+  await page.type("/bind");
+  await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
+  await tap(".pd-send");
+  await on("settings");
+  assert.equal((await calls(page, "sendDraft")).length, 0);
+  await clean();
+});
+
+test("a send the channel refuses the phone says iPhone: a card, Stop and a set-up", async () => {
+  const refused = { is: "refused" as const, why: "not-member" };
+  const words = "This iPhone is not a member of this channel.";
+  const says = () =>
+    page.until(
+      `document.querySelector("main:not([inert])").innerText.includes(${JSON.stringify(words)})`,
+    );
+
+  await openBots({ send: refused });
+  await tap(".phone-tile");
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await until(`${CARD} .pd-card-actions button`);
+  await tap(".pd-card-actions button:nth-child(1)");
+  await says();
+
+  await openBots({ send: refused });
+  await tap(".phone-tile");
+  await tap(`[data-thread="${RUNNING}"]`);
+  await on("thread");
+  await until("main:not([inert]) .pd-activity-stop");
+  await tap(".pd-activity-stop");
+  await says();
+
+  await openBots({
+    send: refused,
+    openWindow: { is: "opened" },
+    windowContent: setUp(NOTES, ATLAS_ID, "settings"),
+  });
+  await openSettings(NOTES);
+  await tap('[aria-label="Set up atlas"]');
+  await on("form");
+  await until("main:not([inert]) .pd-setup-row");
+  await tap(".pd-setup-row");
+  await tap('.pd-form-actions button[type="submit"]');
+  await says();
+  await clean();
+});
+
+const BAR = "main:not([inert]) .phone-nav";
+
+test("a thread's session data is behind the info button, each part whole", async () => {
+  await openThread(WAITING);
+  // Both buttons' glyphs are in the text's colour: a glyph with no fill of its own is black.
+  await page.emit("prefs:changed", { ...PREFS, appearance: "Dark" });
+  for (const label of ["Session info", "Thread actions"]) {
+    const drawn = `${BAR} [aria-label="${label}"]`;
+    await page.until(
+      `getComputedStyle(document.querySelector(${JSON.stringify(`${drawn} svg`)})).fill === getComputedStyle(document.querySelector(${JSON.stringify(drawn)})).color`,
+    );
+  }
+  assert.equal(await page.eval(`document.querySelector("main:not([inert]) .pd-session")`), null);
+  await tap('.phone-nav [aria-label="Session info"]');
+  await until(".phone-sheet[open] .pd-session");
+  const parts = await page.eval<{ cut: boolean; top: number }[]>(
+    `[...document.querySelectorAll(".phone-sheet .pd-session > *")].map((e) => ({ cut: e.scrollWidth > e.clientWidth, top: Math.round(e.getBoundingClientRect().top) }))`,
+  );
+  assert.ok(parts.length > 1, JSON.stringify(parts));
+  assert.ok(!parts.some((part) => part.cut), "no part is truncated");
+  assert.equal(new Set(parts.map((part) => part.top)).size, parts.length, "a part on each line");
+  await closeSheet();
+  await clean();
+});
+
+test("a thread's actions set its status, which its bar says", async () => {
+  await openThread(RUNNING);
+  await tap('.phone-nav [aria-label="Thread actions"]');
+  await until(".phone-sheet[open] .phone-action");
+  assert.match(await sheet(), /Status[\s\S]*Active[\s\S]*To verify[\s\S]*To publish[\s\S]*Done/i);
+  assert.equal(await page.text('.phone-sheet [aria-pressed="true"]'), "Active");
+  await page.eval(
+    `[...document.querySelectorAll(".phone-sheet .phone-action")].find((e) => e.textContent === "To verify").setAttribute("data-wanted", "")`,
+  );
+  await tap("[data-wanted]");
+  await gone(".phone-sheet");
+  const [sent] = await asked<{ message: { is: string; state: string } }>("send");
+  assert.deepEqual([sent?.message.is, sent?.message.state], ["state", "verify"]);
+  await clean();
+});
+
+test("a thread's actions delete it after the desktop's question", async () => {
+  await openAll(null, { is: "asked", page: 1 });
+  await tap(".phone-tile");
+  await on("sessions");
+  for (let i = 0; i < 5; i++) await frames(page);
+  for (const channel of [RATES, NOTES, GENERAL])
+    await page.emit("link:reading", pageEvent({ channel }, true));
+  await until(`main:not([inert]) [data-thread="${WAITING}"]`);
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  await tap('.phone-nav [aria-label="Thread actions"]');
+  await until(".phone-sheet[open] [data-destructive]");
+  assert.equal(await page.text(".phone-sheet [data-destructive]"), "Delete Thread…");
+  await tap(".phone-sheet [data-destructive]");
+  await until(".pd-dialog[open]");
+  assert.equal((await calls(page, "deleteMessages")).length, 0, "nothing before the answer");
+  await page.click(".pd-dialog .pd-button-prominent");
+  // A thread not held whole is read first: its page is answered.
+  for (let i = 0; i < 5; i++) await frames(page);
+  await page.emit("link:reading", pageEvent({ channel: RATES, thread: WAITING }, true));
+  const [removed] = await asked<{ targets: unknown[] }>("deleteMessages");
+  assert.equal(removed?.targets.length, 1, "the root alone takes its thread");
+  await clean();
+});
+
+test("the list's sections stand close", async () => {
+  await open();
+  const boxes = await page.eval<{ margin: string; height: number }>(
+    `(() => { const fold = document.querySelector('[data-screen="list"] .phone-fold'); return { margin: getComputedStyle(fold).marginTop, height: fold.getBoundingClientRect().height }; })()`,
+  );
+  assert.deepEqual(boxes, { margin: "0px", height: 36 });
+  await clean();
+});
+
+test("the channel follows a status picked here before it is read back", async () => {
+  await openAll();
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${RATES}"]`);
+  await on("channel");
+  await until(block(RESTING));
+  await page.emit("link:channels", {
+    outboxes: {
+      [RATES]: [
+        {
+          name: hexOf(0x66, 16),
+          kind: 11,
+          thread: refOfKey(RESTING),
+          re: { device: "02".repeat(32), name: "f0".repeat(16) },
+          content: JSON.stringify({ state: "done" }).padEnd(32),
+          state: "waiting",
+          files: [],
+        },
+      ],
+    },
+    faulted: [],
+    unreadable: [],
+    undelivered: {},
+  });
+  await gone(block(RESTING));
+  await clean();
+});

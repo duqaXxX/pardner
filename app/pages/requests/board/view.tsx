@@ -13,22 +13,23 @@ import {
 } from "react";
 import type { HostApi } from "../../../host-interface.ts";
 import type { Stopper } from "../../composer/view/composers.ts";
-import { useFirstGo } from "../../shared/column/first-go.ts";
 import { Counting } from "../../shared/components/counting.tsx";
 import type { BotsPresence } from "../../shared/presence.ts";
 import { listedChannels } from "../../shared/reading/derived.ts";
 import { DONE_ROWS } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName } from "../../shared/reading/naming.ts";
-import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
+import { isComing, isFilling, type ReadingStore } from "../../shared/reading/store.ts";
 import { type StateSources, StateTag, threadStatus } from "../../shared/state/control.tsx";
 import { Chevron } from "../../sidebar/icons.tsx";
 import type { Answers } from "../cards/store.ts";
-import { buildBoard, moved, rowLooks, visible } from "./board.ts";
+import { BoardBlank, NONE_NOTE, useBoardBlank } from "./blank.tsx";
+import { buildBoard, moved, OPEN_GROUPS, rowLooks, visible } from "./board.ts";
 import { useHold } from "./hold.ts";
 import type { ReadMarks } from "./read-marks.ts";
 import { SessionRow } from "./row.tsx";
 import type { Row } from "./rows.ts";
+import { useShownDone } from "./shown-done.ts";
 import "../../shared/components/spinner.css";
 import "../../thread/list.css";
 import "./board.css";
@@ -112,31 +113,16 @@ export function SessionsBoard({
   const channels = useMemo(() => listedChannels(reading), [reading]);
   const look = useMemo(() => rowLooks(reading), [reading]);
   const more = pages?.boardHasMore(board.horizonChannel, channels) ?? false;
-  const reads = pages?.readsFirstPages(channels) ?? false;
-  const loading = useFirstGo("board", {
-    loaded: history.loaded,
-    online,
-    ended: !pages || history.stopped || history.boardOpened,
-  });
-
-  /** The rows of `Done` shown, none while it is folded: folded again each time the board is shown anew. */
-  const [shownDone, setShownDone] = useState(0);
-  // Asked again when a channel listed meanwhile takes the floor away: its first page is read for `Done` to show.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the floor lost is what asks again
-  useEffect(() => {
-    if (!pages || shownDone === 0) return;
-    pages.wantDone(shownDone);
-    return () => pages.wantDone(0);
-  }, [pages, shownDone, board.lacksFloor]);
+  const blank = useBoardBlank({ board, channels, history, pages, online });
+  const [shownDone, setShownDone] = useShownDone(pages, board.lacksFloor);
   const [picked, setPicked] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const rows = visible(board, shownDone);
-  // The open groups fill as the link holds the threads not done: until then their counts are not known.
-  const filling = !history.stated && !history.stopped && online;
+  const filling = isFilling(history, online);
   const counting = isComing(history);
   const places = rows.map((row) => row.place);
   // Empty while the spinner or the empty board stands, as drawn.
-  const answersHeld = useHold(loading ? [] : board.waiting);
+  const answersHeld = useHold(blank === "loading" ? [] : board.waiting);
   // A row the arrows moved to that leaves the screen is no selection: the band goes back to the panel's thread.
   if (picked !== undefined && !places.includes(picked)) setPicked(undefined);
   const selected = picked ?? chosen;
@@ -154,7 +140,7 @@ export function SessionsBoard({
   }, [chosen]);
   // Also when the list appears, after the spinner or the empty board: it was not there to take them. It takes them
   // from nothing, from the board and from the sidebar's entry that shows it: a button elsewhere, in the panel, keeps them.
-  const lists = !loading && rows.length > 0;
+  const lists = !blank && rows.length > 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `lists` is when to take them
   useEffect(() => {
     const active = document.activeElement;
@@ -194,30 +180,16 @@ export function SessionsBoard({
     }
   };
 
-  const blank = rows.length === 0 && board.done.length === 0;
-  if (loading || (blank && (reads || filling || counting || !more))) {
+  if (blank) {
     return (
-      <div className="pd-board pd-board-blank">
-        {loading || reads || filling || counting ? (
-          <span className="pd-spinner" role="img" aria-label="Loading sessions" />
-        ) : (
-          <div className="pd-board-none">
-            <svg viewBox="0 0 16 16" width="30" height="30" aria-hidden="true">
-              <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1" />
-            </svg>
-            <h2>No sessions yet</h2>
-            <p>
-              Mention a bot in any channel to start one. Sessions from every channel that are
-              running or waiting for you show up here.
-            </p>
-            {first !== undefined && (
-              <button type="button" className="pd-board-go" onClick={() => onShow(first)}>
-                Go to <bdi>{channelName(first, reading)}</bdi>
-              </button>
-            )}
-          </div>
+      <BoardBlank state={blank}>
+        <p>{NONE_NOTE}</p>
+        {first !== undefined && (
+          <button type="button" className="pd-board-go" onClick={() => onShow(first)}>
+            Go to <bdi>{channelName(first, reading)}</bdi>
+          </button>
         )}
-      </div>
+      </BoardBlank>
     );
   }
 
@@ -317,11 +289,7 @@ export function SessionsBoard({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list holds the keyboard of the board, which is no control */}
       <div className="pd-board-list scroll" ref={list} tabIndex={-1} onKeyDown={keyed}>
         <div className="pd-board-content">
-          {group("Waiting for you", board.waiting)}
-          {group("Running", board.running)}
-          {group("To verify", board.verify)}
-          {group("To publish", board.publish)}
-          {group("Active", board.active)}
+          {OPEN_GROUPS.map(({ group: of, title }) => group(title, board[of]))}
           {filling && (
             <div className="pd-board-filling">
               <span className="pd-spinner" role="img" aria-label="Loading sessions" />

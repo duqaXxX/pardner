@@ -64,8 +64,10 @@ const FORBIDDEN: Record<string, RegExp> = {
   "the system's browser": /openExternal/,
 };
 const SYSTEM_FILE = join("main", "system.ts");
-// The phone's shell, declared in types alone: its `openExternal` is the phone's to implement.
+// The phone's shell, declared in types alone: its `openExternal` is the phone's to implement. The one
+// call of it is the phone's handlers', in `PHONE_SYSTEM`.
 const PHONE_HOST = join("main", "host.ts");
+const PHONE_SYSTEM = join("main", "phone.ts");
 
 test("the main process reads no variable and no argument, and weakens no layer", () => {
   assert.ok(MAIN.size >= 5, [...MAIN.keys()].join());
@@ -76,7 +78,7 @@ test("the main process reads no variable and no argument, and weakens no layer",
   assert.equal(MAIN.size, sources(DESKTOP).size + sources(APP).size);
   for (const [file, text] of MAIN) {
     for (const [what, pattern] of Object.entries(FORBIDDEN)) {
-      if ((file === SYSTEM_FILE || file === PHONE_HOST) && what === "the system's browser")
+      if ([SYSTEM_FILE, PHONE_HOST, PHONE_SYSTEM].includes(file) && what === "the system's browser")
         continue;
       assert.equal(pattern.test(text), false, `${file}: ${what}`);
     }
@@ -148,10 +150,7 @@ test("the window is sandboxed and isolated, with Node out of the page", () => {
 
 test("the system's browser is reached in one place, with the address the link check returned", () => {
   const using = [...MAIN].filter(([, text]) => /openExternal/.test(text)).map(([file]) => file);
-  assert.deepEqual(
-    using.filter((file) => file !== PHONE_HOST),
-    [SYSTEM_FILE],
-  );
+  assert.deepEqual(using.filter((file) => file !== PHONE_HOST).sort(), [PHONE_SYSTEM, SYSTEM_FILE]);
   assert.doesNotMatch(
     MAIN.get(PHONE_HOST) ?? "",
     /^(?!import type ).*\bfrom\s+["']|\bshell\b\s*\./m,
@@ -159,8 +158,13 @@ test("the system's browser is reached in one place, with the address the link ch
   const system = MAIN.get(SYSTEM_FILE) ?? "";
   assert.equal([...system.matchAll(/openExternal/g)].length, 1);
   assert.match(system, /openInBrowser:\s*\(url\)\s*=>\s*shell\.openExternal\(url\)/);
+  // The phone's shell is called once, by the seam the shared handler calls.
+  const phone = MAIN.get(PHONE_SYSTEM) ?? "";
+  assert.equal([...phone.matchAll(/openExternal/g)].length, 1);
+  assert.match(phone, /const openInBrowser = [\s\S]{0,100}host\.system\.openExternal\(url,/);
+  assert.match(phone, /systemHandlers\(\{[\s\S]{0,200}openInBrowser,\s*\}\)/);
   // The handler calls it with the parser's address, after the check that refuses the rest.
-  const handlers = MAIN.get(join("main", "handlers.ts")) ?? "";
+  const handlers = MAIN.get(join("main", "page-handlers.ts")) ?? "";
   assert.equal(
     [...handlers.matchAll(/openInBrowser/g)].length,
     2,
@@ -168,7 +172,12 @@ test("the system's browser is reached in one place, with the address the link ch
   );
   assert.match(
     handlers,
-    /const href = checkedLink\(url\);\s*if \(href === undefined\) throw[^;]*;\s*await system\.openInBrowser\(href\);/,
+    /const href = system\.checkedLink\(url\);\s*if \(href === undefined\) throw[^;]*;\s*await system\.openInBrowser\(href\);/,
+  );
+  // And the Mac gives it its parser.
+  assert.match(
+    MAIN.get(join("main", "handlers.ts")) ?? "",
+    /systemHandlers\(\{[^}]*\bcheckedLink,\s*openInBrowser: \(url\) => system\.openInBrowser\(url\),\s*\}\)/,
   );
 });
 

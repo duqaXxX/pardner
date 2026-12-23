@@ -5,7 +5,8 @@
  * hold the message of a first set-up: `started` is where the message was taken, `done` where it sent it, `failed` where it put it back,
  * and a window closed halfway is told by the main process.
  */
-import type { HostApi, Sent } from "../../../host-interface.ts";
+
+import type { Device, HostApi, Sent } from "../../../host-interface.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
@@ -38,6 +39,8 @@ export interface SetupDoor {
     subscribe(listener: () => void): () => void;
   };
   readonly patience?: number;
+  /** The device a refusal's line names; the Mac where none. */
+  readonly device?: Device;
 }
 
 /** Why `answer` does not confirm `word`, or nothing when it does: a bind took effect on a usable folder, a value is in the `defaults`. */
@@ -104,7 +107,7 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
     }
     if (stopped) return undefined;
     if (sent.is !== "queued") {
-      fail(notSentWords(sent));
+      fail(notSentWords(sent, door.device));
       return undefined;
     }
     put({ progress: "waiting" });
@@ -136,7 +139,8 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
     }
     // The form stays off: the window closes, and the step is said before the main process says `closed`.
     await step("done");
-    await host.closeWindow();
+    // A screen left while the step was out is closed already: a late close would end the one after it (the phone).
+    if (!stopped) await host.closeWindow();
   }
 
   return {

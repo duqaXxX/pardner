@@ -24,7 +24,7 @@ import type { RelayOptions } from "./connection.ts";
 import type { PairingCore } from "./pairing.ts";
 import type { PairingState } from "./pairing-store.ts";
 import { EntryRefused, RecoveryRefused, reason, sentence } from "./problem.ts";
-import { readHex, readRelay, relayAddress } from "./relay-address.ts";
+import { readHex, readJoinValues, readRelay, relayAddress } from "./relay-address.ts";
 
 /** The platform's name of the recovery key made at setup. */
 const RECOVERY = "recovery";
@@ -144,10 +144,9 @@ export async function join(
   form: ArgOf<"pairing:join">,
 ): Promise<Results["pairing:join"]> {
   if (core.isShutDown || core.phase().is !== "unpaired") return { refused: "notReady" };
-  const relay = readRelay(core.env.host.crypto, form.address, form.relayKey);
-  if (typeof relay === "string") return { refused: relay };
-  const person = readHex(form.person, 32);
-  if (!person) return { refused: "person" };
+  const values = readJoinValues(core.env.host.crypto, form);
+  if (typeof values === "string") return { refused: values };
+  const { relay, person } = values;
   const { name } = form;
   if (!checkPairingName(core.platform(), name)) return { refused: "name" };
   core.setPhase({ is: "setting-up" });

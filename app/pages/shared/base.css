@@ -1,42 +1,8 @@
 /*
- * The base of every page: the three fonts, a small reset, the root colours from the tokens, the constants the
+ * The base of every page: the stacks of the three fonts, a small reset, the root colours from the tokens, the constants the
  * pages' views share, and the pointing hand. `cursor` is set here and nowhere else (a source test of
  * `test/desktop/sources.test.ts` fails on it), and no colour is written here: they come from `tokens.css`.
  */
-
-/* Variable fonts: the weight range of each is its `wght` axis (`base-css.test.ts` reads it off the file), so
-   a weight inside it is drawn by the font and never synthesised. */
-@font-face {
-  font-family: "Inter";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: block;
-  src: url("./fonts/InterVariable.ttf") format("truetype");
-}
-
-@font-face {
-  font-family: "Inter";
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: block;
-  src: url("./fonts/InterVariable-Italic.ttf") format("truetype");
-}
-
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 300 700;
-  font-display: block;
-  src: url("./fonts/SpaceGrotesk[wght].ttf") format("truetype");
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 100 800;
-  font-display: block;
-  src: url("./fonts/JetBrainsMono[wght].ttf") format("truetype");
-}
 
 :root {
   /* Inter for the interface, Space Grotesk for names and figures, JetBrains Mono for paths and diffs

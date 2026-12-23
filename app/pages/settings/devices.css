@@ -213,6 +213,14 @@
   font-weight: 500;
 }
 
+/* White in both themes, which a camera needs: the picture carries its own margin. */
+.pd-devices-qr {
+  align-self: flex-start;
+  width: 214px;
+  height: 214px;
+  border-radius: var(--radius-container);
+}
+
 .pd-devices-command {
   border-radius: 4px;
   background: var(--color-raised);

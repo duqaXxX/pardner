@@ -4,9 +4,11 @@
  * For a panel place it also ticks items and addresses the draft to the panel's bot (P8 plan 4).
  * No DOM: the frame is a port, and the field (U7b) reads the state and calls `edit`.
  */
+
 import { type Entry, type Outgoing, otherSource } from "../../../composer-rules.ts";
 import type {
   ChannelsState,
+  Device,
   DevicesState,
   DraftFile,
   DraftState,
@@ -76,6 +78,8 @@ export interface ControllerDeps {
   frame(run: () => void): () => void;
   /** Opens the channel's settings window, where a bare `/bind` leads; none in a window that may not open one (the composer's own). */
   openSettings?: (channel: string) => void;
+  /** The device a refusal's line names; the Mac where none. */
+  device?: Device;
 }
 
 /** What the field says the draft is: its text, the bot label, block 0's own line and where the caret is (as `Typing.at` says). */
@@ -707,7 +711,7 @@ export function createController(deps: ControllerDeps): Controller {
       for (const message of messages) {
         let line: string | undefined;
         try {
-          line = failureLine(await host.send({ message }));
+          line = failureLine(await host.send({ message }), deps.device);
         } catch {
           line = SENT_THREW;
         }

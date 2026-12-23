@@ -2,7 +2,9 @@
  * The pairing model on a link and a host of the test's own: the link's state is set as the shell's store would say it, and each call of the
  * host waits for the test to answer it, so that an answer can be made to arrive after the phase has moved.
  */
+
 import assert from "node:assert/strict";
+import type { Device } from "../../../app/host-interface.ts";
 import { type Phase, REQUESTS } from "../../../app/host-interface.ts";
 import { createPairing, type PairingHost } from "../../../app/pages/pairing/model/pairing.ts";
 import {
@@ -32,7 +34,7 @@ interface Asked {
 /** Every promise callback queued so far has run. */
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-export function rig(phase: Phase = { is: "unpaired" }, link: Partial<Link> = {}) {
+export function rig(phase: Phase = { is: "unpaired" }, link: Partial<Link> = {}, device?: Device) {
   let state = { light: "reconnecting", reachable: true, ...link, phase } as Link;
   const listeners = new Set<() => void>();
   const asked: Asked[] = [];
@@ -70,16 +72,20 @@ export function rig(phase: Phase = { is: "unpaired" }, link: Partial<Link> = {})
         "recoveryDone",
         "earlierKey",
         "giveUp",
+        "scanCode",
+        "readJoinCode",
+        "shareText",
       ] as const
     ).map((name) => [name, method(name)]),
   ) as unknown as PairingHost;
-  const model = createPairing(host, {
+  const store = {
     get: () => state,
-    subscribe: (listener) => {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-  });
+  };
+  const model = createPairing(host, store, device);
   const unfollow = model.follow();
   const tell = (change: Partial<Link>) => {
     state = { ...state, ...change };

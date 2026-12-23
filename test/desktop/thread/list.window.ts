@@ -191,7 +191,7 @@ test("the turn's length is a muted line of its own under the turn's last row, ne
   const under = await page.eval<number>(
     `document.querySelector('${end}').getBoundingClientRect().top`,
   );
-  assert.equal(under - above, 16, "as far under the answer as the blocks of a reply stand apart");
+  assert.equal(under - above, 12, "as far under the answer as the blocks of a reply stand apart");
 });
 
 test("the turn's length shows when a person's message stands inside the turn", async () => {
@@ -257,7 +257,7 @@ const edges = (selector: string) =>
 const apart = async (above: string, below: string) =>
   (await edges(below)).top - (await edges(above)).bottom;
 
-test("the blocks of a reply stand 16 apart, a preview's body 6 under its head, and a message 20 under the one above", async () => {
+test("the blocks of a reply stand 12 apart, a preview's body 6 under its head, and a message 20 under the one above", async () => {
   const talk = session();
   const reply = (markdown: string) => talk.put(1, BOT, { markdown }, { inThread: true });
   const first = reply("First, I read.");
@@ -279,20 +279,20 @@ test("the blocks of a reply stand 16 apart, a preview's body 6 under its head, a
   await page.until("document.querySelector('.pd-body') !== null");
   await frames(page);
   const row = (ref: [number, number]) => messageRow(ref);
-  assert.equal(await apart(row(first), lineRow(read)), 16, "a call under a text");
-  assert.equal(await apart(lineRow(read), row(second)), 16, "a text under a call");
-  assert.equal(await apart(row(second), lineRow(write)), 16);
+  assert.equal(await apart(row(first), lineRow(read)), 12, "a call under a text");
+  assert.equal(await apart(lineRow(read), row(second)), 12, "a text under a call");
+  assert.equal(await apart(row(second), lineRow(write)), 12);
   // The line's own box: its head's ground under the pointer reaches 2 past it.
   const head = await edges(`${lineRow(write)} .pd-call`);
   const body = await edges('[data-row="l' + write[1] + '.0"] .pd-body');
   assert.equal(body.top - head.bottom, 6, "the body stands 6 under its head");
   assert.equal(
     await apart('[data-row="l' + write[1] + '.0"]', row(third)),
-    16,
+    12,
     "a text under a body",
   );
   assert.equal(await apart(row(third), row(person)), 20, "a person's message opens a head");
-  assert.equal(await apart(row(person), row(again)), 16, "a message under the same author's");
+  assert.equal(await apart(row(person), row(again)), 12, "a message under the same author's");
 });
 
 test("a call that opens a bot's reply stands 8 under its head", async () => {

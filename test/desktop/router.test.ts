@@ -115,6 +115,8 @@ const HELD = new Set([
   ...["form setup:step", "form window:open", "form start:send"],
   // A thread's window sends this with a certain argument alone (`thread-window-contract.test.ts`).
   "thread prefs:set",
+  // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
+  ...["phone window:open", "phone channels:send"],
 ]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>

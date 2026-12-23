@@ -1,0 +1,142 @@
+# The iPhone app
+
+Back to [Features](../features.md).
+
+The app in `ios/` shows the pages of `app/pages/phone/` in a web view on an iPhone with iOS 26 or
+later. Its requests, forms and pairing screens are the Electron app's own, over the same link to the
+relay. It is not released: `ios/README.md` in the repository says how it is built. What it does
+not do is in [the limits of the iPhone app](../limits/relay-chat-iphone.md).
+
+The tests draw the pages in a Chromium window of 393 by 852 points, run the Swift shell on macOS and
+drive the built app in an iOS simulator against a relay and a bot played by the tests' own agent.
+The app has been used on an iPhone, but the checks below have not been run there one by one, so
+each function says what is left to check.
+
+The functions of this page:
+
+- [The iPhone app joins your relay as an added device](#the-iphone-app-joins-your-relay-as-an-added-device)
+- [The iPhone app lists your channels and sessions](#the-iphone-app-lists-your-channels-and-sessions)
+- [The iPhone app shows a channel and a thread, and writes and stops there](#the-iphone-app-shows-a-channel-and-a-thread-and-writes-and-stops-there)
+- [The iPhone app answers a bot's request with its card](#the-iphone-app-answers-a-bots-request-with-its-card)
+- [The iPhone app starts a thread with its own model, effort and mode](#the-iphone-app-starts-a-thread-with-its-own-model-effort-and-mode)
+- [The iPhone app sets up a bot in a channel and shows the channel's settings](#the-iphone-app-sets-up-a-bot-in-a-channel-and-shows-the-channels-settings)
+- [The iPhone app keeps your unsent drafts](#the-iphone-app-keeps-your-unsent-drafts)
+
+## The iPhone app joins your relay as an added device
+
+- Test suite: `test/desktop/phone-main.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/phone-scan.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: scan the QR code under `Add a device`, share the pairing string by AirDrop, and add the iPhone from the Mac
+
+### Details
+
+- On a device already paired, Settings, Devices, `Add a device` shows the relay address, the relay public key and your
+  person id. The iPhone takes them from the QR code (`Scan QR code`) or pasted into its three fields.
+- The iPhone then shows its pairing string, with `Copy` and `Share…`. The other device pastes it,
+  compares the short form and adds the iPhone.
+- The device keys are made in the iPhone's Secure Enclave.
+
+## The iPhone app lists your channels and sessions
+
+- Test suite: `test/desktop/phone-pages.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone
+
+### Details
+
+- The first screen has the tiles `Waiting for you`, `Running` and `To verify`, then your sections and
+  channels, each channel with its sessions that wait or run. A tile opens the sessions of every
+  channel, grouped as the Electron app's board. A row there opens its thread and has no buttons.
+- A channel opens on its conversation, drawn as in the Electron app: every message, yours
+  included, with its sender's picture or initial and name, and a thread's summary under it. A
+  thread is drawn the same way.
+- At a launch the screen takes the app's ground colour, light or dark, and the logo and a spinner
+  cover it until the list is read, or until the link
+  says no read will end.
+
+## The iPhone app shows a channel and a thread, and writes and stops there
+
+- Test suite: `test/desktop/phone-keyboard.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: the composer above the keyboard, the safe areas, and the light and dark appearance
+
+### Details
+
+- A channel's header has the Electron app's
+  [status filter](desktop-conversation.md#the-electron-apps-channel-shows-the-threads-of-the-statuses-you-tick):
+  `Active`, `To verify` and `To publish` are ticked at each launch, and the channel's `Done` threads
+  are not downloaded while `Done` is not ticked, unless the sessions screen or a thread you open from
+  it asks for them. Such a thread does not tick its status for its channel, unlike one opened from
+  the Electron app's board.
+- A thread draws the Electron app's rows. The finished steps between two texts of a bot are
+  [one summary line](replies.md#the-finished-steps-between-two-texts-of-the-bot-are-one-summary-line-read-1-file-ran-1-shell-command-with-the-icons-of-their-kinds-which-a-click-opens-into-a-row-for-each-step),
+  and a tap on a step's row opens what
+  [a click opens there](replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then),
+  under the row. All a failed hook printed opens in a sheet. The step of an agent's launch does not
+  open the agent.
+- The `ⓘ` in a thread's bar (`Session info`) shows the mode, the model, the effort, the branch and the
+  context used, one on each line. The `…` (`Thread actions`) sets the thread's status and offers
+  `Delete Thread…` where the Electron app does, after the same question. A status other than `Active`
+  shows under the title.
+- The composer sends to the channel or the thread, and takes the words typed in the Electron app
+  (`/stop`, `/plan`, `!<command>` and the rest). `Session settings` changes a thread's model, effort
+  and mode. `Stop` stands on the activity row above the composer.
+
+## The iPhone app answers a bot's request with its card
+
+- Test suite: `test/desktop/requests/card.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: allow a command and answer a question while a turn waits
+
+### Details
+
+A request's card stands in its thread, the same card as
+[the Electron app's](desktop-requests.md#the-electron-app-answers-a-bots-request-with-a-card-of-its-type),
+with buttons at least 44 points high. An answer on its way shows `Sending…`, also after you leave the
+thread and come back.
+
+## The iPhone app starts a thread with its own model, effort and mode
+
+- Test suite: `test/desktop/phone-pages.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: the native pickers of the sheet
+
+### Details
+
+A thread is started by writing in its channel. After you mention a bot and press send, a sheet asks
+the model, the effort, the advisor, the mode and bypass permissions. `Send` starts the thread and
+opens it. `Cancel`, or a tap above the sheet, closes it and keeps the message in the composer.
+
+## The iPhone app sets up a bot in a channel and shows the channel's settings
+
+- Test suite: `test/desktop/phone-pages.test.ts`, `test/desktop/requests/setup-run.test.ts`, `test/desktop/window/phone.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: type a folder's full path, choose in the native pickers, and leave a set-up with its back button
+
+### Details
+
+- The first mention of a bot in a channel opens the set-up screen: the folder on the bot's machine,
+  and how its new threads start. The message is sent once the bot is set up. Going back keeps it in
+  the composer.
+- The button at the top right of a channel opens `Channel Settings`, with each bot's folder and new
+  threads' defaults, `Change…` and `Set up…`. A bare `/bind` typed in the channel opens the same
+  screen.
+
+## The iPhone app keeps your unsent drafts
+
+- Test suite: `test/desktop/phone-drafts.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: write a message, end the app from the app switcher and open it again
+
+### Details
+
+The composer's unsent text is in one file on the iPhone, unreadable while the phone is locked and
+left out of the backup. A draft leaves it when sent or cleared, or when the pairing ends. A message
+that waits for a bot to be set up counts as unsent.

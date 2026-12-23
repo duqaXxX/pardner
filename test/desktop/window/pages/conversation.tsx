@@ -11,6 +11,7 @@ import "./problems.ts";
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/profiling";
 import "../../../../app/pages/shared/tokens.css";
+import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import type { ChannelsState, HostApi, MenuItem, Reading } from "../../../../app/host-interface.ts";
 import { BlockRenders } from "../../../../app/pages/conversation/block.tsx";

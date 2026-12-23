@@ -25,6 +25,7 @@ import {
   type MenuItem,
   REQUESTS,
   type Results,
+  WINDOWS,
 } from "../../app/host-interface.ts";
 import type { Drafts } from "../../app/main/composer-drafts.ts";
 import type { Setups } from "../../app/main/composer-setup.ts";
@@ -178,6 +179,12 @@ function harness(stageName?: () => string) {
     },
     closed: (id) => void calls.push(["starts.closed", id]),
   };
+  // The addon's picture of a text, which it may refuse as the real one does.
+  const qrCode = (text: string) => {
+    calls.push(["qrCode", text]);
+    if (text === MARK) throw new Refusal("devices:qr", "not drawn");
+    return new Uint8Array([137, 80]);
+  };
   const previews = {
     show: async (id: number, name: string, bytes: Uint8Array) =>
       void calls.push(["previews.show", id, name, bytes]),
@@ -211,6 +218,7 @@ function harness(stageName?: () => string) {
     system,
     pictures,
     previews,
+    qrCode,
     prefs,
     router,
     drafts,
@@ -231,12 +239,24 @@ const refusal = (channel: string, cause: string) => (error: unknown) => {
   return true;
 };
 
-test("the table has a method for each request the main process answers, but the app's own", () => {
-  const wanted = Object.values(REQUESTS)
-    .filter((request) => request.to === "main" && request.as !== "appInfo")
-    .map((request) => request.as)
+/** The iPhone's requests: the Mac has no share sheet or scanner of the kind, and no window of it may ask. */
+const PHONES = ["share:open", "qr:scan"] as const;
+
+test("the table has a method for each request the main process answers, but the app's own and the iPhone's", () => {
+  const wanted = Object.entries(REQUESTS)
+    .filter(([, request]) => request.to === "main" && request.as !== "appInfo")
+    .filter(([channel]) => !(PHONES as readonly string[]).includes(channel))
+    .map(([, request]) => request.as)
     .sort();
   assert.deepEqual(Object.keys(harness().handlers).sort(), wanted);
+  for (const channel of PHONES)
+    assert.deepEqual(
+      Object.entries(WINDOWS)
+        .filter(([, window]) => (window.may as readonly string[]).includes(channel))
+        .map(([kind]) => kind),
+      ["phone"],
+      channel,
+    );
 });
 
 test("the notifications' messages go to the notifications, whose delivered ids are the answer", async () => {
@@ -366,6 +386,17 @@ test("a picture to convert goes to the converter, and its answer back", async ()
   );
   assert.deepEqual(answer, { is: "refused", why: "too-small" });
   assert.deepEqual(calls, [["pictures.convert", bytes]]);
+});
+
+test("the text of a join code is drawn by the addon, and its refusal goes back to the page", async () => {
+  const { handlers, calls } = harness();
+  const settings: Sender = { id: 9, kind: "settings", binding: null };
+  assert.deepEqual(
+    await handlers.deviceQr(settings, { text: "a code" }),
+    new Uint8Array([137, 80]),
+  );
+  assert.deepEqual(calls, [["qrCode", "a code"]]);
+  assert.throws(() => handlers.deviceQr(settings, { text: MARK }), /refused: devices:qr/);
 });
 
 test("a window pulls what was held for it", () => {

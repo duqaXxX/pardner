@@ -6,6 +6,7 @@ import type { HostApi } from "../../host-interface.ts";
 import { followEditMenu } from "../composer/view/edit-menu.ts";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import { ThreadWindow } from "./app.tsx";
 import { startThreadWindow } from "./state.ts";

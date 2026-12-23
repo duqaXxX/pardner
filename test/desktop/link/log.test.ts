@@ -33,3 +33,17 @@ test("nothing in the link's folders writes out but this Mac's log.ts", () => {
   assert.deepEqual(writing("app/link"), []);
   assert.deepEqual(writing("desktop/link-node"), ["log.ts"]);
 });
+
+test("the iPhone's Swift shell writes the same words", () => {
+  const code = (file: string) => blank(readFileSync(join(ROOT, file), "utf8"), { keepText: true });
+  const quoted = (text: string) => [...text.matchAll(/"([^"]*)"/g)].map((one) => one[1]);
+  const union = (file: string, type: string) =>
+    quoted(code(file).split(`export type ${type} =`)[1]?.split(";")[0] ?? "");
+  const swift = code("ios/Shell/LinkLog.swift").split("static let words: Set<String> = [")[1];
+  const words = [
+    ...union("app/link/link-store.ts", "LinkStoreNote"),
+    ...union("app/link/log.ts", "LogWord"),
+  ];
+  assert.ok(words.length > 10);
+  assert.deepEqual(quoted(swift?.split("]")[0] ?? "").sort(), words.sort());
+});

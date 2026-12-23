@@ -136,6 +136,7 @@ What it writes is text, and the rows of the pages below are what a reader of tho
 - [Limits of the relay chat: the app](limits/relay-chat-app.md)
 - [Limits of the relay chat: the app's menus, windows and notifications](limits/relay-chat-system.md)
 - [Limits of the relay chat: the message search](limits/relay-chat-search.md)
+- [Limits of the relay chat: the iPhone app](limits/relay-chat-iphone.md)
 
 ## Done on the machine
 
@@ -155,6 +156,7 @@ it they cannot be done.
 | What | In the terminal | With pardner | Looked into |
 |---|---|---|---|
 | Who can use it | Whoever sits at the machine | The owner alone: the bot obeys the person it was paired with and nobody else | none |
+| Unsent drafts in the iPhone app | Not measured for a process that ends with text in its input | The app writes the composer's unsent text to one file on the phone, so it survives iOS ending the app. The file is unreadable while the phone is locked and left out of the backup; a draft leaves it when sent or cleared, or when the pairing ends. A message that waits for a bot to be set up is in it, and so is a refused one once its text is back in the composer; one being sent is not | none |
 | Where it runs | macOS, Linux and Windows | macOS, as a LaunchAgent in your login session | none |
 | A shell command you type | `! <command>` runs at once | `!<command>` runs only after a click on **Run** under it: one more step for each command, and no guard against someone who holds the owner's account in the chat, since the click passes the same owner check as the message. `PARDNER_SHELL=off` turns the word off for an instance | none |
 | Permission modes | Every mode Claude Code has | Bypass on or off for a thread; any other mode is the one your Claude Code settings start in | none |

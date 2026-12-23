@@ -375,7 +375,8 @@ export function paging(
 
   /**
    * One board go: one page of each listed channel with no home or no floor, then pages of the horizon channel, `PAGES_PER_GO` at most, while
-   * `Done` has fewer rows than the board wants. Another follows while it still has and a page was answered.
+   * `Done` has fewer rows than the board wants. Another follows while it still has and a page was answered, and one for a channel listed
+   * meanwhile with no first page, however this one ended.
    */
   async function runBoardGo(inputs: BoardInputs, since: number): Promise<void> {
     const there = () => since === epoch && onBoard;
@@ -407,10 +408,11 @@ export function paging(
     if (!onBoard) releaseBoardPaged();
     runDrops();
     const after = board?.();
-    if (!onBoard || last === "stuck" || !after || after.shownDone >= wanted) return;
-    // The horizon's next page, or the first of a channel listed while the go ran, which leaves no horizon until it is read.
+    if (!onBoard || !after) return;
+    const more = last !== "stuck" && after.shownDone < wanted && after.horizonChannel !== undefined;
+    // A channel can have been listed while the go ran: no other go reads a channel this one was not given.
     const listed = (channel: Hex) => !inputs.channels.includes(channel) && lacksFirstPage(channel);
-    if (after.horizonChannel !== undefined || after.channels.some(listed)) boardGo();
+    if (more || after.channels.some(listed)) boardGo();
   }
 
   /** Notes the floor of every channel held and of every one the board lists. */

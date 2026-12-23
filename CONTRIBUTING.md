@@ -181,9 +181,9 @@ Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) 
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
-claims no support. `Tests (macOS)` reports four jobs that run at once: `npm test`, `npm test` again on the Node floor, the app's windows and packed sets
-(`npm run test:desktop`) and the protocol, platform and relay tests on Electron's Node (`npm run
-test:electron-node`; [Building the app](#building-the-app)). It fails when any of the four does, and it is
+claims no support. `Tests (macOS)` reports five parallel jobs: `npm test`, `npm test` on the Node floor, the app's windows and packed sets
+(`npm run test:desktop`), the protocol, platform and relay tests on Electron's Node (`npm run
+test:electron-node`; [Building the app](#building-the-app)) and the iPhone's (`ios/README.md`). Any failure fails it, and it is
 the check the main ruleset requires by that name. `Sensitive-data scan` checks the pushed diff for secrets and private
 text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL (`codeql.yml`) and `published-text-scan.yml`,
 which scans the text of issues, pull requests and comments, are workflows of their own. A pull
@@ -209,9 +209,9 @@ The app is in `desktop/` and `app/`, which imports no Electron. `app/` holds `pa
 store, stores and relay connection (`connection.ts`, the driver of the protocol's `AppLink`; it logs
 words of a closed list), `main/` (router, drafts) and the contract (`host-interface.ts`).
 `desktop/` holds `main/`, the main process, `link-node/`, the link's utility process, `preload/`, the sandboxed preload
-(built into `desktop/out/preload/index.cjs`), `native/`, the link's Node-API addon over CryptoKit, and
-`build/`, the build, pack and test scripts. Tests: `test/desktop/`. `native/build.sh` builds the addon
-with `swiftc` and `clang++`; tests build it in a scratch folder on macOS
+(built into `desktop/out/preload/index.cjs`), `native/`, two Node-API addons (CryptoKit keys, a QR code), and
+`build/`, the build, pack and test scripts. Tests: `test/desktop/`. `native/build.sh` builds them
+with `swiftc` and `clang++`; tests build them in a scratch folder on macOS
 (`test/support/enclave-addon.ts`). In a development run Electron 45 runs the main
 process as TypeScript with no build step: its Node 24.23 strips types (Node's v24 page "Modules:
 TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
@@ -226,7 +226,7 @@ npm run electron:fetch
 npm run build:desktop
 ```
 
-`npm run build:desktop` builds the pages, the preload and the addon, which needs Apple's command line
+`npm run build:desktop` builds the pages, the preload and the addons, which needs Apple's command line
 tools. The app icon is the committed `desktop/build/icon.icns`: it was drawn by `AppIcon.swift` of the Swift app,
 which is in the git history. `npm run menu-bar:images` redraws `desktop/build/menu-bar/`. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
 in `desktop/package.json`). Unpaired, it shows [these screens](docs/features/desktop-pairing.md).
@@ -239,7 +239,7 @@ line when the binary is missing.
 
 Two runs of tests belong to the app:
 
-- `timeout -k 10 1200 npm run test:desktop` builds the pages, the preload and the addon, then runs `test/desktop/` (CI
+- `timeout -k 10 1200 npm run test:desktop` builds the pages, the preload and the addons, then runs `test/desktop/` (CI
   passes `-- --windows-only`, which leaves out the source rules, the scheme's tests and the fuse flips, the `.test.ts` files
   that `npm test` runs in its own job; the real-window suites stay):
   the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
@@ -265,7 +265,7 @@ Two runs of tests belong to the app:
 `npm run pack:desktop -- release` or `-- dev` packs `Pardner` (`io.github.duqaxxx.pardner.desktop`) or
 `Pardner Dev` (`.desktop.dev`) into `desktop/out/` as Electron's application distribution
 page says: a clone of the prebuilt `Electron.app`, the app in `Contents/Resources/app` (the pages and the
-preload built by Vite, the main process and the link compiled by `tsc` and the link's addon, all made by the
+preload built by Vite, the main process and the link compiled by `tsc` and the addons, all made by the
 pack in a folder it removes after, so it needs no earlier `npm run build:desktop` and packs no stale build), the names in
 `Info.plist`, the executable renamed, the fuses `runAsNode`, `nodeOptions`, `nodeCliInspect` and
 `grantFileProtocolExtraPrivileges` off and read back, then an ad hoc signature. The `dev` set also writes the

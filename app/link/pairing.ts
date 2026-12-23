@@ -29,6 +29,7 @@ import {
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { RecoverOptions } from "../../src/protocol/recover.ts";
 import type { DevicesState, Events, Phase, Results } from "../host-interface.ts";
+import { readJoinCode } from "../join-code.ts";
 import {
   JOIN_MISMATCH,
   JOIN_UNMADE,
@@ -53,7 +54,7 @@ import type { Hub } from "./hub.ts";
 import { PairingFault, type PairingState } from "./pairing-store.ts";
 import { ProtocolFault, reason, sentence } from "./problem.ts";
 import { dropRecoveryKeys, launchRecovery } from "./recovery.ts";
-import { readAddress, readHex, relayAddress } from "./relay-address.ts";
+import { readAddress, readHex, readJoinValues, relayAddress } from "./relay-address.ts";
 import { type Forms, join, setUp } from "./setup.ts";
 import { type Answered, createAsks } from "./sheet.ts";
 import type { Stores } from "./stores.ts";
@@ -67,6 +68,7 @@ export type PairingChannel =
   | "pairing:pair-again"
   | "pairing:retry"
   | "pairing:join"
+  | "pairing:read-code"
   | "pairing:change-relay"
   | "pairing:sheet-answer"
   | "pairing:key-answer"
@@ -885,6 +887,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
       "pairing:pair-again": () => inTurn(pairAgain),
       "pairing:retry": retry,
       "pairing:join": (form) => join(forms, form),
+      "pairing:read-code": ({ text }) =>
+        readJoinCode(text, (values) => readJoinValues(env.host.crypto, values)) ?? null,
       "pairing:change-relay": ({ address }) => changeRelay(address),
       "pairing:sheet-answer": ({ confirmed }) => {
         asks.answerSheet(confirmed);

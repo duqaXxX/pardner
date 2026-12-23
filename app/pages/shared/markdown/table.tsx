@@ -1,6 +1,6 @@
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { WINDOWS } from "../../../host-interface.ts";
+import { opensTables } from "../../../host-interface.ts";
 import { Runs } from "./inline.tsx";
 import { type Fit, fitOf, previewLabel } from "./table-fit.ts";
 import { type Asked, measure } from "./table-measure.ts";
@@ -9,13 +9,6 @@ import { isNumeric, type Table as TableData } from "./tree.ts";
 
 /** The room beside a cell's text at the card's two ends, as `view.css` pads it. */
 const END = 12;
-
-/** Whether this page's window may open another: where it may not, no preview stands for columns nothing could show. */
-const opensWindows = (): boolean =>
-  Object.values(WINDOWS).some(
-    (kind) =>
-      kind.origin === location.origin && (kind.may as readonly string[]).includes("window:open"),
-  );
 
 /** The tables waiting to be measured: all in one pass (`table-passes.ts`), drawn before the paint that follows, not on a render of its own after it. */
 const waiting = passes<Asked>((all) => flushSync(() => measure(all)));
@@ -29,7 +22,7 @@ function useFit(table: TableData, whole: boolean) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another table in the same card is read again
   useLayoutEffect(() => {
     const element = card.current;
-    if (whole || element === null || !opensWindows()) return;
+    if (whole || element === null || !opensTables(location.origin)) return;
     let read = 0;
     const own: Asked = {
       card: element,
@@ -63,7 +56,7 @@ function useFit(table: TableData, whole: boolean) {
  * wrap, no column under its floor. A table whose columns cannot all fit is a preview: the columns that fit, a fade
  * and a footer, and a click anywhere on it opens the whole table in a window of its own (`openWhole`). The columns
  * it leaves out stay in the table past the card's edge, unseen, so that a copy of a selection holds them. In a
- * window that may open no other it scrolls inside its card by the shared `.scroll` class. `whole` is the table's
+ * page that may open no table's window it scrolls inside its card by the shared `.scroll` class. `whole` is the table's
  * own window, which draws it at its natural widths with its cells at `size`.
  */
 export function Table({

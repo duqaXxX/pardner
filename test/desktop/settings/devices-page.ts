@@ -48,8 +48,16 @@ export const HANDOFF = {
   relayKey: `04${"ab".repeat(64)}`,
   person: "cd".repeat(32),
 };
+/** A PNG of one pixel, for the QR code the main process draws. */
+export const PICTURE = new Uint8Array(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
 export const FIELDS: Fixtures = {
   handoff: HANDOFF,
+  deviceQr: PICTURE,
   inspectDevice: CANDIDATE,
   confirmAdd: {},
   confirmRemoval: {},

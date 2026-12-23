@@ -38,6 +38,7 @@ export function startRun(target: StartTarget, door: StartDoor) {
   const { host, world } = door;
   const listeners = new Set<() => void>();
   let state: StartState = NEW_START;
+  let stopped = false;
 
   const put = (change: Partial<StartState>) => {
     state = { ...state, ...change };
@@ -46,15 +47,15 @@ export function startRun(target: StartTarget, door: StartDoor) {
   const view = () => startView(target, world.get(), state);
   // The reading may still be arriving when the window opens: the defaults are kept the first time they are read, and what changes them
   // after that is not this thread's, so the run stops listening to the world once it has them.
-  let stop = () => {};
+  let unlatch = () => {};
   const latch = () => {
     if (state.initial !== undefined) return;
     const known = defaultsOf(world.get().reading, target);
     if (known === undefined) return;
     put({ initial: known });
-    stop();
+    unlatch();
   };
-  stop = world.subscribe(latch);
+  unlatch = world.subscribe(latch);
   latch();
 
   return {
@@ -81,7 +82,7 @@ export function startRun(target: StartTarget, door: StartDoor) {
     /** Send: all five values, or none while the pickers are off; nothing while Send is off or a send is on its way. */
     async send(): Promise<void> {
       const { canSend, sends, name } = view();
-      if (!canSend) return;
+      if (stopped || !canSend) return;
       put({ progress: "sending", problem: undefined });
       try {
         const answer = await host.sendStart(sends === undefined ? {} : { choice: sends });
@@ -91,6 +92,11 @@ export function startRun(target: StartTarget, door: StartDoor) {
       } catch {
         put({ progress: "editing", problem: FAILED });
       }
+    },
+    /** The window's content is gone: nothing more is sent and nothing listened to. */
+    stop() {
+      stopped = true;
+      unlatch();
     },
   };
 }

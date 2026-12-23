@@ -75,7 +75,7 @@ import { useSearch } from "./bar/search.ts";
 import { ThreadSearchRow } from "./bar/thread-row.tsx";
 import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
-import { StartCover } from "./cover.tsx";
+import { StartCover, useOnce } from "./cover.tsx";
 import { createOpenSent } from "./open-sent.ts";
 import { useOpening } from "./opening.ts";
 import { OtherKeyBar } from "./other-key.tsx";
@@ -476,13 +476,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     [reading, deletions],
   );
 
-  // The cover goes once, and never comes back in this page's life: not at a reconnection, not at another pairing. As it goes, a launch
-  // takes the sessions board, in the same render so that no channel is drawn first: not one opened on a target, and not one with no channel.
-  const [uncovered, setUncovered] = useState(false);
-  if (paired && side.startEnded && !uncovered) {
-    setUncovered(true);
+  // The cover does not come back at a reconnection or at another pairing. As it goes, a launch takes the sessions board, in the same
+  // render so that no channel is drawn first: not one opened on a target, and not one with no channel.
+  const uncovered = useOnce(paired && side.startEnded, () => {
     if (link.target === undefined && shown !== undefined) setOnBoard(true);
-  }
+  });
 
   if (!paired) return <PairingScreens host={host} link={shell.link} />;
 

@@ -15,6 +15,7 @@
 
 # Files a machine or an agent creates while working in the checkout.
 .DS_Store
+xcuserdata/
 /.claude/settings.local.json
 /.superpowers/
 

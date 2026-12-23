@@ -1,5 +1,5 @@
 /**
- * The Devices pane (P9 design 4.5): the Macs that hold the person's
+ * The Devices pane (P9 design 4.5): the Macs and iPhones that hold the person's
  * keys, and the pages that add one and remove some. The bots are the Bots pane's.
  */
 
@@ -9,7 +9,7 @@ import { PagedPane } from "./device-pages.tsx";
 import { DeviceInfo, Status } from "./device-parts.tsx";
 import { canRemove, type DevicesPaneState, ready } from "./devices-model.ts";
 import { model } from "./devices-source.ts";
-import { macs, titleOf } from "./devices-words.ts";
+import { apps, titleOf } from "./devices-words.ts";
 import { host } from "./host.ts";
 
 /** Opens the form of this Mac's name over the window, which stays. */
@@ -23,9 +23,9 @@ const rename = (current: string | undefined) =>
     })
     .catch(() => {});
 
-function MacList(state: DevicesPaneState, known: ReadingState) {
+function AppList(state: DevicesPaneState, known: ReadingState) {
   const { devices } = state;
-  const rows = macs(devices);
+  const rows = apps(devices);
   return (
     <>
       <Status devices={devices} pane="Devices" reading={known} />
@@ -65,9 +65,9 @@ function MacList(state: DevicesPaneState, known: ReadingState) {
 export const DevicesPane = () => (
   <PagedPane
     pane="Devices"
-    subtitle="Every Mac that holds your keys."
+    subtitle="Every device that holds your keys."
     add="Add a device"
     back="Back to the devices"
-    list={MacList}
+    list={AppList}
   />
 );

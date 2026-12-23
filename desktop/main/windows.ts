@@ -17,6 +17,7 @@ import {
   type WindowKind,
 } from "../../app/host-interface.ts";
 import { endsPairing } from "../../app/main/composer-drafts.ts";
+import { type Form, holdsAMessage, settingUp } from "../../app/main/form-rules.ts";
 import type { Router } from "../../app/main/router.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
@@ -26,8 +27,6 @@ import { CENTRED_WITHIN, cascadeFrom, centredOver, heightIn, placeIn } from "./o
 import { createTabGroups, UNTITLED } from "./tab-groups.ts";
 import { createThreadView, createWindow, logNotLoaded } from "./window.ts";
 import type { SavedHost } from "./windows-file.ts";
-
-type Form = Extract<Content, { kind: "form" }>["form"];
 
 /**
  * The kinds that have one window, which takes what it is opened again with: it is raised and told its
@@ -763,12 +762,7 @@ export function createWindows(options: {
       raise(open.window);
       if (asked.is !== "setup") return undefined;
       // A set-up opened from the channel's settings is being set up as well: it holds no message, and a mention is told so.
-      const same =
-        open.form.is === "setup" &&
-        open.form.mode !== "change" &&
-        open.form.channel === asked.channel &&
-        open.form.bot === asked.bot;
-      return { is: same ? "setting-up" : "busy" };
+      return { is: settingUp(open.form, asked.channel, asked.bot) ? "setting-up" : "busy" };
     }
     const shown = show("form", content, undefined, from);
     open?.window.close();
@@ -968,10 +962,8 @@ export function createWindows(options: {
       const { window, form } = formWindow ?? {};
       return window !== undefined &&
         !window.isDestroyed() &&
-        form?.is === "setup" &&
-        form.mode === "first" &&
-        form.channel === channel &&
-        form.bot === bot
+        form !== undefined &&
+        holdsAMessage(form, channel, bot)
         ? window.webContents.id
         : undefined;
     },

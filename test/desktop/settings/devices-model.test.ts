@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
+import { writeJoinCode } from "../../../app/join-code.ts";
 import {
   canAdd,
   canConfirm,
@@ -17,10 +18,11 @@ import {
 import {
   adder,
   addHint,
+  addIntro,
   addingNote,
+  apps,
   choices,
   confirmLabel,
-  macs,
   notice,
   removingNote,
   soleWarning,
@@ -105,6 +107,7 @@ function rig(devices: DevicesState = state()) {
     confirmAdd: call("confirmAdd"),
     confirmRemoval: call("confirmRemoval"),
     handoff: call("handoff"),
+    qr: call("qr"),
   });
   model.apply(devices);
   const of = (method: string) => asked.filter((a) => a.method === method);
@@ -151,9 +154,9 @@ test("the acts offered are the ones the link allows", () => {
   }
 });
 
-test("the list holds the active Macs, newest first", () => {
+test("the list holds the active Macs and iPhones, newest first", () => {
   assert.deepEqual(
-    macs(state()).map((r) => r.position),
+    apps(state()).map((r) => r.position),
     [5, 3, 0],
   );
 });
@@ -494,6 +497,91 @@ test("the add page asks the three values, and asks them again when its pane come
   assert.equal(made.model.get().handoff, undefined);
   made.model.enter("Bots");
   assert.equal(made.of("handoff").length, 2, "the other pane shows no add page");
+});
+
+/** The join code of a hand-over: what the pane asks to be drawn. */
+const codeOf = (handoff: typeof HANDOFF) =>
+  writeJoinCode({
+    address: handoff.relayAddress,
+    relayKey: handoff.relayKey,
+    person: handoff.person,
+  });
+const PICTURE = new Uint8Array([137, 80, 78, 71]);
+const OTHER_RELAY = { ...HANDOFF, relayAddress: "other.example:8443" };
+
+/** The Devices add page with its values and their QR code. */
+async function drawn() {
+  const made = rig();
+  made.model.showAdd("Devices");
+  await made.last("handoff").answer(HANDOFF);
+  await made.last("qr").answer(PICTURE);
+  return made;
+}
+
+test("the Devices add page asks a QR code of the three values, written as a join code", async () => {
+  const made = await drawn();
+  assert.deepEqual(
+    made.of("qr").map((one) => one.argument),
+    [codeOf(HANDOFF)],
+  );
+  assert.equal(made.model.get().qr?.png, PICTURE);
+});
+
+test("the Bots add page asks no QR code: a bot's machine scans nothing", async () => {
+  const made = rig();
+  made.model.showAdd("Bots");
+  await made.last("handoff").answer(HANDOFF);
+  assert.equal(made.of("qr").length, 0);
+});
+
+test("the same values asked again keep their QR code, and other values get their own", async () => {
+  const made = await drawn();
+  made.model.enter("Devices");
+  await made.last("handoff").answer(HANDOFF);
+  assert.equal(made.of("qr").length, 1);
+  assert.equal(made.model.get().qr?.png, PICTURE);
+
+  made.model.enter("Devices");
+  await made.last("handoff").answer(OTHER_RELAY);
+  assert.equal(made.model.get().qr, undefined, "the old code is not shown over the new values");
+  assert.equal(made.of("qr").at(-1)?.argument, codeOf(OTHER_RELAY));
+});
+
+test("a QR code answered after the values changed or went is dropped", async () => {
+  const made = rig();
+  made.model.showAdd("Devices");
+  await made.last("handoff").answer(HANDOFF);
+  const late = made.last("qr");
+  made.model.enter("Devices");
+  await made.last("handoff").answer(OTHER_RELAY);
+  await late.answer(PICTURE);
+  assert.equal(made.model.get().qr, undefined);
+
+  const gone = made.last("qr");
+  made.model.enter("Devices");
+  await made.last("handoff").answer(null);
+  await gone.answer(PICTURE);
+  assert.equal(made.model.get().qr, undefined);
+});
+
+test("values that go take their QR code with them, and a code that cannot be drawn leaves the values", async () => {
+  const made = await drawn();
+  made.model.enter("Devices");
+  await made.last("handoff").answer(null);
+  assert.equal(made.model.get().qr, undefined);
+  made.model.enter("Devices");
+  await made.last("handoff").answer(HANDOFF);
+  await made.last("qr").fail();
+  assert.deepEqual(made.model.get().handoff, HANDOFF);
+  assert.equal(made.model.get().qr, undefined);
+});
+
+test("the Devices add page names the iPhone beside the Mac, the Bots one the bot's machine", () => {
+  assert.equal(
+    addIntro("Devices"),
+    "On the new Mac or iPhone, choose I already use Pardner on another device on its first screen, and give these three values.",
+  );
+  assert.match(addIntro("Bots"), /^On the bot's machine/);
 });
 
 test("a half made add of one pane does not show in the other", () => {

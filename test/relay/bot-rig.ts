@@ -27,7 +27,7 @@ export async function until(done: () => boolean | Promise<boolean>, what: string
 export const pause = (ms: number) => new Promise((s) => setTimeout(s, ms));
 
 /** The folders of one world: the config the bot was paired in, a home, a root of folders sessions may use. */
-export function world(r: Rig) {
+export function world(r: Pick<Rig, "dir" | "port">) {
   const base = realpathSync(tempDirSync("pardner-test-daemon-"));
   const root = join(base, "root");
   const home = join(base, "home");
@@ -53,7 +53,11 @@ export function world(r: Rig) {
 }
 
 /** The daemon in a child: what it printed, and how to end it. */
-export function daemon(r: Rig, w: ReturnType<typeof world>, script: string[]) {
+export function daemon(
+  r: Pick<Rig, "dir">,
+  w: ReturnType<typeof world>,
+  script: (string | { ask: string; reply: string })[],
+) {
   const child: ChildProcess = spawn(
     process.execPath,
     [CHILD, r.dir, w.home, w.base, JSON.stringify(script)],

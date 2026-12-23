@@ -10,6 +10,7 @@ import { copyText } from "../shared/markdown/host.ts";
 import { Markdown } from "../shared/markdown/view.tsx";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
+import "../shared/fonts.css";
 import "../shared/base.css";
 import "./reply.css";
 

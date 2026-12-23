@@ -194,8 +194,13 @@ export interface SetupView extends PickersView {
   readonly problem: string | undefined;
 }
 
-/** The window as `state` and the world make it now. */
-export function setupView(target: SetupTarget, world: SetupWorld, state: SetupState): SetupView {
+/** The window as `state` and the world make it now; `screen` is a phone's, which is left by `Back`. */
+export function setupView(
+  target: SetupTarget,
+  world: SetupWorld,
+  state: SetupState,
+  screen = false,
+): SetupView {
   const { channel, bot, mode } = target;
   const { reading, devices } = world;
   // A first mention and the channel's settings set a bot up from nothing; only a first mention has a message waiting.
@@ -243,7 +248,8 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
 
   const editing = state.progress === "editing";
   // The composer holds the message of a first set-up while it runs.
-  const keep = holds ? " Close this window to keep your message in the composer." : "";
+  const leave = screen ? "Go back" : "Close this window";
+  const keep = holds ? ` ${leave} to keep your message in the composer.` : "";
   const waiting = editing
     ? undefined
     : botLight(bot, world.presence) === "offline"

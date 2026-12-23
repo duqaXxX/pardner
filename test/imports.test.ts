@@ -10,7 +10,7 @@
  * P1 design 2.1: `linkRefusal`) and the Mac's process under it (`desktop/link-node/`: `linkNodeRefusal`).
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
 import { test } from "node:test";
 import { blank } from "./support/source-scan.ts";
@@ -159,7 +159,7 @@ export function refusal(file: string, specifier: string): string | null {
 // the bot and runs on any JavaScript host, and `src/values.ts`, which imports nothing and which any
 // layer may use.
 const LINK_MAY =
-  /^(app\/link\/|app\/(codec|host-interface|ipv6|link-wire|recovery-text|same-value|utf8)\.ts$|src\/(protocol|platform-js)\/|src\/values\.ts$)/;
+  /^(app\/link\/|app\/(codec|host-interface|ipv6|join-code|link-wire|recovery-text|same-value|utf8)\.ts$|src\/(protocol|platform-js)\/|src\/values\.ts$)/;
 
 /** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -443,6 +443,7 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../host-interface.ts",
     "../link-wire.ts",
     "../recovery-text.ts",
+    "../join-code.ts",
     "../codec.ts",
     "../utf8.ts",
     "../../src/protocol/index.ts",
@@ -571,8 +572,7 @@ test("app/ imports neither app's own folder, electron nor Node, and desktop/ and
 });
 
 test("every file of app/, desktop/ and ios/ keeps the rule between them", () => {
-  // `ios/` is not there yet.
-  const folders = ["app", "desktop", "ios"].filter((name) => existsSync(join(ROOT, name)));
+  const folders = ["app", "desktop", "ios"];
   const broken: string[] = [];
   const loading: string[] = [];
   const scanned = new Map<string, number>();

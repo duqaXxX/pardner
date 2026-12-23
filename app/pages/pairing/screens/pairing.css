@@ -1,4 +1,4 @@
-/* The screens before this Mac is paired: a column of 480 in the middle of the window.
+/* The screens before the device is paired: a column of at most 480 in the middle of the window.
    The fields are the form window's (`form/form.css`). */
 
 /* With no title bar, the strip above the screens and the ground around them move the window. */
@@ -131,6 +131,11 @@
 .pd-pairing-actions {
   display: flex;
   gap: var(--space-gap);
+}
+
+/* The iPhone's `Scan QR code`, `Copy` and `Share…`: across the screen, in equal parts. */
+.pd-pairing-wide > * {
+  flex: 1;
 }
 
 /* One way in: the button, and under it what it does and what it needs. */

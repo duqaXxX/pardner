@@ -13,7 +13,6 @@ import { promisify } from "node:util";
 import { decode, encode } from "../../../app/codec.ts";
 import type { DevicesState, Phase } from "../../../app/host-interface.ts";
 import { buildContexts } from "../../../ios/build-contexts.ts";
-import { toHex } from "../../../src/protocol/bytes.ts";
 import { pairingString, SIGN } from "../../../src/protocol/index.ts";
 import { makeProof } from "../../protocol/proof.ts";
 import { macLink } from "../../support/mac-link.ts";
@@ -103,23 +102,7 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
   try {
     await t.test("it pairs with a Mac as its second device", async () => {
       const target = await relay.open();
-      assert.ok(target.secret);
-      await mac.pairing.launch();
-      const asked = mac.table["pairing:set-up"](
-        {
-          address: `localhost:${target.port}`,
-          relayKey: toHex(target.relay),
-          secret: toHex(target.secret),
-          name: "Alice",
-        },
-        1,
-      );
-      await mac.phase("sheet");
-      await mac.table["pairing:sheet-answer"]({ confirmed: true }, 1);
-      assert.deepEqual(await asked, {});
-      await mac.phase("paired");
-      const values = await mac.table["devices:handoff"](null, 1);
-      assert.ok(values);
+      const values = await mac.setUp(`localhost:${target.port}`, target);
 
       await wait(() => phone.fromLink.some((m) => m.is === "ready"), "the link is not ready");
       const join_ = own({
@@ -135,10 +118,9 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
       }, "the phone is not told to wait");
       const now = phase();
       assert.ok(now?.is === "joining");
-      const shown = await mac.table["devices:inspect"]({ pairingString: now.pairingString }, 1);
-      assert.ok(shown.is === "candidate", JSON.stringify(shown));
+      const shown = await mac.inspect(now.pairingString);
       assert.equal(shown.shortForm, now.shortForm);
-      await mac.table["devices:confirm-add"]({ token: shown.token }, 1);
+      await mac.add(shown.token);
       await shows("paired");
       await wait(() => devices().length === 2, "the phone does not list both devices");
     });
@@ -192,9 +174,7 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
       const proof = makeProof(helper.platform, SIGN, Buffer.from(values.person, "hex"), made);
       const text = pairingString(helper.platform, made, proof, "Helper");
       assert.ok(text.ok);
-      const shown = await mac.table["devices:inspect"]({ pairingString: text.value }, 1);
-      assert.ok(shown.is === "candidate", JSON.stringify(shown));
-      await mac.table["devices:confirm-add"]({ token: shown.token }, 1);
+      await mac.add((await mac.inspect(text.value)).token);
       const row = () => devices().find((one) => one.kind === "bot");
       await wait(() => row()?.active === true, "the phone does not list the bot");
       bot = row()?.id as string;
