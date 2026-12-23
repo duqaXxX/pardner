@@ -67,7 +67,7 @@ test("a field too many, one missing and one that is no string are refused", () =
   assert.equal(read(changed({ name: "Desk" })), undefined);
   assert.equal(read(changed({ extra: null })), undefined);
   // An own `__proto__` key is one more field, not the object's prototype.
-  assert.equal(read(writeJoinCode(VALUES).replace("{", '{"__proto__":{},')), undefined);
+  assert.equal(read(`{"__proto__":{},${writeJoinCode(VALUES).slice(1)}`), undefined);
   for (const field of ["address", "relayKey", "person"]) {
     assert.equal(read(changed({ [field]: undefined })), undefined, `no ${field}`);
     for (const value of [1, null, ["a"], { a: 1 }, ""])

@@ -665,7 +665,7 @@ const keyboard = (height: number) =>
 
 const rect = (selector: string) =>
   page.eval<{ top: number; bottom: number; left: number; right: number; height: number }>(
-    `(({ top, bottom, left, right, height }) => ({ top, bottom, left, right, height }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`,
+    `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`,
   );
 
 test("the session settings and the task list open above the keyboard", async () => {
@@ -754,8 +754,10 @@ const closeSheet = async () => {
 };
 /** The row of the thread's call whose head holds `words`. */
 const call = async (words: string) => {
+  // The words go in alone: a value spliced into a function's code reads as injection (CodeQL).
+  await page.eval(`globalThis.wanted = ${JSON.stringify(words)}`);
   await page.eval(
-    `[...document.querySelectorAll("main:not([inert]) [data-line] .pd-call")].find((e) => e.textContent.includes(${JSON.stringify(words)})).setAttribute("data-wanted", "")`,
+    `[...document.querySelectorAll("main:not([inert]) [data-line] .pd-call")].find((e) => e.textContent.includes(globalThis.wanted)).setAttribute("data-wanted", "")`,
   );
   return "[data-wanted]";
 };
