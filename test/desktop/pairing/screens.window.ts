@@ -303,7 +303,6 @@ test("no rule of the screens' sheets reaches the paired window", async () => {
     send: { is: "queued", name: "ab".repeat(16) },
     draft: {
       text: "first line\nsecond line",
-      markers: [],
       files: [],
       generation: 1,
       entries: [],

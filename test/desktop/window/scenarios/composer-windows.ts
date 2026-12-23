@@ -136,7 +136,6 @@ export default async function (running: Running, params: unknown) {
         place: ${JSON.stringify(CHANNEL)},
         generation: state.generation,
         text: "to the new bot",
-        markers: [],
         label: "${BOT}",
       }))`,
   );

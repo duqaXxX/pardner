@@ -53,8 +53,9 @@ import { ResumeRefused, RewindRefused } from "../src/agent/seam.ts";
 import { Previews, resuming } from "../src/core/reply/previews.ts";
 import { gitState } from "../src/core/turn-end.ts";
 import { isRecord, records } from "../src/values.ts";
-import { CLAIMS, type Observation, observation } from "./claims.ts";
+import { CLAIMS, type Observation, observation, PEER_APPROVAL_KIND } from "./claims.ts";
 import { notOffered, UNAVAILABLE } from "./commands.ts";
+import { documentedDialogKinds } from "./surface.ts";
 import { type Records, tappedQuery } from "./tap.ts";
 
 // What the daemon draws a Claude session's tools with, as the daemon builds it.
@@ -143,6 +144,7 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "ended subagent": ["P35"],
   "subagent hand-back": ["P41"],
   "held message": ["L10"],
+  "project commands": ["L11"],
   "advisor off": ["P50"],
   "structured usage": ["P51"],
 };
@@ -3151,7 +3153,7 @@ async function heldMessage(s: Stage): Promise<Seen> {
       // named by its title, and a generated title (`Ready reply`) is not unique (measured
       // 2026-12-11).
       extraArgs: { name: `held-recv-${tag}` },
-      supportedDialogKinds: ["peer_inbound_approval"],
+      supportedDialogKinds: [PEER_APPROVAL_KIND],
       onUserDialog: async (request) => {
         dialogs.push(request.dialogKind);
         return null;
@@ -3228,6 +3230,113 @@ async function heldMessage(s: Stage): Promise<Seen> {
     sender.close();
     await Promise.allSettled([drain, drainSender]);
   }
+}
+
+// Dialog kinds the CLI of SDK 0.3.356 names beside the peer approval kind in its strings (read by
+// hand on 2026-12-23). The strings sit in one pool with no separator, so a scan cannot tell a new
+// kind from its neighbours: a kind a release adds to the CLI without `sdk.d.ts` documenting it is
+// found only when someone adds it here at a release, so L11 finds a new kind by itself only for the
+// documented ones. Declaring a name that is no kind does nothing.
+const CLI_DIALOG_KINDS = [
+  "auto_mode_flagged_allow",
+  "auto_mode_setup_review",
+  "cloud_launch_question",
+  "computer_use_approval",
+  PEER_APPROVAL_KIND,
+] as const;
+
+/**
+ * L11 from what the run of `/send-to-project` showed. A dialog request that reached the host is
+ * conclusive whatever else went wrong, so it is judged first. Without one the claim is caused when
+ * the session was offered the command and its turn ended in a success (not an error of login,
+ * budget or API); it then holds.
+ */
+export function judgeProjectCommands(run: {
+  readonly offered: boolean;
+  /** The subtype class of the turn's `result` record; null when none came. */
+  readonly result: "success" | "error" | null;
+  readonly dialogs: readonly string[];
+  readonly declared: readonly string[];
+}): Observation {
+  const asked = [...new Set(run.dialogs)].sort();
+  if (asked.length > 0) return observation(true, false, `dialogs asked: ${asked.join(", ")}`);
+  if (!run.offered) {
+    return observation(false, false, "the session was not offered /send-to-project");
+  }
+  if (run.result === null) {
+    return observation(false, false, "the turn of /send-to-project did not end");
+  }
+  if (run.result === "error") {
+    return observation(false, false, "the turn of /send-to-project ended in an error");
+  }
+  return observation(true, true, "", { declared: [...new Set(run.declared)].sort() });
+}
+
+/**
+ * L11: `/send-to-project` gets no dialog from an SDK session, and `/big-bets` is never sent.
+ * Only `/send-to-project` runs, as the standalone run of 2026-12-23 did, in an empty folder of the
+ * scratch root that is no git repository: one Haiku turn that costs about $0.004, with every
+ * permission, elicitation and dialog declined and the one tool that sends withheld. `/big-bets`
+ * can start an hour of cloud usage, so the claim looks for the dialog kind that would let the chat
+ * confirm it by declaring every kind the SDK documents (`documentedDialogKinds`) and the CLI is
+ * known to use. Raw on the SDK, since a dialog request reaches `onUserDialog` and no session event.
+ *
+ * `cancelled` settles a dialog as the user dismissing it, and the CLI then applies the dialog's
+ * default (sdk.d.ts, `UserDialogResult`). `CLAUDE_CODE_ASK_BEFORE_CLOUD_UPLOAD` was read in the
+ * CLI's strings of 0.3.356 (2026-12-23) with a text that asks before a repository is uploaded; its
+ * behaviour was not measured, so the guards that count are the withheld tool and the denied permissions.
+ */
+export async function projectCommands(s: Stage): Promise<Seen> {
+  const folder = join(s.root, "project-commands");
+  await mkdir(folder);
+  const declared = [...new Set([...documentedDialogKinds(), ...CLI_DIALOG_KINDS])].sort();
+  const dialogs: string[] = [];
+  let offered = false;
+  let result: "success" | "error" | null = null;
+  const run = s.query({
+    prompt: "/send-to-project",
+    options: {
+      cwd: folder,
+      model: PROBE_MODEL,
+      maxTurns: 2,
+      maxBudgetUsd: 0.1,
+      persistSession: false,
+      settingSources: [],
+      disallowedTools: ["SendToProject"],
+      env: { ...process.env, CLAUDE_CODE_ASK_BEFORE_CLOUD_UPLOAD: "1" },
+      canUseTool: async () => ({ behavior: "deny", message: "declined by the probe" }),
+      onElicitation: async () => ({ action: "decline" }),
+      supportedDialogKinds: declared,
+      onUserDialog: async (request) => {
+        dialogs.push(request.dialogKind);
+        return { behavior: "cancelled" };
+      },
+    },
+  });
+  try {
+    await within(
+      (async () => {
+        for await (const record of run) {
+          if (!isRecord(record)) continue;
+          if (record.type === "system" && record.subtype === "init") {
+            offered =
+              Array.isArray(record.slash_commands) &&
+              record.slash_commands.includes("send-to-project");
+          }
+          if (record.type === "result") {
+            result = record.subtype === "success" && record.is_error !== true ? "success" : "error";
+          }
+        }
+      })(),
+      "/send-to-project",
+    );
+  } catch (error) {
+    // The dialogs seen before the wait ran out are still judged: one is conclusive.
+    if (!(error instanceof ProbeTimeout)) throw error;
+  } finally {
+    run.close();
+  }
+  return { L11: judgeProjectCommands({ offered, result, dialogs, declared }) };
 }
 
 /**
@@ -3327,6 +3436,7 @@ export async function runScenes(
       ["ended subagent", () => endedSubagent(s)],
       ["subagent hand-back", () => subagentHandback(s)],
       ["held message", () => heldMessage(s)],
+      ["project commands", () => projectCommands(s)],
       ["advisor off", () => advisorOff(s)],
       ["structured usage", () => structuredUsageScene(s)],
     ];

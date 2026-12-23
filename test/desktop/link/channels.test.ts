@@ -143,7 +143,7 @@ test("a message is the writers' draft, with each file's bytes, type and name", a
       thread: ref,
       text: "look",
       files,
-      images: [{ at: 4, name: "image-1.png" }],
+      images: [{ name: "image-1.png" }],
     },
   });
   const sha256 = createHash("sha256")
@@ -155,7 +155,7 @@ test("a message is the writers' draft, with each file's bytes, type and name", a
       kind: 2,
       to: filled(2, 32),
       thread: refBytes,
-      content: `{"images":[{"at":4,"name":"image-1.png","sha256":"${sha256}"}],"text":"look"}`,
+      content: `{"images":[{"name":"image-1.png","sha256":"${sha256}"}],"text":"look"}`,
       files,
     },
   ]);
@@ -166,7 +166,7 @@ test("a message the writers refuse reaches no link", async () => {
   const prompt = { is: "prompt" as const, channel, bot, files: [] };
   assert.deepEqual(
     await ask("channels:send", {
-      message: { ...prompt, text: "x", images: [{ at: 0, name: "gone.png" }] },
+      message: { ...prompt, text: "x", images: [{ name: "gone.png" }] },
     }),
     { is: "refused", why: "bad-input" },
   );

@@ -56,7 +56,7 @@ const readsBack = (text: string): boolean => serialize(parse(text)) === text;
 function trimmed(b: Block): Block {
   if (b.type === "code") return b;
   const runs = [...b.runs];
-  for (let last = runs.at(-1); last !== undefined && last.atom === undefined; last = runs.at(-1)) {
+  for (let last = runs.at(-1); last !== undefined; last = runs.at(-1)) {
     const text = last.text.trimEnd();
     if (text !== "") {
       runs[runs.length - 1] = run(text, last.marks);

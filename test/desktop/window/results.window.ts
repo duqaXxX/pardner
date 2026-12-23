@@ -191,11 +191,6 @@ test("Return replaces the messages and the composer with the cards of the run, n
   assert.equal(await text(FROM), "From: Anyone");
   assert.equal(await text(DATE), "Date: Any");
   assert.equal(await count(".pd-results-chip-scope"), 0, "everywhere has no scope chip");
-  assert.equal(
-    await count("#pd-header .pd-chip"),
-    0,
-    "the composer's attachment chip class is not used here",
-  );
   assert.ok(
     (await count("#pd-header .pd-results-chip")) >= 2,
     "the From and Date chips carry their own class",

@@ -31,15 +31,29 @@ const json = (value: unknown) =>
     isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
   );
 
+/**
+ * The `images` of a message's content, or `undefined` for an image whose name is in no file or on two. The list's order is the order of the
+ * images (the second form of the list: no `at`), for a prompt and for a text to people alike.
+ */
+function imagesOf(
+  platform: Pick<Platform, "sha256">,
+  files: Extract<Outgoing, { is: "prompt" | "text" }>["files"],
+  entries: readonly { name: string }[] = [],
+) {
+  const images: { name: string; sha256: string }[] = [];
+  for (const { name } of entries) {
+    // Two files of one name would give this image the other's digest.
+    const [file, second] = files.filter((f) => f.name === name);
+    if (!file || second) return undefined;
+    images.push({ name, sha256: toHex(platform.sha256(file.bytes)) });
+  }
+  return images;
+}
+
 /** The prompt's content, or `undefined` for an image whose name is in no file or on two. */
 function prompt(platform: Pick<Platform, "sha256">, message: Extract<Outgoing, { is: "prompt" }>) {
-  const images: { at: number; name: string; sha256: string }[] = [];
-  for (const { at, name } of message.images ?? []) {
-    // Two files of one name would give this image the other's digest.
-    const [file, second] = message.files.filter((f) => f.name === name);
-    if (!file || second) return undefined;
-    images.push({ at, name, sha256: toHex(platform.sha256(file.bytes)) });
-  }
+  const images = imagesOf(platform, message.files, message.images);
+  if (!images) return undefined;
   return {
     text: message.text,
     images: images.length > 0 ? images : undefined,
@@ -76,7 +90,13 @@ function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft |
   if (message.is === "note" || message.is === "state") return undefined;
   const { files } = message;
   if (message.is === "text") {
-    return { kind: 1, thread, content: json({ markdown: message.text }), files };
+    const images = imagesOf(platform, files, message.images);
+    if (!images) return undefined;
+    const content = json({
+      markdown: message.text,
+      images: images.length > 0 ? images : undefined,
+    });
+    return { kind: 1, thread, content, files };
   }
   const content = prompt(platform, message);
   return content && { kind: 2, to: bytesOf(message.bot), thread, content: json(content), files };

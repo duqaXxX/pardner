@@ -25,7 +25,7 @@ import {
 } from "../../../../app/pages/composer/field/selection.ts";
 import { Markdown } from "../../../../app/pages/shared/markdown/view.tsx";
 
-type RunSpec = readonly [text: string, marks?: Marks, atom?: string];
+type RunSpec = readonly [text: string, marks?: Marks];
 type BlockSpec = readonly [type: Parameters<typeof block>[0], runs: readonly RunSpec[]];
 type Edit =
   { replace: number; block: BlockSpec } | { insert: number; block: BlockSpec } | { remove: number };
@@ -67,18 +67,13 @@ root.className = "pd-field";
 root.contentEditable = "true";
 document.body.append(root);
 
-const renderer = new Renderer(root, (id) => {
-  const chip = document.createElement("span");
-  chip.className = "chip";
-  chip.textContent = `[${id}]`;
-  return chip;
-});
+const renderer = new Renderer(root);
 
 let current: Doc = doc([]);
 const toBlock = ([type, runs]: BlockSpec) =>
   block(
     type,
-    runs.map(([text, marks, atom]) => run(text, marks, atom)),
+    runs.map(([text, marks]) => run(text, marks)),
   );
 
 globalThis.draw = (blocks) => {
@@ -204,9 +199,7 @@ globalThis.computed = (selector, properties) => {
 };
 /** `toDom` of a position, on the field drawn so far or, with `fresh`, on a renderer that has drawn nothing. */
 globalThis.selectPast = (b, o, fresh) => {
-  const target = fresh
-    ? new Renderer(document.createElement("div"), () => document.createElement("span"))
-    : renderer;
+  const target = fresh ? new Renderer(document.createElement("div")) : renderer;
   const { node, offset } = toDom(target, { b, o });
   return {
     text: node.nodeType === Node.TEXT_NODE ? (node as Text).data : "",

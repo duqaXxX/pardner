@@ -48,7 +48,6 @@ const PANELS_ID = hexOf(0x50, 32);
 
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],

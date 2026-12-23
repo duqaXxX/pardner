@@ -10,11 +10,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { imagePositions } from "../../../src/chat/relay/attachments.ts";
+import { attach, imagePositions } from "../../../src/chat/relay/attachments.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { hex } from "../../protocol/bot.ts";
 import { fill } from "../../protocol/sequence.ts";
 import { skipOnElectronNode } from "../../support/electron-node.ts";
+import { IMAGE_LIMITS } from "../../support/image-limits.ts";
 import { PLAIN_CAPABILITIES } from "../../support/plain-agent.ts";
 import { rig, wait } from "./inbound-rig.ts";
 
@@ -358,6 +359,57 @@ test("an entry whose digest matches no image is dropped alone", async () => {
   ]);
 });
 
+test("a list with no at puts the images after the text in its order, each after its words", async () => {
+  const r = rig();
+  const one = png(20, 10);
+  const two = png(30, 10);
+  const { item, message } = await received(
+    r,
+    {
+      text: "compare these",
+      images: [
+        { sha256: sha(two), name: "two.png" },
+        { sha256: sha(one), name: "one.png" },
+      ],
+    },
+    [
+      { bytes: one, type: "image/png", name: "one.png" },
+      text("notes.txt"),
+      { bytes: two, type: "image/png", name: "two.png" },
+    ],
+  );
+  const path = join(r.uploads, `${hex(item.files[1]?.id as Bytes)}-notes.txt`);
+  assert.deepEqual(await message.content(), [
+    words("compare these"),
+    words("[Image 1]"),
+    imageAt(two),
+    words("[Image 2]"),
+    imageAt(one),
+    words(`Attached files:\n- ${path}`),
+  ]);
+  assert.equal(message.text, "compare these", "the text the core reads is the one the owner wrote");
+});
+
+test("a list mixing the forms is skipped whole: the prompt is the one of a body without it", async () => {
+  const shot = png(20, 10);
+  const files = [{ bytes: shot, type: "image/png", name: "s.png" }, text("n.txt")];
+  const plain = async (content: object) => {
+    const r = rig();
+    const { item, message } = await received(r, content, files);
+    const path = join(r.uploads, `${hex(item.files[1]?.id as Bytes)}-n.txt`);
+    return JSON.stringify(await message.content()).replaceAll(path, "<path>");
+  };
+  const body = "a [Image 1] b";
+  const today = await plain({ text: body });
+  for (const images of [
+    [{ at: 11, sha256: sha(shot) }, { sha256: sha(shot) }],
+    [{ sha256: sha(shot) }, { at: 11, sha256: sha(shot) }],
+  ])
+    assert.equal(await plain({ text: body, images }), today, JSON.stringify(images));
+  // The same entries as a list of the second form are not the same prompt: the test above is not vacuous.
+  assert.notEqual(await plain({ text: body, images: [{ sha256: sha(shot) }] }), today);
+});
+
 test("a message with images keys and no file reads as text, as today", async () => {
   const r = rig();
   r.prompt({ text: "hello [Image 1]", images: [{ at: 15, sha256: "0".repeat(64) }] });
@@ -369,8 +421,11 @@ test("a message with images keys and no file reads as text, as today", async () 
 // The vectors the app's tests rebuild (`prompt-images-content.json`): the bot takes the positions each case says.
 type Vector = {
   name: string;
+  kind?: number;
   content: { text: string; images?: unknown };
-  positions: { at: number; sha256: string }[] | null;
+  files: { name: string; type: string; sha256?: string }[];
+  positions?: { at?: number; sha256: string }[] | null;
+  parts?: ({ text: string } | { image: string })[];
   appBuilt?: boolean;
 };
 const vectors = JSON.parse(
@@ -405,6 +460,13 @@ test("the vectors cover every kind of case the design names", () => {
     /matches no file/,
     /same bytes/,
     /no images key/,
+    /form 2: two images in the order/,
+    /form 2: an image the list does not name/,
+    /form 2: a digest that matches no file/,
+    /form 2: an entry with no name/,
+    /form 2: the images of a kind 1/,
+    /mixing the forms, the first/,
+    /mixing the forms, the second/,
   ]) {
     assert.match(names, kind);
   }
@@ -412,9 +474,42 @@ test("the vectors cover every kind of case the design names", () => {
   assert.ok(vectors.cases.some((c) => c.positions === null));
 });
 
-for (const c of vectors.cases) {
+// The bot reads the images of a prompt only: a kind 1 case is the app reader's.
+for (const c of vectors.cases.filter((c) => c.kind !== 1)) {
   test(`the bot takes the positions of the vector: ${c.name}`, () => {
     const got = imagePositions(c.content.images, c.content.text);
     assert.deepEqual(got ?? null, c.positions);
+  });
+}
+
+// The vectors' bytes are text, which the bot would refuse as an image: each digest stands for a picture of its own here, and the case's entries
+// and expected parts are read through that map, so the prompt is the one `attach` builds.
+const pictures = new Map(
+  Object.keys(vectors.bytes).map((digest, n) => [digest, png(20 + n, 10)] as const),
+);
+const realDigest = (digest: string) => {
+  const picture = pictures.get(digest);
+  return picture ? sha(picture) : digest;
+};
+
+for (const c of vectors.cases.filter((c) => c.parts)) {
+  test(`the bot builds the prompt of the vector: ${c.name}`, async () => {
+    const entries = (c.content.images as { sha256: string }[]).map((e) => ({
+      ...e,
+      sha256: realDigest(e.sha256),
+    }));
+    const positions = imagePositions(entries, c.content.text) ?? [];
+    const bytes = c.files.map((f) => pictures.get(f.sha256 ?? "") as Uint8Array);
+    const files = c.files.map((f) => ({
+      blob: new Uint8Array(32),
+      fileKey: new Uint8Array(32),
+      size: 0,
+      type: f.type,
+      name: f.name,
+    }));
+    const got = await attach(c.content.text, files, bytes, "", IMAGE_LIMITS, positions);
+    const part = (p: NonNullable<Vector["parts"]>[number]) =>
+      "text" in p ? words(p.text) : imageAt(pictures.get(p.image) as Uint8Array);
+    assert.deepEqual(got, c.parts?.map(part));
   });
 }

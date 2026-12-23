@@ -1,8 +1,7 @@
 /**
- * The files a channel and a thread draw: a
- * card of a file's name and size, an image under a name line that folds it, and the row of a call's images. An image
- * is fetched when its row first comes into view; a card fetches nothing, but a text file's whose sender is a device of
- * the account, for its first lines. A file's name is a bot's or a person's: it is drawn as code, isolated, and its
+ * The files a channel and a thread draw: a card of a file's name and size, a bot's image under a name line that folds it,
+ * and the row of thumbnails of a person's or a call's images. An image is fetched when its row first comes into view; a
+ * card fetches nothing, but a text file's whose sender is a device of the account, for its first lines. A file's name is a bot's or a person's: it is drawn as code, isolated, and its
  * text as written. Nothing is a button for opening until a caller gives `onOpen`.
  */
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
@@ -10,7 +9,7 @@ import type { HostApi } from "../../../host-interface.ts";
 import { toggle, useOpen } from "../markdown/fold.ts";
 import { shown } from "../markdown/marks.ts";
 import type { Hex } from "../reading/ids.ts";
-import { type FileInfo, IMAGE_TYPES, type Message } from "../reading/message.ts";
+import { type FileInfo, isImageFile, type Message } from "../reading/message.ts";
 import {
   byteSize,
   isImageName,
@@ -22,8 +21,9 @@ import {
 import { type FileStore, fileStore, type Made } from "./store.ts";
 import "./files.css";
 
-/** The most an image under a name line and a call's thumbnail are high, in pixels. */
+/** The most a bot's image under a name line is high, in pixels. */
 const IMAGE_HEIGHT = 360;
+/** The most a thumbnail, of a call's image or of a person's, is high, in pixels. */
 const THUMBNAIL_HEIGHT = 160;
 /** A text file's preview: its page's width, the room inside it and a line of it, in the page's own units (`Thumbnail.pageWidth`). */
 const PAGE_WIDTH = 480;
@@ -176,17 +176,22 @@ export function FileCard({
   );
 }
 
-/** The fetched image at its own size, within `most` pixels of height and the room it has, with its ratio. */
+/**
+ * The fetched image at its own size, within `most` pixels of height and the room it has, with its ratio. `sized` adds
+ * the file's size to the name it says on hover.
+ */
 function Picture({
   made,
   file,
   most,
   onOpen,
+  sized = false,
 }: {
   made: Extract<Made, { is: "image" }>;
   file: FileInfo;
   most: number;
   onOpen?: From["onOpen"];
+  sized?: boolean;
 }) {
   const name = shown(file.name);
   const image = (
@@ -194,7 +199,7 @@ function Picture({
       className="pd-file-picture"
       src={made.url}
       alt={onOpen ? "" : name}
-      title={name}
+      title={sized ? `${name} (${byteSize(file.size)})` : name}
       draggable={false}
       style={{
         width: Math.min(made.width, (most * made.width) / made.height),
@@ -256,7 +261,10 @@ function ImageRow({ title, file, ...from }: From & { title: string; file: FileIn
   );
 }
 
-/** The body of a bot's file: `file` as its image when it is named as one, else its card. */
+/**
+ * The body of a bot's file: `file` as its image when it is named as one, else its card. The name decides, never the type
+ * the sender gave (`isImageName`): a person's file is the one whose type decides (`isImageFile`).
+ */
 export function BotFile({
   title,
   file,
@@ -269,18 +277,28 @@ export function BotFile({
   );
 }
 
-/** The files under a person's message, in body order: a file of an image type as its image, any other as a card. */
+/** What a person's message draws of its files, in body order: a run of images is one row of thumbnails, any other file a card. */
+type Item = { readonly images: FileInfo[] } | { readonly card: FileInfo };
+
+/** The files under a person's message, in body order: the images of a run as thumbnails in one row that wraps, any other file as a card of its own. */
 export function MessageFiles({ files, ...from }: From & { files: readonly FileInfo[] }) {
   if (files.length === 0) return null;
+  const items: Item[] = [];
+  for (const file of files) {
+    const last = items.at(-1);
+    if (!isImageFile(file)) items.push({ card: file });
+    else if (last && "images" in last) last.images.push(file);
+    else items.push({ images: [file] });
+  }
   return (
     <div className="pd-files">
-      {files.map((file, i) =>
-        IMAGE_TYPES.has(file.type) ? (
+      {items.map((item, i) =>
+        "images" in item ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: a body's files keep their places, and one blob may be named twice
-          <ImageRow key={i} {...from} title={file.name} file={file} />
+          <ThumbnailRow key={i} {...from} files={item.images} sized />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above
-          <FileCard key={i} {...from} title={file.name} file={file} />
+          <FileCard key={i} {...from} title={item.card.name} file={item.card} />
         ),
       )}
     </div>
@@ -297,8 +315,8 @@ export function messageFiles(message: Message, isBot: boolean, from: From) {
   return showsFiles(body, files, isBot) ? <MessageFiles {...from} files={files} /> : undefined;
 }
 
-/** One of a call's images: a grey box while it loads, then the image, or the file's card when it is none. */
-function Thumbnail({ file, ...from }: From & { file: FileInfo }) {
+/** One of a call's or a message's images: a grey box while it loads, then the image, or the file's card when it is none. */
+function Thumbnail({ file, sized, ...from }: From & { file: FileInfo; sized?: boolean }) {
   const at = useRef<HTMLDivElement>(null);
   const made = useFile(from, file.blob, at);
   return (
@@ -306,10 +324,33 @@ function Thumbnail({ file, ...from }: From & { file: FileInfo }) {
       {made === undefined ? (
         <div className="pd-thumb-box" />
       ) : made.is === "image" ? (
-        <Picture made={made} file={file} most={THUMBNAIL_HEIGHT} onOpen={from.onOpen} />
+        <Picture
+          made={made}
+          file={file}
+          most={THUMBNAIL_HEIGHT}
+          onOpen={from.onOpen}
+          sized={sized}
+        />
       ) : (
         <FileCard {...from} title={file.name} file={file} />
       )}
+    </div>
+  );
+}
+
+/** Thumbnails in one row that wraps, each within the row's width; `sized` adds a file's size to the name on hover. */
+function ThumbnailRow({
+  files,
+  sized,
+  ...from
+}: From & { files: readonly FileInfo[]; sized?: boolean }) {
+  if (files.length === 0) return null;
+  return (
+    <div className="pd-thumbs">
+      {files.map((file, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the files keep their places, and one blob may be named twice
+        <Thumbnail key={i} {...from} file={file} sized={sized} />
+      ))}
     </div>
   );
 }
@@ -320,13 +361,5 @@ export function CallImages({
   path,
   ...from
 }: From & { files: readonly FileInfo[]; path?: string | undefined }) {
-  if (files.length === 0) return null;
-  return (
-    <div className="pd-call-images">
-      {titledImages(files, path).map((file, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a call's images keep their places, and one blob may be named twice
-        <Thumbnail key={i} {...from} file={file} />
-      ))}
-    </div>
-  );
+  return <ThumbnailRow {...from} files={titledImages(files, path)} />;
 }

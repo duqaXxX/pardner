@@ -318,18 +318,37 @@ function png(width: number, height: number): Uint8Array {
   );
 }
 
-test("an image that gets its height after its row is drawn keeps the newest in view", async () => {
+test("thumbnails that make their row taller after it is drawn keep the newest in view", async () => {
+  const talk = from(100);
+  fill(talk, 20);
+  // Wide pictures: the row draws five 160 by 160 boxes, two rows of them, and each picture then takes a row of its own.
+  await column(talk, {}, { fetchFile: { is: "file", bytes: png(640, 160) } });
+  const start = talk.views.length;
+  const photo = talk.put(
+    1,
+    ALICE,
+    { markdown: "look" },
+    { files: [1, 2, 3, 4, 5].map((n) => fileView(n, `a${n}.png`)) },
+  );
+  await tell(delivered(talk, start));
+  const ROW = `document.querySelector(".pd-thumbs")?.getBoundingClientRect().height`;
+  await page.until(`document.querySelectorAll(".pd-file-picture").length === 5 && ${ROW} > 500`);
+  await frames(page);
+  assert.ok((await gap()) <= 1, `${await gap()} under the view`);
+  assert.ok(await page.eval(has(block(photo))));
+});
+
+test("a bot's image folded away and shown again keeps the newest in view", async () => {
   const talk = from(100);
   fill(talk, 20);
   await column(talk, {}, { fetchFile: { is: "file", bytes: png(400, 300) } });
   const start = talk.views.length;
-  const photo = talk.put(1, ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
+  talk.put(1, BOT, { say: "file", title: "a.png" }, { files: [fileView(7, "a.png")] });
   await tell(delivered(talk, start));
   const SHOWN = `document.querySelector(".pd-file-picture")?.getBoundingClientRect().height > 250`;
   await page.until(SHOWN);
   await frames(page);
   assert.ok((await gap()) <= 1, `${await gap()} under the view`);
-  assert.ok(await page.eval(has(block(photo))));
 
   // The image's own state, with no commit of the column: folded away, then drawn again 300 high under its name. The engine's
   // anchoring is off for it: it keeps the end here by itself, and what is checked is the column's own follower.

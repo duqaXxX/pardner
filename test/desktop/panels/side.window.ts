@@ -51,7 +51,6 @@ const OTHER = "ee".repeat(32);
 
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],

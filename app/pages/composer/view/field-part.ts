@@ -1,14 +1,15 @@
 /**
  * The field as the card holds it (plan 12.6, U7b): `createPart` wires the field of `field/` to a place's controller. The field's port is
  * answered here: its change goes to the controller to be read in the frame, its keys are the card's (`keys.ts`), its files are read and attached
- * (a picture's marker is in the field BEFORE `composer:attach` is called, so that a `set` sent between cannot clear it, and the chip goes again when
- * the store refuses the file), and what the controller says (a draft given to the field, the label, a thumbnail, the world) is drawn through
- * `refresh`. The field is not offered before the main process's draft is read, nor while the composer cannot take text. No DOM here: the field
+ * (a picture is a file like any other: nothing of it goes into the text, and the card shows it in its row of attachments), and what the
+ * controller says (a draft given to the field, the label, the world) is drawn through `refresh`. The field is not offered before the main process's draft is read, nor while the composer cannot take text. No DOM here: the field
  * is made by `make`, so that Node tests run this with a field of their own.
  */
+import { isPicture, type Piece } from "../../../composer-rules.ts";
 import type { DraftFile, HostApi } from "../../../host-interface.ts";
 import { type Attachment, attachFiles, type Incoming, type Ports } from "../attachments/read.ts";
 import type { FieldKey } from "../field/editor.ts";
+import type { Caret, Pos } from "../field/model.ts";
 import type { ToolId } from "../field/tools.ts";
 import { availabilityOf } from "../model/availability.ts";
 import { draftRefused, stackRefused } from "../model/notice.ts";
@@ -22,11 +23,13 @@ import { decide } from "./keys.ts";
  * two differ (`createField` is assigned to `FieldKit.make` in `web-field.ts`).
  */
 
-/** The draft the card keeps: the Markdown, the bot's label and the marker of each U+FFFC in order. */
+/** The draft the card keeps: the Markdown, the bot's label, and where the caret is (as `Field.caret` says). */
 export interface PartDraft {
   readonly text: string;
   readonly label?: string | undefined;
-  readonly markers: readonly (string | undefined)[];
+  /** Block 0's own line, as `DraftText.first` says. */
+  readonly first: string;
+  readonly caret: Caret | null;
 }
 
 /** What the card hears of an edit: whether the field is blank now, and the draft to read when it wants it. */
@@ -45,20 +48,16 @@ export interface PartPort {
   label(): { readonly id: string; readonly name: string } | undefined;
   hint(): { readonly placeholder: string; readonly suggestion?: string | undefined };
   editable?(): boolean;
-  picture(
-    id: string,
-  ):
-    | { readonly thumbnail?: string | undefined; readonly reading?: boolean | undefined }
-    | undefined;
   composing?(on: boolean): void;
 }
 
 /** What the card calls on the field. */
 export interface PartField {
-  setDraft(draft: Pick<PartDraft, "text" | "markers">, typed?: boolean): void;
+  setDraft(draft: Pick<PartDraft, "text">, typed?: boolean): void;
   focus(): void;
-  insertAtom(id: string): void;
-  removeAtom(id: string): boolean;
+  caret(): Caret | null;
+  cut(from: Pos, to: Pos): boolean;
+  insert(text: string): boolean;
   tool(id: ToolId, address?: string | null): boolean;
   state(): { readonly active: readonly string[] };
   refresh(): void;
@@ -68,7 +67,7 @@ export interface PartField {
 /** What the page gives the registry to make a field: `createField`, and the web platform under the attachments' reading. */
 export interface FieldKit {
   // A method, not a property: a field made for an element takes any host the card gives it.
-  make(host: object, port: PartPort): PartField;
+  make(host: object, port: PartPort, zone?: object): PartField;
   platform: Pick<Ports<File>, "readBytes" | "decode" | "encode">;
 }
 
@@ -78,19 +77,23 @@ export interface FieldView {
   readonly composing: boolean;
   /** A file is being read or handed over: no message goes before it is held. */
   readonly reading: boolean;
+  /** The images handed over that main has not answered yet: the row draws a placeholder tile for each, after the images it holds. */
+  readonly adding: readonly Piece[];
 }
 
 export interface FieldPart {
-  /** Makes the field in `host`, which React left empty; answers what takes it away. */
-  mount(host: object): () => void;
+  /** Makes the field in `host`, which React left empty; answers what takes it away. A file dropped anywhere on `zone` (the card) is the field's. */
+  mount(host: object, zone?: object): () => void;
   subscribe(listener: () => void): () => void;
   get(): FieldView;
   /** A tool of the formatting row as one step; false when the link's address is refused or an input method composes. */
   tool(id: ToolId, address?: string | null): boolean;
   focus(): void;
-  /** The system's open panel: the files go to the draft, a picture at the caret. */
+  /** The system's open panel: the files go to the draft. */
   attach(): void;
-  /** The mention button: the `@` that opens the bot list is typed and the field takes the keys. */
+  /** The address of an image's thumbnail, made once for the file and let go when it leaves the draft; none for a file with no thumbnail. */
+  thumbnail(file: DraftFile): string | undefined;
+  /** The mention button: an `@` that opens the bot list is typed at the caret and the field takes the keys. */
   mention(): void;
 }
 
@@ -128,15 +131,14 @@ export function createPart(deps: PartDeps): FieldPart {
   const url = deps.url ?? blobUrls;
   const listeners = new Set<() => void>();
   let field: PartField | undefined;
-  let view: FieldView = { active: [], composing: false, reading: false };
+  let view: FieldView = { active: [], composing: false, reading: false, adding: [] };
   let composing = false;
   let seen = -1;
   let cancelView: (() => void) | undefined;
-  // The files being added (the limits count them before main has them), the pictures whose chip waits for its thumbnail, the thumbnails' addresses.
+  // The files being added (the limits count them before main has them) and the thumbnails' addresses.
   const adding: { name: string; type: string; size: number }[] = [];
   // The files being read or handed over, from before the first byte is read to the end of the drop: a Return or a Send press meanwhile sends nothing.
   let ingesting = 0;
-  const reading = new Set<string>();
   const thumbnails = new Map<string, string>();
   let unnamed = 0;
 
@@ -145,27 +147,35 @@ export function createPart(deps: PartDeps): FieldPart {
     return state.loaded && availabilityOf({ place, ...world() }).is === "ready";
   };
 
+  /** Where the caret is, told to the controller for the bot list: after a move, a composition or a draft given to the field. */
+  const caret = () => {
+    if (field) controller.caret(field.caret());
+  };
+
   const update = () => {
     const active = field?.state().active ?? [];
     const busy = adding.length > 0 || ingesting > 0;
+    const pictures = adding.filter(isPicture);
     if (
       view.composing === composing &&
       view.reading === busy &&
       view.active.length === active.length &&
-      view.active.every((one, at) => one === active[at])
+      view.active.every((one, at) => one === active[at]) &&
+      view.adding.length === pictures.length &&
+      view.adding.every((one, at) => one === pictures[at])
     )
       return;
-    view = { active, composing, reading: busy };
+    view = { active, composing, reading: busy, adding: pictures };
     for (const listener of [...listeners]) listener();
   };
 
-  /** What the controller or the world changed is drawn: the draft it gave, the label, the chips, the words of the empty field. */
+  /** What the controller or the world changed is drawn: the draft it gave, the label, the words of the empty field. */
   const sync = () => {
     if (!field) return;
     const state = controller.get();
     if (state.revision !== seen) {
       seen = state.revision;
-      field.setDraft({ text: state.text, markers: state.markers }, state.typed);
+      field.setDraft({ text: state.text }, state.typed);
     }
     // A thumbnail whose file left the draft (sent, removed) is let go now, not when the field goes.
     for (const [file, address] of thumbnails) {
@@ -174,6 +184,7 @@ export function createPart(deps: PartDeps): FieldPart {
       thumbnails.delete(file);
     }
     field.refresh();
+    caret();
     update();
   };
 
@@ -213,9 +224,13 @@ export function createPart(deps: PartDeps): FieldPart {
       if (why !== undefined) controller.notify(why);
       return why !== undefined;
     },
-    moved: update,
+    moved() {
+      caret();
+      update();
+    },
     composing(on) {
       composing = on;
+      caret();
       update();
     },
     editable: ready,
@@ -227,38 +242,17 @@ export function createPart(deps: PartDeps): FieldPart {
       placeholder: placeholderOf(place, controller.get(), world()),
       suggestion: suggestionOf(place, controller.get(), world())?.shown,
     }),
-    picture(id) {
-      const file = controller.get().files.find((one) => one.marker === id);
-      const thumbnail = file && thumbnailOf(file);
-      if (thumbnail !== undefined) return { thumbnail };
-      return reading.has(id) ? { reading: true } : undefined;
-    },
   };
 
   const ports: Ports<File> = {
     ...kit.platform,
     ready: () => field !== undefined && ready(),
-    held: () => {
-      // The files main counts: the chips, and the pictures the text names. One the owner deleted from the text is held
-      // for an undo and counts nowhere; the field's last edit is read first, so that a marker just inserted or deleted is judged as it stands.
-      controller.read();
-      const { files, markers } = controller.get();
-      return [
-        ...files.filter((file) => file.marker === undefined || markers.includes(file.marker)),
-        ...adding,
-      ];
-    },
+    held: () => [...controller.get().files, ...adding],
     number: () => ++unnamed,
     async attach(file: Attachment) {
       const piece = { name: file.name, type: file.type, size: file.size };
       adding.push(piece);
       update();
-      // A picture's marker is in the text first: a `set` sent before main has the file then names it, and main counts the file as pending.
-      const marker = file.thumbnail ? crypto.randomUUID() : undefined;
-      if (marker !== undefined) {
-        reading.add(marker);
-        field?.insertAtom(marker);
-      }
       try {
         const answer = await host.attach({
           place,
@@ -266,34 +260,18 @@ export function createPart(deps: PartDeps): FieldPart {
           type: file.type,
           bytes: file.bytes,
           ...(file.thumbnail && { thumbnail: file.thumbnail }),
-          ...(marker !== undefined && { marker }),
         });
         if (answer.is === "attached") {
           controller.took(answer.file);
           return undefined;
         }
-        dropMarker(marker);
         return answer.line;
-      } catch (error) {
-        dropMarker(marker);
-        throw error;
       } finally {
         adding.splice(adding.indexOf(piece), 1);
         update();
-        if (marker !== undefined) reading.delete(marker);
-        field?.refresh();
       }
     },
   };
-
-  /** A picture the store did not take leaves the text: from the field, or from the draft when the field is gone (a channel switch meanwhile). */
-  function dropMarker(marker: string | undefined) {
-    if (marker === undefined) return;
-    // With the field mounted its answer is final: a `false` is an input method composing, and an edit of the draft then would have the
-    // editor queue it and load it in place of the composed text at `compositionend`.
-    if (field === undefined) controller.removeMarker(marker);
-    else field.removeAtom(marker);
-  }
 
   /** Adds the files in order; the notice of the last that could not be taken is the owner's (the card shows the last). */
   async function ingest(incoming: readonly Incoming<File>[], notices: string[] = []) {
@@ -318,17 +296,24 @@ export function createPart(deps: PartDeps): FieldPart {
     for (const one of answer.picked) {
       if (one.is === "attached") controller.took(one.file);
       else if (one.is === "refused") notices.push(one.line);
-      // The main process hands a picture's bytes once: the page makes the thumbnail and attaches it itself, at the caret.
+      // The main process hands a picture's bytes once: the page makes the thumbnail and attaches it itself.
       else pictures.push({ file: new File([one.bytes.slice()], one.name, { type: one.type }) });
     }
     await ingest(pictures, notices);
   }
 
   return {
-    mount(element) {
-      field = kit.make(element, port);
+    mount(element, zone) {
+      field = kit.make(element, port, zone);
       seen = -1;
-      const stops = [controller.subscribe(sync), deps.changes(sync)];
+      const stops = [
+        controller.subscribe(sync),
+        deps.changes(sync),
+        controller.bindField({
+          cut: (from, to) => field?.cut(from, to) ?? false,
+          insert: (text) => field?.insert(text) ?? false,
+        }),
+      ];
       sync();
       return () => {
         // What the field announced and the controller has not read is read now, from this field and for this place: a field that is
@@ -357,6 +342,7 @@ export function createPart(deps: PartDeps): FieldPart {
     },
     focus: () => field?.focus(),
     attach: () => void choose(),
+    thumbnail: thumbnailOf,
     mention() {
       if (controller.startMention()) field?.focus();
     },

@@ -3,13 +3,13 @@
  * 3.7 and 3.8). What the body does not say is `unreadable`, never a throw: the text comes from another device and is checked here as data.
  */
 import type { FieldSlot, FieldValue } from "../../../../src/protocol/fields.ts";
+import { readImageList } from "../../../../src/protocol/image-list.ts";
 import { fits, hidden, hiddenInName } from "./code-points.ts";
 import { FIELD_SLOTS, readFieldContent } from "./field-content.ts";
 import {
   BYTE_ORDER_MARK,
   type Hex,
   isRecord,
-  jsonInteger,
   jsonNumber,
   parseObject,
   type Ref,
@@ -226,12 +226,15 @@ export interface FileInfo {
 }
 
 /** The types that go as images; the thread draws a file of one as a thumbnail, and the composer sends one as an image. */
-export const IMAGE_TYPES: ReadonlySet<string> = new Set([
+const IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/png",
   "image/jpeg",
   "image/gif",
   "image/webp",
 ]);
+
+/** Whether the file's type is one that goes as an image. */
+export const isImageFile = (file: FileInfo): boolean => IMAGE_TYPES.has(file.type);
 
 /** What a body says, by kind. Requests and replies keep their JSON as written: the screen of questions and approvals reads it. */
 export type Body =
@@ -418,17 +421,20 @@ export const leavesHint = (message: Message): boolean =>
   message.sessionText?.is === "turn-end" || message.sessionText?.is === "title";
 
 /**
- * `files` with the images a prompt's `images` names first, in the order of its entries, then the others as they were; `files` as they were when any
- * entry is malformed (the bot's rules of `images`: a list of `{at, sha256}` with `at` an integer inside the text and on no half of a surrogate pair,
- * offsets rising, `sha256` 64 lowercase hex digits) or its `name` is not the name of exactly one file of the message, of an image type, which no other entry names.
+ * `files` with the images the content's `images` names first, in the order of its entries, then the others as they were; `files` as they were when
+ * the list is malformed (`readImageList`, the rules the bot reads it by: a first-form list needs a `text`, which a kind 1's content does not have) or an
+ * entry's `name` is not the name of exactly one file of the message, of an image type, which no other entry names. A prompt and a text to people
+ * (kind 1) both carry it.
  */
 function placed(
   files: readonly FileInfo[],
   fields: Record<string, unknown> | undefined,
 ): readonly FileInfo[] {
-  const list = fields?.images;
-  const text = fields?.text;
-  if (!Array.isArray(list) || typeof text !== "string") return files;
+  const entries = readImageList(
+    fields?.images,
+    typeof fields?.text === "string" ? fields.text : undefined,
+  );
+  if (!entries) return files;
   // How many files carry each name, and the file when it is the only one: an entry names one file or none.
   const byName = new Map<string, { file: FileInfo; count: number }>();
   for (const file of files) {
@@ -438,39 +444,13 @@ function placed(
   }
   const named: FileInfo[] = [];
   const namedNames = new Set<string>();
-  let last = -1;
-  for (const entry of list) {
-    if (!isRecord(entry)) continue;
-    const at = jsonInteger(entry.at);
-    if (
-      at === undefined ||
-      at <= last ||
-      at > text.length ||
-      typeof entry.sha256 !== "string" ||
-      !/^[0-9a-f]{64}$/.test(entry.sha256)
-    )
+  for (const entry of entries) {
+    const held = entry.name === undefined ? undefined : byName.get(entry.name);
+    if (held?.count !== 1 || namedNames.has(held.file.name) || !isImageFile(held.file))
       return files;
-    // A marker between the two halves of a surrogate pair.
-    const lead = text.charCodeAt(at - 1);
-    const trail = text.charCodeAt(at);
-    if (
-      at > 0 &&
-      at < text.length &&
-      lead >= 0xd800 &&
-      lead <= 0xdbff &&
-      trail >= 0xdc00 &&
-      trail <= 0xdfff
-    )
-      return files;
-    const held = typeof entry.name === "string" ? byName.get(entry.name) : undefined;
-    if (held?.count !== 1 || namedNames.has(held.file.name) || !IMAGE_TYPES.has(held.file.type))
-      return files;
-    last = at;
     named.push(held.file);
     namedNames.add(held.file.name);
   }
-  // An entry that is no object is malformed too: the loop skipped it.
-  if (named.length !== list.length) return files;
   const namedBlobs = new Set(named.map((file) => file.blob));
   return [...named, ...files.filter((file) => !namedBlobs.has(file.blob))];
 }
@@ -627,7 +607,7 @@ export function readMessage(view: unknown): Message | undefined {
     body: fields && bytes !== undefined ? bodyOf(k, fields, bytes) : { is: "unreadable" },
     opened: fields !== undefined,
     // The body writes its files by blob id, so the order the owner placed the images in is the content's `images`.
-    files: k === 2 ? placed(held, fields) : held,
+    files: k === 2 || k === 1 ? placed(held, fields) : held,
     noSession: k === 5 && fields?.session === false,
     ...(bind && { bind }),
     ...(channelState && { channelState }),

@@ -42,7 +42,6 @@ const flag =
 const PNG = new Uint8Array(Buffer.from(flag, "base64"));
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],

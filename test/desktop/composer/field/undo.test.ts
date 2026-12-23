@@ -71,8 +71,8 @@ test("deleting joins deleting, and typing does not join a delete", () => {
   assert.equal(history.undos.length, 2);
 });
 
-test("a tool, Return, a paste, a cut, a composition and a chip are steps of their own, one after another", () => {
-  for (const kind of ["tool", "return", "paste", "cut", "composition", "chip"] as const) {
+test("a tool, Return, a paste, a cut and a composition are steps of their own, one after another", () => {
+  for (const kind of ["tool", "return", "paste", "cut", "composition"] as const) {
     const history = new History();
     let st = emptyState();
     st = step(history, kind, st, (s) => ops.insertText(s, "a"));

@@ -254,6 +254,7 @@
     "ListMcpResourcesTool": "2.1.330",
     "ReadMcpResourceDirTool": "2.1.330",
     "ReadMcpResourceTool": "2.1.330",
-    "McpTaskCheck": "2.1.332"
+    "McpTaskCheck": "2.1.332",
+    "SavePlugin": "2.1.356"
   }
 }

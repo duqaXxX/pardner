@@ -438,11 +438,34 @@ export class Declarations {
   }
 }
 
+/**
+ * The dialog kinds the SDK's own comments name: the quoted snake_case names in a comment of `text`
+ * (the installed package's `sdk.d.ts` by default) that speaks of a dialog, sorted. The kinds are
+ * documented in comments only, which `Declarations` blanks.
+ */
+export function documentedDialogKinds(text: string = installedSource()): string[] {
+  const kinds = new Set<string>();
+  for (const [comment] of text.matchAll(/\/\*[\s\S]*?\*\//g)) {
+    if (!/dialog/i.test(comment)) continue;
+    for (const match of comment.matchAll(/'([a-z][a-z0-9]*(?:_[a-z0-9]+)+)'/g)) {
+      kinds.add(match[1] ?? "");
+    }
+  }
+  return [...kinds].sort();
+}
+
+let source: string | null = null;
 let declared: Declarations | null = null;
+
+/** The installed package's `sdk.d.ts` as written, comments included, read once. */
+function installedSource(): string {
+  source ??= readFileSync(DECLARATIONS_FILE, "utf8");
+  return source;
+}
 
 /** The installed package's declarations, read once. */
 export function installedDeclarations(): Declarations {
-  declared ??= new Declarations(readFileSync(DECLARATIONS_FILE, "utf8"));
+  declared ??= new Declarations(installedSource());
   return declared;
 }
 

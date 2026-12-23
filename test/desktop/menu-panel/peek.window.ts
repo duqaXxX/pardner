@@ -271,9 +271,9 @@ test("it stands over the title: its text starts where the title's does and its r
   assert.equal(meets(peek, time), false, "clear of the time");
 });
 
-test("a row with no detail stands the popover over its title too", async () => {
+test("a row with an empty detail stands the popover over its title too", async () => {
   await paired(running(LONG_TITLE));
-  assert.equal(await exists(".pd-board-detail"), false);
+  assert.equal(await page.text(".pd-board-detail"), "");
   await rest(".pd-board-hit");
   await page.until(has(PEEK));
   const peek = await box(PEEK);

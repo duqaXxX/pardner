@@ -1,7 +1,7 @@
 /**
  * What a composer decides before a send (composer design 2): where the message goes and of which kind, the checks in their order,
- * the message with its `[Image N]` words and `at` offsets, the size of its body, one send at a time, and what a failure gives back.
- * The five cases, commands and size, and the images' `outgoing`, names and limits.
+ * the message with its images listed in the row's order and its text untouched, the size of its body, one send at a time, and what a failure
+ * gives back. The five cases, commands and size, and the images' `outgoing`, names and limits.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -37,12 +37,11 @@ import {
 } from "./rig.ts";
 
 const MIB = 1024 * 1024;
-const picture = (name: string, marker?: string, size = 10): DraftPiece => ({
-  id: `p-${name}-${marker ?? ""}`,
+const picture = (name: string, size = 10, id = `p-${name}`): DraftPiece => ({
+  id,
   name,
   type: "image/png",
   size,
-  ...(marker && { marker }),
 });
 const chip = (name: string): DraftPiece => ({ id: `c-${name}`, name, type: "text/plain", size: 4 });
 
@@ -280,23 +279,18 @@ test("Send is off while a file is read, while the list is open, and for a draft 
   assert.ok(!canSend(context(threadPlace(REMOVED)), draft("hi")));
 });
 
-test("a marker no image holds counts nowhere, a held file or a real marker does", () => {
+test("a held file or image alone is a message, and the text alone beyond blanks is one", () => {
   const ctx = context();
-  assert.ok(!canSend(ctx, draft("￼", { markers: [undefined] })), "an orphan");
-  assert.ok(!canSend(ctx, draft("￼ \n", { markers: ["m"] })), "a marker with no image");
-  assert.ok(canSend(ctx, draft("￼ hi", { markers: [undefined] })));
   assert.ok(canSend(ctx, draft("", { pieces: [chip("n.txt")] })), "a file alone");
-  const image = picture("a.png", "m");
-  assert.ok(canSend(ctx, draft("￼", { markers: ["m"], pieces: [image] })));
-  assert.ok(
-    !canSend(ctx, draft("", { pieces: [image] })),
-    "an image no marker names counts nowhere",
-  );
+  assert.ok(canSend(ctx, draft("", { pieces: [picture("a.png")] })), "an image alone");
+  assert.ok(!canSend(ctx, draft("  ", { pieces: [] })));
+  // U+FFFC is no longer an image: it is a character, and beyond blanks.
+  assert.ok(canSend(ctx, draft("￼")));
 });
 
 test("a send that is off is exactly one that plans nothing", () => {
   const ctx = context();
-  for (const d of [draft(""), draft(" "), draft("x"), draft("￼", { markers: [undefined] })])
+  for (const d of [draft(""), draft(" "), draft("x"), draft("", { pieces: [picture("a.png")] })])
     assert.equal(canSend(ctx, d), plan(ctx, d).is !== "nothing");
 });
 
@@ -328,116 +322,139 @@ test("an escaped character counts what it takes once written, the multi-byte one
 });
 
 test("bodySize is the length of the content the link writes, the image digests included", () => {
-  const images = [{ at: 11, name: "a.png" }];
-  const content = `{"images":[{"at":11,"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"a [Image 1]"}`;
-  assert.equal(bodySize(true, "a [Image 1]", images), Buffer.byteLength(content));
+  const images = [{ name: "a.png" }];
+  const content = `{"images":[{"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"a"}`;
+  assert.equal(bodySize(true, "a", images), Buffer.byteLength(content));
   assert.equal(bodySize(false, "x", []), Buffer.byteLength('{"markdown":"x"}'));
   assert.equal(bodySize(true, "x", []), Buffer.byteLength('{"text":"x"}'));
+  // A text to people carries its images too: no `at`, a digest and a name.
+  const second = [{ name: "a.png" }, { name: "b.png" }];
   assert.equal(
-    bodySize(false, "x", images),
-    Buffer.byteLength('{"markdown":"x"}'),
-    "a text to people has no images",
+    bodySize(false, "x", second),
+    Buffer.byteLength(
+      `{"markdown":"x","images":[{"name":"a.png","sha256":"${"0".repeat(64)}"},{"name":"b.png","sha256":"${"0".repeat(64)}"}]}`,
+    ),
+  );
+  assert.equal(
+    bodySize(true, "x", second),
+    Buffer.byteLength(
+      `{"text":"x","images":[{"name":"a.png","sha256":"${"0".repeat(64)}"},{"name":"b.png","sha256":"${"0".repeat(64)}"}]}`,
+    ),
   );
 });
 
-test("the frame is checked on the final content, with its images key and the words of the markers", () => {
-  const image = picture("a.png", "m");
+test("the frame is checked on the final content, with its images key", () => {
+  const image = picture("a.png");
   const label = id(MINI);
-  // The content as the link writes it, built here by hand: the offset after the words is the filler plus nine units.
+  // The content as the link writes it, built here by hand.
   const content = (filler: number) =>
-    `{"images":[{"at":${filler + 9},"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"${"x".repeat(filler)}[Image 1]"}`;
+    `{"images":[{"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"${"x".repeat(filler)}"}`;
   let most = MAX_BODY;
   while (Buffer.byteLength(content(most)) > MAX_BODY) most -= 1;
-  const withImage = (filler: number) =>
-    draft(`${"x".repeat(filler)}\uFFFC`, { label, markers: ["m"], pieces: [image] });
+  const withImage = (filler: number) => draft("x".repeat(filler), { label, pieces: [image] });
   assert.equal(sent(context(), withImage(most)).kind, 2);
   assert.equal(refused(context(), withImage(most + 1)), "This message is too long to send.");
-  // The same filler with no image fits: it is the images key and the words that pass the limit.
+  // The same filler with no image fits: it is the images key that passes the limit.
   assert.equal(sent(context(), draft("x".repeat(most + 1), { label })).kind, 2);
 });
 
 test("the entries of three pictures with long names are all in the message", () => {
-  const pieces = Array.from({ length: 3 }, (_, i) =>
-    picture(`${"n".repeat(200)}${i}.png`, `m${i}`),
-  );
-  const d = draft("￼￼￼", { label: id(MINI), markers: ["m0", "m1", "m2"], pieces });
+  const pieces = Array.from({ length: 3 }, (_, i) => picture(`${"n".repeat(200)}${i}.png`));
+  const d = draft("look", { label: id(MINI), pieces });
   const made = sent(context(), d);
   assert.ok(made.message.is === "prompt" && made.message.images?.length === 3);
 });
 
 // outgoing
 
-test("each marker becomes its words and the entries say where each ends, in UTF-16 units", () => {
-  const pieces = [picture("a.png", "a"), picture("b.png", "b")];
-  const made = assemble("\u{1F600} ￼ then ￼ done", ["a", "b"], pieces, true);
+test("the images are listed in the order of the row, the text untouched, no word of the images in it", () => {
+  const pieces = [picture("a.png"), chip("n.txt"), picture("b.png"), picture("c.png")];
+  const made = assemble("\u{1F600} then ￼ done", pieces, true);
   assert.ok(made.is === "made");
-  assert.equal(made.text, "\u{1F600} [Image 1] then [Image 2] done");
-  assert.deepEqual(made.images, [
-    { at: 12, name: "a.png" },
-    { at: 27, name: "b.png" },
-  ]);
-  assert.equal(made.text.slice(0, 12), "\u{1F600} [Image 1]", "the offset is just after the words");
+  assert.equal(made.text, "\u{1F600} then ￼ done", "the text is the field's, as it is");
+  assert.deepEqual(made.images, [{ name: "a.png" }, { name: "b.png" }, { name: "c.png" }]);
+  assert.deepEqual(
+    made.files.map((f) => f.name),
+    ["a.png", "n.txt", "b.png", "c.png"],
+    "the files keep their order too",
+  );
+  assert.doesNotMatch(made.text, /\[Image/);
 });
 
-test("`at` after an emoji outside the basic plane counts it as two units", () => {
-  const made = assemble("\u{1F600}\u{1F600}￼", ["a"], [picture("a.png", "a")], true);
+test("a file of an image type that goes as a file (TIFF, HEIC, SVG) is no image of the list: the row does not number it either", () => {
+  const odd = (name: string, type: string): DraftPiece => ({
+    id: `o-${name}`,
+    name,
+    type,
+    size: 4,
+  });
+  const pieces = [
+    picture("a.png"),
+    odd("scan.tiff", "image/tiff"),
+    odd("photo.heic", "image/heic"),
+    odd("logo.svg", "image/svg+xml"),
+    picture("b.png"),
+  ];
+  const made = assemble("x", pieces, true);
   assert.ok(made.is === "made");
-  assert.deepEqual(made.images, [{ at: 4 + 9, name: "a.png" }]);
-  assert.equal(
-    [...made.text.slice(0, 13)].length,
-    2 + 9,
-    "two code points then the nine of the words",
+  assert.deepEqual(made.images, [{ name: "a.png" }, { name: "b.png" }]);
+  assert.deepEqual(
+    made.files.map((f) => f.name),
+    ["a.png", "scan.tiff", "photo.heic", "logo.svg", "b.png"],
   );
 });
 
-test("a combining mark typed after a marker stays after its words", () => {
-  const made = assemble("x￼́y", ["a"], [picture("a.png", "a")], true);
+test("the order of the row is the order of the images, whatever the order of their names", () => {
+  const made = assemble("x", [picture("z.png"), picture("a.png")], true);
   assert.ok(made.is === "made");
-  assert.equal(made.text, "x[Image 1]́y");
+  assert.deepEqual(
+    made.images.map((i) => i.name),
+    ["z.png", "a.png"],
+  );
 });
 
-test("an orphan and an image no marker names are left out, a chip is kept", () => {
-  const pieces = [picture("a.png", "a"), picture("gone.png", "gone"), chip("n.txt")];
-  const made = assemble("p￼q￼r￼s", [undefined, "a", "other"], pieces, true);
-  assert.ok(made.is === "made");
-  assert.equal(made.text, "pq[Image 1]rs");
-  assert.deepEqual(made.files.map((f) => f.name).sort(), ["a.png", "n.txt"]);
-  assert.equal(made.images.length, 1);
-});
-
-test("a marker list shorter than the text takes the missing ones for orphans", () => {
-  const made = assemble("￼￼", ["a"], [picture("a.png", "a")], true);
-  assert.ok(made.is === "made");
-  assert.equal(made.text, "[Image 1]");
-});
-
-test("the same marker twice sends its image once", () => {
-  const made = assemble("￼￼", ["a", "a"], [picture("a.png", "a")], true);
-  assert.ok(made.is === "made");
-  assert.equal(made.text, "[Image 1]");
-  assert.equal(made.images.length, 1);
-});
-
-test("no marker left writes no images, and a text to people carries none in its message", () => {
-  const none = assemble("plain", [], [chip("n.txt")], true);
+test("a file that is no image is not listed, and no image writes no images key", () => {
+  const none = assemble("plain", [chip("n.txt")], true);
   assert.ok(none.is === "made" && none.images.length === 0);
   const ctx = context();
-  const text = sent(ctx, draft("see ￼", { markers: ["a"], pieces: [picture("a.png", "a")] }));
-  assert.equal(text.kind, 1);
-  assert.equal(text.message.text, "see [Image 1]");
-  assert.equal("images" in text.message, false, "only a prompt carries the positions");
-  const prompt = sent(ctx, draft("plain", { label: id(MINI) }));
-  assert.equal("images" in prompt.message, false, "a prompt with no image has no key either");
+  const prompt = sent(ctx, draft("plain", { label: id(MINI), pieces: [chip("n.txt")] }));
+  assert.equal("images" in prompt.message, false, "a prompt with no image has no key");
+  const text = sent(ctx, draft("plain", { pieces: [chip("n.txt")] }));
+  assert.equal("images" in text.message, false, "nor a text to people");
 });
 
-test("the names of a message's files are made unique, counting the names given", () => {
+test("a text to people carries its images as a prompt does, the text with no word of them", () => {
+  const ctx = context();
+  const pieces = [picture("b.png"), picture("a.png")];
+  const text = sent(ctx, draft("see", { pieces }));
+  assert.equal(text.kind, 1);
+  assert.equal(text.message.text, "see");
+  assert.deepEqual(text.message.is === "text" && text.message.images, [
+    { name: "b.png" },
+    { name: "a.png" },
+  ]);
+  const prompt = sent(ctx, draft("see", { label: id(MINI), pieces }));
+  assert.deepEqual(prompt.message.is === "prompt" && prompt.message.images, [
+    { name: "b.png" },
+    { name: "a.png" },
+  ]);
+  assert.equal(prompt.message.text, "see");
+});
+
+test("an image alone is a message: the text is empty and no word stands in for it", () => {
+  const made = sent(context(), draft("", { label: id(MINI), pieces: [picture("a.png")] }));
+  assert.equal(made.text, "");
+  assert.deepEqual(made.message.is === "prompt" && made.message.images, [{ name: "a.png" }]);
+});
+
+test("the names of a message's files are made unique, counting the names given, and the entries carry the names sent", () => {
   const pieces = [
-    picture("a.png", "a"),
-    picture("a.png", "b"),
+    picture("a.png", 10, "p1"),
+    picture("a.png", 10, "p2"),
     chip("a 2.png"),
-    picture("a.png", "c"),
+    picture("a.png", 10, "p3"),
   ];
-  const made = assemble("￼￼￼", ["c", "a", "b"], pieces, true);
+  const made = assemble("x", pieces, true);
   assert.ok(made.is === "made");
   assert.deepEqual(
     made.files.map((f) => f.name),
@@ -446,52 +463,56 @@ test("the names of a message's files are made unique, counting the names given",
   );
   assert.deepEqual(
     made.images.map((i) => i.name),
-    ["a 4.png", "a.png", "a 3.png"],
+    ["a.png", "a 3.png", "a 4.png"],
     "the entries carry the names sent",
   );
 });
 
-test("more than ten pictures refuse the message with today's line, the keys of the draft kept", () => {
-  const pieces = Array.from({ length: 11 }, (_, i) => picture(`${i}.png`, `m${i}`));
-  const markers = pieces.map((p) => p.marker);
-  const made = assemble("￼".repeat(11), markers, pieces, true);
+test("more than ten pictures refuse the message with today's line, the draft kept", () => {
+  const pieces = Array.from({ length: 11 }, (_, i) => picture(`${i}.png`));
+  const made = assemble("x", pieces, true);
   assert.deepEqual(made, { is: "refused", line: "A message can hold 10 images at most." });
   assert.equal(
-    refused(context(), draft("￼".repeat(11), { label: id(MINI), markers, pieces })),
+    refused(context(), draft("x", { label: id(MINI), pieces })),
     "A message can hold 10 images at most.",
   );
 });
 
 test("the pictures of a message add up to 15 MiB, and the frame has its own line", () => {
-  const big = Array.from({ length: 4 }, (_, i) => picture(`${i}.png`, `m${i}`, 4 * MIB));
-  assert.deepEqual(assemble("￼".repeat(4), ["m0", "m1", "m2", "m3"], big, true), {
+  const big = Array.from({ length: 4 }, (_, i) => picture(`${i}.png`, 4 * MIB));
+  assert.deepEqual(assemble("x", big, true), {
     is: "refused",
     line: "The images of a message can add up to 15 MiB at most.",
   });
-  assert.deepEqual(assemble("x".repeat(MAX_BODY), [], [], true), {
+  assert.deepEqual(assemble("x".repeat(MAX_BODY), [], true), {
     is: "refused",
     line: "This message is too long to send.",
   });
 });
 
-test("held images no marker references count nowhere for the limits", () => {
-  const pieces = Array.from({ length: 15 }, (_, i) => picture(`${i}.png`, `m${i}`));
-  const referenced = pieces.slice(0, 10).map((p) => p.marker);
-  const made = assemble("￼".repeat(10), referenced, pieces, true);
+test("ten images are carried, every one of those held", () => {
+  const pieces = Array.from({ length: 10 }, (_, i) => picture(`${i}.png`));
+  const made = assemble("x", pieces, true);
   assert.ok(made.is === "made");
   assert.equal(made.files.length, 10);
+  assert.equal(made.images.length, 10);
 });
 
-test("the pictures a message carries are the contract's: the assembled message passes its shape check", () => {
-  const pieces = [picture("a.png", "a")];
-  const made = sent(context(), draft("hi ￼", { label: id(MINI), markers: ["a"], pieces }));
-  const message = {
-    ...made.message,
-    files: made.pieces.map((p) => ({ bytes: new Uint8Array(p.size), type: p.type, name: p.name })),
-  };
-  assert.ok(isSendable(message), JSON.stringify(message));
-  assert.ok(made.message.is === "prompt");
-  assert.deepEqual(made.message.images, [{ at: 12, name: "a.png" }]);
+test("the images a message carries are the contract's: the assembled message passes its shape check", () => {
+  const pieces = [picture("a.png")];
+  for (const label of [id(MINI), undefined]) {
+    const made = sent(context(), draft("hi", { ...(label && { label }), pieces }));
+    const message = {
+      ...made.message,
+      files: made.pieces.map((p) => ({
+        bytes: new Uint8Array(p.size),
+        type: p.type,
+        name: p.name,
+      })),
+    };
+    assert.ok(isSendable(message), JSON.stringify(message));
+    assert.deepEqual("images" in made.message && made.message.images, [{ name: "a.png" }]);
+  }
 });
 
 test("every body the fixture of the bot's tests says the app writes is rebuilt field by field", () => {
@@ -503,36 +524,32 @@ test("every body the fixture of the bot's tests says the app writes is rebuilt f
   ) as {
     cases: {
       name: string;
+      kind?: number;
       appBuilt?: boolean;
-      content: { text: string; images?: { at: number; name?: string; sha256: string }[] };
+      content: { text?: string; markdown?: string; images?: { name?: string; sha256: string }[] };
       files: { name: string; type: string }[];
     }[];
   };
   let rebuilt = 0;
   for (const c of fixture.cases.filter((c) => c.appBuilt)) {
     const entries = c.content.images ?? [];
-    let text = "";
-    let from = 0;
-    const markers: string[] = [];
-    const pieces: DraftPiece[] = [];
-    entries.forEach((entry, index) => {
-      const words = `[Image ${index + 1}]`.length;
-      text += `${c.content.text.slice(from, entry.at - words)}￼`;
-      from = entry.at;
-      const type = c.files.find((f) => f.name === entry.name)?.type ?? "image/png";
-      markers.push(`m${index}`);
-      pieces.push({ id: `i${index}`, name: entry.name ?? "", type, size: 5, marker: `m${index}` });
-    });
-    text += c.content.text.slice(from);
+    const prompt = c.kind !== 1;
+    const text = (prompt ? c.content.text : c.content.markdown) as string;
+    const pieces: DraftPiece[] = entries.map((entry, index) => ({
+      id: `i${index}`,
+      name: entry.name ?? "",
+      type: c.files.find((f) => f.name === entry.name)?.type ?? "image/png",
+      size: 5,
+    }));
     const named = new Set(entries.map((e) => e.name));
     for (const f of c.files.filter((f) => !named.has(f.name)))
       pieces.push({ id: `c-${f.name}`, name: f.name, type: f.type, size: 4 });
-    const made = assemble(text, markers, pieces, true);
+    const made = assemble(text, pieces, prompt);
     assert.ok(made.is === "made", `${c.name}: ${JSON.stringify(made)}`);
-    assert.equal(made.text, c.content.text, c.name);
+    assert.equal(made.text, text, c.name);
     assert.deepEqual(
       made.images,
-      entries.map(({ at, name }) => ({ at, name })),
+      entries.map(({ name }) => ({ name })),
       c.name,
     );
     assert.deepEqual(
@@ -542,7 +559,7 @@ test("every body the fixture of the bot's tests says the app writes is rebuilt f
     );
     rebuilt += 1;
   }
-  assert.ok(rebuilt >= 6, "the fixture holds cases the app builds");
+  assert.ok(rebuilt >= 3, "the fixture holds cases the app builds");
 });
 
 // One send at a time
@@ -599,26 +616,19 @@ test("the reason of a refusal is a bot's or a link's text: it is shown as prose,
   assert.ok(!line?.includes("‮"), "the bidi control is marked, not passed on");
 });
 
-const entry = { text: "a [Image 1]", label: id(MINI) };
+const entry = { text: "a", label: id(MINI) };
 const typed = (more: Partial<Draft> = {}) => draft("", more);
 
-test("a failure gives the text and the label back into an empty field, with no marker", () => {
+test("a failure gives the text and the label back into an empty field", () => {
   const back = restoreAfterFailure(typed(), entry, { thread: false, panel: false });
-  assert.equal(back.text, "a [Image 1]");
-  assert.deepEqual(back.markers, []);
+  assert.equal(back.text, "a");
   assert.equal(back.label, id(MINI));
-  const stale = restoreAfterFailure(typed({ markers: ["gone"] }), entry, {
-    thread: false,
-    panel: false,
-  });
-  assert.deepEqual(stale.markers, [], "a marker left over in an empty field never meets the words");
-  assert.ok(!back.text.includes("￼"), "no U+FFFC comes back without its image");
 });
 
-test("a failure leaves the draft's files alone: the store's rule keeps the pictures pending and the chips (plan 5.5)", () => {
-  const pieces = [picture("a.png", "m"), chip("n.txt")];
+test("a failure leaves the draft's files alone: the store's rule releases the message's files and keeps the draft's own", () => {
+  const pieces = [picture("a.png"), chip("n.txt")];
   const back = restoreAfterFailure(typed({ pieces }), entry, { thread: false, panel: false });
-  assert.equal(back.text, "a [Image 1]");
+  assert.equal(back.text, "a");
   assert.deepEqual(back.pieces, pieces, "the shared rule decides text and label only");
 });
 
@@ -631,7 +641,7 @@ test("a text typed since is never written over, nor is a label chosen since", ()
 
 test("a thread's failure gives the text back and no label, a command or a reply gives nothing back", () => {
   const back = restoreAfterFailure(typed(), entry, { thread: true, panel: false });
-  assert.equal(back.text, "a [Image 1]");
+  assert.equal(back.text, "a");
   assert.equal(back.label, undefined);
   const empty = typed();
   assert.equal(
@@ -643,7 +653,7 @@ test("a thread's failure gives the text back and no label, a command or a reply 
 test("the panel's own label is the entry's, not a later choice: the text comes back over it", () => {
   const d = typed({ label: id(MINI) });
   const back = restoreAfterFailure(d, entry, { thread: false, panel: true });
-  assert.equal(back.text, "a [Image 1]");
+  assert.equal(back.text, "a");
   const other = typed({ label: id(STUDIO) });
   assert.equal(restoreAfterFailure(other, entry, { thread: false, panel: true }), other);
 });
@@ -656,8 +666,8 @@ test("the rig reads the four threads of the Swift tests", () => {
 
 test("two long names that the suffix would push past 255 units make a message the contract takes", () => {
   const name = `${"a".repeat(251)}.png`;
-  const pieces = [0, 1].map((i) => ({ ...picture(name, `m${i}`), id: `p${i}` }));
-  const made = sent(context(), draft("hi ￼￼", { label: id(MINI), markers: ["m0", "m1"], pieces }));
+  const pieces = [0, 1].map((i) => ({ ...picture(name), id: `p${i}` }));
+  const made = sent(context(), draft("hi", { label: id(MINI), pieces }));
   assert.deepEqual(
     made.pieces.map((p) => p.name.length),
     [255, 255],

@@ -348,7 +348,7 @@
   color: var(--color-muted);
 }
 
-/* The bot list, over the card while a leading `@` waits for a pick (`BotList`). */
+/* The bot list, over the card while an `@` that starts a word waits for a pick (`BotList`). */
 .pd-bot-list {
   display: flex;
   flex-direction: column;
@@ -473,9 +473,10 @@
   margin-inline-start: -16px;
 }
 
-/* The files above the field: an icon, the name and a button that removes the file. */
+/* The attachments above the field: the images as thumbnails with their numbers, then the files as chips; each has a button that removes it. */
 .pd-composer-files {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 12px 14px 0;
 }
@@ -511,7 +512,7 @@
   white-space: nowrap;
 }
 
-.pd-file-chip button {
+.pd-remove {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -521,6 +522,47 @@
   border: 0;
   background: transparent;
   color: var(--color-muted);
+}
+
+/* An image of the message, 48 points high (from a thumbnail of 128 pixels): its number at one corner and its button at the other. */
+.pd-composer-image {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.pd-composer-image-thumb,
+.pd-composer-image-blank {
+  display: block;
+  box-sizing: border-box;
+  height: 48px;
+  min-width: 48px;
+  max-width: 128px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-thumbnail);
+  background: var(--color-raised);
+  object-fit: cover;
+}
+
+.pd-composer-image[data-adding] .pd-composer-image-blank {
+  opacity: 0.6;
+}
+
+/* The number is a `.pd-badge` (its shape and size, set here to 16 points) in the surface colours, over the tile's corner. */
+.pd-composer-image-number {
+  --badge-size: 16px;
+  position: absolute;
+  top: 4px;
+  left: 4px;
+}
+
+.pd-composer-image .pd-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
 /* The items a panel ticked, above the field: one line of chips that scrolls sideways (`ReferenceChips`). */
@@ -551,15 +593,7 @@
   white-space: nowrap;
 }
 
-.pd-ref-chip button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+.pd-ref-chip .pd-remove {
   color: inherit;
 }
 

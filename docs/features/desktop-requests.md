@@ -159,7 +159,7 @@ The functions of this page:
 
 - A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
   row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons and the time. A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done):
+  the row's buttons and the time. The third line stays, empty, when there is nothing to show on it (between two steps, before the first one), so a row is three lines high whatever its session does and the rows below it never move. A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done):
   the groups `To verify`, `To publish`, `Active` and `Done` say it, and a row that waits or runs shows it in the thread's head only. A refused status pick says `Not saved.` on a line of its own, under the sections and over the detail,
   until the next pick; a row with no note has no extra line. On a row that offers `Allow` or `Run` the
   detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
@@ -186,7 +186,7 @@ The functions of this page:
   the same; the popover and the thread's card do not.
 - `Stop` is on a row that waits or runs and sends `/stop` to the session's bot; it is off while the thread cannot take commands (see [the composer](desktop-composer.md)).
 - A running row whose bot the relay says is not connected stays in `Running` and in its count, with the pill `Bot offline`,
-  the still mark of a `Queued` row, and no detail, no running time and no `Stop`. They come back with the bot.
+  the still mark of a `Queued` row, and nothing on its third line, no running time and no `Stop`. They come back with the bot.
 - `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
   names that prompt. A text of the bot written after it is no sign of it.
 - An ended row whose newest prompt a bot stopped or refused because the device that sent it was removed keeps the pill

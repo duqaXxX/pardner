@@ -4,7 +4,8 @@ import { createField } from "../field/field.ts";
 import type { FieldKit } from "./field-part.ts";
 
 export const webField: FieldKit = {
-  // `createField` is typed for the card's host element, which the card's own mount gives it.
-  make: (host, port) => createField(host as HTMLElement, port),
+  // `createField` is typed for the card's host element, which the card's own mount gives it, with the card as the zone.
+  make: (host, port, zone) =>
+    createField(host as HTMLElement, port, zone as HTMLElement | undefined),
   platform: webPorts,
 };

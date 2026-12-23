@@ -25,6 +25,7 @@ import {
   TWO,
   TWO_ID,
 } from "../requests/deck.ts";
+import { task } from "../rows/session.ts";
 import { freeze, pressAt, release } from "../window/held-timer.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -53,6 +54,8 @@ const PANEL = ".pd-panel";
 const ROW = ".pd-board-row";
 const ITEM = ".pd-board-item";
 const DETAIL = ".pd-board-line button.pd-board-detail";
+// The third line itself, button or not: `DETAIL` is only the approval button.
+const DETAIL_LINE = ".pd-board-detail";
 /** The command's words: the rest of its line is the row's, and a press there opens the thread. */
 const WORDS = `${DETAIL} .pd-board-subject bdi`;
 const OPEN_CARD = ".pd-board-open .pd-card";
@@ -206,6 +209,21 @@ test("with nothing waiting or running there is no list, and an empty group is hi
   await deliver(deck);
   await page.until(has(ROW));
   assert.deepEqual(await texts(".pd-board-heading"), ["Running1"]);
+});
+
+test("a running row keeps its three lines when its session has no step, and so does the next step's", async () => {
+  const deck = new Deck();
+  const root = deck.prompt("write the docs", ONE, 0);
+  deck.start(root, ONE, 1);
+  await paired(deck);
+  const height = () =>
+    page.eval<number>(`document.querySelector(${literal(ROW)}).getBoundingClientRect().height`);
+  assert.equal(await page.text(DETAIL_LINE), "", "the line is there, empty");
+  const bare = await height();
+  deck.line(task("Run the tests", { status: "in_progress", startedAt: at(2) }), root, ONE, 2);
+  await deliver(deck);
+  await page.until(`document.querySelector(${literal(DETAIL_LINE)}).textContent !== ""`);
+  assert.equal(await height(), bare, "the step fills the line and moves nothing");
 });
 
 test("the list takes its height up to 440 and then scrolls, and the window follows the page", async () => {
@@ -377,7 +395,7 @@ test("a running row is three lines: the title and the time, the channel and the 
     ".pd-board-channel",
     ".pd-board-bot",
     STOP,
-    ".pd-board-detail",
+    DETAIL_LINE,
   );
   assert.ok(level(icon, title), "the icon is on the title's line");
   assert.ok(level(time, title), "the time is on the title's line");
@@ -462,12 +480,18 @@ for (const [kind, request, words] of [
     assert.deepEqual(await overflowing(), []);
   });
 
-test("a row with no detail ends with its second line", async () => {
+test("a row with no detail keeps its third line, empty and under the channel's, with Stop on the channel's line", async () => {
   await drawn(running("write the docs"));
-  assert.equal(await exists(".pd-board-detail"), false);
-  const [line, channel, stop] = await boxes(".pd-board-line", ".pd-board-channel", STOP);
+  assert.equal(await page.text(DETAIL_LINE), "");
+  const [line, channel, stop, detail] = await boxes(
+    ".pd-board-line",
+    ".pd-board-channel",
+    STOP,
+    DETAIL_LINE,
+  );
   assert.ok(level(stop, channel), "Stop is on the channel's line");
-  assert.ok(near(line.bottom, Math.max(channel.bottom, stop.bottom)), "nothing under it");
+  assert.ok(near(detail.top, Math.max(channel.bottom, stop.bottom)), "the line is under them");
+  assert.ok(near(line.bottom, detail.bottom), "and ends the row");
 });
 
 test("a channel and a bot with long names are cut before Stop", async () => {

@@ -16,11 +16,15 @@ import type {
 } from "../../../host-interface.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
+import type { Caret } from "../field/model.ts";
 import {
+  type Anchor,
+  type Cut,
   edited,
   envOf,
   isPicking,
   listKey,
+  moved as movedTo,
   type Press,
   pick as pickBot,
   startMention as starting,
@@ -34,6 +38,7 @@ import type { Place } from "../model/place.ts";
 import { type Claims, noteSeen, type Row } from "../model/rows.ts";
 import { isActiveBot, plan } from "../model/send.ts";
 import { canBind, firstMention, setupNotice } from "../model/setup.ts";
+import type { PartDraft, PartField } from "./field-part.ts";
 
 /** What the page asks of the host for a place's composer. */
 export type ComposerHost = Pick<
@@ -73,12 +78,11 @@ export interface ControllerDeps {
   openSettings?: (channel: string) => void;
 }
 
-/** What the field says the draft is: its text, the bot label and the marker at each U+FFFC. */
-export interface Edit {
-  readonly text: string;
-  readonly label?: string | undefined;
-  readonly markers: readonly (string | undefined)[];
-}
+/** What the field says the draft is: its text, the bot label, block 0's own line and where the caret is (as `Typing.at` says). */
+export type Edit = PartDraft;
+
+/** What the controller asks of the field for a mention, which is an edit of the field's own text (a Markdown text is no place to find the caret in). */
+export type FieldHandle = Pick<PartField, "cut" | "insert">;
 
 /** The field's change as it tells it: the draft is read by the controller's frame, not on each key (serializing a long text costs milliseconds). */
 export interface Change {
@@ -91,7 +95,8 @@ export interface ComposerState {
   readonly loaded: boolean;
   readonly text: string;
   readonly label: string | undefined;
-  readonly markers: readonly (string | undefined)[];
+  /** Where the field's caret is, for the bot list (`Typing.at`). */
+  readonly caret: Caret | null;
   readonly files: readonly DraftFile[];
   /** The ticked items of a panel place, as main told them last: a page never writes them with the draft. */
   readonly refs: DraftState["refs"];
@@ -104,7 +109,11 @@ export interface ComposerState {
   /** What that text is: typed (the bot's guess stays as typed) or Markdown to be read back. */
   readonly typed: boolean;
   /** The bot list: Escape closed it, and the highlighted bot. */
-  readonly picker: { readonly closed: boolean; readonly index: number };
+  readonly picker: {
+    readonly closed: boolean;
+    readonly closedAt?: Anchor | undefined;
+    readonly index: number;
+  };
   /** The formatting row is shown (one for each place). */
   readonly formatting: boolean;
   /** The sends the main process holds. */
@@ -133,10 +142,6 @@ export interface Controller {
   edit(change: Change): void;
   /** Sets what is pending now: a pagehide, a blur, a document turned hidden. */
   flush(): void;
-  /** Reads what the field announced and has not been read yet, so that `get()` holds the text as it stands (nothing is set to main). */
-  read(): void;
-  /** Takes the picture's marker and its U+FFFC out of the draft, as an edit of the controller's own; nothing when the draft holds none such. */
-  removeMarker(marker: string): void;
   notify(text: string): void;
   closeNotice(): void;
   /** One press of Send; a repeat of a held key and a press during a send do nothing. */
@@ -153,18 +158,22 @@ export interface Controller {
    */
   address(bot: string, folder?: string): void;
   claim(claims: Claims): void;
-  /** A key the open bot list takes (Return and Tab pick, Escape closes, Up and Down move); true when it was taken. */
+  /** The field this controller's mentions are made in: the part gives it when it mounts one; the answer takes it away again. */
+  bindField(field: FieldHandle): () => void;
+  /** The caret moved with no edit (none: no mention can be made where it is): the list follows it. */
+  caret(at: Caret | null): void;
+  /** A key the open bot list takes (Return, Tab and a Space after a whole name pick, Escape closes, Up and Down move); true when it was taken. */
   listKey(press: Press): boolean;
-  /** A click on a bot of the open list: it becomes the label. */
+  /** A click on a bot of the open list: it becomes the label, and the `@word` the caret ends leaves the text. */
   pick(bot: string): void;
   /** Backspace at the start of the text takes the bot label away; false when there is none to take (and in the panel's composer). */
   backspaceAtStart(): boolean;
-  /** The mention button: types the leading `@` that opens the bot list; false where the button does nothing. */
+  /** The mention button: types an `@` at the caret, which opens the bot list; false where the button does nothing. */
   startMention(): boolean;
   /** The bot's guess becomes the field's text, as typed. */
   give(text: string): void;
   toggleFormatting(): void;
-  /** A file main holds for the draft (a pick, or an attach that was answered): its chip. */
+  /** A file main holds for the draft (a pick, or an attach that was answered): its chip, or its tile with a thumbnail when it is an image. */
   took(file: DraftFile): void;
   /** A word of the daemon: sent as it is, with no draft; a failure leaves a failed row. */
   command(...messages: Outgoing[]): Promise<void>;
@@ -175,17 +184,23 @@ export interface Controller {
 /** The draft as the send's checks read it. */
 export const draftOf = (state: ComposerState): Draft => ({
   text: state.text,
-  markers: state.markers,
   ...(state.label !== undefined && { label: state.label }),
   ...(state.refs && { refs: state.refs.items }),
-  pieces: state.files.map(({ id, name, type, size, marker }) => ({
-    id,
-    name,
-    type,
-    size,
-    ...(marker !== undefined && { marker }),
-  })),
+  pieces: state.files.map(({ id, name, type, size }) => ({ id, name, type, size })),
 });
+
+/** What the bot list is judged from, of a state: the controller's own reading of it and the card's, which draws the list. */
+export const typingOf = (state: ComposerState): Typing => ({
+  text: state.text,
+  ...(state.label !== undefined && { label: state.label }),
+  at: state.caret,
+  closed: state.picker.closed,
+  closedAt: state.picker.closedAt,
+  index: state.picker.index,
+});
+
+const sameCaret = (a: Caret | null, b: Caret | null): boolean =>
+  a === b || (!!a && !!b && a.block === b.block && a.offset === b.offset && a.line === b.line);
 
 /** The controller of one place's draft, over the host's calls; it holds the state the card, the rows and the field read. */
 export function createController(deps: ControllerDeps): Controller {
@@ -195,7 +210,7 @@ export function createController(deps: ControllerDeps): Controller {
     loaded: false,
     text: "",
     label: undefined,
-    markers: [],
+    caret: null,
     files: [],
     refs: undefined,
     claims: undefined,
@@ -220,6 +235,8 @@ export function createController(deps: ControllerDeps): Controller {
   let dirty = false;
   // What the field last announced and the controller has not read yet.
   let reader: (() => Edit) | undefined;
+  // The field the part mounted, which the mentions edit.
+  let field: FieldHandle | undefined;
   let serial = 0;
   let sentSerial = -1;
   let local = 0;
@@ -235,22 +252,19 @@ export function createController(deps: ControllerDeps): Controller {
   };
   const world = () => deps.world();
 
-  /** The text, label and markers the controller sets itself: the field draws them. */
-  const given = (
-    text: string,
-    label: string | undefined,
-    markers: readonly (string | undefined)[],
-    typed = false,
-  ) => put({ text, label, markers, typed, revision: state.revision + 1 });
+  /** The text and label the controller sets itself: the field draws them. */
+  const given = (text: string, label: string | undefined, typed = false) =>
+    put({
+      text,
+      label,
+      typed,
+      caret: null,
+      // The Escape of an `@` other than the start's is of the text that went; the part reports the caret of the new one in the same call.
+      picker: { ...state.picker, closedAt: undefined },
+      revision: state.revision + 1,
+    });
 
-  const typing = (): Typing => ({
-    text: state.text,
-    markers: state.markers,
-    ...(state.label !== undefined && { label: state.label }),
-    closed: state.picker.closed,
-    index: state.picker.index,
-    restored: false,
-  });
+  const typing = (): Typing => typingOf(state);
   const env = () => envOf({ place, ...world() });
 
   /**
@@ -294,10 +308,13 @@ export function createController(deps: ControllerDeps): Controller {
     cancelFrame = undefined;
     dirty = false;
     reader = undefined;
-    given(next.text, next.label, [...next.markers]);
+    given(next.text, next.label);
   }
 
-  /** Reads the draft the field announced, once (the frame, a flush or a send reads it first); a typed mention becomes the label here. */
+  /**
+   * Reads the draft the field announced, once (the frame, a flush or a send reads it first). A mention made of it (the start's rule) becomes
+   * the label through `chosen`, and its `@name` goes from the field, whose edit is announced and read in its turn.
+   */
   function take() {
     if (closed || !reader) return;
     const read = reader;
@@ -307,32 +324,35 @@ export function createController(deps: ControllerDeps): Controller {
       { ...typing(), ...(edit.label !== undefined && { label: edit.label }) },
       edit.text,
       env(),
-      edit.markers,
+      { first: edit.first, at: edit.caret },
     );
-    const picker = { closed: next.closed, index: next.index };
-    // A mention that became the label leaves the text that followed the name: the field draws it again, read back as the Markdown it was typed as.
-    const revision = next.label === edit.label ? state.revision : state.revision + 1;
+    // What was read is put with the label the draft had, before the cut: a cut the field refuses (an input method began since the edit) then
+    // leaves no label beside an `@name` still in the text, and the put of `chosen` is the later one, over the text after the cut.
     put({
       text: next.text,
-      label: next.label,
-      markers: next.markers,
+      label: next.cut ? state.label : next.label,
+      caret: next.at,
       typed: false,
-      picker,
-      revision,
+      picker: { closed: next.closed, closedAt: next.closedAt, index: next.index },
     });
+    if (next.cut && next.label !== undefined) chosen(next.label, next.cut);
+  }
+
+  /** A mention made the label: the field takes its `@word` out, and the draft is read again from what is left; false when the field takes no edit now. */
+  function chosen(bot: string, cut: Cut): boolean {
+    if (!field?.cut(cut.from, cut.to)) return false;
+    // `closed` is the start's Escape: it ends with the `@` that is picked, and a later `@`'s pick leaves it (`pick`).
+    put({ label: bot, picker: { closed: state.picker.closed, index: 0 } });
+    take();
+    return true;
   }
 
   /** A change of the draft the controller makes itself, which the main process must hear. */
-  function own(
-    text: string,
-    label: string | undefined,
-    markers: readonly (string | undefined)[],
-    typed = false,
-  ) {
+  function own(text: string, label: string | undefined, typed = false) {
     serial += 1;
     dirty = true;
     reader = undefined;
-    given(text, label, markers, typed);
+    given(text, label, typed);
     schedule();
   }
 
@@ -345,15 +365,9 @@ export function createController(deps: ControllerDeps): Controller {
     if (!state.loaded || !dirty || serial === sentSerial) return;
     const mine = serial;
     sentSerial = mine;
-    const { generation, text, label, markers } = state;
+    const { generation, text, label } = state;
     host
-      .setDraft({
-        place,
-        generation,
-        text,
-        ...(label !== undefined && { label }),
-        markers: [...markers],
-      })
+      .setDraft({ place, generation, text, ...(label !== undefined && { label }) })
       .then((answer) => {
         if (closed) return;
         if (answer.kept) {
@@ -425,7 +439,7 @@ export function createController(deps: ControllerDeps): Controller {
     if (planned.is === "settings") {
       // The command is answered here, not sent: the draft is emptied as a send empties it, and main hears the empty text.
       deps.openSettings?.(planned.channel);
-      own("", undefined, []);
+      own("", undefined);
       put({ notice: undefined, picker: { closed: false, index: 0 } });
       return readdress();
     }
@@ -458,13 +472,13 @@ export function createController(deps: ControllerDeps): Controller {
     // In a panel's place main may answer `stale` for the items alone, the draft not moved: it is given the text as it stands before
     // the call, so that the answer brings it back.
     if (place.panel) flush();
-    const { text, label, markers, generation, typed } = state;
+    const { text, label, generation, typed } = state;
     // The page's copy is empty and no frame is left before the call: a late set can never refill what the send emptied.
     cancelFrame?.();
     cancelFrame = undefined;
     dirty = false;
     reader = undefined;
-    given("", undefined, []);
+    given("", undefined);
     put({ notice: undefined, picker: { closed: false, index: 0 } });
     // The text goes back only into an empty field with no label and no edit since (plan 5.3): what was typed meanwhile is never
     // overwritten. A panel's own label, which `address` writes again at once, is no later choice.
@@ -473,7 +487,7 @@ export function createController(deps: ControllerDeps): Controller {
         state.label === undefined ||
         (place.panel === true && place.thread === undefined && state.label === label);
       if (state.text === "" && free && !dirty) {
-        given(text, label, markers, typed);
+        given(text, label, typed);
         dirty = true;
         serial += 1;
         schedule();
@@ -575,19 +589,25 @@ export function createController(deps: ControllerDeps): Controller {
       schedule();
     },
     flush,
-    read: take,
-    removeMarker(marker) {
-      take();
-      const at = state.markers.indexOf(marker);
-      if (at < 0 || closed) return;
-      // The marker is the one of the `at`th U+FFFC of the text.
-      let seen = -1;
-      const text = state.text.replace(/\uFFFC/g, (mark) => (++seen === at ? "" : mark));
-      own(
-        text,
-        state.label,
-        state.markers.filter((_, index) => index !== at),
-      );
+    bindField(handle) {
+      field = handle;
+      return () => {
+        if (field === handle) field = undefined;
+      };
+    },
+    caret(at) {
+      // An edit not read yet carries the caret as it will be when it is read.
+      if (closed || reader) return;
+      const next = movedTo(typing(), at);
+      const same =
+        next.closedAt === state.picker.closedAt &&
+        next.index === state.picker.index &&
+        sameCaret(next.at, state.caret);
+      if (!same)
+        put({
+          caret: next.at,
+          picker: { closed: next.closed, closedAt: next.closedAt, index: next.index },
+        });
     },
     listKey(press) {
       take();
@@ -595,37 +615,31 @@ export function createController(deps: ControllerDeps): Controller {
       const result = listKey(before, env(), press);
       if (!result.taken) return false;
       const { state: next } = result;
-      // A pick starts the list over for the next `@`.
-      const picked = next.label !== before.label;
-      if (picked) own("", next.label, [], false);
-      put({
-        picker: picked ? { closed: false, index: 0 } : { closed: next.closed, index: next.index },
-      });
+      if (next.cut && next.label !== undefined) chosen(next.label, next.cut);
+      else put({ picker: { closed: next.closed, closedAt: next.closedAt, index: next.index } });
       return true;
     },
     pick(bot) {
       take();
       const next = pickBot(typing(), env(), bot);
-      if (next.label === state.label) return;
-      own("", next.label, []);
-      put({ picker: { closed: false, index: 0 } });
+      if (next.cut && next.label !== undefined) chosen(next.label, next.cut);
     },
     backspaceAtStart() {
       take();
       const result = unlabel(typing(), env());
-      if (result.removed) own(state.text, undefined, state.markers);
+      if (result.removed) own(state.text, undefined);
       return result.removed;
     },
     startMention() {
       take();
-      const next = starting(typing(), env());
-      if (next === undefined) return false;
-      own(next.text, next.label, next.markers);
-      put({ picker: { closed: next.closed, index: next.index } });
+      const typed = starting(typing(), env());
+      if (typed === undefined || !field?.insert(typed)) return false;
+      // The field announced the `@`: read now, so that the list is open as the button is pressed.
+      take();
       return true;
     },
     give(text) {
-      own(text, state.label, [], true);
+      own(text, state.label, true);
     },
     toggleFormatting: () => put({ formatting: !state.formatting }),
     tick(source, item, on) {
@@ -685,7 +699,7 @@ export function createController(deps: ControllerDeps): Controller {
         put({ files: state.files.filter((one) => one.id !== file) });
         return;
       }
-      // Main did not drop it, or the answer is lost: its draft says which chips are left.
+      // Main did not drop it, or the answer is lost: its draft says which files are left.
       const next = await host.draft({ place }).catch(() => undefined);
       if (next !== undefined && !closed) put({ files: next.files });
     },

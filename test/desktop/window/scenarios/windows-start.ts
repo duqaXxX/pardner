@@ -32,7 +32,7 @@ const typed = (window: BrowserWindow, text: string, label?: string) =>
     window,
     `host.draft({ place: ${JSON.stringify(CHANNEL)} }).then((state) =>
       host.setDraft({ place: ${JSON.stringify(CHANNEL)}, generation: state.generation, text: ${JSON.stringify(text)},
-        markers: [], ${label === undefined ? "" : `label: "${label}"`} }))`,
+        ${label === undefined ? "" : `label: "${label}"`} }))`,
   );
 
 /**

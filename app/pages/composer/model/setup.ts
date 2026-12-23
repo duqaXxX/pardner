@@ -5,7 +5,7 @@
  */
 import { startsThread } from "../../../composer-rules.ts";
 import type { ChannelsState, DevicesState } from "../../../host-interface.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { shownInProse, startsWithAlone } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 
@@ -32,12 +32,6 @@ export const canBind = (
   channels: Pick<ChannelsState, "faulted"> | undefined,
   channel: Hex,
 ): boolean => (devices?.rows.length ?? 0) > 0 && !channels?.faulted.includes(channel);
-
-const segments = new Intl.Segmenter();
-/** Whether the first Character of `text` is a `/` alone: a mark on it makes another one. */
-const startsWithSlash = (text: string): boolean =>
-  text.startsWith("/") &&
-  segments.segment(text.slice(0, 64))[Symbol.iterator]().next().value?.segment === "/";
 
 /** What a send of a channel's labelled message does about the set-up and the message window. */
 export type FirstMention =
@@ -72,7 +66,11 @@ export function firstMention(world: {
   if (world.settingUp === true) return { is: "ask", bot };
   const holds =
     needsSetup(reading, channel, bot) &&
-    !(startsWithSlash(text) && !startsThread(text, files) && removedFolder(reading, channel, bot));
+    !(
+      startsWithAlone(text, "/") &&
+      !startsThread(text, files) &&
+      removedFolder(reading, channel, bot)
+    );
   if (!holds)
     return world.canBind && startsThread(text, files) ? { is: "start", bot } : { is: "send" };
   return world.canBind ? { is: "ask", bot } : { is: "wait" };

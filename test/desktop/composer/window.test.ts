@@ -21,13 +21,20 @@ import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import { opensComposer } from "../../../app/pages/composer/view/expand.ts";
 import { linkStore } from "../../../app/pages/composer/view/hooks.ts";
 import { fakeHost } from "../fake-host.ts";
-import { CHANNEL_ID, CHANNEL_PLACE, conversation, devices, MINE, threadPlace } from "./rig.ts";
+import {
+  CHANNEL_ID,
+  CHANNEL_PLACE,
+  conversation,
+  devices,
+  MINE,
+  shows,
+  threadPlace,
+} from "./rig.ts";
 
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
 const state = (over: Partial<DraftState> = {}): DraftState => ({
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],
@@ -166,7 +173,7 @@ test("opening the window sets what was typed first, so that the window's page re
   const r = rig();
   const controller = await r.loaded();
   // Typed, and the frame that would set it has not come.
-  controller.edit({ read: () => ({ text: "half a sentence", markers: [] }), empty: false });
+  controller.edit({ read: () => shows({ text: "half a sentence" }), empty: false });
   r.composers.expand?.(CHANNEL_PLACE);
   assert.deepEqual(r.log, ["setDraft half a sentence", `expand ${CHANNEL_ID}`]);
 });

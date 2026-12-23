@@ -208,6 +208,7 @@ test("a bare model is a control at the top and the agent's own word in a thread"
 
 interface ImageCase {
   name: string;
+  kind?: number;
   content: unknown;
   files?: { name: string; type: string }[];
   order?: string[];
@@ -232,7 +233,7 @@ test("every case of the shared prompt images fixture gives its order", () => {
     // No order says the files stay as the body holds them.
     const expected = c.order ?? names;
     assert.deepEqual(
-      prompt(c.content, files).files.map((f) => f.name),
+      prompt(c.content, files, c.kind).files.map((f) => f.name),
       expected,
       c.name,
     );
@@ -266,7 +267,7 @@ test("the files keep their blobs when they are reordered", () => {
   );
 });
 
-test("only a prompt is reordered", () => {
+test("a first form list has a text to be read against: a kind 1 has none and keeps its order", () => {
   const content = { markdown: "[Image 1]", images: [{ at: 9, sha256: sha("a"), name: "b.png" }] };
   const read = prompt(
     content,
@@ -279,6 +280,81 @@ test("only a prompt is reordered", () => {
   assert.deepEqual(
     read.files.map((f) => f.name),
     ["a.png", "b.png"],
+  );
+});
+
+const second = (name: string, extra: object = {}) => ({ sha256: sha("a"), name, ...extra });
+
+test("a list with no at orders the files by its entries, then the others in body order, for both kinds", () => {
+  const files: [string, string][] = [
+    ["a.png", "image/png"],
+    ["notes.txt", "text/plain"],
+    ["b.png", "image/png"],
+    ["c.png", "image/png"],
+  ];
+  const images = [second("c.png"), second("a.png")];
+  for (const [kind, content] of [
+    [2, { text: "look", images }],
+    [1, { markdown: "look", images }],
+  ] as const)
+    assert.deepEqual(
+      prompt(content, files, kind).files.map((f) => f.name),
+      ["c.png", "a.png", "notes.txt", "b.png"],
+      `kind ${kind}`,
+    );
+});
+
+test("a list with no at does not read the text, and a repeated digest is valid", () => {
+  const files: [string, string][] = [
+    ["a.png", "image/png"],
+    ["b.png", "image/png"],
+  ];
+  const images = [second("b.png"), second("a.png")];
+  for (const text of [undefined, "", 7, "[Image 1]"])
+    assert.deepEqual(
+      prompt({ text, images }, files).files.map((f) => f.name),
+      ["b.png", "a.png"],
+      String(text),
+    );
+});
+
+test("a list that mixes the forms, or breaks one, keeps the body order", () => {
+  const files: [string, string][] = [
+    ["a.png", "image/png"],
+    ["b.png", "image/png"],
+  ];
+  const order = (images: unknown[], kind = 2) =>
+    prompt(
+      kind === 2 ? { text: "[Image 1][Image 2]", images } : { markdown: "x", images },
+      files,
+      kind,
+    ).files.map((f) => f.name);
+  const first = { at: 9, sha256: sha("a"), name: "b.png" };
+  assert.deepEqual(order([first, second("a.png")]), ["a.png", "b.png"], "an at, then none");
+  assert.deepEqual(
+    order([second("b.png"), { ...first, name: "a.png" }]),
+    ["a.png", "b.png"],
+    "none, then an at",
+  );
+  assert.deepEqual(
+    order([second("b.png", { at: null })]),
+    ["a.png", "b.png"],
+    "an at that is null",
+  );
+  assert.deepEqual(
+    order([second("b.png", { sha256: "ab" })]),
+    ["a.png", "b.png"],
+    "a short digest",
+  );
+  assert.deepEqual(order([second("b.png"), 7]), ["a.png", "b.png"], "an entry that is no object");
+  assert.deepEqual(order([{ sha256: sha("a") }]), ["a.png", "b.png"], "an entry with no name");
+  assert.deepEqual(order([second("b.png"), second("b.png")]), ["a.png", "b.png"], "a name twice");
+  assert.deepEqual(order([second("gone.png")]), ["a.png", "b.png"], "a name that is no file");
+  assert.deepEqual(order([second("b.png")]), ["b.png", "a.png"], "the list alone is valid");
+  assert.deepEqual(
+    order([second("b.png"), { ...first, name: "a.png" }], 1),
+    ["a.png", "b.png"],
+    "kind 1, mixed",
   );
 });
 

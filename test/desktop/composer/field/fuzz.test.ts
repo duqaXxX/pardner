@@ -107,7 +107,7 @@ function act(
     case 10:
       return { kind: "tool", state: ops.setLink(st, ADDRESSES[next(3)] as never) };
     case 11:
-      return { kind: "chip", state: ops.insertAtom(st, `pic-${next(1000)}`) };
+      return { kind: "paste", state: ops.insertText(st, piece()) };
     case 12: {
       const text = piece();
       return { kind: "cut", state: ops.insertText(st, text) };

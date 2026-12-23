@@ -1,6 +1,6 @@
 /**
- * The review round of U5c: what a copied file's name is, what a copy writes for a chip with no marker, how a long paste and each edit
- * cost, what the card is told of an edit, a chip that arrives during a composition, the tools' commit through the editor, and the
+ * The review round of U5c: what a copied file's name is, how a long paste and each edit
+ * cost, what the card is told of an edit, a draft that arrives during a composition, the tools' commit through the editor, and the
  * format shortcuts (Command-Shift-B and Command-Shift-I are refused). The page's events are the window tests'; these are the
  * decisions under them, run in Node.
  */
@@ -10,20 +10,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   type Change,
-  chipRanks,
   dropEffect,
   Editor,
   type Hooks,
   type KeyInfo,
-  markersOf,
   pasted,
-  selectedText,
   shortcutOf,
 } from "../../../../app/pages/composer/field/editor.ts";
 import * as M from "../../../../app/pages/composer/field/model.ts";
 import { pos, sel } from "../../../../app/pages/composer/field/model.ts";
 import * as ops from "../../../../app/pages/composer/field/ops.ts";
-import { plain, restored } from "../../../../app/pages/composer/field/parse.ts";
+import { restored } from "../../../../app/pages/composer/field/parse.ts";
 import { applyTool, type ToolId } from "../../../../app/pages/composer/field/tools.ts";
 import { md, state } from "./rig.ts";
 
@@ -76,41 +73,13 @@ test("a file with no name beside a blank text is a file, and a name that is no m
   assert.deepEqual(pasted([{ type: "image/png", name: "" }], "  "), { is: "text", text: "  " });
 });
 
-// ---- row 6: a chip with no marker is nothing in a copy and in its numbering
-
-test("a copy writes nothing for a chip with no marker and counts markers only (F4)", () => {
-  const d = plain("x￼y", []);
-  assert.equal(selectedText(d, M.sel(M.pos(0, 0), M.pos(0, 3))), "xy");
-  const mixed = restored("a￼b￼c", [undefined as unknown as string, "m2"]);
-  assert.deepEqual(markersOf(mixed), [undefined, "m2"]);
-  assert.equal(selectedText(mixed, M.sel(M.pos(0, 0), M.pos(0, 5))), "ab[Image 1]c");
-});
-
 // ---- fix round 2
 
-test("a chip's number on the screen is the count of markers up to it, a chip with no marker taking the one before it and at least 1 (Swift's rank)", () => {
-  assert.deepEqual(chipRanks(["bare-1", "m1", "m2"]), [1, 1, 2]);
-  assert.deepEqual(chipRanks(["m1", "bare-2", "m2"]), [1, 1, 2]);
-  assert.deepEqual(chipRanks(["bare-1", "bare-2"]), [1, 1]);
-  assert.deepEqual(chipRanks([]), []);
-});
-
-test("the number a chip shows is the one a copy of it writes (a bare chip first)", () => {
-  const d = restored("￼￼￼", [undefined as unknown as string, "m1", "m2"]);
-  const ids = d.blocks[0]?.runs.flatMap((r) => (r.atom === undefined ? [] : [r.atom])) ?? [];
-  const ranks = chipRanks(ids);
-  // The second chip of the draft is the first marker: the field shows Image 1 and copies [Image 1].
-  assert.equal(selectedText(d, M.sel(M.pos(0, 1), M.pos(0, 2))), "[Image 1]");
-  assert.equal(ranks[1], 1);
-  assert.equal(selectedText(d, M.sel(M.pos(0, 2), M.pos(0, 3))), "[Image 2]");
-  assert.equal(ranks[2], 2);
-});
-
-test("a cut of a selection of chips with no marker gives an empty text and takes them out; a cut of nothing gives none", () => {
+test("a cut gives the selected text and takes it out; a cut of nothing gives none", () => {
   const { editor } = rig();
-  editor.load(restored("a￼b", [undefined as unknown as string]));
+  editor.load(restored("a-b"));
   editor.sync(sel(pos(0, 1), pos(0, 2)));
-  assert.equal(editor.cut(), "");
+  assert.equal(editor.cut(), "-");
   assert.equal(md(editor.state), "ab");
   editor.sync(sel(pos(0, 1)));
   assert.equal(editor.cut(), null);
@@ -181,7 +150,7 @@ test("the thunk gives the draft of the model now, one object for one document ho
   type(editor, "b");
   const first = seen.changes[0];
   const last = seen.changes[1];
-  assert.deepEqual(first?.read(), { text: "ab", markers: [] });
+  assert.deepEqual(first?.read(), { text: "ab", first: "ab" });
   // Read later, it is what the field holds then, and a second read is the same object (nothing is serialized twice).
   assert.equal(last?.read(), last?.read());
   assert.equal(first?.read(), last?.read());
@@ -192,85 +161,26 @@ test("the thunk gives the draft of the model now, one object for one document ho
   assert.equal(editor.draft(), editor.draft());
 });
 
-test("the change says whether the field is empty: an emptied field and a field with only a chip", () => {
+test("the change says whether the field is empty: an emptied field and a field with a letter", () => {
   const { editor, seen } = rig();
   type(editor, "a");
   assert.equal(seen.changes.at(-1)?.empty, false);
   editor.input("deleteContentBackward", null);
   assert.equal(seen.changes.at(-1)?.empty, true);
-  editor.atom("pic");
+  type(editor, "b");
   assert.equal(seen.changes.at(-1)?.empty, false);
 });
 
 const type = (editor: Editor, text: string) => editor.input("insertText", text);
 
-// ---- row 2: a chip that arrives while an input method composes is not lost
+// ---- row 2: a draft that arrives while an input method composes
 
-test("a chip that arrives during a composition goes in when it ends, after the composed text", () => {
-  const { editor } = rig();
-  type(editor, "ab");
-  editor.sync(sel(pos(0, 1)));
-  editor.compositionStart();
-  editor.atom("pic-1");
-  assert.deepEqual(markersOf(editor.state.doc), []);
-  editor.compositionEnd("日本");
-  assert.equal(md(editor.state).includes("日本"), true);
-  assert.deepEqual(markersOf(editor.state.doc), ["pic-1"]);
-  assert.equal(M.textOf(editor.state.doc.blocks[0] as M.Block), "a日本￼b");
-  editor.undo();
-  assert.deepEqual(markersOf(editor.state.doc), []);
-  assert.equal(M.textOf(editor.state.doc.blocks[0] as M.Block), "a日本b");
-});
-
-test("two chips during one composition go in the order they came; one with no text composed goes in at the caret", () => {
+test("a draft the card gave during the composition wins over the composed text", () => {
   const { editor } = rig();
   editor.compositionStart();
-  editor.atom("p1");
-  editor.atom("p2");
-  editor.compositionEnd("");
-  assert.deepEqual(markersOf(editor.state.doc), ["p1", "p2"]);
-});
-
-test("a draft the card gave during the composition wins over a chip queued before it", () => {
-  const { editor } = rig();
-  editor.compositionStart();
-  editor.atom("old");
   editor.load(restored("fresh"));
   editor.compositionEnd("x");
   assert.equal(md(editor.state), "fresh");
-  assert.deepEqual(markersOf(editor.state.doc), []);
-});
-
-test("a chip given after a queued draft, in the same composition, is in the text when it ends; one given before it is not", () => {
-  const { editor } = rig();
-  editor.compositionStart();
-  editor.atom("before");
-  editor.load(restored("fresh"));
-  editor.atom("pic-after");
-  editor.compositionEnd("x");
-  assert.deepEqual(markersOf(editor.state.doc), ["pic-after"]);
-  assert.equal(M.textOf(editor.state.doc.blocks[0] as M.Block), "fresh￼");
-});
-
-test("a chip the card takes back during a composition is not put in when it ends", () => {
-  const { editor } = rig();
-  editor.compositionStart();
-  editor.atom("pic");
-  editor.atom("other");
-  assert.equal(editor.removeAtom("pic"), true);
-  assert.equal(editor.removeAtom("pic"), false);
-  editor.compositionEnd("");
-  assert.deepEqual(markersOf(editor.state.doc), ["other"]);
-});
-
-test("a chip queued in one composition does not wait for the next", () => {
-  const { editor } = rig();
-  editor.compositionStart();
-  editor.atom("p1");
-  editor.compositionEnd("a");
-  editor.compositionStart();
-  editor.compositionEnd("b");
-  assert.deepEqual(markersOf(editor.state.doc), ["p1"]);
 });
 
 // ---- row 10: leaving the editable state ends a composition
@@ -298,14 +208,9 @@ test("a composition aborted over a selected word leaves the word, the history an
   assert.equal(md(editor.state), "hello");
 });
 
-test("an aborted composition still takes a draft and the chips queued during it", () => {
+test("an aborted composition still takes a draft given during it", () => {
   const { editor } = rig();
   type(editor, "ab");
-  editor.compositionStart();
-  editor.atom("p1");
-  editor.abortComposition();
-  assert.equal(md(editor.state), "ab￼");
-  assert.deepEqual(markersOf(editor.state.doc), ["p1"]);
   editor.compositionStart();
   editor.load(restored("fresh"));
   editor.abortComposition();

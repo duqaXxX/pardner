@@ -32,7 +32,6 @@ const FILES = '.pd-channel-header [aria-label="Files on the bot machine"]';
 
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],

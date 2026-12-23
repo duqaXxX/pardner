@@ -322,7 +322,6 @@ function useNoteField(
         look();
       },
       label: () => undefined,
-      picture: () => undefined,
       hint: () => ({ placeholder: "Why this thread exists, where you left off" }),
       editable: () => !latest.current.locked,
     });
@@ -339,7 +338,7 @@ function useNoteField(
   useLayoutEffect(() => {
     if (held.current === open.text) return;
     held.current = open.text;
-    field.current?.setDraft({ text: open.text, markers: [] });
+    field.current?.setDraft({ text: open.text });
     look();
   }, [field, open.text, look]);
   // The field reads whether it takes edits only when it is refreshed.

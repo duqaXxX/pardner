@@ -26,7 +26,7 @@ single command (how many folders `/bind` lists, how large a file `/open` shares)
 Where a limit may have a way around it, the last column names the issue that looks into it.
 
 In the Agent SDK section, `Checked by` names the release probe's claims that check a row on every
-new SDK release (`L1` to `L6`, `L8`, `L9` and `L10` are limit claims of their own, `P23`, `P24` and `P25` are
+new SDK release (`L1` to `L6` and `L8` to `L11` are limit claims of their own, `P23`, `P24` and `P25` are
 older claims that turned into limit claims), or says `by hand:` and why only a person can. A limit
 claim that no longer holds does not block a release: the probe asks for this page to change
 ([CONTRIBUTING.md](../CONTRIBUTING.md)). `Rests on` names, in backticks, the SDK names (`Query.stopTask`,
@@ -108,7 +108,7 @@ Code 2.1.296) on 2026-10-12, with the same answer, and the commands those rows l
 (Claude Code 2.1.316) on 2026-11-01; the seventeen they list now through 0.3.318 (Claude Code
 2.1.318) on 2026-11-04, 0.3.319 (Claude Code 2.1.319) on 2026-11-07, 0.3.321 (Claude Code
 2.1.321) on 2026-11-10, 0.3.322 (Claude Code 2.1.322) on 2026-11-11, 0.3.323 (Claude Code
-2.1.323) on 2026-11-13, 0.3.327 (Claude Code 2.1.327) on 2026-11-18, 0.3.330 (Claude Code 2.1.330) on 2026-11-22, 0.3.332 (Claude Code 2.1.332) on 2026-11-28, 0.3.333 (Claude Code 2.1.333) on 2026-12-01, 0.3.334 (Claude Code 2.1.334) on 2026-12-02, 0.3.335 (Claude Code 2.1.335) on 2026-12-03, 0.3.337 (Claude Code 2.1.337) on 2026-12-05 and 0.3.341 (Claude Code 2.1.341) on 2026-12-11 and 0.3.346 (Claude Code 2.1.346) on 2026-12-12 and 0.3.347 (Claude Code 2.1.347) on 2026-12-15 and 0.3.350 (Claude Code 2.1.350) on 2026-12-16 and 0.3.351 (Claude Code 2.1.351) on 2026-12-17 and 0.3.352 (Claude Code 2.1.352) on 2026-12-18.
+2.1.323) on 2026-11-13, 0.3.327 (Claude Code 2.1.327) on 2026-11-18, 0.3.330 (Claude Code 2.1.330) on 2026-11-22, 0.3.332 (Claude Code 2.1.332) on 2026-11-28, 0.3.333 (Claude Code 2.1.333) on 2026-12-01, 0.3.334 (Claude Code 2.1.334) on 2026-12-02, 0.3.335 (Claude Code 2.1.335) on 2026-12-03, 0.3.337 (Claude Code 2.1.337) on 2026-12-05 and 0.3.341 (Claude Code 2.1.341) on 2026-12-11 and 0.3.346 (Claude Code 2.1.346) on 2026-12-12 and 0.3.347 (Claude Code 2.1.347) on 2026-12-15 and 0.3.350 (Claude Code 2.1.350) on 2026-12-16 and 0.3.351 (Claude Code 2.1.351) on 2026-12-17 and 0.3.352 (Claude Code 2.1.352) on 2026-12-18 and 0.3.356 (Claude Code 2.1.356) on 2026-12-23.
 Computer use was absent from the session's servers although it was switched on for the folder,
 on the Python SDK 0.2.164 (Claude Code 2.1.292, 2026-10-09) and again on the TypeScript SDK
 0.3.296 (Claude Code 2.1.296, 2026-10-12), 0.3.300 (Claude Code 2.1.300, 2026-10-14), 0.3.301
@@ -118,7 +118,7 @@ on the Python SDK 0.2.164 (Claude Code 2.1.292, 2026-10-09) and again on the Typ
 (Claude Code 2.1.312, 2026-10-27), 0.3.316 (Claude Code 2.1.316, 2026-11-01), 0.3.318
 (Claude Code 2.1.318, 2026-11-04), 0.3.319 (Claude Code 2.1.319, 2026-11-07), 0.3.321
 (Claude Code 2.1.321, 2026-11-10), 0.3.322 (Claude Code 2.1.322, 2026-11-11), 0.3.323
-(Claude Code 2.1.323, 2026-11-13), 0.3.327 (Claude Code 2.1.327, 2026-11-18), 0.3.330 (Claude Code 2.1.330, 2026-11-22), 0.3.332 (Claude Code 2.1.332, 2026-11-28), 0.3.333 (Claude Code 2.1.333, 2026-12-01), 0.3.334 (Claude Code 2.1.334, 2026-12-02), 0.3.335 (Claude Code 2.1.335, 2026-12-03), 0.3.337 (Claude Code 2.1.337, 2026-12-05) and 0.3.341 (Claude Code 2.1.341, 2026-12-11) and 0.3.346 (Claude Code 2.1.346, 2026-12-12) and 0.3.347 (Claude Code 2.1.347, 2026-12-15) and 0.3.350 (Claude Code 2.1.350, 2026-12-16) and 0.3.351 (Claude Code 2.1.351, 2026-12-17) and 0.3.352 (Claude Code 2.1.352, 2026-12-18). The
+(Claude Code 2.1.323, 2026-11-13), 0.3.327 (Claude Code 2.1.327, 2026-11-18), 0.3.330 (Claude Code 2.1.330, 2026-11-22), 0.3.332 (Claude Code 2.1.332, 2026-11-28), 0.3.333 (Claude Code 2.1.333, 2026-12-01), 0.3.334 (Claude Code 2.1.334, 2026-12-02), 0.3.335 (Claude Code 2.1.335, 2026-12-03), 0.3.337 (Claude Code 2.1.337, 2026-12-05) and 0.3.341 (Claude Code 2.1.341, 2026-12-11) and 0.3.346 (Claude Code 2.1.346, 2026-12-12) and 0.3.347 (Claude Code 2.1.347, 2026-12-15) and 0.3.350 (Claude Code 2.1.350, 2026-12-16) and 0.3.351 (Claude Code 2.1.351, 2026-12-17) and 0.3.352 (Claude Code 2.1.352, 2026-12-18) and 0.3.356 (Claude Code 2.1.356, 2026-12-23). The
 same session started with `--chrome` listed
 Claude in Chrome as connected, which is a different server.
 

@@ -1,12 +1,11 @@
 /**
  * The field's own undo (port of probe C's `c-undo`): one step per edit. Typing and deleting join the step before them while the
- * caret has not moved since; a tool, a Return, a paste, a cut, a composition and a chip are steps of their own. A step keeps the
+ * caret has not moved since; a tool, a Return, a paste, a cut and a composition are steps of their own. A step keeps the
  * model and the selection before and after; the models are frozen, so a step holds references, not copies.
  */
 import { type Doc, type Selection, sameSel } from "./model.ts";
 
-export type StepKind =
-  "typing" | "deleting" | "tool" | "return" | "paste" | "cut" | "composition" | "chip";
+export type StepKind = "typing" | "deleting" | "tool" | "return" | "paste" | "cut" | "composition";
 
 /** What a step restores: the document and the selection. */
 export interface Snapshot {

@@ -26,7 +26,6 @@ import {
   pos,
   prevGrapheme,
   prevWord,
-  type Run,
   run,
   type Selection,
   sel,
@@ -69,7 +68,7 @@ export function typingMarks(st: FieldState): Marks {
   return NONE;
 }
 
-/** What text or a chip that replaces a selection carries: the marks at the selection's start, never the pending ones nor a link. */
+/** What text that replaces a selection carries: the marks at the selection's start, never the pending ones nor a link. */
 function replacedMarks(st: FieldState, S: Pos): Marks {
   return withoutLink(
     marksAt(blockAt(st.doc, S.b), S.o) ?? typingMarks({ ...st, sel: sel(S), pending: null }),
@@ -97,13 +96,6 @@ export function deleteRange(st: FieldState, S: Pos, E: Pos): FieldState {
   return { doc: out, sel: sel(settled(out, pos(S.b, S.o))), pending };
 }
 
-function insertAt(d: Doc, p: Pos, runs: readonly Run[]): Doc {
-  const b = blockAt(d, p.b);
-  return replace(d, p.b, p.b, [
-    block(b.type, [...slice(b, 0, p.o), ...runs, ...slice(b, p.o, lengthOf(b))]),
-  ]);
-}
-
 function split(d: Doc, p: Pos, t1: BlockType, t2: BlockType): Doc {
   const b = blockAt(d, p.b);
   return replace(d, p.b, p.b, [block(t1, slice(b, 0, p.o)), block(t2, slice(b, p.o, lengthOf(b)))]);
@@ -112,8 +104,8 @@ function split(d: Doc, p: Pos, t1: BlockType, t2: BlockType): Doc {
 /**
  * Text typed, pasted or dropped: a line end in it (LF, CR, CRLF) starts a paragraph of the same block (as a paste does); U+2028,
  * U+2029, U+0085, a vertical tab and a form feed stay in the block, as NSTextView keeps them and paragraphs split on LF
- * alone (measured on macOS 27, 2026-12-09; a CR cannot stay in a run, and Markdown reads it as a line end). U+FFFC is dropped, so
- * that only a chip makes an atom. `opts.marks` overrides what the text carries.
+ * alone (measured on macOS 27, 2026-12-09; a CR cannot stay in a run, and Markdown reads it as a line end). U+FFFC is dropped: another app's rich
+ * text puts one where it holds an image, and it is no text. `opts.marks` overrides what the text carries.
  */
 export function insertText(st: FieldState, text: string, opts: { marks?: Marks } = {}): FieldState {
   const clean = text.replace(/\r\n?/g, "\n").replaceAll(ATOM, "");
@@ -143,20 +135,6 @@ export function insertText(st: FieldState, text: string, opts: { marks?: Marks }
   const d = replace(s.doc, at.b, at.b, blocks);
   const p = pos(at.b + last, (last === 0 ? at.o : 0) + (pieces[last] as string).length);
   return { doc: d, sel: sel(settled(d, p)), pending: clean === "" ? s.pending : null };
-}
-
-/** A chip at the caret: one U+FFFC with its id, the typing marks on it; a selection is replaced. */
-export function insertAtom(st: FieldState, id: string): FieldState {
-  let s = st;
-  let marks: Marks;
-  if (!collapsed(st.sel)) {
-    const [S, E] = ordered(st.sel);
-    marks = replacedMarks(st, S);
-    s = deleteRange(st, S, E);
-  } else marks = typingMarks(st);
-  const p = s.sel.f;
-  const out = insertAt(s.doc, p, [run(ATOM, marks, id)]);
-  return { doc: out, sel: sel(settled(out, pos(p.b, p.o + 1))), pending: null };
 }
 
 /** Return in the window, Shift-Return anywhere: `insertLineInBlock`, else the field's own newline, which carries the block on. */

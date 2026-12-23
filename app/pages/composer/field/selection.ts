@@ -1,11 +1,11 @@
 /**
  * The field's selection map (plan 12.6, port of probe C's `c-selection`): a model position to a DOM point and back, through the
  * renderer's elements, and the DOM `Selection` written from the model's and read for it. A point the engine puts where the model has
- * none (inside a chip, on the field or on a list element, before a line's `br`) is read as the nearest model position.
+ * none (on the field or on a list element, before a line's `br`) is read as the nearest model position.
  */
 
 import { type Pos, pos, type Selection, sameSel, sel } from "./model.ts";
-import { CHIP_ATTRIBUTE, type Renderer } from "./render.ts";
+import type { Renderer } from "./render.ts";
 
 /** A point of the DOM. */
 export interface Point {
@@ -14,10 +14,9 @@ export interface Point {
 }
 
 const isElement = (n: Node): n is Element => n.nodeType === Node.ELEMENT_NODE;
-const isChip = (n: Node): boolean => isElement(n) && n.hasAttribute(CHIP_ATTRIBUTE);
 const indexIn = (n: Node): number => Array.prototype.indexOf.call(n.parentNode?.childNodes, n);
 
-/** The model offset in `line` of the DOM point (`node`, `offset`): text counts its length, a chip one. */
+/** The model offset in `line` of the DOM point (`node`, `offset`): text counts its length. */
 function offsetIn(line: Node, node: Node, offset: number): number {
   let acc = 0;
   let found: number | null = null;
@@ -35,12 +34,6 @@ function offsetIn(line: Node, node: Node, offset: number): number {
           return true;
         }
         acc += data.length;
-      } else if (isChip(c)) {
-        if (c === node || c.contains(node)) {
-          found = acc + (c === node && offset === 0 ? 0 : 1);
-          return true;
-        }
-        acc += 1;
       } else if (isElement(c) && walk(c)) return true;
     }
     if (el === node && offset >= el.childNodes.length) {
@@ -97,29 +90,19 @@ export function toDom(r: Renderer, p: Pos): Point {
   if (last < 0) return { node: r.root, offset: 0 };
   const line = r.lines[Math.min(p.b, last)] as HTMLElement;
   const o = p.b > last ? lineLength(line) : p.o;
-  const leaves: Node[] = [];
+  const leaves: Text[] = [];
   const collect = (el: Node): void => {
     for (const c of el.childNodes) {
-      if (c.nodeType === Node.TEXT_NODE || isChip(c)) leaves.push(c);
+      if (c.nodeType === Node.TEXT_NODE) leaves.push(c as Text);
       else if (isElement(c)) collect(c);
     }
   };
   collect(line);
   let acc = 0;
-  for (let i = 0; i < leaves.length; i++) {
-    const leaf = leaves[i] as Node;
-    if (leaf.nodeType === Node.TEXT_NODE) {
-      const length = (leaf as Text).data.length;
-      if (o <= acc + length) return { node: leaf, offset: o - acc };
-      acc += length;
-    } else {
-      const parent = leaf.parentNode as Node;
-      if (o === acc) return { node: parent, offset: indexIn(leaf) };
-      acc += 1;
-      const next = leaves[i + 1];
-      if (o === acc && !(next && next.nodeType === Node.TEXT_NODE))
-        return { node: parent, offset: indexIn(leaf) + 1 };
-    }
+  for (const leaf of leaves) {
+    const length = leaf.data.length;
+    if (o <= acc + length) return { node: leaf, offset: o - acc };
+    acc += length;
   }
   return { node: line, offset: leaves.length === 0 ? 0 : line.childNodes.length };
 }

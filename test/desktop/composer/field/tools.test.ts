@@ -211,18 +211,6 @@ test("the editor's own tools do what applyTool does to the same state: the wirin
   }
 });
 
-test("a tool keeps the chips: a mark over a chip keeps its id, a block keeps it in its line", () => {
-  const withChip = state(
-    doc([block("p", [run("a"), { text: "￼", marks: {}, atom: "x" }, run("b")])]),
-  );
-  const all: FieldState = { ...withChip, sel: sel(pos(0, 0), pos(0, 3)) };
-  for (const id of ALL.filter((i) => i !== "link")) {
-    const out = done(applyTool(all, id));
-    const ids = out.doc.blocks.flatMap((b) => b.runs.flatMap((r) => (r.atom ? [r.atom] : [])));
-    assert.deepEqual(ids, ["x"], id);
-  }
-});
-
 test("on the empty field every tool answers, and isOn reads only what the field reported", () => {
   const empty: FieldState = { doc: emptyDoc(), sel: sel(pos(0, 0)), pending: null };
   for (const id of ALL.filter((i) => i !== "link")) assert.notEqual(applyTool(empty, id), null, id);

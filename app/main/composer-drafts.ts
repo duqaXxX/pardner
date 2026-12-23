@@ -10,15 +10,17 @@
  * frame or of `pagehide` never refills a draft that a send emptied. Bytes never go back to a page: it gets names, sizes and
  * thumbnails. A file's bytes are held by one record (the draft's, then its entry's while the call is open): the release of a
  * trigger is that record leaving the store, so `stats` counts what is held and a test sees the trigger free it. The triggers are a
- * chip's removal, the send (the draft moves into the entry with the files the message names and the rest go), the call's answer, a
- * move (of the pictures a text it takes had lost), a drop. Typing never frees a picture: a marker the text lost comes back with an
- * undo.
+ * file's removal (an image's included: nothing of the text's undo holds it), the send (the draft moves into the entry with the files the
+ * message names and the rest go), the call's answer, a drop. A picture is a held file like any other: the draft's files are one list in the
+ * order of arrival, and the page shows its pictures apart from the text.
  */
 import {
+  blank,
   composedWith,
   type Entry,
   FILES_TOO_BIG,
   isCommand,
+  isPicture,
   isSendable,
   LIMITS,
   type Outgoing,
@@ -49,7 +51,7 @@ import {
 } from "../host-interface.ts";
 import { isPictureType } from "../pages/composer/attachments/kinds.ts";
 import { failureLine, SENT_THREW } from "../pages/composer/model/failure.ts";
-import { assemble } from "../pages/composer/model/outgoing.ts";
+import { assemble, imagesKey } from "../pages/composer/model/outgoing.ts";
 import { notSentWords } from "../pages/requests/cards/not-sent.ts";
 import { Refusal, type Router, type Sender } from "./router.ts";
 
@@ -64,12 +66,6 @@ interface Held extends Piece {
   readonly id: string;
   readonly bytes: Uint8Array;
   readonly thumbnail?: Uint8Array;
-  readonly marker?: string;
-  /**
-   * For counting only: a picture attached that no `set` has yet answered. The page may be about to show
-   * its marker, so it counts toward the limits of the images whether or not the markers name it. The first accepted `set` clears it.
-   */
-  pending?: boolean;
 }
 
 /** A file a pick has read and not yet stored, with the pictures it answered before it: as many, and their sealed bytes. */
@@ -85,7 +81,6 @@ interface Waiting {
 interface Slot {
   text: string;
   label?: string;
-  markers: (string | undefined)[];
   files: Held[];
   /** The items its panel ticked; none rather than an empty list. */
   refs?: NonNullable<DraftState["refs"]>;
@@ -101,7 +96,6 @@ interface Kept {
 /** A first mention taken out of the draft while its bot's set-up works (plan 5.6): the draft's own fields, kept until it is sent or given back. */
 interface Withheld {
   text: string;
-  markers: (string | undefined)[];
   label: string;
   files: Held[];
 }
@@ -177,17 +171,17 @@ export interface Drafts {
   /**
    * A pick of the file panel with a place: the files are read one at a time, each judged by its size from `stat` before its read, so a
    * file past a limit is refused unread and the totals stop further reads. The files read join the draft together after the last read,
-   * and none does when the draft was sent, held or given a held message back meanwhile. A file goes into the draft as a chip, or is refused by its name
+   * and none does when the draft was sent, held or given a held message back meanwhile. A file goes into the draft, or is refused by its name
    * against the limits of a message (counting the pictures this pick already took). A picture (any `image/*` type: the page decides what
    * it can decode and makes a file of the rest) is not stored and is judged only by what a
-   * new encoding cannot change (its own size against a file's, the counts): its bytes go back once, for the page to make its marker and
+   * new encoding cannot change (its own size against a file's, the counts): its bytes go back once, for the page to make its
    * thumbnail, write it again if it must, and attach it, which applies the pictures' byte limits to the copy it holds.
    */
   pick(from: Sender, arg: { place: PlaceRef; files: Offered[] }): Promise<PickedFile[]>;
   /**
-   * The Files panel's `Send to`, between two panel places of one channel: the text, with the pictures its
-   * markers name, goes into a draft with no text; the other files go into a draft that holds none; the ticked items always go, in place
-   * of the target's of another bot or folder. Both get a new generation, so that a late `set` of either field writes nothing back, and
+   * The Files panel's `Send to`, between two panel places of one channel: the text and the images go together, into a draft that holds no
+   * text and no image, when the source holds a text or an image; the other files go into a draft that holds none; the ticked items always
+   * go, in place of the target's of another bot or folder. Both get a new generation, so that a late `set` of either field writes nothing back, and
    * both are told. Labels, sends in flight and a held message stay.
    */
   move(from: Sender, arg: ArgOf<"composer:move">): Results["composer:move"];
@@ -295,26 +289,18 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     where?.windows.add(from.id);
     return where;
   };
-  /**
-   * Whether a file counts toward the limits of the images: a chip, a picture a marker of the text names and a
-   * picture still pending. Any other picture is held for an undo and counts nowhere.
-   */
-  const counts = (draft: Slot, file: Held) =>
-    file.marker === undefined || file.pending === true || draft.markers.includes(file.marker);
-  const fresh = (): Slot => ({ text: "", markers: [], files: [], generation: ++clock });
+  const fresh = (): Slot => ({ text: "", files: [], generation: ++clock });
 
-  const fileOf = ({ id, name, type, size, marker, thumbnail }: Held): DraftFile => ({
+  const fileOf = ({ id, name, type, size, thumbnail }: Held): DraftFile => ({
     id,
     name,
     type,
     size,
-    ...(marker !== undefined && { marker }),
     ...(thumbnail !== undefined && { thumbnail }),
   });
   const stateOf = ({ draft, entries, held, ref }: Where): DraftState => ({
     text: draft.text,
     ...(draft.label !== undefined && { label: draft.label }),
-    markers: [...draft.markers],
     files: draft.files.map(fileOf),
     ...(draft.refs && {
       refs: { source: draft.refs.source, items: [...draft.refs.items] },
@@ -352,9 +338,8 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   };
 
   /**
-   * A call that queued nothing gives its text and label back: only into an empty draft with no label. The
-   * markers go, and with them the pictures no marker names (`dropUnreferencedImages`): the draft's chips and the pictures still pending
-   * stay, also one attached into the emptied field whose marker no `set` has shown yet.
+   * A call that queued nothing gives its text and label back: only into an empty draft with no label. The files are released on the answer,
+   * the images with them; the draft's own files, attached after the send, stay.
    */
   function restore(where: Where, kept: Kept) {
     const { draft, ref } = where;
@@ -365,8 +350,6 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     });
     if (after === before) return;
     draft.text = after.text;
-    draft.markers = [...after.markers];
-    draft.files = draft.files.filter((file) => counts(draft, file));
     if (after.label === undefined) delete draft.label;
     else draft.label = after.label;
     draft.generation = ++clock;
@@ -386,17 +369,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   }
 
   /**
-   * Why a file may not join the draft, if it may not: the limits of the images see what counts, the sealed total sees every held file, whose
-   * bytes are really held; a picture that does not count is shown to the rules as a file of no picture type. `more` are the files a pick has
-   * taken but not stored.
+   * Why a file may not join the draft, if it may not: every held file counts, the images toward their limits and all toward the sealed
+   * total. `more` are the files a pick has taken but not stored.
    */
   const limit = (draft: Slot, piece: Piece, more: readonly Piece[] = []): string | undefined => {
-    const seen = [
-      ...draft.files.map((file) =>
-        counts(draft, file) ? file : { ...file, type: "application/octet-stream" },
-      ),
-      ...more,
-    ];
+    const seen = [...draft.files, ...more];
     return seen.length >= MAX_FILES ? TOO_MANY_FILES : refusal(piece, seen);
   };
 
@@ -428,14 +405,13 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   /**
    * What `draft` says as a message to its bot: its text with the ticked items' lines as the field has it (`composed`) and assembled
    * (`text`), and whether it carries files; none for no draft or one that cannot be sent: text beyond blanks or a file the message carries
-   * is needed (the markers of pictures are no text), and a body within the frame.
+   * is needed (an image is a file), and a body within the frame.
    */
   function readable(draft: Slot | undefined) {
     if (draft === undefined) return undefined;
     const text = composedWith(draft.text, draft.refs?.items ?? []);
-    const made = assemble(text, draft.markers, draft.files, true);
-    const blank = /^\p{White_Space}*$/u.test(text.replaceAll("\uFFFC", ""));
-    if (made.is !== "made" || (made.files.length === 0 && blank)) return undefined;
+    const made = assemble(text, draft.files, true);
+    if (made.is !== "made" || (made.files.length === 0 && blank(text))) return undefined;
     return { composed: text, text: made.text, files: made.files.length > 0 };
   }
 
@@ -444,7 +420,6 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     const { draft } = where;
     const joined = putBack(held, draft);
     draft.text = joined.text;
-    draft.markers = [...joined.markers];
     draft.files = [...joined.files];
     if (joined.label === undefined) delete draft.label;
     else draft.label = joined.label;
@@ -462,11 +437,10 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       type: string;
       bytes: Uint8Array;
       thumbnail?: Uint8Array;
-      marker?: string;
     },
     more: readonly Piece[] = [],
   ): Results["composer:attach"] {
-    const { bytes, thumbnail, marker } = file;
+    const { bytes, thumbnail } = file;
     // The size is what arrived, never what a page says.
     const piece: Held = {
       id: `f${++serial}`,
@@ -474,9 +448,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       type: file.type,
       bytes,
       ...(thumbnail !== undefined && { thumbnail }),
-      ...(marker !== undefined && { marker }),
       size: bytes.byteLength,
-      ...(marker !== undefined && { pending: true }),
     };
     const line = limit(where.draft, piece, more);
     if (line !== undefined) return { is: "refused", line };
@@ -495,16 +467,13 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   return {
     draft: (from, { place }) => stateOf(at(from, place)),
 
-    set(from, { place, generation, text, label, markers }) {
+    set(from, { place, generation, text, label }) {
       const where = at(from, place);
       const { draft } = where;
       if (generation !== draft.generation) return { kept: false, generation: draft.generation };
       draft.text = text;
       if (label === undefined) delete draft.label;
       else draft.label = label;
-      draft.markers = [...markers];
-      // The page has now seen every picture attached before this set, whether the set names its marker or not.
-      for (const file of draft.files) delete file.pending;
       return { kept: true, generation };
     },
 
@@ -546,7 +515,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (generation !== draft.generation || !written)
         return { is: "stale", generation: draft.generation };
       // The page refuses it too: a command takes no items, which the bot would run inside the command's text. The draft's text and the
-      // page's own (a dead picture's chip is gone from it) are both asked.
+      // page's own are both asked.
       if (items.length > 0 && (isCommand(draft.text) || isCommand(message.text))) return refused();
       const files = carried(draft, ids);
       if (files === undefined) return refused();
@@ -559,7 +528,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
           name: names[i] as string,
         })),
       };
-      const images = message.is === "prompt" ? (message.images ?? []) : [];
+      const images = message.images ?? [];
       if (!isSendable(assembled) || !images.every((image) => names.includes(image.name)))
         return refused();
 
@@ -624,7 +593,6 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       // The ticked items go with the message as its lines, so a message put back holds them in its text.
       where.held = {
         text: read.composed,
-        markers: [...draft.markers],
         label: bot,
         files: draft.files,
       };
@@ -652,7 +620,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const where = places.get(keyOf(place));
       const { held } = where ?? {};
       if (where === undefined || held === undefined) return false;
-      const made = assemble(held.text, held.markers, held.files, true);
+      const made = assemble(held.text, held.files, true);
       // The held message was checked when it was taken out: a refusal here is a state that moved since, and the message is not lost.
       const files =
         made.is === "made"
@@ -667,8 +635,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         channel: where.ref.channel,
         bot: held.label,
         text: made.is === "made" ? made.text : "",
-        ...(made.is === "made" &&
-          made.images.length > 0 && { images: made.images.map((image) => ({ ...image })) }),
+        ...(made.is === "made" && imagesKey(made.images)),
         files: files.map(({ bytes, type, name }) => ({ bytes, type, name })),
         ...(options?.start !== undefined && { start: options.start }),
       };
@@ -705,8 +672,9 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         ...taken,
         ...waiting().map(({ name, type, bytes }) => ({ name, type, size: bytes.byteLength })),
       ];
-      // A picture's bytes are judged by `attach` on the copy the page writes again, so here it counts as a picture of no size and only
-      // its own size is held to a file's limit. A file is judged whole: as it is held.
+      // `isPictureType` (any `image/*`) is what a pick reads as a picture: the page makes the file of it.
+      // A picture's bytes are judged by `attach` on the copy the page writes again, so here it counts as a picture of no size and only its own
+      // size is held to a file's limit; a file is judged whole, as it is held.
       const judge = (name: string, type: string, size: number) =>
         isPictureType(type)
           ? (refusal({ name, type: UNTYPED, size }, []) ??
@@ -783,23 +751,17 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (left === undefined) return;
       const taken = at(from, to);
       const [here, there] = [left.draft, taken.draft];
-      const text = there.text === "" && here.text !== "";
-      const chip = (file: Held) => file.marker === undefined;
-      const named = (file: Held) => !chip(file) && here.markers.includes(file.marker);
-      const chips = !there.files.some(chip);
-      const going = new Set(
-        here.files.filter((file) => (text && named(file)) || (chips && chip(file))),
-      );
+      // The text and the images are one message: they go together into a draft that holds neither, and the other files into a draft that
+      // holds none.
+      const hasImage = (draft: Slot) => draft.files.some(isPicture);
+      const text = there.text === "" && !hasImage(there) && (here.text !== "" || hasImage(here));
+      const chips = !there.files.some((file) => !isPicture(file));
+      const going = new Set(here.files.filter((file) => (isPicture(file) ? text : chips)));
       there.files = [...there.files, ...going];
-      // A picture the text had lost comes back by no undo once the field takes another text; one no `set` has shown yet is still the page's.
-      here.files = here.files.filter(
-        (file) => !going.has(file) && (!text || chip(file) || file.pending === true),
-      );
+      here.files = here.files.filter((file) => !going.has(file));
       if (text) {
         there.text = here.text;
-        there.markers = here.markers;
         here.text = "";
-        here.markers = [];
       }
       // Each item is added to the target, in turn.
       if (here.refs) {

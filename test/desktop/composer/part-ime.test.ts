@@ -1,4 +1,4 @@
-/* A refused picture while an input method composes keeps the composed text (U7b, second code-review and its verdict). */
+/* A refused picture while an input method composes touches nothing of the text: the composed text is kept (U7b, second code-review and its verdict; #585 took the picture out of the text). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DraftState, HostApi } from "../../../app/host-interface.ts";
@@ -13,6 +13,7 @@ import {
   MINE,
   MINI,
   STUDIO,
+  shows,
   threadPlace,
 } from "./rig.ts";
 import { withProfile } from "./world.ts";
@@ -27,7 +28,6 @@ const file = (name: string, bytes: Uint8Array, type: string) =>
   new File([bytes.slice()], name, { type });
 const state = (over: Partial<DraftState> = {}): DraftState => ({
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],
@@ -37,31 +37,23 @@ const state = (over: Partial<DraftState> = {}): DraftState => ({
 
 class FakeField implements PartField {
   text = "";
-  markers: (string | undefined)[] = [];
-  atoms: string[] = [];
   destroyed = false;
   port: PartPort;
   constructor(port: PartPort) {
     this.port = port;
   }
-  setDraft(d: { text: string; markers: readonly (string | undefined)[] }) {
+  setDraft(d: { text: string }) {
     this.text = d.text;
-    this.markers = [...d.markers];
   }
   focus() {}
-  insertAtom(id: string) {
-    this.atoms.push(id);
-    this.text += "￼";
-    this.markers.push(id);
-    this.announce();
+  caret() {
+    return null;
   }
-  removeAtom(id: string) {
-    const i = this.markers.indexOf(id);
-    if (i < 0) return false;
-    this.markers.splice(i, 1);
-    this.text = this.text.replace("￼", "");
-    this.announce();
-    return true;
+  cut() {
+    return false;
+  }
+  insert() {
+    return false;
   }
   tool() {
     return true;
@@ -75,13 +67,12 @@ class FakeField implements PartField {
   }
   announce() {
     this.port.change({
-      read: () => ({ text: this.text, markers: [...this.markers], label: this.port.label()?.id }),
+      read: () => shows({ text: this.text, label: this.port.label()?.id }),
       empty: this.text === "",
     });
   }
   type(text: string) {
     this.text = text;
-    this.markers = [];
     this.announce();
   }
 }
@@ -101,7 +92,6 @@ function rig(slowRead = 0) {
           name: a.name,
           type: a.type,
           size: a.bytes.length,
-          marker: a.marker,
           thumbnail: a.thumbnail,
         },
       }) as unknown,
@@ -179,6 +169,7 @@ function rig(slowRead = 0) {
 }
 
 import { Editor } from "../../../app/pages/composer/field/editor.ts";
+import type { Pos } from "../../../app/pages/composer/field/model.ts";
 import { restored } from "../../../app/pages/composer/field/parse.ts";
 
 class RealField implements PartField {
@@ -189,24 +180,29 @@ class RealField implements PartField {
     this.editor = new Editor({
       draw: () => {},
       invalidate: () => {},
-      changed: (c: any) => port.change(c),
+      // As the real field's `changed` hook tells the card: the draft with the label and the caret it has when it is read.
+      changed: (c: any) =>
+        port.change({
+          read: () => ({ ...c.read(), label: port.label()?.id, caret: this.editor.caret() }),
+          empty: c.empty,
+        }),
       composing: (on: boolean) => port.composing?.(on),
     } as never);
   }
-  setDraft(next: { text: string; markers: readonly (string | undefined)[] }) {
-    const held = this.editor.draft();
-    const same =
-      held.text === next.text &&
-      held.markers.length === next.markers.length &&
-      held.markers.every((m, i) => m === next.markers[i]);
-    if (!same) this.editor.load(restored(next.text, next.markers as never));
+  setDraft(next: { text: string }) {
+    if (this.editor.draft().text !== next.text) this.editor.load(restored(next.text));
   }
   focus() {}
-  insertAtom(id: string) {
-    this.editor.atom(id);
+  caret() {
+    return this.editor.caret();
   }
-  removeAtom(id: string) {
-    return this.editor.removeAtom(id);
+  cut(from: Pos, to: Pos) {
+    return this.editor.remove(from, to);
+  }
+  insert(text: string) {
+    if (this.editor.composing) return false;
+    this.editor.paste(text);
+    return true;
   }
   tool() {
     return true;
@@ -220,7 +216,7 @@ class RealField implements PartField {
 
 const key = (name: any) => name;
 
-test("IME1 a store refusal while the owner composes: the controller's removal queues a draft that replaces the composed text", async () => {
+test("IME1 a store refusal while the owner composes: the composed text is kept and the draft holds no trace of the picture", async () => {
   const r = rig();
   let answer!: (v: unknown) => void;
   (r as any).answers.attach = () =>
@@ -235,21 +231,12 @@ test("IME1 a store refusal while the owner composes: the controller's removal qu
   await sleep(10);
   r.frame();
   await settle();
-  assert.ok(
-    controller.get().text.includes("\uFFFC"),
-    "the marker is in the text: " + JSON.stringify(controller.get().text),
-  );
+  assert.equal(controller.get().text, "a", "the picture is not in the text");
   ed.compositionStart();
   answer({ is: "refused", line: "A message can hold 10 images at most." });
   await sleep(10);
   r.frame();
   await settle();
   ed.compositionEnd("\u65e5\u672c");
-  const draft = ed.draft();
-  // The chip of the refused picture stays until the composition is over (the field says no while composing); what the owner typed is never lost.
-  assert.equal(
-    draft.text,
-    "a\uFFFC\u65e5\u672c",
-    "the composed text is kept: draft is " + JSON.stringify(draft.text),
-  );
+  assert.equal(ed.draft().text, "a\u65e5\u672c", "the composed text is kept");
 });

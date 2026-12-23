@@ -119,6 +119,29 @@ test("a key left out is refused when the field is required and takes the same an
   assert.equal(REQUESTS["window:open"].arg.is({ content: { kind: "settings" } }), true);
 });
 
+test("a prompt's images are a list of names, in the order of the row; a text to people takes the same list; the first form's `at` is refused", () => {
+  const send = REQUESTS["channels:send"].arg;
+  const message = (over: object) => ({
+    message: { is: "text", channel: ID, text: "x", files: [], ...over },
+  });
+  const prompt = (over: object) => message({ is: "prompt", bot: ID, ...over });
+  for (const make of [message, prompt]) {
+    assert.equal(send.is(make({ images: [{ name: "b.png" }, { name: "a.png" }] })), true, "names");
+    assert.equal(send.is(make({ images: [] })), true, "empty");
+    assert.equal(send.is(make({})), true, "none");
+    assert.equal(send.is(make({ images: [{ at: 1, name: "a.png" }] })), false, "an at");
+    assert.equal(
+      send.is(make({ images: [{ name: "a.png" }, { at: 2, name: "b.png" }] })),
+      false,
+      "an at in a list",
+    );
+    assert.equal(send.is(make({ images: [{ name: "" }] })), false, "no name");
+    assert.equal(send.is(make({ images: [{ name: "a", sha256: "x" }] })), false, "a digest");
+    assert.equal(send.is(make({ images: new Array(257).fill({ name: "a" }) })), false, "257");
+    assert.equal(send.is(make({ images: new Array(256).fill({ name: "a" }) })), true, "256");
+  }
+});
+
 test("a limit is a limit: one past it is refused, and the limit itself is not", () => {
   const send = REQUESTS["channels:send"].arg;
   const text = (n: number) => ({
@@ -740,7 +763,7 @@ test("an issue window sends only the text its page needs, with no thread", () =>
   assert.equal(send({ open: false }), false, "open false");
   assert.equal(send({ open: undefined }), false, "open absent");
   assert.equal(send({ files: [FILE] }), false, "files");
-  assert.equal(send({ images: [{ at: 0, name: "a" }] }), false, "images");
+  assert.equal(send({ images: [{ name: "a" }] }), false, "images");
   assert.equal(send({ panel: "files" }), false, "another panel");
   // The shape refuses an unknown `is`; the sender rule holds without it all the same.
   const unknown = { message: { ...FORM.issue, is: "unknown" } };
@@ -1144,14 +1167,14 @@ test("the composer's messages are the main process's, sent by the main and compo
   assert.equal(EVENT_METHODS["composer:changed"], "onComposerChanged");
 });
 
-test("a draft's text is bounded at 4 MiB of units, a marker list and a file list at their limits, and a thumbnail at 64 KiB", () => {
+test("a draft's text is bounded at 4 MiB of units, a file's bytes at their limit, and a thumbnail at 64 KiB", () => {
   const set = REQUESTS["composer:set"].arg;
-  const good = { place: COMPOSER_PLACE, generation: 1, markers: [] };
+  const good = { place: COMPOSER_PLACE, generation: 1 };
   assert.equal(MAX_DRAFT, 4 * 1024 * 1024);
   assert.equal(set.is({ ...good, text: "x".repeat(MAX_DRAFT) }), true);
   assert.equal(set.is({ ...good, text: "x".repeat(MAX_DRAFT + 1) }), false);
-  assert.equal(set.is({ ...good, text: "", markers: new Array(4096).fill("m") }), true);
-  assert.equal(set.is({ ...good, text: "", markers: new Array(4097).fill("m") }), false);
+  // The first form's markers are no field of a set any more.
+  assert.equal(set.is({ ...good, text: "", markers: [] }), false);
   // A generation is a safe whole number, never negative.
   for (const generation of [-1, 1.5, 2 ** 53, "1"])
     assert.equal(set.is({ ...good, text: "", generation }), false, String(generation));

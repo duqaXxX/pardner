@@ -1,7 +1,6 @@
 /*
  * The field's lines (`render.ts`): the structure of what the renderer draws, as classes and element rules, since the page's
- * content policy allows no `style` attribute. The colours are the design tokens'. The card's own look (size, frame, the chips'
- * thumbnails) is the card's.
+ * content policy allows no `style` attribute. The colours are the design tokens'. The card's own look (size, frame) is the card's.
  */
 
 .pd-field {
@@ -85,9 +84,4 @@
 .pd-field a {
   color: var(--color-brand-text);
   text-decoration: underline;
-}
-
-.pd-field [data-atom] {
-  display: inline-block;
-  vertical-align: middle;
 }

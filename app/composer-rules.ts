@@ -125,7 +125,11 @@ const PICTURE_TYPES: ReadonlySet<string> = new Set([
   "image/webp",
 ]);
 
-/** Whether a file goes as a picture: a picked one is answered to the page by this. */
+/**
+ * Whether a held file is an image of the message: one of the four types a bot reads as an image. It is a tile of the row, counts against
+ * the image limits and is listed in `images`. `isPictureType` (attachments/kinds.ts) is the other predicate, of what a pick or a paste
+ * reads as a picture (any `image/*`, a TIFF or a HEIC too, which the page may only send as a file).
+ */
 export const isPicture = (piece: Pick<Piece, "type">) => PICTURE_TYPES.has(piece.type);
 const sealed = (piece: Piece) => piece.size + SEAL;
 const total = (pieces: readonly Piece[], size: (piece: Piece) => number) =>
@@ -213,15 +217,15 @@ export interface Entry {
   readonly files?: readonly { name: string; type: string }[];
 }
 
-/** A draft as a failure or a put back changes it: the field's text, the id of the marker at each U+FFFC, the bot label and the files. */
+/** A draft as a failure or a put back changes it: the field's text, the bot label and the files. */
 interface Held<F> {
   readonly text: string;
-  readonly markers: readonly (string | undefined)[];
   readonly label?: string;
   readonly files: readonly F[];
 }
 
-const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
+/** Whether `text` is empty or only blanks: a message of that text alone is no message. */
+export const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
 
 /** What tells a ticked item from another: all it says. */
 const itemKey = (item: TickedItem): string => {
@@ -271,9 +275,10 @@ const MENTION = /(?<![\p{L}\p{N}_\\])@/gu;
 
 /**
  * A line of the items' lines as it reaches the agent: one line, no `@` that starts a mention and every hidden code point written as its
- * number, so that the owner who sees the line sees what a stranger wrote.
+ * number, so that the owner who sees the line sees what a stranger wrote. A U+FFFC is left out: it is no text, and the field drops it too.
  */
-const safe = (line: string): string => showHidden(flat(line).replace(MENTION, "\\@"));
+const safe = (line: string): string =>
+  showHidden(flat(line).replaceAll("\uFFFC", "").replace(MENTION, "\\@"));
 
 /** A title or a subject after `head`, as one line whatever gh gave. */
 function titled(head: string, title: string): string {
@@ -296,7 +301,7 @@ function itemLine(item: Exclude<TickedItem, { is: "path" }>): string {
 
 /**
  * The lines the ticked items add to a message, none for no item: the files on one line, then each pull request, issue and commit on its
- * own, in the order ticked. A U+FFFC, which stands for a picture in the text, is left out of them.
+ * own, in the order ticked.
  */
 export function referenceLines(items: readonly TickedItem[]): string | undefined {
   const paths: string[] = [];
@@ -307,7 +312,7 @@ export function referenceLines(items: readonly TickedItem[]): string | undefined
   }
   const lines = [...(paths.length > 0 ? [`Files: ${paths.join(", ")}`] : []), ...others];
   // A file's name and an address are made safe as a title is.
-  return lines.length === 0 ? undefined : lines.map(safe).join("\n").replaceAll("\uFFFC", "");
+  return lines.length === 0 ? undefined : lines.map(safe).join("\n");
 }
 
 /** The message as it is sent: the text, then the items' lines after a blank line. */
@@ -327,27 +332,21 @@ export function putBack<F>(
 ): Held<F> & { label?: string } {
   const files = [...held.files, ...draft.files];
   const { label } = held;
-  if (blank(draft.text)) return { text: held.text, markers: held.markers, label, files };
-  if (blank(held.text)) return { text: draft.text, markers: draft.markers, label, files };
-  return {
-    text: `${held.text}\n\n${draft.text}`,
-    markers: [...held.markers, ...draft.markers],
-    label,
-    files,
-  };
+  if (blank(draft.text)) return { text: held.text, label, files };
+  if (blank(held.text)) return { text: draft.text, label, files };
+  return { text: `${held.text}\n\n${draft.text}`, label, files };
 }
 
-/** A draft of the page: the field's text with one U+FFFC for each picture marker. */
+/** A draft of the page: the field's text and the bot label. */
 interface Drafted {
   readonly text: string;
-  readonly markers: readonly (string | undefined)[];
   readonly label?: string;
 }
 
 /**
  * A call that failed gives its text back: into an empty field with no label (the panel's own label being the
- * entry's, no later choice), with the label of a channel's composer and the picture markers gone. The files are the store's own: it keeps
- * the chips and the pictures pending (`restore` of `main/composer-drafts.ts`). A text typed since, a label chosen since, a command and a reply are never written over; the draft itself is then returned.
+ * entry's, no later choice), with the label of a channel's composer. The files are the store's own (`restore` of
+ * `main/composer-drafts.ts`). A text typed since, a label chosen since, a command and a reply are never written over; the draft itself is then returned.
  */
 export function restoreAfterFailure<D extends Drafted>(
   draft: D,
@@ -360,7 +359,6 @@ export function restoreAfterFailure<D extends Drafted>(
   return {
     ...draft,
     text: entry.text,
-    markers: [],
     label: where.thread ? undefined : entry.label,
   };
 }

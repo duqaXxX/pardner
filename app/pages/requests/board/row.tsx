@@ -404,25 +404,23 @@ export function SessionRow({
                 </span>
               </span>
               {note}
-              {words &&
-                (approval && request ? (
-                  <button
-                    type="button"
-                    className="pd-board-detail"
-                    title="Show the whole request"
-                    aria-label={spoken}
-                    aria-description="Show the whole request"
-                    aria-haspopup={inline ? undefined : "dialog"}
-                    aria-expanded={inline ? whole !== undefined : undefined}
-                    onClick={() =>
-                      setWhole(inline && whole !== undefined ? undefined : request.key)
-                    }
-                  >
-                    {words}
-                  </button>
-                ) : (
-                  <span className="pd-board-detail">{words}</span>
-                ))}
+              {/* The third line is always there, empty when the session has no step: a row never changes height. */}
+              {approval && request && words ? (
+                <button
+                  type="button"
+                  className="pd-board-detail"
+                  title="Show the whole request"
+                  aria-label={spoken}
+                  aria-description="Show the whole request"
+                  aria-haspopup={inline ? undefined : "dialog"}
+                  aria-expanded={inline ? whole !== undefined : undefined}
+                  onClick={() => setWhole(inline && whole !== undefined ? undefined : request.key)}
+                >
+                  {words}
+                </button>
+              ) : (
+                <span className="pd-board-detail">{words}</span>
+              )}
             </div>
           </div>
           {isPill(row.chip) && (

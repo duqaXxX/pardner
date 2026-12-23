@@ -358,6 +358,12 @@
       "description": "Help teammates ramp on Claude Code with a guide from your usage",
       "argumentHint": "",
       "builtin": true
+    },
+    {
+      "name": "big-bets",
+      "description": "Find the big jobs that could make or save you the most money",
+      "argumentHint": "[area or idea]",
+      "builtin": true
     }
   ],
   "agents": [

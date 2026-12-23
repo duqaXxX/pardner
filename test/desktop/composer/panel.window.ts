@@ -21,7 +21,6 @@ after(() => page.close());
 
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],

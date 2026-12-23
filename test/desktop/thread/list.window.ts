@@ -402,7 +402,7 @@ test("calls fold and open, and images come under their call", async () => {
   assert.equal(await count("[data-row] [data-row]"), 0, "no row inside a row");
   await page.click(".pd-fold-row");
   await page.until("document.querySelector('.pd-fold .pd-call') === null");
-  await page.until("document.querySelector('.pd-call-images img') !== null");
+  await page.until("document.querySelector('.pd-thumbs img') !== null");
 });
 
 test("Show is off until the panel can open a reply, and then hands it the reply", async () => {

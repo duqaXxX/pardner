@@ -33,7 +33,18 @@ import type { Controller } from "../../../app/pages/composer/view/controller.ts"
 import { placeholderOf, rowsOf } from "../../../app/pages/composer/view/hint.ts";
 import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
-import { CHANNEL_ID, conversation, devices, GONE, id, item, MINE, MINI, STUDIO } from "./rig.ts";
+import {
+  CHANNEL_ID,
+  conversation,
+  devices,
+  GONE,
+  id,
+  item,
+  MINE,
+  MINI,
+  STUDIO,
+  shows,
+} from "./rig.ts";
 import { withProfile } from "./world.ts";
 
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
@@ -44,7 +55,6 @@ const THREAD_PANEL = { channel: CHANNEL_ID, thread: MINE, panel: true };
 const OTHER_THREAD_PANEL = { channel: CHANNEL_ID, thread: `${id(1)}${hexOf(2, 16)}`, panel: true };
 const mini = id(MINI);
 const studio = id(STUDIO);
-const OBJECT = "￼";
 
 const HERE: TickedSource = { bot: mini, folder: "/w" };
 const path = (name: string): TickedItem => ({ is: "path", path: name });
@@ -171,7 +181,7 @@ function rig({ late = false } = {}) {
     rows: (controller: Controller) => rowsOf(controller.place, controller.get(), world),
     type(controller: Controller, text: string, label = controller.get().label) {
       controller.edit({
-        read: () => ({ text, markers: [], ...(label !== undefined && { label }) }),
+        read: () => shows({ text, ...(label !== undefined && { label }) }),
         empty: text === "",
       });
       made.frame();
@@ -190,13 +200,12 @@ function rig({ late = false } = {}) {
 }
 
 const refsOf = (controller: Controller) => controller.get().refs?.items ?? [];
-const attach = (r: ReturnType<typeof rig>, place: PlaceRef, name: string, marker?: string) => {
+const attach = (r: ReturnType<typeof rig>, place: PlaceRef, name: string, image = false) => {
   const answer = r.drafts.attach(MAIN, {
     place,
     name,
-    type: marker ? "image/png" : "text/plain",
+    type: image ? "image/png" : "text/plain",
     bytes: new Uint8Array([1]),
-    ...(marker !== undefined && { marker }),
   });
   assert.equal(answer.is, "attached");
 };
@@ -219,6 +228,16 @@ test("the files are one line of paths, then each pull request, issue and commit 
     ]),
     "Files: /w/a, /w/b\nCommit 0123456 Fix it\nIssue #4 A b c: https://github.com/o/d/issues/4\nPull request #18",
   );
+});
+
+test("a U+FFFC in a path, a title or a subject is left out of the lines, and so out of the message and of the field it comes back to", () => {
+  const items: TickedItem[] = [
+    path("/w/a\uFFFCb\uFFFC"),
+    { is: "issue", number: 7, title: "crash \uFFFC here", url: "" },
+    { is: "commit", sha: "0123456789abcdef", subject: "\uFFFCfix" },
+  ];
+  assert.equal(referenceLines(items), "Files: /w/ab\nIssue #7 crash  here\nCommit 0123456 fix");
+  assert.equal(composedWith("look", items)?.includes("\uFFFC"), false);
 });
 
 test("a line terminator in a path or an address adds no line: each becomes one space, and a path's own spaces stay", () => {
@@ -279,8 +298,6 @@ test("the lines follow the text after a blank line; blanks alone leave the lines
   assert.equal(composedWith("Fix these", [path("/w/a")]), "Fix these\n\nFiles: /w/a");
   assert.equal(composedWith("  \n", [path("/w/a")]), "Files: /w/a");
   assert.equal(composedWith("Fix these", []), "Fix these");
-  // A path holding the mark of a picture would shift the pictures of the text: it goes without it.
-  assert.equal(composedWith("x", [path(`/w/a${OBJECT}b`)]), "x\n\nFiles: /w/ab");
 });
 
 test("a chip names the file, the pull request or issue by its number, and the commit by its short sha", () => {
@@ -397,7 +414,7 @@ test("the channel's composer and a thread's are not addressed", async () => {
 test("the text typed before the address is heard is kept with the label", async () => {
   const r = rig();
   const c = await r.of(PANEL);
-  c.edit({ read: () => ({ text: "Review", markers: [] }), empty: false });
+  c.edit({ read: () => shows({ text: "Review" }), empty: false });
   c.address(mini);
   r.frame();
   await turn();
@@ -434,22 +451,19 @@ test("items alone are a message", async () => {
   assert.equal(r.calls[0]?.message.text, "Files: /w/a.ts");
 });
 
-test("a picture keeps its place in the text and the lines come after it", async () => {
+test("an image goes in the list beside the text, and the lines come after the text", async () => {
   const r = rig();
   const c = await r.of(PANEL);
   c.address(mini);
-  attach(r, PANEL, "a.png", "m1");
+  attach(r, PANEL, "a.png", true);
   await turn();
-  c.edit({
-    read: () => ({ text: `see ${OBJECT}`, label: mini, markers: ["m1"] }),
-    empty: false,
-  });
+  c.edit({ read: () => shows({ text: "see", label: mini }), empty: false });
   r.frame();
   await r.tick(c, path("/w/a.ts"));
   await r.send(c);
   const message = r.calls[0]?.message as Extract<Written, { is: "prompt" }>;
-  assert.equal(message.text, "see [Image 1]\n\nFiles: /w/a.ts");
-  assert.deepEqual(message.images, [{ at: "see [Image 1]".length, name: "a.png" }]);
+  assert.equal(message.text, "see\n\nFiles: /w/a.ts");
+  assert.deepEqual(message.images, [{ name: "a.png" }]);
 });
 
 test("a message too long with its lines is not sent and keeps its items", async () => {
@@ -467,7 +481,6 @@ test("a command takes no ticked items: nothing is sent and the text and the chip
   for (const place of [PANEL, THREAD_PANEL]) {
     for (const tick of ITEMS) {
       // The bot strips the blanks of `PY_SPACE` before it looks for a word or a `!`, so a command behind a blank is one.
-      // A dead picture chip (U+FFFC) before the command is dropped when the message is made, so the bot reads the command.
       for (const command of [
         "/stop",
         "!ls",
@@ -475,7 +488,6 @@ test("a command takes no ticked items: nothing is sent and the text and the chip
         " /stop",
         "\u3000!ls",
         "\n/stop",
-        "\uFFFC!ls",
         // `/bind` is the channel's own, but a command with items is refused before it is asked.
         "/bind x",
         "/bind",
@@ -593,7 +605,7 @@ test("a first mention from the panel is held, with its lines", async () => {
   c.address(mini);
   await r.tick(c, path("/w/a.ts"));
   // Typed and sent before the next frame: the held message is what was typed.
-  c.edit({ read: () => ({ text: "Review", label: mini, markers: [] }), empty: false });
+  c.edit({ read: () => shows({ text: "Review", label: mini }), empty: false });
   await r.send(c);
   assert.deepEqual(r.asked, [{ place: PANEL, bot: mini }]);
   assert.equal(r.state(PANEL).held, true, "main holds the message");
@@ -673,7 +685,7 @@ test("the items, the text and the files follow the picker into a draft that hold
   await turn();
   await r.tick(a, path("/w/a.ts"));
   // Typed and moved before the next frame: the text is set first.
-  a.edit({ read: () => ({ text: "Look at this", label: mini, markers: [] }), empty: false });
+  a.edit({ read: () => shows({ text: "Look at this", label: mini }), empty: false });
   r.composers.hand(PANEL, THREAD_PANEL);
   await turn();
   assert.equal(b.get().text, "Look at this");
@@ -849,7 +861,7 @@ test("the store refuses a command with ticked items, as the page does, and keeps
     const a = path("/w/a.ts");
     r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: a, on: true });
     const { generation } = r.state(PANEL);
-    r.drafts.set(MAIN, { place: PANEL, generation, text, label: mini, markers: [] });
+    r.drafts.set(MAIN, { place: PANEL, generation, text, label: mini });
     const answer = r.drafts.send(MAIN, {
       place: PANEL,
       generation,
@@ -891,7 +903,7 @@ test("another window's tick between the page's read and its send leaves the text
   await turn();
   await r.tick(c, path("/w/a.ts"));
   // Typed and not yet set: the frame has not run.
-  c.edit({ read: () => ({ text: "Review", markers: [], label: mini }), empty: false });
+  c.edit({ read: () => shows({ text: "Review", label: mini }), empty: false });
   const draft = r.host.draft;
   let other = false;
   r.host.draft = async (arg) => {

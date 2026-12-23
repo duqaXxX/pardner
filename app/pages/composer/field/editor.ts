@@ -7,12 +7,16 @@
 import { exceedsLimit, showHidden } from "../../shared/markdown/marks.ts";
 import {
   ATOM,
+  type Caret,
+  clamp,
   collapsed,
   type Doc,
   emptyDoc,
   type FieldState,
   lengthOf,
   type MarkName,
+  marksAt,
+  neutralText,
   nextGrapheme,
   ordered,
   type Pos,
@@ -28,10 +32,11 @@ import { serialize } from "./serialize.ts";
 import { applyTool, formatShortcut, type ToolId } from "./tools.ts";
 import { History, type StepKind } from "./undo.ts";
 
-/** The text of the field as the card keeps it, and the marker of each chip in order. */
+/** The text of the field as the card keeps it. */
 export interface DraftText {
   readonly text: string;
-  readonly markers: readonly (string | undefined)[];
+  /** Block 0's own line, for the model that reads the start of the text: its text with each inline-code character written U+FFFC, and a line break when a block follows. */
+  readonly first: string;
 }
 
 /** What the card is told of an edit: whether the field is blank, and the draft to read when it wants it (one object for one document). */
@@ -62,6 +67,7 @@ export interface FieldKey {
     | "ArrowDown"
     | "ArrowRight"
     | "Backspace"
+    | " "
     | "g";
   readonly shift: boolean;
   readonly meta: boolean;
@@ -91,7 +97,8 @@ const ASKED = new Set(["Tab", "Escape", "ArrowUp", "ArrowDown"]);
 /**
  * The key to hand the card, if this one is the card's to answer: Return (also with Command, which sends in a window), Tab, Escape and
  * the up and down arrows (the bot list; Shift keeps its own meaning, which the card tells), the right arrow in an empty field (the
- * suggestion), Backspace with the caret at the very start (the label), and Control-G (the window). Never a key the field
+ * suggestion), Backspace with the caret at the very start (the label), a bare Space (the bot list picks a whole name with it; the card
+ * says whether it took the key, and the field types the space when it did not), and Control-G (the window). Never a key the field
  * keeps for itself: Tab is not a list key, and the Backspace at an item's start is the field's own.
  */
 export function keyAsked(e: KeyInfo, st: FieldState): FieldKey | undefined {
@@ -111,6 +118,7 @@ export function keyAsked(e: KeyInfo, st: FieldState): FieldKey | undefined {
     const { a, f } = st.sel;
     if (a.b === 0 && a.o === 0 && f.b === 0 && f.o === 0) return { key: "Backspace", ...flags };
   }
+  if (e.key === " " && bare && !e.shiftKey) return { key: " ", ...flags };
   if (e.key.toLowerCase() === "g" && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
     return { key: "g", ...flags };
   return undefined;
@@ -169,8 +177,8 @@ function namesOnly(files: readonly { name?: string }[], text: string): boolean {
 /**
  * What a clipboard or a drag holds that the field takes: a file that is no picture, or a picture with no text beside it, goes to the
  * card as files (a file's own name beside it is no text, whatever the file, and a picture copied from a page or a
- * sheet comes with its text, which wins); else the text without any U+FFFC, which only a chip may be, and with each hidden code point
- * written as its number (`showHidden`). A text of nothing but chips and blanks is none.
+ * sheet comes with its text, which wins); else the text with each hidden code point written as its number (`showHidden`). An empty
+ * text, and one of nothing but U+FFFC and blanks, is none.
  */
 export function pasted(files: readonly { type: string; name?: string }[], text: string): Pasted {
   if (
@@ -178,6 +186,7 @@ export function pasted(files: readonly { type: string; name?: string }[], text: 
     (files.length > 0 && (text === "" || namesOnly(files, text)))
   )
     return { is: "files" };
+  // A U+FFFC is what another app's rich text puts where it holds an image: it is no text, so it is dropped, and a text of nothing but that and blanks is none.
   const rest = text.replaceAll(ATOM, "");
   if (rest === "" || (rest !== text && rest.trim() === "")) return { is: "none" };
   // The hidden code points are written as numbers in the draft itself, so that the field draws what is sent. A text with a stack of marks past the
@@ -198,63 +207,17 @@ export function withNeighbours(d: Doc, s: Selection, text: string): string {
   return head + text + tail;
 }
 
-/**
- * The text a copy or a cut puts on the clipboard: the lines of the selection, a chip as `[Image N]` for its number among the markers of
- * the whole text; a chip with no marker (`bare-N`, one the reader made) is no text.
- */
+/** The text a copy or a cut puts on the clipboard: the lines of the selection. */
 export function selectedText(d: Doc, s: Selection): string {
   const [S, E] = ordered(s);
-  let rank = 0;
   const lines: string[] = [];
   d.blocks.forEach((b, i) => {
+    if (i < S.b || i > E.b) return;
     const from = i === S.b ? S.o : 0;
     const to = i === E.b ? E.o : lengthOf(b);
-    let at = 0;
-    let line = "";
-    for (const r of b.runs) {
-      const marked = r.atom !== undefined && !isBare(r.atom);
-      if (marked) rank++;
-      const lo = Math.max(from, at);
-      const hi = Math.min(to, at + r.text.length);
-      if (i >= S.b && i <= E.b && lo < hi) {
-        if (r.atom === undefined) line += r.text.slice(lo - at, hi - at);
-        else if (marked) line += `[Image ${rank}]`;
-      }
-      at += r.text.length;
-    }
-    if (i >= S.b && i <= E.b) lines.push(line);
+    lines.push(textOf(b).slice(from, to));
   });
   return lines.join("\n");
-}
-
-/** Where a drop lands: a point on a chip goes to its near edge (before it left of its middle), where the engine would put it inside. */
-export function dropEdge(x: number, chip: { left: number; width: number }, before: Pos): Pos {
-  return x < chip.left + chip.width / 2 ? before : pos(before.b, before.o + 1);
-}
-
-/** Whether the first line holds a picture, which makes it taller than a line of text (decision 9: a 32 pixel chip); the label follows it down. */
-export const firstLineTall = (d: Doc): boolean =>
-  (d.blocks[0]?.runs ?? []).some((r) => r.atom !== undefined);
-
-const isBare = (id: string): boolean => /^bare-\d+$/.test(id);
-
-/**
- * The number each chip shows, from the ids of the chips in order: the markers up to and including it, a chip with no marker of its
- * own taking the count before it and never less than 1, which a copy writes too.
- */
-export function chipRanks(ids: readonly string[]): number[] {
-  let rank = 0;
-  return ids.map((id) => {
-    if (!isBare(id)) rank++;
-    return Math.max(rank, 1);
-  });
-}
-
-/** The ids of the chips in order, a chip of the reader with no marker of its own (`bare-N`) as none. */
-export function markersOf(d: Doc): (string | undefined)[] {
-  return d.blocks.flatMap((b) =>
-    b.runs.flatMap((r) => (r.atom === undefined ? [] : [isBare(r.atom) ? undefined : r.atom])),
-  );
 }
 
 /** The effect a drop over the field takes, among the ones the source allows (`effectAllowed`): a copy, else a move, else none. */
@@ -287,8 +250,6 @@ export class Editor {
   #composing: { sel: Selection } | null = null;
   /** A draft given during a composition, which the engine's text must not meet: it is taken when the composition ends. */
   #queued: Doc | null = null;
-  /** The chips that came during a composition, which the engine's text must not meet either: they go in when it ends. */
-  #queuedAtoms: string[] = [];
   #drafted: { doc: Doc; value: DraftText } | null = null;
 
   constructor(hooks: Hooks) {
@@ -333,8 +294,6 @@ export class Editor {
   load(d: Doc): void {
     if (this.#composing) {
       this.#queued = d;
-      // The chips that came before it belonged to the text it replaces; those that come after belong to it.
-      this.#queuedAtoms = [];
       return;
     }
     const last = d.blocks.length - 1;
@@ -356,31 +315,52 @@ export class Editor {
     return true;
   }
 
-  /** A chip at the caret; during a composition it waits for its end, as a draft does. */
-  atom(id: string): void {
-    if (this.#composing) this.#queuedAtoms.push(id);
-    else this.#commit("chip", ops.insertAtom(this.state, id));
+  /**
+   * Where a mention is made (`Caret`). None for a selection, a code block, a caret right after code, and while an input method composes:
+   * `@` is no mention there.
+   */
+  caret(): Caret | null {
+    const { f } = this.state.sel;
+    const block = this.state.doc.blocks[f.b];
+    if (this.#composing || !collapsed(this.state.sel) || !block || block.type === "code")
+      return null;
+    if (f.o > 0 && marksAt(block, f.o - 1)?.code) return null;
+    return { block: f.b, line: neutralText(block), offset: f.o };
   }
 
-  /** Takes the chip `id` out of the text, as an edit that an undo brings back; false when there is none. During a composition it leaves the queue. */
-  removeAtom(id: string): boolean {
-    if (this.#composing) {
-      const at = this.#queuedAtoms.indexOf(id);
-      if (at < 0) return false;
-      this.#queuedAtoms.splice(at, 1);
-      return true;
-    }
-    for (let b = 0; b < this.state.doc.blocks.length; b++) {
-      let at = 0;
-      for (const r of this.state.doc.blocks[b]?.runs ?? []) {
-        if (r.atom === id) {
-          this.#commit("chip", ops.deleteRange(this.state, pos(b, at), pos(b, at + 1)));
-          return true;
-        }
-        at += r.text.length;
-      }
-    }
-    return false;
+  /**
+   * Takes `from` to `to` (two blocks apart when the cut joins them) out of the text as a step of its own, which an undo brings back; a caret
+   * after the cut keeps its distance from `to`, one inside it goes to `from`. False during a composition and for a range the text does not hold.
+   */
+  remove(from: Pos, to: Pos): boolean {
+    const { blocks } = this.state.doc;
+    const first = blocks[from.b];
+    const last = blocks[to.b];
+    // A range the document does not hold is one the card read before the text changed: nothing is taken.
+    if (
+      this.#composing ||
+      !first ||
+      !last ||
+      from.o < 0 ||
+      from.o > lengthOf(first) ||
+      to.o > lengthOf(last) ||
+      from.b > to.b ||
+      (from.b === to.b && from.o >= to.o)
+    )
+      return false;
+    const next = ops.deleteRange(this.state, from, to);
+    const moved = (p: Pos): Pos => {
+      if (p.b < from.b || (p.b === from.b && p.o <= from.o)) return p;
+      if (p.b < to.b || (p.b === to.b && p.o < to.o)) return from;
+      if (p.b === to.b) return pos(from.b, from.o + p.o - to.o);
+      return pos(p.b - (to.b - from.b), p.o);
+    };
+    const { a, f } = this.state.sel;
+    this.#commit("cut", {
+      ...next,
+      sel: sel(clamp(next.doc, moved(a)), clamp(next.doc, moved(f))),
+    });
+    return true;
   }
 
   undo(): boolean {
@@ -431,10 +411,7 @@ export class Editor {
     if (!this.#composing) this.#commit("paste", ops.insertText(this.state, text));
   }
 
-  /**
-   * The cut: what to put on the clipboard, and the selection taken out; none when nothing is selected or a composition runs. A
-   * selection of chips with no marker gives an empty text, which is written as it is.
-   */
+  /** The cut: what to put on the clipboard, and the selection taken out; none when nothing is selected or a composition runs. */
   cut(): string | null {
     if (this.#composing || collapsed(this.state.sel)) return null;
     const text = selectedText(this.state.doc, this.state.sel);
@@ -472,10 +449,8 @@ export class Editor {
     this.#hooks.composing(false);
     const queued = this.#queued;
     this.#queued = null;
-    const atoms = this.#queuedAtoms;
-    this.#queuedAtoms = [];
     this.#hooks.invalidate(0, this.state.doc.blocks.length - 1);
-    // A draft the card gave in the meantime is the whole text now: the chips queued before it were dropped when it came, those after it go in.
+    // A draft the card gave in the meantime is the whole text now.
     if (queued) this.load(queued);
     else if (data === null) this.#hooks.draw(this.state);
     else {
@@ -485,7 +460,6 @@ export class Editor {
       if (next === base) this.#hooks.draw(base);
       else this.#commit("composition", next);
     }
-    for (const id of atoms) this.#commit("chip", ops.insertAtom(this.state, id));
   }
 
   /** The draft of the model now; the same object for one document, which is serialized once. */
@@ -496,7 +470,8 @@ export class Editor {
         doc: d,
         value: Object.freeze({
           text: serialize(d),
-          markers: Object.freeze(markersOf(d)),
+          first:
+            neutralText(d.blocks[0] as Doc["blocks"][number]) + (d.blocks.length > 1 ? "\n" : ""),
         }),
       };
     return this.#drafted.value;

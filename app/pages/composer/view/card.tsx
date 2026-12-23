@@ -1,18 +1,25 @@
 /**
- * The composer's card: the notice, the formatting row, the files, a panel's ticked items, the field's
+ * The composer's card: the notice, the formatting row, the attachments, a panel's ticked items, the field's
  * place, a rule and the button row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
  * writes its children: the field's own code does, through the place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
  */
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { referenceName } from "../../../composer-rules.ts";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { isPicture, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { shown } from "../../shared/markdown/marks.ts";
 import { availabilityOf, disabledLine } from "../model/availability.ts";
-import { canMention, envOf, isPicking, matches, type Typing } from "../model/bots.ts";
+import { canMention, envOf, isPicking, matches } from "../model/bots.ts";
 import { canSend } from "../model/send.ts";
 import { heldLine, sendHint } from "../model/window.ts";
 import { BotList } from "./bot-list.tsx";
-import { type Controller, draftOf } from "./controller.ts";
+import { type Controller, draftOf, typingOf } from "./controller.ts";
 import type { FieldPart } from "./field-part.ts";
 import { FormattingRow } from "./formatting-row.tsx";
 import { type Stores, useComposer, useWorld } from "./hooks.ts";
@@ -34,6 +41,7 @@ import {
 } from "./icons.tsx";
 import { SessionSettings } from "./settings.tsx";
 import { Tool } from "./tool.tsx";
+import "../../shared/components/pill.css";
 import "./composer.css";
 
 export interface ComposerProps {
@@ -57,13 +65,19 @@ const NOT_YET = {
 function FieldHost({
   part,
   host,
+  zone,
   onBlur,
 }: {
   part: FieldPart;
   host: RefObject<HTMLDivElement | null>;
+  /** The card: a file dropped anywhere on it is the field's (#553). */
+  zone: RefObject<HTMLDivElement | null>;
   onBlur(): void;
 }) {
-  useEffect(() => part.mount(host.current as HTMLDivElement), [part, host]);
+  useEffect(
+    () => part.mount(host.current as HTMLDivElement, zone.current ?? undefined),
+    [part, host, zone],
+  );
   // biome-ignore lint/a11y/noStaticElementInteractions: it only hears the field's blur, which the field's part owns
   return <div ref={host} onBlur={onBlur} className="pd-composer-field scroll" />;
 }
@@ -95,13 +109,94 @@ function Notice({ text, onClose }: { text: string; onClose(keyboard: boolean): v
   );
 }
 
-/** The files of the message that are no picture in the text, above the field: an icon, the name and a button that removes it. */
-function FileChips({ controller }: { controller: Controller }) {
-  const files = useComposer(controller).files.filter((file) => file.marker === undefined);
-  if (files.length === 0) return null;
+/** The button that removes an attachment (a file or an image) or a ticked item; a press takes no focus from the field. */
+function RemoveButton({ name, onRemove }: { name: string; onRemove(): void }) {
+  return (
+    <button
+      type="button"
+      className="pd-remove"
+      aria-label={`Remove ${name}`}
+      title="Remove"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onRemove}
+    >
+      <Close />
+    </button>
+  );
+}
+
+/**
+ * An image of the message: its thumbnail, or a blank tile when it has none or is still being handed over (`adding`), with its number in the
+ * row (the number the agent names it by) and, over the tile's corner, what removes it. The label names the file and the number once, for a
+ * screen reader: the badge repeats the number for the eye only.
+ */
+function ImageTile({
+  name,
+  number,
+  src,
+  adding = false,
+  remove,
+}: {
+  name: string;
+  number: number;
+  src?: string;
+  adding?: boolean;
+  remove?: ReactNode;
+}) {
+  const label = `${name}, number ${number}`;
+  return (
+    <span className="pd-composer-image" title={name} {...(adding && { "data-adding": "" })}>
+      {src === undefined ? (
+        <span className="pd-composer-image-blank" role="img" aria-label={label} />
+      ) : (
+        <img className="pd-composer-image-thumb" src={src} alt={label} draggable={false} />
+      )}
+      <span className="pd-badge pd-badge-neutral pd-composer-image-number" aria-hidden="true">
+        {number}
+      </span>
+      {remove}
+    </span>
+  );
+}
+
+/**
+ * What the message carries, above the field in one container: the images as tiles, then the other files as chips, each with a button that
+ * removes it. An image still being handed over has a tile of its own in the place it will take.
+ */
+function Attachments({ controller, field }: { controller: Controller; field: FieldPart }) {
+  const { files } = useComposer(controller);
+  const { adding } = useSyncExternalStore(field.subscribe, field.get);
+  // `isPicture`: the held files that are images of the message, the ones the bot numbers; a TIFF or a HEIC the page could not read stays a chip.
+  const images = files.filter(isPicture);
+  const others = files.filter((file) => !isPicture(file));
+  if (images.length + adding.length + others.length === 0) return null;
   return (
     <div className="pd-composer-files scroll">
-      {files.map((file) => {
+      {images.map((file, at) => {
+        const name = shown(file.name);
+        return (
+          <ImageTile
+            key={file.id}
+            name={name}
+            number={at + 1}
+            src={field.thumbnail(file)}
+            remove={
+              <RemoveButton name={name} onRemove={() => void controller.removeFile(file.id)} />
+            }
+          />
+        );
+      })}
+      {adding.map((piece, at) => (
+        <ImageTile
+          // A file being handed over has no id yet, and its place is its order.
+          // biome-ignore lint/suspicious/noArrayIndexKey: the place of a file on its way is its order
+          key={`adding-${at}`}
+          name={shown(piece.name)}
+          number={images.length + at + 1}
+          adding
+        />
+      ))}
+      {others.map((file) => {
         const name = shown(file.name);
         return (
           <span key={file.id} className="pd-file-chip">
@@ -109,15 +204,7 @@ function FileChips({ controller }: { controller: Controller }) {
               <Doc />
             </span>
             <bdi className="pd-file-name">{name}</bdi>
-            <button
-              type="button"
-              aria-label={`Remove ${name}`}
-              title="Remove"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void controller.removeFile(file.id)}
-            >
-              <Close />
-            </button>
+            <RemoveButton name={name} onRemove={() => void controller.removeFile(file.id)} />
           </span>
         );
       })}
@@ -139,15 +226,7 @@ function ReferenceChips({ controller }: { controller: Controller }) {
       <span key={JSON.stringify(item)} className="pd-ref-chip">
         <Icon />
         <bdi className="pd-ref-name">{name}</bdi>
-        <button
-          type="button"
-          aria-label={`Remove ${name}`}
-          title="Remove"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => controller.tick(refs.source, item, false)}
-        >
-          <Close />
-        </button>
+        <RemoveButton name={name} onRemove={() => controller.tick(refs.source, item, false)} />
       </span>
     );
   };
@@ -171,14 +250,7 @@ export function Composer({
   const line = disabledLine(availability);
   const held = heldLine(state.held);
   const thread = place.thread !== undefined;
-  const typing: Typing = {
-    text: state.text,
-    markers: state.markers,
-    label: state.label,
-    closed: state.picker.closed,
-    index: state.picker.index,
-    restored: false,
-  };
+  const typing = typingOf(state);
   const env = envOf(where);
   const view = useSyncExternalStore(field.subscribe, field.get);
   // Uncommitted text of an input method is not sent: Send is off while the field holds some, while a file is read and while the bot list is open (Return picks there).
@@ -215,7 +287,8 @@ export function Composer({
     };
   }, [controller]);
   const host = useRef<HTMLDivElement>(null);
-  // A draft, for which a compact card keeps its tools: text, a file chip or a reference chip.
+  const cardRef = useRef<HTMLDivElement>(null);
+  // A draft, for which a compact card keeps its tools: text, an attachment or a reference chip.
   const draft = state.text !== "" || state.files.length > 0 || state.refs !== undefined;
   // A compact card keeps its tools from the first focus until another element of the page takes it: a focus lost with the window,
   // when `document.hasFocus()` is false, leaves the card in use, so that side by side windows do not move at each switch.
@@ -242,6 +315,7 @@ export function Composer({
       {/* A compact card shows its tools by `:focus-within` or by these marks: they stay mounted, so that Tab from the field reaches the first. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: it only follows where the focus is; no action is on it */}
       <div
+        ref={cardRef}
         className="pd-composer-card"
         data-compact={compact || undefined}
         data-draft={draft || undefined}
@@ -271,9 +345,9 @@ export function Composer({
           {state.formatting && (
             <FormattingRow part={field} view={view} off={ready ? undefined : ""} />
           )}
-          <FileChips controller={controller} />
+          <Attachments controller={controller} field={field} />
           <ReferenceChips controller={controller} />
-          <FieldHost part={field} host={host} onBlur={controller.flush} />
+          <FieldHost part={field} host={host} zone={cardRef} onBlur={controller.flush} />
           <div className="pd-composer-tools" role="toolbar" aria-label="Message tools">
             <Tool label="Attach a file" off={ready ? undefined : ""} onClick={() => field.attach()}>
               <Plus />

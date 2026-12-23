@@ -235,7 +235,9 @@ lines as written.
 
 ### Details
 
-An image stands under its name, which folds it, and is fetched when it first comes into view; a GIF is animated.
+The images of a person's message are thumbnails in a row that wraps, each at most 160 points high with its own ratio, in a
+channel and in a thread alike; a single image is a thumbnail too. The name and the size of an image show when the pointer rests on it. An
+image a bot sent as its file stands under its name, which folds it. An image is fetched when it first comes into view; a GIF is animated.
 Any other file is a
 card with an icon, its name and its size. The card of a `.txt`, `.md` or `.csv` file of UTF-8 text, up to 20 MiB, sent by an
 active device of the person's own account, also shows up to 12 of its first lines above the name. A click on a card or an image opens the file in

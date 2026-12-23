@@ -4,7 +4,6 @@ import { test } from "node:test";
 import {
   fromHex,
   isRecord,
-  jsonInteger,
   jsonNumber,
   readBytesId,
   readHex,
@@ -85,12 +84,6 @@ test("a JSON number is finite, and a whole one is below 1e15 and no boolean", ()
   assert.equal(jsonNumber(true), undefined);
   assert.equal(jsonNumber("1"), undefined);
   assert.equal(jsonNumber(null), undefined);
-  assert.equal(jsonInteger(5), 5);
-  assert.equal(jsonInteger(5.5), undefined);
-  assert.equal(jsonInteger(1e15), undefined);
-  assert.equal(jsonInteger(-1e15), undefined);
-  assert.equal(jsonInteger(999_999_999_999_999), 999_999_999_999_999);
-  assert.equal(jsonInteger(true), undefined);
 });
 
 test("a record is an object that is no list, no byte string and no null", () => {

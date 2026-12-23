@@ -20,7 +20,6 @@ const PANEL = { channel: ID, panel: true };
 const THREAD = { channel: ID, thread: `${BOT}${"01".repeat(16)}` };
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const FORM: Sender = { id: 5, kind: "form", binding: { channel: ID, bot: BOT } };
-const OBJECT = "￼";
 
 type Answer = Results["window:open"];
 type Written = Extract<Outgoing, { is: "text" | "prompt" }>;
@@ -80,10 +79,9 @@ function typed(
   place: { channel: string; thread?: string; panel?: boolean },
   text: string,
   label?: string,
-  markers: (string | undefined)[] = [],
 ) {
   const { generation } = stateOf(drafts, place);
-  const answer = drafts.set(MAIN, { place, generation, text, markers, ...(label && { label }) });
+  const answer = drafts.set(MAIN, { place, generation, text, ...(label && { label }) });
   assert.equal(answer.kept, true);
 }
 const file = (drafts: Drafts, place: { channel: string }, name: string, more = {}) => {
@@ -162,17 +160,17 @@ test("done sends the held message as a prompt with its own files, not the new dr
   assert.equal(r.drafts.stats().files, 1, "only the new draft's file is held now");
 });
 
-test("a held message with a picture goes with the picture in its place, named as the field names it", async () => {
+test("a held message with an image goes with the image in the list's order, the text as typed", async () => {
   const r = rig();
-  const answer = file(r.drafts, CHANNEL, "shot.png", { type: "image/png", marker: "m1" });
-  typed(r.drafts, CHANNEL, `look ${OBJECT} here`, BOT, ["m1"]);
+  const answer = file(r.drafts, CHANNEL, "shot.png", { type: "image/png" });
+  typed(r.drafts, CHANNEL, "look here", BOT);
   await ask(r);
   step(r, "started");
   step(r, "done");
   await turn();
   const [message] = r.sent as Extract<Written, { is: "prompt" }>[];
-  assert.equal(message?.text, "look [Image 1] here");
-  assert.deepEqual(message?.images, [{ at: 14, name: "shot.png" }]);
+  assert.equal(message?.text, "look here");
+  assert.deepEqual(message?.images, [{ name: "shot.png" }]);
   assert.equal(message?.files.length, 1);
   assert.ok(answer.is === "attached");
 });
@@ -280,10 +278,10 @@ test("a draft that is not labelled for the bot, or has nothing to send, is not h
     await turn();
     assert.deepEqual(r.sent, [], what);
   }
-  // A label and blank text, or only the marker of a picture no file holds: nothing to send.
-  for (const text of ["", "  \n", OBJECT]) {
+  // A label and blank text: nothing to send.
+  for (const text of ["", "  \n"]) {
     const r = rig();
-    typed(r.drafts, CHANNEL, text, BOT, text === OBJECT ? [undefined] : []);
+    typed(r.drafts, CHANNEL, text, BOT);
     await ask(r);
     step(r, "started");
     assert.equal(stateOf(r.drafts).held, undefined, JSON.stringify(text));

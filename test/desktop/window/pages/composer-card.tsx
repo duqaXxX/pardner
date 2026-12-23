@@ -9,7 +9,12 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
 import "../../../../app/pages/shared/base.css";
-import type { ChannelsState, DevicesState, TickedItem } from "../../../../app/host-interface.ts";
+import type {
+  ChannelsState,
+  DevicesState,
+  HostApi,
+  TickedItem,
+} from "../../../../app/host-interface.ts";
 import { inFrame } from "../../../../app/pages/composer/view/animation-frame.ts";
 import { Composer } from "../../../../app/pages/composer/view/card.tsx";
 import { createComposers } from "../../../../app/pages/composer/view/composers.ts";
@@ -41,6 +46,9 @@ declare global {
   var __toolArgs: number[];
   var __commands: string[];
   var __controller: () => unknown;
+  /** While true a `host.attach` waits for `__releaseAttach`: a file on its way to the store, as a slow main process holds it. */
+  var __holdAttach: boolean;
+  var __releaseAttach: () => void;
 }
 
 const store = startReading(window.host, { messages: true, pages: false });
@@ -60,8 +68,20 @@ const link = {
     return () => void heard.delete(listener);
   },
 };
+globalThis.__holdAttach = false;
+const waiting: (() => void)[] = [];
+globalThis.__releaseAttach = () => {
+  for (const release of waiting.splice(0)) release();
+};
+const host: HostApi = {
+  ...window.host,
+  attach: async (argument) => {
+    if (globalThis.__holdAttach) await new Promise<void>((release) => waiting.push(release));
+    return window.host.attach(argument);
+  },
+};
 const composers = createComposers({
-  host: window.host,
+  host,
   frame: inFrame,
   field: webField,
   world: () => ({
@@ -92,7 +112,7 @@ const tool =
   };
 globalThis.__commands = [];
 // One object for every read: `useSyncExternalStore` takes a `get` that returns a new one each time for a change and renders without end.
-const STILL = { active: [], composing: false, reading: false };
+const STILL = { active: [], composing: false, reading: false, adding: [] };
 const part: FieldPart = {
   mount(element) {
     const host = element as HTMLElement;
@@ -104,7 +124,13 @@ const part: FieldPart = {
     // The field takes focus as the real one does: the card gives it back after a notice is closed.
     field.tabIndex = 0;
     host.append(field);
+    // The real part tells the controller where the caret is after each change of its state (its `sync`): without a caret the mention tool is off.
+    const controller = here();
+    const report = () => controller.caret({ block: 0, line: "", offset: 0 });
+    const stop = controller.subscribe(report);
+    report();
     return () => {
+      stop();
       globalThis.__field.disposed++;
       field.remove();
     };
@@ -115,18 +141,22 @@ const part: FieldPart = {
   focus() {},
   attach: tool("attach"),
   mention: tool("mention"),
+  thumbnail: () => undefined,
 };
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
 let current: Shown | undefined;
+const here = () =>
+  composers.of({
+    channel: current?.channel as string,
+    ...(current?.thread && { thread: current.thread }),
+  });
 globalThis.__edit = (text, label) =>
-  composers
-    .of({ channel: current?.channel as string, ...(current?.thread && { thread: current.thread }) })
-    .edit({ read: () => ({ text, markers: [], ...(label && { label }) }), empty: text === "" });
-globalThis.__controller = () =>
-  composers
-    .of({ channel: current?.channel as string, ...(current?.thread && { thread: current.thread }) })
-    .get();
+  here().edit({
+    read: () => ({ text, first: text, caret: null, ...(label && { label }) }),
+    empty: text === "",
+  });
+globalThis.__controller = () => here().get();
 
 /** What `PlaceComposer` does once mounted: the place's first read (`composers.of` starts nothing). */
 function Load({ controller }: { controller: ReturnType<typeof composers.of> }) {
