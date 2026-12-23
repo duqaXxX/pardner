@@ -94,7 +94,8 @@ final class DailyFlowTests: XCTestCase {
 
     @MainActor
     private func need(_ element: XCUIElement, _ what: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "not there: \(what ?? element.description)", file: file, line: line)
+        // With what the app shows, which a hosted runner keeps no picture of: the data is the test's own.
+        XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "not there: \(what ?? element.description)\n\(XCUIApplication().debugDescription)", file: file, line: line)
     }
 
     @MainActor
