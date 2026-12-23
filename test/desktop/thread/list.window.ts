@@ -295,6 +295,14 @@ test("the blocks of a reply stand 16 apart, a preview's body 6 under its head, a
   assert.equal(await apart(row(person), row(again)), 16, "a message under the same author's");
 });
 
+test("a call that opens a bot's reply stands 8 under its head", async () => {
+  const talk = session();
+  const call = talk.line("Bash: ls");
+  await list(page, talk);
+  const head = await edges(`${lineRow(call)} .pd-msg-head`);
+  assert.equal((await edges(`${lineRow(call)} .pd-call`)).top - head.bottom, 8);
+});
+
 // MARK: what the bot and the machine say
 
 test("a bot's notice is a compact line with its icon, and a person's text that says it is one is not", async () => {
@@ -563,19 +571,16 @@ test("the menus of a thread: the opening message, a reply, an answer, a call, a 
   await frames(page);
   assert.deepEqual(await menu(await inside(page, inRoot(".pd-msg-name"), 3)), [
     "Copy as Markdown",
-    "-",
     "Delete Thread…",
   ]);
   assert.deepEqual(await menu(await at(page, '[data-row^="m"] .pd-msg-body', "text")), [
     "Copy",
     "Copy as Markdown",
-    "-",
     "Delete…",
   ]);
   await press(page, await inside(page, inRoot(".pd-msg-name"), 3));
   assert.deepEqual(await menu(await inside(page, '[data-row^="a"] .pd-msg-body', 300)), [
     "Copy as Markdown",
-    "-",
     "Delete…",
   ]);
   // A call's head with the avatar over it, a preview's body and a fold with its calls.
@@ -599,15 +604,12 @@ test("Status is on the opening message of a thread's own list, and on no other r
   await page.eval("void (globalThis.__status = true)");
   assert.deepEqual(await menu(await inside(page, inRoot(".pd-msg-name"), 3)), [
     "Status",
-    "-",
     "Copy as Markdown",
-    "-",
     "Delete Thread…",
   ]);
   assert.deepEqual(await menu(await at(page, '[data-row^="m"] .pd-msg-body', "text")), [
     "Copy",
     "Copy as Markdown",
-    "-",
     "Delete…",
   ]);
   await page.eval("void (globalThis.__status = false)");
@@ -617,7 +619,7 @@ test("a notice offers Copy of its whole text and the deletion, a request the exc
   const { talk, notice, request } = menued();
   await list(page, talk);
   const point = await at(page, `[data-notice="${keyOf(notice)}"] .pd-msg-body`, "Stopped");
-  assert.deepEqual(await menu(point), ["Copy", "-", "Delete…"]);
+  assert.deepEqual(await menu(point), ["Copy", "Delete…"]);
   await answer("Copy");
   await waitFor("the notice's text", async () => (await written()).length === 1);
   assert.deepEqual(await written(), ["Stopped."]);

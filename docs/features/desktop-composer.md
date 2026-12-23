@@ -138,7 +138,8 @@ The functions of this page:
   block or while an input method composes, and when you have no bot. It is on with a text and with a bot named.
 - A send with a label for a bot that is not set up asks for its set-up first and holds the message until it is done.
   While it is held the composer says `Your message will be sent when the set-up is done.`; the message goes when the
-  set-up is done, and comes back into the field if the set-up fails or its window is closed first.
+  set-up is done, and comes back into the field if the set-up fails or its window is closed first. When it goes, a composer
+  that has its own window closes, as after any send.
 - A message that mentions a bot already set up in the channel, and so opens a thread, is not sent at once. A window
   opens first, `Send Message`, titled `Send to mini`, with `Send with` over the same controls as the set-up window:
   Model, Effort, Advisor, Mode (`Default` or `Plan`) and Bypass permissions (`Off` or `On`). They open on the channel's

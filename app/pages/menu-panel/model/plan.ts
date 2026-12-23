@@ -5,8 +5,8 @@
  * channel, for a thread not judged yet (whole-threads design 4); the ends that wait for a report between two readings are its `held`.
  */
 import { endsNoWork } from "../../../composer-rules.ts";
-import { listedChannels } from "../../requests/board/board.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
+import { listedChannels } from "../../shared/reading/derived.ts";
 import { type Hex, isRecord, parseObject, refKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";

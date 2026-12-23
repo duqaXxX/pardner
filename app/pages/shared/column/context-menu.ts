@@ -69,8 +69,7 @@ export async function popRowMenu(
   const opening = thread === undefined || (spot.is === "message" && spot.key === spot.thread);
   const entry = opening ? status?.entry(channel, spot.thread) : undefined;
   const own = menuOf(acts, unit !== null && selectedText(unit) !== "");
-  const between: MenuItem[] = own.length > 0 ? [{ is: "separator" }] : [];
-  const items = entry ? [entry, ...between, ...own] : own;
+  const items = entry ? [entry, ...own] : own;
   if (items.length === 0) return;
   const choice = await host.popMenu({ items }).catch(() => null);
   if (entry && status?.pick(channel, spot.thread, choice)) return;

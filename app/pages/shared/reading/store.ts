@@ -5,6 +5,7 @@
  */
 import type { DevicesState, HostApi, Reading } from "../../../host-interface.ts";
 import { answerName } from "./answer-name.ts";
+import { listedChannels } from "./derived.ts";
 import { type History, paging } from "./history.ts";
 import { type Hex, isRecord, type Ref, readBytesId, readHex, refKey, toHex } from "./ids.ts";
 import {
@@ -282,7 +283,8 @@ export function startReading(
     const startEnded =
       next.stopped ||
       (next.loaded &&
-        (reading.channels.size === 0 || (!next.coming.all && !!shown && next.answered.has(shown))));
+        (listedChannels(reading).length === 0 ||
+          (!next.coming.all && !!shown && next.answered.has(shown))));
     const whole: HistoryState = { ...next, startEnded };
     const same = (Object.keys(whole) as (keyof HistoryState)[]).every((k) => whole[k] === held[k]);
     if (reading !== snapshot.reading || !same) snapshot = { reading, history: same ? held : whole };

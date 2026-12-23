@@ -9,7 +9,6 @@ import {
   type Board,
   boardInputs,
   buildBoard,
-  listedChannels,
   moved,
   unreadChannels,
   unreadThreads,
@@ -30,7 +29,7 @@ import {
 import { LIMIT, shownLine, toolSubject } from "../../../app/pages/requests/cards/text.ts";
 import { codePoints, shown } from "../../../app/pages/shared/markdown/marks.ts";
 import type { BotsPresence } from "../../../app/pages/shared/presence.ts";
-import { waiting } from "../../../app/pages/shared/reading/derived.ts";
+import { listedChannels, waiting } from "../../../app/pages/shared/reading/derived.ts";
 import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { setOwn, takeArrangement } from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";

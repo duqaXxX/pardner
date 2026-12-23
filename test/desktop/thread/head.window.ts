@@ -85,7 +85,6 @@ test("the menu offers Delete Thread… beside Status where a device of the perso
   await page.until("globalThis.__menus.length === 1");
   assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label ?? i.is)"), [
     "Status",
-    "separator",
     "Delete Thread…",
   ]);
   // The question says what the thread does when the choice is made: it runs when the menu opens, and no longer when it answers.

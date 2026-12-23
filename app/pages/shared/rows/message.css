@@ -48,6 +48,11 @@
   user-select: none;
 }
 
+/* A call's line is lower than a line of text: under a head it takes 4 more, so that the two do not touch. */
+.pd-msg-head + :is(.pd-call, .pd-fold, .pd-call-record, .pd-call-hook) {
+  margin-top: 4px;
+}
+
 /* A name and a length are another device's text: each is isolated, so that its direction reorders nothing beside it. */
 .pd-msg-name {
   min-width: 0;

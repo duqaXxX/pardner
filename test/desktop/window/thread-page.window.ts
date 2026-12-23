@@ -188,7 +188,7 @@ test("it draws the thread panel whole, with its actions and no close button, und
   const [menu] = (await calls(page, "popMenu")) as { items: { id?: string; is: string }[] }[];
   assert.deepEqual(
     menu?.items.map((item) => item.id ?? item.is),
-    ["submenu", "separator", "attach", "separator", "delete"],
+    ["submenu", "attach", "delete"],
   );
   assert.deepEqual(
     buttons.filter((name) => /Close|Search/.test(name)),
@@ -629,7 +629,7 @@ test("a thread the person cannot delete still has its menu, with `Status` and `A
   const [menu] = (await calls(page, "popMenu")) as { items: { id?: string; is: string }[] }[];
   assert.deepEqual(
     menu?.items.map((item) => item.id ?? item.is),
-    ["submenu", "separator", "attach"],
+    ["submenu", "attach"],
   );
 });
 
