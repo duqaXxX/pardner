@@ -94,7 +94,8 @@ final class DailyFlowTests: XCTestCase {
 
     @MainActor
     private func need(_ element: XCUIElement, _ what: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
-        // With what the app shows, which a hosted runner keeps no picture of: the data is the test's own.
+        // With what the app shows, which a hosted runner keeps no picture of: the data is the test's own, but the bot's
+        // name, which is the machine's host name.
         XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "not there: \(what ?? element.description)\n\(XCUIApplication().debugDescription)", file: file, line: line)
     }
 
