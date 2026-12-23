@@ -8,7 +8,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:Monitor,TaskStop\nmax_results: 2"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
       "message": false,
@@ -26,7 +33,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:Monitor,TaskStop\nmax_results: 2"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
       "message": false,
@@ -44,7 +58,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
       "message": false,
@@ -61,8 +82,16 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+      },
       "details": "Running in background",
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
       "message": false,
@@ -80,6 +109,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 12; echo done"
+      },
       "details": "$ sleep 12; echo done",
       "fold": [
        "Ran {n} shell command",
@@ -87,6 +119,7 @@
       ],
       "folded": null,
       "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -101,7 +134,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 12; echo done"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -109,6 +146,7 @@
       ],
       "folded": null,
       "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -124,14 +162,21 @@
      "update": {
       "agent": "Run sleep 20 and reply ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -143,15 +188,22 @@
      "update": {
       "agent": "Run sleep 20 and reply ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-5-5",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -163,15 +215,22 @@
      "update": {
       "agent": "Run sleep 20 and reply ok",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 1,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-5-5",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -231,8 +290,16 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+       },
        "details": "Running in background",
+       "fold": [
+        "Called {n} tool",
+        "Called {n} tools"
+       ],
        "folded": null,
        "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
        "message": false,
@@ -246,7 +313,11 @@
       },
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 12; echo done"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -254,6 +325,7 @@
        ],
        "folded": null,
        "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -266,15 +338,22 @@
       {
        "agent": "Run sleep 20 and reply ok",
        "agentType": "general-purpose",
+       "background": true,
        "calls": 1,
        "details": "Running in background",
+       "fold": [
+        "Started {n} agent",
+        "Started {n} agents"
+       ],
        "folded": null,
        "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+       "kind": "agent",
        "message": false,
        "model": "claude-haiku-5-5",
        "name": "Agent",
        "output": null,
        "preview": null,
+       "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
        "startedAt": 0,
        "status": "in_progress",
        "task": true,
@@ -300,7 +379,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "task_id: b2p882lpn"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
       "message": false,
@@ -319,6 +405,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-b2p882lpn",
       "message": false,
@@ -337,6 +427,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-b2p882lpn",
       "message": false,
@@ -354,7 +448,15 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "task_id: b2p882lpn",
+       "output": "{\"message\":\"Successfully stopped task: b2p882lpn (echo tick one; sleep 6; echo tick two; sleep 600)\",\"task_id\":\"b2p882lpn\",\"task_type\":\"local_bash\",\"command\":\"echo tick one; sleep 6; echo tick two; sleep 600\"}"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
       "message": false,
@@ -424,6 +526,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bhrffi78m",
       "message": false,
@@ -442,6 +548,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bhrffi78m",
       "message": false,
@@ -503,6 +613,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bs3hc2suu",
       "message": false,
@@ -521,6 +635,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a5c51d4eb4f3f9602",
       "message": false,
@@ -539,6 +657,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a5c51d4eb4f3f9602",
       "message": false,
@@ -613,7 +735,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:Monitor,TaskStop\nmax_results: 2"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
      "message": false,
@@ -631,7 +760,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:Monitor,TaskStop\nmax_results: 2"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
      "message": false,
@@ -649,7 +785,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
@@ -666,8 +809,16 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+     },
      "details": "Running in background",
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
@@ -685,6 +836,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 12; echo done"
+     },
      "details": "$ sleep 12; echo done",
      "fold": [
       "Ran {n} shell command",
@@ -692,6 +846,7 @@
      ],
      "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -706,7 +861,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 12; echo done"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -714,6 +873,7 @@
      ],
      "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -729,14 +889,21 @@
     "update": {
      "agent": "Run sleep 20 and reply ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -748,15 +915,22 @@
     "update": {
      "agent": "Run sleep 20 and reply ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -768,15 +942,22 @@
     "update": {
      "agent": "Run sleep 20 and reply ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -836,7 +1017,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "task_id: b2p882lpn"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
      "message": false,
@@ -853,8 +1041,42 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
+     "folded": null,
+     "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
+     "message": false,
+     "name": "Monitor",
+     "output": "Stopped",
+     "preview": null,
+     "startedAt": null,
+     "status": "complete",
+     "task": true,
+     "title": "Monitor: echo tick one; sleep 6; echo tick two; sleep 600"
+    }
+   },
+   {
+    "call": "task",
+    "update": {
+     "agent": null,
+     "background": true,
+     "calls": 0,
+     "detail": {
+      "input": "command: echo tick one; sleep 6; echo tick two; sleep 600\ndescription: ticks\ntimeout_ms: 660000"
+     },
+     "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
@@ -872,25 +1094,15 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "task_id: b2p882lpn",
+      "output": "{\"message\":\"Successfully stopped task: b2p882lpn (echo tick one; sleep 6; echo tick two; sleep 600)\",\"task_id\":\"b2p882lpn\",\"task_type\":\"local_bash\",\"command\":\"echo tick one; sleep 6; echo tick two; sleep 600\"}"
+     },
      "details": null,
-     "folded": null,
-     "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
-     "message": false,
-     "name": "Monitor",
-     "output": "Stopped",
-     "preview": null,
-     "startedAt": null,
-     "status": "complete",
-     "task": true,
-     "title": "Monitor: echo tick one; sleep 6; echo tick two; sleep 600"
-    }
-   },
-   {
-    "call": "task",
-    "update": {
-     "agent": null,
-     "calls": 0,
-     "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
      "message": false,
@@ -943,7 +1155,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 12; echo done"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -951,6 +1167,7 @@
      ],
      "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -965,7 +1182,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 12; echo done"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -973,6 +1194,7 @@
      ],
      "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Sleep 12 seconds then print done\" completed (exit code 0)",
@@ -1018,15 +1240,22 @@
     "update": {
      "agent": "Run sleep 20 and reply ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -1038,15 +1267,22 @@
     "update": {
      "agent": "Run sleep 20 and reply ok",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-5-5",
      "name": "Agent",
      "output": "ok",
      "preview": null,
+     "run": "624d698b-dc06-4c4e-9ed1-652f3fd3c35d/a5c51d4eb4f3f9602",
      "startedAt": 0,
      "status": "complete",
      "task": true,

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Translator } from "../../src/agent/claude/translate.ts";
-import type { QuestionRequest, SessionEvent } from "../../src/agent/seam.ts";
+import type {
+  AgentRecord,
+  QuestionRequest,
+  RecordEntry,
+  SessionEvent,
+} from "../../src/agent/seam.ts";
 
 // The shapes below are those measured on Claude Code 2.1.304 with SDK 0.3.304 (2026-10-21,
 // `actions/scripts/2026-10-21-measure-420-*.ts`); the content is synthetic.
@@ -544,4 +549,273 @@ test("P52 and P53 are broken by a missing hook, a prefix left on, another call's
   assert.equal(judgeAgentHookFailures([bashCall("c1", null), ...BOTH("c1")]).caused, false);
   assert.equal(judgeHookFailures([bashCall("c2", "a1"), ...BOTH("c2")]).caused, false);
   assert.equal(judgeHookFailures([]).caused, false);
+});
+
+// P54: a subagent that writes, edits and launches its own agent, is sent a message while it runs
+// and another once it ended; its session's events, its record as read and the record's lines.
+const SENT = { running: "Also run echo SWIFT.", ended: "Run echo TERN." };
+const event = (fields: object) => fields as SessionEvent;
+const agentTask = (taskId: string, callId: string, parentTaskId: string | null = null) =>
+  event({
+    type: "task_started",
+    taskId,
+    run: `s/${taskId}`,
+    kind: "subagent",
+    callId,
+    background: true,
+    parentTaskId,
+  });
+const taskOver = (taskId: string) => event({ type: "task_ended", taskId });
+const used = (
+  callId: string,
+  toolName: string,
+  input: object,
+  parentCallId: string | null = "L",
+  isError = false,
+): SessionEvent[] => {
+  const run = parentCallId === null ? {} : { run: "s/a1" };
+  return [
+    event({ type: "call_started", callId, toolName, input, parentCallId, ...run }),
+    event({ type: "call_ended", callId, isError, parentCallId, ...run }),
+  ];
+};
+const SEND = (callId: string, message: string, to = "a1", isError = false) =>
+  used(callId, "SendMessage", { to, message }, null, isError);
+const LAUNCH = used("L", "Agent", { prompt: "Do the steps." }, null);
+const RUN_EVENTS: SessionEvent[] = [
+  ...LAUNCH,
+  agentTask("a1", "L"),
+  ...used("b1", "Bash", { command: "ping" }),
+  ...used("w1", "Write", { file_path: "/w/bird.txt", content: "alpha\n" }),
+  ...used("e1", "Edit", { file_path: "/w/bird.txt", old_string: "alpha", new_string: "delta" }),
+  ...used("n1", "Agent", { prompt: "Reply WREN." }),
+  agentTask("a2", "n1", "a1"),
+  taskOver("a2"),
+  ...SEND("m1", SENT.running),
+  ...used("b2", "Bash", { command: "echo SWIFT" }),
+  taskOver("a1"),
+  ...SEND("m2", SENT.ended),
+  ...used("b3", "Bash", { command: "echo TERN" }),
+  taskOver("a1"),
+];
+type CallEntry = Extract<RecordEntry, { type: "call" }>;
+const entry = (callId: string, over: Partial<CallEntry> = {}, change: object | null = null) =>
+  ({
+    type: "call",
+    callId,
+    toolName: "Bash",
+    input: {},
+    result: { isError: false, output: "x", fileChange: change, model: null },
+    ...over,
+  }) as CallEntry;
+const CREATED = { path: "/w/bird.txt", kind: "created", hunks: [], content: "alpha\n" };
+const EDITED = {
+  path: "/w/bird.txt",
+  kind: "edited",
+  content: null,
+  hunks: [{ oldStart: 0, newStart: 0, lines: ["-alpha", "+delta"], unnumbered: true }],
+};
+const NESTED = { name: "d", type: null, effort: null, run: "s/a2" };
+const RECORD: AgentRecord = {
+  entries: [
+    { type: "prompt", text: "Do the steps." },
+    entry("b1"),
+    entry("w1", {}, CREATED),
+    entry("e1", {}, EDITED),
+    entry("n1", { agent: NESTED, background: true }),
+    { type: "instruction", text: SENT.running },
+    entry("b2"),
+    { type: "text", text: "READY" },
+    { type: "instruction", text: SENT.ended },
+    entry("b3"),
+    { type: "text", text: "AGAIN" },
+  ],
+  tokens: 2 * 117,
+  start: 1,
+  end: 2,
+  model: "m",
+  effort: "medium",
+  folder: "/w",
+};
+const USAGE = {
+  input_tokens: 2,
+  cache_creation_input_tokens: 10,
+  cache_read_input_tokens: 100,
+  output_tokens: 5,
+};
+const request = (id: string, usage: object = USAGE, content: object[] = []) => ({
+  type: "assistant",
+  message: { id, usage, content },
+});
+// A request's usage repeats on each entry of its message.
+const RAW = [request("m1"), request("m1"), request("m2")];
+const judged = async (
+  over: { events?: SessionEvent[]; record?: AgentRecord | null; raw?: unknown[] } = {},
+) =>
+  (await scenes()).judgeAgentRecord(
+    over.events ?? RUN_EVENTS,
+    over.record === undefined ? RECORD : over.record,
+    over.raw ?? RAW,
+    "/w",
+  );
+const NO_RESULT_KEPT = { Agent: false, Bash: false, Edit: false, Write: false };
+
+test("P54 holds when the record gives everything the window reads", async () => {
+  const seen = await judged();
+  assert.deepEqual([seen.caused, seen.holds, seen.detail], [true, true, ""]);
+  assert.deepEqual(seen.seen, { toolUseResult: NO_RESULT_KEPT });
+});
+
+test("P54 says which tools' results the record keeps `toolUseResult` for", async () => {
+  const content = [{ type: "tool_use", id: "n1", name: "Agent" }];
+  const answer = {
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id: "n1" }] },
+    toolUseResult: { agentId: "a2" },
+  };
+  const seen = await judged({ raw: [...RAW, request("m2", USAGE, content), answer] });
+  assert.deepEqual(seen.seen, { toolUseResult: { ...NO_RESULT_KEPT, Agent: true } });
+});
+
+test("P54 judges the Write and the Edit by the words the stream gave them, whatever the model chose", async () => {
+  const worded = RUN_EVENTS.map((event) => {
+    if (event.type !== "call_started") return event;
+    if (event.callId === "w1") return { ...event, input: { ...event.input, content: "Alpha.\n" } };
+    if (event.callId === "e1") {
+      return { ...event, input: { ...event.input, old_string: "Alpha\n", new_string: "gamma\n" } };
+    }
+    return event;
+  });
+  const record = ofCall("w1", {
+    result: {
+      isError: false,
+      output: "x",
+      fileChange: { ...CREATED, content: "Alpha.\n" },
+      model: null,
+    },
+  });
+  const edited = { ...EDITED, hunks: [{ ...EDITED.hunks[0], lines: ["-Alpha", "+gamma"] }] };
+  const seen = await judged({
+    events: worded,
+    record: {
+      ...record,
+      entries: record.entries.map((one) =>
+        one.type === "call" && one.callId === "e1"
+          ? { ...one, result: { isError: false, output: "x", fileChange: edited, model: null } }
+          : one,
+      ) as AgentRecord["entries"],
+    },
+  });
+  assert.deepEqual([seen.caused, seen.holds, seen.detail], [true, true, ""]);
+});
+
+/** The record with each entry `change` picks replaced, or dropped when it gives null. */
+const changed = (change: (entry: RecordEntry) => RecordEntry | null | undefined): AgentRecord => ({
+  ...RECORD,
+  entries: RECORD.entries.flatMap((one) => {
+    const next = change(one);
+    return next === null ? [] : [next ?? one];
+  }),
+});
+const ofCall = (callId: string, over: object) =>
+  changed((one) =>
+    one.type === "call" && one.callId === callId ? { ...one, ...over } : undefined,
+  );
+const told = (message: string, text: string | null) =>
+  changed((one) =>
+    one.type === "instruction" && one.text === message
+      ? text === null
+        ? null
+        : { ...one, text }
+      : undefined,
+  );
+const WRAPPED = (words: string) =>
+  `The coordinator sent this while you were working:\n${words}\n\nAddress it.`;
+
+test("P54 is broken by any part the record does not give, and says which", async () => {
+  const unnamed = (type: string) =>
+    RUN_EVENTS.map((one) =>
+      one.type === type && "parentCallId" in one ? event({ ...one, run: undefined }) : one,
+    );
+  const { output_tokens: output, ...renamed } = USAGE;
+  const result = { isError: false, output: "x", fileChange: null, model: null };
+  const cases: [string, Parameters<typeof judged>[0]][] = [
+    ["prompt", { record: changed((one) => (one.type === "prompt" ? null : undefined)) }],
+    ["prompt", { record: { ...RECORD, entries: [...RECORD.entries].reverse() } }],
+    ["running message", { record: told(SENT.running, null) }],
+    ["running message", { record: told(SENT.running, WRAPPED(SENT.running)) }],
+    ["ended message", { record: told(SENT.ended, null) }],
+    // A wrapper Claude Code changed is not taken off: the words are inside, and it is not them.
+    ["ended message", { record: told(SENT.ended, WRAPPED(SENT.ended)) }],
+    ["calls", { record: ofCall("b3", { result: null }) }],
+    [
+      "calls",
+      { record: changed((one) => (one.type === "call" && one.callId === "b1" ? null : undefined)) },
+    ],
+    // No `agent_id`: the subagent ran and its events name no run.
+    ["runs", { events: unnamed("call_started") }],
+    ["runs", { events: unnamed("call_ended") }],
+    ["write", { record: ofCall("w1", { result }) }],
+    ["edit", { record: ofCall("e1", { result }) }],
+    ["nested run", { record: ofCall("n1", { agent: { ...NESTED, run: null, awaited: true } }) }],
+    ["nested run", { record: ofCall("n1", { agent: { ...NESTED, run: "s/other" } }) }],
+    ["background", { record: ofCall("n1", { background: undefined }) }],
+    ["texts", { record: changed((one) => (one.type === "text" ? null : undefined)) }],
+    ["tokens", { record: { ...RECORD, tokens: 2 * 112 } }],
+    // A sub-key of `usage` under another name: the reader's sum is short and the judge's is too.
+    [
+      "tokens",
+      {
+        record: { ...RECORD, tokens: 2 * 112 },
+        raw: [
+          request("m1", { ...renamed, out: output }),
+          request("m2", { ...renamed, out: output }),
+        ],
+      },
+    ],
+    ["tokens", { record: { ...RECORD, tokens: 0 }, raw: [] }],
+    ["times", { record: { ...RECORD, end: null } }],
+    ["model", { record: { ...RECORD, model: null } }],
+    ["effort", { record: { ...RECORD, effort: null } }],
+    ["folder", { record: { ...RECORD, folder: "/elsewhere" } }],
+  ];
+  for (const [part, over] of cases) {
+    const seen = await judged(over);
+    assert.deepEqual([seen.caused, seen.holds], [true, false], part);
+    const missing = seen.detail.replace("the record does not give: ", "").split(", ");
+    assert.ok(missing.includes(part), `${part}: ${seen.detail}`);
+  }
+  const unread = await judged({ record: null });
+  assert.deepEqual([unread.caused, unread.holds], [true, false]);
+  assert.match(unread.detail, /no record/);
+});
+
+test("P54 is not caused when the model skipped a step or a message", async () => {
+  const without = (...callIds: string[]) =>
+    RUN_EVENTS.filter((one) => !("callId" in one && callIds.includes(String(one.callId))));
+  const replaced = (callId: string, events: SessionEvent[]) => {
+    const at = RUN_EVENTS.findIndex((one) => "callId" in one && one.callId === callId);
+    return [...RUN_EVENTS.slice(0, at), ...events, ...RUN_EVENTS.slice(at + 2)];
+  };
+  // The first message sent only once the subagent had ended.
+  const late = [...without("m1"), ...SEND("m1", SENT.running)];
+  const cases: [RegExp, SessionEvent[]][] = [
+    [/no subagent/, []],
+    [/no subagent/, RUN_EVENTS.filter((one) => one !== LAUNCH[0])],
+    [/did not end/, RUN_EVENTS.filter((one) => one.type !== "task_ended")],
+    [/while the subagent ran/, without("m1")],
+    [/while the subagent ran/, replaced("m1", SEND("m1", SENT.running, "a2"))],
+    [/while the subagent ran/, replaced("m1", SEND("m1", SENT.running, "a1", true))],
+    [/while the subagent ran/, late.filter((one) => !("callId" in one && one.callId === "m2"))],
+    [/once it had ended/, without("m2")],
+    [/Write/, without("w1")],
+    [/Edit/, without("e1")],
+    [/Agent/, without("n1")],
+    [/Edit/, replaced("e1", used("e1", "Edit", {}, "L", true))],
+  ];
+  for (const [why, events] of cases) {
+    const seen = await judged({ events });
+    assert.deepEqual([seen.caused, seen.holds], [false, false], String(why));
+    assert.match(seen.detail, why);
+  }
 });

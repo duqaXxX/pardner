@@ -9,6 +9,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
       "message": false,
@@ -27,11 +31,15 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
       "message": false,
       "name": "advisor",
-      "output": "advisor_redacted_result",
+      "output": null,
       "preview": null,
       "startedAt": null,
       "status": "complete",
@@ -44,6 +52,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\""
+      },
       "details": "$ python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\"",
       "fold": [
        "Ran {n} shell command",
@@ -51,6 +62,7 @@
       ],
       "folded": null,
       "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -66,6 +78,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\"",
+       "output": "True"
+      },
       "details": "$ python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\"",
       "fold": [
        "Ran {n} shell command",
@@ -73,6 +89,7 @@
       ],
       "folded": null,
       "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "True",
@@ -157,6 +174,10 @@
      "agent": null,
      "calls": 0,
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
      "message": false,
@@ -175,11 +196,15 @@
      "agent": null,
      "calls": 0,
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
      "message": false,
      "name": "advisor",
-     "output": "advisor_redacted_result",
+     "output": null,
      "preview": null,
      "startedAt": null,
      "status": "complete",
@@ -192,6 +217,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\""
+     },
      "details": "$ python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\"",
      "fold": [
       "Ran {n} shell command",
@@ -199,6 +227,7 @@
      ],
      "folded": null,
      "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -214,6 +243,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\"",
+      "output": "True"
+     },
      "details": "$ python3 -c \"n=2147483647; print(all(n % d for d in range(2, 46341)))\"",
      "fold": [
       "Ran {n} shell command",
@@ -221,6 +254,7 @@
      ],
      "folded": null,
      "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "True",

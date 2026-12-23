@@ -1,18 +1,20 @@
 /**
  * What opens a file of a conversation or a thread in the viewer:
- * the click on a message's file, on one of a call's images and on a call's path. A sent file's target is built as the viewer's
- * arrows find it again among the thread's files (`neighbourOf`).
+ * the click on a message's file, on one of a call's images and on a call's path, and on an agent's step, which shows the agent,
+ * for the same bots. A sent file's target is built as the viewer's arrows find it again among the thread's files
+ * (`neighbourOf`).
  */
 import { type Hex, refOfKey } from "../../shared/reading/ids.ts";
 import type { FileInfo, Message } from "../../shared/reading/message.ts";
 import type { WorkLine } from "../../shared/reading/thread.ts";
+import type { OpenAgent } from "../agent/content.ts";
 import { sentFile, type ViewerTarget } from "./model.ts";
 
-/** One for a device list of a pairing: with none, no file and no path is clickable. */
+/** One for a device list of a pairing: with none, no file, no path and no agent's step is clickable. */
 export interface Openers {
   /** The viewer's `open`. */
   readonly open: (target: ViewerTarget) => void;
-  /** The person's active bots, whose calls' paths open. */
+  /** The person's active bots, whose calls' paths and agents' steps open. */
   readonly bots: ReadonlySet<Hex>;
   /** Every active device of the person's account, bots included: a text file one of them sent shows its first lines on its card. */
   readonly devices: ReadonlySet<Hex>;
@@ -59,3 +61,11 @@ export function pathOpens(
     return undefined;
   return () => opens.open({ from: "call", channel, root, bot, path, lineEnd: line.ended });
 }
+
+/** The click on the step of the agent of `line`: none unless it is an active bot's, since the view it shows asks that bot. */
+export const agentOpens = (
+  opens: Openers | undefined,
+  open: OpenAgent | undefined,
+  line: WorkLine,
+): (() => void) | undefined =>
+  open && opens?.bots.has(line.ref.device) ? () => open(line) : undefined;

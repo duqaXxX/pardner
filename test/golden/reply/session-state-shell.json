@@ -8,6 +8,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 25"
+      },
       "details": "$ sleep 25",
       "fold": [
        "Ran {n} shell command",
@@ -15,6 +18,7 @@
       ],
       "folded": null,
       "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -29,7 +33,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 25"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -37,6 +45,7 @@
       ],
       "folded": null,
       "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -58,7 +67,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 25"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -66,6 +79,7 @@
        ],
        "folded": null,
        "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -94,6 +108,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-barbmqsk1",
       "message": false,
@@ -112,6 +130,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-barbmqsk1",
       "message": false,
@@ -168,6 +190,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25"
+     },
      "details": "$ sleep 25",
      "fold": [
       "Ran {n} shell command",
@@ -175,6 +200,7 @@
      ],
      "folded": null,
      "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -189,7 +215,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -197,6 +227,7 @@
      ],
      "folded": null,
      "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -217,7 +248,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -225,6 +260,7 @@
      ],
      "folded": null,
      "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -239,7 +275,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -247,6 +287,7 @@
      ],
      "folded": null,
      "id": "toolu_01EW2531ZDptrHYYHXJxmz55",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Wait 25 seconds in background\" completed (exit code 0)",

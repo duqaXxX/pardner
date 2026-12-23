@@ -2,8 +2,8 @@
  * The hidden Panels channel: one channel of the person's alone, found or made the first time a panel
  * asks for it and named in the arrangement beside the sections, through which the panels' requests and answers travel so that no other
  * member of a channel holds their key. The main window finds or makes it, and gives an issue window the resolved channel. A thread's window
- * (#115) holds an exchange too, but never goes through this gate: its files and calls' paths are asked in their own channel, and it has
- * none of the rights the gate takes.
+ * (#115) holds an exchange too, and makes no channel: its files and calls' paths are asked in their own channel, and what an agent's view
+ * asks (#617) in the Panels channel already made (`namedChannel`).
  */
 import { type HostApi, PANELS_NAME, type Results } from "../../../host-interface.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -28,6 +28,36 @@ export interface PanelsGate {
   /** Whether a request may go to `channel` now: it is the Panels channel and the person is still its one member. */
   allows(channel: Hex): Promise<boolean>;
 }
+
+/**
+ * The gate of a window that is given its Panels channel and makes none (a New issue window): that channel alone, while the person is
+ * its one member.
+ */
+export const givenChannel = (host: Pick<HostApi, "aloneIn">, channel: Hex): PanelsGate => ({
+  target: async () => ({ is: "channel", channel }),
+  // A link that cannot answer is a no.
+  allows: async (asked) =>
+    asked === channel && (await host.aloneIn({ channel }).catch(() => false)),
+});
+
+/**
+ * The gate of a thread's own window, which makes no channel: the Panels channel the arrangement names, while the person is its one
+ * member; with none named, `sentence` stands in place of the content.
+ */
+export const namedChannel = (
+  host: Pick<HostApi, "aloneIn">,
+  reading: Pick<ReadingStore, "snapshot">,
+  sentence: string,
+): PanelsGate => {
+  const named = () => reading.snapshot().reading.arrangement.panels;
+  return {
+    target: async () => {
+      const channel = named();
+      return channel ? { is: "channel", channel } : { is: "unavailable", sentence };
+    },
+    allows: async (asked) => asked === named() && givenChannel(host, asked).allows(asked),
+  };
+};
 
 /**
  * Whether what the reading holds of `channel` is panel traffic alone: its name (a light start delivers a channel not shown nothing else),

@@ -8,6 +8,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "ls"
+      },
       "details": "$ ls",
       "fold": [
        "Ran {n} shell command",
@@ -15,6 +18,7 @@
       ],
       "folded": null,
       "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -30,6 +34,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "ls",
+       "output": "notes.txt"
+      },
       "details": "$ ls",
       "fold": [
        "Ran {n} shell command",
@@ -37,6 +45,7 @@
       ],
       "folded": null,
       "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "notes.txt",
@@ -59,6 +68,7 @@
       ],
       "folded": null,
       "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": null,
@@ -82,6 +92,7 @@
       ],
       "folded": null,
       "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": "1 alpha",
@@ -142,6 +153,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "ls"
+     },
      "details": "$ ls",
      "fold": [
       "Ran {n} shell command",
@@ -149,6 +163,7 @@
      ],
      "folded": null,
      "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -164,6 +179,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "ls",
+      "output": "notes.txt"
+     },
      "details": "$ ls",
      "fold": [
       "Ran {n} shell command",
@@ -171,6 +190,7 @@
      ],
      "folded": null,
      "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "notes.txt",
@@ -193,6 +213,7 @@
      ],
      "folded": null,
      "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": null,
@@ -216,6 +237,7 @@
      ],
      "folded": null,
      "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": "1 alpha",

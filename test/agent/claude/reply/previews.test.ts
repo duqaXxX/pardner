@@ -45,16 +45,16 @@ function lines(body: string | undefined): string[] {
   return (body ?? "").split("\n");
 }
 
-test("a new file shows its first ten lines as the terminal", () => {
+test("a new file shows its lines numbered, past the terminal's first ten", () => {
   const [first] = results("edit-write");
   assert.ok(first !== undefined);
   const [name, change] = first;
   assert.equal(name, "Write");
-  const numbered = Array.from({ length: 10 }, (_, i) => `${String(i + 1).padStart(2)} ${i + 1}`);
+  const numbered = Array.from({ length: 15 }, (_, i) => `${String(i + 1).padStart(2)} ${i + 1}`);
   assert.deepEqual(preview(name, change, CWD), {
     title: "Write(new.txt)",
     summary: "Wrote 15 lines to new.txt",
-    body: `${numbered.join("\n")}\n… +5 lines`,
+    body: numbered.join("\n"),
     language: "",
     plain: false,
     record: false,
@@ -257,6 +257,31 @@ test("an empty new file is a preview with no line", () => {
   });
 });
 
+const created = (content: string) => preview("Write", { ...CREATED, content }, CWD)?.body ?? "";
+
+test("a new file's preview holds 200 lines, and counts those past them", () => {
+  const file = (count: number) =>
+    Array.from({ length: count }, (_, i) => `row ${i + 1}`).join("\n");
+  const whole = lines(created(file(200)));
+  assert.equal(whole.length, 200);
+  assert.equal(whole.at(-1), "200 row 200");
+  const over = lines(created(file(201)));
+  assert.deepEqual(over.slice(199), ["200 row 200", "… +1 line"]);
+  assert.equal(lines(created(file(5000))).at(-1), "… +4800 lines");
+});
+
+test("a new file's preview holds 20,000 characters, cut at a line's end where one fits", () => {
+  const rows = Array.from({ length: 150 }, () => "x".repeat(400)).join("\n");
+  const body = created(rows);
+  assert.ok(body.length <= 20_000);
+  assert.match(body, /x\n… \+\d+ lines$/);
+  assert.equal(lines(body).length - 1 + Number(body.match(/\+(\d+)/)?.[1]), 150);
+  // One line past the room, as a minified file has: cut between characters and numbered still.
+  const one = created("y".repeat(50_000));
+  assert.equal(one, `1 ${"y".repeat(19_997)}…`);
+  assert.match(created(`${"y".repeat(50_000)}\nz\n`), /^1 y+…\n… \+1 line$/);
+});
+
 test("a line under a sign no hunk has falls back to the generic line", () => {
   const hunks = [{ oldStart: 1, newStart: 1, lines: ["-a", "~b"] }];
   assert.equal(preview("Edit", { ...EDITED, hunks }, CWD), null);
@@ -319,4 +344,33 @@ test("a plan preview is only for the measured shape of ExitPlanMode", () => {
   assert.equal(proposedPlan("ExitPlanMode", { plan: 3 }), null);
   // an extra key would be hidden behind the preview: the input is shown whole instead
   assert.equal(proposedPlan("ExitPlanMode", { plan: "x", allowedPrompts: [] }), null);
+});
+
+test("the kind of Claude's steps: declared for the shell, the read, the message and the skill, derived for the writes and agents", () => {
+  const kinds = (...names: string[]) => names.map((name) => CLAUDE_PREVIEWS.kindOf(name));
+  assert.deepEqual(kinds("Bash", "Read", "Skill", "SendMessage"), [
+    "shell",
+    "read",
+    "skill",
+    "message",
+  ]);
+  assert.deepEqual(kinds("Edit", "Write", "NotebookEdit"), ["write", "write", "write"]);
+  assert.deepEqual(kinds("Agent", "WebFetch"), ["agent", null]);
+});
+
+test("a skill's step shows its args, and a message its words to read, with no result", () => {
+  assert.deepEqual(CLAUDE_PREVIEWS.detailInput("Skill", { skill: "review", args: "the diff" }), {
+    input: "the diff",
+  });
+  assert.equal(CLAUDE_PREVIEWS.detailInput("Skill", { skill: "review" }), null);
+  // Recorded: `subagent-message-auto.jsonl`, the message under `message`.
+  assert.deepEqual(CLAUDE_PREVIEWS.detailInput("SendMessage", { to: "main", message: "halfway" }), {
+    input: "halfway",
+    prose: true,
+  });
+  assert.equal(CLAUDE_PREVIEWS.keepsResult("Skill"), "none");
+  assert.equal(CLAUDE_PREVIEWS.keepsResult("SendMessage"), "none");
+  assert.equal(CLAUDE_PREVIEWS.keepsResult("Read"), "failure");
+  assert.equal(CLAUDE_PREVIEWS.keepsResult("Agent"), "none");
+  assert.equal(CLAUDE_PREVIEWS.keepsResult("Bash"), "all");
 });

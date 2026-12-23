@@ -8,14 +8,21 @@
      "update": {
       "agent": "Run sleep 15",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -27,15 +34,22 @@
      "update": {
       "agent": "Run sleep 15",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+      "kind": "agent",
       "message": false,
       "model": "claude-sonnet-5-5",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -54,15 +68,22 @@
       {
        "agent": "Run sleep 15",
        "agentType": "general-purpose",
+       "background": true,
        "calls": 0,
        "details": "Running in background",
+       "fold": [
+        "Started {n} agent",
+        "Started {n} agents"
+       ],
        "folded": null,
        "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+       "kind": "agent",
        "message": false,
        "model": "claude-sonnet-5-5",
        "name": "Agent",
        "output": null,
        "preview": null,
+       "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
        "startedAt": 0,
        "status": "in_progress",
        "task": true,
@@ -86,6 +107,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 15"
+      },
       "details": "$ sleep 15",
       "fold": [
        "Ran {n} shell command",
@@ -93,6 +117,7 @@
       ],
       "folded": null,
       "id": "toolu_01A4furTtJv1qPZ8McHZzJzU",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -108,6 +133,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 15"
+      },
       "details": "$ sleep 15",
       "fold": [
        "Ran {n} shell command",
@@ -115,6 +143,7 @@
       ],
       "folded": null,
       "id": "toolu_01A4furTtJv1qPZ8McHZzJzU",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Wait 15 seconds",
@@ -130,6 +159,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 15",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ sleep 15",
       "fold": [
        "Ran {n} shell command",
@@ -137,6 +170,7 @@
       ],
       "folded": null,
       "id": "toolu_01A4furTtJv1qPZ8McHZzJzU",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -153,6 +187,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a04b29a98c245a875",
       "message": false,
@@ -171,6 +209,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a04b29a98c245a875",
       "message": false,
@@ -227,14 +269,21 @@
     "update": {
      "agent": "Run sleep 15",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -246,15 +295,22 @@
     "update": {
      "agent": "Run sleep 15",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+     "kind": "agent",
      "message": false,
      "model": "claude-sonnet-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -272,15 +328,22 @@
     "update": {
      "agent": "Run sleep 15",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+     "kind": "agent",
      "message": false,
      "model": "claude-sonnet-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -292,15 +355,22 @@
     "update": {
      "agent": "Run sleep 15",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+     "kind": "agent",
      "message": false,
      "model": "claude-sonnet-5-5",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -312,15 +382,22 @@
     "update": {
      "agent": "Run sleep 15",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
+     "kind": "agent",
      "message": false,
      "model": "claude-sonnet-5-5",
      "name": "Agent",
      "output": "ok",
      "preview": null,
+     "run": "2c683dd7-4ddc-4885-9dd3-6b8244364135/a04b29a98c245a875",
      "startedAt": 0,
      "status": "complete",
      "task": true,

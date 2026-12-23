@@ -84,7 +84,7 @@ export interface Reply {
 
 export function exchangeRig(
   t: TestContext,
-  options: { retryMs?: number; githubPanel?: boolean } = {},
+  options: { retryMs?: number; githubPanel?: boolean; deletes?: "at-close" } = {},
 ) {
   const fake = fakeHost({
     aloneIn: true,
@@ -139,6 +139,7 @@ export function exchangeRig(
     link,
     githubPanel: () => githubPanel,
     retryMs: options.retryMs ?? 1,
+    ...(options.deletes && { deletes: options.deletes }),
   });
   t.after(() => {
     exchange.stop();

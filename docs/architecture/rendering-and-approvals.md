@@ -35,7 +35,7 @@ left unfinished does not hide the next turn's text.
 | `text` | the same in a top-level `assistant` record whose message id no `message_start` announced; a subagent's gives none | the text, where it arrives, a paragraph apart from text before it (note 1) |
 | `call_started` with no parent call | a `tool_use` or `server_tool_use` block | a new tool line, in progress, titled `Name: first string argument`, or with its description for a command (`Previews.described`), as the terminal titles its line. [More](#call_started-with-no-parent-call) |
 | the same with `parentCallId` set, from the record's `parent_tool_use_id` (a subagent, or a skill run in a forked context) | the same blocks | the parent's line counts the subagent's calls and holds its latest ones; for a subagent in the background the line only counts them, its steps are not shown while it works (note 2) |
-| `call_ended` for a line | a `tool_result` or `advisor_tool_result` block; `images` are the base64 image blocks of the result's `content` list with an `image/` media type; `model` is `resolvedModel` of the Agent call's `tool_use_result` when it differs from the main thread's last `message.model` | the line completes, or shows an error with the output's first line when `isError`; a line whose task already ended as stopped keeps `Stopped` |
+| `call_ended` for a line | a `tool_result` or `advisor_tool_result` block; `images` are the base64 image blocks of the result's `content` list with an `image/` media type; `model` is `resolvedModel` of the Agent call's `tool_use_result`; `background` is set when its `tool_use_result` has a `backgroundTaskId` | the line completes, or shows an error with the output's first line when `isError` (a failed command's line: its first and last lines that hold text); a line whose task already ended as stopped keeps `Stopped` |
 | `task_started` | a `system` record of subtype `task_started`; `agentType` is its `subagent_type`, `background` its `is_backgrounded` | for a tool call, nothing yet; a task's line once the call's result arrives with the task still running (note 3). For a task in the background, its call's line becomes the task's, `Running in background`, and for an agent it carries `agent`, the task the agent was given (note 2) |
 | `task_progress` | subtype `task_progress` | the line shows the task's description |
 | `task_ended`, a terminal `task_updated` | subtype `task_notification`; subtype `task_updated` whose patch names the status `completed`, `failed`, `stopped` or `killed` | the line completes, shows an error when the task failed, or completes with `Stopped`. The status is a `TaskOutcome` of the seam (`completed`, `failed`, `stopped`, `killed`); the Claude translator maps any other word of a notification to `completed` |
@@ -60,7 +60,8 @@ Notes on the table:
    task starts, since a stream cannot take back a card. A task that starts in the background
    (`background` true: every subagent Claude Code starts with fork mode on, a command or a
    Monitor left running, a task of any other kind) keeps its call's line, which becomes the
-   task's: `task` true and `details` `Running in background`, one line under the call as the terminal
+   task's: `task` true and `details` `Running in background` (every line whose work runs or ran in the background also carries
+   `TaskUpdate.background`, for as long as the line lives), one line under the call as the terminal
    draws it (captured on Claude Code 2.1.296). A held call is written at that moment, with
    `agent` set to the task the agent was given (`TaskUpdate.agent`, set whenever the task is a
    `subagent`, on the line and on the card of its reply) and with the call's start as
@@ -73,13 +74,14 @@ Notes on the table:
    record in the session, and the session writes `Agent "<description>" is waiting on its own
    background work` where the conversation is; its final end closes the line. A subagent's report
    is a card, `message` true and `agent` set, written when its end comes whether or not the reply
-   shows the task on a line, and the session writes its end text (`✓ Agent "<description>" finished · 7m 1s · 23 calls`) with the card under it.
+   shows the task on a line, and the session writes its end (`Agent "<description>" finished · 7m 1s · 23 calls`, a step or a text behind `✓`: see [Finished steps and the daemon's notices](#finished-steps-and-the-daemons-notices)) with the card under it. Where the reply draws steps, a completed agent whose words come with its end has one row for both, `Report from <type>(<task>)`.
    A task that starts again under another call (a subagent a message continues) writes no second
    line when the reply saw it start before, or the session did, which counts each task's starts
    past its end: a resumed task keeps its id, and nothing else says it is one. A message to an
    agent whose task has ended (`Previews.continued`, `SendMessage` naming the task in `to`) draws
-   no line at all: the reply writes `⎿ Resuming agent <id>` as a line about the work
-   (`previews.resuming`), as the terminal does (captured on Claude Code 2.1.301), and the task that
+   no line of its own: the reply writes `⎿ Resuming agent <id>` about the work, a line of text
+   (`previews.resuming`), as the terminal does (captured on Claude Code 2.1.301), or a step titled
+   `Resumed <type>(<task>)` where the reply draws steps and the session still holds them, and the task that
    starts again under it gets no card and no line; such a message that fails shows its
    error as any failed call. A message to an agent still running, or one the session never saw
    start (after a restart), keeps its card. A subagent the call waits
@@ -105,9 +107,10 @@ Notes on the table:
    description, as a subagent's calls show on its line.
 4. A background subagent's own failed request stays out of the reply's text, as a subagent's other
    text does, and there is no card to carry it. The task's `task_ended` event, with status
-   `failed`, gives the end line its reason, as the terminal prints it: `✗ Agent "<description>"
-   failed: Agent terminated early due to an API error: ...` (`ThreadSession.endedLine`, cut at
-   `constants.FAILURE_LIMIT`). For a subagent run in the foreground Claude
+   `failed`, gives the agent's end its reason (`ThreadSession.endedLine`, cut at
+   `constants.FAILURE_LIMIT`): the `output` of its step, or, where the end is text, the words the
+   terminal prints, `✗ Agent "<description>" failed: Agent terminated early due to an API error:
+   ...`. For a subagent run in the foreground Claude
    Code forwards no such message: the card gets the error from the task's notification and the
    call's own result. The session logs `Claude Code reported a subagent's error` with the channel,
    the thread and the category.
@@ -131,7 +134,91 @@ because a subagent can move to the background with no second `task_started`.
 
 ### `call_started` with no parent call
 
-a new tool line, in progress, titled `Name: first string argument`, or with its description for a command (`Previews.described`), as the terminal titles its line. A call to an MCP tool carries the event's `verb`, `<server> - <tool> (MCP)`, which stands for the name (`src/agent/claude/mcp.ts`). A command's line also carries `$ <command>` as its `details` (`Previews.commandLine`) and when it started (`TaskUpdate.startedAt`), for a chat that shows its seconds. A call of a tool that starts an agent is held until its task starts, and a message that continues an agent that has ended is no line (note 2)
+a new tool line, in progress, titled `Name: first string argument`, or with its description for a command (`Previews.described`), as the terminal titles its line. A call to an MCP tool carries the event's `verb`, `<server> - <tool> (MCP)`, which stands for the name (`src/agent/claude/mcp.ts`). A command's line also carries `$ <command>` as its `details` (`Previews.commandLine`) and when it started (`TaskUpdate.startedAt`), for a chat that shows its seconds. The line also carries the call's input as its step keeps it (`detail.input`, [What a step opens to](#what-a-step-opens-to)). A call of a tool that starts an agent is held until its task starts, and a message that continues an agent that has ended is no line (note 2)
+
+### Finished steps and the daemon's notices
+
+A call's line carries the words a chat folds it by (`TaskUpdate.fold`) and its kind
+(`TaskUpdate.kind`). The words are the module's for the tool (`ToolVocabulary.words`, the
+terminal's own), else the daemon's for the kind (`texts.SKILLS_USED`, `texts.AGENTS_STARTED`,
+`texts.FILES_WRITTEN`), else `Called {n} tool(s)`. The kind is `ToolVocabulary.kinds`, else
+`write` for a tool in `writes` and `agent` for one in `launchers` (`Previews.kindOf`). A line
+carries both from its start, so that a chat draws a running step by its kind and a line closed
+after a restart still folds; a chat folds finished lines alone. A question's record, a
+compaction's line and a hook's card carry neither. A call the owner denied also carries `denied`.
+
+A reply whose sink has `step` (`ReplySink.step?`; the relay chat's has) takes the daemon's own
+notices as lines, each closed when written, with no tool name and no `agent`: a task's end (an
+agent finished, stopped or waiting on its own work, a background command, a task of another
+kind), a message from a subagent or from another session, and a resumed agent. The end's
+status says how it went and an agent's failure reason is its `output`. The renderer keeps none of
+them among its calls' lines. A resume takes its call's id, so that a call that fails edits the
+step to an error. A sink with no `step` (the loop card of a scheduled run) gets the same words as
+text, as the notes above say. Goal, stop-hook, refusal and compaction lines, hook cards and the
+answer to `/stop` stay as they are in both.
+
+Each of these steps also carries `step: true` (`TaskUpdate.step`): its title is a whole
+sentence, so a chat draws it as it is and adds no words for how it ended. No other line carries
+it: not a call's, an agent's card, a compaction's, a hook's card, nor the line of an ended task
+that had none.
+
+### What a step opens to
+
+`TaskUpdate.detail` holds what a call was given (`input`, with `prose` for words to read) and what
+it answered (`output`); which kind of step keeps which is in
+[Replies](../features/replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then).
+`Previews.detailInput` writes `input` when the line opens, so every later writing of the line
+carries it. `Previews.keepsResult` and `detailOutput` add `output` at the call's end. A preview
+replaces the whole `detail`, a question's record has none, and a call whose work went to the
+background gets no `output` (`call_ended.background`, or a task the renderer saw still running).
+Both texts are cut by `cutLines` (`src/text.ts`), which the relay chat's `fitLine` also uses to
+fit a line in a message.
+
+The model an agent's line names is `versionedName` (`src/core/models.ts`): the model list's
+`fullName`, which the module sets where its listed name has no version, else the listed name.
+
+### A subagent's transcript
+
+The line of an agent's launch carries `TaskUpdate.run`, an opaque string the agent module puts on the task's start event
+(`<session id>/<task id>` for Claude). A call made inside a subagent names its run too, from the message's `agent_id`.
+The app sends the string back in a [panel request](../relay-provider-panels.md#a-subagents-transcript), and
+`ChatInbound.panelAgent` (`src/core/flows/agent-panel.ts`) answers with `AgentBackend.agentRecord(folder, run)`, read
+under the folder the thread's session started in. The Claude module reads
+`<project>/<session>/subagents/agent-<task id>.jsonl` (`src/agent/claude/agent-record.ts`) and accepts as `run` only a
+UUID, `/` and at most 64 characters of `[A-Za-z0-9_-]`. The SDK's `getSubagentMessages` is not used, since it returns
+only what follows the last compaction. The entries become lines through `src/core/reply/call-line.ts`, which
+`TurnRenderer` builds its lines with too, so titles, fold words, previews and cuts are the same. A prompt, an
+instruction, a text and the report are cut at 64 KiB each. An `Edit` whose result holds no patch shows its old text as
+removed lines and its new text as added ones, with no line numbers; one that changed every occurrence (`replace_all`)
+says `Replaced every occurrence` and gives no count. A call to an MCP server is named by the names the session's `init`
+listed, which the back end keeps in memory: after a restart of the daemon, and until the thread's session says its
+`init` again, the window names the server as the call's own name writes it (`claude_ai_Docs`).
+
+The answer is `{base, have, facts, entries}`. `facts` says whether the run has ended, its outcome when the session saw
+it, and its calls, tokens, first and last times, model, effort and folder. `have` names the answer: the next request
+sends it back, and `entries` starts at `base`, the first entry that may have changed since. That is never past a call
+with no result, a launch whose agent has no record yet or a report handed back, whether the run is over or not.
+
+While the answer would be the one `have` names, the request waits, the run over or not. Two things wake it:
+
+- A change of the record. The record is written after the event that reports it (measured 2026-12-23, CLI 2.1.352: a
+  call 117 to 145 ms later, a text up to 406 ms later), so the Claude module watches the record file with `fs.watch`
+  (`AgentBackend.watchAgentRecord`). The file is watched and not its folder: on macOS a folder watch loses writes while
+  another folder watch of the process opens or closes. Each turn of the held request closes its watch and opens a new
+  one before it reads.
+- An event of the run: a call inside it starts or ends, it starts again, or it ends (`AgentRuns`,
+  `src/core/sessions/agent-runs.ts`). A run of the thread that starts, takes its first step or ends wakes every held
+  request, so that a nested agent launched in the background can be opened from its parent's view while it runs. A
+  nested agent its parent waits for can be opened once it has ended.
+
+A run ends as its line closes, so an agent that waits for its own background work is still running. The end of the
+agent's process, or the start of its session's close, ends every run it held: as stopped, unless the run was already said
+over, which keeps that outcome. A request for a run that does not run and has no record is refused when it carries no
+`have`, and otherwise held. A second request for the same run from the same device answers the first.
+No timer is involved. The end of a run carries the words it reports as its own, which are added when the record does not
+hold them yet; the end of a failed or stopped run carries none, and a report it handed back is read from the record. A report handed back with
+`SubagentHandback` is the last entry of an ended run, also when the subagent wrote after it.
+
 ## Approvals
 
 When Claude Code asks for permission, the SDK calls the `canUseTool` callback the back end

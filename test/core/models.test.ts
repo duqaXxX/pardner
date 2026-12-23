@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelInfo } from "../../src/agent/seam.ts";
-import { modelName, settingName } from "../../src/core/models.ts";
+import { modelName, settingName, versionedName } from "../../src/core/models.ts";
 import { PLAIN_MODELS } from "../support/plain-agent.ts";
 
 // The plain agent's list: "standard" is the default entry and resolves to "big-2", like "big".
@@ -47,4 +47,14 @@ test("the default entry is the one the list marks, whatever its value", () => {
   assert.equal(modelName(list, "big-1"), "big");
   assert.equal(settingName(list, "standard"), "standard");
   assert.equal(settingName(list, "big"), "big");
+});
+
+test("an agent's head names the model by its full name where the list gives one", () => {
+  const [, big] = MODELS;
+  assert.ok(big !== undefined);
+  const list = [{ ...big, displayName: "Big", fullName: "Big 2.1" }];
+  assert.equal(versionedName(list, "big-2"), "Big 2.1");
+  assert.equal(modelName(list, "big-2"), "Big", "the header and the pickers keep the listed name");
+  assert.equal(versionedName(MODELS, "small-1"), "Small 1");
+  assert.equal(versionedName([], "unlisted-9"), "unlisted-9");
 });

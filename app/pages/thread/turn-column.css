@@ -1,0 +1,100 @@
+/*
+ * The column under the bot's avatar (#608), the 32 at a row's left that the mark of a message takes (`message.css`). The line runs down
+ * its middle through every row of the turn, each row over its own gap (`--turn-gap`, set beside the gap in `list.css`); a row's mark,
+ * or a text's time, stand on it, on the panel's ground so that the line stops at them.
+ */
+.pd-thread-row[data-turn]::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--turn-gap));
+  bottom: 0;
+  left: 15px;
+  border-left: 1px solid var(--color-line);
+}
+
+/* Under the avatar of a row that has one: its 32 and 4. */
+.pd-thread-row[data-turn][data-head]::before {
+  top: 36px;
+}
+
+/* A segment that goes on after someone else's row has no avatar above it: its line starts at its own top. */
+.pd-thread-row:not([data-turn]) + .pd-thread-row[data-turn]:not([data-head])::before,
+.pd-thread-row:not([data-turn]) + .pd-day + .pd-thread-row[data-turn]:not([data-head])::before {
+  top: 0;
+}
+
+/* 14 square, its middle 16 in, as the avatar's: level with the row's first line, which `top` says for each kind of row. */
+.pd-turn-mark {
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  left: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  background: var(--color-panel);
+}
+
+/* A fold's line stands 2 inside its button. */
+.pd-turn-mark[data-mark="failed"] {
+  top: 3px;
+}
+
+/* A request's first line stands inside its frame: its border, its padding of 12. */
+.pd-turn-mark[data-mark="waiting"] {
+  top: 16px;
+}
+
+/* A row that opens the reply has the avatar above its mark. */
+.pd-thread-row[data-head] > .pd-turn-mark {
+  top: 34px;
+}
+
+.pd-turn-mark .pd-spinner {
+  width: 12px;
+  height: 12px;
+}
+
+.pd-turn-mark .pd-dot {
+  width: 8px;
+  height: 8px;
+}
+
+/* Where a row's time starts: on the row's first line, or under the avatar. */
+.pd-thread-row {
+  --turn-text-top: 2px;
+}
+
+.pd-thread-row[data-head] {
+  --turn-text-top: 34px;
+}
+
+/* Fainter than the words and 16 in, clear of the text's column. */
+.pd-turn-text {
+  position: absolute;
+  z-index: 1;
+  top: var(--turn-text-top);
+  left: -1px;
+  display: flex;
+  justify-content: center;
+  width: 34px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pd-thread-row:hover > .pd-turn-text {
+  opacity: 0.6;
+  pointer-events: auto;
+}
+
+.pd-turn-time {
+  padding: 0 2px;
+  background: var(--color-panel);
+  color: var(--color-muted);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  user-select: none;
+}

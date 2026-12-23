@@ -1116,3 +1116,120 @@ test("a window with no row opens at its thread's end", async () => {
   assert.equal(await page.eval(atTop(rowOf("10"))), false);
   assert.equal(await count(page, FOUND), 0);
 });
+
+const PANELS = hexOf(0x50, 32);
+const AGENT_VIEW = ".pd-agent-body";
+const BACK = '[aria-label="Back"]';
+
+/** A thread whose one line launched an agent. */
+function launched(more: (talk: Talk) => void = () => {}) {
+  const talk = new Talk();
+  talk.call(
+    "Explore",
+    { agent: "Find the checks", agentType: "Explore", kind: "agent", task: true, run: "s/a" },
+    null,
+  );
+  more(talk);
+  return talk;
+}
+
+/** The window on a launched agent's thread, its view open: `panels` is the Panels channel the arrangement names. */
+async function viewing(talk: Talk, panels: string | null = PANELS, fixtures: Fixtures = {}) {
+  await open(talk, { aloneIn: true, ...fixtures });
+  await tell(
+    page,
+    {
+      is: "arrangement",
+      value: { sections: [], panels, current: true, behind: false, notApplied: false },
+    },
+    {
+      is: "profile",
+      value: {
+        do: "profile",
+        bot: fromHex(BOT_ID),
+        profile: { name: "alpha", panels: ["agent"] },
+      } as never,
+    },
+  );
+  await page.until(has("button.pd-call-head"));
+  await page.click("button.pd-call-head");
+  await page.until(has(AGENT_VIEW));
+}
+
+test("a click on an agent's step draws the agent in the window, asking through the Panels channel the person has, and ‹ returns", async () => {
+  const talk = launched((t) => t.answer("Done."));
+  await viewing(talk);
+  await until("send", 1);
+  assert.deepEqual(await calls(page, "send"), [
+    {
+      message: {
+        is: "prompt",
+        channel: PANELS,
+        bot: BOT_ID,
+        text: "/agent",
+        files: [],
+        open: true,
+        panel: "agent",
+        about: { channel: CHANNEL_ID, thread: keyOf(talk.prompt) },
+        run: "s/a",
+      },
+    },
+  ]);
+  assert.equal(await read(".pd-agent-title h2"), "Explore · Find the checks");
+  assert.equal(await count(page, ".pd-composer-card"), 0);
+  await page.click(BACK);
+  await page.until(gone(AGENT_VIEW));
+  assert.equal(await count(page, ".pd-composer-card"), 1);
+  await until("deleteMessages", 1);
+  assert.equal(await asked("openWindow"), 0);
+});
+
+// A thread's window makes no channel: it asks through the one the main window made.
+test("with no Panels channel, an agent's view in a thread's window says where to open one first", async () => {
+  await viewing(launched(), null);
+  await page.until(
+    `document.body.textContent.includes("Open an agent from the main window once.")`,
+  );
+  assert.equal(await asked("send"), 0);
+});
+
+test("while an agent is shown the thread's window keeps a reply unread, and ‹ reads it", async () => {
+  const talk = launched((t) => t.answer("Started it."));
+  await viewing(talk);
+  await titled("go · #one · alpha");
+  await arrives(talk, () => {
+    const more = talk.typed("and the rest?");
+    talk.put(5, BOT, { markdown: "Done too." }, { re: more, inThread: true });
+  });
+  await titled("● go · #one · alpha");
+  await page.until(has(`${BACK} .pd-dot`));
+  await page.click(BACK);
+  await titled("go · #one · alpha");
+});
+
+test("a search result handed to the thread's window returns from the agent to the thread", async () => {
+  const talk = launched((t) => t.answer("Done."));
+  await viewing(talk);
+  // The row is handed to the list once the thread is loaded whole.
+  await answer(talk, true);
+  await page.set({ windowContent: contentOf(talk, { row: keyOf(talk.prompt) }) });
+  await page.emit("window:content-changed", undefined);
+  await page.until(gone(AGENT_VIEW));
+});
+
+// As for a file: another person's bot answers nothing of this person's, and a view of its agent would wait for ever.
+test("an agent's step of a bot that is not the person's is no button", async () => {
+  const talk = new Talk();
+  talk.call(
+    "Explore",
+    { agent: "Find the checks", agentType: "Explore", kind: "agent", task: true, run: "s/a" },
+    null,
+  );
+  await open(talk);
+  await page.emit("link:devices", devices({ bot: false }));
+  await page.until(has("div.pd-call-head"));
+  assert.equal(await count(page, "button.pd-call-head"), 0);
+  // The bot is the person's: the same line is the button.
+  await page.emit("link:devices", devices());
+  await page.until(has("button.pd-call-head"));
+});

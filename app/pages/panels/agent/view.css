@@ -1,0 +1,187 @@
+/* An agent's view in its thread's place: the head's title and data line, then the transcript, the bar of a waiting session and the actions. */
+
+/* Each takes Escape from what it holds, and none of them is something to see focused. */
+.pd-agent-title:focus,
+.pd-agent-facts:focus,
+.pd-agent-body:focus {
+  outline: none;
+}
+
+.pd-agent-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text);
+}
+
+/* The way back is the line's height and no more. A thread's own window drags by its title row: the button is clicked. */
+.pd-agent-title > .pd-button {
+  position: relative;
+  flex: none;
+  margin: -4px 0;
+  --button-icon-size: 24px;
+  -webkit-app-region: no-drag;
+}
+
+.pd-agent-title > .pd-button > .pd-dot {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+}
+
+.pd-agent-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* A head of its own, not a panel's: it pads the row as the session's data row does. */
+.pd-thread-head > .pd-agent-facts {
+  padding: 0 var(--space-margin) var(--space-gap);
+}
+
+.pd-thread-head.pd-panel-head:has(.pd-agent-facts) {
+  padding-bottom: 6px;
+}
+
+.pd-agent-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.pd-agent-facts .pd-spinner {
+  width: 12px;
+  height: 12px;
+}
+
+.pd-agent-facts > [data-bad] {
+  color: var(--color-del-text);
+}
+
+.pd-agent-more {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand-text);
+  font: inherit;
+}
+
+.pd-agent-details {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  user-select: text;
+}
+
+.pd-agent-details > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: var(--space-gap);
+}
+
+.pd-agent-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
+
+.pd-agent-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pd-agent-transcript {
+  padding: 16px var(--space-margin);
+}
+
+.pd-agent-transcript > section > h2 {
+  margin: var(--space-heading-before) 0 var(--space-heading-after);
+  color: var(--color-muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.pd-agent-transcript > section:first-child > h2 {
+  margin-top: 0;
+}
+
+.pd-agent-box {
+  padding: 10px 12px;
+  border: var(--divider) solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.pd-agent-label {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.pd-agent-note {
+  margin: var(--space-gap) 0;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The rows stand a gap of 8 apart, the one a preview's body takes back (`--rows-gap`). */
+.pd-agent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.pd-agent-steps + .pd-agent-box,
+.pd-agent-box + .pd-agent-steps,
+.pd-agent-box + .pd-agent-box {
+  margin-top: var(--space-gap);
+}
+
+.pd-agent-row {
+  min-width: 0;
+}
+
+.pd-agent-wait {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  margin: 0 var(--space-margin) var(--space-gap);
+  padding: 8px 10px;
+  border: var(--divider) solid var(--color-agent);
+  border-radius: 8px;
+  user-select: none;
+}
+
+.pd-agent-wait > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.pd-agent-wait > .pd-button {
+  flex: none;
+}
+
+.pd-agent-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px var(--space-margin);
+  border-top: var(--divider) solid var(--color-line);
+  user-select: none;
+}

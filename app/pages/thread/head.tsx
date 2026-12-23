@@ -122,6 +122,7 @@ export function ThreadHead({
   caption,
   attention,
   grip,
+  agent,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -150,6 +151,8 @@ export function ThreadHead({
   attention?: Attention | undefined;
   /** What the window drags the thread by, before the title: given by a thread's own window alone, which has no strip while it holds one thread. */
   grip?: ReactNode;
+  /** While an agent is shown in the thread's place: its title and data line, drawn in place of the thread's title and session line. */
+  agent?: { title: ReactNode; data: ReactNode } | undefined;
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -189,14 +192,17 @@ export function ThreadHead({
     const offer = now && offerForThread(now, menus.devices());
     if (offer) menus.onDelete(offer.ask);
   };
-  const heading = title !== undefined && (
-    <h2 className="pd-thread-title">
-      <bdi>{title}</bdi>
-    </h2>
-  );
+  const heading = agent
+    ? agent.title
+    : title !== undefined && (
+        <h2 className="pd-thread-title">
+          <bdi>{title}</bdi>
+        </h2>
+      );
   const session = thread.root !== undefined && isSession(thread);
+  // Beside a shown agent's title the thread's status word would read as the agent's: the tag then only says `Not saved.`.
   const state = session && (
-    <StateTag store={store} sources={notes} channel={channel} thread={key} />
+    <StateTag store={store} sources={notes} channel={channel} thread={key} status={!agent} />
   );
   const buttons = (
     <>
@@ -254,15 +260,17 @@ export function ThreadHead({
       settings.runs !== undefined ||
       settings.choice.model !== DEFAULT_WORD ||
       settings.choice.effort !== DEFAULT_WORD);
-  const data = (line !== undefined || advisor !== undefined || marked) && (
-    <SessionRow
-      line={line}
-      advisor={advisor}
-      settings={settings}
-      current={!thread.settingsBehind}
-      models={profile?.models}
-    />
-  );
+  const data = agent
+    ? agent.data
+    : (line !== undefined || advisor !== undefined || marked) && (
+        <SessionRow
+          line={line}
+          advisor={advisor}
+          settings={settings}
+          current={!thread.settingsBehind}
+          models={profile?.models}
+        />
+      );
   if (selector !== undefined)
     return (
       <PanelHead className="pd-thread-head" selector={selector} actions={buttons} onClose={onClose}>
@@ -282,7 +290,8 @@ export function ThreadHead({
     <div className="pd-thread-head">
       <div className="pd-thread-title-row">
         {grip}
-        {attention !== undefined && (
+        {/* An agent's view marks the way back and says of a wait itself. */}
+        {attention !== undefined && !agent && (
           <Dot waiting={attention === "waiting"} label="Needs your attention" />
         )}
         {heading}

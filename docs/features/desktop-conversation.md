@@ -165,8 +165,8 @@ The functions of this page:
 
 - A code block wraps its long lines under a header with its language and a `Copy code` button. A block with no
   language has no header, and its button stands in its top right corner.
-- A code block of a message and a call's preview past 30 lines show their first 24 with `Show all N lines`, then
-  `Show less`. A preview of a file also offers `Open file` there.
+- A code block of a message past 30 lines shows its first 24 with `Show all N lines`, then `Show less`. A call's
+  preview is cut sooner, at 4 lines, and shows only once [its row is opened](replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then).
 
 ## The Electron app marks the message whose thread is open and says what became of a prompt
 
@@ -207,10 +207,12 @@ The functions of this page:
 ### Details
 
 A typed word or a refused prompt opens no session. Its answer stands under it: the messages, the tool calls with
-their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`, which a
-removal of the device that sent the prompt changes to `Stopped: the device that started it was removed.` or
-`Not run: the device that sent it was removed.`. `Show` and
-`Message from @<type>` (an agent's reply) open [the reply's window](desktop-thread.md#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own).
+[rows that open](replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then), its finished steps folded into
+[summary lines](replies.md#the-finished-steps-between-two-texts-of-the-bot-are-one-summary-line-read-1-file-ran-1-shell-command-with-the-icons-of-their-kinds-which-a-click-opens-into-a-row-for-each-step),
+the images a call returned, the turn's length, and `Interrupted` or `Not run`, which a removal of the device that
+sent the prompt changes to `Stopped: the device that started it was removed.` or
+`Not run: the device that sent it was removed.`. A failed hook's row opens
+[a window of its own](desktop-thread.md#the-electron-app-shows-all-a-failed-hook-printed-in-a-window-of-its-own).
 
 A call's head, here and in a thread, is one line: a title too long for it is cut in the middle, and the head's
 tooltip holds the title whole, with what follows it (the path in the title's place where the title opens its file). A path inside the channel's bound folder is written from that
@@ -221,10 +223,9 @@ and the subject in the regular weight, the subject in the code font where it is 
 (`Write(src/a.ts)`) is drawn the same way. An agent's head is its type and its task, `implementer(Fix the fold)`, then its model and its effort; `Asked an agent` stays for a line from an older bot. A title
 with no subject stay as they were. A Write's summary reads `Wrote 12 lines` where the title already shows the path.
 
-A preview's body stands apart from the line above, 8 points under it: on a ground like a code block's, with the guide line and the
-indent of an open fold's list. A file a Write created has its line numbers in a muted column of their own, and a line
-too long for the column continues under its text, not under its number. Copying the body gives the numbers and the
-lines as written.
+An opened preview stands under its row, in a box with rounded corners on a ground like a code block's. A file a Write
+created has its line numbers in a muted column of their own, and a line too long for the column is cut with an
+ellipsis. Copying the body gives the numbers and the lines as written, each line whole.
 
 ## The Electron app shows a message's images and file cards
 
@@ -292,7 +293,8 @@ off in a channel the link stopped sending in. `← Results` stands before the na
 ### Details
 
 - A drag, a Shift-click, Shift with the arrows and Select All stay in one text: a message's, one segment of an
-  answer under a typed word, one row of a call's preview, or the command or input of a request's card. Select All takes the text last pressed, and nothing
+  answer under a typed word, one row of a call's preview, a text of an opened step (an input, an output, a message's
+  words), or the command or input of a request's card. Select All takes the text last pressed, and nothing
   after a press outside every text. Names, times, the header and a code block's own buttons are not selected.
 - A copy is plain text: a list item keeps its marker, a table's cells are tab separated.
 - A selection stays while the answer it is in grows. It is dropped by a press elsewhere, and when the new text

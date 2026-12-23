@@ -3,10 +3,10 @@
  * when there is no match. Our own component: no listbox of the page serves it. The focus stays in the input, which names the selected row (`aria-activedescendant`).
  */
 import { type ReactNode, useSyncExternalStore } from "react";
+import { highlights } from "../../shared/match.ts";
 import { dateTime, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { FieldModel, FieldSnapshot, Row } from "../search/field.ts";
-import { highlights } from "../search/match.ts";
 import type { SearchStore } from "../search/model.ts";
 import { sameScope } from "../search/scope.ts";
 import {

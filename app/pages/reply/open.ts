@@ -1,5 +1,5 @@
 /**
- * Shows a reply whole, in a window of its own. The main process gives each
+ * Shows what a failed hook said, whole, in a window of its own. The main process gives each
  * title and output one window.
  */
 import type { HostApi } from "../../host-interface.ts";
@@ -12,7 +12,7 @@ const TITLE = 512;
 const cut = (title: string): string =>
   title.length <= TITLE ? title : title.slice(0, TITLE).replace(/[\uD800-\uDBFF]$/, "");
 
-/** What a reply's row calls with its reply. An output past the contract's length is refused, and opens nothing. */
+/** What a failed hook's row calls with its words. An output past the contract's length is refused, and opens nothing. */
 export const opensReply =
   (host: Pick<HostApi, "openWindow">) =>
   ({ title, output }: Reply): void =>

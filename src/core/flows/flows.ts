@@ -1,5 +1,6 @@
 /** Every flow of the core, built over one set of stores and wired to one another. */
 import type { ListPick } from "../../chat/seam.ts";
+import { panelAgent } from "./agent-panel.ts";
 import { asking } from "./asking.ts";
 import type { OtherFlows } from "./contract.ts";
 import { defaultsFlow } from "./defaults.ts";
@@ -88,6 +89,7 @@ export function buildFlows(deps: FlowDeps): Built {
       stop: inboundStop(deps, talk, inFlight),
       openFile: openFile(deps),
       panelFiles: panelFiles(deps),
+      panelAgent: panelAgent(deps),
       panelOpen: panelOpen(deps),
       panelGithub: panelGithub(deps),
       panelIssueTemplates: panelIssueTemplates(deps),

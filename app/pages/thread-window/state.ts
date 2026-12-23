@@ -17,6 +17,8 @@ export interface WantedRow {
   readonly unfold?: string | undefined;
   /** The row holds the hit itself, and is marked. */
   readonly exact: boolean;
+  /** What was searched, where it is the hit: its step opens and marks it. */
+  readonly words?: string | undefined;
 }
 
 export interface Subject {
@@ -75,7 +77,7 @@ export function startThreadWindow(host: HostApi) {
   /** Takes what the window was opened with: the thread once, which its window keeps, and the row of each time it was asked for one. */
   const take = (content: Content) => {
     if (content.kind !== "thread") return;
-    const { channel, thread, row, unfold, exact } = content;
+    const { channel, thread, row, unfold, exact, words } = content;
     if (view.get().subject === undefined) {
       view.put({ subject: { channel, thread } });
       // Asked without waiting for the thread to be held: a window opened on an old thread holds none of it.
@@ -84,7 +86,7 @@ export function startThreadWindow(host: HostApi) {
     }
     const at = row ?? unfold;
     if (at !== undefined)
-      view.put({ wanted: { n: ++asked, row: at, unfold, exact: exact === true } });
+      view.put({ wanted: { n: ++asked, row: at, unfold, exact: exact === true, words } });
   };
   const pull = () => host.windowContent().catch(() => null);
   // Raised again: the content is new only when the window was asked for something.

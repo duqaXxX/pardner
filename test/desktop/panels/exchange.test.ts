@@ -825,3 +825,70 @@ test("a bot's name with hidden code points is shown marked in the restart and no
     assert.ok(!sentence.includes("‮"), "the code point is drawn raw");
   }
 });
+
+// An agent's view asks at each step of the run: each deletion makes the relay write its journal again, so it deletes once, as it is left.
+test("an exchange that deletes at close deletes nothing while it lives, then every request and reply in one call", async (t) => {
+  const { r, files } = await asked(t, { deletes: "at-close" });
+  await answered(r, files, 0);
+  files.refresh();
+  await r.requests(2);
+  await r.echo(1);
+  const started = r.reply(1, { kind: 3, content: {} });
+  await turns();
+  assert.deepEqual(r.calls("deleteMessages"), []);
+  assert.ok(r.exchange.lateReplies().has(refKey(r.ref(0))), "what is kept is panel traffic still");
+  r.exchange.purge();
+  assert.equal(r.calls("deleteMessages").length, 1);
+  const all = r.reading.snapshot().reading.channels.get(PANELS)?.panels;
+  const replies = [0, 1].flatMap((n) => all?.get(refKey(r.ref(n)))?.replies ?? []);
+  assert.equal(replies.length, 2, "one answer, one start");
+  assert.deepEqual(
+    r.deleted(),
+    new Set([r.ref(0).name, r.ref(1).name, ...replies.map((x) => x.name)]),
+  );
+  assert.ok(r.deleted().has(started), "the request that still waits goes with what came of it");
+  r.exchange.purge();
+  assert.equal(r.calls("deleteMessages").length, 1, "once");
+});
+
+test("a request the reading does not hold yet is deleted by its reference at close, and nothing asked is no call", async (t) => {
+  const idle = exchangeRig(t, { deletes: "at-close" });
+  idle.exchange.purge();
+  assert.deepEqual(idle.calls("deleteMessages"), []);
+  const { r } = await asked(t, { deletes: "at-close" });
+  r.exchange.purge();
+  assert.deepEqual(r.deleted(), new Set([r.ref(0).name]));
+});
+
+// Back pressed while a request is being sent: nothing else would ever delete it.
+test("a request that lands after the exchange is purged and stopped is deleted at once", async (t) => {
+  const r = exchangeRig(t, { deletes: "at-close" });
+  let release = () => {};
+  r.held.send = new Promise((resolve) => {
+    release = resolve;
+  });
+  const files = panel(r);
+  files.subscribe(() => {});
+  files.follow(PLACE);
+  await r.requests(1);
+  r.exchange.purge();
+  r.exchange.stop();
+  assert.deepEqual(r.calls("deleteMessages"), [], "not queued yet");
+  release();
+  await until(() => r.calls("deleteMessages").length === 1, "the deletion");
+  assert.deepEqual(r.deleted(), new Set([r.ref(0).name]));
+});
+
+test("a request the bot's restart cut says so, and no other failure does", async (t) => {
+  for (const [kind, cut] of [
+    [6, true],
+    [7, undefined],
+  ] as const) {
+    const { r, files } = await asked(t);
+    await r.echo(0);
+    r.reply(0, { kind, content: {} });
+    assert.equal(files.snapshot().cut, cut, `kind ${kind}`);
+    files.refresh();
+    assert.equal(files.snapshot().cut, undefined, "a new request forgets it");
+  }
+});

@@ -180,7 +180,7 @@ test("a call opens at its row, and one folded with others at the fold's, which h
     exact: true,
   });
   assert.deepEqual(placeOf(s, open(s, [BOT, secondCall], 1, "pwd", { position: secondCall })), {
-    row: `l${firstCall}`,
+    row: `f${firstCall}`,
     exact: true,
     unfold: `l${secondCall}`,
   });
@@ -198,16 +198,32 @@ test("a call folded with others names its own row as the fold to open, the fold'
   const hit = (call: number, query: string) =>
     placeOf(s, open(s, [BOT, call], 1, query, { position: call }));
   assert.deepEqual(hit(secondCall, "needleword"), {
-    row: `l${firstCall}`,
+    row: `f${firstCall}`,
     exact: true,
     unfold: `l${secondCall}`,
   });
   assert.deepEqual(hit(firstCall, "ls"), {
-    row: `l${firstCall}`,
+    row: `f${firstCall}`,
     exact: true,
     unfold: `l${firstCall}`,
   });
   assert.equal(hit(task, "look")?.unfold, undefined);
+});
+
+test("a word of a step's output opens the fold at that step's row", () => {
+  const s = new Session();
+  s.call("Bash: ls");
+  const first = s.position - 1;
+  s.step("Message from alpha", "message", ["Received {n} message", "Received {n} messages"], {
+    message: true,
+    output: "the needleword",
+  });
+  const step = s.position - 1;
+  assert.deepEqual(placeOf(s, open(s, [BOT, step], 1, "needleword", { position: step })), {
+    row: `f${first}`,
+    exact: true,
+    unfold: `l${step}`,
+  });
 });
 
 test("a hit the thread draws no row for opens at the nearest drawn row before it, not the hit's own", () => {

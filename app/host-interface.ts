@@ -40,6 +40,8 @@ export type Attention = Of<typeof attention>;
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
 /** A thread's note at most, in code points, as the protocol reads one (`src/protocol/fields.ts`). */
 export const MAX_NOTE = 500;
+/** The most of a search's query a request for a row carries. */
+export const MAX_WORDS = 200;
 export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
 export const MAX_PICTURE = 65_536; // a person's picture (`MAX_ICON`)
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
@@ -195,6 +197,9 @@ const panelFields = {
   answers: maybe(
     record(union(text(MAX_TEXT), list(text(MAX_TEXT), 65_536), list(flag, 65_536)), 256),
   ),
+  // `agent` (#617), the two below: the run its step's line names, and, after the first answer, what the agent's view already holds
+  run: maybe(text(256, 1)),
+  have: maybe(text(4096, 1)),
 };
 
 /** A message a page asks the link to write: the link makes the content and the header's `thread`. */
@@ -320,14 +325,15 @@ const plainContent = union(
   object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
   // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
   object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),
-  // A thread's own window (#115). `row`: the row of its list a search result names, `unfold`, the call whose fold hides it, and `exact`,
-  // that the row holds the hit itself and is marked.
+  // A thread's own window (#115). `row`: the row of its list a search result names, `unfold`, the call whose fold hides it, `exact`,
+  // that the row holds the hit itself and is marked, and `words`, what was searched, which the step that holds the hit marks.
   object({
     kind: word("thread"),
     ...detachedThread,
     row: maybe(text(200, 1)),
     unfold: maybe(text(200, 1)),
     exact: maybe(flag),
+    words: maybe(text(MAX_WORDS, 1)),
   }),
 );
 
@@ -461,6 +467,9 @@ const toLink = request("link");
  */
 export const REQUESTS = {
   "app:info": toMain("appInfo", null),
+  // What an earlier run of the app left of its agent views' exchanges, which the main window deletes once per run (#617)
+  "agent:sweep": toMain("agentSweep", null),
+  "agent:swept": toMain("agentSwept", null),
 
   // Pairing: a first device, a joining one, a recovery
   "pairing:set-up": toLink(
@@ -824,6 +833,9 @@ export interface Prefs {
 
 /** The answer to each request. */
 export interface Results {
+  // The sweep still to do, `before` being this start of the app; null once one is done
+  "agent:sweep": { before: number } | null;
+  "agent:swept": undefined;
   "app:info": {
     name: string;
     version: string;
@@ -1311,7 +1323,8 @@ export const WINDOWS = {
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
+      `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept`,
+      `${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
       `link:phase window:content-changed setup:changed composer:changed window:edit window:find versions:ask versions:changed threads:detached ${LIVE}`,
@@ -1380,13 +1393,14 @@ export const WINDOWS = {
   },
   // A thread's own window (#115): the thread panel, so the main window's requests for a thread, fewer of them (`senderMayCall` narrows
   // some on the argument). It never drops the older history. Its height is set to the main window's as it opens, unless the size of a thread window is followed.
+  // `channels:alone` is for a shown agent, which asks in the Panels channel while the person is its one member (#617).
   thread: {
     ...kind("app://thread", "thread-window", { width: 640, height: 900 }, false),
     // The panel's least width, and a height that holds its head, some rows and the composer.
     least: { width: 320, height: 400 },
     may: names<Channel>(
       "files:fetch history:page history:floor window:open window:attach dialog:open dialog:save emoji:show",
-      "file:preview file:preview-close versions:banner prefs:set tabs:report tabs:join",
+      "file:preview file:preview-close versions:banner prefs:set tabs:report tabs:join channels:alone",
       // A thread's composer makes no first mention and draws no panel's item: it asks no set-up or start, and ticks and addresses none.
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
       `${SYSTEM} ${MESSAGES} ${SYNC}`,

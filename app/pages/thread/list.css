@@ -4,6 +4,8 @@
  * reply (its texts, folds, calls and previews: the row's `call` and `group`) stand 16 apart too, as the terminal puts a blank line
  * between them: they take the list's own gap, where the channel's list keeps the tokens' 8 and 4. What has no head hangs
  * on the text's column, 42 in: the mark's 32 and its gap. The sizes are the tokens' and, where none holds them, this sheet's.
+ * `--turn-gap` is each row's own gap above, set here alone: its margin, and what its part of the turn's line reaches over
+ * (`turn-column.css`).
  */
 .pd-thread-rows {
   display: flex;
@@ -17,22 +19,33 @@
 }
 
 .pd-thread-row {
+  --turn-gap: var(--space-list-end);
+
+  position: relative;
   min-width: 0;
+  margin-top: var(--turn-gap);
 }
 
 .pd-thread-row[data-gap="message"] {
-  margin-top: var(--space-message-gap);
+  --turn-gap: var(--space-message-gap);
 }
 
 .pd-thread-row[data-gap="card"] {
-  margin-top: var(--space-card-gap);
+  --turn-gap: var(--space-card-gap);
 }
 
-/* A preview's body stands right under the row above: its own rules place it (`call.css`). */
+/* The rows of an open fold stand a call's gap apart. */
+.pd-thread-row[data-gap="step"] {
+  --turn-gap: var(--space-call-gap);
+}
+
+/* A preview's body stands right under the row above: its own rules place it (`call.css`), inside the row, so that the turn's line
+   runs beside all of it. */
 .pd-thread-row[data-body] {
   --rows-gap: 0px;
+  --turn-gap: 0px;
 
-  margin-top: 0;
+  display: flow-root;
 }
 
 .pd-thread-rows > :first-child {

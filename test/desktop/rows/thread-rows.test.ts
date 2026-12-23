@@ -10,6 +10,7 @@ import { replies } from "../../../app/pages/shared/reading/naming.ts";
 import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import { unsettledNote } from "../../../app/pages/shared/reading/thread.ts";
 import { channelJoins } from "../../../app/pages/shared/rows/grouping.ts";
+import { callKey } from "../../../app/pages/shared/rows/line.ts";
 import { answered, buildRows, type ThreadRow } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, READ, Session, START, shape } from "./session.ts";
@@ -22,6 +23,15 @@ const lines = (count: number) =>
 const diff = (body: string) => ({
   preview: { title: "Update(a.txt)", summary: "", body, language: "diff" },
 });
+/** The rows with every line of the thread open, so that their previews are drawn. */
+const openLines = (s: Session, isOpen: (key: string) => boolean = open) =>
+  buildRows(
+    s.thread,
+    never,
+    isOpen,
+    false,
+    new Set(s.thread.items.flatMap((item) => (item.item === "line" ? [callKey(item)] : []))),
+  );
 const column = <K extends "joins" | "showsHead" | "duration" | "gap">(s: Session, field: K) =>
   s.rows.map((row) => row[field]);
 
@@ -32,7 +42,7 @@ test("a thread with nothing in it has no rows", () => {
 test("a diff of 20,000 lines is one head and rows of 200 lines", () => {
   const s = new Session();
   s.line("Edit", diff(lines(20_000)));
-  const rows = s.rows;
+  const rows = openLines(s);
   assert.equal(rows.length, 1 + 100);
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length, "each row has an identity");
   assert.equal(rows[0]?.content.is, "line");
@@ -48,11 +58,11 @@ test("a diff of 20,000 lines is one head and rows of 200 lines", () => {
 test("a closed long diff has its first row alone and an open one all of them; the block is named by its call", () => {
   const s = new Session();
   s.line("Edit", diff(lines(450)));
-  assert.equal(buildRows(s.thread, never, never).length, 1 + 1);
+  assert.equal(openLines(s, never).length, 1 + 1);
   const key = `call ${keyOf([BOT, 3])}`;
-  assert.equal(buildRows(s.thread, never, (k) => k === key).length, 1 + 3);
-  s.line("Edit", diff(lines(30)));
-  assert.equal(buildRows(s.thread, never, never).length, 2 + 2, "30 lines are one row, whole");
+  assert.equal(openLines(s, (k) => k === key).length, 1 + 3);
+  s.line("Edit", diff(lines(4)));
+  assert.equal(openLines(s, never).length, 2 + 2, "4 lines are one row, whole");
 });
 
 test("a record and a line with no preview are one row, and an empty body has none", () => {
@@ -525,7 +535,7 @@ test("the same views give the same rows and joins, folded one at a time, in one 
   );
 });
 
-test("a finished call with a failed hook under it does not fold; the calls around it still do", () => {
+test("a finished call with a failed hook under it folds with the calls around it", () => {
   const s = new Session();
   s.call("Bash: a", { status: "complete" }, READ);
   s.call(
@@ -537,7 +547,7 @@ test("a finished call with a failed hook under it does not fold; the calls aroun
     READ,
   );
   s.call("Bash: c", { status: "complete" }, READ);
-  assert.deepEqual(shape(s.rows), ["fold(1) Read 1 file", "line Bash: b", "fold(1) Read 1 file"]);
+  assert.deepEqual(shape(s.rows), ["fold(3) Read 3 files"]);
 });
 
 // MARK: a message the owner sent anyway (#575)

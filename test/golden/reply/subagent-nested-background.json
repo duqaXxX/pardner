@@ -8,14 +8,21 @@
      "update": {
       "agent": "Launch background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -27,15 +34,22 @@
      "update": {
       "agent": "Launch background sleep command",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -54,15 +68,22 @@
       {
        "agent": "Launch background sleep command",
        "agentType": "general-purpose",
+       "background": true,
        "calls": 0,
        "details": "Running in background",
+       "fold": [
+        "Started {n} agent",
+        "Started {n} agents"
+       ],
        "folded": null,
        "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+       "kind": "agent",
        "message": false,
        "model": "claude-haiku-4-5-20251001",
        "name": "Agent",
        "output": null,
        "preview": null,
+       "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
        "startedAt": 0,
        "status": "in_progress",
        "task": true,
@@ -86,6 +107,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 20; echo done"
+      },
       "details": "$ sleep 20; echo done",
       "fold": [
        "Ran {n} shell command",
@@ -93,6 +117,7 @@
       ],
       "folded": null,
       "id": "toolu_01JjA7q6WDz1WJ3ezrrPTEkg",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -107,7 +132,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 20; echo done"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -115,6 +144,7 @@
       ],
       "folded": null,
       "id": "toolu_01JjA7q6WDz1WJ3ezrrPTEkg",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -131,6 +161,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a291e2504de323f06",
       "message": false,
@@ -149,6 +183,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a291e2504de323f06",
       "message": false,
@@ -190,7 +228,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 20; echo done"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -198,6 +240,7 @@
        ],
        "folded": null,
        "id": "toolu_01JjA7q6WDz1WJ3ezrrPTEkg",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -226,6 +269,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bcyg8i1tv",
       "message": false,
@@ -244,6 +291,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bcyg8i1tv",
       "message": false,
@@ -323,14 +374,21 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -342,15 +400,22 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -368,15 +433,22 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -388,15 +460,22 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -408,15 +487,22 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "Launched.",
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -452,15 +538,22 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -472,15 +565,22 @@
     "update": {
      "agent": "Launch background sleep command",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_01T4Jk4eXv5voFdxv6ERYBQs",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "The background task completed successfully. The command `sleep 20; echo done` ran for 20 seconds and finished with exit code 0.",
      "preview": null,
+     "run": "29225642-a816-42d9-a471-018555d81084/a291e2504de323f06",
      "startedAt": 0,
      "status": "complete",
      "task": true,

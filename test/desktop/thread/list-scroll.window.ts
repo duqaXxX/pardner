@@ -20,6 +20,7 @@ import {
   AT_END,
   answerPage,
   arrives,
+  foldRow,
   GAP,
   given,
   has,
@@ -63,6 +64,16 @@ async function readerAt(selector: string) {
       ${LIST}.getBoundingClientRect().top + 4)`,
   );
   await frames(page);
+}
+
+/** A real press where the element stands: `page.click` scrolls it to the middle first, which no owner's click does. */
+async function press(selector: string) {
+  const [x, y] = await page.eval<[number, number]>(
+    `(() => { const r = document.querySelector(${literal(selector)}).getBoundingClientRect();
+      return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()`,
+  );
+  await page.mouse("down", x, y);
+  await page.mouse("up", x, y);
 }
 
 /** `n` texts of the bot, each a few lines high. */
@@ -205,8 +216,8 @@ test("when the older calls join the fold in view, the row under it stays where i
   fill(past, 8);
   past.call("Bash(older)");
   await list(page, talk);
-  still(await older(past, `${lineRow(fold)} .pd-fold`, body(held[0] as Ref)));
-  assert.equal(await page.eval(has(lineRow(fold))), false, "the fold's key went with the join");
+  still(await older(past, `${foldRow(fold)} .pd-fold`, body(held[0] as Ref)));
+  assert.equal(await page.eval(has(foldRow(fold))), false, "the fold's key went with the join");
 });
 
 test("a call of an open fold stays where it was when older calls join the fold", async () => {
@@ -222,7 +233,7 @@ test("a call of an open fold stays where it was when older calls join the fold",
   await page.click(".pd-fold-row");
   await page.until(has(`${lineRow(second)} .pd-call`));
   await frames(page);
-  assert.ok(await page.eval(has(`.pd-fold-calls ${lineRow(first)}`)), "precondition");
+  assert.ok(await page.eval(has(`${lineRow(first)} .pd-step`)), "precondition");
   still(await older(past, `${lineRow(second)} .pd-call`));
 });
 
@@ -239,6 +250,10 @@ test("a row of a preview's body stays where it was", async () => {
   fill(talk, 20);
   fill(past, 8);
   await list(page, talk);
+  // A preview's rows are drawn once its line is opened.
+  await scrollTo(0);
+  await page.click(".pd-call-toggle");
+  await page.until("document.querySelector('.pd-body') !== null");
   still(await older(past, ".pd-body"));
 });
 
@@ -420,4 +435,134 @@ test("a thread of 1,000 rows is painted within the limit, stays at its end and h
   await page.until(`document.querySelector('[data-row="m100"]') !== null`);
   await frames(page);
   still((await offset(first)) - before);
+});
+
+// MARK: a click that opens
+
+test("a click that opens a step, Show more or Show all at the end keeps the clicked row where it is", async () => {
+  const output = Array.from({ length: 30 }, (_, n) => `out ${n}`).join("\n");
+  const body = Array.from({ length: 60 }, (_, n) => `${n + 1} line`).join("\n");
+  for (const [what, fields, more] of [
+    ["a step, then Show more", { detail: { input: "ls", output } }, ".pd-detail-more"],
+    [
+      "a step, then Show all",
+      { preview: { title: "Write(a)", summary: "", body, language: "" } },
+      ".pd-body-fold",
+    ],
+  ] as const) {
+    const talk = new Talk();
+    fill(talk, 10);
+    const step = talk.line("Bash: ls", { kind: "shell", ...fields });
+    await list(page, talk);
+    assert.ok((await gap()) <= 1, "it opens at its end");
+    const head = `${lineRow(step)} .pd-call-head`;
+    let before = await offset(head);
+    await page.click(`${lineRow(step)} .pd-call-toggle`);
+    await page.until(has(more));
+    await frames(page);
+    still((await offset(head)) - before);
+
+    await scrollTo(await page.eval<number>(`${LIST}.scrollHeight`));
+    before = await offset(head);
+    await page.eval(`void document.querySelector(${literal(more)}).click()`);
+    await page.until(`document.querySelector(${literal(more)}).textContent === "Show less"`);
+    await frames(page);
+    still((await offset(head)) - before);
+    assert.ok((await gap()) > 1, `${what}: the end is left behind`);
+
+    const top = await scrollTop();
+    const from = talk.views.length;
+    fill(talk, 1);
+    await arrives(page, talk, from);
+    assert.equal(await scrollTop(), top, `${what}: what arrives is not followed`);
+  }
+});
+
+test("a step opened in a list too short to scroll leaves the end followed", async () => {
+  const talk = new Talk();
+  talk.line("Bash: ls", { kind: "shell", detail: { input: "ls" } });
+  await list(page, talk);
+  await page.click(".pd-call-toggle");
+  await page.until(has(".pd-detail"));
+  await frames(page);
+  const from = talk.views.length;
+  fill(talk, 20);
+  await arrives(page, talk, from);
+  assert.ok((await gap()) <= 1, "what arrives is followed");
+});
+
+test("a step opened and closed again at the end leaves the end followed", async () => {
+  const talk = new Talk();
+  fill(talk, 10);
+  const step = talk.line("Bash: ls", { kind: "shell", detail: { input: "ls" } });
+  await list(page, talk);
+  const toggle = `${lineRow(step)} .pd-call-toggle`;
+  await press(toggle);
+  await page.until(has(".pd-detail"));
+  await frames(page);
+  await press(toggle);
+  await page.until(`!${has(".pd-detail")}`);
+  await frames(page);
+  assert.ok((await gap()) <= 1, "back where it was");
+  const from = talk.views.length;
+  fill(talk, 3);
+  await arrives(page, talk, from);
+  assert.ok((await gap()) <= 1, "what arrives is followed");
+});
+
+test("a step opened and closed again, by a real press, with a long preview or output, leaves the end followed", async () => {
+  const body = Array.from({ length: 60 }, (_, n) => `${n + 1} line`).join("\n");
+  for (const fields of [
+    { detail: { input: "ls", output: body } },
+    { preview: { title: "Write(a)", summary: "", body, language: "" } },
+  ]) {
+    const talk = new Talk();
+    fill(talk, 10);
+    const step = talk.line("Bash: ls", { kind: "shell", ...fields });
+    await list(page, talk);
+    const toggle = `${lineRow(step)} .pd-call-toggle`;
+    await press(toggle);
+    await frames(page);
+    await press(toggle);
+    await frames(page);
+    assert.ok((await gap()) <= 1, "back where it was");
+    const from = talk.views.length;
+    fill(talk, 3);
+    await arrives(page, talk, from);
+    assert.ok((await gap()) <= 1, "what arrives is followed");
+  }
+});
+
+test("a fold or a message's code block opened at the end stays where it was clicked", async () => {
+  const code = Array.from({ length: 60 }, (_, n) => `line ${n}`).join("\n");
+  for (const [button, put] of [
+    [
+      ".pd-fold-row",
+      (talk: Talk) => {
+        for (let n = 0; n < 12; n++) talk.line(`Bash: step ${n}`, { kind: "shell", fold: RAN });
+      },
+    ],
+    [
+      ".pd-md-fold",
+      (talk: Talk) => {
+        talk.put(
+          1,
+          BOT,
+          { markdown: `\`\`\`\n${code}\n\`\`\`` },
+          { re: talk.prompt, inThread: true },
+        );
+      },
+    ],
+  ] as const) {
+    const talk = new Talk();
+    fill(talk, 10);
+    put(talk);
+    await list(page, talk);
+    assert.ok((await gap()) <= 1, "it opens at its end");
+    const top = await scrollTop();
+    await press(button);
+    await frames(page);
+    assert.equal(await scrollTop(), top, `${button}: the reader stays`);
+    assert.ok((await gap()) > 1, `${button}: what it opened is below`);
+  }
 });

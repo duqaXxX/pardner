@@ -210,7 +210,8 @@ no check covers them here.
   the order again on each release. The failed hooks of a call are `attachment` lines too, each with
   the id of its call (`hook_non_blocking_error`, and `hook_blocking_error` for a PostToolUse hook
   that exits 2; measured on Claude Code 2.1.352, 2026-12-19). A subagent's own calls and their
-  hooks are in `<session>/subagents/agent-<task_id>.jsonl`, which `agent-files.ts` reads; a
+  hooks are in `<session>/subagents/agent-<task_id>.jsonl`, which `agent-files.ts` reads as it grows and
+  `agent-record.ts` reads whole for the app's view of a subagent (claim P54); a
   PreToolUse hook that exits 2 leaves no record there, only its call's failed result. The SDK runs
   a hook from the loop that queues the stream's
   records and does not await it (`readMessages`, `sdk.mjs` 0.3.312), which `ClaudeSession.#work`

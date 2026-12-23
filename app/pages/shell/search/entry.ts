@@ -3,9 +3,9 @@
  * own parse of the body, `readMessage`, so that what the conversation reads as a prompt, a line or a control word is read the same way here.
  */
 import type { Candidate } from "../../../host-interface.ts";
+import { fold } from "../../shared/match.ts";
 import { fromHex, type Hex, refKey } from "../../shared/reading/ids.ts";
 import { type Message, readMessage } from "../../shared/reading/message.ts";
-import { fold } from "./match.ts";
 
 export interface Entry {
   /** The sender then the name, as `Message.key` and a deletion's covered references say it. */
@@ -74,8 +74,11 @@ export function searchable(m: Message | undefined): string | undefined {
       return body.type === "hold" ? undefined : body.title;
     case "prompt":
       return body.text;
-    case "line":
-      return body.fields.title;
+    // A step of the daemon's own says in its output what the bot used to write as text: a message between agents, why one failed.
+    case "line": {
+      const { title, output, step } = body.fields;
+      return step && output !== undefined ? `${title}\n${output}` : title;
+    }
     default:
       return undefined;
   }

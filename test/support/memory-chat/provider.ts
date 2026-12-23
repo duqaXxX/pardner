@@ -85,6 +85,8 @@ export interface Recorded {
   readonly nextPromptHint?: boolean;
   /** `lineImages`, which the memory chat declares only when true: `ReplySink.image` records the call. */
   readonly lineImages?: boolean;
+  /** The memory chat's replies have `ReplySink.step` only when true: the call is recorded and the line drawn as any. */
+  readonly steps?: boolean;
   /** The memory chat declares `channelLists` unless false, as the relay does not. */
   readonly channelLists?: boolean;
   /** The memory chat declares `lookups` unless false, as the relay does not. */
@@ -177,12 +179,16 @@ class MemoryReply implements Reply, Placed {
   /** Present with `lineImages`; the call is recorded and nothing is drawn. */
   readonly image?: (id: string, images: readonly CallImage[]) => Promise<void>;
 
+  /** Present with `steps`. */
+  readonly step?: (update: TaskUpdate) => Promise<void>;
+
   constructor(
     room: Room,
     ref: ThreadRef,
     onOpen: OpenMessageChange,
     folds = false,
     images = false,
+    steps = false,
   ) {
     if (folds) this.posted = () => (this.#message === null ? [] : [this.#message.id]);
     if (images) {
@@ -190,6 +196,7 @@ class MemoryReply implements Reply, Placed {
         room.record(ref, "image", [id, held]);
       };
     }
+    if (steps) this.step = (update) => this.#line("step", update);
     this.#room = room;
     this.#ref = ref;
     this.#onOpen = onOpen;
@@ -265,8 +272,12 @@ class MemoryReply implements Reply, Placed {
     await this.#room.lag();
   }
 
-  async task(update: TaskUpdate): Promise<void> {
-    this.#room.record(this.#ref, "task", [update]);
+  task(update: TaskUpdate): Promise<void> {
+    return this.#line("task", update);
+  }
+
+  async #line(call: "task" | "step", update: TaskUpdate): Promise<void> {
+    this.#room.record(this.#ref, call, [update]);
     const held = this.#segments.find((s) => s.kind === "task" && s.update.id === update.id);
     if (held?.kind === "task") held.update = update;
     else {
@@ -502,6 +513,7 @@ class MemoryThread implements ThreadChat {
   readonly activityRefused?: boolean;
   readonly #folds: boolean;
   readonly #images: boolean;
+  readonly #steps: boolean;
 
   constructor(
     room: Room,
@@ -516,6 +528,7 @@ class MemoryThread implements ThreadChat {
     this.#ref = ref;
     this.#folds = folds;
     this.#images = recorded.lineImages === true;
+    this.#steps = recorded.steps === true;
     if (recorded.rootStatus === true) {
       this.showStatus = async (status, options) => {
         room.record(ref, "showStatus", [status, options]);
@@ -614,7 +627,14 @@ class MemoryThread implements ThreadChat {
   }
 
   openReply(onOpenMessage: OpenMessageChange): Reply {
-    return new MemoryReply(this.#room, this.#ref, onOpenMessage, this.#folds, this.#images);
+    return new MemoryReply(
+      this.#room,
+      this.#ref,
+      onOpenMessage,
+      this.#folds,
+      this.#images,
+      this.#steps,
+    );
   }
 
   showRunning(list: RunningList | null): void {

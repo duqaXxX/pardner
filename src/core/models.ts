@@ -11,6 +11,16 @@ export function modelName(models: readonly ModelInfo[], id: string): string {
 }
 
 /**
+ * `modelName` for what a reply says of the model a turn or an agent ran on, which names its
+ * version: the agent's `fullName` where the listed name has none. The header and the pickers keep
+ * the listed name.
+ */
+export function versionedName(models: readonly ModelInfo[], id: string): string {
+  const listed = models.find((m) => !m.isDefault && m.resolvedModel === id);
+  return listed?.fullName ?? modelName(models, id);
+}
+
+/**
  * How the list names the model a setting gives as an alias the list holds by value (`opus`) or
  * as a full id; the setting itself when the list holds neither.
  */

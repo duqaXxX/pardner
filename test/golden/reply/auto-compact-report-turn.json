@@ -15,6 +15,7 @@
       ],
       "folded": null,
       "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": null,
@@ -38,6 +39,7 @@
       ],
       "folded": null,
       "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": "1 Ledger one",
@@ -61,6 +63,7 @@
       ],
       "folded": null,
       "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": null,
@@ -84,6 +87,7 @@
       ],
       "folded": null,
       "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": "1 Ledger two",
@@ -107,6 +111,7 @@
       ],
       "folded": null,
       "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": null,
@@ -130,6 +135,7 @@
       ],
       "folded": null,
       "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": "1 Ledger three",
@@ -146,6 +152,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 25; echo ledger-done"
+      },
       "details": "$ sleep 25; echo ledger-done",
       "fold": [
        "Ran {n} shell command",
@@ -153,6 +162,7 @@
       ],
       "folded": null,
       "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -167,7 +177,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 25; echo ledger-done"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -175,6 +189,7 @@
       ],
       "folded": null,
       "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -196,7 +211,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 25; echo ledger-done"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -204,6 +223,7 @@
        ],
        "folded": null,
        "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -232,6 +252,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bc6460gsr",
       "message": false,
@@ -250,6 +274,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bc6460gsr",
       "message": false,
@@ -310,6 +338,7 @@
       ],
       "folded": null,
       "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": null,
@@ -333,6 +362,7 @@
       ],
       "folded": null,
       "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
+      "kind": "read",
       "message": false,
       "name": "Read",
       "output": "1 ledger-done",
@@ -460,6 +490,7 @@
      ],
      "folded": null,
      "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": null,
@@ -483,6 +514,7 @@
      ],
      "folded": null,
      "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": "1 Ledger one",
@@ -506,6 +538,7 @@
      ],
      "folded": null,
      "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": null,
@@ -529,6 +562,7 @@
      ],
      "folded": null,
      "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": "1 Ledger two",
@@ -552,6 +586,7 @@
      ],
      "folded": null,
      "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": null,
@@ -575,6 +610,7 @@
      ],
      "folded": null,
      "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": "1 Ledger three",
@@ -591,6 +627,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25; echo ledger-done"
+     },
      "details": "$ sleep 25; echo ledger-done",
      "fold": [
       "Ran {n} shell command",
@@ -598,6 +637,7 @@
      ],
      "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -612,7 +652,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25; echo ledger-done"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -620,6 +664,7 @@
      ],
      "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -640,7 +685,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25; echo ledger-done"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -648,6 +697,7 @@
      ],
      "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -662,7 +712,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 25; echo ledger-done"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -670,6 +724,7 @@
      ],
      "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"sleep 25; echo ledger-done\" completed (exit code 0)",
@@ -728,6 +783,7 @@
      ],
      "folded": null,
      "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": null,
@@ -751,6 +807,7 @@
      ],
      "folded": null,
      "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
+     "kind": "read",
      "message": false,
      "name": "Read",
      "output": "1 ledger-done",

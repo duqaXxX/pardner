@@ -73,6 +73,15 @@ export const TOOLS: ToolVocabulary = Object.freeze({
     Bash: ["Ran {n} shell command", "Ran {n} shell commands"],
     Read: ["Read {n} file", "Read {n} files"],
   }),
+  // What nothing else says: the launcher and the tools that write are `agent` and `write` already.
+  kinds: Object.freeze<ToolVocabulary["kinds"]>({
+    Bash: "shell",
+    Read: "read",
+    // A message to an agent whose start the session does not hold (after a restart) is a task's line:
+    // with no kind the app would end it with a command's `Done`.
+    SendMessage: "message",
+    Skill: "skill",
+  }),
   // The terminal names an edit `Update`, and a Write over an existing file keeps `Write`.
   previews: Object.freeze({ Edit: "Update", Write: "Write" }),
   askers: Object.freeze(["AskUserQuestion"]),
@@ -100,6 +109,13 @@ export const TOOLS: ToolVocabulary = Object.freeze({
   // A running command's line in the terminal reads `$ <command> (5s)` (captured on Claude Code
   // 2.1.301, 2026-10-16).
   commanded: Object.freeze({ Bash: "command" }),
+  // What a skill's and a message's step show in place of every input: the Skill tool's `args`
+  // ("Optional arguments for the skill", the CLI of SDK 0.3.352) and SendMessage's `message`, words
+  // to read (recorded: `subagent-message-auto.jsonl`).
+  inputs: Object.freeze<ToolVocabulary["inputs"]>({
+    Skill: { key: "args" },
+    SendMessage: { key: "message", prose: true },
+  }),
   // The terminal draws no line for a call that continues an agent already started, and writes
   // `Resuming agent` under the agent (captured on Claude Code 2.1.301, 2026-10-16).
   continuers: Object.freeze({ SendMessage: "to" }),

@@ -192,6 +192,8 @@ export interface SessionConfig extends StartOptions {
    * account, the messages saved); absent for a session the daemon starts for itself.
    */
   readonly transcript?: Transcript;
+  /** Told the MCP servers Claude Code listed for the session `id`, at each `init`. */
+  readonly serversListed?: (id: string, servers: readonly string[]) => void;
 }
 
 /**
@@ -653,7 +655,12 @@ export class ClaudeSession implements AgentSession {
     if (!told) return;
     // One record that fails to read must not end the session: its line logs it (`#inLine`).
     const own = this.#translator.translate(record);
-    for (const event of own) this.#queue.push(event);
+    for (const event of own) {
+      if (event.type === "session_started" && event.sessionId !== null) {
+        this.#config.serversListed?.(event.sessionId, this.#translator.servers);
+      }
+      this.#queue.push(event);
+    }
     for (const event of late) this.#queue.push(event);
     // The record that ends the agent's task read its file once more: the reader goes.
     if (agent !== null && own.some((event) => endsTask(event, agent.file.task)))

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LoopCard } from "../../../src/chat/seam.ts";
 import { LoopReply } from "../../../src/core/reply/loop-card.ts";
+import { TurnRenderer } from "../../../src/core/reply/renderer.ts";
+import { MEMORY_NAMES } from "../../support/names.ts";
+import { PLAIN_PREVIEWS } from "../../support/plain-tools.ts";
 
 const LAUNCH = "**Bash**(watch the build)\n⎿ Running in background";
 
@@ -47,4 +50,13 @@ test("a card at rest keeps the run's words until the report writes", async () =>
   card.rest();
   await card.closeOut();
   assert.equal(shown.at(-1)?.text, "Started the watch.");
+});
+
+test("a scheduled run's card takes no steps, so a peer's message stays in its words (#608)", async () => {
+  const [card, shown] = cardOf();
+  const renderer = new TurnRenderer(card, MEMORY_NAMES, PLAIN_PREVIEWS);
+  assert.equal(renderer.drawsSteps, false);
+  await renderer.feed({ type: "peer_message", text: "the build is green" });
+  await card.finish();
+  assert.match(shown.at(-1)?.text ?? "", /From another session:\n> the build is green/);
 });

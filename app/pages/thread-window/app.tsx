@@ -12,7 +12,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
+import type { Agents } from "../panels/agent/view.tsx";
 import { mainExchange } from "../panels/exchange/exchange.ts";
+import { namedChannel } from "../panels/exchange/panels-channel.ts";
 import { ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer } from "../panels/viewer/model.ts";
 import type { RevealTarget } from "../shared/column/reveal.ts";
@@ -82,7 +84,7 @@ function useWantedRow(
     if (!wanted) return;
     const given = new AbortController();
     const unlisten = onReaderInput(() => given.abort());
-    const { n, row, unfold, exact } = wanted;
+    const { n, row, unfold, exact, words } = wanted;
     // Before the next one is handed over, so that two rows are never marked.
     unmark.current?.();
     void (async () => {
@@ -99,6 +101,7 @@ function useWantedRow(
           channel,
           root: unfold ?? row,
           ...(unfold !== undefined && { unfold }),
+          ...(words !== undefined && { words }),
           ...(exact && {
             landed: (found) => {
               unmark.current?.();
@@ -134,6 +137,17 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     return { exchange, viewer: createViewer(exchange) };
   });
   const { viewer } = panels;
+  // An agent's view asks through the Panels channel the person has already: a thread's window makes none.
+  const [agents] = useState(
+    (): Agents => ({
+      host,
+      link: shell.link,
+      marks: shell.marks,
+      gate: namedChannel(host, reading, "Open an agent from the main window once."),
+    }),
+  );
+  // Whether the thread gives its place to an agent: its replies are then not on screen.
+  const [agentShown, setAgentShown] = useState(false);
   useEffect(() => {
     // A window that ends runs no React cleanup: what the viewer asked is let go as the page goes.
     const stop = () => {
@@ -166,7 +180,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const mark = useSyncExternalStore(reading.subscribe, () => {
     const read = reading.snapshot().reading;
     const held = read.channels.get(channel)?.threads.get(thread);
-    return held && markOf(read, channel, held, !seen, shell.marks);
+    return held && markOf(read, channel, held, !seen || agentShown, shell.marks);
   });
   // The host window shows the title and the mark: a view's `document.title` does not reach it.
   useLayoutEffect(() => {
@@ -196,6 +210,8 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             menus={menus}
             notes={notes}
             onOpenReply={openReply}
+            agents={agents}
+            onAgent={setAgentShown}
             card={card}
             stop={composers.stop}
             target={target}
@@ -209,7 +225,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
           />
         )}
       </div>
-      {open !== undefined && seen && (
+      {open !== undefined && seen && !agentShown && (
         <ReadsDrawn store={reading} marks={shell.marks} channel={channel} thread={open} />
       )}
       {viewed && (

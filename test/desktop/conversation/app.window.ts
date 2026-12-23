@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import type { Json } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, filled, messageView } from "../reading/fixtures.ts";
+import { pageEvent } from "../reading/history-rig.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
 import { count, rect } from "../rows/page.ts";
@@ -591,6 +592,25 @@ test("the window's column asks the older history from its top row, until the fir
   await page.until(has(SPINNER));
   await tell(page, columnAnswered(CHANNEL_ID));
   await page.until(gone(".pd-older"));
+});
+
+// MARK: what an earlier run left
+
+test("a start of the app reads the Panels channel for what agent views left, and says it is done", async () => {
+  const panels = channelId(0x50);
+  await app(new Talk(), { agentSweep: { before: Date.now() }, agentSwept: undefined });
+  await tell(page, {
+    is: "arrangement",
+    value: { sections: [], panels, current: true, behind: false, notApplied: false },
+  });
+  await page.emit("link:light", "connected");
+  await waitFor("the Panels channel's history to be asked", async () =>
+    (await calls(page, "page")).some((call) => (call as { channel: string }).channel === panels),
+  );
+  assert.equal((await calls(page, "agentSwept")).length, 0, "not done before the history is read");
+  await tell(page, pageEvent({ channel: panels }, true));
+  await waitFor("the sweep's end", async () => (await calls(page, "agentSwept")).length === 1);
+  assert.deepEqual(await calls(page, "deleteMessages"), [], "there was nothing to delete");
 });
 
 // MARK: what the link says

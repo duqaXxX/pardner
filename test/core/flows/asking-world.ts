@@ -57,6 +57,8 @@ export interface WorldOptions {
   readonly restartOf?: AskingWorld;
   /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
   readonly botState?: boolean;
+  /** The chat's replies take the daemon's steps (`ReplySink.step`). */
+  readonly steps?: boolean;
   /** The usage cache the sessions share; none by default. */
   readonly usage?: UsageCache;
   /** Whether another process is updating pardner (`SessionDeps.updating`); no by default. */
@@ -146,7 +148,9 @@ export class AskingWorld {
     const earlier = options.restartOf;
     const folder =
       earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-asking-")));
-    const chat = earlier?.chat ?? memoryChat({ botState: options.botState === true });
+    const chat =
+      earlier?.chat ??
+      memoryChat({ botState: options.botState === true, steps: options.steps === true });
     const provider = await chat.build({
       variables: {},
       allowedRoot: folder,

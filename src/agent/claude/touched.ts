@@ -25,7 +25,7 @@ function folded(named: string): string | null {
  * alone: `readline` also ends it at a raw U+2028 or U+2029, which JSON.stringify leaves
  * unescaped and the transcripts hold, and the entry would be cut in two.
  */
-async function* entriesOf(file: string): AsyncGenerator<unknown> {
+export async function* entriesOf(file: string): AsyncGenerator<unknown> {
   const input = createReadStream(file, { encoding: "utf8" });
   let partial = "";
   try {

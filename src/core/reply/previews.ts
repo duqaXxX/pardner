@@ -9,9 +9,10 @@
  * other: the generic line is shown then. An answered question is the exception: its lines come
  * from the questions and answers the daemon itself sent back (`answered`), not from a result.
  */
-import type { DiffHunk, FileChange, Question, ToolVocabulary } from "../../agent/seam.ts";
-import type { Preview } from "../../chat/seam.ts";
-import { ANSWERED, fill, type Names, named } from "../texts.ts";
+import type { DiffHunk, FileChange, Question, StepKind, ToolVocabulary } from "../../agent/seam.ts";
+import type { Preview, TaskUpdate } from "../../chat/seam.ts";
+import { blank, cutLines, len } from "../../text.ts";
+import { ANSWERED, EDITED_EVERYWHERE, fill, type Names, named } from "../texts.ts";
 import { oneLine, spaced, splitLines, TITLE_LIMIT } from "./words.ts";
 
 // A diff line's colour where a chat draws none (mobile); an emoji is two columns wide, so a
@@ -21,12 +22,20 @@ export const MARKS: Readonly<Record<string, string>> = {
   "+": "\u{1f7e9}",
   " ": "  ",
 };
-// The terminal shows a new file's first lines, then how many it leaves out.
-export const NEW_FILE_LINES = 10;
+// What a new file's preview holds of it, then how many lines it leaves out: the app opens it past
+// its first ones (step detail design D1).
+export const NEW_FILE_LINES = 200;
+const NEW_FILE_LIMIT = 20_000;
+// What a step's detail keeps of a call's input and of its result (step detail design D1).
+const DETAIL_LIMIT = 4_000;
+const DETAIL_LINES = 30;
 const RESUMING = "\u23bf Resuming agent {id}";
 // The terminal names an agent by the first characters of its id.
 const AGENT_ID_CHARS = 7;
 const COMMAND_LIMIT = 200;
+// Two spaces and a number after `sign ` would read as the number of a numbered line (`diff`):
+// such a text takes a tab after its sign, where any other takes a space.
+const LIKE_NUMBERED = /^ {2} *[0-9]+ /;
 
 /** The line that says the task `taskId` is resumed. */
 export function resuming(taskId: string): string {
@@ -59,7 +68,8 @@ function shown(path: string, cwd: string | null): string {
  * Lines added and removed, and the hunks numbered as the terminal numbers them: a removed line
  * by its old number, any other by its new one, `...` between hunks. The sign leads the line,
  * where a desktop chat's diff highlighting looks for it; a coloured square follows, since a
- * mobile one does not highlight (measured 2026-09-27): `-🟥 7 sette`, `+🟩 7 7`.
+ * mobile one does not highlight (measured 2026-09-27): `-🟥 7 sette`, `+🟩 7 7`. A hunk with no
+ * line numbers is its removed and added lines alone: `- sette`, `+ 7`.
  */
 function diff(
   hunks: readonly DiffHunk[],
@@ -73,7 +83,11 @@ function diff(
     for (const line of hunk.lines) {
       const sign = line.charAt(0);
       const text = line.slice(1);
-      if (sign === "-") {
+      if (hunk.unnumbered) {
+        rows.push([0, `${sign}${LIKE_NUMBERED.test(text) ? "\t" : " "}${text}`]);
+        if (sign === "-") removed += 1;
+        else if (sign === "+") added += 1;
+      } else if (sign === "-") {
         rows.push([old, `-${text}`]);
         old += 1;
         removed += 1;
@@ -135,6 +149,26 @@ export function answered(
     plain: true,
     record: true,
   };
+}
+
+/** What a line's step opens to (`TaskUpdate.detail`). */
+export type Detail = NonNullable<TaskUpdate["detail"]>;
+
+/** Every input of a call, one `key: value` each; a value that is no text is written as JSON. */
+function everyInput(input: Readonly<Record<string, unknown>>): string {
+  return Object.entries(input)
+    .flatMap(([key, value]) => {
+      if (value === undefined) return [];
+      return `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+    })
+    .join("\n");
+}
+
+/** A result's text as a step keeps it, a failed one with its end; null when it says nothing. */
+export function detailOutput(output: string | null, failed: boolean): string | null {
+  if (output === null || blank(output)) return null;
+  const text = splitLines(output).join("\n").trimEnd();
+  return cutLines(text, DETAIL_LIMIT, { lines: DETAIL_LINES, keepEnd: failed });
 }
 
 /** Whether `input[key]` holds text, for a tool the vocabulary lists with that key. */
@@ -200,6 +234,41 @@ export class Previews {
     return said === null ? null : `$ ${oneLine(said, COMMAND_LIMIT)}`;
   }
 
+  /**
+   * The input a call's step keeps, by the kind of its step, cut to its cap; null where it keeps
+   * none, a tool that asks the owner included, whose input is the question itself, and the one that
+   * proposes a plan, which its card shows. A write keeps
+   * every input until a preview stands for it, which only its end says.
+   */
+  detailInput(name: string, input: Readonly<Record<string, unknown>>): Detail | null {
+    const kind = this.kindOf(name);
+    const { askers, inputs, commanded } = this.#tools;
+    if (kind === "agent" || askers.includes(name) || name === this.#tools.plan?.tool) return null;
+    const named = Object.hasOwn(inputs, name) ? inputs[name] : undefined;
+    let said: string | null;
+    if (named !== undefined) said = inputText({ [name]: named.key }, name, input);
+    else if (Object.hasOwn(commanded, name)) said = inputText(commanded, name, input);
+    else if (kind === "read" || kind === "shell" || kind === "skill") said = null;
+    else said = everyInput(input);
+    if (said === null || blank(said)) return null;
+    // A newline at the end is no line of its own for the count of those left out.
+    const cut = cutLines(said.trimEnd(), DETAIL_LIMIT);
+    return { input: cut, ...(named?.prose && { prose: true }) };
+  }
+
+  /**
+   * Which results a call's step keeps: every one, a failure's alone (a read's, whose file the
+   * line's path opens), or none (a call shown by its input alone, a skill's, an agent's, a plan's).
+   */
+  keepsResult(name: string): "all" | "failure" | "none" {
+    const kind = this.kindOf(name);
+    if (kind === "agent" || kind === "skill" || Object.hasOwn(this.#tools.inputs, name)) {
+      return "none";
+    }
+    if (name === this.#tools.plan?.tool) return "none";
+    return kind === "read" ? "failure" : "all";
+  }
+
   /** The path a call names, when its tool is one that names a file; null otherwise. */
   file(name: string, input: Readonly<Record<string, unknown>>): string | null {
     return inputText(this.#tools.files, name, input);
@@ -210,6 +279,14 @@ export class Previews {
     const { continuers } = this.#tools;
     const to = Object.hasOwn(continuers, name) ? input[continuers[name] as string] : undefined;
     return typeof to === "string" && to !== "" ? to : null;
+  }
+
+  /** The kind of a step of `name`: what it declares, else a write's or a launcher's; null for none. */
+  kindOf(name: string): StepKind | null {
+    const { kinds, writes } = this.#tools;
+    if (Object.hasOwn(kinds, name)) return kinds[name] ?? null;
+    if (Object.hasOwn(writes, name)) return "write";
+    return this.launches(name) ? "agent" : null;
   }
 
   /** The sentences the terminal folds finished calls of `name` by (`{n}` the count); null for a tool that declares none. */
@@ -259,13 +336,12 @@ export class Previews {
       const lines = splitLines(change.content);
       const width = String(Math.min(lines.length, NEW_FILE_LINES)).length;
       const body = lines
-        .slice(0, NEW_FILE_LINES)
-        .map((line, index) => `${String(index + 1).padStart(width)} ${line}`);
-      if (lines.length > NEW_FILE_LINES) body.push(`… +${counted(lines.length - NEW_FILE_LINES)}`);
+        .map((line, index) => `${String(index + 1).padStart(width)} ${line}`)
+        .join("\n");
       return {
         title: `${name}(${path})`,
         summary: `Wrote ${counted(lines.length)} to ${path}`,
-        body: body.join("\n"),
+        body: cutLines(body, NEW_FILE_LIMIT, { size: len, lines: NEW_FILE_LINES }),
         language: "",
         plain: false,
         record: false,
@@ -276,7 +352,7 @@ export class Previews {
     if (numbered === null) return null;
     return {
       title: `${this.#tools.previews[name]}(${path})`,
-      summary: changed(numbered.added, numbered.removed),
+      summary: change.uncounted ? EDITED_EVERYWHERE : changed(numbered.added, numbered.removed),
       body: numbered.body.join("\n"),
       language: "diff",
       plain: false,

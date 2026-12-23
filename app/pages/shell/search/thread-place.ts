@@ -5,12 +5,12 @@
  * channel's opening takes), so the top is reached only as the nearest row before another hit. A hit on the session's title, which no row draws, opens the thread from its start. No DOM here.
  */
 import { TOP } from "../../shared/column/reveal.ts";
+import { fold, matches } from "../../shared/match.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { messageAt } from "../../shared/reading/derived.ts";
 import { type Ref, refKey } from "../../shared/reading/ids.ts";
 import { isWord, type Thread } from "../../shared/reading/thread.ts";
 import { buildRows, rowId, type ThreadRow } from "../../shared/rows/thread-rows.ts";
-import { fold, matches } from "./match.ts";
 import type { Opening } from "./results.ts";
 
 /** The row of the thread's list a result opens at, and whether it holds the hit itself: only then it is marked. */
@@ -20,6 +20,8 @@ export interface ThreadPlace {
   readonly exact: boolean;
   /** The `data-row` of the call the hit is, when a fold of the list hides it: the list opens that fold, and the call's own row is what the opening reveals and marks. */
   readonly unfold?: string;
+  /** The words searched, where `exact`: the opening adds them (`opening.ts`). */
+  readonly words?: string;
 }
 
 export type ThreadWay =

@@ -19,6 +19,7 @@ import { calls, devices, frames } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "./data.ts";
 import type { Given } from "./given.ts";
+import { at, press } from "./pointing.ts";
 
 let page: Page;
 before(async () => {
@@ -395,6 +396,21 @@ test("a reader who scrolled up is not moved by a message, a longer answer or a s
   await frames(page);
   assert.equal(await scrollTop(), 200);
   await page.resize(800, 600);
+});
+
+test("a click on a message that opens its thread leaves the list at its end when the thread column narrows it", async () => {
+  const talk = from(100);
+  fill(talk, 30);
+  const last = talk.said("alpha the one with a thread", ALICE);
+  talk.put(1, ALICE, { markdown: "Yes." }, { thread: last });
+  await column(talk);
+  await press(page, await at(page, body(last), "alpha"));
+  await page.until("globalThis.__chosen.length >= 1");
+  // The thread column opening beside the conversation narrows it.
+  await page.eval(`void (document.querySelector("main > section").style.width = "420px")`);
+  await frames(page);
+  await frames(page);
+  assert.ok((await gap()) <= 1, `gap ${await gap()}`);
 });
 
 // MARK: holding still

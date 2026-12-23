@@ -257,7 +257,7 @@ const edges = (selector: string) =>
 const apart = async (above: string, below: string) =>
   (await edges(below)).top - (await edges(above)).bottom;
 
-test("the blocks of a reply stand 16 apart, a preview's body 8 under its head, and a message 20 under the one above", async () => {
+test("the blocks of a reply stand 16 apart, a preview's body 6 under its head, and a message 20 under the one above", async () => {
   const talk = session();
   const reply = (markdown: string) => talk.put(1, BOT, { markdown }, { inThread: true });
   const first = reply("First, I read.");
@@ -275,13 +275,17 @@ test("the blocks of a reply stand 16 apart, a preview's body 8 under its head, a
   const person = talk.put(1, ALICE, { markdown: "thanks" }, { inThread: true });
   const again = talk.put(1, ALICE, { markdown: "and more" }, { inThread: true });
   await list(page, talk);
+  await page.click(`${lineRow(write)} .pd-call-toggle`);
+  await page.until("document.querySelector('.pd-body') !== null");
+  await frames(page);
   const row = (ref: [number, number]) => messageRow(ref);
   assert.equal(await apart(row(first), lineRow(read)), 16, "a call under a text");
   assert.equal(await apart(lineRow(read), row(second)), 16, "a text under a call");
   assert.equal(await apart(row(second), lineRow(write)), 16);
-  const head = await edges(`${lineRow(write)} .pd-call-head`);
+  // The line's own box: its head's ground under the pointer reaches 2 past it.
+  const head = await edges(`${lineRow(write)} .pd-call`);
   const body = await edges('[data-row="l' + write[1] + '.0"] .pd-body');
-  assert.equal(body.top - head.bottom, 8, "the body stands 8 under its head");
+  assert.equal(body.top - head.bottom, 6, "the body stands 6 under its head");
   assert.equal(
     await apart('[data-row="l' + write[1] + '.0"]', row(third)),
     16,
@@ -393,30 +397,43 @@ test("calls fold and open, and images come under their call", async () => {
   );
   await list(page, talk, {}, { fetchFile: { is: "file", bytes: png(200, 100) } });
   assert.deepEqual(await texts(".pd-fold-row bdi"), ["Read 1 file, ran 1 shell command"]);
-  assert.equal(await count(".pd-fold .pd-call"), 0);
+  assert.equal(await count(".pd-step .pd-call"), 0);
   await page.click(".pd-fold-row");
-  await page.until("document.querySelectorAll('.pd-fold .pd-call').length === 2");
-  // An open fold is no row of its own: each of its calls is.
-  assert.equal(await count(".pd-thread-row[data-row]:has(> * .pd-fold)"), 0);
-  assert.equal(await count(`.pd-fold-calls ${lineRow(second)} .pd-call`), 1);
+  await page.until("document.querySelectorAll('.pd-step .pd-call').length === 2");
+  // The summary and each step are rows of their own, the summary naming the first step's.
+  assert.equal(await count(".pd-thread-row[data-row]:has(.pd-fold)"), 1);
+  assert.equal(await count(`${lineRow(second)} .pd-step .pd-call`), 1);
   assert.equal(await count("[data-row] [data-row]"), 0, "no row inside a row");
+  // The steps stand a call's gap under their summary and apart, not a reply's blocks' 16.
+  const [summary, ...steps] = await page.eval<{ top: number; bottom: number }[]>(
+    `[...document.querySelectorAll(".pd-fold-row, .pd-step .pd-call")].map((el) =>
+      (({ top, bottom }) => ({ top, bottom }))(el.getBoundingClientRect()))`,
+  );
+  assert.equal((steps[0]?.top ?? 0) - (summary?.bottom ?? 0), 8);
+  assert.equal((steps[1]?.top ?? 0) - (steps[0]?.bottom ?? 0), 8);
+  assert.equal(
+    await page.eval(
+      `document.getElementById(document.querySelector(".pd-fold-row").getAttribute("aria-controls"))
+        ?.querySelector(".pd-step .pd-call") != null`,
+    ),
+    true,
+  );
   await page.click(".pd-fold-row");
-  await page.until("document.querySelector('.pd-fold .pd-call') === null");
+  await page.until("document.querySelector('.pd-step') === null");
   await page.until("document.querySelector('.pd-thumbs img') !== null");
 });
 
-test("Show is off until the panel can open a reply, and then hands it the reply", async () => {
+test("a reply's row opens it in place, with or without a way to open a window", async () => {
   const talk = session();
   talk.line("Agent replied", { message: true, output: "The **whole** reply" });
-  await list(page, talk);
-  assert.equal(await page.eval("document.querySelector('.pd-call-open') === null"), true);
-  await list(page, talk, { replies: true });
-  const button = await page.eval<string>(
-    "document.querySelector('.pd-call-open') ? '.pd-call-open' : '.pd-call-show'",
-  );
-  await page.click(button);
-  await page.until("__replies.length === 1");
-  assert.equal(await page.eval("__replies[0].output"), "The **whole** reply");
+  for (const replies of [false, true]) {
+    await list(page, talk, { replies });
+    await page.click(".pd-call-toggle");
+    await page.until("document.querySelector('.pd-detail-prose strong') !== null");
+    assert.equal(await page.eval("__replies.length"), 0);
+    await page.click(".pd-call-toggle");
+    await page.until("document.querySelector('.pd-detail') === null");
+  }
 });
 
 test("a queued prompt says so, and one whose bot is offline says that", async () => {
@@ -540,6 +557,10 @@ function menued() {
 test("the menus of a thread: the opening message, a reply, an answer, a call, a fold and a body", async () => {
   const { talk, call } = menued();
   await list(page, talk);
+  // A preview's body stands once its line is opened.
+  await page.eval(`document.querySelectorAll(".pd-call-toggle").forEach((row) => row.click())`);
+  await page.until("document.querySelector('.pd-body') !== null");
+  await frames(page);
   assert.deepEqual(await menu(await inside(page, inRoot(".pd-msg-name"), 3)), [
     "Copy as Markdown",
     "-",
@@ -566,9 +587,9 @@ test("the menus of a thread: the opening message, a reply, an answer, a call, a 
   ])
     assert.deepEqual(await menu(await inside(page, selector, 3)), ["Delete…"], selector);
   await page.click(".pd-fold-row");
-  await page.until("document.querySelector('.pd-fold .pd-call') !== null");
+  await page.until("document.querySelector('.pd-step .pd-call') !== null");
   await frames(page);
-  for (const selector of [".pd-fold-row", ".pd-fold .pd-call-head"])
+  for (const selector of [".pd-fold-row", ".pd-step .pd-call-head"])
     assert.deepEqual(await menu(await inside(page, selector, 3)), ["Delete…"], selector);
 });
 

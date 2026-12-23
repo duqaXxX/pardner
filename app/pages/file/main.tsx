@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import type { HostApi } from "../../host-interface.ts";
 import { FileViewer } from "../panels/viewer/viewer.tsx";
 import { windowHeader } from "../panels/viewer/window-content.ts";
+import { closesOnEscape } from "../shared/escape.ts";
 import { shown } from "../shared/markdown/marks.ts";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
@@ -20,11 +21,7 @@ const close = () => void host.closeWindow().catch(() => {});
 host.onPrefs(showAppearance);
 void host.prefs().then(showAppearance);
 
-// A dialog, an open list and a link's question take their own Escape.
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-  if (document.querySelector("dialog[open], [popover]:popover-open") === null) close();
-});
+closesOnEscape(close);
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("the page has no #root element");

@@ -119,10 +119,12 @@ export function threadChoice(windows?: ThreadWindows) {
     thread: ThreadChoice | undefined;
     panel: OpenPanel | undefined;
     target: RevealTarget | undefined;
+    opened: number;
   }>({
     thread: undefined,
     panel: undefined,
     target: undefined,
+    opened: 0,
   });
   let openings = 0;
   windows?.subscribe(() => {
@@ -136,13 +138,16 @@ export function threadChoice(windows?: ThreadWindows) {
       windows.open(thread, place);
       return true;
     }
-    state.put({ thread, panel: undefined, target: request && { n: ++openings, request } });
+    const target = request && { n: ++openings, request };
+    state.put({ thread, panel: undefined, target, opened: state.get().opened + 1 });
     return false;
   };
   return {
     get: () => state.get().thread,
     panel: () => state.get().panel,
     target: () => state.get().target,
+    /** Raised by each opening in the column, with a `request` or without: what stands in the thread's place gives it back. */
+    opened: () => state.get().opened,
     subscribe: state.subscribe,
     /** An opened thread takes the column, also the one that was open under a panel; with a `request` for its list, which a thread opened any other way never has. */
     choose,

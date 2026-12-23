@@ -450,6 +450,8 @@ export const PANEL_FIELDS = {
   template: { file: "bug.yml", oid: "ab".repeat(20) },
   expect: "0.18.0",
   answers: { "1": "x", "2": ["a", "b"], "3": [true, false] },
+  run: "toolu_1",
+  have: "opaque",
 };
 
 export const BOUND = ["issue"] as const;

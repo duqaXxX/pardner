@@ -376,6 +376,9 @@ export interface AgentWords {
   readonly advisor: string | null;
 }
 
+/** What kind of step a line is, which a chat may draw an icon for. */
+export type StepKind = "shell" | "read" | "write" | "skill" | "agent" | "message";
+
 /**
  * The few tools the terminal shows in words or in a preview of its own, by the agent's name for
  * each tool. The core draws whatever is declared here and shows any other tool generically (its
@@ -388,6 +391,11 @@ export interface ToolVocabulary {
    * `{n}` standing for the count.
    */
   readonly words: Readonly<Record<string, readonly [one: string, many: string]>>;
+  /**
+   * The kind of a tool's step where nothing else says it: a tool of `writes` is `write` and one of
+   * `launchers` is `agent`. A tool with none is drawn with no kind of its own.
+   */
+  readonly kinds: Readonly<Record<string, StepKind>>;
   /**
    * The tools whose finished call shows what it did to a file, each with the title that
    * preview takes for a change to an existing file; a call that created the file is titled by
@@ -418,6 +426,12 @@ export interface ToolVocabulary {
   /** The tools whose running call lists one input under its title, by its key: the command. */
   readonly commanded: Readonly<Record<string, string>>;
   /**
+   * The tools whose call is shown by one input alone, by its key, with no result: what a skill was
+   * given, the words of a message (`prose`: words to read, not code). A tool not named here or in
+   * `commanded` shows every input, or what its kind says.
+   */
+  readonly inputs: Readonly<Record<string, { readonly key: string; readonly prose?: true }>>;
+  /**
    * The tools that continue a task already started, by the input key that names the task. The
    * terminal draws no line for such a call and writes that the task is resumed.
    */
@@ -438,6 +452,7 @@ export interface ToolVocabulary {
 /** The vocabulary of an agent whose tools the terminal shows in no words of their own. */
 export const NO_TOOL_WORDS: ToolVocabulary = Object.freeze({
   words: Object.freeze({}),
+  kinds: Object.freeze({}),
   previews: Object.freeze({}),
   askers: Object.freeze([]),
   launchers: Object.freeze([]),
@@ -446,6 +461,7 @@ export const NO_TOOL_WORDS: ToolVocabulary = Object.freeze({
   files: Object.freeze({}),
   writes: Object.freeze({}),
   commanded: Object.freeze({}),
+  inputs: Object.freeze({}),
   continuers: Object.freeze({}),
   plan: null,
 });
@@ -609,6 +625,8 @@ export interface ModelInfo {
   readonly resolvedModel: string | null;
   /** The agent's name for the model, or its value when it gives none. */
   readonly displayName: string;
+  /** The name with the model's version, set only when `displayName` has none: an agent's head names it (`versionedName`). */
+  readonly fullName?: string;
   readonly description: string | null;
   readonly supportsEffort: boolean;
   readonly supportedEffortLevels: readonly string[];
@@ -660,6 +678,8 @@ export interface DiffHunk {
   /** The number of the hunk's first line in the file as it was, and as it is now. */
   readonly oldStart: number;
   readonly newStart: number;
+  /** The agent's record holds no line numbers of the change: the two above say nothing. */
+  readonly unnumbered?: true;
   /**
    * Each line with its sign as the first character: `-` removed, `+` added, a space for a
    * line that did not change, a backslash for a note about the line above.
@@ -682,9 +702,67 @@ export interface FileChange {
   readonly hunks: readonly DiffHunk[];
   /** A created file's content. */
   readonly content: string | null;
+  /**
+   * Every occurrence was changed and the agent says not how many: the hunks show one of them, and
+   * no count is said of the change.
+   */
+  readonly uncounted?: true;
 }
 
 export type TaskKind = "subagent" | "command" | "other";
+
+/** One entry of a subagent's record, in the order the subagent wrote it. */
+export type RecordEntry =
+  /** What the subagent was asked, what it was told later, and what it wrote. */
+  | {
+      readonly type: "prompt" | "instruction" | "text";
+      readonly text: string;
+      /** A text the subagent handed back as its report, apart from what it writes. */
+      readonly report?: true;
+    }
+  | {
+      readonly type: "call";
+      readonly callId: string;
+      readonly toolName: string;
+      readonly input: Readonly<Record<string, unknown>>;
+      /** As a `call_started`'s. */
+      readonly verb?: string;
+      /** Null while the record holds no result of the call. */
+      readonly result: {
+        readonly isError: boolean;
+        readonly output: string | null;
+        readonly fileChange: FileChange | null;
+        /** As a `call_ended`'s. */
+        readonly model: string | null;
+      } | null;
+      /** The call's work went to the background. */
+      readonly background?: true;
+      /**
+       * The head of a subagent this call started; `run` when the record names its own record,
+       * `awaited` when it names one that is not there yet, so that a later read can give `run`.
+       */
+      readonly agent?: {
+        readonly name: string;
+        readonly type: string | null;
+        readonly effort: string | null;
+        readonly run: string | null;
+        readonly awaited?: true;
+      };
+    };
+
+/** A subagent's record, read whole: its entries and what they add up to. */
+export interface AgentRecord {
+  readonly entries: readonly RecordEntry[];
+  /** Input, cache and output of every request, each counted once. */
+  readonly tokens: number;
+  /** The times of its first and last entry, in milliseconds since the epoch; null with none. */
+  readonly start: number | null;
+  readonly end: number | null;
+  /** The model and the effort of its last request, and the folder it ran in; null when not said. */
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly folder: string | null;
+}
 export type TurnEnding = "done" | "interrupted" | "error";
 
 export interface ModelTokens {
@@ -785,6 +863,8 @@ export type SessionEvent =
       /** The input as the agent sent it. */
       readonly input: Readonly<Record<string, unknown>>;
       readonly parentCallId: string | null;
+      /** For a subagent's call: the subagent's run (`task_started.run`). */
+      readonly run?: string;
       /**
        * The agent's own words for the tool when they are not its name (a tool of a server the
        * terminal names by server and tool); the call's title opens with them. Absent when the
@@ -801,17 +881,30 @@ export type SessionEvent =
       /** The images the call's result holds, in order; empty when it holds none. */
       readonly images: readonly CallImage[];
       readonly fileChange: FileChange | null;
+      /** For a subagent's call: the subagent's run (`task_started.run`). */
+      readonly run?: string;
       /**
        * The model the call's agent ran on, whatever the model that made the call; null when the
        * agent does not say. Only a call that starts an agent has one.
        */
       readonly model: string | null;
       readonly parentCallId: string | null;
+      /**
+       * Set when the call's work goes on in the background, however it got there, and the agent's
+       * result says so: the result is a launch text, which may name a path of the agent's machine.
+       */
+      readonly background?: true;
     }
   /** A task starts: the work of a call (`callId`), or of nothing the core saw (null). */
   | {
       readonly type: "task_started";
       readonly taskId: string;
+      /**
+       * A subagent's run, as the agent module names it: the core hands it back to
+       * `agentRecord`, `watchAgentRecord` and to nothing else. Absent for a task with no record to
+       * read.
+       */
+      readonly run?: string;
       readonly kind: TaskKind;
       /**
        * The agent's own word for the kind, as written; null when it gives none. It names the
@@ -870,7 +963,8 @@ export type SessionEvent =
       readonly callId: string | null;
       /**
        * What a background subagent said back with this end, its own words, to show as its
-       * message; null for any other task and when it said none.
+       * message; null for any other task, for an end that did not complete, and when it said
+       * none.
        */
       readonly report: string | null;
       /**
@@ -1440,6 +1534,17 @@ export interface AgentBackend {
    * folder); rejects on any other failure.
    */
   changedBy?(folder: string, session: string): Promise<ReadonlySet<string> | null>;
+  /**
+   * The record of the subagent run `run`, of a session of `folder`, as it stands. Null when `run`
+   * names no record there; rejects when a record there cannot be read.
+   */
+  agentRecord?(folder: string, run: string): Promise<AgentRecord | null>;
+  /**
+   * Calls `changed` whenever the record of the run `run`, of a session of `folder`, may say more,
+   * until the returned function is called; a call may come with nothing new. Null when there is no
+   * record to watch yet. Absent: the record is read at the run's events alone.
+   */
+  watchAgentRecord?(folder: string, run: string, changed: () => void): Promise<(() => void) | null>;
   /**
    * Where the session `session` of `folder` works now, from the agent's record, and when it
    * began (`options.startedAt` false leaves that out). The record is found from `folder`, the

@@ -8,14 +8,21 @@
      "update": {
       "agent": "Run ls and report contents",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+      "kind": "agent",
       "message": false,
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -27,15 +34,22 @@
      "update": {
       "agent": "Run ls and report contents",
       "agentType": "general-purpose",
+      "background": true,
       "calls": 0,
       "details": "Running in background",
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+      "kind": "agent",
       "message": false,
       "model": "claude-haiku-4-5-20251001",
       "name": "Agent",
       "output": null,
       "preview": null,
+      "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
       "startedAt": 0,
       "status": "in_progress",
       "task": true,
@@ -174,15 +188,22 @@
       {
        "agent": "Run ls and report contents",
        "agentType": "general-purpose",
+       "background": true,
        "calls": 0,
        "details": "Running in background",
+       "fold": [
+        "Started {n} agent",
+        "Started {n} agents"
+       ],
        "folded": null,
        "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+       "kind": "agent",
        "message": false,
        "model": "claude-haiku-4-5-20251001",
        "name": "Agent",
        "output": null,
        "preview": null,
+       "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
        "startedAt": 0,
        "status": "in_progress",
        "task": true,
@@ -206,6 +227,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "ls -la"
+      },
       "details": "$ ls -la",
       "fold": [
        "Ran {n} shell command",
@@ -213,6 +237,7 @@
       ],
       "folded": null,
       "id": "toolu_01NJC7PqCRjvqpuDbQxHDXTp",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -228,6 +253,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "ls -la",
+       "output": "total 8\ndrwx------@    3 dev  staff     96 Sep 30 22:47 .\ndrwx------@ 1084 dev  staff  34688 Sep 30 22:47 ..\n-rw-r--r--@    1 dev  staff      6 Sep 30 22:47 notes.txt"
+      },
       "details": "$ ls -la",
       "fold": [
        "Ran {n} shell command",
@@ -235,6 +264,7 @@
       ],
       "folded": null,
       "id": "toolu_01NJC7PqCRjvqpuDbQxHDXTp",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "total 8",
@@ -251,6 +281,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a42694cd437f15ed1",
       "message": false,
@@ -269,6 +303,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-a42694cd437f15ed1",
       "message": false,
@@ -378,14 +416,21 @@
     "update": {
      "agent": "Run ls and report contents",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+     "kind": "agent",
      "message": false,
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -397,15 +442,22 @@
     "update": {
      "agent": "Run ls and report contents",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 0,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -543,15 +595,22 @@
     "update": {
      "agent": "Run ls and report contents",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": "Running in background",
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
      "startedAt": 0,
      "status": "in_progress",
      "task": true,
@@ -563,15 +622,22 @@
     "update": {
      "agent": "Run ls and report contents",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": null,
      "preview": null,
+     "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
      "startedAt": 0,
      "status": "complete",
      "task": true,
@@ -583,15 +649,22 @@
     "update": {
      "agent": "Run ls and report contents",
      "agentType": "general-purpose",
+     "background": true,
      "calls": 1,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "toolu_013vuT1tVKbAduiW9vAf1YWk",
+     "kind": "agent",
      "message": false,
      "model": "claude-haiku-4-5-20251001",
      "name": "Agent",
      "output": "The current working directory is empty except for a single file: **Files and directories present:** - `notes.txt` (6 bytes, regular file) That's the only item in `/home/dev/project`.",
      "preview": null,
+     "run": "e699fce5-0486-497c-a58e-b12a12187b48/a42694cd437f15ed1",
      "startedAt": 0,
      "status": "complete",
      "task": true,

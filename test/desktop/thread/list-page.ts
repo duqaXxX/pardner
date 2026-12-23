@@ -21,6 +21,8 @@ export const has = (selector: string) => `document.querySelector(${literal(selec
 /** The row of the message `ref`, and the row of a call by its position: the row ids of `buildRows`. */
 export const messageRow = (ref: Ref) => `.pd-thread-row[data-message="${keyOf(ref)}"]`;
 export const lineRow = ([, at]: Ref) => `[data-row="l${at}"]`;
+/** The row of the summary of the fold whose first line is `ref`. */
+export const foldRow = ([, at]: Ref) => `[data-row="f${at}"]`;
 
 export const threadOf = (talk: Talk): string => keyOf(talk.prompt);
 

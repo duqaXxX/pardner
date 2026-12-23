@@ -150,7 +150,8 @@ function took(request: OpenRequest, m: Message): OpenRequest {
 }
 
 const ANSWERS_OF_THE_BOT = new Set([3, 5, 6, 7]);
-const isAnswerKind = (kind: number) => kind >= 3 && kind <= 7;
+/** Whether a message of `kind` is one a bot answers a request with. */
+export const isAnswerKind = (kind: number): boolean => kind >= 3 && kind <= 7;
 
 /** What the bot writes to a `/stop` control: its start, cut, not-read, parts, answer and text. A request, its edits and lines stay. */
 const hiddenAnswer = (m: Message) =>

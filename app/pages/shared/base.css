@@ -170,7 +170,7 @@ select:disabled {
     select,
     .pd-issue-box,
     .pd-recovery-tick,
-    .pd-block[data-opens],
+    .pd-block[data-opens-thread],
     input[type="checkbox"],
     input[type="radio"],
     input[type="button"],
@@ -189,7 +189,7 @@ select:disabled {
 /* A message with a thread opens it from a click (`conversation/block.tsx`): the hand shows over the whole block (the list above), its text
    and the empty space right of a short line included, and the parts a click does not open from take the arrow back. `cursor` is inherited,
    so each is set on the part; an `img` is always inside one, and a button or a link in them keeps the hand of the rule above. */
-.pd-block[data-opens] :is(.pd-msg-name, .pd-avatar, .pd-block-word, .pd-state-control, .pd-files, [popover]) {
+.pd-block[data-opens-thread] :is(.pd-msg-name, .pd-avatar, .pd-block-word, .pd-state-control, .pd-files, [popover]) {
   cursor: auto;
 }
 

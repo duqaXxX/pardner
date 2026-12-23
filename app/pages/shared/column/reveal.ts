@@ -22,6 +22,8 @@ export interface RevealRequest {
   readonly root: string;
   /** A thread list's call a fold hides, which is `root`: the list opens its fold with the request, so that the row is drawn. */
   readonly unfold?: string | undefined;
+  /** The words searched, where the row holds the hit: a thread's list opens the step that holds them and marks them. */
+  readonly words?: string | undefined;
   /** Told once a list has the row at its top: not when no list drew the row. */
   readonly landed?: ((row: RevealedRow) => void) | undefined;
 }

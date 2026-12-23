@@ -45,7 +45,7 @@ const say = (markdown: string): string => json({ say: "say", markdown });
 const textOf = (n: number, kind: number, body: string, thread?: number): string | undefined =>
   entryFrom(candidate(n, kind, thread), body).text;
 
-test("the text of each kind is what the design says: S7, and nothing of a call's details, a request's body or its output", () => {
+test("the text of each kind is what the design says: S7, and nothing of a call's details, a request's body or a call's output", () => {
   const kinds: [number, string, string | undefined, string][] = [
     [1, say("needle in a text"), "needle in a text", "kind 1 markdown"],
     [1, json({ say: "file", title: "needle.txt" }), "needle.txt", "a file's title"],
@@ -57,6 +57,24 @@ test("the text of each kind is what the design says: S7, and nothing of a call's
       }),
       "needle call",
       "a line's title, not its details or output",
+    ],
+    [
+      1,
+      json({
+        say: "task",
+        task: { title: "needle call", status: "complete", step: true, output: "the words" },
+      }),
+      "needle call\nthe words",
+      "a step of the daemon's own, its title and its words",
+    ],
+    [
+      1,
+      json({
+        say: "task",
+        task: { title: "needle call", status: "complete", step: true, output: null },
+      }),
+      "needle call",
+      "a step with no words",
     ],
     [2, json({ text: "needle prompt" }), "needle prompt", "kind 2 text"],
     [4, json({ markdown: "needle part" }), "needle part", "kind 4 markdown"],

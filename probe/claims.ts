@@ -622,6 +622,24 @@ export const CLAIMS: readonly Claim[] = [
       "session's transcript, and read the hook attachments in it",
   ),
   claim(
+    "P54",
+    "model",
+    "the record of a subagent, `<session>/subagents/agent-<task_id>.jsonl`, holds what its window " +
+      "reads: the prompt as its first user entry, a message sent to the subagent while it runs and " +
+      "one sent once it ended, each as an instruction of the `coordinator`, each call with its " +
+      "result, the input of its `Write` and `Edit` calls, the id of the agent it launched itself, " +
+      "each text, the four token counts of every request's `message.usage`, the `timestamp`, " +
+      "`cwd`, `effort` and `message.model` of its entries, and the subagent's own events name " +
+      "its run with `agent_id`. The `toolUseResult` of a call is told as a fact: no record of an " +
+      "SDK session held one for these tools on 2.1.352",
+    "src/agent/claude/agent-record.ts#agentRecord",
+    "ask for a subagent that runs a slow command, writes and edits a file and starts its own agent, " +
+      "send it a message while it runs and another once it ended, and open it in the app: the prompt, " +
+      "the steps with their results and the edit's diff, its own agent's step, both messages and " +
+      "the report are there, with tokens, times and folder. If it fails, read the record file and " +
+      "compare its entries with `agent-record.ts`",
+  ),
+  claim(
     "L1",
     "limit",
     "the Bash tool of a session started as the daemon starts it, with no `BASH_DEFAULT_TIMEOUT_MS`, " +

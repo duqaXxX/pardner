@@ -4,6 +4,8 @@
  */
 .pd-search-drop {
   position: absolute;
+  /* Over the rows of the thread's list, which are positioned (`thread/list.css`) and so would cover it by coming later. */
+  z-index: 3;
   top: calc(100% + 4px);
   right: 0;
   left: 0;

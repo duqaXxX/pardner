@@ -9,8 +9,13 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Wrote {n} file",
+       "Wrote {n} files"
+      ],
       "folded": null,
       "id": "toolu_01AjEWFfmc2WpgadcvgwEfyn",
+      "kind": "write",
       "message": false,
       "name": "Write",
       "output": "File created successfully at: /home/dev/project/notes.txt (file state is current in your context — no need to Read it back)",
@@ -74,8 +79,13 @@
      "agent": null,
      "calls": 0,
      "details": null,
+     "fold": [
+      "Wrote {n} file",
+      "Wrote {n} files"
+     ],
      "folded": null,
      "id": "toolu_01AjEWFfmc2WpgadcvgwEfyn",
+     "kind": "write",
      "message": false,
      "name": "Write",
      "output": "File created successfully at: /home/dev/project/notes.txt (file state is current in your context — no need to Read it back)",

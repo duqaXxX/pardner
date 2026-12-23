@@ -8,7 +8,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:Monitor,Bash\nmax_results: 5"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
       "message": false,
@@ -26,7 +33,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "query: select:Monitor,Bash\nmax_results: 5"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
       "message": false,
@@ -44,7 +58,14 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
@@ -61,8 +82,16 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+      },
       "details": "Running in background",
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
@@ -80,6 +109,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 50"
+      },
       "details": "$ sleep 50",
       "fold": [
        "Ran {n} shell command",
@@ -87,6 +119,7 @@
       ],
       "folded": null,
       "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -101,7 +134,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 50"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -109,6 +146,7 @@
       ],
       "folded": null,
       "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -124,6 +162,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "sleep 55"
+      },
       "details": "$ sleep 55",
       "fold": [
        "Ran {n} shell command",
@@ -131,6 +172,7 @@
       ],
       "folded": null,
       "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -145,7 +187,11 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "sleep 55"
+      },
       "details": "Running in background",
       "fold": [
        "Ran {n} shell command",
@@ -153,6 +199,7 @@
       ],
       "folded": null,
       "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -168,6 +215,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(30)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(30)'",
       "fold": [
        "Ran {n} shell command",
@@ -175,6 +225,7 @@
       ],
       "folded": null,
       "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": null,
@@ -189,8 +240,16 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
@@ -207,8 +266,16 @@
      "call": "task",
      "update": {
       "agent": null,
+      "background": true,
       "calls": 0,
+      "detail": {
+       "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+      },
       "details": null,
+      "fold": [
+       "Called {n} tool",
+       "Called {n} tools"
+      ],
       "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
@@ -226,6 +293,9 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(30)'"
+      },
       "details": "$ python3 -c 'import time; time.sleep(30)'",
       "fold": [
        "Ran {n} shell command",
@@ -233,6 +303,7 @@
       ],
       "folded": null,
       "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "Sleep 30 seconds in Python",
@@ -248,6 +319,10 @@
      "update": {
       "agent": null,
       "calls": 0,
+      "detail": {
+       "input": "python3 -c 'import time; time.sleep(30)'",
+       "output": "(Bash completed with no output)"
+      },
       "details": "$ python3 -c 'import time; time.sleep(30)'",
       "fold": [
        "Ran {n} shell command",
@@ -255,6 +330,7 @@
       ],
       "folded": null,
       "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
+      "kind": "shell",
       "message": false,
       "name": "Bash",
       "output": "(Bash completed with no output)",
@@ -372,7 +448,11 @@
      "closing": [
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 50"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -380,6 +460,7 @@
        ],
        "folded": null,
        "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -391,7 +472,11 @@
       },
       {
        "agent": null,
+       "background": true,
        "calls": 0,
+       "detail": {
+        "input": "sleep 55"
+       },
        "details": "Running in background",
        "fold": [
         "Ran {n} shell command",
@@ -399,6 +484,7 @@
        ],
        "folded": null,
        "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+       "kind": "shell",
        "message": false,
        "name": "Bash",
        "output": null,
@@ -428,6 +514,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bjx79rq2x",
       "message": false,
@@ -446,6 +536,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bjx79rq2x",
       "message": false,
@@ -483,6 +577,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bxfy5efvn",
       "message": false,
@@ -501,6 +599,10 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} task",
+       "Finished {n} tasks"
+      ],
       "folded": null,
       "id": "task-bxfy5efvn",
       "message": false,
@@ -557,7 +659,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:Monitor,Bash\nmax_results: 5"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
      "message": false,
@@ -575,7 +684,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "query: select:Monitor,Bash\nmax_results: 5"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
      "message": false,
@@ -593,7 +709,14 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
@@ -610,8 +733,16 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+     },
      "details": "Running in background",
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
@@ -629,6 +760,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 50"
+     },
      "details": "$ sleep 50",
      "fold": [
       "Ran {n} shell command",
@@ -636,6 +770,7 @@
      ],
      "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -650,7 +785,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 50"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -658,6 +797,7 @@
      ],
      "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -673,6 +813,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "sleep 55"
+     },
      "details": "$ sleep 55",
      "fold": [
       "Ran {n} shell command",
@@ -680,6 +823,7 @@
      ],
      "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -694,7 +838,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 55"
+     },
      "details": "Running in background",
      "fold": [
       "Ran {n} shell command",
@@ -702,6 +850,7 @@
      ],
      "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -717,6 +866,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import time; time.sleep(30)'"
+     },
      "details": "$ python3 -c 'import time; time.sleep(30)'",
      "fold": [
       "Ran {n} shell command",
@@ -724,6 +876,7 @@
      ],
      "folded": null,
      "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -738,8 +891,16 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
@@ -756,8 +917,16 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "description: tick watch\ncommand: echo tick one; sleep 4; echo tick two; sleep 4\ntimeout_ms: 120000"
+     },
      "details": null,
+     "fold": [
+      "Called {n} tool",
+      "Called {n} tools"
+     ],
      "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
@@ -775,6 +944,9 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import time; time.sleep(30)'"
+     },
      "details": "$ python3 -c 'import time; time.sleep(30)'",
      "fold": [
       "Ran {n} shell command",
@@ -782,6 +954,7 @@
      ],
      "folded": null,
      "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Sleep 30 seconds in Python",
@@ -797,6 +970,10 @@
     "update": {
      "agent": null,
      "calls": 0,
+     "detail": {
+      "input": "python3 -c 'import time; time.sleep(30)'",
+      "output": "(Bash completed with no output)"
+     },
      "details": "$ python3 -c 'import time; time.sleep(30)'",
      "fold": [
       "Ran {n} shell command",
@@ -804,6 +981,7 @@
      ],
      "folded": null,
      "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "(Bash completed with no output)",
@@ -920,7 +1098,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 50"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -928,6 +1110,7 @@
      ],
      "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -942,7 +1125,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 50"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -950,6 +1137,7 @@
      ],
      "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Background sleep 50 seconds\" completed (exit code 0)",
@@ -970,7 +1158,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 55"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -978,6 +1170,7 @@
      ],
      "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": null,
@@ -992,7 +1185,11 @@
     "call": "task",
     "update": {
      "agent": null,
+     "background": true,
      "calls": 0,
+     "detail": {
+      "input": "sleep 55"
+     },
      "details": null,
      "fold": [
       "Ran {n} shell command",
@@ -1000,6 +1197,7 @@
      ],
      "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
+     "kind": "shell",
      "message": false,
      "name": "Bash",
      "output": "Background command \"Background sleep 55 seconds\" completed (exit code 0)",

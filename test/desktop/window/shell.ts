@@ -26,6 +26,7 @@ export const FIXTURES: Fixtures = {
   setPrefs: undefined,
   windowContent: null,
   sync: undefined,
+  agentSweep: null,
   page: { is: "asked", page: 1 },
   floor: null,
   drop: undefined,

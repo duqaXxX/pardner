@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { all, count, rect, texts } from "../rows/page.ts";
-import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { ALICE, BOT, keyOf, type Ref, task } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, devices, frames, names } from "../window/shell.ts";
@@ -606,6 +606,14 @@ test("under a typed word stand the thread's rows, 8 apart, each named, with the 
   assert.equal(await text(`${under} .pd-fold-row bdi`), "Ran 2 shell commands");
   assert.match((await text(`${under} .pd-call-subject`)) as string, /^src\/a\.ts$/);
   const rows = `${under} > .pd-answered-row`;
+  // A preview is closed until its row is clicked.
+  assert.deepEqual(await all(page, rows, "Object.keys(el.dataset).join()"), [
+    "line",
+    "line",
+    "message",
+  ]);
+  await page.click(`${under} button.pd-call-toggle`);
+  await page.until(has(`${under} .pd-body`));
   assert.deepEqual(await all(page, rows, "Object.keys(el.dataset).join()"), [
     "line",
     "line",
@@ -628,7 +636,7 @@ test("under a typed word stand the thread's rows, 8 apart, each named, with the 
     { top: number; bottom: number },
   ];
   assert.equal(head.top - fold.bottom, 8);
-  assert.equal(body.top - head.bottom, 8, "a preview's body stands 8 under its head");
+  assert.equal(body.top - head.bottom, 6, "a preview's body stands 6 under its head");
   assert.equal(said.top - body.bottom, 8);
   assert.equal(await count(page, `${rows} .pd-msg-head`), 1, "each message draws its head");
   assert.deepEqual(await texts(page, `${under} > .pd-note`), ["Worked for 9s"]);
@@ -640,11 +648,47 @@ test("a fold under a typed word opens by a click and stays open while more arriv
   talk.under(word, "Bash: ls", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
   await column(talk);
   await page.click(".pd-fold-row");
-  await page.until(has(".pd-fold-calls .pd-call"));
-  assert.equal(await count(page, ".pd-fold-calls [data-line]"), 1, "each call is named");
+  await page.until(has(".pd-step .pd-call"));
+  assert.equal(
+    await count(page, ".pd-answered-row[data-line]:has(> .pd-step)"),
+    1,
+    "each call is named",
+  );
   const from = talk.views.length;
   talk.under(word, "Bash: pwd", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
-  await more(talk, from, `document.querySelectorAll(".pd-fold-calls .pd-call").length === 2`);
+  await more(talk, from, `document.querySelectorAll(".pd-step .pd-call").length === 2`);
+});
+
+test("under a typed word, closing a step opened while it ran leaves its fold open", async () => {
+  const talk = emptied();
+  const word = talk.word("!ls");
+  const fold = ["Ran {n} shell command", "Ran {n} shell commands"];
+  const detail = { input: "sleep 60" };
+  const running = talk.under(word, "Bash: sleep 60", { status: "in_progress", fold, detail });
+  await column(talk);
+  await page.click(".pd-answered button.pd-call-head");
+  await page.until(has(".pd-detail"));
+  const from = talk.views.length;
+  const ended = task("Bash: sleep 60", { fold, detail: { ...detail, output: "done" } });
+  talk.put(11, BOT, { task: ended }, { re: running, thread: word });
+  await more(talk, from, has(".pd-step .pd-detail-output"));
+  await page.click(".pd-answered button.pd-call-head");
+  await page.until(`!${has(".pd-detail")}`);
+  await frames(page);
+  assert.equal(await count(page, ".pd-step .pd-call"), 1);
+});
+
+test("under a typed word a running call spins in its row, where no column says that it runs", async () => {
+  const talk = emptied();
+  const word = talk.word("!ls");
+  const fold = ["Ran {n} shell command", "Ran {n} shell commands"];
+  const running = talk.under(word, "Bash: sleep 60", { status: "in_progress", fold });
+  await column(talk);
+  const spinner = '.pd-answered .pd-call-head .pd-spinner[aria-label="Running"]';
+  assert.equal(await count(page, spinner), 1, "with no time to show too");
+  const from = talk.views.length;
+  talk.put(11, BOT, { task: task("Bash: sleep 60", { fold }) }, { re: running, thread: word });
+  await more(talk, from, `!${has(".pd-answered .pd-call-head .pd-spinner")}`);
 });
 
 test("a call's reply length stands on a line of its own, then what became of the prompt", async () => {

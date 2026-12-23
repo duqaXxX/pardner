@@ -29,7 +29,10 @@ import {
 import {
   buildRows,
   isFoldOpen,
+  isStepOpen,
+  rowId,
   toggleFold,
+  toggleStep,
 } from "../../../../app/pages/shared/rows/thread-rows.ts";
 
 /** One row of the column; `files` is a text the slot draws in place of U4's component. */
@@ -45,6 +48,8 @@ export type Spec =
       folder?: string;
       thumbnails?: string;
       opener?: boolean;
+      /** Its title opens the file the call named. */
+      file?: boolean;
     }
   | { is: "body"; line: WorkLine; index: number }
   /** A thread's calls as a list draws them, from the rows `buildRows` gives. */
@@ -56,7 +61,7 @@ declare global {
 }
 
 globalThis.__replies = [];
-const open = (reply: Reply) => void globalThis.__replies.push(reply);
+const openReply = (reply: Reply) => void globalThis.__replies.push(reply);
 
 /** The maps, sets and bytes of the reading's data, which JSON does not carry. */
 const revive = (_: string, value: unknown) => {
@@ -70,7 +75,24 @@ const revive = (_: string, value: unknown) => {
 const slot = (name: string | undefined): ReactNode =>
   name === undefined ? undefined : <div className="test-slot">{name}</div>;
 
-/** The calls of a thread as a holder composes them: the open folds are its own state, the open bodies the page's. */
+/** One call that keeps its own open state, as a holder does. */
+function One(props: Extract<Spec, { is: "line" }>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <LineRow
+      line={props.line}
+      state={props.state}
+      folder={props.folder}
+      thumbnails={slot(props.thumbnails)}
+      onOpenReply={props.opener ? openReply : undefined}
+      onOpenFile={props.file ? () => {} : undefined}
+      open={open}
+      onToggle={() => setOpen((now) => !now)}
+    />
+  );
+}
+
+/** The calls of a thread as a holder composes them: the open folds and steps are its own state, the cuts the page's. */
 function Calls({ thread, folder, opener }: { thread: Thread; folder?: string; opener?: boolean }) {
   const blocks = useOpened(callKeys(thread.items));
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
@@ -78,30 +100,50 @@ function Calls({ thread, folder, opener }: { thread: Thread; folder?: string; op
     thread,
     () => false,
     (key) => blocks.has(key),
+    false,
+    folds,
   );
-  const call = (line: WorkLine) => (
+  const call = (line: WorkLine, folded?: boolean) => (
     <LineRow
       line={line}
       state={lineState(thread, line)}
       folder={folder}
       thumbnails={slot(thread.images.has(refKey(line.ref)) ? "thumbnails" : undefined)}
-      onOpenReply={opener ? open : undefined}
+      onOpenReply={opener ? openReply : undefined}
+      open={isStepOpen(line, folds)}
+      onToggle={() => setFolds((now) => toggleStep(line, now, folded))}
     />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {rows.map(({ id, content }) => (
-        <div key={id} className="test-call">
-          {content.is === "line" && call(content.line)}
+        <div
+          key={id}
+          id={content.is === "line" && content.step ? `step-${id}` : undefined}
+          className="test-call"
+        >
+          {content.is === "line" &&
+            (content.step ? (
+              <div className="pd-step">{call(content.line, content.step)}</div>
+            ) : (
+              call(content.line)
+            ))}
           {content.is === "fold" && (
             <FoldRow
               fold={content.fold}
               open={isFoldOpen(content.fold, folds)}
+              controls={`step-${content.fold.lines[0] && rowId(content.fold.lines[0])}`}
               onToggle={() => setFolds(toggleFold(content.fold, folds))}
-              renderCall={call}
             />
           )}
-          {content.is === "body" && <LineBody line={content.line} index={content.index} />}
+          {content.is === "body" &&
+            (content.step ? (
+              <div className="pd-step">
+                <LineBody line={content.line} index={content.index} />
+              </div>
+            ) : (
+              <LineBody line={content.line} index={content.index} />
+            ))}
           {content.is === "message" &&
             isRunLine(thread, content.message) &&
             content.message.sessionText?.is === "run" && (
@@ -124,15 +166,7 @@ function Row({ spec }: { spec: Spec }) {
     case "note":
       return <Note>{spec.text}</Note>;
     case "line":
-      return (
-        <LineRow
-          line={spec.line}
-          state={spec.state}
-          folder={spec.folder}
-          thumbnails={slot(spec.thumbnails)}
-          onOpenReply={spec.opener ? open : undefined}
-        />
-      );
+      return <One {...spec} />;
     case "body":
       return <LineBody line={spec.line} index={spec.index} />;
     case "thread":

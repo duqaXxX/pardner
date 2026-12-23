@@ -2,13 +2,33 @@ import type { ReactNode } from "react";
 import { CodeBlock } from "./code-block.tsx";
 import { openTableWindow } from "./host.ts";
 import { Runs } from "./inline.tsx";
-import { type Gap, gaps } from "./layout.ts";
+import { type Gap, gaps, isLong, lineCount, SHOWN_LINES } from "./layout.ts";
 import { LinkQuestion } from "./link-question.tsx";
 import { read } from "./read.ts";
 import { styled } from "./spans.ts";
 import { Table } from "./table.tsx";
 import type { Body, Decision, Piece } from "./tree.ts";
 import "./view.css";
+
+/** The name of the code block at `index` of the text named `foldKey`, which keeps its open state. */
+const codeKey = (foldKey: string, index: number): string => `${foldKey}#${index}`;
+
+/** The names of `text`'s long code blocks whose folded lines hold one that `wanted` answers for, under `foldKey` as `Markdown` has it. */
+export function foldedCode(
+  text: string,
+  foldKey: string,
+  wanted: (line: string) => boolean,
+): string[] {
+  const decision = read(text);
+  if (decision.type !== "read") return [];
+  return decision.pieces.flatMap(({ body }, index) =>
+    body.type === "code" &&
+    isLong(lineCount(body.text)) &&
+    body.text.split("\n").slice(SHOWN_LINES).some(wanted)
+      ? [codeKey(foldKey, index)]
+      : [],
+  );
+}
 
 /** A piece with the space above it and its place among the pieces, which names its code block. */
 interface Entry {
@@ -133,7 +153,7 @@ function Row({
         <BodyView
           body={piece.body}
           links={links}
-          foldKey={foldKey === undefined ? undefined : `${foldKey}#${entry.index}`}
+          foldKey={foldKey === undefined ? undefined : codeKey(foldKey, entry.index)}
           lead={lead}
           openTable={() => openTableWindow(source, entry.index)}
         />

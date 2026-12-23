@@ -58,8 +58,8 @@ export function cutStart(value: string, limit: number): string {
 }
 
 /** `text` as a code block whose fence is longer than any run of backticks inside, so that nothing it holds can close it. */
-export function fenced(text: string): string {
+export function fenced(text: string, language = ""): string {
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(3, longest + 1));
-  return `${fence}\n${text}\n${fence}`;
+  return `${fence}${language}\n${text}\n${fence}`;
 }

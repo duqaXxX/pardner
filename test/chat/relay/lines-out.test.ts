@@ -198,6 +198,38 @@ test("a line's fold words go out in its text and in its edits; a line with none 
   assert.equal("fold" in body(plain).task, false, "a tool with no words carries none");
 });
 
+test("a step's kind, mark and denial go out in its text and edits, and a line with none writes no key (#608)", async () => {
+  const { reply, queued, body } = setup();
+  await reply.task(update({ status: "complete", kind: "shell", step: true }));
+  await reply.task(update({ status: "error", kind: "shell", step: true, denied: true }));
+  await reply.task(update({ id: "toolu_2" }));
+  const [text, edit, plain] = queued as [Draft, Draft, Draft];
+  assert.deepEqual([body(text).task.kind, body(text).task.step], ["shell", true]);
+  assert.deepEqual(
+    [body(edit).task.kind, body(edit).task.step, body(edit).task.denied],
+    ["shell", true, true],
+  );
+  assert.deepEqual(
+    ["kind", "step", "denied"].filter((key) => key in body(plain).task),
+    [],
+  );
+});
+
+test("a step of the daemon's is written as a line, and edited by its id (#608)", async () => {
+  const { reply, queued, body } = setup();
+  const step = update({ id: "c1", name: "", task: true, status: "complete", kind: "agent" });
+  assert.ok(reply.step);
+  await reply.step(step);
+  await reply.step({ ...step, status: "error", output: "no such agent" });
+  assert.deepEqual(
+    queued.map((d) => [d.kind, body(d).say, body(d).task.status]),
+    [
+      [1, "task", "complete"],
+      [11, undefined, "error"],
+    ],
+  );
+});
+
 test("a call's line that becomes a task's line is an edit, and its agent goes out with it", async () => {
   // A background command's call: the call's end only makes the line a task's (`task`, `details`).
   const { reply, queued, body } = setup();
@@ -450,5 +482,59 @@ test("a line too large with its path goes without it, and a path is measured esc
   assert.equal(
     JSON.parse(fitLine({ thread: "t" }, { ...lineOf("x"), path: wide }, ROOM) ?? "null").task.path,
     undefined,
+  );
+});
+
+test("a step's detail goes out with its line, and an edit follows when the detail alone changes", async () => {
+  const { reply, queued, body } = setup();
+  await reply.task(update({ detail: { input: "ls" } }));
+  await reply.task(update({ detail: { input: "ls" }, details: "more" })); // details alone: nothing
+  await reply.task(update({ detail: { input: "ls", output: "a.txt" } }));
+  assert.deepEqual(
+    queued.map((d) => d.kind),
+    [1, 11],
+  );
+  assert.deepEqual(body(queued[0]).task.detail, { input: "ls" });
+  assert.deepEqual(body(queued[1]).task.detail, { input: "ls", output: "a.txt" });
+});
+
+test("a step's detail is cut to the room, its input and its output alike", () => {
+  const big = text(7000, "q".repeat(99));
+  const json = fitLine(
+    { thread: "t" },
+    { ...lineOf("1 +a"), detail: { input: big, output: big, prose: true } },
+    ROOM,
+  );
+  assert.ok(size(json) <= ROOM && size(json) > ROOM - 200);
+  const { detail, preview: shown } = bodyOf(json);
+  assert.match(detail?.output ?? "", /^q{99}\n[\s\S]*\n… \+\d+ lines$/, "of two alike, the output");
+  assert.equal(detail?.input, big, "and the input then fits whole");
+  assert.equal(detail?.prose, true);
+  assert.equal(shown?.body, "1 +a");
+});
+
+test("a failed step's output past the room keeps its first line and its last lines", () => {
+  const rows = [
+    "Exit code 1",
+    ...Array.from({ length: 20_000 }, (_, i) => `ok ${i} ${"x".repeat(60)}`),
+  ];
+  rows.push("error: build failed at step 12");
+  const output = rows.join("\n");
+  const json = fitLine(
+    { thread: "t" },
+    { ...lineOf("1 +a"), status: "error", detail: { output } },
+    ROOM,
+  );
+  assert.ok(size(json) <= ROOM && size(json) > ROOM - 200);
+  const cut = bodyOf(json).detail?.output ?? "";
+  assert.match(cut, /^Exit code 1\n… \+\d+ lines\nok /);
+  assert.ok(cut.endsWith("\nerror: build failed at step 12"));
+  const ended = bodyOf(
+    fitLine({ thread: "t" }, { ...lineOf("1 +a"), status: "complete", detail: { output } }, ROOM),
+  ).detail?.output;
+  assert.match(
+    ended ?? "",
+    /^Exit code 1\nok [\s\S]*\n… \+\d+ lines$/,
+    "an ended well one keeps its head",
   );
 });

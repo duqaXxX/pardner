@@ -39,10 +39,10 @@ The sections of this page:
   then Claude Code starts a turn of its own to report it. That turn renders into the reply that
   started the task only while that reply is the last thing in the thread
   (`ThreadSession.openingTarget`, keyed by the task id through `ThreadSession.taskReplies`),
-  appended after that reply's own body with one line per task it reports, the tasks that had ended when the agent began the turn (a `session_started` with no prompt queued sets their lines aside; a task that ends after it waits for the next report), as the terminal prints it (`ThreadSession.endedLine`), except for a command that has a line in the reply that started it (the line closes in place and the app writes `✓ Done · 5m 00s` or `× Failed · 5m 00s` on it, so its end line is an entry with no words that still names the reply, and keeps the words in `EndLine.said`: a report that renders into another reply than the one that holds the line gets them back, before the agent's words, because the line is out of sight there; the turn of a message of the owner's that waits while the command ends writes them first in its reply, from `endedAhead`): a command's notification
+  appended after that reply's own body with one end per task it reports (a step where the reply draws them, as [Finished steps and the daemon's notices](rendering-and-approvals.md#finished-steps-and-the-daemons-notices) says; else the line described here), the tasks that had ended when the agent began the turn (a `session_started` with no prompt queued sets their lines aside; a task that ends after it waits for the next report), as the terminal prints it (`ThreadSession.endedLine`), except for a command that has a line in the reply that started it (the line closes in place and the app writes its time on it, with `failed` on a failed one, so its end line is an entry with no words that still names the reply, and keeps the words in `EndLine.said`: a report that renders into another reply than the one that holds the line gets them back, before the agent's words, because the line is out of sight there; the turn of a message of the owner's that waits while the command ends writes them first in its reply, from `endedAhead`): a command's notification
   `summary`, which already reads `Background command "..." completed (exit code 0)`, or
   `Agent "<description>" finished` built from the task's `task_started` event, since an agent's
-  `summary` can be its result or a note for the model, except for an agent that failed, whose summary is the reason and follows the words, and for a completed agent that a task it started still outlives (`ThreadSession.waitsOnOwnWork`, from the `parentTaskId` of each task it starts): it is not done, and the line is the terminal's `Agent "<description>" is waiting on its own background work` (`texts.AGENT_WAITING`, Claude Code 2.1.299 on), written with no mark; plus the duration when the notification's `usage` reports `duration_ms` and, for an agent, the count of its calls when `usage` reports `tool_uses` and the agent made some (` · 7m 1s · 23 calls`); an agent's end is that line with its card under it, in the reply it renders into, also when the end falls inside the turn that started it, and also for an agent the owner's `/stop` stopped while the stopped reply is still writing
+  `summary` can be its result or a note for the model, except for an agent that failed, whose summary is the reason and follows the words, and for a completed agent that a task it started still outlives (`ThreadSession.waitsOnOwnWork`, from the `parentTaskId` of each task it starts): it is not done, and the line is the terminal's `Agent "<description>" is waiting on its own background work` (`texts.AGENT_WAITING`, Claude Code 2.1.299 on), written with no mark; plus the duration when the notification's `usage` reports `duration_ms` and, for an agent, the count of its calls when `usage` reports `tool_uses` and the agent made some (` · 7m 1s · 23 calls`); an agent's end is that line with its card under it (one row where the reply draws steps, below), in the reply it renders into, also when the end falls inside the turn that started it, and also for an agent the owner's `/stop` stopped while the stopped reply is still writing
   (`constants.TASK_WORDS`, `constants.SUMMARY_IS_END_LINE`, both keyed by the `kind` of `task_started`). No new message follows for it; when
   that reply is no longer tracked (a restart or an idle close dropped it) or is not last, the
   report renders into the thread's last reply when that one is at rest (tracked, not ended, and
@@ -52,9 +52,9 @@ The sections of this page:
   from it that `ctrl+o` opens: titled `Message from <type>`, the words its body, up to
   `texts.MESSAGE_LIMIT` characters (`texts.MESSAGE_FROM`, `ThreadSession.messageOf`,
   `TurnRenderer.feedCard`, a `TaskUpdate` with `message` set, which a chat shows open on its
-  output). They are the event's `report`: in the Claude
+  output). Where the reply draws steps and the end of a completed agent brings its words, the card takes the end's place: one line titled `texts.REPORT_FROM`, with the time and calls in `details`, folded as an agent's end (`EndCard.ended`, `writeEnds`). The words are the event's `report`: in the Claude
   back end the notification's `handback_report.text` when the subagent handed its report back
-  (auto mode; the summary is then a note for Claude), else its `summary`. A report it sent
+  (auto mode; the summary is then a note for Claude), else its `summary`, for a run that completed; for any other outcome it is null. A report it sent
   (`reportSent`) shows at once, while it waits on its own work too; what it only said last shows
   once nothing of its own runs; the same words are not shown twice for one task.
 
@@ -107,14 +107,17 @@ The sections of this page:
   session knows) gets no end line: its end is told to the subagent, whose own end is the one the
   conversation reports. The parent covers a subagent continued after a restart, whose records
   name a call this process never saw.
-- An end line is written `aside` (`ReplySink.text`): a line about the work, which a chat may draw
-  smaller, as it draws the count of a run of calls. The list of what still runs counts the tasks in
+- A task's end is a step where the reply draws them (`ReplySink.step?`), an agent's failure
+  reason its `output` ([Finished steps and the daemon's
+  notices](rendering-and-approvals.md#finished-steps-and-the-daemons-notices)). Any other reply
+  gets the end line as a text written `aside` (`ReplySink.text`): a line about the work, which a
+  chat may draw smaller, as it draws the count of a run of calls. The list of what still runs counts the tasks in
   the background alone (`TurnRenderer.backgroundTasks`): a task whose call still waits for it
   shows on that call's line.
 - A task that outlives its turn keeps its line in the reply that started it: the session maps the
   task id to that reply, and every later task event for it updates that line only, never another
   reply. A subagent or a command in the background has no line there: when it ends while
-  a turn runs, its end line is written into the reply of that turn, as the terminal prints it
+  a turn runs, its end is written into the reply of that turn, a step or the line as the terminal prints it
   among the turn's calls (`TurnRenderer.lineless`); when it ends while a message of the owner's
   waits for its turn, the line opens that message's reply; between turns it opens the report, as
   below. A background subagent's own calls (a `parentCallId` pointing at a call of an ended turn) belong

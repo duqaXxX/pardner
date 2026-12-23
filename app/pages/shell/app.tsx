@@ -24,6 +24,8 @@ import { ChannelHeader } from "../conversation/header.tsx";
 import { hiddenByState, shownStates, toggled } from "../conversation/state-filter.ts";
 import { Frame } from "../frame.tsx";
 import { PairingScreens } from "../pairing/screens/pairing.tsx";
+import { startAgentSweep } from "../panels/agent/sweep.ts";
+import type { Agents } from "../panels/agent/view.tsx";
 import { SideColumn, type SideSlots } from "../panels/column/column.tsx";
 import { PanelSelector } from "../panels/column/head.tsx";
 import {
@@ -143,6 +145,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       files: createFilesModel(exchange),
       github,
       issue: issueOpener({ host, reading, link: shell.link, gate: exchange.gate, github }),
+      // What a thread's panel shows an agent with: one object, since a shown agent's exchange is made anew when it changes.
+      agents: { host, link: shell.link, gate: exchange.gate, marks: shell.marks } satisfies Agents,
     };
   };
   const [panels, setPanels] = useState(newPanels);
@@ -157,6 +161,12 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       setOnBoard(false);
     }
   }
+
+  // What an earlier run left of its agent views' exchanges, deleted once per run of the app.
+  useEffect(
+    () => pages && startAgentSweep({ host, reading, link: shell.link, pages }),
+    [host, reading, shell.link, pages],
+  );
 
   const stateFilters = useSyncExternalStore(layout.subscribe, () => layout.get().stateFilters);
   // What the column hides is not read either, so the history follows the filter.
@@ -212,6 +222,9 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   });
   const panel = useSyncExternalStore(thread.subscribe, thread.panel);
   const target = useSyncExternalStore(thread.subscribe, thread.target);
+  const opened = useSyncExternalStore(thread.subscribe, thread.opened);
+  // Whether the column's thread gives its place to an agent: its replies are then not on screen.
+  const [agentShown, setAgentShown] = useState(false);
   // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;
   const { viewer } = panels;
@@ -381,7 +394,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     );
   // A slot written as `shown && <Card />` is no card while `shown` is false.
   const covered = viewed !== undefined || committing || itemShown || Boolean(slots?.card);
-  const onScreen = drawsThread(column, covered);
+  const columnShown = drawsThread(column, covered);
+  const onScreen = columnShown && !agentShown;
   const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
   // The channels the sidebar marks unread and the threads the shown channel's list marks, by the same reading of the marks as the
   // board's rows. Each is read as one string, so that a delivery that changes neither renders nothing.
@@ -597,6 +611,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                       menus={menus}
                       notes={notes}
                       onOpenReply={openReply}
+                      agents={panels.agents}
+                      live={columnShown}
+                      opened={opened}
+                      onAgent={setAgentShown}
                       card={card}
                       stop={composers.stop}
                       onDetach={() => detach(at, open)}
@@ -609,6 +627,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                           const [scope] = placeOf(undefined, { channel: at, root: open });
                           if (scope) search.thread.open(scope);
                         },
+                        onClose: () => search.thread.close(),
                         row: <ThreadSearchRow search={search} reading={reading} />,
                         list: listed.isListedInPanel ? (
                           <ResultsList
@@ -760,6 +779,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 menus={menus}
                 notes={notes}
                 onOpenReply={openReply}
+                agents={panels.agents}
+                opened={opened}
                 card={card}
                 stop={composers.stop}
                 onDetach={() => detach(beside.channel, beside.thread)}

@@ -75,6 +75,8 @@ export interface Pending {
   readonly decision: Promise<Decision>;
   /** Whether `decision` is settled. */
   decided: boolean;
+  /** The owner refused it: a stop, a close and an agent that gives it up refuse it too, as no one's word. */
+  refused: boolean;
   /** The message that shows the request, once it is known. */
   messageId: string | null;
 }
@@ -106,6 +108,7 @@ export class Approvals {
       questions,
       decision,
       decided: false,
+      refused: false,
       messageId: null,
     };
     this.entries.set(approvalId, { pending, settle });
@@ -150,6 +153,7 @@ export class Approvals {
     ) {
       return null;
     }
+    entry.pending.refused = outcome.kind === "deny";
     this.decide(approvalId, entry, outcome);
     return entry.pending;
   }

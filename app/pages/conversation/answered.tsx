@@ -3,18 +3,24 @@
  * head, then the turn's length and what became of the prompt. Each row names what it draws (`data-message`, `data-answer`, `data-line`),
  * for its context menu.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { imageOpens, messageOpens, type Openers, pathOpens } from "../panels/viewer/openers.ts";
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import { useOpened } from "../shared/markdown/fold.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import { isRunLine, lineState, type Thread, type WorkLine } from "../shared/reading/thread.ts";
-import { FoldRow, LineBody, LineRow, RunLine } from "../shared/rows/call.tsx";
+import { LineRow, RunLine, StepRow } from "../shared/rows/call.tsx";
 import { callKeys, type Reply } from "../shared/rows/line.ts";
 import { AnswerSegment, MessageRow, Note, UnreadableRow } from "../shared/rows/message.tsx";
 import type { Sender } from "../shared/rows/sender.ts";
-import { answered, isFoldOpen, type ThreadRow, toggleFold } from "../shared/rows/thread-rows.ts";
+import {
+  answered,
+  isStepOpen,
+  stepElementId,
+  type ThreadRow,
+  toggleStep,
+} from "../shared/rows/thread-rows.ts";
 import type { Senders } from "./model.ts";
 
 /** What names a row's content: a message by its key, an answer and a call by their references. */
@@ -54,21 +60,26 @@ export function Answered({
   files: FileStore;
   /** What opens a file in the viewer. */
   opens?: Openers | undefined;
-  /** Shows a reply whole. */
+  /** Shows a failed hook's words whole. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
 }) {
   const blocks = useOpened(callKeys(thread.items));
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
-  const { rows, worked, state, reason } = answered(thread, prompt, (key) => blocks.has(key));
-  const call = (line: WorkLine) => {
+  const ids = useId();
+  const { rows, worked, state, reason } = answered(thread, prompt, (key) => blocks.has(key), folds);
+  const call = (line: WorkLine, folded?: boolean) => {
     const images = thread.images.get(refKey(line.ref));
     return (
       <LineRow
         line={line}
         state={lineState(thread, line)}
         folder={folder}
+        // No column stands beside these rows, as one does in a thread.
+        spins
         onOpenReply={onOpenReply}
         onOpenFile={pathOpens(opens, channel, thread.key, line)}
+        open={isStepOpen(line, folds)}
+        onToggle={() => setFolds((now) => toggleStep(line, now, folded))}
         thumbnails={
           images && (
             <CallImages
@@ -108,22 +119,16 @@ export function Answered({
       case "segment":
         return <AnswerSegment answer={content.answer} />;
       case "line":
-        return call(content.line);
       case "fold":
-        return (
-          <FoldRow
-            fold={content.fold}
-            open={isFoldOpen(content.fold, folds)}
-            onToggle={() => setFolds(toggleFold(content.fold, folds))}
-            renderCall={(line) => <div data-line={refKey(line.ref)}>{call(line)}</div>}
-          />
-        );
       case "body":
         return (
-          <LineBody
-            line={content.line}
-            index={content.index}
-            onOpenFile={pathOpens(opens, channel, thread.key, content.line)}
+          <StepRow
+            content={content}
+            folds={folds}
+            setFolds={setFolds}
+            ids={ids}
+            call={call}
+            onOpenFile={(line) => pathOpens(opens, channel, thread.key, line)}
           />
         );
     }
@@ -131,7 +136,12 @@ export function Answered({
   return (
     <div className="pd-answered">
       {rows.map((row) => (
-        <div key={row.id} className="pd-answered-row" {...named(row.content)}>
+        <div
+          key={row.id}
+          id={stepElementId(ids, row.content)}
+          className="pd-answered-row"
+          {...named(row.content)}
+        >
           {drawn(row)}
         </div>
       ))}

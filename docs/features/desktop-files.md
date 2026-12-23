@@ -96,6 +96,7 @@ The functions of this page:
 - A click on a message's file card or image, or on an image a call returned, opens it in the viewer. In a thread, the
   arrows go through the thread's files.
 - The path in the title of a finished call of one of the person's own bots is a link: the bot is asked for the file in
-  the call's thread. A long preview also offers `Open file` beside `Show all N lines`.
+  the call's thread. A row with a preview has no link in its title: opened, its preview has `Open file` under it, also
+  when it is short.
 - A `.txt`, `.md` or `.csv` file of UTF-8 text, up to 20 MiB, sent by an active device of the person's own account, bots included,
   shows up to 12 of its first lines on its card, from the first time the card is in view. PDF and Word files keep the icon.

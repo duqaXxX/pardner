@@ -27,6 +27,9 @@ export function fold(text: string): string {
 export const matches = (text: string, query: string): boolean =>
   query !== "" && text.includes(query);
 
+/** Whether `words`, as typed, are found in `text`, as drawn: both folded here, for a single text asked once. */
+export const says = (text: string, words: string): boolean => matches(fold(text), fold(words));
+
 /**
  * The ranges of `text` (UTF-16 offsets into the original) that the folded `query` matches, one by one without overlap, or only the first. A lowercase can
  * lengthen a letter, so each folded unit remembers the code point it came from; a range takes in the marks that follow its last letter.

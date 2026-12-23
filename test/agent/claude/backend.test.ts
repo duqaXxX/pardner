@@ -11,8 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
-import { ClaudeBackend } from "../../../src/agent/claude/backend.ts";
+import { ClaudeBackend, SERVERS_KEPT } from "../../../src/agent/claude/backend.ts";
 import { CAPABILITIES } from "../../../src/agent/claude/capabilities.ts";
+import { projectKey } from "../../../src/agent/claude/listing.ts";
 import { claudeAgent } from "../../../src/agent/claude/module.ts";
 import type { RequestHandler, StartOptions } from "../../../src/agent/seam.ts";
 import { ResumeRefused } from "../../../src/agent/seam.ts";
@@ -448,4 +449,92 @@ test("a backend with no config folder reads the home's records", LIMIT, async (t
   const backend = new ClaudeBackend({ home });
   assert.equal(await backend.folderTrusted(project), true);
   await backend.close();
+});
+
+test("a subagent's MCP calls are named by the servers its session listed", LIMIT, async () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const projects = join(tmp, "projects");
+  const subagents = join(projects, await projectKey(START.folder), id, "subagents");
+  await mkdir(subagents, { recursive: true });
+  const used = {
+    type: "assistant",
+    message: {
+      content: [
+        { type: "tool_use", id: "c1", name: "mcp__claude_ai_Example_Docs__batch", input: {} },
+      ],
+    },
+  };
+  await writeFile(join(subagents, "agent-a1.jsonl"), `${JSON.stringify(used)}\n`);
+  const [init] = await sdkRecords("tools");
+  const sdk = new FakeSdk({
+    turns: [
+      [
+        {
+          ...init,
+          session_id: id,
+          mcp_servers: [{ name: "claude.ai Example Docs" }],
+        } as JsonObject,
+      ],
+    ],
+  });
+  const backend = new ClaudeBackend({ query: sdk.query, home, projects });
+  const session = await backend.start(START, NO_REQUESTS);
+  const verb = async () => {
+    const [first] = (await backend.agentRecord(START.folder, `${id}/a1`))?.entries ?? [];
+    return first?.type === "call" ? first.verb : undefined;
+  };
+  assert.equal(await verb(), "claude_ai_Example_Docs - batch (MCP)");
+  await session.send({ id: "p1", content: "go" });
+  for await (const event of session.events) if (event.type === "session_started") break;
+  assert.equal(await verb(), "claude.ai Example Docs - batch (MCP)");
+  await session.close();
+});
+
+test("the MCP server names of a bounded number of sessions are kept, the ones listed last", async () => {
+  const session = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const projects = join(tmp, "projects");
+  const used = {
+    type: "assistant",
+    message: {
+      content: [
+        { type: "tool_use", id: "c1", name: "mcp__claude_ai_Example_Docs__batch", input: {} },
+      ],
+    },
+  };
+  for (const n of [0, 1, SERVERS_KEPT]) {
+    const subagents = join(projects, await projectKey(START.folder), session(n), "subagents");
+    await mkdir(subagents, { recursive: true });
+    await writeFile(join(subagents, "agent-a1.jsonl"), `${JSON.stringify(used)}\n`);
+  }
+  const [init] = await sdkRecords("tools");
+  // One more than is kept, the first listed again before the last.
+  const listed = [...Array(SERVERS_KEPT).keys(), 0, SERVERS_KEPT];
+  const sdk = new FakeSdk({
+    turns: [
+      listed.map(
+        (n) =>
+          ({
+            ...init,
+            session_id: session(n),
+            mcp_servers: [{ name: "claude.ai Example Docs" }],
+          }) as JsonObject,
+      ),
+    ],
+  });
+  const backend = new ClaudeBackend({ query: sdk.query, home, projects });
+  const live = await backend.start(START, NO_REQUESTS);
+  const named = async (n: number) => {
+    const [first] = (await backend.agentRecord(START.folder, `${session(n)}/a1`))?.entries ?? [];
+    return first?.type === "call" && first.verb === "claude.ai Example Docs - batch (MCP)";
+  };
+  await live.send({ id: "p1", content: "go" });
+  let started = 0;
+  for await (const event of live.events) {
+    if (event.type === "session_started" && ++started === listed.length) break;
+  }
+  assert.deepEqual(
+    [await named(0), await named(1), await named(SERVERS_KEPT)],
+    [true, false, true],
+  );
+  await live.close();
 });

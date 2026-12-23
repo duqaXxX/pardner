@@ -10,6 +10,7 @@ import { shownInProse } from "../../shared/markdown/marks.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
 import type { FileInfo } from "../../shared/reading/message.ts";
 import { botName } from "../../shared/reading/naming.ts";
+import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { type PanelsGate, panelsChannel } from "./panels-channel.ts";
 
@@ -32,7 +33,8 @@ export type PanelWord =
   | "issue"
   | "updates"
   | "update"
-  | "usage";
+  | "usage"
+  | "agent";
 
 /** The sentences a view shows for what its request came to when the bot gave none. */
 export interface PanelWords {
@@ -41,6 +43,16 @@ export interface PanelWords {
   readonly restarted: (bot: string) => string;
   readonly notRead: (bot: string) => string;
 }
+
+/** Whether `bot`'s profile lists the panel `word`; undefined while its profile is not read. */
+export const panelServed = (
+  profiles: ReadingState["profiles"],
+  bot: Hex,
+  word: string,
+): boolean | undefined => {
+  const profile = profiles.get(bot);
+  return profile && profile.panels?.includes(word) === true;
+};
 
 /** The line while a request waits for its bot. */
 export const waitingWords = (bot: string): string => `Waiting for ${bot}…`;
@@ -60,6 +72,8 @@ export interface PanelState<V> {
   readonly sentence?: string;
   /** Whether `sentence` is the bot's own refusal, which asking again would not change. */
   readonly refused: boolean;
+  /** The last request was cut by the bot's restart, which asking again gets past. */
+  readonly cut?: boolean;
   /** The file being fetched (`fetching`). */
   readonly file?: Pick<FileInfo, "name" | "type">;
 }
@@ -74,7 +88,17 @@ type Prompt = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
 export type PanelFields = Partial<
   Pick<
     Prompt,
-    "sha" | "item" | "number" | "title" | "body" | "by" | "template" | "answers" | "expect"
+    | "sha"
+    | "item"
+    | "number"
+    | "title"
+    | "body"
+    | "by"
+    | "template"
+    | "answers"
+    | "expect"
+    | "run"
+    | "have"
   >
 >;
 
@@ -151,6 +175,8 @@ export interface Exchange {
   file(words: PanelWords): FileOpening;
   /** The keys of the requests deleted, or to be, whose bots may still answer. */
   lateReplies(): ReadonlySet<string>;
+  /** An exchange that deletes at close: every request it made and what answered it, deleted now, in one call for each channel. */
+  purge(): void;
   /** The pairing is over: everything held goes and nothing more is asked. */
   stop(): void;
 }
@@ -170,7 +196,11 @@ const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean
   updates: { serves: "updates", github: false, about: false },
   update: { serves: "updates", github: false, about: false },
   usage: { serves: "usage", github: false, about: false },
+  agent: { serves: "agent", github: false, about: true },
 };
+
+/** The most messages one deletion takes (`channels:delete-messages`, `app/host-interface.ts`). */
+export const MOST_TARGETS = 4096;
 
 /** The most requests kept once deleted: a bot answers in order, so the newest are the ones still waited for. */
 const MOST_DELETED = 32;
@@ -229,6 +259,11 @@ export interface ExchangeDeps {
   readonly githubPanel: () => boolean;
   /** How long a fetch the link could not make waits before it asks again. */
   readonly retryMs?: number;
+  /**
+   * An agent's view, which asks again after every answer: each deletion makes the relay write its journal again, so what it
+   * exchanged waits for `purge`, as the view is left.
+   */
+  readonly deletes?: "at-close";
 }
 
 /** Whether two places are one, none being a place of its own. */
@@ -243,6 +278,7 @@ const bare = ({ device, name }: Ref): Ref => ({ device, name });
 /** A state with nothing read and nothing asked. */
 const EMPTY = {
   step: "idle",
+  cut: undefined,
   value: undefined,
   readAt: undefined,
   sentence: undefined,
@@ -258,19 +294,21 @@ export function createExchange({
   gate,
   githubPanel,
   retryMs = 3000,
+  deletes,
 }: ExchangeDeps): Exchange {
   const slots = new Set<Slot<never>>();
   let superseded: Superseded[] = [];
+  /** What waits for `purge`, where deletions do. */
+  let kept: { readonly channel: Hex; readonly prompt: Ref }[] = [];
   let stopped = false;
+  /** Set by `purge`, after which an exchange that deletes at close keeps nothing. */
+  let purged = false;
 
   const state = () => reading.snapshot().reading;
   const thisDevice = () => link.get().devices?.rows.find((row) => row.isThisMac)?.id;
   const refusedByRelay = (channel: Hex, name: string): boolean =>
     link.get().channels?.undelivered[channel]?.some((item) => item.name === name) === true;
-  const servedBy = (bot: Hex, word: string): boolean | undefined => {
-    const profile = state().profiles.get(bot);
-    return profile && profile.panels?.includes(word) === true;
-  };
+  const servedBy = (bot: Hex, word: string) => panelServed(state().profiles, bot, word);
 
   // MARK: deleting
 
@@ -319,6 +357,12 @@ export function createExchange({
   }
 
   function supersede(channel: Hex, prompt: Ref): void {
+    if (deletes === "at-close") {
+      // A request sent as the view was left lands after `purge`: nothing else would delete it.
+      if (purged) remove(channel, [prompt]);
+      else kept.push({ channel, prompt });
+      return;
+    }
     if (stopped) return;
     superseded.push({ channel, prompt, deleted: new Set() });
     sweep();
@@ -379,9 +423,9 @@ export function createExchange({
   }
 
   /** The request came to nothing: the value stays, the sentence says why. */
-  function fail<V>(held: Slot<V>, sentence: string, refused: boolean): void {
+  function fail<V>(held: Slot<V>, sentence: string, refused: boolean, cut?: true): void {
     held.pending = undefined;
-    held.put({ step: "failed", sentence, refused, file: undefined });
+    held.put({ step: "failed", sentence, refused, cut, file: undefined });
   }
 
   /**
@@ -392,9 +436,15 @@ export function createExchange({
     if (deletes && channel && prompt) supersede(channel, prompt);
   }
 
-  function end<V>(held: Slot<V>, pending: Pending<V>, sentence: string, refused: boolean): void {
+  function end<V>(
+    held: Slot<V>,
+    pending: Pending<V>,
+    sentence: string,
+    refused: boolean,
+    cut?: true,
+  ): void {
     discard(pending);
-    fail(held, sentence, refused);
+    fail(held, sentence, refused, cut);
   }
 
   interface Request<V> extends Pick<Pending<V>, "words" | "bot" | "deletes" | "decode"> {
@@ -408,7 +458,13 @@ export function createExchange({
     const { words, bot, deletes, decode } = request;
     const pending: Pending<V> = { words, deletes, decode, ...(bot && { bot }) };
     held.pending = pending;
-    held.put({ step: "resolving", sentence: undefined, refused: false, file: undefined });
+    held.put({
+      step: "resolving",
+      sentence: undefined,
+      refused: false,
+      cut: undefined,
+      file: undefined,
+    });
     void ask(held, pending, request);
   }
 
@@ -464,7 +520,7 @@ export function createExchange({
     const bot = () => shownInProse(botName(pending.bot ?? "", state()));
     switch (answer.is) {
       case "cut":
-        end(held, pending, words.restarted(bot()), false);
+        end(held, pending, words.restarted(bot()), false, true);
         break;
       case "not-read":
         end(held, pending, words.notRead(bot()), false);
@@ -725,7 +781,20 @@ export function createExchange({
   return {
     panel,
     file,
-    lateReplies: () => new Set(superseded.map((entry) => refKey(entry.prompt))),
+    lateReplies: () => new Set([...superseded, ...kept].map((entry) => refKey(entry.prompt))),
+    purge() {
+      for (const held of slots) held.drop();
+      purged = true;
+      const targets = new Map<Hex, Ref[]>();
+      for (const { channel, prompt } of kept) {
+        const replies = state().channels.get(channel)?.panels.get(refKey(prompt))?.replies ?? [];
+        targets.set(channel, [...(targets.get(channel) ?? []), prompt, ...replies]);
+      }
+      kept = [];
+      for (const [channel, refs] of targets)
+        for (let at = 0; at < refs.length; at += MOST_TARGETS)
+          remove(channel, refs.slice(at, at + MOST_TARGETS));
+    },
     stop() {
       if (stopped) return;
       stopped = true;

@@ -247,6 +247,19 @@ const formatter = ({ locale, timeZone }: Region, options: Intl.DateTimeFormatOpt
 export const time = (ms: number, region: Region = {}): string =>
   formatter(region, { hour: "2-digit", minute: "2-digit" }).format(dated(ms));
 
+/** `time` with its seconds, as an agent's view says when a run started and ended. */
+export const preciseTime = (ms: number, region: Region = {}): string =>
+  formatter(region, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(dated(ms));
+
+/** `time` without its day period, for the column beside a bot's text, whose tooltip says it whole. */
+export const bareTime = (ms: number, region: Region = {}): string =>
+  formatter(region, { hour: "2-digit", minute: "2-digit" })
+    .formatToParts(dated(ms))
+    .filter((part) => part.type !== "dayPeriod")
+    .map((part) => part.value)
+    .join("")
+    .trim();
+
 /** The date and the time of a message, for the tooltip of its time. */
 export const dateTime = (ms: number, region: Region = {}): string =>
   formatter(region, { dateStyle: "medium", timeStyle: "short" }).format(dated(ms));

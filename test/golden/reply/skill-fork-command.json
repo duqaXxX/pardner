@@ -9,8 +9,13 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Started {n} agent",
+       "Started {n} agents"
+      ],
       "folded": null,
       "id": "task-ac1ab5ef6df9df287",
+      "kind": "agent",
       "message": false,
       "name": "local_agent",
       "output": null,
@@ -27,8 +32,13 @@
       "agent": null,
       "calls": 0,
       "details": null,
+      "fold": [
+       "Finished {n} agent",
+       "Finished {n} agents"
+      ],
       "folded": null,
       "id": "task-ac1ab5ef6df9df287",
+      "kind": "agent",
       "message": false,
       "name": "local_agent",
       "output": "/list-files",
@@ -65,8 +75,13 @@
      "agent": null,
      "calls": 0,
      "details": null,
+     "fold": [
+      "Started {n} agent",
+      "Started {n} agents"
+     ],
      "folded": null,
      "id": "task-ac1ab5ef6df9df287",
+     "kind": "agent",
      "message": false,
      "name": "local_agent",
      "output": null,
@@ -83,8 +98,13 @@
      "agent": null,
      "calls": 0,
      "details": null,
+     "fold": [
+      "Finished {n} agent",
+      "Finished {n} agents"
+     ],
      "folded": null,
      "id": "task-ac1ab5ef6df9df287",
+     "kind": "agent",
      "message": false,
      "name": "local_agent",
      "output": "/list-files",

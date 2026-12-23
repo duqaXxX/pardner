@@ -117,7 +117,7 @@ export function MessageBody({
 }: Pick<MessageRowProps, "message" | "bot" | "mention" | "tinted" | "files">) {
   return (
     <>
-      <div className={tinted ? "pd-msg-body pd-msg-tinted" : "pd-msg-body"}>
+      <div className={`pd-msg-body${tinted ? " pd-msg-tinted" : ""}`}>
         {message.body.is === "file" ? files : words(message, bot, mention)}
       </div>
       {showsFiles(message.body, message.files, bot) && files}

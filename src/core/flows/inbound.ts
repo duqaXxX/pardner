@@ -32,6 +32,7 @@ export interface Flows {
   readonly stop?: (ref: ThreadRef, options?: StopOptions) => Promise<boolean>;
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
   readonly panelFiles?: NonNullable<ChatInbound["panelFiles"]>;
+  readonly panelAgent?: NonNullable<ChatInbound["panelAgent"]>;
   readonly panelOpen?: NonNullable<ChatInbound["panelOpen"]>;
   readonly panelGithub?: NonNullable<ChatInbound["panelGithub"]>;
   readonly panelIssueTemplates?: NonNullable<ChatInbound["panelIssueTemplates"]>;
@@ -93,6 +94,12 @@ export class Inbound implements ChatInbound {
 
   panelFiles(about: PanelAbout): ReturnType<NonNullable<ChatInbound["panelFiles"]>> {
     return this.#flow("panelFiles")(about);
+  }
+
+  panelAgent(
+    ...args: Parameters<NonNullable<ChatInbound["panelAgent"]>>
+  ): ReturnType<NonNullable<ChatInbound["panelAgent"]>> {
+    return this.#flow("panelAgent")(...args);
   }
 
   panelOpen(about: PanelAbout, path: string): ReturnType<NonNullable<ChatInbound["panelOpen"]>> {

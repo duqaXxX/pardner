@@ -86,18 +86,23 @@ import { getLogger } from "../../log.ts";
 import { blank, strip } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import type { Pending } from "../hold.ts";
-import { modelName, settingName } from "../models.ts";
+import { modelName, settingName, versionedName } from "../models.ts";
 import { resolvePath } from "../paths.ts";
+import { taskTitle } from "../reply/call-line.ts";
 import { LoopReply } from "../reply/loop-card.ts";
 import { Previews } from "../reply/previews.ts";
 import {
+  agentNamed,
+  type EndedReport,
   endedLine,
+  endWords,
   type HookFailed,
+  type NoticeStep,
   type TaskEvent,
   type TaskStarted,
   type TurnEnded,
   TurnRenderer,
-  taskTitle,
+  terminalStatus,
 } from "../reply/renderer.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import { DENY, type Decision, toAnswer } from "../requests.ts";
@@ -114,6 +119,7 @@ import {
   turnEndFields,
   type UsageCache,
 } from "../turn-end.ts";
+import { AgentRuns } from "./agent-runs.ts";
 import { TurnChanges, type TurnEdits } from "./changes.ts";
 import {
   FAILURE_LIMIT,
@@ -165,6 +171,10 @@ export const logger = getLogger("pardner.core.sessions");
 
 type TaskEnded = Extract<SessionEvent, { type: "task_ended" }>;
 
+/** A subagent as its rows name it: its type, the generic word when it has none, and its task. */
+const namedAgent = (agentType: string | null, description: string) =>
+  [agentType ?? TASK_WORDS.subagent[1], oneLine(description, 120)] as const;
+
 /** A card of the daemon's under an end line: a subagent's words, closed under `title`. */
 export interface EndCard {
   readonly id: string;
@@ -174,6 +184,8 @@ export interface EndCard {
   readonly agentType: string;
   readonly title: string;
   readonly body: string;
+  /** Set for an end whose report is its one row: what a reply that draws steps writes instead. */
+  readonly ended?: EndedReport;
 }
 
 /** A task's end as the thread says it: its line, and the card of its words when it has one. */
@@ -181,16 +193,19 @@ export interface EndLine {
   /** Empty for an end that is its card alone. */
   readonly text: string;
   readonly card: EndCard | null;
+  /** What a reply that draws steps writes in place of `text`; null when `text` is empty. */
+  readonly step: NoticeStep | null;
   /**
    * What the end says when it has no words because the line of the task, closed in `in`, says it
    * (a command's `Done`): a report that lands in another reply puts the words back (`inReply`).
    */
-  readonly said?: { readonly text: string; readonly in: TurnRenderer };
+  readonly said?: { readonly line: EndLine; readonly in: TurnRenderer };
 }
 
 /**
- * Writes `ends` into `renderer`: each run of lines as one text, `first` for the first run (an
- * opening) and a line for the next, and a subagent's card right under its own line.
+ * Writes `ends` into `renderer`, a subagent's card right under its own end. A reply that draws
+ * steps gets one per end; any other each run of lines as one text, `first` for the first run (an
+ * opening) and a line for the next.
  */
 export async function writeEnds(
   renderer: TurnRenderer,
@@ -206,15 +221,20 @@ export async function writeEnds(
     run = [];
   };
   for (const end of ends) {
-    if (end.text !== "") run.push(end.text);
+    const ended = renderer.drawsSteps ? end.card?.ended : undefined;
+    if (end.text !== "" && ended === undefined) {
+      if (renderer.drawsSteps && end.step !== null) await renderer.feedStep(end.step);
+      else run.push(end.text);
+    }
     if (end.card === null) continue;
     await flush();
     await renderer.feedCard(
       end.card.id,
-      end.card.title,
+      ended?.title ?? end.card.title,
       end.card.body,
       end.card.agent,
       end.card.agentType,
+      ended,
     );
   }
   await flush();
@@ -227,7 +247,7 @@ export async function writeEnds(
  */
 function inReply(line: EndLine, renderer: TurnRenderer | null): EndLine {
   const { said } = line;
-  return said === undefined || said.in === renderer ? line : { text: said.text, card: line.card };
+  return said === undefined || said.in === renderer ? line : { ...said.line, card: line.card };
 }
 
 /** What the list shows of a subagent: when it started, its latest call and how many it made. */
@@ -254,6 +274,11 @@ function live(signal: AbortSignal | undefined): AbortSignal | undefined {
 
 function isTaskEvent(event: SessionEvent): event is TaskEvent {
   return TASK_EVENTS.has(event.type);
+}
+
+/** The words a task's end carries as its own, trimmed; null when it has none. */
+function ownWords(event: TaskEnded): string | null {
+  return event.report?.trim() || null;
 }
 
 /** `title` with no words at its end that announce bypass: only `askOwner` puts them there. */
@@ -481,10 +506,16 @@ export class ThreadSession {
   // `tasks`: an entry goes with its task's end and with the task a cap drops.
   private readonly agentCalls = new Map<string, string>();
   private readonly steps = new Map<string, Step>();
+  /** The subagent runs of this session, for the views that follow them. */
+  readonly agentRuns: AgentRuns;
   // How many times each task started, kept past its end: a resumed task keeps its id (SDK
   // 0.3.300, `SDKTaskStartedMessage.run_id`), and nothing else says it is one. A reply asks
-  // here, so that an agent a message continues gets no second launch line.
-  private readonly starts = new Map<string, number>();
+  // here, so that an agent a message continues gets no second launch line. A subagent's type
+  // and task go with the count: the step that says it was resumed names it.
+  private readonly starts = new Map<
+    string,
+    readonly [times: number, agent: readonly [type: string, description: string] | null]
+  >();
   // Ended tasks not yet opened into a report turn's reply: (task id, its formatted end line).
   // The task id finds the reply that started it (the report renders there when that reply is
   // the last thing in the thread).
@@ -763,6 +794,7 @@ export class ThreadSession {
     this.title = new ThreadTitle(deps, channelId, threadId, directory, options.stopped);
     this.names = texts.namesOf(deps.agent, deps.chat);
     this.previews = new Previews(deps.agent.tools);
+    this.agentRuns = new AgentRuns(deps.tasksKept ?? TASKS_KEPT);
     this.thread = deps.chat.thread({ channel: channelId, thread: threadId });
     this.predecessor = options.predecessor ?? null;
     this.suggestions = options.suggestions;
@@ -2531,6 +2563,7 @@ export class ThreadSession {
     const client = this.client;
     this.client = null;
     // No process is left to work on anything, and nothing promises that an `abandon` follows.
+    if (client !== null) this.agentRuns.endAll();
     this.showThreadStatus();
     if (reader !== null) {
       reader.cancel();
@@ -3274,6 +3307,9 @@ export class ThreadSession {
     // Its answer is whole: ✅, as that turn would have shown.
     let endedWell = false;
     this.closedFlag = true;
+    // In the same step: from here a held window looks up the next session's runs, or none, and
+    // asks these no more how a run ended.
+    this.agentRuns.endAll();
     try {
       // A snapshot taken before any cancellation below, not `denyAll`'s own return list read
       // afterward: a request whose handler ends first has left `Approvals` by then, and its
@@ -4096,6 +4132,7 @@ export class ThreadSession {
     }
     if (task !== null) {
       this.trackOwnWork(task);
+      this.followRun(task);
       const inner = this.nestingReply(task);
       if (inner !== null) {
         // A task of a call inside another call (a long command a subagent runs) is that call's
@@ -4152,7 +4189,7 @@ export class ThreadSession {
       this.ended.push([
         event.taskId,
         lineSays && origin !== undefined
-          ? { text: "", card: null, said: { text: line.text, in: origin } }
+          ? { text: "", card: null, step: null, said: { line, in: origin } }
           : line,
       ]);
     }
@@ -4174,7 +4211,7 @@ export class ThreadSession {
         // another reply than the line's (`inReply`, #186).
         const says =
           !lineless && !waiting && this.lineSaysEnd(event)
-            ? { text: "", card: null, said: { text: this.endedLine(event).text, in: reply } }
+            ? { text: "", card: null, step: null, said: { line: this.endedLine(event), in: reply } }
             : null;
         // No report turn follows an agent the call waited for: its end is said in its own turn.
         const folds =
@@ -4485,8 +4522,8 @@ export class ThreadSession {
    * `noteMessage` records what was shown, once the end is told.
    */
   private messageOf(event: TaskEnded, kind: TaskKind): string | null {
-    const report = (event.report ?? "").trim();
-    if (kind !== "subagent" || event.status !== "completed" || report === "") return null;
+    const report = ownWords(event);
+    if (kind !== "subagent" || report === null) return null;
     if (!event.reportSent && this.waitsOnOwnWork(event.taskId)) return null;
     return this.messages.get(event.taskId) === report ? null : report;
   }
@@ -4505,6 +4542,22 @@ export class ThreadSession {
     return false;
   }
 
+  /** A subagent's run starts and ends by the rule of its line: a wait for its own work is no end. */
+  private followRun(task: TaskEvent): void {
+    if (task.type === "task_started") {
+      if (task.run !== undefined) this.agentRuns.started(task.taskId, task.run);
+      return;
+    }
+    if (task.type !== "task_ended" && !(task.type === "task_updated" && task.terminal)) return;
+    if (task.status === "completed" && this.waitsOnOwnWork(task.taskId)) {
+      this.agentRuns.waiting(task.taskId);
+    } else if (task.type === "task_ended") {
+      this.agentRuns.ended(task.taskId, task.status, ownWords(task));
+    } else if (task.status !== null) {
+      this.agentRuns.updated(task.taskId, task.status);
+    }
+  }
+
   private recordTask(event: TaskStarted): void {
     this.tasks.set(event.taskId, [event.kind, event.description, event.agentType]);
     if (event.kind === "subagent" && event.callId !== null) {
@@ -4513,9 +4566,10 @@ export class ThreadSession {
       this.steps.set(event.taskId, { since: this.deps.clock.time(), words: null, calls: 0 });
     }
     if (this.mayHaveOrderedRestart) this.afterRestart.add(event.taskId);
-    const starts = (this.starts.get(event.taskId) ?? 0) + 1;
+    const starts = (this.starts.get(event.taskId)?.[0] ?? 0) + 1;
     this.starts.delete(event.taskId); // the latest start is the newest entry
-    this.starts.set(event.taskId, starts);
+    const agent = event.kind === "subagent" ? namedAgent(event.agentType, event.description) : null;
+    this.starts.set(event.taskId, [starts, agent]);
     const kept = this.deps.tasksKept ?? TASKS_KEPT;
     for (const known of [this.tasks, this.starts]) {
       for (const taskId of known.keys()) {
@@ -4543,6 +4597,9 @@ export class ThreadSession {
    * subagent's. The list is redrawn when the subagent shows on it; the activity line is not.
    */
   private followStep(event: SessionEvent): void {
+    if ((event.type === "call_started" || event.type === "call_ended") && event.run !== undefined) {
+      this.agentRuns.stepped(event.run);
+    }
     if (event.type !== "call_started" || event.parentCallId === null) return;
     const taskId = this.agentCalls.get(event.parentCallId);
     const before = taskId === undefined ? undefined : this.steps.get(taskId);
@@ -4596,11 +4653,13 @@ export class ThreadSession {
     const name = TASK_WORDS[kind][1];
     let text: string;
     let marked = true;
+    let waiting = false;
+    let reason: string | null = null;
+    const origin = this.taskReplies.get(event.taskId);
+    const label = oneLine(description || origin?.taskTitle(event.taskId) || event.taskId, 120);
     if (SUMMARY_IS_END_LINE.has(kind) && event.summary) {
       text = oneLine(event.summary, 200);
     } else {
-      const origin = this.taskReplies.get(event.taskId);
-      const label = oneLine(description || origin?.taskTitle(event.taskId) || event.taskId, 120);
       if (
         kind === "subagent" &&
         event.status === "completed" &&
@@ -4611,18 +4670,31 @@ export class ThreadSession {
         // notification's summary is a note for Claude). No ✓, which would claim an end.
         text = `${name} "${label}" ${texts.AGENT_WAITING}`;
         marked = false;
+        waiting = true;
       } else {
         const outcome = event.status === "completed" ? "finished" : event.status;
         text = `${name} "${label}" ${outcome}`;
         if (kind === "subagent" && event.status === "failed" && event.summary) {
-          text += `: ${oneLine(event.summary, FAILURE_LIMIT)}`;
+          reason = oneLine(event.summary, FAILURE_LIMIT);
         }
       }
     }
     const calls = kind === "subagent" ? event.calls : null;
-    const line = endedLine(text, event.status, event.durationMs, marked, calls);
+    const said = reason === null ? text : `${text}: ${reason}`;
+    const line = endedLine(said, event.status, event.durationMs, marked, calls);
+    // A step's mark says how it ended, and its body why it failed: its title holds neither. A
+    // stopped command's summary is its bare description, which says no end, so its step names it.
+    const [status, stopped] = terminalStatus(event.status);
+    const bare = stopped && SUMMARY_IS_END_LINE.has(kind);
+    const titled = bare ? `${name} "${label}" ${event.status}` : text;
+    const step: NoticeStep = {
+      title: endedLine(titled, event.status, event.durationMs, false, calls),
+      output: reason || null,
+      status,
+      ...endWords(kind, event.status, waiting),
+    };
     const report = this.messageOf(event, kind);
-    if (report === null) return { text: line, card: null };
+    if (report === null) return { text: line, card: null, step };
     // Cut by code points, as every other cut of the core: no emoji is split in half.
     const points = Array.from(report);
     const body =
@@ -4633,14 +4705,26 @@ export class ThreadSession {
     const title = texts.fill(texts.MESSAGE_FROM, {
       name: agentType === null ? name : `@${agentType}`,
     });
+    // A completed agent's report is its end: one row where the reply draws steps.
+    const ended =
+      event.status === "completed" && !waiting
+        ? {
+            title: texts.fill(texts.REPORT_FROM, {
+              agent: agentNamed(...namedAgent(agentType, description)),
+            }),
+            details: endedLine("", event.status, event.durationMs, false, calls).trim() || null,
+          }
+        : undefined;
     return {
       text: line,
+      step,
       card: {
         id: `message-${this.cardsMade}`,
         agent: description || null,
         agentType: agentType ?? name,
         title,
         body,
+        ...(ended !== undefined && { ended }),
       },
     };
   }
@@ -5534,6 +5618,7 @@ export class ThreadSession {
    * its own turn already decided.
    */
   private async stopTaskReplies(): Promise<void> {
+    this.agentRuns.endAll();
     const renderers = new Set(this.taskReplies.values());
     this.taskReplies.clear();
     this.resting.clear();
@@ -5678,6 +5763,7 @@ export class ThreadSession {
   private async expireUnreported(taskId: string, signal: AbortSignal): Promise<void> {
     await this.deps.clock.sleep(INJECTED_TURN_WAIT, signal);
     this.unreported.delete(taskId);
+    this.agentRuns.expired(taskId);
     await this.sweepClosedOut(signal, { unreported: true });
     await this.reactDoneIfIdle(signal);
   }
@@ -5777,14 +5863,15 @@ export class ThreadSession {
       this.directory,
       this.deps.chat.capabilities.nativeStreaming,
       // Recorded before any reply sees the start (`dispatch`), so a first start counts one.
-      (taskId) => (this.starts.get(taskId) ?? 0) > 1,
-      (id) => modelName(this.models, id),
+      (taskId) => (this.starts.get(taskId)?.[0] ?? 0) > 1,
+      (id) => versionedName(this.models, id),
       // Started in an earlier reply and ended: a message to it resumes it.
       (taskId) => this.starts.has(taskId) && !this.tasks.has(taskId),
       () => this.deps.clock.time(),
       (text) => this.deps.chat.escape(text, "reference"),
       (callId) => this.callsAsked.has(callId),
       this.deps.chat.capabilities.lineImages,
+      (taskId) => this.starts.get(taskId)?.[1] ?? null,
     );
     this.replyOf.set(renderer, reply);
     return renderer;
@@ -6526,6 +6613,7 @@ export class ThreadSession {
         await this.deleteRequest(messageId); // decided while it was posted
       }
       decision = this.planAnswer(request, await pending.decision);
+      if (callId !== null && pending.refused) marked?.deny(callId);
       // The line runs from the owner's word, before the agent has it and runs the call.
       if (callId !== null && "allow" in decision && decision.allow) {
         await marked?.release(callId).catch((error: unknown) => {

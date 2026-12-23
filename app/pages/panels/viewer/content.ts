@@ -20,7 +20,7 @@ export type Content =
   | { readonly is: "other"; readonly quickLook: boolean };
 
 /** `bytes` as UTF-8, undefined where they are not. */
-function utf8(bytes: Uint8Array): string | undefined {
+export function utf8(bytes: Uint8Array): string | undefined {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {

@@ -13,6 +13,7 @@ import {
 import type { Thread, WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import {
   buildRows,
+  failedCount,
   foldWords,
   type ThreadRow,
 } from "../../../app/pages/shared/rows/thread-rows.ts";
@@ -27,6 +28,16 @@ export const START = 1_700_000_000_000;
 export const READ = ["Read {n} file", "Read {n} files"];
 export const RAN = ["Ran {n} shell command", "Ran {n} shell commands"];
 export const LISTED = ["Listed {n} directory", "Listed {n} directories"];
+export const CALLED = ["Called {n} tool", "Called {n} tools"];
+export const WROTE = ["Wrote {n} file", "Wrote {n} files"];
+export const STARTED = ["Started {n} agent", "Started {n} agents"];
+export const FINISHED = ["Finished {n} agent", "Finished {n} agents"];
+export const WAITING = [
+  "{n} agent waiting on background work",
+  "{n} agents waiting on background work",
+];
+export const RESUMED = ["Resumed {n} agent", "Resumed {n} agents"];
+export const RECEIVED = ["Received {n} message", "Received {n} messages"];
 
 /** A reference as `[sender byte, name byte]`. */
 export type Ref = [number, number];
@@ -96,6 +107,11 @@ export class Session {
   /** A call's line, with the fold words unless `fold` is null. */
   call(title = "Bash: ls", fields: Record<string, unknown> = {}, fold: string[] | null = RAN): Ref {
     return this.line(title, { ...(fold && { fold }), ...fields });
+  }
+
+  /** A notice of the daemon's own as the bot writes it (#608): a closed task line marked `step`, with no tool name and no agent. */
+  step(title: string, kind: string, fold: string[], fields: Record<string, unknown> = {}): Ref {
+    return this.line(title, { task: true, step: true, kind, fold, ...fields });
   }
 
   /** A line with no fold words unless `fields` has them. */
@@ -212,8 +228,11 @@ export const keyOf = ([sender, name]: Ref): string =>
 /** What a row is, in a few words, so that a run's shape reads at a glance. */
 export const shape = (rows: readonly ThreadRow[]): string[] =>
   rows.map(({ content }) => {
-    if (content.is === "fold")
-      return `fold(${content.fold.lines.length}) ${foldWords(content.fold)}`;
+    if (content.is === "fold") {
+      const failed = failedCount(content.fold);
+      const said = `fold(${content.fold.lines.length}) ${foldWords(content.fold)}`;
+      return failed > 0 ? `${said} \u00b7 ${failed} failed` : said;
+    }
     if (content.is === "line") return `line ${content.line.fields.title}`;
     return content.is;
   });

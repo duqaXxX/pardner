@@ -6,11 +6,11 @@
  */
 import { memo, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { REVEAL_INPUTS } from "../../shared/column/reveal.ts";
+import { highlights } from "../../shared/match.ts";
 import { dateTime, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { marked } from "../bar/dropdown.tsx";
 import { channelWords, useReadingState } from "../bar/names.ts";
-import { highlights } from "../search/match.ts";
 import type { SearchResult, SearchStore } from "../search/model.ts";
 import type { ResultsStore } from "../search/results.ts";
 import {
