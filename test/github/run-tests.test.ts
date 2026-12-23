@@ -191,12 +191,14 @@ test("the temp folder is removed when the run is stopped by a signal", async (t)
  */
 const keepsRunning = (name: string) => `
 import { test } from "node:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 test("keeps running", async () => {
   writeFileSync(join(process.env.SYNC_DIR, "folder"), tmpdir());
-  writeFileSync(join(process.env.SYNC_DIR, "pid-${name}"), String(process.pid));
+  const pid = join(process.env.SYNC_DIR, "pid-${name}");
+  writeFileSync(\`\${pid}.tmp\`, String(process.pid));
+  renameSync(\`\${pid}.tmp\`, pid);
   for (let i = 0; i < 100; i++) {
     mkdirSync(join(tmpdir(), "again"), { recursive: true });
     await new Promise((r) => setTimeout(r, 50));

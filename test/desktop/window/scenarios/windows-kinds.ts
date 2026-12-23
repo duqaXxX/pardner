@@ -1,6 +1,7 @@
 import { app, BrowserWindow, screen } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { placeIn } from "../../../../desktop/main/os/window-place.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
 import { pageOf } from "../thread-views.ts";
@@ -157,11 +158,21 @@ export default async function (running: Running) {
   const bad = await ask(main, `host.openWindow(${JSON.stringify({ content: CONTENT.file })})`);
   const refusedOpens = BrowserWindow.getAllWindows().length === before;
 
+  // A window is placed as it opens, by the work area of that moment, which may move while an app starts. What checks that a centred window
+  // stays centred puts it in the middle first, by the app's own rule, and so does not lean on an area that held still since then.
+  const centre = (window: BrowserWindow) => {
+    const { width, height } = window.getBounds();
+    const area = screen.getDisplayMatching(window.getBounds()).workArea;
+    const { x, y } = placeIn(area, [width, height]);
+    window.setPosition(x, y);
+  };
+
   // `window:fit` and `window:close` act on the window that sent them.
   const form = windows.form;
   let fit: unknown;
   let closed = false;
   if (form !== undefined) {
+    centre(form);
     // Where it stood before the page set its height, to read a failure by.
     const before = {
       bounds: form.getBounds(),
@@ -185,6 +196,7 @@ export default async function (running: Running) {
   let placed: unknown;
   const grid = windows.table;
   if (grid !== undefined) {
+    centre(grid);
     const area = screen.getDisplayMatching(grid.getBounds()).workArea;
     const at = async (height: number) => {
       await ask(grid, `host.fitWindow({ height: ${height} })`);
