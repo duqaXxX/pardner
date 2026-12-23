@@ -177,10 +177,8 @@ export function ThreadHead({
     const status = statuses.entry(channel, key);
     const items = [
       ...(status ? [status] : []),
-      ...(status && (onDetach || onAttach || offered) ? [{ is: "separator" as const }] : []),
       ...(onDetach ? [{ is: "item" as const, id: "detach", label: "Detach" }] : []),
       ...(onAttach ? [{ is: "item" as const, id: "attach", label: "Attach" }] : []),
-      ...((onDetach || onAttach) && offered ? [{ is: "separator" as const }] : []),
       ...(offered ? [{ is: "item" as const, id: "delete", label: offered.title }] : []),
     ];
     const choice = await menus.host.popMenu({ items, ...(at && { at }) }).catch(() => null);

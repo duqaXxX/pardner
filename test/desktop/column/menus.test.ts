@@ -74,19 +74,18 @@ test("Copy as Markdown is the source without the mention", () => {
   assert.equal(acts(talk, message(prompt)).copy?.text, "run `npm test` now");
 });
 
-test("the deletion follows the copies after a separator, where the person's devices wrote the message", () => {
+test("the deletion follows the copies, where the person's devices wrote the message", () => {
   const talk = talked();
   const mine = talk.said("mine", ALICE);
   const stranger = talk.said("from nobody", BOB);
   const root = talk.prompted("a session");
   talk.put(3, BOT, {}, { re: root });
   const reply = talk.put(1, BOT, { markdown: "Hello person" }, { re: root, thread: root });
-  assert.deepEqual(labels(acts(talk, message(mine))), ["Copy as Markdown", "-", "Delete…"]);
+  assert.deepEqual(labels(acts(talk, message(mine))), ["Copy as Markdown", "Delete…"]);
   assert.deepEqual(labels(acts(talk, message(stranger))), ["Copy as Markdown"]);
   assert.deepEqual(labels(acts(talk, message(root)), true), [
     "Copy",
     "Copy as Markdown",
-    "-",
     "Delete Thread…",
   ]);
   assert.deepEqual(acts(talk, message(root)).offer?.ask.subject, "thread");
@@ -157,7 +156,7 @@ function asked() {
 test("a bot's notice offers Copy of its whole text, with a selection too, and the deletion", () => {
   const { talk, notice } = asked();
   const of = acts(talk, notice);
-  assert.deepEqual(labels(of, true), ["Copy", "-", "Delete…"]);
+  assert.deepEqual(labels(of, true), ["Copy", "Delete…"]);
   assert.deepEqual(ids(of, true), ["message", "delete"]);
   assert.equal(of.copy?.text, "Stopped. See `a`.");
   assert.deepEqual(labels(acts(talk, notice, new Set())), ["Copy"], "no device list yet");

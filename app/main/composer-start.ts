@@ -29,9 +29,7 @@ export interface Starts {
 }
 
 export function createStarts(deps: {
-  windows: Pick<ComposerWindows, "open" | "close" | "startWindow"> & {
-    closeComposer(place: PlaceRef): void;
-  };
+  windows: Pick<ComposerWindows, "open" | "close" | "startWindow">;
   drafts: Pick<Drafts, "labelOf" | "messageOf" | "hold" | "sendHeld">;
 }): Starts {
   const { windows, drafts } = deps;
@@ -67,8 +65,6 @@ export function createStarts(deps: {
       if (!drafts.sendHeld(composer, place, choice === undefined ? undefined : { start: choice }))
         return { is: "no-message" };
       following = undefined;
-      // A send ends the composer's own window; `sendHeld` does not, as the first set-up's held send keeps its window (D11).
-      windows.closeComposer(place);
       windows.close(window);
       return { is: "sent" };
     },

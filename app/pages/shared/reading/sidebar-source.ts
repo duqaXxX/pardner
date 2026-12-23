@@ -2,7 +2,9 @@
  * The sidebar's source over the store (plan 2.6): the channels with the count of threads waiting in each, the names and the arrangement, and
  * nothing of a message. A part keeps its object while it does not change, so that a memoised row of a channel renders only when its count does.
  */
-import { waiting } from "./derived.ts";
+
+import type { Channel } from "./channel.ts";
+import { listedChannels, waiting } from "./derived.ts";
 import { personIcon, personName } from "./reading.ts";
 import type { SidebarChannel, SidebarSnapshot, SidebarSource } from "./sidebar-types.ts";
 import { isComing, type ReadingSnapshot, type ReadingStore } from "./store.ts";
@@ -13,9 +15,8 @@ function channelsOf(
   old: readonly SidebarChannel[],
 ): readonly SidebarChannel[] {
   const held = new Map(old.map((entry) => [entry.id, entry]));
-  const next = [...reading.channels.values()]
-    .filter((channel) => channel.id !== reading.arrangement.panels)
-    .sort((a, b) => (a.id < b.id ? -1 : 1))
+  const next = listedChannels(reading)
+    .map((id) => reading.channels.get(id) as Channel)
     .map((channel) => {
       const count = waiting(channel);
       const coming = isComing(history, channel.id);

@@ -111,6 +111,10 @@ export function channelNames(state: ReadingState): ReadonlyMap<Hex, string> {
   return value;
 }
 
+/** The channels the sidebar lists, by id: every one read but the hidden Panels one. */
+export const listedChannels = (reading: ReadingState): readonly Hex[] =>
+  [...reading.channels.keys()].filter((id) => id !== reading.arrangement.panels).sort();
+
 /** The newest usage of each bot that carries a window. */
 export const windows = memo(
   (usages: ReadonlyMap<Hex, SessionUsage>) => new Map([...usages].filter(([, u]) => hasWindow(u))),

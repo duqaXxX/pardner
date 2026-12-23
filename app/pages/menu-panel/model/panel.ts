@@ -3,8 +3,9 @@
  * outside the paired screen and the icon's face and count. Pure over the reading model and what the link says.
  */
 import type { ArgOf, Events } from "../../../host-interface.ts";
-import { type Board, buildBoard, listedChannels } from "../../requests/board/board.ts";
+import { type Board, buildBoard } from "../../requests/board/board.ts";
 import type { BotsPresence } from "../../shared/presence.ts";
+import { listedChannels } from "../../shared/reading/derived.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 
 export type PanelBoard = Pick<Board, "waiting" | "running" | "summary">;

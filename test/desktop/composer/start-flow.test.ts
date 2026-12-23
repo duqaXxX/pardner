@@ -58,7 +58,6 @@ function rig(answers: Answer[] = [{ is: "opened" }]) {
       },
       startWindow: () => current,
       close: (id) => void closed.push(id),
-      closeComposer: (place) => void closed.push(place),
     },
   });
   const form = (id = current as number): Sender => ({ id, kind: "form", binding: { channel: ID } });
@@ -138,7 +137,7 @@ test("Send holds the draft and sends it as the composer's own prompt with the ch
     state.entries.map((e) => [e.text, e.label, e.phase]),
     [["fix it", BOT, "queued"]],
   );
-  // The review's scratch test (held-send-window): `sendHeld` closes no window of its own, so each is closed once and by the flow.
+  // The composer's window is closed by the send of the held message, the `Send Message` window by the flow, each once.
   assert.deepEqual(r.closed, [CHANNEL, window.id]);
 });
 
@@ -342,7 +341,6 @@ test("a window that ended while its page loaded is followed by no one", async ()
       open: async () => ({ is: "opened" }),
       startWindow: () => undefined,
       close: () => {},
-      closeComposer: () => {},
     },
   });
   typed(drafts, CHANNEL, "fix it", BOT);
@@ -365,7 +363,6 @@ test("a send that the link fails gives the text back, as any send does", async (
       open: async () => ({ is: "opened" }),
       startWindow: () => 101,
       close: () => {},
-      closeComposer: () => {},
     },
   });
   typed(drafts, CHANNEL, "fix it", BOT);
@@ -398,7 +395,6 @@ test("a second ask of the same place and bot while its window loads is starting,
       },
       startWindow: () => (open ? 101 : undefined),
       close: () => {},
-      closeComposer: () => {},
     },
   });
   typed(drafts, CHANNEL, "fix it", BOT);

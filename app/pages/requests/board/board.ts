@@ -6,7 +6,7 @@
 
 import type { Attention, OutboxItem } from "../../../host-interface.ts";
 import { type BotsPresence, isAway } from "../../shared/presence.ts";
-import { waiting as waitingIn } from "../../shared/reading/derived.ts";
+import { listedChannels, waiting as waitingIn } from "../../shared/reading/derived.ts";
 import type { BoardInputs } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName, senderName } from "../../shared/reading/naming.ts";
@@ -37,10 +37,6 @@ export interface Board {
   /** The header's words under `Sessions`. */
   readonly summary: string;
 }
-
-/** The channels the sidebar lists, by id: every one read but the hidden Panels one. */
-export const listedChannels = (reading: ReadingState): readonly Hex[] =>
-  [...reading.channels.keys()].filter((id) => id !== reading.arrangement.panels).sort();
 
 /** What a row's line names: the `#channel`, the bot's name and the sections the channel sits in. */
 export function rowLooks(reading: ReadingState) {

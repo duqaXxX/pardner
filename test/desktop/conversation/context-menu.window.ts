@@ -69,7 +69,7 @@ async function none(point: Point) {
   assert.equal(await page.eval("__menus.length"), 0);
 }
 
-const MINE = ["Copy as Markdown", "-", "Delete…"];
+const MINE = ["Copy as Markdown", "Delete…"];
 
 /** A message of the person's own and one of another's. */
 async function people(markdown = "First paragraph here.\n\nSecond.") {
@@ -149,7 +149,7 @@ test("a file and an unreadable row offer Copy, of the whole", async () => {
   const file = talk.put(1, BOT, { say: "file", title: "notes.txt" });
   const sealed = talk.put(1, BOB, undefined);
   await column(page, talk);
-  assert.deepEqual(await menu(await at(page, body(file), "notes")), ["Copy", "-", "Delete…"]);
+  assert.deepEqual(await menu(await at(page, body(file), "notes")), ["Copy", "Delete…"]);
   assert.deepEqual(await menu(await at(page, body(sealed), "cannot")), ["Copy"]);
   await answer("Copy");
   assert.deepEqual(await wrote(), ["This message cannot be read on this device."]);
@@ -169,7 +169,6 @@ test("Delete… asks for the message, Delete Thread… for the thread", async ()
   assert.deepEqual(await menu(await at(page, body(prompt), "session")), [
     "Copy",
     "Copy as Markdown",
-    "-",
     "Delete Thread…",
   ]);
   await answer("Delete Thread…");
@@ -191,7 +190,6 @@ test("the summary row opens the menu of its block's message", async () => {
   await column(page, talk);
   assert.deepEqual(await menu(await inside(page, `${block(prompt)} .pd-summary`)), [
     "Copy as Markdown",
-    "-",
     "Delete Thread…",
   ]);
 });
@@ -299,7 +297,7 @@ test("a message under a word has its own menu; a run's line and unreadable ones 
   assert.deepEqual(await menu(await at(page, own, "notice")), ["Copy", ...MINE]);
   await answer("Copy as Markdown");
   assert.deepEqual(await wrote(), ["A notice."]);
-  const blocks = ["Copy as Markdown", "-", "Delete Thread…"];
+  const blocks = ["Copy as Markdown", "Delete Thread…"];
   assert.deepEqual(await menu(await inside(page, ".pd-answered-row .pd-note", 20)), blocks);
   assert.deepEqual(await menu(await inside(page, ".pd-answered-row .pd-msg-run", 80)), blocks);
 });

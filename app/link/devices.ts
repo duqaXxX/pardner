@@ -151,7 +151,9 @@ export function createDevices(core: PairingCore): Devices {
     const fresh = now.read.devices.map((d) => toHex(d.id)).filter((id) => !(id in now.state.seen));
     if (fresh.length === 0) return true;
     const seen = { ...now.state.seen };
-    for (const id of fresh) seen[id] = Date.now() / 1000;
+    // One reading of the clock: `seenTogether` is true only for equal times.
+    const at = Date.now() / 1000;
+    for (const id of fresh) seen[id] = at;
     return save({ ...now.state, seen });
   }
 

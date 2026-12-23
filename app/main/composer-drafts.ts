@@ -164,7 +164,7 @@ export interface Drafts {
   labelOf(place: PlaceRef): string | undefined;
   /**
    * The held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. With `start`
-   * (the message window's choice) the prompt carries it. The composer's own window is not closed here: a first set-up's send leaves it.
+   * (the message window's choice) the prompt carries it. The composer's own window closes, as after a send.
    * Whether it launched the message: a message the send's checks refuse, or none held, goes back to the draft and nothing is sent.
    */
   sendHeld(from: Sender, place: PlaceRef, options?: { start?: StartChoice }): boolean;
@@ -399,6 +399,8 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       (sent) => answered(where, kept, sent),
       () => answered(where, kept, undefined),
     );
+    // A message that goes ends the composer's own window, whichever path sent it.
+    deps.closeWindow?.(where.ref);
     return kept;
   }
 
@@ -541,8 +543,6 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         assembled,
         files.map((file, i) => ({ ...file, name: names[i] as string })),
       );
-      // The window ends with the call; the pages are told its state when it has closed.
-      deps.closeWindow?.(where.ref);
       return { is: "sent", entry: kept.entry.id, generation: where.draft.generation };
     },
 

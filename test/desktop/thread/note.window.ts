@@ -246,7 +246,6 @@ test("the … offers nothing about the note, and a thread with nothing to delete
   await page.until("globalThis.__menus.length === 1");
   assert.deepEqual(await page.eval("globalThis.__menus[0].items.map((i) => i.label)"), [
     "Status",
-    undefined,
     "Delete Thread…",
   ]);
   await page.eval("globalThis.__menus[0].answer(null)");

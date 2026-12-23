@@ -159,7 +159,6 @@ test("a right click on a row of the second list gives that row's menu, on its ow
   assert.deepEqual(await page.eval("__menus[0].items.map((item) => item.label ?? '-')"), [
     "Copy",
     "Copy as Markdown",
-    "-",
     "Delete…",
   ]);
   assert.equal(await selected(page), "three");

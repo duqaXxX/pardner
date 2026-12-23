@@ -748,6 +748,17 @@ test("loaded, unreached and a reset say where the start stands", () => {
   );
 });
 
+test("the start ends where the only channel held is the hidden Panels one", () => {
+  const { link, store } = started();
+  link.reading(delivered(view(ALICE, 0)));
+  link.reading({
+    is: "arrangement",
+    value: { sections: [], panels: CHANNEL, current: true, behind: false, notApplied: false },
+  });
+  link.reading({ is: "loaded" });
+  assert.equal(store.snapshot().history.startEnded, true);
+});
+
 test("`states` says the link holds them, until a reset or a changed incarnation", () => {
   const { link, store } = started();
   const stated = () => store.snapshot().history.stated;

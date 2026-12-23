@@ -156,6 +156,16 @@ test("a stale send, a refused one and a control prompt close no window", () => {
   assert.deepEqual(r.closed, []);
 });
 
+test("the first set-up's held send closes the place's window, as a send does", () => {
+  const r = rig();
+  const { generation } = r.drafts.draft(MAIN, { place: CHANNEL });
+  r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", label: BOT });
+  r.drafts.hold(CHANNEL, BOT);
+  assert.deepEqual(r.closed, [], "the message is only held");
+  r.drafts.sendHeld(MAIN, CHANNEL);
+  assert.deepEqual(r.closed, [CHANNEL]);
+});
+
 test("a send names only its own place's window to close", () => {
   const r = rig();
   r.opens(CHANNEL);

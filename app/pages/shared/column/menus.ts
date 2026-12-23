@@ -85,7 +85,7 @@ const item = (id: "selection" | "message" | "delete", label: string): MenuItem =
 
 /**
  * The entries as `menu:pop` takes them: `Copy` of the selection (`selected`: the click is on a text that holds one) beside
- * `Copy as Markdown`, then the deletion after a separator. Empty when there is nothing to offer.
+ * `Copy as Markdown`, then the deletion. Empty when there is nothing to offer.
  */
 export function menuOf({ copy, offer }: Acts, selected: boolean): MenuItem[] {
   const copies = copy
@@ -95,6 +95,5 @@ export function menuOf({ copy, offer }: Acts, selected: boolean): MenuItem[] {
       ]
     : [];
   if (!offer) return copies;
-  const between: MenuItem[] = copies.length > 0 ? [{ is: "separator" }] : [];
-  return [...copies, ...between, item("delete", offer.title)];
+  return [...copies, item("delete", offer.title)];
 }

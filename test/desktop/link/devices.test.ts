@@ -96,6 +96,14 @@ test("the time this Mac first read an add is kept and never moves", async (t) =>
   assert.equal(r.stored().seen[B.hex], 9_000);
 });
 
+test("adds first read in one log read are seen at one moment, though the clock moves", async (t) => {
+  let now = 5_000_000;
+  t.mock.method(Date, "now", () => now++);
+  const r = await reading(paired(), logTwo());
+  await r.read(logThree());
+  assert.equal(r.list().seenTogether, true);
+});
+
 test("this Mac's device id is recorded from the log that lists it", async () => {
   const r = await reading(paired(), logTwo());
   assert.equal(hex(r.stored().device as Uint8Array), ME.hex);
