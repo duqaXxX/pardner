@@ -759,7 +759,7 @@ for (const [event, payload, kinds] of [
   ["notify:press", { id: DONE, button: "second" }, ["menu-panel"]],
   ["window:edit", "undo", ["main", "composer", "thread"]],
   ["window:edit", "redo", ["main", "composer", "thread"]],
-  ["window:minimised", true, ["thread"]],
+  ["window:seen", true, ["thread"]],
   ["window:find", undefined, ["main"]],
 ] as const)
   test(`${event} (${JSON.stringify(payload ?? null).slice(0, 20)}) is heard by ${kinds.join(" and ")} alone, and never replayed`, () => {
@@ -947,6 +947,52 @@ test("an event addressed to one window reaches that window alone, if its kind he
   assert.deepEqual(h.sent, []);
   h.load(main.id);
   assert.deepEqual(h.sent, [], "nothing of it is told to a window that loads later");
+});
+
+test("a tab request reaches its handler with the id of the page that sent it: the strip's own for its calls, a thread's view for its join", async () => {
+  const h = harness();
+  const strip = h.open("thread-frame");
+  const view = h.open("thread", { kind: "thread", channel: ID, thread: "t" });
+  await h.router.route(strip, "tabs:tear", [{ id: 11, x: 5, y: -5 }]);
+  await h.router.route(strip, "tabs:select", [{ id: 11 }]);
+  await h.router.route(view, "tabs:join", [{ id: 12 }]);
+  assert.deepEqual(
+    h.heard.map(({ method, from, argument }) => [method, from.id, from.kind, argument]),
+    [
+      ["tearTab", strip.id, "thread-frame", { id: 11, x: 5, y: -5 }],
+      ["selectTab", strip.id, "thread-frame", { id: 11 }],
+      ["joinTab", view.id, "thread", { id: 12 }],
+    ],
+  );
+  h.heard.length = 0;
+  // No thread page starts a drag of a tab, selects, closes or reorders one; and the main window has no tab.
+  const main = h.open("main");
+  for (const [from, name, argument] of [
+    [view, "tabs:tear", { id: 11, x: 5, y: -5 }],
+    [view, "tabs:select", { id: 11 }],
+    [view, "tabs:close", { id: 11 }],
+    [view, "tabs:reorder", { id: 11, index: 0 }],
+    [main, "tabs:join", { id: 11 }],
+    [main, "tabs:tear", { id: 11, x: 5, y: -5 }],
+  ] as const)
+    await refused(h.router.route(from, name, [argument]), /not allowed/);
+  assert.deepEqual(h.heard, []);
+});
+
+test("a host's tab list is told to its own strip alone, and a thread is told it is tabbed and no strip is", () => {
+  const h = harness();
+  const first = h.open("thread-frame");
+  h.open("thread-frame");
+  const view = h.open("thread", { kind: "thread", channel: ID, thread: "t" });
+  const list = { tabs: [{ id: view.id, title: "go" }], shown: view.id };
+  h.router.deliverTo(first.id, "tabs:changed", list);
+  h.router.deliverTo(view.id, "tabs:changed", list);
+  h.router.deliverTo(view.id, "window:tabbed", true);
+  h.router.deliverTo(first.id, "window:tabbed", true);
+  assert.deepEqual(h.sent, [
+    { id: first.id, channel: "tabs:changed", payload: list },
+    { id: view.id, channel: "window:tabbed", payload: true },
+  ]);
 });
 
 test("a state is replaced by the next, and a window that learns nothing is told nothing", () => {

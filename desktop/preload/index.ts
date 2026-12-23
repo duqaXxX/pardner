@@ -64,6 +64,12 @@ const host: HostApi = {
   fitWindow: (argument) => ipcRenderer.invoke("window:fit", argument),
   closeWindow: () => ipcRenderer.invoke("window:close"),
   attachThread: () => ipcRenderer.invoke("window:attach"),
+  reportTab: (argument) => ipcRenderer.invoke("tabs:report", argument),
+  selectTab: (argument) => ipcRenderer.invoke("tabs:select", argument),
+  closeTab: (argument) => ipcRenderer.invoke("tabs:close", argument),
+  reorderTab: (argument) => ipcRenderer.invoke("tabs:reorder", argument),
+  tearTab: (argument) => ipcRenderer.invoke("tabs:tear", argument),
+  joinTab: (argument) => ipcRenderer.invoke("tabs:join", argument),
   showMain: (argument) => ipcRenderer.invoke("window:show-main", argument),
   printWindow: () => ipcRenderer.invoke("window:print"),
   popMenu: (argument) => ipcRenderer.invoke("menu:pop", argument),
@@ -168,10 +174,25 @@ const host: HostApi = {
     ipcRenderer.on("threads:detached", heard);
     return () => void ipcRenderer.off("threads:detached", heard);
   },
-  onMinimised: (listener) => {
+  onSeen: (listener) => {
     const heard = hearing(listener);
-    ipcRenderer.on("window:minimised", heard);
-    return () => void ipcRenderer.off("window:minimised", heard);
+    ipcRenderer.on("window:seen", heard);
+    return () => void ipcRenderer.off("window:seen", heard);
+  },
+  onTabbed: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("window:tabbed", heard);
+    return () => void ipcRenderer.off("window:tabbed", heard);
+  },
+  onView: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("window:view", heard);
+    return () => void ipcRenderer.off("window:view", heard);
+  },
+  onTabs: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("tabs:changed", heard);
+    return () => void ipcRenderer.off("tabs:changed", heard);
   },
   onEdit: (listener) => {
     const heard = hearing(listener);

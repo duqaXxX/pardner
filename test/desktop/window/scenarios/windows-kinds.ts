@@ -3,13 +3,14 @@ import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
+import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A page's call, answered as `{ value }` or `{ error }`: the page's own view of what the main process did. */
 const ask = (window: BrowserWindow, call: string) =>
-  window.webContents.executeJavaScript(
+  pageOf(window).executeJavaScript(
     `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
   );
 const others = (had: Set<number>) => BrowserWindow.getAllWindows().filter((w) => !had.has(w.id));
@@ -33,7 +34,7 @@ export default async function (running: Running) {
       continue;
     }
     windows[kind] = window;
-    const contents = window.webContents;
+    const contents = pageOf(window);
     const url = contents.getURL();
     // A page that asks to navigate or to open a window finds both refused, as the main window's does.
     const page = await contents.executeJavaScript(

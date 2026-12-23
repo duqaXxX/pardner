@@ -38,6 +38,7 @@ import { UPDATE_KEYS } from "./update-keys.ts";
 import { appBuild, createVersions, UPDATES_NOTICE } from "./versions.ts";
 import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
+import { createWindowsFile, keepThreadWindows } from "./windows-file.ts";
 
 // The link's entry: the TypeScript file in a development run, the compiled one in the pack, which
 // keeps the layout `tsc` gives it (`app/` and `desktop/` beside `src/`).
@@ -172,12 +173,21 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         ended: (id) => previews.close(id),
         paired: (on) => appMenu.paired(on),
         threads: (count) => appMenu.threadWindows(count),
+        pairing: (held) => kept.pairing(held),
+        main: () => kept.shown(),
       },
     }),
   );
   router.install(ipcMain);
   const menuBar = createMenuBar(options.tray, options.macAppearance);
   const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
+  // The thread windows a quit saves and the next start offers to open again, as does a main window made again after the owner closed
+  // it. The question is read off `system` when it is asked, so that a test replaces it.
+  const kept = keepThreadWindows({
+    file: createWindowsFile(join(app.getPath("userData"), "windows.json")),
+    windows,
+    ask: (threads) => system.askReopen(threads),
+  });
   // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9).
   const appMenu: AppMenu = createAppMenu({
     set: (template) => Menu.setApplicationMenu(Menu.buildFromTemplate(template)),
@@ -187,7 +197,10 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       },
       appearance: (appearance) => storePrefs({ appearance }),
       edit: (edit, window) => {
-        const contents = (window as BrowserWindow | undefined)?.webContents;
+        // A thread's window is a host whose own page is the strip: the keys of Undo and Redo are for the tab shown.
+        const front = window as BrowserWindow | undefined;
+        const contents =
+          front === undefined ? undefined : (windows.shownContents(front) ?? front.webContents);
         // With a panel of the system in front (a save panel's name field) no window of ours is.
         if (contents === undefined) {
           Menu.sendActionToFirstResponder(`${edit}:`);
@@ -198,6 +211,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         router.deliverTo(contents.id, "window:edit", edit);
       },
       arrange: (front) => windows.arrange(front),
+      tabs: (action, front) => windows.tabs(action, front),
       find: () => {
         // A window that is still loading, or made by this press, loses an event sent to it, and its page is `inert` until its start cover goes.
         const open = router.has("main");
@@ -326,7 +340,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   app.on("will-quit", (event) => {
     if (stopped) return;
     event.preventDefault();
-    void client.stop().then(() => {
+    // And for the save of the thread windows: with no link process the stop is over at once, and the app would end before the write.
+    void Promise.all([client.stop(), kept.leaving()]).then(() => {
       stopped = true;
       // On a turn of its own: with no link process the stop is over at once, still inside the quit
       // that was just prevented, where Electron ignores a second one.
@@ -337,6 +352,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // A window that cannot be closed refuses the quit too, so Command-Q, a logout and a restart make it
   // closable first. On every `before-quit`: the quit that `will-quit` puts off asks again.
   app.on("before-quit", () => {
+    kept.quitting();
     windows.quitting();
     menuBar.quitting();
   });

@@ -53,6 +53,8 @@
   --color-side-light-off: #FF6B63;
   --color-panel: #D8DCE3;
   --color-frame: #CDD2DA;
+  --color-strip: #CDD2DA;
+  --color-strip-bar: #2A56A6;
   --color-surface: #E4E7EC;
   --color-raised: #C6CCD5;
   --color-line: #B9C0CA;
@@ -108,6 +110,8 @@
   --color-side-light-off: #FF6B63;
   --color-panel: #1B1B1B;
   --color-frame: #1B1B1B;
+  --color-strip: #161616;
+  --color-strip-bar: #F0C987;
   --color-surface: #232323;
   --color-raised: #303030;
   --color-line: #353535;
@@ -164,6 +168,8 @@
   --color-side-light-off: #FF6B63;
   --color-panel: #1B1B1B;
   --color-frame: #1B1B1B;
+  --color-strip: #161616;
+  --color-strip-bar: #F0C987;
   --color-surface: #232323;
   --color-raised: #303030;
   --color-line: #353535;

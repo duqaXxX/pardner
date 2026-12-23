@@ -33,6 +33,10 @@ import {
   word,
 } from "./shape.ts";
 
+/** What a thread asks of the owner: a request waits for an answer, or a reply is not read once the turn is over (`attentionOf`, the board's own rules). */
+const attention = word("waiting", "unread");
+export type Attention = Of<typeof attention>;
+
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
 /** A thread's note at most, in code points, as the protocol reads one (`src/protocol/fields.ts`). */
 export const MAX_NOTE = 500;
@@ -50,6 +54,12 @@ export const MAX_DRAFT = 4 * 1024 * 1024;
 export const MAX_THUMBNAIL = 65_536;
 const MAX_MARKERS = 4096;
 const id = hex(32);
+/** The most tabs a window holds that a request names; a page's own claim, checked against the window's list. */
+const MAX_TABS = 4096;
+/** A tab's id is its view's `webContents.id`. */
+const tabId = int(1, 2 ** 31 - 1);
+/** A point of the screen, in points: negative on a screen left of or above the main one. */
+const coordinate = int(-1_000_000, 1_000_000);
 const section = hex(16); // a section's id is 16 random bytes (`HEX_ID` of `src/protocol/profile.ts`), a channel's 32
 // A channel's name is 1 to 80 ASCII characters (`CHANNEL_NAME` of `src/protocol/profile.ts`); which characters is the link's to judge.
 const channelName = text(80, 1);
@@ -58,6 +68,12 @@ const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255
 // A folder's name, which is how a subfolder holding a repository is named.
 const folderName = text(255, 1);
 const subject = object({ channel: id, thread: maybe(text(200)), repository: maybe(folderName) });
+/**
+ * A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). The fields of a thread
+ * window's content and of a tab the main process keeps across a quit (`desktop/main/windows-file.ts`).
+ */
+export const detachedThread = { channel: id, thread: text(200, 1) };
+export type DetachedThread = { [K in keyof typeof detachedThread]: Of<(typeof detachedThread)[K]> };
 const about = maybe(subject); // a panel request's subject
 const address = text(255, 1);
 const relayKey = text(200, 1);
@@ -306,8 +322,7 @@ const plainContent = union(
   // that the row holds the hit itself and is marked.
   object({
     kind: word("thread"),
-    channel: id,
-    thread: text(200, 1),
+    ...detachedThread,
     row: maybe(text(200, 1)),
     unfold: maybe(text(200, 1)),
     exact: maybe(flag),
@@ -584,6 +599,15 @@ export const REQUESTS = {
   "window:close": toMain("closeWindow", null),
   // A thread's window's Attach: the thread goes back to the main window and the window closes (#115)
   "window:attach": toMain("attachThread", null),
+  // What a thread's page says of its tab, in place of `document.title`: the title the host window shows, and what the thread asks of the owner (absent: nothing)
+  "tabs:report": toMain("reportTab", object({ title: text(1000), mark: maybe(attention) })),
+  // The strip's own calls on its host's tabs, and a drop on a strip or a thread's head (`tabs:join`): each id is checked in the main process (`tab-groups.ts`)
+  "tabs:select": toMain("selectTab", object({ id: tabId })),
+  "tabs:close": toMain("closeTab", object({ id: tabId })),
+  "tabs:reorder": toMain("reorderTab", object({ id: tabId, index: int(0, MAX_TABS) })),
+  // The point a dragged tab was released at, in screen coordinates
+  "tabs:tear": toMain("tearTab", object({ id: tabId, x: coordinate, y: coordinate })),
+  "tabs:join": toMain("joinTab", object({ id: tabId })),
   "window:show-main": toMain(
     "showMain",
     object({ channel: maybe(id), thread: maybe(text(200)), inChannel: maybe(flag) }),
@@ -873,6 +897,12 @@ export interface Results {
   "window:fit": undefined;
   "window:close": undefined;
   "window:attach": undefined;
+  "tabs:report": undefined;
+  "tabs:select": undefined;
+  "tabs:close": undefined;
+  "tabs:reorder": undefined;
+  "tabs:tear": undefined;
+  "tabs:join": undefined;
   "window:show-main": undefined;
   "window:print": undefined;
   "menu:pop": string | null; // the chosen item's id
@@ -973,10 +1003,10 @@ export interface Candidate {
 
 // Events
 
-/** A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). */
-export interface DetachedThread {
-  channel: string;
-  thread: string;
+/** The tabs of a thread window's host, in order, for its strip: what each thread's page reports of it, and the one shown (none once the last has gone). */
+export interface TabList {
+  tabs: { id: number; title: string; mark?: Attention }[];
+  shown: number | null;
 }
 
 /** A pairing's state, the first screens'. */
@@ -1144,8 +1174,14 @@ export interface Events {
   "window:find": undefined;
   // The threads that have their own window, for the main window, which keeps no column open on one
   "threads:detached": DetachedThread[];
-  // A thread's window was minimised or restored: a minimised one marks nothing read
-  "window:minimised": boolean;
+  // Whether the thread's page is seen: its tab is the one shown, its window is not minimised and is the focused window. Told again at each change and each load
+  "window:seen": boolean;
+  // Whether the thread's window holds two or more tabs, so that its strip is over the page. Told again at each change and each load
+  "window:tabbed": boolean;
+  // The id of the thread's own view (its `webContents.id`), which a dragged tab carries so that a drop can name it. Told once, at each load of the page: a view keeps its id when its tab moves
+  "window:view": number;
+  // The tabs of a host, for its strip alone: the list in order, and the one shown
+  "tabs:changed": TabList;
   // What the main window read of the versions, and the app's own update, for Settings and the sidebar's dot
   "versions:changed": Versions;
   // The owner's press on an Update button of Settings, for the main window, which asks the bot
@@ -1169,7 +1205,10 @@ export const EVENT_METHODS = {
   "window:edit": "onEdit",
   "window:find": "onFind",
   "threads:detached": "onDetached",
-  "window:minimised": "onMinimised",
+  "window:seen": "onSeen",
+  "window:tabbed": "onTabbed",
+  "window:view": "onView",
+  "tabs:changed": "onTabs",
   "versions:changed": "onVersions",
   "versions:ask": "onVersionsAsk",
 } as const satisfies Record<keyof Events, string>;
@@ -1181,7 +1220,7 @@ export const EVENT_METHODS = {
  * `window:content-changed` (an announcement to one window, which holds what it announces),
  * `setup:changed` (a step that happened once: a window loaded later holds no message for it), nor
  * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once), nor
- * `window:minimised` (one window's own, which the main process says again after that window loads).
+ * `window:seen` (one page's own, which the main process says again after that page loads).
  */
 export const EVENT_STATE = {
   "link:phase": true,
@@ -1203,7 +1242,13 @@ export const EVENT_STATE = {
   "window:edit": false,
   "window:find": false,
   "threads:detached": true,
-  "window:minimised": false,
+  "window:seen": false,
+  // One page's own, told again after its load, as `window:seen` is
+  "window:tabbed": false,
+  // One page's own, told after its load
+  "window:view": false,
+  // The host's strip alone, which hears it again after its own load
+  "tabs:changed": false,
   "versions:changed": true,
   // An act of the owner, done once
   "versions:ask": false,
@@ -1344,14 +1389,22 @@ export const WINDOWS = {
     least: { width: 320, height: 400 },
     may: names<Channel>(
       "files:fetch history:page history:floor window:open window:attach dialog:open dialog:save emoji:show",
-      "file:preview file:preview-close versions:banner prefs:set",
+      "file:preview file:preview-close versions:banner prefs:set tabs:report tabs:join",
       // A thread's composer makes no first mention and draws no panel's item: it asks no set-up or start, and ticks and addresses none.
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
       `${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
-      `window:content-changed composer:changed setup:changed window:edit window:minimised ${LIVE}`,
+      `window:content-changed composer:changed setup:changed window:edit window:seen window:tabbed window:view ${LIVE}`,
     ),
+  },
+  // The host of the thread windows (#571, point 6): its own page is the strip of tabs, and each thread is a view over it (`desktop/main/tab-groups.ts`).
+  // It is the size of a thread's window. It asks for its own tabs (`tab-groups.ts` checks that each id is one of this window's) and hears their list.
+  "thread-frame": {
+    ...kind("app://thread-frame", "thread-frame", { width: 640, height: 900 }, false),
+    least: { width: 320, height: 400 },
+    may: names<Channel>("tabs:select tabs:close tabs:reorder tabs:tear tabs:join menu:pop"),
+    hears: names<keyof Events>("tabs:changed"),
   },
 } as const satisfies Record<string, Spec>;
 

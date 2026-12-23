@@ -76,14 +76,22 @@
   padding: 0;
 }
 
+/* The head's own data row (the one of a thread window and of the thread beside a file in the main window, not a panel's) keeps 12 points under
+   its line: the row's 6 and 6 more. */
+.pd-thread-head > .pd-session {
+  height: calc(var(--space-thread-data-row) + 6px);
+  padding-bottom: 6px;
+}
+
 /* The data stands nearer the head's bottom line than what is over it. What is added above is taken from below, so that the head
    is as high as Files' and GitHub's and its line stays put between the three. */
 .pd-thread-head .pd-panel-meta > .pd-session {
   margin-top: 4px;
 }
 
+/* 12 points under the data line: this padding and the meta's 6. Files' and GitHub's heads keep 10 and 6, so that every head is as high as the others. */
 .pd-thread-head.pd-panel-head:has(.pd-session) {
-  padding-bottom: 4px;
+  padding-bottom: 6px;
 }
 
 /* A narrow column cuts `Go to` before the buttons. Its padding goes too: the search, the `ⓘ`, the `…` and close take 144px with their gaps,

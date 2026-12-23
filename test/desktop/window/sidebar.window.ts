@@ -165,14 +165,17 @@ test("a folded section shows what it and its subsections hide, and an open one d
 
 test("an unread channel has a dot, and so does a folded section that hides it", async () => {
   await show(page, FILLED, { unread: [ONE] });
-  const dots = () => count(page, ".pd-row-dot");
-  assert.equal(await count(page, `${rowOf(ONE)} .pd-row-dot`), 1);
+  const dots = () => count(page, ".pd-dot");
+  assert.equal(await count(page, `${rowOf(ONE)} .pd-dot`), 1);
   assert.equal(await dots(), 1, "no other row, and no open section");
+  // On the sidebar's own ground the dot is drawn in the sidebar's brand colour, which is the app's one dot with another colour given.
+  const brand = await computed(page, "background-color", "var(--color-side-brand)");
+  assert.equal(await page.style(`${rowOf(ONE)} .pd-dot`, "background-color"), brand);
   await change(page, { folded: [C] });
-  assert.equal(await count(page, `${headerOf(C)} .pd-row-dot`), 1);
+  assert.equal(await count(page, `${headerOf(C)} .pd-dot`), 1);
   assert.equal(await dots(), 1, "the section above is open");
   await change(page, { folded: [W] });
-  assert.equal(await count(page, `${headerOf(W)} .pd-row-dot`), 1, "a subsection's channel");
+  assert.equal(await count(page, `${headerOf(W)} .pd-dot`), 1, "a subsection's channel");
   await change(page, { unread: [] });
   assert.equal(await dots(), 0);
 });

@@ -40,7 +40,10 @@ The panel shows a spinner in place of its numbers meanwhile.
 - `Menu bar item` in [Settings](desktop-settings.md), General, shows or removes it. It is `Yes` by default.
 - The mascot beside a dot is black or white by the Mac's appearance, also when `Appearance` differs from it. The app
   reads the Mac's appearance each time it draws the item.
-- Closing the main window leaves the app running. A click on the Dock's icon, a second launch, a row of the panel,
+- Closing the main window leaves the app running and closes every
+  [thread window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) with it. When the main window
+  shows again, the app asks whether [those open again](desktop-thread-restore.md), unless a thread window opened in between; a quit before the answer
+  saves them for the next start. A click on the Dock's icon, a second launch, a row of the panel,
   `Open Pardner` and a press on a notification show it again. A row or a notification of a thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) raises that window instead.
 - When the Mac stops being paired while the main window is closed, the window is shown.
@@ -149,7 +152,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 ## The Electron app has an application menu of its own
 
-- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/composer/window.window.ts`
+- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/window/thread-tabs.window.ts`, `test/desktop/composer/window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: the menus as macOS draws them, in an `Appearance` that differs from the Mac's too, the keys from a real menu bar, the list of windows in the Window menu and Undo in the field of a save panel; none has been tried yet
@@ -162,7 +165,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All, `Find…` (Command-F) |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
-| `Window` | Minimize, Zoom, `Arrange Thread Windows`, Bring All to Front, the main window and each thread's window |
+| `Window` | Minimize, Zoom, `Arrange Thread Windows`, `Select Next Tab`, `Select Previous Tab`, `Move Tab to New Window`, `Merge All Thread Windows` (the tab items and their keys are in [the thread window's tabs](desktop-thread-tabs.md)), Bring All to Front, the main window and each thread's window |
 
 - There is no Reload, no zoom of the page and no developer tools.
 - `Settings…` and `Devices…` are off unless the Mac is paired. `New Channel…` also needs the device list to be read; with

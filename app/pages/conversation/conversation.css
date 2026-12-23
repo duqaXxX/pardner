@@ -112,15 +112,6 @@
   max-width: 100%;
 }
 
-/* A reply not read, as the sidebar and the sessions board mark it. */
-.pd-summary-unread {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-brand);
-}
-
 .pd-summary-replies {
   color: var(--color-brand-text);
   font-size: 13px;
@@ -142,13 +133,6 @@
   gap: 6px;
   height: 22px;
   line-height: 22px;
-}
-
-.pd-summary-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-agent);
 }
 
 /* A prompt drawn as its session's title (`titled.tsx`): the mention, the title, the popover's button on its line and the count of its

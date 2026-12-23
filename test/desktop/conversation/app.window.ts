@@ -271,13 +271,13 @@ test("an unread reply is marked in the sidebar and on its thread until the threa
   const talk = new Talk();
   talk.answer();
   await app(talk, { prefs: { ...PREFS, read: { floor: 0, marks: {} } } });
-  await page.until(has(".pd-summary-unread"));
-  await page.until(has(".pd-side .pd-row-dot"));
+  await page.until(has(".pd-summary .pd-dot:not([data-waiting])"));
+  await page.until(has(".pd-side .pd-dot"));
   const label = await page.eval<string>(`document.querySelector(".pd-summary").ariaLabel`);
   assert.match(label, /, Unread reply$/);
   await page.click(".pd-summary");
-  await page.until(gone(".pd-summary-unread"));
-  await page.until(gone(".pd-side .pd-row-dot"));
+  await page.until(gone(".pd-summary .pd-dot:not([data-waiting])"));
+  await page.until(gone(".pd-side .pd-dot"));
 });
 
 test("the original message's popover takes its own Escape and leaves the thread open, and a file opened from it closes it", async () => {

@@ -1,8 +1,9 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, type WebContents } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
+import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 /** A thread's key as the pages hold it: its opening message's sender and name. */
@@ -26,10 +27,11 @@ export default async function (running: Running) {
   const { windows } = running;
   const alive = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
   const of = (kind: string) =>
-    alive().filter((window) => window.webContents.getURL().startsWith(`app://${kind}/`));
-  const page = (window: BrowserWindow, script: string) =>
-    window.webContents.executeJavaScript(script);
+    alive().filter((window) => pageOf(window).getURL().startsWith(`app://${kind}/`));
+  const page = (window: BrowserWindow, script: string) => pageOf(window).executeJavaScript(script);
 
+  /** The page each watched window held, which outlives the window's end by a moment. */
+  const pages = new Map<BrowserWindow, WebContents>();
   /** Counts the raises and restores of a window. */
   const watched = new Map<BrowserWindow, { focused: number; restored: number }>();
   const watch = (window: BrowserWindow) => {
@@ -37,6 +39,7 @@ export default async function (running: Running) {
     window.focus = () => void counts.focused++;
     window.restore = () => void counts.restored++;
     watched.set(window, counts);
+    pages.set(window, pageOf(window));
     return window;
   };
   const counts = (window: BrowserWindow) => ({ ...watched.get(window) });
@@ -78,7 +81,12 @@ export default async function (running: Running) {
     if (made === undefined) throw new Error("no thread window");
     return made;
   };
-  const gone = (window: BrowserWindow) => waitFor("the window to end", () => window.isDestroyed());
+  // A thread's window has ended when its host is destroyed and its page is gone: its tab leaves the set with the page.
+  const gone = (window: BrowserWindow) =>
+    waitFor(
+      "the window to end",
+      () => window.isDestroyed() && (pages.get(window)?.isDestroyed() ?? true),
+    );
   const set = () => windows.detached().map((one) => one.thread);
 
   // The link's requests, as they leave the main process.
@@ -101,7 +109,7 @@ export default async function (running: Running) {
   const [reply] = of("reply");
   const one = await detach(T1);
   const first = {
-    url: one.webContents.getURL(),
+    url: pageOf(one).getURL(),
     width: one.getContentSize()[0],
     height: one.getSize()[1],
     mainHeight: main.getSize()[1],
@@ -179,16 +187,23 @@ export default async function (running: Running) {
   const restored = counts(one).restored;
   one.isMinimized = () => false;
 
-  // The page hears when its window is minimised and restored, also one minimised before it loaded.
-  await page(one, "window.small = []; host.onMinimised((on) => small.push(on)); 0");
-  one.emit("minimize");
-  one.emit("restore");
-  one.webContents.emit("did-finish-load");
-  one.isMinimized = () => true;
-  one.webContents.emit("did-finish-load");
-  one.isMinimized = () => false;
-  await waitFor("the minimised states", async () => (await page(one, "small.length")) >= 3);
-  const minimised = await page(one, "small");
+  // The page hears whether it is seen (its tab shown, its window not minimised, and focused) at each change and each load. A hidden window
+  // is never focused, so the events are emitted: the page is not seen until the window is told it has the focus.
+  await page(one, "window.small = []; host.onSeen((on) => small.push(on)); 0");
+  const seen = [
+    () => one.emit("focus"),
+    () => one.emit("minimize"),
+    () => one.emit("restore"),
+    () => one.emit("blur"),
+    () => pageOf(one).emit("did-finish-load"),
+    () => one.emit("focus"),
+    () => pageOf(one).emit("did-finish-load"),
+  ];
+  for (const [at, act] of seen.entries()) {
+    act();
+    await waitFor("the seen state", async () => (await page(one, "small.length")) > at);
+  }
+  const heardSeen = await page(one, "small");
 
   /** How a thread window ended: what the main window heard and whether it was raised. */
   const ended = async (window: BrowserWindow, told: boolean) => {
@@ -198,7 +213,9 @@ export default async function (running: Running) {
   };
   const press = (window: BrowserWindow, call: string) => {
     // The window ends before the answer can come back to its page: the script is not waited for.
-    window.webContents.executeJavaScript(call).catch(() => {});
+    pageOf(window)
+      .executeJavaScript(call)
+      .catch(() => {});
   };
 
   await heard();
@@ -231,7 +248,7 @@ export default async function (running: Running) {
   const staying = await detach(T2);
   await heard();
   reset();
-  crashing.webContents.forcefullyCrashRenderer();
+  pageOf(crashing).forcefullyCrashRenderer();
   const crash = { ...(await ended(crashing, false)), other: staying.isDestroyed() };
   staying.destroy();
   await heard();
@@ -256,14 +273,27 @@ export default async function (running: Running) {
   // Attach and detach again before the first window has ended: the new one stays.
   const before = await detach(T1);
   reset();
-  windows.attach(before.webContents.id);
-  await windows.open(thread(T1));
+  windows.attach(pageOf(before).id);
+  // Asked twice in one turn, while the first window still ends: the second ask finds the new window, not the one that is going.
+  await Promise.all([windows.open(thread(T1)), windows.open(thread(T1))]);
   await gone(before);
   const quickly = { windows: of("thread").length, set: set() };
 
-  // A main window opened later hears the set.
+  // Closing the main window closes every thread window, a window of tabs included, and attaches none.
+  const [group] = of("thread") as [BrowserWindow];
+  await detach(T2);
+  windows.tabs("merge-all", group);
+  await waitFor("one window of two tabs", () => of("thread").length === 1);
+  await detach(T3);
+  const hosts = of("thread");
   main.close();
   await gone(main);
+  await waitFor("every thread window to end", () => hosts.every((host) => host.isDestroyed()));
+  await waitFor("the set to empty", () => set().length === 0);
+  const closedAll = { hosts: hosts.length, threads: of("thread").length, mains: of("main").length };
+
+  // A main window opened later hears the set: a thread opened with the main window closed lives alone.
+  await windows.open(thread(T1));
   await windows.showMain();
   main = watch(of("main")[0] as BrowserWindow);
   await listen(main);
@@ -274,6 +304,7 @@ export default async function (running: Running) {
   // With the main window closed, closing only closes; `Attach` opens it on the thread.
   main.close();
   await gone(main);
+  await windows.open(thread(T1));
   const [kept] = of("thread") as [BrowserWindow];
   kept.close();
   await gone(kept);
@@ -288,9 +319,9 @@ export default async function (running: Running) {
   const reopened = { content: await page(main, "host.windowContent()"), set: set() };
 
   // A click on the Dock's icon with only thread windows open opens the main window.
-  await windows.open(thread(T1));
   main.close();
   await gone(main);
+  await windows.open(thread(T1));
   app.emit("activate");
   await waitFor("the main window", () => of("main").length === 1);
   main = watch(of("main")[0] as BrowserWindow);
@@ -337,7 +368,7 @@ export default async function (running: Running) {
     second,
     paths,
     restored,
-    minimised,
+    seen: heardSeen,
     button,
     redButton,
     mainMinimised,
@@ -345,6 +376,7 @@ export default async function (running: Running) {
     crash,
     failedLoad,
     quickly,
+    closedAll,
     later,
     closedMain,
     reopened,

@@ -78,6 +78,12 @@ function harness(stageName?: () => string) {
     fit: (id, height) => void calls.push(["fit", id, height]),
     close: (id) => void calls.push(["close", id]),
     attach: (id) => void calls.push(["attach", id]),
+    report: (id, title, mark) => void calls.push(["report", id, title, mark]),
+    selectTab: (from, id) => void calls.push(["selectTab", from, id]),
+    closeTab: (from, id) => void calls.push(["closeTab", from, id]),
+    reorderTab: (from, id, index) => void calls.push(["reorderTab", from, id, index]),
+    tearTab: (from, id, x, y) => void calls.push(["tearTab", from, id, x, y]),
+    joinTab: (from, id) => void calls.push(["joinTab", from, id]),
     setupWindow: () => undefined,
     startWindow: () => undefined,
     showMain: async (target) => void calls.push(["showMain", target]),
@@ -107,6 +113,7 @@ function harness(stageName?: () => string) {
     },
     loginItem: () => answers.login,
     appearance: (value: string) => void calls.push(["system.appearance", value]),
+    askReopen: () => assert.fail("the app asks at its start, the handlers do not"),
     setLoginItem: (on) => {
       calls.push(["setLoginItem", on]);
       answers.login = on ? "enabled" : "not-registered";
@@ -435,6 +442,22 @@ test("a thread window's attach reaches the windows with the window that asked", 
   const { handlers, calls } = harness();
   await handlers.attachThread(from, NONE);
   assert.deepEqual(calls, [["attach", from.id]]);
+});
+
+test("a window's requests for its tabs reach the windows with the page that asked and the tab it names", async () => {
+  const { handlers, calls } = harness();
+  await handlers.selectTab(from, { id: 11 });
+  await handlers.closeTab(from, { id: 12 });
+  await handlers.reorderTab(from, { id: 13, index: 2 });
+  await handlers.tearTab(from, { id: 14, x: -30, y: 40 });
+  await handlers.joinTab(from, { id: 15 });
+  assert.deepEqual(calls, [
+    ["selectTab", from.id, 11],
+    ["closeTab", from.id, 12],
+    ["reorderTab", from.id, 13, 2],
+    ["tearTab", from.id, 14, -30, 40],
+    ["joinTab", from.id, 15],
+  ]);
 });
 
 test("a menu answers the id of the item chosen, and null when none or a separator or nothing was", async () => {

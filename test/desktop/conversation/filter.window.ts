@@ -34,7 +34,7 @@ before(async () => {
 after(() => page.close());
 
 const CHIP = '.pd-channel-header [data-chip="state"]';
-const DOT = `${CHIP} .pd-chip-dot`;
+const DOT = `${CHIP} .pd-dot`;
 const READ = { ...PREFS, read: { floor: T0 - 1, marks: {} } };
 const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
 

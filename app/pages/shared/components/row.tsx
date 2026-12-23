@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Counting } from "./counting.tsx";
+import { Dot } from "./dot.tsx";
 import { Badge } from "./pill.tsx";
 import "./row.css";
 
@@ -22,9 +23,6 @@ export interface RowProps {
   nav?: string;
   onChoose(): void;
 }
-
-/** The dot of a reply not read, on a channel's row and on a folded section's header. */
-export const UnreadDot = () => <span className="pd-row-dot" role="img" aria-label="Unread reply" />;
 
 /** A channel's row of the sidebar: `#` and the name, the chosen one raised, the unread dot, the waiting count, and a trailing action on hover and on keyboard focus. */
 export function Row({
@@ -57,7 +55,7 @@ export function Row({
           #
         </span>
         <bdi className="pd-row-name">{name}</bdi>
-        {unread && <UnreadDot />}
+        {unread && <Dot label="Unread reply" />}
         {counting ? (
           <Counting />
         ) : (

@@ -3,6 +3,7 @@ import type { Held, Phase } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
+import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 const HELD: Held = {
@@ -46,7 +47,7 @@ export default async function (running: Running) {
   const ask = (kind: keyof typeof CONTENT) => open(opening(CONTENT[kind]));
   const kinds = () =>
     all()
-      .map((window) => new URL(window.webContents.getURL()).host)
+      .map((window) => new URL(pageOf(window).getURL()).host)
       .sort();
 
   says({ is: "paired" });
@@ -117,8 +118,7 @@ export default async function (running: Running) {
   };
 
   // The pairing ends while a file's window still loads.
-  for (const window of all())
-    if (new URL(window.webContents.getURL()).host === "file") window.close();
+  for (const window of all()) if (new URL(pageOf(window).getURL()).host === "file") window.close();
   await waitFor("the file window to close", () => !kinds().includes("file"));
   const loading = running.windows.open(CONTENT.file as (typeof CONTENT)[string], HELD);
   says({ is: "unpaired" });

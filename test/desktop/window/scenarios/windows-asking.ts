@@ -3,6 +3,7 @@ import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
+import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -22,7 +23,7 @@ export default async function (running: Running) {
   const alive = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
   const open = async (from: BrowserWindow, content: Content) => {
     const had = new Set(alive());
-    await from.webContents.executeJavaScript(`${opening(content)}.then(() => true)`);
+    await pageOf(from).executeJavaScript(`${opening(content)}.then(() => true)`);
     await waitFor("the new window", () => alive().some((window) => !had.has(window)));
     return alive().find((window) => !had.has(window)) as BrowserWindow;
   };

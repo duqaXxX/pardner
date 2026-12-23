@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  type Attention,
   type Content,
   type Events,
   type Held,
@@ -45,8 +46,22 @@ export interface Windows extends ComposerWindows {
   /** What the window `id` was opened with beside its content, once. */
   takeHeld(id: number): Held | null;
   fit(id: number, height: number): void;
-  /** A thread's window's Attach (#115): the thread goes back to the main window and the window closes. */
+  /** A thread's window's Attach (#115): the thread goes back to the main window and its tab ends, the window with it when it was the last. */
   attach(id: number): void;
+  /** The title and the mark the thread's page `id` reports for its tab, which the window shows. */
+  report(id: number, title: string, mark: Attention | undefined): void;
+  /**
+   * What a strip or a thread's page asks of the tabs of its window (#571): `from` is the page that sent it, `id` a tab it names. Each is
+   * checked here against the window's own list and does nothing for an id that is no live tab of the right window.
+   */
+  selectTab(from: number, id: number): void;
+  /** The tab `id` ends and its thread goes back to the main window, as the red button does. */
+  closeTab(from: number, id: number): void;
+  reorderTab(from: number, id: number, index: number): void;
+  /** The tab `id` leaves its window for a new one at the screen point (`x`, `y`). */
+  tearTab(from: number, id: number, x: number, y: number): void;
+  /** The tab `id` of another window joins the window of `from`, at its end. */
+  joinTab(from: number, id: number): void;
   /**
    * Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. A target whose
    * thread is detached, with no `inChannel`, raises the thread's window instead.
@@ -90,6 +105,11 @@ export interface System {
   setLoginItem(on: boolean): LoginItem;
   /** The app's appearance, which the pages' `prefers-color-scheme`, the menus and the panels macOS draws for it follow. */
   appearance(value: Prefs["appearance"]): void;
+  /**
+   * Asks whether the `threads` of the thread windows saved at the last quit, or closed with the main window, open again: true for
+   * `Reopen`.
+   */
+  askReopen(threads: number): Promise<boolean>;
 }
 
 /**
@@ -188,6 +208,24 @@ export function createMainHandlers(deps: {
     },
     attachThread: (from) => {
       windows.attach(from.id);
+    },
+    reportTab: (from, { title, mark }) => {
+      windows.report(from.id, title, mark);
+    },
+    selectTab: (from, { id }) => {
+      windows.selectTab(from.id, id);
+    },
+    closeTab: (from, { id }) => {
+      windows.closeTab(from.id, id);
+    },
+    reorderTab: (from, { id, index }) => {
+      windows.reorderTab(from.id, id, index);
+    },
+    tearTab: (from, { id, x, y }) => {
+      windows.tearTab(from.id, id, x, y);
+    },
+    joinTab: (from, { id }) => {
+      windows.joinTab(from.id, id);
     },
     showMain: async (from, { channel, thread, inChannel }) => {
       leavePanel(from);

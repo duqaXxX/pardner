@@ -1,0 +1,217 @@
+/* The strip of a thread window's host: 46 points over the thread's page, its tabs 40 points high, the traffic lights over its first 80, one tab for each thread. Only
+   the tabs and their buttons are the page's own: the rest of the strip moves the window. The look is Chrome's: the tabs stand 6 points under
+   the top edge, the shown one has the page's own colour, is joined to it by two curved feet and carries a 2 point bar on its top; the others
+   are muted, with a thin separator and a fill under the pointer. The strip has its own ground, a step apart from the page's in both themes. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--color-strip);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* The line under the tabs is the strip's own shadow, so that the shown tab, which reaches the strip's lower edge, covers it. */
+.pd-strip {
+  display: flex;
+  height: 46px;
+  padding: 6px 0 0 80px;
+  background: var(--color-strip);
+  box-shadow: inset 0 calc(var(--divider) * -1) 0 var(--color-line);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+/* The tabs that do not fit are listed by the button after them, so the box draws no bar and is moved by the wheel and the trackpad
+   (`strip.tsx`) and by what shows the shown tab. The sides keep the room the shown tab's feet need. */
+.pd-strip .pd-strip-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  scroll-padding-inline: 10px;
+  overflow: hidden;
+}
+
+/* At most 250 points, and down to 180 when the strip is full. */
+.pd-strip-item {
+  position: relative;
+  display: flex;
+  flex: 0 1 250px;
+  align-items: stretch;
+  min-width: 180px;
+  border-radius: 9px 9px 0 0;
+  -webkit-app-region: no-drag;
+}
+
+.pd-strip-item:hover {
+  background: var(--color-hover);
+}
+
+/* The shown tab: the page's colour over the strip's, and a bar of 2 points on its top edge. */
+.pd-strip-item[data-shown] {
+  z-index: 1;
+  background: var(--color-panel);
+  box-shadow: inset 0 2px 0 var(--color-strip-bar);
+}
+
+/* The curved feet that join the shown tab to the page. */
+.pd-strip-foot {
+  position: absolute;
+  bottom: 0;
+  display: none;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+}
+
+.pd-strip-item[data-shown] .pd-strip-foot {
+  display: block;
+}
+
+.pd-strip-foot[data-side="left"] {
+  left: -9px;
+  background: radial-gradient(circle at 0 0, transparent 9px, var(--color-panel) 9.5px);
+}
+
+.pd-strip-foot[data-side="right"] {
+  right: -9px;
+  background: radial-gradient(circle at 100% 0, transparent 9px, var(--color-panel) 9.5px);
+}
+
+/* A thin separator after a tab, none beside the shown tab, the one under the pointer or the last. */
+.pd-strip-item::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: -1px;
+  bottom: 9px;
+  width: 1px;
+  background: var(--color-line);
+  pointer-events: none;
+}
+
+.pd-strip-item:hover::after,
+.pd-strip-item[data-shown]::after,
+.pd-strip-item:has(+ .pd-strip-item[data-shown])::after,
+.pd-strip-item:has(+ .pd-strip-item:hover)::after,
+.pd-strip-item:last-child::after {
+  display: none;
+}
+
+.pd-strip-item[data-dragging] {
+  opacity: 0.45;
+}
+
+/* Where a dropped tab would land: a 2 point line of the brand colour on the edge of the tab it goes before, or after the last. */
+.pd-strip-item[data-drop]::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 2px;
+  background: var(--color-brand);
+}
+
+.pd-strip-item[data-drop="after"]::before {
+  right: 0;
+  left: auto;
+}
+
+.pd-strip-tab {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* The `x` is over the tab's end, so that the title is cut before it. */
+  padding: 0 38px 0 24px;
+  color: var(--color-muted);
+  outline-offset: -2px;
+}
+
+.pd-strip-item[data-shown] .pd-strip-tab {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.pd-strip-tab:focus-visible {
+  outline: 2px solid var(--color-brand);
+}
+
+.pd-strip-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-strip-close {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-muted);
+  opacity: 0;
+  -webkit-app-region: no-drag;
+}
+
+.pd-strip-item[data-shown] .pd-strip-close,
+.pd-strip-item:hover .pd-strip-close,
+.pd-strip-close:focus-visible {
+  opacity: 0.75;
+}
+
+.pd-strip-item[data-shown] .pd-strip-close {
+  color: var(--color-text);
+}
+
+.pd-strip-close:hover {
+  background: var(--color-raised);
+  opacity: 1;
+}
+
+/* The list of the tabs out of view, at the strip's end: with the dot of the most urgent of them, since no scrollbar says there are more. */
+.pd-strip-more {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 8px 6px 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--color-muted);
+  -webkit-app-region: no-drag;
+}
+
+.pd-strip-more:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.pd-strip-more .pd-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  box-shadow: 0 0 0 2px var(--color-strip);
+}
