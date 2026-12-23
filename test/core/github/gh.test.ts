@@ -115,7 +115,12 @@ test("the signal kills a gh that never ends and the run rejects", {
 }, async (t) => {
   const gh = fakeGh(t, { pr: { hang: true } });
   const cwd = tempDirSync("pardner-test-gh-cwd-");
-  const run = runGh(["pr", "list"], { cwd, signal: AbortSignal.timeout(500) });
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const run = runGh(["pr", "list"], { cwd, signal: stop.signal });
+  // The signal comes once the child is up: a loaded machine starts it later than any time fixed here.
+  await until(() => gh.pids().length > 0, "the fake gh never started");
+  stop.abort();
   await assert.rejects(run, { name: "AbortError" });
   const [pid] = gh.pids();
   assert.ok(pid !== undefined);
