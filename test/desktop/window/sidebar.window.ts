@@ -169,12 +169,8 @@ test("an unread channel has a dot, and so does a folded section that hides it", 
   assert.equal(await count(page, `${rowOf(ONE)} .pd-dot`), 1);
   assert.equal(await dots(), 1, "no other row, and no open section");
   // On the sidebar's own ground the dot is drawn in the sidebar's brand colour, which is the app's one dot with another colour given.
-  assert.equal(
-    await page.eval<string>(
-      `(() => { const probe = document.createElement("i"); probe.style.color = "var(--color-side-brand)"; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(document.querySelector(${JSON.stringify(`${rowOf(ONE)} .pd-dot`)})).backgroundColor === want ? "same" : "other"; })()`,
-    ),
-    "same",
-  );
+  const brand = await computed(page, "background-color", "var(--color-side-brand)");
+  assert.equal(await page.style(`${rowOf(ONE)} .pd-dot`, "background-color"), brand);
   await change(page, { folded: [C] });
   assert.equal(await count(page, `${headerOf(C)} .pd-dot`), 1);
   assert.equal(await dots(), 1, "the section above is open");
