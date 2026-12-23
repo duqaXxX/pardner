@@ -314,6 +314,6 @@ struct Disk {
     /// A folder and what it holds, a link removed and not followed; nothing to do when there is none.
     func removeTree(_ path: String) throws {
         try Self.check(path)
-        if removefile(path, nil, removefile_flags_t(REMOVEFILE_RECURSIVE)) != 0 && Darwin.errno != ENOENT { throw DiskError.last }
+        do { try FileManager.default.removeItem(atPath: path) } catch CocoaError.fileNoSuchFile {} catch { throw Self.posix(error) }
     }
 }
