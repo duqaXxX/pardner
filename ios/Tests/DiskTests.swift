@@ -152,17 +152,32 @@ final class DiskTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: harness.path(".tmp-n")))
     }
 
-    /// Design M10: complete protection and no backup, at each write.
-    func testTheDraftsOptionsHoldAtEveryWrite() throws {
+    /// Design M10: no backup, at each write.
+    func testTheDraftsAreLeftOutOfTheBackupAtEveryWrite() throws {
         let path = harness.path("drafts.json")
         for text in ["one", "two"] {
-            XCTAssertEqual(link.string("disk.writeAtomic(p('drafts.json'), ascii('\(text)'), { durable: false, protection: 'complete', excludeFromBackup: true }).is"), "ok")
+            XCTAssertEqual(link.string("disk.writeAtomic(p('drafts.json'), ascii('\(text)'), { durable: false, excludeFromBackup: true }).is"), "ok")
             let values = try URL(fileURLWithPath: path).resourceValues(forKeys: [.isExcludedFromBackupKey])
             XCTAssertEqual(values.isExcludedFromBackup, true, text)
-            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.protectionKey] as? FileProtectionType, .complete, text)
         }
         XCTAssertEqual(contents(path), "two")
         XCTAssertEqual(link.string("thrown(() => disk.writeAtomic(p('f'), ascii('x'), { protection: 'none' }))"), "Error")
+    }
+
+    /// Design M10: complete protection, at each write.
+    func testTheDraftsHaveCompleteProtectionAtEveryWrite() throws {
+        // CI's virtual machine has no data protection and refuses the class: asked of the system, not of our code.
+        let probe = harness.path("probe")
+        FileManager.default.createFile(atPath: probe, contents: Data())
+        do { try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: probe) } catch {
+            throw XCTSkip("this Mac refuses a protection class: \(error.localizedDescription)")
+        }
+        let path = harness.path("drafts.json")
+        for text in ["one", "two"] {
+            XCTAssertEqual(link.string("disk.writeAtomic(p('drafts.json'), ascii('\(text)'), { durable: false, protection: 'complete', excludeFromBackup: true }).is"), "ok")
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.protectionKey] as? FileProtectionType, .complete, text)
+        }
+        XCTAssertEqual(contents(path), "two")
     }
 
     /// A write the app is ended in leaves the temporary: it is marked before it holds anything. Seen
