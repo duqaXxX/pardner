@@ -176,6 +176,8 @@ final class DiskTests: XCTestCase {
         for text in ["one", "two"] {
             XCTAssertEqual(link.string("disk.writeAtomic(p('drafts.json'), ascii('\(text)'), { durable: false, protection: 'complete', excludeFromBackup: true }).is"), "ok")
             XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.protectionKey] as? FileProtectionType, .complete, text)
+            // The two together, as the drafts are written.
+            XCTAssertEqual(try URL(fileURLWithPath: path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true, text)
         }
         XCTAssertEqual(contents(path), "two")
     }
