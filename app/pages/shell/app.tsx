@@ -594,7 +594,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                       presence={presence}
                       files={files}
                       opens={opens}
-                      pages={pages}
                       menus={menus}
                       notes={notes}
                       onOpenReply={openReply}

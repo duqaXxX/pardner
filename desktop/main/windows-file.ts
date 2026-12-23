@@ -90,17 +90,23 @@ export function createWindowsFile(file: string): WindowsFile {
 }
 
 /**
- * What the app does with the file (#571): a quit while a pairing is held saves the thread windows open then, or deletes the file when
- * none is; at the start, once the main window has appeared and the link is paired, the owner is asked once whether the saved ones open
+ * What the app does with the file (#571): a quit while a pairing is held saves the thread windows `snapshot` gives, or deletes the file
+ * when it gives none; at the start, once the main window has appeared and the link is paired, the owner is asked once whether the saved ones open
  * again, and the file goes at the answer, so that a crash later in the run never offers a list older than the crash. The end of a pairing
- * deletes it. A quit with no pairing held leaves it for the start that is paired, and one while the question is unanswered, for the next
- * start; nothing is asked once a quit has begun.
+ * deletes it, and drops the question of a list. A quit with no pairing held leaves it for the start that is paired, and one while the
+ * question is unanswered, for the next start; nothing is asked once a quit has begun. Each main window made again after the owner closed it
+ * asks the same of the thread windows that close took, once a pairing is held; the answer drops that list, and a quit before it saves the
+ * list.
  */
 export function keepThreadWindows(deps: {
   file: WindowsFile;
   windows: {
-    /** The thread windows open now, each with a tab at least. */
+    /** The thread windows a quit keeps, each with a tab at least: those open, or those the main window's close took (`windows.ts`). */
     snapshot(): SavedHost[];
+    /** The thread windows the owner's last close of the main window with some open took, while they are kept for the quit; none else. */
+    closed(): SavedHost[];
+    /** Drops the list `closed` gave, unless a later close has taken another. */
+    forget(hosts: SavedHost[]): void;
     restore(hosts: SavedHost[]): void;
   };
   /** Whether the `threads` saved open again: true for `Reopen`. */
@@ -108,7 +114,7 @@ export function keepThreadWindows(deps: {
 }): {
   /** A pairing is held (each `paired` phase), or the one held in this run has ended. */
   pairing(held: boolean): void;
-  /** The main window has appeared. */
+  /** A main window has appeared: the start's, and each made again after a close. */
   shown(): void;
   /** `before-quit`: the windows are all there still. No question is asked after it. */
   quitting(): void;
@@ -121,6 +127,9 @@ export function keepThreadWindows(deps: {
   let asked = false;
   // From the start of the offer to the answer: the owner has chosen neither, so a quit leaves the file as it is.
   let pending = false;
+  // A main window has appeared whose list (`closed`) is not asked about yet. One question is up at a time, the file's or a list's.
+  let due = false;
+  let asking = false;
   let quit = false;
   let left = false;
   // The writes and the deletes one after another, so that the last one asked is what stays. None rejects: a quit waits on it.
@@ -133,39 +142,74 @@ export function keepThreadWindows(deps: {
     return queue;
   };
 
+  /** Whether the `hosts` open again, or undefined when they hold no thread or a quit has begun, which is asked nothing. */
+  const question = async (hosts: SavedHost[]) => {
+    const threads = hosts.reduce((sum, { tabs }) => sum + tabs.length, 0);
+    if (threads === 0 || quit) return undefined;
+    return ask(threads);
+  };
+
+  // Each resolves true once it has had the turn, so that a question that waited for it comes next.
   const offer = async () => {
-    if (asked || !held || !shown) return;
+    if (asked || !held || !shown) return false;
     asked = true;
     pending = true;
+    asking = true;
     let hosts: SavedHost[];
-    let reopen: boolean;
+    let reopen: boolean | undefined;
     try {
       hosts = await file.read();
-      const threads = hosts.reduce((sum, { tabs }) => sum + tabs.length, 0);
-      // Nothing is asked during a quit, which may have begun before the offer or while the file was read.
-      if (threads === 0 || quit) return;
-      reopen = await ask(threads);
+      // A quit may have begun before the offer or while the file was read.
+      reopen = await question(hosts);
     } finally {
       pending = false;
+      asking = false;
     }
+    if (reopen === undefined) return true;
     await then(() => file.remove());
     // A pairing that ended while the question was up has closed every thread window: none opens.
     if (reopen && held) windows.restore(hosts);
+    return true;
+  };
+  const offerClosed = async () => {
+    if (!due || asking || !held) return false;
+    due = false;
+    const hosts = windows.closed();
+    asking = true;
+    let reopen: boolean | undefined;
+    try {
+      reopen = await question(hosts);
+    } finally {
+      asking = false;
+    }
+    if (reopen === undefined) return true;
+    windows.forget(hosts);
+    if (reopen && held) windows.restore(hosts);
+    return true;
   };
   const offering = () => {
-    offer().catch((error) =>
-      console.error(`pardner: the thread windows were not reopened: ${error}`),
-    );
+    for (const next of [offer, offerClosed])
+      next().then(
+        (turn) => {
+          if (turn) offering();
+        },
+        (error) => console.error(`pardner: the thread windows were not reopened: ${error}`),
+      );
   };
 
   return {
     pairing(on) {
       held = on;
       if (on) offering();
-      else void then(() => file.remove());
+      else {
+        // The list of a main window shown before the end is not offered to the next pairing.
+        due = false;
+        void then(() => file.remove());
+      }
     },
     shown() {
       shown = true;
+      due = true;
       offering();
     },
     quitting() {

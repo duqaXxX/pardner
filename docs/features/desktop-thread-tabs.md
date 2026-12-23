@@ -58,11 +58,11 @@ The functions of this page:
   Command-Shift-[, or Control-Tab and Control-Shift-Tab) go round the tabs of the window in front and wrap at the ends.
   Command-1 to Command-9 show the first to the ninth tab, and do nothing when there is none. The red button and Command-W end
   the shown tab alone while the window holds more than one: its thread goes back to the main window as for a window of one tab,
-  and the next tab is shown. A tab opened from a notification, a summary or a board row is shown when its window is raised.
+  and the next tab is shown. Closing the main window closes the whole window, every tab with it, and attaches none. A tab opened from a notification, a summary or a board row is shown when its window is raised.
   `Arrange Thread Windows` counts windows, not tabs.
 - A tab that moves to another window (a join, a tear, `Merge All Thread Windows`, `Move Tab to New Window`) closes the Quick Look panel it
   opened, and the temporary copy of that file is removed.
-- A window of several tabs that was open at the last quit comes back with its tabs in the same order and the same tab shown
-  when you answer `Reopen` at the next start, as
-  [the thread column](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) describes. The question counts
+- A window of several tabs that was open at the last quit, or that closed with the main window before it, comes back with its tabs in the same order and the same tab shown
+  when you answer `Reopen` at the next start or when the main window opens again, as
+  [thread windows reopened](desktop-thread-restore.md) describes. The question counts
   threads, so a window of three tabs counts three.

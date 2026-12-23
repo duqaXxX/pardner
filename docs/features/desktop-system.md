@@ -40,7 +40,10 @@ The panel shows a spinner in place of its numbers meanwhile.
 - `Menu bar item` in [Settings](desktop-settings.md), General, shows or removes it. It is `Yes` by default.
 - The mascot beside a dot is black or white by the Mac's appearance, also when `Appearance` differs from it. The app
   reads the Mac's appearance each time it draws the item.
-- Closing the main window leaves the app running. A click on the Dock's icon, a second launch, a row of the panel,
+- Closing the main window leaves the app running and closes every
+  [thread window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) with it. When the main window
+  shows again, the app asks whether [those open again](desktop-thread-restore.md), unless a thread window opened in between; a quit before the answer
+  saves them for the next start. A click on the Dock's icon, a second launch, a row of the panel,
   `Open Pardner` and a press on a notification show it again. A row or a notification of a thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) raises that window instead.
 - When the Mac stops being paired while the main window is closed, the window is shown.

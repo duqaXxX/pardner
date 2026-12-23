@@ -105,7 +105,10 @@ export interface System {
   setLoginItem(on: boolean): LoginItem;
   /** The app's appearance, which the pages' `prefers-color-scheme`, the menus and the panels macOS draws for it follow. */
   appearance(value: Prefs["appearance"]): void;
-  /** Asks once at the start whether the `threads` of the thread windows saved at the last quit open again: true for `Reopen`. */
+  /**
+   * Asks whether the `threads` of the thread windows saved at the last quit, or closed with the main window, open again: true for
+   * `Reopen`.
+   */
   askReopen(threads: number): Promise<boolean>;
 }
 

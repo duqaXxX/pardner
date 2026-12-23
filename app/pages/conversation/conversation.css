@@ -146,6 +146,12 @@
   unicode-bidi: isolate;
 }
 
+/* A word joiner after the title forbids a break before the button, so that the button goes to a new line only with the title's last word. It is
+   made here and not written in the markup: content of `::after` is not copied, so a copy of the message is the same. */
+.pd-titled-title::after {
+  content: "\2060";
+}
+
 .pd-titled .pd-button {
   display: inline-flex;
   align-items: center;

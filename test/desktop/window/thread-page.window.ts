@@ -634,7 +634,7 @@ test("a thread the person cannot delete still has its menu, with `Status` and `A
   );
 });
 
-test("it pages its own thread, without waiting to hold it, again as the top is reached and after a reconnection", async () => {
+test("it pages its own thread, without waiting to hold it, once and again after a reconnection", async () => {
   const talk = new Talk();
   const root = { device: ALICE_ID, name: hexOf(talk.prompt[1], 16) };
   await load(contentOf(talk));
@@ -644,11 +644,10 @@ test("it pages its own thread, without waiting to hold it, again as the top is r
   assert.deepEqual(await calls(page, "page"), [{ channel: CHANNEL_ID, root }]);
   assert.equal(await count(page, HEAD), 0, "a thread not held draws nothing");
   await tell(page, delivered(talk));
-  await answer(talk, false);
-  // The top of a short list is on screen: the next page is asked.
-  await until("page", 2);
-  await answer(talk, false);
+  await answer(talk, true);
   await frames(page);
+  // A thread's one page brings the whole of it, and its column has no top row to ask for another.
+  assert.equal(await asked("page"), 1);
   // A link that starts over, or reconnects: the thread is asked again.
   const before = await asked("page");
   await replay(talk);

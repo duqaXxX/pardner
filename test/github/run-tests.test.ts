@@ -68,15 +68,21 @@ function suite(files: Record<string, string>): string {
   return root;
 }
 
-/** A scratch test that writes what its process sees of the temp folder to `SYNC_DIR/seen.json`. */
+/**
+ * A scratch test that writes what its process sees of the temp folder to `SYNC_DIR/seen.json`. The
+ * write goes by rename, so a reader that sees the file sees all of it (a plain write shows an empty
+ * file first).
+ */
 const SEES_TMP = `
 import { test } from "node:test";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 test("sees its temp folder", () => {
   const { TMPDIR, TMP, TEMP } = process.env;
-  writeFileSync(join(process.env.SYNC_DIR, "seen.json"), JSON.stringify({ TMPDIR, TMP, TEMP, tmpdir: tmpdir() }));
+  const file = join(process.env.SYNC_DIR, "seen.json");
+  writeFileSync(\`\${file}.tmp\`, JSON.stringify({ TMPDIR, TMP, TEMP, tmpdir: tmpdir() }));
+  renameSync(\`\${file}.tmp\`, file);
 });
 `;
 

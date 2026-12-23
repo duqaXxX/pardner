@@ -504,27 +504,19 @@ test("a root the drop does not name keeps its row under its held members", () =>
 
 // MARK: 5.3, a thread
 
-test("opening a thread asks its first page and scrolling asks the next", async () => {
+test("opening a thread asks its one page, which brings the whole of it", async () => {
   const r = rig();
   r.source.script = () => [10, true];
   r.history.show(CHANNEL);
   await settle();
   const key = threadKey(50);
-  r.source.script = () => [10, false];
   r.history.open(key);
   await settle();
   assert.equal(asks(r, key), 1);
-  r.history.scrolledToTop(key);
-  await settle();
-  assert.equal(asks(r, key), 2);
-  r.source.script = () => [10, true];
-  r.history.scrolledToTop(key);
-  await settle();
-  assert.equal(asks(r, key), 3);
   assert.equal(r.holdsFirst(key), true);
-  r.history.scrolledToTop(key);
+  r.history.open(key);
   await settle();
-  assert.equal(asks(r, key), 3);
+  assert.equal(asks(r, key), 1);
 });
 
 test("closing a thread drops its pages below the channel's floor and spares what runs or waits", async () => {
@@ -817,11 +809,6 @@ test("the top row stays on screen when the new instance appears before the old o
   });
   assert.equal(r.holdsFirst(KEY), true);
   assert.equal(r.source.asked.length, 7);
-});
-
-test("a top row of a thread is not the channel's top row", async () => {
-  const r = await atTop(12, (r) => r.history.scrolledToTop({ channel: CHANNEL, thread: "ab" }));
-  assert.equal(r.source.asked.length, 5);
 });
 
 // MARK: loading a channel

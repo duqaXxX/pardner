@@ -108,6 +108,8 @@ export interface Watch {
   threads?(count: number): void;
   /** A pairing is held, told at each `paired` phase, or the one held in this run has ended: the saved thread windows follow it. */
   pairing?(held: boolean): void;
+  /** A main window was made and its page has loaded: at the start, and after each close of it. */
+  main?(): void;
 }
 
 /**
@@ -123,7 +125,8 @@ export interface Watch {
  * thread's window is a host of the kind `thread-frame` holding the thread's page as a view, which `tab-groups.ts` follows and ends (#571).
  * An open of such a thread beside (`main` content with no `inChannel`) raises its window. A thread leaves the set as its page ends, and
  * the thread goes back to the main window by `attach` or by a close of the window while the main window is open, never by the page's own
- * close, a destroy or a quit.
+ * close, a destroy or a quit. The owner's close of the main window closes every thread window, attaching none, and keeps their list for
+ * the quit's save (`snapshot`) and for the question of the main window made again (`closed`).
  */
 export function createWindows(options: {
   hidden: boolean;
@@ -135,8 +138,15 @@ export function createWindows(options: {
   showMain(target?: MainTarget): Promise<BrowserWindow>;
   /** The threads that have their own window, in the order detached. */
   detached(): DetachedThread[];
-  /** The thread windows open now, in the order opened, each with its normal bounds, its tabs in order and the index of the one shown. */
+  /**
+   * The thread windows a quit keeps, in the order opened, each with its normal bounds, its tabs in order and the index of the one shown:
+   * those open now, or those the owner's close of the main window closed (`closed`).
+   */
   snapshot(): SavedHost[];
+  /** The thread windows the owner's last close of the main window closed, until a thread window opens or `forget`; none else. */
+  closed(): SavedHost[];
+  /** Drops the list `closed` gave, unless a later close of the main window has kept another. */
+  forget(hosts: SavedHost[]): void;
   /**
    * Opens the thread windows saved at a quit: each at its saved bounds, kept on the screens there now (`threadBounds`), else as a new
    * thread window opens; its tabs in order and the saved one shown. A thread open already or listed before is left out, and a window left
@@ -200,6 +210,9 @@ export function createWindows(options: {
   // The thread page the owner focused last, by id, and the normal bounds of the last window closed, kept while the app runs (#571, D3).
   let focused: number | undefined;
   let remembered: Rectangle | undefined;
+  // The thread windows the owner's close of the main window closed, kept for the quit's save and the question of the main window made
+  // again, while no thread window opens that changes them and the pairing holds.
+  let closedWith: SavedHost[] | undefined;
   const contents = createContentStore();
   const helds = createContentStore<Held>();
 
@@ -392,6 +405,17 @@ export function createWindows(options: {
     ofPairing.delete(id);
   };
 
+  /**
+   * The windows of the ids go, and none attaches its thread: as at `close`, every preview goes while its window is still there; then each
+   * window is destroyed once, which ends the other tabs a host holds.
+   */
+  const endAll = (windows: [number, BrowserWindow][]) => {
+    for (const [id] of windows) watch?.ended(id);
+    // Not `close()`, which a page's `beforeunload` may refuse, and which a host of several tabs answers by closing one.
+    for (const window of new Set(windows.map(([, of]) => of)))
+      if (!window.isDestroyed()) window.destroy();
+  };
+
   /** The thread `id` joins the set, held by `window`. */
   const follow = (
     window: BrowserWindow,
@@ -437,6 +461,7 @@ export function createWindows(options: {
 
   /** A host window of `size`, titled as a thread is before its page reports one, with its close and focus hooks. Its place is the caller's. */
   const makeHost = (size: { width: number; height: number }) => {
+    closedWith = undefined;
     const made = createWindow({ kind: "thread-frame", size, hidden, router });
     made.window.setTitle(UNTITLED);
     hookHost(made.window);
@@ -650,6 +675,15 @@ export function createWindows(options: {
       watch?.composer(place);
     }
     if (kind === "main") {
+      // The owner's close, the red button or Command-W, takes the thread windows with it; a quit closes each window itself. A `destroy`
+      // sends no `close`.
+      window.on("close", () => {
+        if (quit) return;
+        // A close with no thread window open, as of a main window made again whose question is still up, keeps the list it waits on.
+        const open = openHosts();
+        if (open.length > 0) closedWith = open;
+        endAll([...threads].map(([id, { window: host }]) => [id, host]));
+      });
       // Before the page loads: it asks for the key as soon as it hears the phase.
       protect(window);
       // The secure keyboard entry is the whole Mac's: held only while this window has the focus.
@@ -685,6 +719,7 @@ export function createWindows(options: {
       if (kind !== "menu-panel" && !window.isDestroyed()) window.destroy();
       throw error;
     }
+    if (kind === "main") watch?.main?.();
     return window;
   }
 
@@ -790,7 +825,7 @@ export function createWindows(options: {
   };
 
   // `getNormalBounds`, as `referenceBounds` reads: a zoomed or full-screen window's own are its screen's.
-  const snapshot = (): SavedHost[] =>
+  const openHosts = (): SavedHost[] =>
     hostsOf().flatMap((window) => {
       // A tab with no thread in the set is not saved.
       const held = (window.isDestroyed() ? [] : groups.tabsOf(window)).flatMap((id) => {
@@ -805,6 +840,12 @@ export function createWindows(options: {
       const tabs = held.map(({ channel, thread }) => ({ channel, thread }));
       return [{ bounds: window.getNormalBounds(), shown, tabs }];
     });
+  // A thread window opened since the main window's close has cleared the list: none is open while it is kept.
+  const snapshot = () => closedWith ?? openHosts();
+  const closed = () => closedWith ?? [];
+  const forget = (hosts: SavedHost[]) => {
+    if (closedWith === hosts) closedWith = undefined;
+  };
 
   const restore = (hosts: SavedHost[]) => {
     if (quit) return;
@@ -853,6 +894,8 @@ export function createWindows(options: {
     reveal,
     detached,
     snapshot,
+    closed,
+    forget,
     restore,
     arrange,
     tabs(action, front) {
@@ -951,13 +994,10 @@ export function createWindows(options: {
         watch?.pairing?.(true);
       } else if (paired && endsPairing(phase)) {
         paired = false;
+        // A re-pairing, maybe to another workspace, never offers these ids.
+        closedWith = undefined;
         watch?.pairing?.(false);
-        const ending = [...ofPairing];
-        // As at `close`: every preview goes while its window is still there; the destroy of a host ends the other tabs it holds.
-        for (const [id] of ending) watch?.ended(id);
-        // Not `close()`, which a page's `beforeunload` may refuse. A host holding several tabs is destroyed once.
-        for (const window of new Set(ending.map(([, of]) => of)))
-          if (!window.isDestroyed()) window.destroy();
+        endAll([...ofPairing]);
       }
       if (phase.is !== "starting") {
         const left = onPaired && phase.is !== "paired";

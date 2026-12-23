@@ -140,8 +140,14 @@ test("a remove of no file does nothing", async () => {
   await createWindowsFile(fresh()).remove();
 });
 
-/** The keeper over a file of the test's own: what was asked, restored and written, in order. `answer` may never come. */
-function rig(stored: SavedHost[] = [], answer: boolean | Promise<boolean> = true) {
+/**
+ * The keeper over a file of the test's own: what was asked, restored and written, in order. `answer` may never come, or be made for each
+ * question.
+ */
+function rig(
+  stored: SavedHost[] = [],
+  answer: boolean | Promise<boolean> | (() => Promise<boolean>) = true,
+) {
   const log: string[] = [];
   let kept: SavedHost[] | undefined = stored.length > 0 ? stored : undefined;
   let open: SavedHost[] = [];
@@ -169,16 +175,22 @@ function rig(stored: SavedHost[] = [], answer: boolean | Promise<boolean> = true
       log.push("remove");
     },
   };
+  // The list of the main window's close, which `snapshot` gives while it is kept, as `windows.ts` does.
+  let closed: SavedHost[] | undefined;
   const keeper = keepThreadWindows({
     file,
     windows: {
-      snapshot: () => open,
+      snapshot: () => closed ?? open,
+      closed: () => closed ?? [],
+      forget: (hosts) => {
+        if (closed === hosts) closed = undefined;
+      },
       restore: (hosts) => void restored.push(hosts),
     },
     ask: async (threads) => {
       asked.push(threads);
       log.push("ask");
-      return answer;
+      return typeof answer === "function" ? answer() : answer;
     },
   });
   return {
@@ -190,6 +202,12 @@ function rig(stored: SavedHost[] = [], answer: boolean | Promise<boolean> = true
     opened: (hosts: SavedHost[]) => {
       open = hosts;
     },
+    /** The owner closed the main window with `hosts` open: with none, the list of an earlier close stays. */
+    closeMain: (hosts: SavedHost[]) => {
+      if (hosts.length > 0) closed = hosts;
+      open = [];
+    },
+    closedList: () => closed,
     hold: () => {
       hold = true;
     },
@@ -261,7 +279,12 @@ test("a pairing that ends while the question is up opens nothing at the answer",
   const restored: SavedHost[][] = [];
   const keeper = keepThreadWindows({
     file: { read: async () => [host(1, 1)], write: async () => {}, remove: async () => {} },
-    windows: { snapshot: () => [], restore: (hosts) => void restored.push(hosts) },
+    windows: {
+      snapshot: () => [],
+      closed: () => [],
+      forget: () => {},
+      restore: (hosts) => void restored.push(hosts),
+    },
     ask: () => new Promise((resolve) => (answer = resolve)),
   });
   keeper.shown();
@@ -392,7 +415,12 @@ test("a save that fails is logged with no content, and the quit goes on", async 
       },
       remove: async () => {},
     },
-    windows: { snapshot: () => [host(1, 1)], restore: () => {} },
+    windows: {
+      snapshot: () => [host(1, 1)],
+      closed: () => [],
+      forget: () => {},
+      restore: () => {},
+    },
     ask: async () => false,
   });
   keeper.pairing(true);
@@ -412,12 +440,172 @@ test("the end of the pairing deletes the file", async () => {
   assert.equal(r.kept(), undefined);
 });
 
+/** Answers the test gives one by one, for a rig whose questions wait for them. */
+function answers() {
+  const waiting: ((reopen: boolean) => void)[] = [];
+  return {
+    ask: () => new Promise<boolean>((resolve) => waiting.push(resolve)),
+    give: (reopen: boolean) => waiting.shift()?.(reopen),
+  };
+}
+
+test("a main window made again after its close asks about the list of that close: Reopen opens it and drops it", async () => {
+  const r = rig([], true);
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [], "the start's main window, with no file and no close");
+  const list = [host(1, 3, 2), host(4, 1)];
+  r.closeMain(list);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [4]);
+  assert.deepEqual(r.restored, [list]);
+  assert.equal(r.closedList(), undefined);
+  assert.deepEqual(
+    r.log,
+    ["read", "ask"],
+    "the file is read at the start alone, and the answer leaves it",
+  );
+});
+
+test("Start without them drops the list and opens nothing: a quit then saves none", async () => {
+  const r = rig([], false);
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  r.closeMain([host(1, 2)]);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [2]);
+  assert.deepEqual(r.restored, []);
+  assert.equal(r.closedList(), undefined);
+  r.keeper.quitting();
+  await r.keeper.leaving();
+  assert.deepEqual(r.log, ["read", "ask", "remove"]);
+});
+
+test("each close and make asks again, and a make with no list asks nothing", async () => {
+  const r = rig([], true);
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  r.closeMain([host(1, 1)]);
+  r.keeper.shown();
+  await settled();
+  r.keeper.shown();
+  await settled();
+  r.closeMain([host(2, 2)]);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [1, 2]);
+  r.closeMain([]);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [1, 2], "a close with no thread window open");
+});
+
+test("a quit while the question of the main window is up writes the list of its close", async () => {
+  const r = rig([], new Promise<boolean>(() => {}));
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  const list = [host(1, 3, 2), host(4, 1)];
+  r.closeMain(list);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [4]);
+  r.keeper.quitting();
+  await r.keeper.leaving();
+  assert.deepEqual(r.kept(), list);
+  assert.deepEqual(r.restored, []);
+});
+
+test("no question while no pairing is held: the list waits for the pairing", async () => {
+  const r = rig([], true);
+  r.keeper.shown();
+  r.closeMain([host(1, 1)]);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, []);
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(r.asked, [1]);
+  assert.equal(r.restored.length, 1);
+});
+
+test("one question at a time: a list waits for the start's question, and a close and a make while one is up are asked next", async () => {
+  const given = answers();
+  const r = rig([host(9, 1)], given.ask);
+  r.keeper.shown();
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(r.asked, [1], "the start's, on the file");
+  r.closeMain([host(1, 2)]);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [1], "not while the start's is up");
+  given.give(false);
+  await settled();
+  assert.deepEqual(r.asked, [1, 2]);
+
+  const second = [host(5, 3)];
+  r.closeMain(second);
+  r.keeper.shown();
+  await settled();
+  given.give(true);
+  await settled();
+  assert.deepEqual(r.restored, [[host(1, 2)]]);
+  assert.deepEqual(r.asked, [1, 2, 3], "the list of the close made while the question was up");
+  assert.equal(r.closedList(), second, "kept: the answer dropped only the list it was about");
+  given.give(false);
+  await settled();
+  assert.equal(r.closedList(), undefined);
+});
+
+test("a pairing that ends while the question of the main window is up opens nothing at the answer", async () => {
+  const given = answers();
+  const r = rig([], given.ask);
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  r.closeMain([host(1, 1)]);
+  r.keeper.shown();
+  await settled();
+  r.keeper.pairing(false);
+  given.give(true);
+  await settled();
+  assert.deepEqual(r.asked, [1]);
+  assert.deepEqual(r.restored, []);
+});
+
+test("the end of a pairing drops the question of a main window made before it: a re-pairing asks nothing", async () => {
+  const given = answers();
+  const r = rig([host(9, 1)], given.ask);
+  r.keeper.shown();
+  r.keeper.pairing(true);
+  await settled();
+  // The list waits for the start's question.
+  r.closeMain([host(1, 2)]);
+  r.keeper.shown();
+  await settled();
+  r.keeper.pairing(false);
+  given.give(false);
+  await settled();
+  // The rig keeps the list, which `windows.ts` drops at the end of the pairing too: the keeper alone does not ask.
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(r.asked, [1]);
+  assert.deepEqual(r.restored, []);
+});
+
 test("the real file: a quit writes it, the next start asks and deletes it", async () => {
   const path = fresh();
   const file = createWindowsFile(path);
   const first = keepThreadWindows({
     file,
-    windows: { snapshot: () => [host(1, 2, 1)], restore: () => {} },
+    windows: {
+      snapshot: () => [host(1, 2, 1)],
+      closed: () => [],
+      forget: () => {},
+      restore: () => {},
+    },
     ask: async () => false,
   });
   first.pairing(true);
@@ -427,7 +615,12 @@ test("the real file: a quit writes it, the next start asks and deletes it", asyn
   const restored: SavedHost[][] = [];
   const second = keepThreadWindows({
     file: createWindowsFile(path),
-    windows: { snapshot: () => [], restore: (hosts) => void restored.push(hosts) },
+    windows: {
+      snapshot: () => [],
+      closed: () => [],
+      forget: () => {},
+      restore: (hosts) => void restored.push(hosts),
+    },
     ask: async () => true,
   });
   second.shown();

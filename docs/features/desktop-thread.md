@@ -48,10 +48,10 @@ The functions of this page:
 
 ## The Electron app gives a thread a window of its own
 
-- Test suite: `test/desktop/window/thread-windows.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/window/detached.window.ts`, `test/desktop/window/thread-attach.window.ts`, `test/desktop/window/thread-placement.window.ts`, `test/desktop/window/thread-reference.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/window/thread-restore.window.ts`, `test/desktop/thread-place.test.ts`, `test/desktop/windows-file.test.ts`, `test/desktop/thread-window-contract.test.ts`, `test/desktop/thread-window-mark.test.ts`, `test/desktop/detached-keep.test.ts`, `test/desktop/conversation/thread-choice.test.ts`
+- Test suite: `test/desktop/window/thread-windows.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/window/detached.window.ts`, `test/desktop/window/thread-attach.window.ts`, `test/desktop/window/thread-placement.window.ts`, `test/desktop/window/thread-reference.window.ts`, `test/desktop/window/thread-arrange.window.ts`, `test/desktop/thread-place.test.ts`, `test/desktop/thread-window-contract.test.ts`, `test/desktop/thread-window-mark.test.ts`, `test/desktop/detached-keep.test.ts`, `test/desktop/conversation/thread-choice.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet: with two displays, detach a thread onto the second one, work in it, then attach it from its menu and by the red button; quit with thread windows open and answer `Reopen` and then `Start without them` at the next start
+- By hand: not run yet: with two displays, detach a thread onto the second one, work in it, then attach it from its menu and by the red button
 
 ### Details
 
@@ -100,20 +100,9 @@ The functions of this page:
   head marks the same thing, since the window has no title bar to draw it: amber for a request that waits, blue for a reply not
   read, as in the channel and on the sessions board. A reply that arrives in a window you are using is read at once and marks
   nothing, and a turn that is still running marks nothing. The mark adds no notification.
-- The window closes when its thread or channel is deleted and when the pairing ends. Quitting the app closes it
-  without attaching. The quit saves the thread windows open then in `windows.json` of the app's data folder: for each
-  window its place and size (as before a zoom or full screen), its threads in order and the one
-  shown, by their ids and with no message text. At the next start, once the main window shows and the Mac is paired,
-  the app asks once, with `Reopen` and `Start without them`, counting threads: `Reopen 3 thread windows?` for three
-  (`Reopen 1 thread window?` for one).
-  `Reopen` opens each window again with its threads; a saved place with less than 64 by 32 points on any screen, or
-  one that covers 90% of its screen, gives a window placed as a new one is. A thread open by then is not opened twice.
-  Either answer deletes the file.
-  There is no question when no thread window was open at the last quit. The scroll position, what was typed in a
-  composer and the order of the windows in front are not kept, and a window that was minimised, zoomed or in full screen
-  reopens as a plain window at its normal size. Nothing is saved after a crash or a force quit, or by a quit while the Mac is not paired or the question
-  is up, which leaves the file for the next paired start. Ending the pairing deletes the file. The file is read back with at most 40
-  windows and 200 threads; one that cannot be read is deleted.
+- The window closes when its thread or channel is deleted, when the pairing ends and when you close the main window.
+  Quitting the app closes it without attaching. The thread windows open at a quit, or closed with the main window, can
+  open again, as [thread windows reopened](desktop-thread-restore.md) describes.
 - The window has no search of its own: Command-F goes to the main window's search, where a result in this thread
   raises the window. With the main window closed, Command-F only opens it.
 - While a thread is still loading, and for one deleted while the app was not connected, the window is blank and has

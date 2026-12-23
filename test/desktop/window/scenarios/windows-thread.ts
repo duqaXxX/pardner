@@ -279,9 +279,21 @@ export default async function (running: Running) {
   await gone(before);
   const quickly = { windows: of("thread").length, set: set() };
 
-  // A main window opened later hears the set.
+  // Closing the main window closes every thread window, a window of tabs included, and attaches none.
+  const [group] = of("thread") as [BrowserWindow];
+  await detach(T2);
+  windows.tabs("merge-all", group);
+  await waitFor("one window of two tabs", () => of("thread").length === 1);
+  await detach(T3);
+  const hosts = of("thread");
   main.close();
   await gone(main);
+  await waitFor("every thread window to end", () => hosts.every((host) => host.isDestroyed()));
+  await waitFor("the set to empty", () => set().length === 0);
+  const closedAll = { hosts: hosts.length, threads: of("thread").length, mains: of("main").length };
+
+  // A main window opened later hears the set: a thread opened with the main window closed lives alone.
+  await windows.open(thread(T1));
   await windows.showMain();
   main = watch(of("main")[0] as BrowserWindow);
   await listen(main);
@@ -292,6 +304,7 @@ export default async function (running: Running) {
   // With the main window closed, closing only closes; `Attach` opens it on the thread.
   main.close();
   await gone(main);
+  await windows.open(thread(T1));
   const [kept] = of("thread") as [BrowserWindow];
   kept.close();
   await gone(kept);
@@ -306,9 +319,9 @@ export default async function (running: Running) {
   const reopened = { content: await page(main, "host.windowContent()"), set: set() };
 
   // A click on the Dock's icon with only thread windows open opens the main window.
-  await windows.open(thread(T1));
   main.close();
   await gone(main);
+  await windows.open(thread(T1));
   app.emit("activate");
   await waitFor("the main window", () => of("main").length === 1);
   main = watch(of("main")[0] as BrowserWindow);
@@ -363,6 +376,7 @@ export default async function (running: Running) {
     crash,
     failedLoad,
     quickly,
+    closedAll,
     later,
     closedMain,
     reopened,

@@ -159,7 +159,7 @@ export function electronSystem(): System {
       nativeTheme.themeSource = THEMES[value];
     },
     async askReopen(threads) {
-      // A box of its own, not a sheet: the question is the app's, at its start, not a window's.
+      // A box of its own, not a sheet: the question is the app's, at its start or as its main window comes back, not a window's.
       const { response } = await dialog.showMessageBox({
         type: "question",
         message: `Reopen ${threads} thread ${threads === 1 ? "window" : "windows"}?`,

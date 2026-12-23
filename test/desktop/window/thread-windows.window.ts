@@ -1,7 +1,7 @@
 /**
  * A thread's own window as the main process keeps it (`desktop/main/windows.ts`, #115): one for each thread, the set of detached
  * threads told to the main window and spared by each drop, the paths that raise it, and every way it ends, of which `Attach`
- * and a close of the window alone put the thread back in the main window.
+ * and a close of the window alone put the thread back in the main window; a close of the main window closes them all.
  */
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
@@ -36,6 +36,7 @@ let live: {
   crash: Ended & { other: boolean };
   failedLoad: Ended & { refused: string; windows: number };
   quickly: Record<string, unknown>;
+  closedAll: Record<string, unknown>;
   later: unknown;
   closedMain: Record<string, unknown>;
   reopened: Record<string, unknown>;
@@ -177,6 +178,10 @@ test("a page that does not load leaves no window and no thread in the set", () =
 
 test("attach and detach at once leave the thread detached, in a window of its own", () => {
   assert.deepEqual(live.quickly, { windows: 1, set: [T1] });
+});
+
+test("closing the main window closes every thread window, a window of tabs included, and attaches none", () => {
+  assert.deepEqual(live.closedAll, { hosts: 2, threads: 0, mains: 0 });
 });
 
 test("a main window opened later hears the set", () => {

@@ -210,21 +210,3 @@ test("a reveal brings a row of the second list to its top", async () => {
   );
   assert.ok(Math.abs(under) < 1, `the row is ${under} under the top`);
 });
-
-test("the older row tells the history its channel and its thread, and a change of thread watches anew", async () => {
-  const { one, next } = await two();
-  const given = { channel: CHANNEL_ID, paged: true };
-  const tops = (thread: string) =>
-    page.eval<string[]>(
-      `__tops.filter((told) => told[2] === ${literal(thread)}).map(([what, channel]) => what + " " + channel)`,
-    );
-  await page.eval(`void showColumn(${literal({ ...given, panel: { thread: keyOf(one) } })})`);
-  await waitFor("the thread's top", async () => (await tops(keyOf(one))).length > 0);
-  assert.deepEqual(await tops(keyOf(one)), [`shown ${CHANNEL_ID}`]);
-  await page.eval(`void showColumn(${literal({ ...given, panel: { thread: keyOf(next) } })})`);
-  await waitFor("the next thread's top", async () => (await tops(keyOf(next))).length > 0);
-  assert.deepEqual(await tops(keyOf(one)), [`shown ${CHANNEL_ID}`, `left ${CHANNEL_ID}`]);
-  assert.deepEqual(await tops(keyOf(next)), [`shown ${CHANNEL_ID}`]);
-  // The column's own row names no thread.
-  assert.equal(await page.eval("__tops.some((told) => told.length === 2)"), true);
-});

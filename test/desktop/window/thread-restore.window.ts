@@ -1,7 +1,8 @@
 /**
  * The thread windows saved at a quit and opened again at the next start (`desktop/main/windows-file.ts`, `desktop/main/windows.ts`), on
  * the real app: its own quit writes `windows.json` before the app ends, also when the link's stop is over at once, and a start over that
- * file answered `Reopen` builds each window again, its tabs, the one shown and its bounds. The file's rules are `windows-file.test.ts`.
+ * file answered `Reopen` builds each window again, its tabs, the one shown and its bounds; a main window made again after the owner closed
+ * it asks the same of the windows that close took. The file's rules are `windows-file.test.ts`.
  */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -88,6 +89,130 @@ test("a window of three tabs and a window of one, quit and started again with Re
   const placed = third?.bounds as Box;
   assert.ok(placed.x >= area.x && placed.y >= area.y, JSON.stringify(placed));
   assert.deepEqual(live.detached, ["1", "2", "3", "4", "5"].map(keyOf), "each thread opened once");
+});
+
+test("a window of three tabs and a window of one, the main window closed: no window is left; quit and started again with Reopen, the four threads come back", async () => {
+  const closed = await runScenario({ name: "windows-restore", params: { step: "close" } });
+  ran(closed);
+  const { hosts: bounds, left } = closed.result as { hosts: Box[]; left: number };
+  assert.equal(left, 0, "no window is left, and none attached its thread to a new main window");
+  const tabs = (...keys: string[]) => keys.map((key) => ({ channel: ID, thread: keyOf(key) }));
+  assert.deepEqual(stored(closed.userData), [
+    { bounds: bounds[0], shown: 2, tabs: tabs("1", "2", "3") },
+    { bounds: bounds[1], shown: 0, tabs: tabs("4") },
+  ]);
+
+  const reopened = await runScenario({
+    name: "windows-restore",
+    params: { step: "reopen", reopened: 2 },
+    userData: closed.userData,
+  });
+  ran(reopened);
+  const live = reopened.result as { asked: number[]; detached: string[] };
+  assert.deepEqual(live.asked, [4]);
+  assert.deepEqual(live.detached, ["1", "2", "3", "4"].map(keyOf));
+});
+
+test("the list of the main window's close is what a quit keeps until the question of the main window made again is answered or a thread window opens; a quit's own close keeps none", async () => {
+  const outcome = await runScenario({ name: "windows-restore", params: { step: "rules" } });
+  ran(outcome);
+  const [k1, k2, k3, k4, k5] = ["1", "2", "3", "4", "5"].map(keyOf);
+  assert.deepEqual(outcome.result, {
+    closed: { list: [[k1], [k2]], threads: 0, mains: 0 },
+    asking: [[k1], [k2]],
+    shown: [],
+    before: [[k3]],
+    opened: [[k4]],
+    afterThread: [],
+    quit: { threads: 1, list: [[k5]] },
+    // A main window made with no list asks nothing.
+    asked: [2],
+  });
+});
+
+test("the main window closed with a window of three tabs and a window of one, then made again: asked once for four threads, Reopen brings each back, and so again after a second close; the quit saves them", async () => {
+  const outcome = await runScenario({
+    name: "windows-restore",
+    params: { step: "again", answers: [true, true] },
+  });
+  ran(outcome);
+  const {
+    hosts: bounds,
+    asked,
+    after,
+  } = outcome.result as {
+    hosts: Box[];
+    asked: number[];
+    after: { bounds: Box; tabs: string[]; shown: number }[][];
+  };
+  assert.deepEqual(asked, [4, 4], "one question for each close and make");
+  const windows = [
+    { bounds: bounds[0], tabs: [keyOf("1"), keyOf("2"), keyOf("3")], shown: 2 },
+    { bounds: bounds[1], tabs: [keyOf("4")], shown: 0 },
+  ];
+  for (const live of after)
+    assert.deepEqual(
+      live.sort((a, b) => (a.tabs[0] ?? "").localeCompare(b.tabs[0] ?? "")),
+      windows,
+    );
+  const tabs = (...keys: string[]) => keys.map((key) => ({ channel: ID, thread: keyOf(key) }));
+  assert.deepEqual(
+    stored(outcome.userData).sort((a, b) => a.tabs.length - b.tabs.length),
+    [
+      { bounds: bounds[1], shown: 0, tabs: tabs("4") },
+      { bounds: bounds[0], shown: 2, tabs: tabs("1", "2", "3") },
+    ],
+  );
+});
+
+test("the main window made again, answered Start without them: no thread window opens and the quit saves none", async () => {
+  const outcome = await runScenario({
+    name: "windows-restore",
+    params: { step: "again", answers: [false] },
+  });
+  ran(outcome);
+  const { asked, after } = outcome.result as { asked: number[]; after: unknown[][] };
+  assert.deepEqual(asked, [4]);
+  assert.deepEqual(after, [[]]);
+  assert.equal(existsSync(fileOf(outcome.userData)), false);
+});
+
+test("a quit while the question of the main window made again is up writes the list of its close", async () => {
+  const outcome = await runScenario({
+    name: "windows-restore",
+    params: { step: "again", answers: ["never"] },
+  });
+  ran(outcome);
+  const { hosts: bounds, asked } = outcome.result as { hosts: Box[]; asked: number[] };
+  assert.deepEqual(asked, [4]);
+  const tabs = (...keys: string[]) => keys.map((key) => ({ channel: ID, thread: keyOf(key) }));
+  assert.deepEqual(stored(outcome.userData), [
+    { bounds: bounds[0], shown: 2, tabs: tabs("1", "2", "3") },
+    { bounds: bounds[1], shown: 0, tabs: tabs("4") },
+  ]);
+});
+
+test("the main window made again and closed again with no thread window open, its question up: the list of the first close stays, and the quit saves it", async () => {
+  const outcome = await runScenario({ name: "windows-restore", params: { step: "twice" } });
+  ran(outcome);
+  const {
+    hosts: bounds,
+    asked,
+    list,
+  } = outcome.result as { hosts: Box[]; asked: number[]; list: string[][] };
+  assert.deepEqual(asked, [4]);
+  assert.deepEqual(list, [[keyOf("1"), keyOf("2"), keyOf("3")], [keyOf("4")]]);
+  const tabs = (...keys: string[]) => keys.map((key) => ({ channel: ID, thread: keyOf(key) }));
+  assert.deepEqual(stored(outcome.userData), [
+    { bounds: bounds[0], shown: 2, tabs: tabs("1", "2", "3") },
+    { bounds: bounds[1], shown: 0, tabs: tabs("4") },
+  ]);
+});
+
+test("the end of the pairing drops the list of the main window's close: a re-pairing asks nothing", async () => {
+  const outcome = await runScenario({ name: "windows-restore", params: { step: "unpair" } });
+  ran(outcome);
+  assert.deepEqual(outcome.result, { closed: [[keyOf("1")]], ended: [], asked: [] });
 });
 
 test("a restore opens no second view of a thread: one open already or listed twice is skipped, and a window left with no thread is not built", async () => {

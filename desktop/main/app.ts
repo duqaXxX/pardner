@@ -174,14 +174,15 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         paired: (on) => appMenu.paired(on),
         threads: (count) => appMenu.threadWindows(count),
         pairing: (held) => kept.pairing(held),
+        main: () => kept.shown(),
       },
     }),
   );
   router.install(ipcMain);
   const menuBar = createMenuBar(options.tray, options.macAppearance);
   const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
-  // The thread windows a quit saves and the next start offers to open again. The question is read off `system` when it is asked, so
-  // that a test replaces it.
+  // The thread windows a quit saves and the next start offers to open again, as does a main window made again after the owner closed
+  // it. The question is read off `system` when it is asked, so that a test replaces it.
   const kept = keepThreadWindows({
     file: createWindowsFile(join(app.getPath("userData"), "windows.json")),
     windows,
@@ -357,7 +358,6 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   });
 
   const window = await windows.showMain();
-  kept.shown();
   secondLaunch = () => windows.reveal();
   // A click on the Dock's icon with the main window closed or minimised.
   app.on("activate", () => {
