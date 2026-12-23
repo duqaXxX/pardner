@@ -442,7 +442,8 @@ test("a request's card in the viewer's thread answers there, and takes Escape be
   await openThread(talk);
   await shows({ ...alone("a.txt"), thread: keyOf(talk.prompt) } as ViewerTarget);
   const request = `${COLUMN} .pd-request`;
-  await page.until(has(request));
+  // The card is drawn before its buttons, which wait for the devices to be read: Escape on a card with none goes on, and denies nothing.
+  await page.until(has(`${request} .pd-card-actions button:not(:disabled)`));
   await page.click(`${request} .pd-card-heading`);
   await page.until(`document.activeElement?.matches(".pd-card")`);
   await page.press("Escape");

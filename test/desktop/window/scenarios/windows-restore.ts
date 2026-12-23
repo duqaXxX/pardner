@@ -123,6 +123,9 @@ export default async function (running: Running, { step, reopened = 3, answers =
     window.close();
     await closed;
     await waitFor("no thread window", () => windows.detached().length === 0);
+    // A closed main window holds its name for one more turn (`window.ts`): made again in the same one, it throws. The wait above takes no
+    // turn when the thread windows are already gone.
+    await new Promise((resolve) => setImmediate(resolve));
   };
   const reveal = async () => {
     const shown = await windows.showMain();
@@ -194,8 +197,6 @@ export default async function (running: Running, { step, reopened = 3, answers =
     await open(keyOf("1"));
     await closeMain(main);
     const closed = kept();
-    // The closed main window holds its name for one more turn (`window.ts`): the end of the pairing makes it again.
-    await new Promise((resolve) => setImmediate(resolve));
     windows.phase({ is: "removed" });
     const ended = kept();
     windows.phase({ is: "paired" });
