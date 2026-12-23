@@ -42,8 +42,7 @@ The functions of this page:
 - Control-T and Control-Y do nothing (a macOS text view transposes characters and pastes its kill buffer with
   them); the bot's label at the start of the field has no light dot; a file you paste or drop that is named exactly
   `image` followed by an extension is taken for a picture from the clipboard and renamed `image-N` with the extension
-  of the picture it ends up as; a picture you add is placed at the caret as it is once the file has been read, not at
-  the moment you add it; a screen reader does not announce the bot list or its current bot.
+  of the picture it ends up as; a screen reader does not announce the bot list or its current bot.
 - The tools under the field are `Formatting`, `Attach a file`, `Emoji`, which puts the caret in the field and opens
   the system's emoji panel, and, in a channel, `Mention a bot`. Recording a video or an audio message and the list of
   commands are drawn off, each saying that it is not available yet.
@@ -55,8 +54,8 @@ The functions of this page:
   the first tool. At the least window width, where the row wraps onto two lines, the composer is a line shorter at rest
   and grows when you click into the field. The tools also stay shown while the
   session's settings have the focus, since they are part of the card. The composer in the column and in its own window is as before.
-- While a refusal of a picture comes during an input method's composition, the picture's chip stays in the text until
-  you delete it; what you composed is kept.
+- A picture is not in the text, so a refusal of a picture that comes during an input method's composition touches
+  nothing of what you composed.
 - The draft is limited by its length as typed: a paste or a drop is refused when the text and the pasted text together
   pass 4,194,304 characters, and a text whose Markdown comes out longer than that (a text made of `*`) can be refused
   by the main process after it was typed, so that a very long draft may not be saved. Typed text is not checked at the
@@ -94,22 +93,49 @@ The functions of this page:
 
 ## The Electron app's composer hands a task to a bot you mention
 
-- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`, `test/desktop/composer/start-flow.test.ts`, `test/desktop/composer/pipe.test.ts`, `test/desktop/sidebar/open-sent.test.ts`, `test/desktop/composer/shell.window.ts`, `test/desktop/composer/setup.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/requests/start-page.window.ts`, `test/desktop/requests/start-window.window.ts`
+- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/mention-field.test.ts`, `test/desktop/composer/field/editor.test.ts`, `test/desktop/composer/card.window.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`, `test/desktop/composer/start-flow.test.ts`, `test/desktop/composer/pipe.test.ts`, `test/desktop/sidebar/open-sent.test.ts`, `test/desktop/composer/shell.window.ts`, `test/desktop/composer/setup.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/requests/start-page.window.ts`, `test/desktop/requests/start-window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-- In a channel, a text that starts with `@` opens a list of your active bots that match what follows it, the names
-  that start with it first. A bot with a display name also matches by its handle. In a thread `@` is plain text.
+- In a channel, an `@` that starts a word opens a list of your active bots that match what you typed after it, up to
+  the caret, the names that start with it first. It can be the first character of the text or come after a space or a
+  line break, anywhere in the text, so a text that is already written takes a mention too. An `@` inside a word, as in an
+  email address, is plain text. A bot with a display name also matches by its handle. In a thread `@` is plain text.
 - Up and Down move through the list without wrapping, Return or Tab picks the highlighted bot, Escape closes the list
-  and keeps the text, and a click picks. Right arrow never picks.
-- A pick, or a bot's whole name followed by a space (`@mini fix it`), becomes a label in front of the field and the
-  text after it stays. The message then goes to that bot as a prompt. Backspace at the start of the text takes the
-  label away.
-- `Mention a bot` in the tools' row types the `@` for you, and is off in a thread, with a text, with a bot named, and
-  when you have no bot.
+  and keeps the text, and a click picks. Right arrow never picks. The list follows the caret: it closes when the caret
+  leaves the word, and it opens for no `@` while you hold a selection, write in a code block or after a code span, or an
+  input method holds uncommitted text. Text inside a code span is never read as a name.
+- Escape on the `@` that starts the text keeps the list closed until the text stops starting with `@` or its first
+  line becomes a lone `@` that it was not before (select all and type `@`, or Backspace down to `@`). Fixing a letter of
+  the name does not reopen it. Escape on any other `@` keeps the list closed for that `@` until the caret is in another
+  `@word` or in none, or a new `@` follows a longer word; an `@` in a list item or in a bold word counts as any other `@`.
+- A pick (Return, Tab, a click) or a Space after a whole bot name becomes a label in front of the field. Space picks only
+  while the list shows the name and the caret is at its end: `fix @mini` and Space gives the label `mini` and the text
+  `fix `, with no space typed. Two bots with the same name, and a name that starts a longer one (`mini` while a bot is
+  called `mini dev`), make no pick, and the Space is typed. Shift+Space is a plain space. A typed whole name that is not
+  followed by Space stays text (`@mini,` or `@mini.`), and so does a pasted `@mini ` in the middle of a text. Shift+Return
+  after a name in the middle of a text makes a new line and no label.
+  Return picks only what the list shows, which can be another bot than the one you typed.
+- The `@word` leaves the text where it stood, with one space after it, so the words around it stay and none is doubled:
+  `fix @mi it` becomes `fix it`, with the caret where the mention was. When the caret is inside a word the cut goes on
+  past the caret only if the whole `@word` is the picked bot's name or handle: `fix @st|udio it` with a bot `studio`
+  gives `fix it`, while `@mi|fix` with no bot `mifix` gives `fix`, and `fix @st|udio, now` gives `fix udio, now`. At the
+  end of a text the space before the name stays, so you can go on writing. The message then goes to that bot as a
+  prompt. Backspace at the start of the text takes the label away.
+- Undo after a pick gives the `@mini` back as text and keeps the label, with the list open for it. The next Space picks
+  it again; Escape, then Space, keeps `@mini` as text and types the space.
+- At the start of the text a whole name followed by a space also becomes the label, whatever the way it got there (typing,
+  a paste, an input method). `@mini`, Shift+Return and `fix it` gives the label `mini` and the text `fix it`: a line
+  break ends the name there, so a name with a space in it cannot be typed over two lines. This happens only in the first
+  line, and not after an Escape on that `@`.
+- A second mention while a bot is named replaces the label, by a pick or a Space; a name typed at the start does not
+  replace it. The Files panel's composer keeps its own bot.
+- `Mention a bot` in the tools' row types an `@` at the caret, with a space before it when the character before the
+  caret is not a space, so inside a word (`fi|x`) it splits the word. It is off in a thread, with a selection, in a code
+  block or while an input method composes, and when you have no bot. It is on with a text and with a bot named.
 - A send with a label for a bot that is not set up asks for its set-up first and holds the message until it is done.
   While it is held the composer says `Your message will be sent when the set-up is done.`; the message goes when the
   set-up is done, and comes back into the field if the set-up fails or its window is closed first.
@@ -126,7 +152,7 @@ The functions of this page:
 - The window opens for any message the bot reads as a prompt. A text that starts with `/` followed by a character, or
   with `!` (after any blanks), is a word or a shell command and goes as it did; `/` alone and `/` followed by a blank,
   as in `/ fix it`, are prompts (a prompt takes ticked items), and so is any message with files, whatever its text, since the bot never reads such a
-  message as a word. A word or a shell command with a ticked item is refused with `A command takes no ticked items`, also behind a blank or a picture chip that no longer holds a file. The window does not open for a text with no mention or for a message in a thread. A bot that
+  message as a word. A word or a shell command with a ticked item is refused with `A command takes no ticked items`, also behind a blank. The window does not open for a text with no mention or for a message in a thread. A bot that
   needs its first set-up gets the set-up window alone. The window has a place of its own: a set-up or a channel's
   settings left open does not hold it back. A second send of the same channel and bot raises the open window, and its
   `Send` is from then on that composer's; a send for another channel or bot opens its window in place of the open one,
@@ -187,7 +213,8 @@ The functions of this page:
   Code and Code block. The tools that are on at the caret or the selection are drawn chosen. The whole row is off
   while the card cannot take text or an input method composes.
 - Command-B and Command-I make bold and italic. Command-Z and Shift-Command-Z undo and redo in the field's own
-  history, as Edit > Undo and Redo do: a tool, a paste and a removed picture are a step each.
+  history, as Edit > Undo and Redo do: a tool and a paste are a step each. `Remove` on a picture is not a step of that
+  history: the picture is gone, and Undo does not bring it back.
 - `Link` opens a popover with an address field, `Add link` and, with the caret in a link, `Remove link`. The address
   is a web address with `http` or `https` and a host (`example.com` becomes `https://example.com`); `Add link` is off
   for anything else. Return adds and Escape closes, and neither reaches the field.
@@ -196,20 +223,28 @@ The functions of this page:
 
 ## The Electron app's composer attaches files and pictures
 
-- Test suite: `test/desktop/composer/part.test.ts`, `test/desktop/composer/attachments.test.ts`, `test/desktop/composer/rules.test.ts`, `test/desktop/composer/attachments.window.ts`
+- Test suite: `test/desktop/composer/part.test.ts`, `test/desktop/composer/attachments.test.ts`, `test/desktop/composer/rules.test.ts`, `test/desktop/composer/attachments.window.ts`, `test/desktop/composer/card.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: a file copied in Finder and pasted, and one dragged in, once at the end of the Electron app's work
 
 ### Details
 
-- `Attach a file` opens the system's panel for several files. A picture goes into the text at the caret as a chip
-  that reads `Image N` (`Image N…` while it is read) and shows its thumbnail once held; any other file is a chip above
-  the field with its name and a `Remove` button. A picture over the limits is written again as a JPEG, and one the page cannot read (a TIFF or a HEIC, for one) is sent as a file.
-- A paste or a drop of files does the same, a drop at the point where it lands. A copied picture with no name is named
+- `Attach a file` opens the system's panel for several files. The pictures are a row of thumbnails above the field,
+  48 points high, in the order they were added. Each has its number (its place among the pictures, from 1), and a
+  `Remove` button; the others follow in the same row as chips with the file's name and a `Remove` button. A picture
+  that is being handed to the store shows a plain tile with its number, after the images held; while it is read and
+  made into a thumbnail no tile shows. One that has no thumbnail keeps its number on a plain
+  tile. A picture over the limits is written again as a JPEG, and one the page cannot read (a TIFF or a HEIC, for one) is sent as a file.
+- A paste or a drop of files does the same, for a picture as for any other file. A file dropped on the card, on the field
+  or anywhere else on the composer's card (its padding, below a short draft, the files and tools rows), lands in the row
+  and leaves the text and the caret as they were. Text dropped off the field
+  is not taken, and a composer that cannot take text takes no file either. A copied picture with no name is named
   `image-N.png`, and a pasted PDF `Pasted.pdf`. Two files of one name are renamed when the message is sent.
-- A chip of a picture is one character: Backspace and Delete remove it whole, and the message carries `[Image N]` at
-  its place. Copying a text with a chip writes `[Image N]`.
+- A picture has no mark in the text. The message carries the pictures in the order of the row, and the bot writes
+  `[Image N]` before each, so the number on a thumbnail is the number the agent reads: `Remove` renumbers the ones
+  that follow, and a message that says "the second image" means the second thumbnail. Copying or cutting a text never
+  writes an image word.
 - The limits are 10 pictures and 15 MiB of pictures to a message, a picture of 7,500,000 bytes and 8,000 pixels a
   side, a file of 100 MiB and 256 MiB to a message. A file past a limit is refused with its reason in the notice, and
   the others stay.

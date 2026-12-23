@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { crc32 } from "node:zlib";
 import { LIMITS } from "../../../app/composer-rules.ts";
+import { MAX_THUMBNAIL } from "../../../app/host-interface.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 
@@ -43,6 +44,15 @@ test("a File that fits is attached as it is, with a thumbnail within a few kilob
   assert.equal(made?.type, "image/png");
   assert.equal(made?.size, bytes.length);
   assert.ok((made?.thumbnail ?? 0) > 0 && (made?.thumbnail ?? 0) < 8000, `${made?.thumbnail}`);
+});
+
+test("the thumbnail of the noisiest picture, 128 pixels at its longest side, fits what the store takes of one", async () => {
+  const bytes = await page.eval<number[]>("noisePngOf(512, 384)");
+  const out = await page.eval<{ attached: { thumbnail: number }[] }>(
+    `readFile("noise.png", ${literal(bytes)}, "image/png", false)`,
+  );
+  const size = out.attached[0]?.thumbnail ?? 0;
+  assert.ok(size > 0 && size <= MAX_THUMBNAIL, `${size} bytes of ${MAX_THUMBNAIL}`);
 });
 
 test("a picture of 9000 pixels is written again as a JPEG within the limits", async () => {

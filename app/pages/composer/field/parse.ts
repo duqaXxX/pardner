@@ -12,7 +12,6 @@ import { htmlInlines, inlines } from "../../shared/markdown/inline-parser.ts";
 import { exceedsCharacters } from "../../shared/markdown/marks.ts";
 import { MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
 import {
-  ATOM,
   type Block,
   type BlockType,
   block,
@@ -77,12 +76,9 @@ function linesOf(
   return out;
 }
 
-/**
- * The model a Markdown reads as, before the identity check. `markers` gives each U+FFFC its atom id, in order; one with no id is
- * a bare atom of its own (a chip with no marker), never plain text.
- */
-export function parse(markdown: string, markers: readonly (string | undefined)[] = []): Doc {
-  if (exceedsCharacters(markdown, TOO_LONG)) return plain(markdown, markers);
+/** The model a Markdown reads as, before the identity check. */
+export function parse(markdown: string): Doc {
+  if (exceedsCharacters(markdown, TOO_LONG)) return plain(markdown);
   const { blocks, definitions } = parseBlocks(markdown);
   const links: string[] = [];
   const out: Block[] = [];
@@ -129,40 +125,16 @@ export function parse(markdown: string, markers: readonly (string | undefined)[]
       );
     }
   }
-  return withAtoms(out.length ? doc(out) : emptyDoc(), markers);
-}
-
-/** Each U+FFFC of the text as an atom run, its id from `markers` in order. */
-function withAtoms(d: Doc, markers: readonly (string | undefined)[]): Doc {
-  let k = 0;
-  return doc(
-    d.blocks.map((b) =>
-      block(
-        b.type,
-        b.runs.flatMap((r) => {
-          if (r.atom !== undefined || !r.text.includes(ATOM)) return [r];
-          return r.text.split(ATOM).flatMap((piece, x) => {
-            if (x === 0) return [run(piece, r.marks)];
-            const id = markers[k] ?? `bare-${k}`;
-            k++;
-            return [run(ATOM, r.marks, id), run(piece, r.marks)];
-          });
-        }),
-      ),
-    ),
-  );
+  return out.length ? doc(out) : emptyDoc();
 }
 
 /** The text as typed: each line a plain paragraph, no Markdown read. */
-export function plain(markdown: string, markers: readonly (string | undefined)[] = []): Doc {
-  return withAtoms(
-    doc(markdown.split(/\r\n|\r|\n/).map((l) => block("p", l ? [run(l)] : []))),
-    markers,
-  );
+export function plain(markdown: string): Doc {
+  return doc(markdown.split(/\r\n|\r|\n/).map((l) => block("p", l ? [run(l)] : [])));
 }
 
 /** Read as Markdown when writing it again gives the same text, else as typed. */
-export function restored(markdown: string, markers: readonly (string | undefined)[] = []): Doc {
-  const read = parse(markdown, markers);
-  return serialize(read) === markdown ? read : plain(markdown, markers);
+export function restored(markdown: string): Doc {
+  const read = parse(markdown);
+  return serialize(read) === markdown ? read : plain(markdown);
 }

@@ -94,6 +94,9 @@ export function blank(source: string, options: { readonly keepText?: boolean } =
         last = ch;
       } else if (
         ch === "/" &&
+        // `</tag>` and `<tag a={1}/>` are JSX, not the start of a regular expression, though a `<` or a `}` came before the slash.
+        last !== "<" &&
+        !(last === "}" && after === ">") &&
         (last === "" || "(,=:[!&|?{};+-*%<>~^".includes(last) || out.trimEnd().endsWith("return"))
       ) {
         regex();

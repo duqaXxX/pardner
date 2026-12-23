@@ -4,7 +4,6 @@
  * fuzz holds (what the renderer of the next unit counts on).
  */
 import {
-  ATOM,
   type Block,
   type BlockType,
   block,
@@ -91,8 +90,7 @@ export function lcg(start: bigint): (count: number) => number {
 }
 
 /**
- * What every model of the field is, after any step: at least one block, a known type, runs with text (an atom's is one U+FFFC and
- * only an atom's), no line end in a run, neighbouring runs with other marks, marks with no false value and a link that is not
+ * What every model of the field is, after any step: at least one block, a known type, runs with text, no line end in a run, neighbouring runs with other marks, marks with no false value and a link that is not
  * empty, and a selection on grapheme boundaries inside the document. The list is empty when it holds.
  */
 export function wellFormed(st: FieldState): string[] {
@@ -106,19 +104,11 @@ export function wellFormed(st: FieldState): string[] {
       if (r.text === "") out.push(`block ${i}: an empty run`);
       if (r.text.includes("\n") || r.text.includes("\r"))
         out.push(`block ${i}: a line end in a run`);
-      if (r.atom !== undefined) {
-        if (r.text !== ATOM) out.push(`block ${i}: an atom with text ${JSON.stringify(r.text)}`);
-      } else if (r.text.includes(ATOM)) out.push(`block ${i}: U+FFFC outside an atom`);
       for (const [k, v] of Object.entries(r.marks)) {
         if (v === false || v === undefined || v === "")
           out.push(`block ${i}: mark ${k}=${String(v)}`);
       }
-      if (
-        previous &&
-        previous.atom === undefined &&
-        r.atom === undefined &&
-        JSON.stringify(previous.marks) === JSON.stringify(r.marks)
-      ) {
+      if (previous && JSON.stringify(previous.marks) === JSON.stringify(r.marks)) {
         out.push(`block ${i}: two neighbours with the same marks`);
       }
       previous = r;

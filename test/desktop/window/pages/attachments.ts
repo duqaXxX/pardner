@@ -7,6 +7,7 @@ declare global {
   var ready: boolean;
   var decodeOf: (bytes: number[]) => Promise<{ width: number; height: number } | undefined>;
   var pngOf: (width: number, height: number) => Promise<number[]>;
+  var noisePngOf: (width: number, height: number) => Promise<number[]>;
   var readFile: (
     name: string,
     bytes: number[],
@@ -33,6 +34,21 @@ globalThis.pngOf = async (width, height) => {
   if (!context) throw new Error("no 2d context");
   context.fillStyle = "#c33";
   context.fillRect(0, 0, width, height);
+  return [
+    ...new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer()),
+  ];
+};
+
+/** A picture of `width` by `height` whose every pixel is random, the worst case for a JPEG's size. */
+globalThis.noisePngOf = async (width, height) => {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("no 2d context");
+  const pixels = context.createImageData(width, height);
+  for (let at = 0; at < pixels.data.length; at += 65536)
+    crypto.getRandomValues(pixels.data.subarray(at, at + 65536));
+  for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255;
+  context.putImageData(pixels, 0, 0);
   return [
     ...new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer()),
   ];

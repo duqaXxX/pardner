@@ -41,8 +41,6 @@ interface Config {
   editable?: boolean;
   /** A text longer than this is refused. */
   refuseOver?: number;
-  /** Pictures the card has: id to a thumbnail address. */
-  pictures?: Record<string, string>;
 }
 
 interface Api {
@@ -80,7 +78,6 @@ interface Api {
   drags: () => { type: string; prevented: boolean; effectAllowed: string; dropEffect: string }[];
   /** A point inside the field that is the end of its text (a drop there lands after it). */
   endPoint: () => { x: number; y: number };
-  chipCentre: (index: number) => { x: number; y: number; left: number; width: number } | null;
   firstLineHeight: () => number;
   fill: (lines: number) => void;
   timeKeys: (count: number) => { median: number; max: number };
@@ -186,10 +183,6 @@ cf.mount = (config = {}) => {
     label: () => (label ? { id: "bot-1", name: "mini" } : undefined),
     editable: () => (config.editable ?? true) && editableNow,
     hint: () => ({ placeholder: config.placeholder ?? "Message", suggestion: config.suggestion }),
-    picture: (id) => {
-      const thumbnail = config.pictures?.[id];
-      return thumbnail === undefined ? undefined : { thumbnail };
-    },
   };
   current = createField(hostEl, port);
   current.focus();
@@ -226,8 +219,8 @@ cf.selected = () => {
   return s && s.rangeCount > 0 ? { a: pos(0, s.anchorOffset), f: pos(0, s.focusOffset) } : null;
 };
 /**
- * A selection between two model offsets: inside the line's text node when it has one, else (a line of chips alone, whose
- * children are the chips) at the child of that index.
+ * A selection between two model offsets: inside the line's text node when it has one, else (an empty line) at the child of that
+ * index.
  */
 cf.placeSelection = (b, o, fb = b, fo = o) => {
   const point = (line: number, offset: number): [Node, number] => {
@@ -281,17 +274,6 @@ cf.endPoint = () => {
   // Just before the end of the last character: the point's nearest caret position is the text's end.
   return { x: Math.round(rect.right - 1), y: Math.round(rect.top + rect.height / 2) };
 };
-cf.chipCentre = (index) => {
-  const chip = root().querySelectorAll("[data-atom]")[index]?.getBoundingClientRect();
-  return chip
-    ? {
-        x: Math.round(chip.left + chip.width / 2),
-        y: Math.round(chip.top + chip.height / 2),
-        left: chip.left,
-        width: chip.width,
-      }
-    : null;
-};
 cf.firstLineHeight = () => (root().firstElementChild as HTMLElement).getBoundingClientRect().height;
 cf.computed = (selector, property) => {
   const el = document.querySelector(selector);
@@ -305,7 +287,7 @@ cf.fill = (count) => {
     { length: count },
     (_, i) => `line ${i} with some words in it to make it long enough`,
   ).join("\n\n");
-  current?.setDraft({ text, markers: [] });
+  current?.setDraft({ text });
 };
 cf.timeKeys = (count) => {
   const times: number[] = [];
@@ -367,7 +349,7 @@ const TOOLS = [
   "p",
 ] as const;
 
-/** What the DOM is, as data: each element's name and attributes, each text node's text, chips by their id. */
+/** What the DOM is, as data: each element's name and attributes, each text node's text. */
 function shape(el: Node): unknown {
   if (el.nodeType === Node.TEXT_NODE) return (el as Text).data;
   const e = el as Element;
@@ -420,12 +402,7 @@ cf.fuzz = (seed, runs, steps) => {
   el.className = "pd-field";
   el.contentEditable = "true";
   host.append(el);
-  const chip = () => {
-    const c = document.createElement("span");
-    c.className = "pd-chip";
-    return c;
-  };
-  const renderer = new Renderer(el, chip);
+  const renderer = new Renderer(el);
   const editor = new Editor({
     draw: (st) => {
       renderer.render(st.doc);
@@ -443,7 +420,7 @@ cf.fuzz = (seed, runs, steps) => {
     const fail = (why: string) =>
       out.violations.length < 8 && out.violations.push(`${what}: ${why}`);
     const fresh = document.createElement("div");
-    new Renderer(fresh, chip).render(editor.state.doc);
+    new Renderer(fresh).render(editor.state.doc);
     if (
       JSON.stringify([...el.childNodes].map(shape)) !==
       JSON.stringify([...fresh.childNodes].map(shape))
@@ -465,7 +442,6 @@ cf.fuzz = (seed, runs, steps) => {
     editor.load(emptyDoc());
     el.focus();
     const first = editor.state.doc;
-    let atoms = 0;
     for (let i = 0; i < steps; i++) {
       const kind = random();
       if (kind < 0.55) {
@@ -475,7 +451,7 @@ cf.fuzz = (seed, runs, steps) => {
           new InputEvent("beforeinput", { inputType: type, data, bubbles: true, cancelable: true }),
         );
       } else if (kind < 0.65) editor.tool(pick(TOOLS));
-      else if (kind < 0.72) editor.atom(`pic-${r}-${atoms++}`);
+      else if (kind < 0.72) editor.paste(pick(LETTERS));
       else if (kind < 0.8) {
         const data = new DataTransfer();
         data.setData("text/plain", pick(LETTERS) + pick(LETTERS));

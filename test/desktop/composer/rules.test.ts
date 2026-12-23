@@ -144,9 +144,23 @@ test("an assembled message is the contract's: a good one passes, the shapes the 
       is: "prompt",
       channel,
       bot: hexOf(2, 32),
-      text: "a [Image 1]",
+      text: "a",
       files: [{ bytes: new Uint8Array(1), type: "image/png", name: "a.png" }],
-      images: [{ at: 11, name: "a.png" }],
+      images: [{ name: "a.png" }],
+    }),
+  );
+  // The list's order is the images' order: no entry carries an `at`, a text to people included.
+  const picture = [{ bytes: new Uint8Array(1), type: "image/png", name: "a.png" }];
+  assert.ok(isSendable({ ...text, files: picture, images: [{ name: "a.png" }] }));
+  assert.ok(!isSendable({ ...text, files: picture, images: [{ at: 0, name: "a.png" }] }));
+  assert.ok(
+    !isSendable({
+      is: "prompt",
+      channel,
+      bot: hexOf(2, 32),
+      text: "a",
+      files: picture,
+      images: [{ at: 1, name: "a.png" }],
     }),
   );
   assert.ok(!isSendable({ ...text, is: "other" }));
@@ -158,32 +172,29 @@ test("an assembled message is the contract's: a good one passes, the shapes the 
   assert.ok(!isSendable(undefined));
 });
 
-test("a put back into an empty draft gives the held message as it was, markers and label with it", () => {
-  const held = { text: "fix ￼", markers: ["m1"], label: "bot", files: ["h"] };
+test("a put back into an empty draft gives the held message as it was, its label with it", () => {
+  const held = { text: "fix it", label: "bot", files: ["h"] };
   for (const empty of ["", "  ", " \n\t"])
-    assert.deepEqual(putBack(held, { text: empty, markers: [], files: ["d"] }), {
-      text: "fix ￼",
-      markers: ["m1"],
+    assert.deepEqual(putBack(held, { text: empty, files: ["d"] }), {
+      text: "fix it",
       label: "bot",
       files: ["h", "d"],
     });
 });
 
-test("a put back into a draft with text joins the two with a blank line, the held one in front", () => {
-  const held = { text: "fix ￼", markers: ["a"], label: "bot", files: ["h"] };
-  assert.deepEqual(putBack(held, { text: "new ￼", markers: ["b"], files: ["d"] }), {
-    text: "fix ￼\n\nnew ￼",
-    markers: ["a", "b"],
+test("a put back into a draft with text joins the two with a blank line, the held one in front, its files first", () => {
+  const held = { text: "fix it", label: "bot", files: ["h"] };
+  assert.deepEqual(putBack(held, { text: "new", files: ["d"] }), {
+    text: "fix it\n\nnew",
     label: "bot",
     files: ["h", "d"],
   });
 });
 
 test("a blank held text adds nothing to the draft's, its files and label still come back", () => {
-  const held = { text: "  ", markers: [], label: "bot", files: ["h"] };
-  assert.deepEqual(putBack(held, { text: "typed", markers: [], files: [] }), {
+  const held = { text: "  ", label: "bot", files: ["h"] };
+  assert.deepEqual(putBack(held, { text: "typed", files: [] }), {
     text: "typed",
-    markers: [],
     label: "bot",
     files: ["h"],
   });

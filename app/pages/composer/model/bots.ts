@@ -1,11 +1,13 @@
 /**
- * The bot list and the label of a channel's composer and the keys of the
- * list): a leading `@` opens the list, a typed name followed by a space becomes the label, and the label is the bot's id kept apart from the
- * text. Pure: the state in, the state out. In a thread `@` is plain text and no list exists.
+ * The bot list and the label of a channel's composer and the keys of the list: an `@` that starts a word, wherever the caret is in the text,
+ * opens the list; a pick (Return, Tab, a click) or a Space after a whole name makes the label, and so does a whole name typed at the start of the
+ * text. The label is the bot's id kept apart from the text; the `@name` leaves the text where it stood. Pure: the state in, the state out. In a
+ * thread `@` is plain text and no list exists.
  */
 import type { DeviceRow } from "../../../host-interface.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { shownInProse, startsWithAlone } from "../../shared/markdown/marks.ts";
 import { botName, isLabel } from "../../shared/reading/naming.ts";
+import { ATOM, type Caret, type Pos } from "../field/model.ts";
 import { availabilityOf, type Where } from "./availability.ts";
 
 /** An active bot as the list offers it. */
@@ -73,43 +75,114 @@ export const envOf = (world: Where): Env => ({
   ready: availabilityOf(world).is === "ready",
 });
 
-/** What the page holds of the field for the list: its text, the marker at each U+FFFC, the label, and where the list stands. */
-export interface Typing {
-  readonly text: string;
-  readonly markers: readonly (string | undefined)[];
-  /** The id of the bot the message is a prompt to. */
-  readonly label?: string;
-  /** Escape closed the list: it stays closed until the `@` goes. */
-  readonly closed: boolean;
-  /** The highlighted bot of the list. */
-  readonly index: number;
-  /** The text is the rest of a typed mention, Markdown the person typed: the field reads it back as it was. */
-  readonly restored: boolean;
+/** The `@name` a mention takes out of the text: two positions, `to` not included, in the caret's block or (the start's rule) from block 0 to the next block's start. */
+export interface Cut {
+  readonly from: Pos;
+  readonly to: Pos;
 }
 
-export const START: Typing = { text: "", markers: [], closed: false, index: 0, restored: false };
+/** An `@` an Escape closed the list for, other than the start's: its block and the text before it in its line. */
+export interface Anchor {
+  readonly block: number;
+  readonly head: string;
+}
 
-const segments = new Intl.Segmenter();
-/** Whether the first Character of `text` is an `@` alone: a mark on it makes another one. */
-const startsWithAt = (text: string): boolean =>
-  text.startsWith("@") &&
-  segments.segment(text.slice(0, 64))[Symbol.iterator]().next().value?.segment === "@";
-const hasNewline = (text: string) => /[\n\v\f\r\u0085\u2028\u2029]/u.test(text);
+/** What the page holds of the field for the list: its text, the label, the caret, and where the list stands. */
+export interface Typing {
+  readonly text: string;
+  /** The id of the bot the message is a prompt to. */
+  readonly label?: string | undefined;
+  /** None: no mention can be made where the caret is (a selection, a code block, an input method composing), or the field has not told yet. */
+  readonly at: Caret | null;
+  /** Escape closed the list for the `@` that starts the text: it stays closed until the text stops starting with `@` or its first line becomes a lone `@`. */
+  readonly closed: boolean;
+  /** Escape closed the list for another `@`: it stays closed until the caret is in another `@word`, or none, or the `@` is a new lone one. */
+  readonly closedAt?: Anchor | undefined;
+  /** The highlighted bot of the list. */
+  readonly index: number;
+  /** The `@name` a pick or a typed mention made the label of: the field takes it out of the text, and the controller reads the text again. */
+  readonly cut?: Cut | undefined;
+}
+
+export const START: Typing = {
+  text: "",
+  at: null,
+  closed: false,
+  index: 0,
+};
+
 const isSpace = (char: string | undefined) => char !== undefined && /^\p{White_Space}$/u.test(char);
-const pictures = (text: string) => [...text].filter((char) => char === "\uFFFC").length;
 
-/** What follows a leading `@` while it can still become a bot's name: one word, or the start of a name with a space in it; none in a thread or with a label. */
+/** Whether the Markdown `text` starts with an `@` of its own (a mark on it makes another character). */
+const startsAt = (text: string): boolean => startsWithAlone(text, "@");
+
+/** The `@` the caret's word started with: its block, where it is in the line, what is typed after it up to the caret, and what precedes it. */
+interface Token {
+  readonly block: number;
+  readonly start: number;
+  readonly typed: string;
+  readonly head: string;
+}
+
+/**
+ * The nearest `@` before the caret that starts a word (the start of the block or a white space before it, and no mark on it: a mark makes
+ * another character), with what was typed after it. An `@` inside a word (an email address) is none.
+ */
+function tokenOf(caret: Caret | null): Token | undefined {
+  if (caret === null) return undefined;
+  const { block, line, offset } = caret;
+  const before = line.slice(0, offset);
+  for (
+    let at = before.lastIndexOf("@");
+    at >= 0;
+    at = at === 0 ? -1 : before.lastIndexOf("@", at - 1)
+  ) {
+    if (at > 0 && !isSpace(before[at - 1])) continue;
+    if (!startsAt(line.slice(at, at + 64))) continue;
+    return { block, start: at, typed: before.slice(at + 1), head: before.slice(0, at) };
+  }
+  return undefined;
+}
+
+/** Whether `a` and `b` are the same `@`: in the same block at the same place of a line that begins the same. */
+const sameToken = (a: Token | undefined, b: Token | undefined): boolean =>
+  a !== undefined &&
+  b !== undefined &&
+  a.block === b.block &&
+  a.start === b.start &&
+  a.head === b.head;
+
+const sameAnchor = (a: Anchor | undefined, token: Token | undefined): boolean =>
+  a !== undefined && token !== undefined && a.block === token.block && a.head === token.head;
+
+/** The Escape of an `@` other than the start's once the caret is at `at`, in `token`'s `@word`: forgotten when it is another `@word` or none; a null caret (a selection, a composition) keeps it. */
+const forgetAnchor = (
+  anchor: Anchor | undefined,
+  at: Caret | null,
+  token: Token | undefined,
+): Anchor | undefined => (at !== null && !sameAnchor(anchor, token) ? undefined : anchor);
+
+/** Whether the `@` is the start's: at the start of block 0 of a text whose Markdown starts with it. */
+const startsText = (token: Token, text: string): boolean =>
+  token.block === 0 && token.start === 0 && startsAt(text);
+
+/** Whether Escape closed the list for this `@`: the start's has its own state, every other `@` an identity. */
+const escaped = (state: Typing, token: Token): boolean =>
+  startsText(token, state.text) ? state.closed : sameAnchor(state.closedAt, token);
+
+/** Whether a list is for this composer: a thread has none, and the panel's composer keeps its bot as its label. */
+const mentions = (state: Typing, env: Env): boolean =>
+  !env.thread && !(env.panel && state.label !== undefined);
+
+const tokenIn = (state: Typing, env: Env): Token | undefined =>
+  mentions(state, env) ? tokenOf(state.at) : undefined;
+
+/** What was typed after the `@` the caret is in, up to the caret, while it can still become a bot's name: one word, or the start of a name with a space in it. */
 function query(state: Typing, env: Env): string | undefined {
-  if (
-    env.thread ||
-    state.label !== undefined ||
-    !startsWithAt(state.text) ||
-    hasNewline(state.text)
-  )
-    return undefined;
-  const typed = state.text.slice(1);
-  if (!/\p{White_Space}/u.test(typed)) return typed;
-  return env.bots.some((bot) => startsWith(bot, typed)) ? typed : undefined;
+  const token = tokenIn(state, env);
+  if (!token) return undefined;
+  if (!/\p{White_Space}/u.test(token.typed)) return token.typed;
+  return env.bots.some((bot) => startsWith(bot, token.typed)) ? token.typed : undefined;
 }
 
 /** The bots the list shows for what follows the `@`, case-insensitive: the names it starts first, then the names it is inside. */
@@ -124,19 +197,27 @@ export function matches(state: Typing, env: Env): readonly BotChoice[] {
   return [...starts, ...inside];
 }
 
-/** The list is open while a leading `@` is typed and some bot matches it, until Escape; its Return picks, so the message is not sent meanwhile. */
-export const isPicking = (state: Typing, env: Env): boolean =>
-  !state.closed && query(state, env) !== undefined && matches(state, env).length > 0;
+/** The list is open while the caret is in an `@word` and some bot matches it, until Escape; its Return picks, so the message is not sent meanwhile. */
+export function isPicking(state: Typing, env: Env): boolean {
+  const token = tokenIn(state, env);
+  return (
+    token !== undefined &&
+    !escaped(state, token) &&
+    query(state, env) !== undefined &&
+    matches(state, env).length > 0
+  );
+}
 
 /**
- * The bot whose whole name or handle follows the leading `@` and a whitespace, with the text after that whitespace; none when no bot has that word
- * or two bots share it (the list shows both and no label is made). The longest word wins: `@mini dev` is not `@mini` followed by `dev`.
+ * The bot whose whole name or handle follows the `@` and a whitespace in `text`, which begins with that `@`, and how much of it the mention takes (the
+ * `@`, the name and that whitespace); none when no bot has that word or two bots share it (the list shows both and no label is made). The
+ * longest word wins: `@mini dev` is not `@mini` followed by `dev`.
  */
 export function mention(
   text: string,
   bots: readonly BotChoice[],
-): { bot: string; rest: string } | undefined {
-  if (!startsWithAt(text)) return undefined;
+): { bot: string; end: number } | undefined {
+  if (!startsAt(text)) return undefined;
   const typed = text.slice(1);
   const names = [
     ...new Set(bots.flatMap((bot) => words(bot).map((word) => word.toLowerCase()))),
@@ -153,60 +234,97 @@ export function mention(
     const named = bots.filter((bot) => words(bot).some((word) => word.toLowerCase() === name));
     const [only] = named;
     if (named.length !== 1 || !only) return undefined;
-    // A CR and LF are one whitespace.
-    const skip = typed[end] === "\r" && typed[end + 1] === "\n" ? 2 : 1;
-    return { bot: only.id, rest: typed.slice(end + skip) };
+    return { bot: only.id, end: 1 + end + 1 };
   }
   return undefined;
 }
 
+/** `mention` of a `text` that no bot's name goes on from: `@mini ` waits while a bot is named `mini dev`. The start's rule and the Space share it. */
+const named = (text: string, bots: readonly BotChoice[]) =>
+  bots.some((bot) => startsWith(bot, text.slice(1))) ? undefined : mention(text, bots);
+
+/** What the field says with a change of its text besides the text. */
+export interface Held {
+  /** Block 0's own line, a line break when a block follows (the start's rule reads it, never the caret). */
+  readonly first: string;
+  /** Where the caret is: none, nowhere a mention can be made. */
+  readonly at: Caret | null;
+}
+
+/** Whether the first line of `text` is a lone `@`, as block 0's line is while the owner has typed nothing else. */
+const lone = (text: string) => /^@(?:\n|$)/.test(text);
+
 /**
- * The field's text changed. A leading `@` opens the list and filters it as the person types; a bot's whole name followed by a space becomes the
- * label once what was typed starts no bot's name (`@mini ` waits while a bot is named `mini dev`). `markers` are the field's own reading of
- * `text`; none says every U+FFFC in it is an orphan.
+ * The field's text changed. An `@` that starts a word opens the list and filters it as the person types. A text that starts with `@` and whose
+ * first line begins with a bot's whole name and a white space becomes that bot's label (a line break is the white space), and the `@name` is the `cut`
+ * the field makes; no other edit makes a label: a mention in the middle of a text is the owner's pick or Space.
+ * `closed` ends when the text stops starting with `@` and when its first line becomes a lone `@` it was not; `closedAt` when the caret is in
+ * another `@word`, or the `@` is a lone one after a longer word.
  */
-export function edited(
-  state: Typing,
-  text: string,
-  env: Env,
-  markers?: readonly (string | undefined)[],
-): Typing {
-  // A lone `@` that was not one before is a new one: the `@` the list was closed for went.
-  const fresh = text === "@" && state.text !== "@";
+export function edited(state: Typing, text: string, env: Env, held: Held): Typing {
+  const { at, first } = held;
+  const token = tokenOf(at);
+  // A lone `@` that the first line was not before is a new one: the `@` the list was closed for went.
+  const fresh = lone(first) && !lone(state.text);
+  const closed = !startsAt(text) || fresh ? false : state.closed;
+  // A lone `@` after a longer word is a new one too.
+  const loneAfterWord = token?.typed === "" && tokenOf(state.at)?.typed !== "";
   const next: Typing = {
     ...state,
     text,
-    markers: markers ?? Array.from({ length: pictures(text) }, () => undefined),
+    at,
     index: 0,
-    restored: false,
-    closed: !startsWithAt(text) || fresh ? false : state.closed,
+    cut: undefined,
+    closed,
+    closedAt: loneAfterWord ? undefined : forgetAnchor(state.closedAt, at, token),
   };
-  const typed = text.slice(1);
-  if (
-    env.thread ||
-    next.label !== undefined ||
-    next.closed ||
-    env.bots.some((bot) => startsWith(bot, typed))
-  )
-    return next;
-  const named = mention(text, env.bots);
-  if (!named) return next;
-  // The rest is the end of the text: its markers are the last ones.
-  const count = pictures(named.rest);
+  if (env.thread || state.label !== undefined || closed || !startsAt(text)) return next;
+  const found = named(first, env.bots);
+  if (!found) return next;
+  const length = first.endsWith("\n") ? first.length - 1 : first.length;
+  const to = found.end <= length ? { b: 0, o: found.end } : { b: 1, o: 0 };
+  return { ...next, label: found.bot, closed: false, cut: { from: { b: 0, o: 0 }, to } };
+}
+
+/** The caret moved with no edit: the list follows it, and stays on its bot while the `@` is the same; the later Escape goes with the `@word` it was for. */
+export function moved(state: Typing, at: Caret | null): Typing {
+  const now = tokenOf(at);
+  const same = sameToken(tokenOf(state.at), now);
   return {
-    ...next,
-    label: named.bot,
-    text: named.rest,
-    restored: true,
-    closed: false,
-    markers: count === 0 ? [] : next.markers.slice(-count),
+    ...state,
+    at,
+    index: same ? state.index : 0,
+    closedAt: forgetAnchor(state.closedAt, at, now),
   };
 }
 
-/** The pick becomes the label in front of the text, and the `@` and the name typed after it go; nothing when no list is open. */
+/**
+ * What a pick takes out: the `@` to the caret, and past the caret to the end of the word only when the whole `@word` is the picked bot's
+ * name or handle (`fix @st|udio it`); one white space after it goes too, so that none is doubled.
+ */
+function cutOf(caret: Caret, token: Token, bot: BotChoice | undefined): Cut {
+  const { block, line, offset } = caret;
+  let end = offset;
+  while (end < line.length && !isSpace(line[end]) && line[end] !== ATOM) end++;
+  const whole = line.slice(token.start + 1, end).toLowerCase();
+  const to = bot && words(bot).some((word) => word.toLowerCase() === whole) ? end : offset;
+  return {
+    from: { b: block, o: token.start },
+    to: { b: block, o: to + (isSpace(line[to]) ? 1 : 0) },
+  };
+}
+
+/** The pick becomes the label, and the `@word` it is about, with the space that follows it, is the `cut`; nothing when no list is open. */
 export function pick(state: Typing, env: Env, bot: string): Typing {
-  if (!isPicking(state, env)) return state;
-  return { ...state, label: bot, text: "", markers: [], closed: false };
+  const token = tokenIn(state, env);
+  if (!isPicking(state, env) || !state.at || !token) return state;
+  const cut = cutOf(
+    state.at,
+    token,
+    env.bots.find((one) => one.id === bot),
+  );
+  // `closed` stays: a pick of a later `@` must not release the Escape of the first one, or the owner's declined `@studio` could be made the label.
+  return { ...state, label: bot, closedAt: undefined, index: 0, cut };
 }
 
 /** The arrow keys move through the list, without wrapping. */
@@ -216,18 +334,25 @@ export function move(state: Typing, env: Env, step: number): Typing {
   return { ...state, index: Math.min(Math.max(state.index + step, 0), last) };
 }
 
-/** Escape closes the list and leaves what was typed as text. */
-export const closePicker = (state: Typing): Typing => ({ ...state, closed: true });
+/** Escape closes the list and leaves what was typed as text: the start's `@` has its own state, every other `@` an identity. */
+export function closePicker(state: Typing): Typing {
+  const token = tokenOf(state.at);
+  if (!token) return state;
+  return startsText(token, state.text)
+    ? { ...state, closed: true }
+    : { ...state, closedAt: { block: token.block, head: token.head } };
+}
 
 /** A key as the field hands it over; `marked` is an input method holding uncommitted text. */
 export interface Press {
-  readonly key: "Enter" | "Tab" | "Escape" | "ArrowUp" | "ArrowDown" | "ArrowRight";
+  readonly key: "Enter" | "Tab" | "Escape" | "ArrowUp" | "ArrowDown" | "ArrowRight" | " ";
   readonly shift?: boolean;
   readonly marked?: boolean;
 }
 
 /**
- * What the open list does with a key: Return and Tab pick the highlighted bot, Escape closes it, Up and Down move; `taken` says the list used the key.
+ * What the open list does with a key: Return and Tab pick the highlighted bot, Space picks the bot whose whole name the caret ends (the name
+ * and no longer name; else the field types the space), Escape closes it, Up and Down move; `taken` says the list used the key.
  * Shift-Return, Shift-Tab, Shift-Up and Shift-Down (which extend the selection) and anything while an input method holds text are the field's, and
  * so is every key with the list closed. Right arrow is not the list's (it takes the suggestion in an empty field).
  */
@@ -240,6 +365,16 @@ export function listKey(state: Typing, env: Env, press: Press): { taken: boolean
       if (press.shift) return untouched;
       const chosen = matches(state, env)[state.index];
       return { taken: true, state: chosen ? pick(state, env, chosen.id) : state };
+    }
+    case " ": {
+      const token = tokenOf(state.at);
+      const after = state.at?.line[state.at.offset];
+      if (press.shift || !token || (after !== undefined && !isSpace(after) && after !== ATOM))
+        return untouched;
+      const word = `@${token.typed} `;
+      const found = named(word, env.bots);
+      if (found?.end !== word.length) return untouched;
+      return { taken: true, state: pick(state, env, found.bot) };
     }
     case "Escape":
       return { taken: true, state: closePicker(state) };
@@ -258,10 +393,13 @@ export function backspaceAtStart(state: Typing, env: Env): { removed: boolean; s
   return { removed: true, state: { ...state, label: undefined } };
 }
 
-/** The mention button is on in a channel's composer that is ready, with a bot to choose, no bot named and nothing typed. */
+/** The mention button is on in a channel's composer that is ready, with a bot to choose and a caret to type at; with a bot named too, whose label a second mention replaces. */
 export const canMention = (state: Typing, env: Env): boolean =>
-  !env.thread && env.ready && state.label === undefined && state.text === "" && env.bots.length > 0;
+  mentions(state, env) && env.ready && env.bots.length > 0 && state.at !== null;
 
-/** The mention button types the leading `@`, which opens the list; none where the button does nothing, and the field takes the keyboard where there is one. */
-export const startMention = (state: Typing, env: Env): Typing | undefined =>
-  canMention(state, env) ? edited(state, "@", env) : undefined;
+/** The mention button types an `@` at the caret, a space before it when the character before the caret is no white space; none where the button does nothing. */
+export function startMention(state: Typing, env: Env): string | undefined {
+  const caret = state.at;
+  if (!caret || !canMention(state, env)) return undefined;
+  return caret.offset === 0 || isSpace(caret.line[caret.offset - 1]) ? "@" : " @";
+}

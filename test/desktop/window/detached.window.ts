@@ -44,7 +44,6 @@ const gone = (selector: string) => `document.querySelector(${literal(selector)})
 
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],

@@ -13,7 +13,6 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 48px;
   padding: 4px 12px;
   border-radius: 10px;
 }
@@ -218,6 +217,8 @@
   align-self: stretch;
   /* The name's cap and the command's 65 points: the intrinsic width of the detail's parts. */
   min-width: min-content;
+  /* The line is kept when it has no words: a row is three lines high whatever its session shows. */
+  min-height: 1lh;
   padding: 0;
   border: 0;
   background: none;

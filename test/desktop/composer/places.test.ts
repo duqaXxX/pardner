@@ -315,7 +315,6 @@ test("a picture goes to the page whatever its size under a file's limit: the pag
       name,
       type: "image/jpeg",
       bytes: new Uint8Array(bytes),
-      marker: name,
     });
   assert.equal(attach("a.jpg", 8 * MIB).is, "attached");
   assert.deepEqual(attach("b.jpg", 8 * MIB), {
@@ -579,7 +578,7 @@ test("a send between two reads of a pick: no file is said attached that the draf
 test("a first mention held between two reads of a pick: no picked file goes out inside the held message", async () => {
   const r = rig();
   const { generation } = r.drafts.draft(MAIN, { place: CHANNEL });
-  r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", markers: [], label: BOT });
+  r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", label: BOT });
   const holding = (name: string): Offered => ({
     is: "offered",
     name,
@@ -642,7 +641,7 @@ for (const ending of ["sendHeld", "putBack"] as const)
   test(`a set-up's hold and its ${ending} inside one read of a pick: no picked file goes out or comes back, the answer says where each is, and adding again makes no copy`, async () => {
     const r = rig();
     const { generation } = r.drafts.draft(MAIN, { place: CHANNEL });
-    r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", markers: [], label: BOT });
+    r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", label: BOT });
     const late = gated("b.txt");
     const picked = picking(r, { place: CHANNEL, files: [read("a.txt", 3), late.file] });
     await late.begun;
@@ -688,7 +687,7 @@ test("a message held before a pick and given back during its read: the draft the
   const r = rig();
   const { generation } = r.drafts.draft(MAIN, { place: CHANNEL });
   r.drafts.attach(MAIN, { place: CHANNEL, name: "x.txt", type: "text/plain", bytes: sized(3) });
-  r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", markers: [], label: BOT });
+  r.drafts.set(MAIN, { place: CHANNEL, generation, text: "hi", label: BOT });
   r.drafts.hold(CHANNEL, BOT);
   const late = gated("b.txt");
   const picked = picking(r, { place: CHANNEL, files: [read("a.txt", 3), late.file] });

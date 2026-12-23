@@ -121,14 +121,14 @@ test("writers row 2: a prompt of the link's is to the bot, in the page's thread,
     thread: root,
     text: "look ",
     files: [{ bytes, type: "image/png", name: "image-1.png" }],
-    images: [{ at: 5, name: "image-1.png" }],
+    images: [{ name: "image-1.png" }],
   });
   assert.equal(prompt.header.kind, 2);
   assert.deepEqual(prompt.header.to, r.botId);
   assert.deepEqual(hexRef(prompt.header.thread), root);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const { thread: _header, ...content } = prompt.content; // `body` adds the header's thread
-  assert.deepEqual(content, { text: "look ", images: [{ at: 5, name: "image-1.png", sha256 }] });
+  assert.deepEqual(content, { text: "look ", images: [{ name: "image-1.png", sha256 }] });
 });
 
 test("writers row 10: a reply of the link's names the request, goes to its sender and stays in its thread", {

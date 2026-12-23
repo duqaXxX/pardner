@@ -52,7 +52,7 @@ function rig(t: TestContext) {
   });
   const type = (text: string) => {
     const { generation } = drafts.draft(MAIN, { place: PLACE });
-    drafts.set(MAIN, { place: PLACE, generation, text, markers: [] });
+    drafts.set(MAIN, { place: PLACE, generation, text });
   };
   return {
     client,

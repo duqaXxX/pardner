@@ -523,7 +523,7 @@ test("a row of a shell command shows Run and Don’t run", async () => {
   assert.equal(await page.text(DENY), "Don’t run");
 });
 
-test("a running session whose bot is offline has its pill, a still mark, no detail, no time and no Stop", async () => {
+test("a running session whose bot is offline has its pill, a still mark, an empty detail, no time and no Stop", async () => {
   const deck = new Deck();
   const root = deck.prompt("write the docs", ONE, 0);
   deck.start(root, ONE, 1);
@@ -537,9 +537,51 @@ test("a running session whose bot is offline has its pill, a still mark, no deta
   assert.equal(await page.text(`${ROW} .pd-board-pill`), "Bot offline");
   assert.equal(await exists(`${ROW} .pd-board-spin[data-still]`), true);
   assert.equal(await exists(STOP), false);
-  assert.equal(await exists(DETAIL), false);
+  assert.equal(await page.text(DETAIL), "", "its third line stays, empty");
   assert.equal(await page.text(`${ROW} .pd-board-time`), "");
   assert.equal(await page.eval(`document.querySelector(${literal(ROW)}).dataset.group`), "running");
+});
+
+// MARK: a row keeps its three lines
+
+test("a row is three lines high whether its session shows a step or not, in the board and in the panel", async () => {
+  const stepped = new Deck();
+  const first = stepped.prompt("write the docs", ONE, 0);
+  stepped.start(first, ONE, 1);
+  stepped.line(task("Run the tests", { status: "in_progress", startedAt: at(2) }), first, ONE, 2);
+  const between = new Deck();
+  between.start(between.prompt("write the docs", ONE, 0), ONE, 1);
+  const queued = new Deck();
+  queued.prompt("write the docs", ONE, 0);
+  const silent = new Deck();
+  silent.ended("write the docs", ONE, 0, 3);
+  silent.cut(silent.prompt("again", ONE, 10), ONE, 11);
+  const replied = new Deck();
+  const root = replied.prompt("write the docs", ONE, 0);
+  replied.start(root, ONE, 1);
+  replied.answer(root, root, ONE, 3, "Done, the docs are written.");
+  for (const look of [{}, { compact: true, width: 560 + 24 }, { away: true }]) {
+    for (const [name, deck] of Object.entries({ stepped, between, queued, silent, replied })) {
+      await rows(deck, look);
+      assert.equal(
+        (await box(ROW)).height,
+        THREE_LINES,
+        `${name} ${JSON.stringify(look)}: the row keeps its three lines`,
+      );
+    }
+  }
+});
+
+test("the third line stays in the row when it has nothing to say", async () => {
+  const deck = new Deck();
+  deck.start(deck.prompt("write the docs", ONE, 0), ONE, 1);
+  await rows(deck);
+  assert.equal(await exists(DETAIL), true);
+  assert.equal(await page.text(DETAIL), "");
+  const where = await box(".pd-board-where");
+  const detail = await box(DETAIL);
+  assert.ok(where.bottom <= detail.y + 0.5, "the empty line is under the channel");
+  assert.equal(detail.height, 17);
 });
 
 // MARK: what the row leaves out

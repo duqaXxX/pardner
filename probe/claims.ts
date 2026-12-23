@@ -96,6 +96,9 @@ export function result(subject: Claim, outcome: Outcome, detail: string, seen: F
   return Object.freeze({ claim: subject, outcome, detail, seen });
 }
 
+/** The dialog kind a session holds another session's message with: L10 and L11 name it. */
+export const PEER_APPROVAL_KIND = "peer_inbound_approval";
+
 // The guards are the TypeScript back end's symbols that read what a claim names: the daemon's
 // own code is where a break shows. The claims about the Agent SDK's own symbols name its
 // symbols, such as the initialization result and `Options.effort`.
@@ -697,12 +700,24 @@ export const CLAIMS: readonly Claim[] = [
   claim(
     "L10",
     "limit",
-    "a session that declares the `peer_inbound_approval` dialog kind, holding a message another " +
+    `a session that declares the \`${PEER_APPROVAL_KIND}\` dialog kind, holding a message another ` +
       "session sent, is asked no dialog for it, as `docs/limits.md` says",
     "src/agent/claude/session.ts#ClaudeSession",
     "the scene holds a message from a sender in bypass at a receiver that asks, and waits for a " +
       "dialog. If one comes, the chat could offer the terminal's approval: the row on a message " +
       "from another session changes, and the dialog's payload is the starting point",
+  ),
+  claim(
+    "L11",
+    "limit",
+    "`/send-to-project`, sent to a session that declares every dialog kind the SDK documents and " +
+      "the CLI is known to use, is asked no dialog, as `docs/limits.md` says",
+    "src/agent/claude/session.ts#ClaudeSession",
+    "the scene sends `/send-to-project` alone, in an empty folder, with every dialog declined. If " +
+      "it fails, the dialog's kind is in its detail (a refusal prompt of the model is not for the " +
+      "command): the two rows on sending work to another project and on `/big-bets` change, and " +
+      "the chat can declare the kind. `/big-bets` can start an hour of cloud usage: read the " +
+      "CLI's strings for its dialog, never run it to see",
   ),
 ];
 

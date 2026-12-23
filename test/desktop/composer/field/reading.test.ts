@@ -1,7 +1,7 @@
 /**
  * 48 fixed strings that need the reader (`parse`, `restored`),
- * owed by U5a's ledger, and the rules of the reader and of the identity check: the markers of a chip
- * go back on its U+FFFC, a draft over the bound comes back as typed, an unsafe link is never read as a link.
+ * owed by U5a's ledger, and the rules of the reader and of the identity check: a U+FFFC is a character like another,
+ * a draft over the bound comes back as typed, an unsafe link is never read as a link.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -187,39 +187,14 @@ test("a text that does not read back as it was is given back as typed", () => {
 
 // The rules of the reader and of the identity check
 
-test("the markers of a draft go back on its U+FFFC, in order", () => {
-  const d = restored(`a${ATOM}b ${ATOM}`, ["x", "y"]);
-  const atoms = d.blocks.flatMap((b) => b.runs.filter((r) => r.atom !== undefined));
+test("a U+FFFC in a draft is plain text, kept in its place with the marks around it", () => {
+  const d = restored(`**a${ATOM}b**`);
   assert.deepEqual(
-    atoms.map((r) => r.atom),
-    ["x", "y"],
+    d.blocks[0]?.runs.map((r) => [r.text, !!r.marks.strong]),
+    [[`a${ATOM}b`, true]],
   );
-  assert.equal(text(d), `a${ATOM}b ${ATOM}`);
-  // The same through the typed path, which keeps the markers as well.
-  const typed = restored(`fix __init__.py ${ATOM}`, ["x"]);
-  assert.deepEqual(
-    typed.blocks.flatMap((b) => b.runs.map((r) => r.atom)).filter((a) => a !== undefined),
-    ["x"],
-  );
-});
-
-test("a U+FFFC with no marker is an atom of its own, bare, never plain text", () => {
-  const d = parse(`a${ATOM}`);
-  const atom = d.blocks[0]?.runs.find((r) => r.atom !== undefined);
-  assert.ok(atom?.atom, "an atom with an id");
-  assert.equal(text(d), `a${ATOM}`);
-});
-
-test("a marked chip keeps the marks around it", () => {
-  const d = restored(`**a${ATOM}b**`, ["x"]);
-  assert.deepEqual(
-    d.blocks[0]?.runs.map((r) => [r.text, r.atom, !!r.marks.strong]),
-    [
-      ["a", undefined, true],
-      [ATOM, "x", true],
-      ["b", undefined, true],
-    ],
-  );
+  assert.equal(text(parse(`a${ATOM}`)), `a${ATOM}`);
+  assert.equal(text(plain(`fix __init__.py ${ATOM}`)), `fix __init__.py ${ATOM}`);
 });
 
 test("plain keeps every line as a plain paragraph and reads nothing", () => {

@@ -1,6 +1,7 @@
 /**
  * The keys the card decides for its field: Return sends, or picks from the open bot list,
- * or is the field's own newline; Tab and the right arrow take the bot's guess; Escape, Up and Down belong to the open list; Backspace at the
+ * or is the field's own newline; Tab and the right arrow take the bot's guess; Escape, Up and Down belong to the open list, and so does a
+ * Space after a whole bot's name; Backspace at the
  * start takes the label away; Control-G opens the window. The field has decided what is a key of the card (`keyAsked`) and what it does
  * itself while an input method composes. Pure: the controller does the work.
  */
@@ -49,6 +50,8 @@ export function decide(
       return controller.listKey({ key: key.key, shift: key.shift });
     case "Backspace":
       return controller.backspaceAtStart();
+    case " ":
+      return controller.listKey({ key: " " });
     case "g":
       if (!expand) return false;
       expand();

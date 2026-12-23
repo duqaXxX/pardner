@@ -159,31 +159,50 @@ test("a new issue's text past what one message holds is refused as too long", ()
   assert.deepEqual(made, { is: "refused", why: "too-long" });
 });
 
-test("each image gets the digest of its file's bytes, as the bot reads it", () => {
+test("a list of images is written in its order, a digest for each, for a prompt and for a text to people", () => {
   const second = { bytes: new Uint8Array([9]), type: "image/png", name: "été 2.png" };
-  const text = "[Image 1] and [Image 2]";
-  const draft = written({
+  const digest = (b: Bytes) => createHash("sha256").update(b).digest("hex");
+  const images = [{ name: "été 2.png" }, { name: "image-1.png" }, { name: "image-1.png" }];
+  const entries = `[{"name":"été 2.png","sha256":"${digest(second.bytes)}"},{"name":"image-1.png","sha256":"${digest(png.bytes)}"},{"name":"image-1.png","sha256":"${digest(png.bytes)}"}]`;
+  const prompt = written({
     is: "prompt",
     channel,
     bot,
-    text,
+    text: "look",
     files: [png, second],
-    images: [
-      { at: 9, name: "image-1.png" },
-      { at: 23, name: "été 2.png" },
-    ],
+    images,
   });
-  const digest = (b: Bytes) => createHash("sha256").update(b).digest("hex");
-  assert.equal(
-    draft.content,
-    `{"images":[{"at":9,"name":"image-1.png","sha256":"${digest(png.bytes)}"},` +
-      `{"at":23,"name":"été 2.png","sha256":"${digest(second.bytes)}"}],"text":"${text}"}`,
-  );
-  assert.deepEqual(imagePositions(JSON.parse(draft.content).images, text), [
-    { at: 9, sha256: digest(png.bytes) },
-    { at: 23, sha256: digest(second.bytes) },
+  assert.equal(prompt.kind, 2);
+  assert.equal(prompt.content, `{"images":${entries},"text":"look"}`);
+  const text = written({ is: "text", channel, text: "look", files: [png, second], images });
+  assert.equal(text.kind, 1);
+  assert.equal(text.content, `{"images":${entries},"markdown":"look"}`);
+  assert.deepEqual(text.files, [png, second]);
+  // The bot reads the list the app writes, the text not read.
+  assert.deepEqual(imagePositions(JSON.parse(prompt.content).images, ""), [
+    { sha256: digest(second.bytes) },
+    { sha256: digest(png.bytes) },
+    { sha256: digest(png.bytes) },
   ]);
-  assert.deepEqual(draft.files, [png, second]);
+  // Nothing to say: a text to people with no images is as before, an empty list included.
+  for (const none of [undefined, []])
+    assert.equal(
+      written({ is: "text", channel, text: "x", files: [], images: none }).content,
+      '{"markdown":"x"}',
+    );
+});
+
+test("an image of a text to people whose name is in no file, or on two, is refused", () => {
+  for (const files of [[], [png, { ...png, bytes: new Uint8Array([9]) }]]) {
+    const made = writeDraft(platform, {
+      is: "text",
+      channel,
+      text: "x",
+      files,
+      images: [{ name: png.name }],
+    });
+    assert.deepEqual(made, { is: "refused", why: "bad-input" });
+  }
 });
 
 test("an image whose name is in no file is refused", () => {
@@ -194,7 +213,7 @@ test("an image whose name is in no file is refused", () => {
       bot,
       text: "x",
       files,
-      images: [{ at: 0, name: "other.png" }],
+      images: [{ name: "other.png" }],
     });
     assert.deepEqual(made, { is: "refused", why: "bad-input" });
   }
@@ -207,7 +226,7 @@ test("an image whose name is on two files is refused", () => {
     bot,
     text: "x",
     files: [png, { ...png, bytes: new Uint8Array([9]) }],
-    images: [{ at: 0, name: png.name }],
+    images: [{ name: png.name }],
   });
   assert.deepEqual(made, { is: "refused", why: "bad-input" });
 });

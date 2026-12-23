@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ATOM,
   collapsed,
   type FieldState,
   marksOf,
@@ -66,11 +65,6 @@ test("a typed text replaces the selection and takes the marks of its first chara
 test("a line end in typed text starts a paragraph of the same block, and CRLF is one line end", () => {
   const st = ops.insertText(caret(state(field([["bullet", [["ab"]]]])), 0, 1), "x\r\ny\rz");
   assert.deepEqual([string(st), types(st)], ["ax\ny\nzb", "bullet,bullet,bullet"]);
-});
-
-test("U+FFFC in a text is dropped, so that only a chip makes an atom", () => {
-  const st = ops.insertText(emptyState(), `a${ATOM}b`);
-  assert.deepEqual([string(st), st.doc.blocks[0]?.runs.length], ["ab", 1]);
 });
 
 test("an empty text at a caret changes nothing, and the state is the same object", () => {
@@ -156,13 +150,6 @@ test("what is deleted leaves its marks for what is typed next, as NSTextView kee
   assert.equal(md(ops.insertText(st, "x")), "a **x** d");
 });
 
-test("a chip is deleted as one character and its id goes with it", () => {
-  const st = ops.insertAtom(ops.insertText(emptyState(), "ab"), "pic-1");
-  const back = ops.deleteBackward(st);
-  assert.deepEqual([string(st), string(back)], [`ab${ATOM}`, "ab"]);
-  assert.deepEqual(wellFormed(back), []);
-});
-
 // ---- Return and Shift-Return
 
 test("Return in a list carries the item on, and on an empty item ends the list", () => {
@@ -239,13 +226,6 @@ test("a mark on a selection that crosses lines is judged by all its characters",
 test("a mark toggled over an empty selection in an empty line is the typing mark", () => {
   const st = ops.toggleMark(emptyState(), "em");
   assert.deepEqual([ops.active(st).has("em"), md(ops.insertText(st, "x"))], [true, "*x*"]);
-});
-
-test("marks keep their atoms: a tool over a chip marks it, and the chip keeps its id", () => {
-  const withChip = ops.insertAtom(ops.insertText(emptyState(), "a"), "pic-1");
-  const st = ops.toggleMark(ops.selectAll(withChip), "strong");
-  const chip = st.doc.blocks[0]?.runs.find((r) => r.atom !== undefined);
-  assert.deepEqual([chip?.atom, chip?.marks.strong], ["pic-1", true]);
 });
 
 test("the row shows a mark only when all of the selection carries it, and a link when any does", () => {
@@ -417,7 +397,6 @@ test("every operation leaves a well formed state", () => {
     (s: FieldState) => ops.toggleMark(ops.selectAll(s), "code"),
     (s: FieldState) => ops.newline(endOf(s)),
     (s: FieldState) => ops.setBlock(s, "code"),
-    (s: FieldState) => ops.insertAtom(s, "pic"),
     (s: FieldState) => ops.deleteBackward(s, "word"),
   ]) {
     st = step(st);
@@ -459,11 +438,9 @@ test("the row shows Link only when a run of the selection carries one: a line en
   assert.equal(ops.active(plain).has("link"), false);
 });
 
-test("a chip over a selection takes the marks at the selection's start, as typed text does, and ignores the pending ones", () => {
+test("a text over a selection takes the marks at the selection's start and ignores the pending ones", () => {
   const start = state(field([[null, [["a"], ["b", STRONG]]]]));
   const over: FieldState = { ...range(start, 0, 2), pending: marksOf({ em: true }) };
-  const chip = ops.insertAtom(over, "pic-1").doc.blocks[0]?.runs.find((r) => r.atom !== undefined);
-  assert.deepEqual(chip?.marks, {});
   const typed = ops.insertText(over, "x");
   assert.deepEqual(typed.doc.blocks[0]?.runs[0]?.marks, {});
 });
@@ -473,5 +450,4 @@ test("empty text over a selection is a delete: it keeps the pending marks the de
   const deleted = ops.deleteBackward(start);
   assert.deepEqual(deleted.pending, { strong: true });
   assert.deepEqual(ops.insertText(start, "").pending, deleted.pending);
-  assert.deepEqual(ops.insertText(start, ATOM).pending, deleted.pending);
 });

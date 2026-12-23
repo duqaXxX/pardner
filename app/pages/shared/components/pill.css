@@ -49,3 +49,10 @@
   line-height: var(--badge-size);
   text-align: center;
 }
+
+/* A count that is no call for attention: the surface's own colours and the text's weight. */
+.pd-badge-neutral {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 400;
+}

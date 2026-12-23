@@ -53,7 +53,7 @@ The functions of this page:
   and starts on the open thread.
 - A ticked file is a chip over the field, and its absolute path on the bot's machine goes under the message's text,
   as `Files: …`. A path is sent as it is on disk, except that a line break in it becomes a blank, a character you cannot see is written as its number, `[U+200B]`, and an `@` that starts a word is sent as `\@`. A message that starts with `/` or `!` takes no ticked file.
-- Moving `Send to` moves the ticks, and the typed text and the files into a draft that has none.
+- Moving `Send to` moves the ticks, and the typed text with its images into a draft that holds no text and no image, and the other files into a draft that holds none. A draft with only images moves them.
 - What the panel sent and has not been delivered is listed at its foot.
 
 ## The Electron app shows a file in a viewer over the window

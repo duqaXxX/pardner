@@ -2,10 +2,10 @@
  * What a send does (composer design 2): which of the five cases a draft is in and the kind each gives, the checks
  * in their order, and the message the page hands to `composer:send` (without its files: the main process adds them).
  */
-import { composedWith, isCommand, type Outgoing } from "../../../composer-rules.ts";
+import { blank, composedWith, isCommand, type Outgoing } from "../../../composer-rules.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
 import { availabilityOf, sessionBot, type Where } from "./availability.ts";
-import { assemble, type Draft, type DraftPiece } from "./outgoing.ts";
+import { assemble, type Draft, type DraftPiece, imagesKey } from "./outgoing.ts";
 
 /** What a composer is judged from, and what the page knows is going on in it. */
 export interface Context extends Where {
@@ -41,7 +41,7 @@ export type Plan =
       /** The wire's kind: 1 a text, 2 a prompt. */
       readonly kind: 1 | 2;
       readonly message: Without<Written, "files">;
-      /** The text as sent, `[Image N]` as words: what a row shows and a failure gives back. */
+      /** The text as sent: what a row shows and a failure gives back. */
       readonly text: string;
       /** The files the message carries, under the names it sends them with. */
       readonly pieces: readonly DraftPiece[];
@@ -76,17 +76,11 @@ export function sendCase(context: Context, draft: Pick<Draft, "label">): SendCas
   return bot ? { is: "prompt", bot: bot.id } : { is: "text" };
 }
 
-const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
-
 /** Whether Return sends: the composer ready, no file being read, the list closed, and text beyond blanks (a label alone has none), a file or a ticked item. */
 export function canSend(context: Context, draft: Draft): boolean {
   if (availabilityOf(context).is !== "ready") return false;
   if (context.busy?.reading || context.busy?.picking) return false;
-  // An image no marker names counts nowhere, as it is not sent.
-  const files = draft.pieces.some(
-    (p) => p.marker === undefined || draft.markers.includes(p.marker),
-  );
-  return files || (draft.refs?.length ?? 0) > 0 || !blank(draft.text.replaceAll("￼", ""));
+  return draft.pieces.length > 0 || (draft.refs?.length ?? 0) > 0 || !blank(draft.text);
 }
 
 /** The send the draft asks for, or why there is none: the checks in their order. */
@@ -123,10 +117,8 @@ export function plan(context: Context, draft: Draft): Plan {
         : refuse(REFUSED_NOTICES.bindFromSidebar);
   }
   const text = composedWith(draft.text, items);
-  const made = assemble(text, draft.markers, draft.pieces, where.is === "prompt");
+  const made = assemble(text, draft.pieces, where.is === "prompt");
   if (made.is === "refused") return refuse(made.line);
-  // Asked again as the bot reads the text: a dead picture's chip is dropped by `assemble`, and a command behind it is one.
-  if (items.length > 0 && isCommand(made.text)) return refuse(REFUSED_NOTICES.commandWithItems);
   const thread = place.thread === undefined ? undefined : refOfKey(place.thread);
   // A thread whose key names no reference must not become a message to the channel's top level.
   if (place.thread !== undefined && thread === undefined) return { is: "nothing" };
@@ -135,15 +127,16 @@ export function plan(context: Context, draft: Draft): Plan {
     ...(thread && { thread: { ...thread } }),
     text: made.text,
   };
+  const images = imagesKey(made.images);
   const message =
     where.is === "prompt"
       ? {
           is: "prompt" as const,
           ...base,
           bot: where.bot,
-          ...(made.images.length > 0 && { images: made.images.map((i) => ({ ...i })) }),
+          ...images,
         }
-      : { is: "text" as const, ...base };
+      : { is: "text" as const, ...base, ...images };
   return {
     is: "send",
     kind: where.is === "prompt" ? 2 : 1,

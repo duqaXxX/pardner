@@ -122,7 +122,7 @@ const unreadable = (name: string) => `Pardner could not read “${name}”.`;
 
 // MARK: pictures
 
-test("a pasted PNG stays the PNG it was, named for its type, with a thumbnail for its chip", async () => {
+test("a pasted PNG stays the PNG it was, named for its type, with a thumbnail for its tile in the row", async () => {
   const r = rig();
   const png = picture("png", 40, 20);
   const notices = await attachFiles([pasted(fake("image.png", png, "image/png"))], r.ports);
@@ -132,7 +132,12 @@ test("a pasted PNG stays the PNG it was, named for its type, with a thumbnail fo
   assert.equal(made?.type, "image/png");
   assert.equal(made?.name, "image-1.png");
   assert.equal(made?.size, png.length);
-  assert.ok(made?.thumbnail, "the chip draws it");
+  assert.ok(made?.thumbnail, "the row draws it");
+  assert.equal(
+    THUMBNAIL_SIDE,
+    128,
+    "48 points high on a screen of two pixels a point is 96 pixels, and the design takes 128",
+  );
   assert.equal(made?.icon, undefined);
   assert.deepEqual(
     r.encodes.map((e) => e.side),
@@ -206,7 +211,7 @@ test("a TIFF or a HEIC, which Chromium cannot decode, goes as the file it is, by
   assert.deepEqual(names(r), ["Screenshot.tiff", "IMG_0001.HEIC", "image-1.tiff"]);
   assert.deepEqual(types(r), ["image/tiff", "image/heic", "image/tiff"]);
   for (const made of r.attached) {
-    assert.equal(made.thumbnail, undefined, "no picture chip");
+    assert.equal(made.thumbnail, undefined, "no thumbnail");
     assert.equal(made.icon, "image", "an icon in its place");
   }
   assert.deepEqual(r.encodes, [], "nothing is re-encoded");
@@ -349,7 +354,7 @@ test("a picture that no side down to 256 pixels makes fit is refused, and a fail
   assert.equal(failing.encodes[0]?.side, 4000);
 });
 
-test("a picture that fits has the thumbnail of a chip, and one whose thumbnail fails keeps an icon in its place", async () => {
+test("a picture that fits has a thumbnail for the row, and one whose thumbnail fails keeps an icon in its place", async () => {
   const r = rig();
   r.ports.encode = async () => undefined;
   await attachFiles([dropped(fake("a.png", picture("png", 10, 10)))], r.ports);
@@ -671,12 +676,12 @@ test("two files of one name both come in under it: the message's names are told 
     type: a.type,
     size: a.size,
   }));
-  const made = assemble("", [], pieces, false);
+  const made = assemble("", pieces, false);
   assert.equal(made.is, "made");
   assert.deepEqual(made.is === "made" ? made.files.map((f) => f.name) : [], ["a.png", "a 2.png"]);
 });
 
-test("the chip's data is the file's name, size and type, and the thumbnail's bytes are the page's own", async () => {
+test("the row's data is the file's name, size and type, and the thumbnail's bytes are the page's own", async () => {
   const r = rig();
   await attachFiles([dropped(fake("a.png", picture("png", 8, 8, 200)))], r.ports);
   const [made] = r.attached;

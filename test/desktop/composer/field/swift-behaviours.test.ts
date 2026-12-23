@@ -190,6 +190,7 @@ interface FixtureRun {
   strike?: boolean;
   code?: boolean;
   link?: string;
+  /** Swift's fixture still says which runs were its chips: the page has none, so the run is plain text (a U+FFFC is a character like another). */
   atom?: boolean;
 }
 
@@ -198,7 +199,7 @@ function modelOf(paragraphs: { type: Block["type"]; runs: FixtureRun[] }[]) {
     paragraphs.map((p) =>
       block(
         p.type,
-        p.runs.map((r, i) => {
+        p.runs.map((r) => {
           const marks: Marks = {
             ...(r.strong && { strong: true as const }),
             ...(r.em && { em: true as const }),
@@ -206,7 +207,7 @@ function modelOf(paragraphs: { type: Block["type"]; runs: FixtureRun[] }[]) {
             ...(r.code && { code: true as const }),
             ...(r.link && { link: r.link }),
           };
-          return run(r.text, marks, r.atom ? `chip-${i}` : undefined);
+          return run(r.text, marks);
         }),
       ),
     ),
@@ -247,7 +248,7 @@ test("a struck code span after an emoji is written as Swift writes it, and the r
   );
 });
 
-test("a bold chip next to a symbol and a struck chip read back with other marks too, with Swift's own text", () => {
+test("a U+FFFC run, bold or struck, beside a symbol is written as Swift wrote it, with its own text", () => {
   for (const [name, expected] of [
     ["a chip, then a struck bold chip", "￼~~**￼**~~"],
     ["a bold chip between two symbols", "€**￼**€"],

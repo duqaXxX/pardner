@@ -979,3 +979,155 @@ test("P48 judges the order of idle after a gap stop, and fails a stream that bre
   assert.equal(judgeIdleOrder([taken, ended(0), idle]).caused, false, "the prompt was replayed");
   assert.equal(judgeIdleOrder([idle]).caused, false, "no turn ended");
 });
+
+test("the dialog kinds an SDK documents are the quoted names in the comments that speak of a dialog", async () => {
+  const { documentedDialogKinds } = await import("../../probe/surface.ts");
+  const text = [
+    "/**",
+    " * Dialog kinds this host renders (`dialog_kind` values, e.g.",
+    " * 'refusal_fallback_prompt'), or 'another_kind'. Answer 'cancelled' otherwise.",
+    " */",
+    "/** The mode is 'bypass_permissions' and has no popup. */",
+    "type Mode = 'session_state_changed';",
+  ].join("\n");
+  // A name needs an underscore, so the answer `cancelled` is not one; a comment with no dialog and
+  // a quoted name outside a comment are skipped.
+  assert.deepEqual(documentedDialogKinds(text), ["another_kind", "refusal_fallback_prompt"]);
+  assert.deepEqual(documentedDialogKinds(""), []);
+  // The installed package documents at least the kind its own `supportedDialogKinds` names.
+  assert.ok(documentedDialogKinds().includes("refusal_fallback_prompt"));
+});
+
+test("the project commands are judged on the dialogs a session that declares kinds is asked", async () => {
+  const { judgeProjectCommands } = await import("../../probe/scenes.ts");
+  const run = {
+    offered: true,
+    result: "success" as "success" | "error" | null,
+    dialogs: [] as string[],
+    declared: ["b_kind", "a_kind"],
+  };
+  // No dialog for a command that ran its turn: the limit holds, with the declared kinds as facts.
+  assert.deepEqual(judgeProjectCommands(run), {
+    caused: true,
+    holds: true,
+    detail: "",
+    seen: { declared: ["a_kind", "b_kind"] },
+  });
+  // A dialog reached the host: the limit fell, and the detail names its kind once.
+  const fell = judgeProjectCommands({ ...run, dialogs: ["cloud_x", "cloud_x"] });
+  assert.equal(fell.caused, true);
+  assert.equal(fell.holds, false);
+  assert.match(fell.detail, /dialogs asked: cloud_x$/);
+  // A command the session is not offered, a turn that did not end and a turn that ended in an
+  // error (login, budget, API) prove nothing.
+  for (const unproven of [
+    { ...run, offered: false },
+    { ...run, result: null },
+    { ...run, result: "error" as const },
+  ]) {
+    const seen = judgeProjectCommands(unproven);
+    assert.equal(seen.caused, false);
+    assert.equal(seen.holds, false);
+  }
+  // A dialog that came is conclusive whatever else went wrong: it is never dropped.
+  for (const broken of [
+    { ...run, offered: false },
+    { ...run, result: null },
+    { ...run, result: "error" as const },
+  ]) {
+    const seen = judgeProjectCommands({ ...broken, dialogs: ["cloud_x"] });
+    assert.equal(seen.caused, true);
+    assert.equal(seen.holds, false);
+    assert.match(seen.detail, /cloud_x/);
+  }
+});
+
+/** A stage that answers every `query` with `records`, and keeps what the scene asked for. */
+function stageAnswering(records: readonly unknown[]) {
+  const asked: { prompt: unknown; options: Record<string, unknown> }[] = [];
+  let closed = 0;
+  const query = (params: { prompt: unknown; options: Record<string, unknown> }) => {
+    asked.push(params);
+    return {
+      close: () => {
+        closed += 1;
+      },
+      async *[Symbol.asyncIterator]() {
+        for (const record of records) yield record;
+      },
+    };
+  };
+  return {
+    stage: { root: tempDirSync("pardner-test-project-commands-"), query },
+    asked,
+    closed: () => closed,
+  };
+}
+
+const INIT = { type: "system", subtype: "init", slash_commands: ["send-to-project", "big-bets"] };
+
+test("the project commands scene sends /send-to-project alone, with everything declined", async () => {
+  const { projectCommands } = await import("../../probe/scenes.ts");
+  const fake = stageAnswering([INIT, { type: "result", subtype: "success", is_error: false }]);
+  const seen = await projectCommands(fake.stage as never);
+  assert.equal(seen.L11?.holds, true);
+  // Exactly one session, and its prompt is the one command: `/big-bets` can start cloud work.
+  assert.equal(fake.asked.length, 1);
+  assert.equal(fake.asked[0]?.prompt, "/send-to-project");
+  const options = fake.asked[0]?.options ?? {};
+  assert.deepEqual(options.disallowedTools, ["SendToProject"]);
+  assert.equal(options.persistSession, false);
+  assert.deepEqual(options.settingSources, []);
+  const kinds = options.supportedDialogKinds as string[];
+  assert.ok(kinds.includes("peer_inbound_approval") && kinds.includes("refusal_fallback_prompt"));
+  // Every request is declined: a tool, an elicitation and a dialog.
+  const deny = await (options.canUseTool as () => Promise<{ behavior: string }>)();
+  assert.equal(deny.behavior, "deny");
+  const decline = await (options.onElicitation as () => Promise<{ action: string }>)();
+  assert.equal(decline.action, "decline");
+  const cancel = await (options.onUserDialog as (r: { dialogKind: string }) => Promise<unknown>)({
+    dialogKind: "x_y",
+  });
+  assert.deepEqual(cancel, { behavior: "cancelled" });
+  assert.equal(fake.closed(), 1);
+});
+
+test("the project commands scene keeps the dialogs a turn that never ended was asked", async () => {
+  const { projectCommands } = await import("../../probe/scenes.ts");
+  const fake = stageAnswering([INIT]);
+  // The CLI asks a dialog, then the stream ends with no result.
+  const original = fake.stage.query;
+  fake.stage.query = (params) => {
+    const run = original(params);
+    const ask = params.options.onUserDialog as (r: { dialogKind: string }) => Promise<unknown>;
+    return {
+      close: run.close,
+      async *[Symbol.asyncIterator]() {
+        yield INIT;
+        await ask({ dialogKind: "cloud_x" });
+      },
+    };
+  };
+  const seen = await projectCommands(fake.stage as never);
+  assert.equal(seen.L11?.caused, true);
+  assert.equal(seen.L11?.holds, false);
+  assert.match(seen.L11?.detail ?? "", /cloud_x/);
+});
+
+test("the project commands scene does not count a turn that ended in an error", async () => {
+  const { projectCommands } = await import("../../probe/scenes.ts");
+  for (const result of [
+    { type: "result", subtype: "error_during_execution", is_error: true },
+    { type: "result", subtype: "success", is_error: true },
+  ]) {
+    const seen = await projectCommands(stageAnswering([INIT, result]).stage as never);
+    assert.equal(seen.L11?.caused, false, JSON.stringify(result));
+  }
+});
+
+test("the probe never sends a command that can start cloud work", () => {
+  // `notOffered` is what the scene `commands not offered` sends: a command written in backticks in
+  // the terminal column of a row would be run, and `/big-bets` can start an hour of cloud usage.
+  const sent = notOffered();
+  for (const name of ["big-bets", "send-to-project"]) assert.ok(!sent.includes(name), name);
+});

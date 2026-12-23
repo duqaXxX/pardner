@@ -2,16 +2,10 @@
  * The field's renderer (plan 12.6, port of probe C's `c-render`): the model's blocks as DOM, one element per block, built with
  * `createElement` and text nodes only (no HTML string, no `style` attribute: the look is the classes of `field.css`). A block whose
  * object is the one already drawn keeps its element, so an edit rewrites the line it changed and the rest is at most moved; list
- * items sit in one `ul` or `ol` for each run of items of a kind. A chip is an element the caller makes for an atom id.
+ * items sit in one `ul` or `ol` for each run of items of a kind.
  */
 
 import { type Block, type BlockType, type Doc, lengthOf, type Run } from "./model.ts";
-
-/** What the field's input unit gives the renderer to draw an atom: the element of the chip with the id `atom`. */
-export type ChipFactory = (atom: string) => HTMLElement;
-
-/** The attribute that names a chip's atom id; the selection map tells a chip by it. */
-export const CHIP_ATTRIBUTE = "data-atom";
 
 /** The class of an empty last item: no marker is drawn for the empty last paragraph. */
 export const UNMARKED = "unmarked";
@@ -39,16 +33,8 @@ const WRAPS = [
 /** A link drawn is a web address: nothing else is given to `href`, whatever a model holds. */
 const WEB = /^https?:\/\//i;
 
-function runNode(r: Run, chip: ChipFactory): Node {
-  let node: Node;
-  if (r.atom !== undefined) {
-    const el = chip(r.atom);
-    el.setAttribute(CHIP_ATTRIBUTE, r.atom);
-    el.setAttribute("contenteditable", "false");
-    node = el;
-  } else {
-    node = document.createTextNode(r.text);
-  }
+function runNode(r: Run): Node {
+  let node: Node = document.createTextNode(r.text);
   for (const [mark, tag] of WRAPS) {
     if (!r.marks[mark]) continue;
     const el = document.createElement(tag);
@@ -65,10 +51,10 @@ function runNode(r: Run, chip: ChipFactory): Node {
 }
 
 /** The element of one block; an empty one holds a `br`, which gives the line its height and a place for the caret. */
-export function lineElement(b: Block, chip: ChipFactory): HTMLElement {
+export function lineElement(b: Block): HTMLElement {
   const el = document.createElement(TAG[b.type]);
   if (b.runs.length === 0) el.append(document.createElement("br"));
-  else for (const r of b.runs) el.append(runNode(r, chip));
+  else for (const r of b.runs) el.append(runNode(r));
   return el;
 }
 
@@ -91,11 +77,9 @@ export class Renderer {
   index = new Map<Node, number>();
 
   readonly root: HTMLElement;
-  private readonly chip: ChipFactory;
 
-  constructor(root: HTMLElement, chip: ChipFactory) {
+  constructor(root: HTMLElement) {
     this.root = root;
-    this.chip = chip;
   }
 
   /** Forgets the element of block `b`, so that the next render builds it again (after the engine wrote into it). */
@@ -116,7 +100,7 @@ export class Renderer {
         old.delete(b);
         return kept;
       }
-      return lineElement(b, this.chip);
+      return lineElement(b);
     });
     // The top level: each block's element, or one list element per run of items of one kind.
     const top: HTMLElement[] = [];

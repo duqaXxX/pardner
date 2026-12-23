@@ -19,7 +19,6 @@ const PANEL = { channel: ID, panel: true };
 const THREAD = { channel: ID, thread: `${BOT}${"01".repeat(16)}` };
 const COMPOSER: Sender = { id: 2, kind: "composer", binding: null };
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
-const OBJECT = "\uFFFC";
 const CHOICE: StartChoice = { model: "opus", effort: "high", mode: "plan" };
 
 type Answer = Results["window:open"];
@@ -68,19 +67,12 @@ function rig(answers: Answer[] = [{ is: "opened" }]) {
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 const stateOf = (drafts: Drafts, place: PlaceRef = CHANNEL) => drafts.draft(COMPOSER, { place });
-function typed(
-  drafts: Drafts,
-  place: PlaceRef,
-  text: string,
-  label?: string,
-  markers: (string | undefined)[] = [],
-) {
+function typed(drafts: Drafts, place: PlaceRef, text: string, label?: string) {
   const { generation } = stateOf(drafts, place);
   const answer = drafts.set(COMPOSER, {
     place,
     generation,
     text,
-    markers,
     ...(label && { label }),
   });
   assert.equal(answer.kept, true);
@@ -160,16 +152,16 @@ test("Send of a window that chose nothing sends a prompt with no start", async (
   assert.equal("start" in (r.sent[0] as object), false);
 });
 
-test("a picture goes with its marker's place, as the field names it", async () => {
+test("an image goes with the message in the list's order, the text as typed", async () => {
   const r = rig();
-  file(r.drafts, CHANNEL, "shot.png", { type: "image/png", marker: "m1" });
-  typed(r.drafts, CHANNEL, `look ${OBJECT} here`, BOT, ["m1"]);
+  file(r.drafts, CHANNEL, "shot.png", { type: "image/png" });
+  typed(r.drafts, CHANNEL, "look here", BOT);
   await ask(r);
   r.starts.send(r.form(), { choice: CHOICE });
   await turn();
   const [message] = r.sent as Extract<Written, { is: "prompt" }>[];
-  assert.equal(message?.text, "look [Image 1] here");
-  assert.deepEqual(message?.images, [{ at: 14, name: "shot.png" }]);
+  assert.equal(message?.text, "look here");
+  assert.deepEqual(message?.images, [{ name: "shot.png" }]);
 });
 
 test("a panel's place has its own draft and window flow", async () => {

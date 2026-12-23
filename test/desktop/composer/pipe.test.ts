@@ -19,6 +19,7 @@ import {
   id,
   MINE,
   MINI,
+  shows,
   threadPlace,
 } from "./rig.ts";
 
@@ -109,7 +110,7 @@ function system() {
 }
 
 const say = (text: string) => ({
-  read: () => ({ text, markers: [], label: id(MINI) }),
+  read: () => shows({ text, label: id(MINI) }),
   empty: text === "",
 });
 
@@ -169,7 +170,7 @@ test("a word of the bot, a text for people, a thread's send and a panel's send a
   const c = people.composers.of(CHANNEL_PLACE);
   void c.load();
   await people.pump();
-  c.edit({ read: () => ({ text: "hello all", markers: [], label: undefined }), empty: false });
+  c.edit({ read: () => shows({ text: "hello all", label: undefined }), empty: false });
   people.frame();
   await people.pump();
   const said = c.send();

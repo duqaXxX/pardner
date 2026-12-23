@@ -210,7 +210,7 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
       await main.main.setPrefs(sender, own({ askBeside: false }));
       const place = own({ channel });
       const { generation } = main.drafts.draft(sender, own({ place: { channel } }));
-      const draft = { place, generation, text: "go ☃ 😀", label: bot, markers: [] };
+      const draft = { place, generation, text: "go ☃ 😀", label: bot };
       assert.equal(main.drafts.set(sender, own(draft)).kept, true);
       assert.equal(main.drafts.hold(place, bot), true);
       const start = { model: "model-a", effort: "high", mode: "normal" };

@@ -1,5 +1,5 @@
 /*
- * What the field draws beside its lines (`field.ts`): the bot's label over the first line, the picture chips, and the empty field's
+ * What the field draws beside its lines (`field.ts`): the bot's label over the first line and the empty field's
  * words. Classes and element rules only, since the page's content policy allows no `style` attribute. The label floats, so that the
  * first line of the text starts after it and the next lines run under it.
  */
@@ -25,33 +25,6 @@
 
 .pd-label[hidden] {
   display: none;
-}
-
-/* A picture on the first line makes it 32 pixels high (decision 9): the label follows the words down. */
-.pd-label.tall {
-  margin-top: 6px;
-}
-
-.pd-chip {
-  padding: 0 6px;
-  border-radius: var(--radius-control);
-  background: var(--color-raised);
-  color: var(--color-muted);
-  font-size: 12px;
-  line-height: 20px;
-  user-select: none;
-}
-
-.pd-chip:has(img) {
-  padding: 0;
-}
-
-.pd-chip img {
-  display: block;
-  height: 32px;
-  max-width: 160px;
-  border-radius: var(--radius-control);
-  object-fit: cover;
 }
 
 /* The words of an empty field are drawn, never typed: a zero-height float, after the label's, takes no room from the first line. */

@@ -176,7 +176,7 @@ test("a set-up's window is refused a word that is not that one shape", () => {
     "a control flag that is off": { control: false },
     "a thread": { thread: REF },
     "a file": { files: [FILE] },
-    "an image": { images: [{ at: 0, name: "a.png" }] },
+    "an image": { images: [{ name: "a.png" }] },
     "a panel": { panel: "files" },
     "an empty panel": { panel: "" },
     "a subject": { about: ABOUT },

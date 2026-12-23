@@ -706,8 +706,8 @@ test("under a typed word: a run's line, an answer's segment, a run of unreadable
   );
   await column(talk);
   const under = `${block(word)} .pd-answered`;
-  await page.until(has(`${under} .pd-call-images img`));
-  assert.equal(await page.eval(`document.querySelector(".pd-call-images img").title`), "shot.png");
+  await page.until(has(`${under} .pd-thumbs img`));
+  assert.equal(await page.eval(`document.querySelector(".pd-thumbs img").title`), "shot.png");
   const notes = await texts(page, `${under} > .pd-answered-row > .pd-note`);
   assert.match(notes[0] as string, /^Scheduled task started at /);
   assert.equal(await text(`${under} [data-answer] .pd-md`), "A part.");

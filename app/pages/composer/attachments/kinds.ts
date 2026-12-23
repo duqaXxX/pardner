@@ -61,6 +61,10 @@ export const typeOfFile = (name: string): string => typeOfName(name) ?? UNTYPED;
 export const extensionOfType = (type: string): string | undefined =>
   TYPES.find(([, kind]) => kind === type)?.[0];
 
+/**
+ * Whether a type is read as a picture when a file is picked, pasted or dropped (any `image/*`): the page decodes it and the file is held as
+ * one of the four types of `isPicture`, or as a file when the page cannot read it. A file already held is judged by `isPicture`.
+ */
 export const isPictureType = (type: string) => type.startsWith("image/");
 
 const startsWith = (bytes: Uint8Array, at: number, signature: readonly number[]) =>

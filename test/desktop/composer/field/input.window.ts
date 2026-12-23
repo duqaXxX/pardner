@@ -1,7 +1,7 @@
 /**
  * The composer's field in a real window under the app's content policy (plan 12.6, U5c): its keys by real key events, its input
  * method by the DevTools protocol (as probe C's c2), its paste, cut, copy and drop by events built over a `DataTransfer` of their
- * own (no test touches the system's clipboard), the label and the chips, the empty field's words, the length of a keystroke on a long
+ * own (no test touches the system's clipboard), the label, the empty field's words, the length of a keystroke on a long
  * text, and a seeded fuzz of operations, undo and redo against the DOM and the selection (probe C's c3). The pure decisions are
  * `editor.test.ts`'s. Nothing here waits for a time: each wait is on a condition.
  */
@@ -21,7 +21,7 @@ after(() => page.close());
 type Config = Record<string, unknown>;
 interface Seen {
   keys: { key: string; shift: boolean; meta: boolean; repeat: boolean; empty: boolean }[];
-  changes: { text: string; label?: string; markers: (string | undefined)[]; empty: boolean }[];
+  changes: { text: string; label?: string; empty: boolean }[];
   files: string[];
   moves: number;
   composing: boolean[];
@@ -91,7 +91,7 @@ test("Return is a new line of the model, Shift-Return too, and a bullet's empty 
   assert.equal((await lines()).length, 3);
   await mount();
   // A bullet comes from a restored draft or the tool, never from "- " typed (the field does not read what is typed as Markdown).
-  await page.eval("cf.field().setDraft({ text: '- x', markers: [] }); cf.field().focus(); true");
+  await page.eval("cf.field().setDraft({ text: '- x' }); cf.field().focus(); true");
   await ret();
   assert.deepEqual(
     (await lines()).map((l) => l.tag),
@@ -260,10 +260,7 @@ test("a pasted file goes to the card and never into the field; a picture with te
   await send("paste", { files: ["cell.png"], types: { "text/plain": "a cell" } });
   assert.deepEqual((await seen()).files, ["a.pdf", "shot.png"]);
   assert.equal(await text(), "a cell");
-  assert.equal(
-    await page.eval("document.querySelectorAll('.pd-field img, .pd-field [data-atom]').length"),
-    0,
-  );
+  assert.equal(await page.eval("document.querySelectorAll('.pd-field img').length"), 0);
 });
 
 test("a picture copied in Finder comes with its name as text: it is attached, and the name is not pasted, by a paste and by a drop", async () => {
@@ -379,24 +376,17 @@ test("a composer that stops taking edits during a composition over a selected wo
   assert.equal(await text(), "");
 });
 
-test("a chip with no marker is numbered as Swift numbers it, and copy and cut write what its copy writes, an empty text included", async () => {
+test("copy and cut write the selected text alone, an empty selection writes nothing, and no image word is ever in them", async () => {
   await mount();
-  await page.eval(
-    "cf.field().setDraft({ text: '\\uFFFC\\uFFFC\\uFFFC', markers: [undefined, 'p1', 'p2'] }); true",
-  );
-  assert.deepEqual(
-    await page.eval("[...document.querySelectorAll('.pd-chip')].map((c) => c.textContent)"),
-    ["Image 1", "Image 1", "Image 2"],
-  );
-  // The second chip is the draft's first marker: it shows Image 1 and copies [Image 1]; the third is the second marker.
-  await page.eval("cf.placeSelection(0, 1, 0, 2); true");
-  assert.equal((await send("copy")).copied, "[Image 1]");
-  await page.eval("cf.placeSelection(0, 2, 0, 3); true");
-  assert.equal((await send("copy")).copied, "[Image 2]");
-  await page.eval("cf.placeSelection(0, 0, 0, 1); true");
+  await page.type("ab cd");
+  await page.eval("cf.placeSelection(0, 1, 0, 4); true");
+  assert.equal((await send("copy")).copied, "b c");
+  await page.eval("cf.placeSelection(0, 2, 0, 2); true");
   assert.equal((await send("copy")).copied, "");
   assert.equal((await send("cut")).copied, "");
-  assert.equal(await page.eval("document.querySelectorAll('.pd-chip').length"), 2);
+  assert.equal(await text(), "ab cd");
+  await page.selectAll();
+  assert.equal((await send("copy")).copied, "ab cd");
 });
 
 test("a format command of the menu tells the card, as the key does", async () => {
@@ -437,17 +427,6 @@ test("a suggestion, short or long, leaves the field's first line where it is: th
   }
 });
 
-test("a picture that arrives during a composition goes in when it ends", async () => {
-  await mount();
-  await page.type("ab");
-  await ime("に");
-  await page.eval("cf.field().insertAtom('p1'); true");
-  assert.equal(await page.eval("cf.field().draft().markers.length"), 0);
-  await commit("日");
-  await page.until("cf.seen().composing.length === 2");
-  assert.deepEqual(await page.eval("cf.field().draft().markers"), ["p1"]);
-});
-
 test("a composer that is not ready takes no edit: the field is not editable, and a paste, a cut or a drop of text or of a file does nothing", async () => {
   await mount({ editable: false });
   assert.equal(await page.eval("document.querySelector('.pd-field').isContentEditable"), false);
@@ -468,50 +447,33 @@ test("a text over the mark limit is refused whole and the field is left as it wa
   assert.equal((await seen()).refused.length, 1);
 });
 
-test("copy writes the selection with a chip as [Image N] and changes nothing; cut writes it and takes it out, an undo brings it back", async () => {
+test("copy writes the selection and changes nothing; cut writes it and takes it out, an undo brings it back", async () => {
   await mount();
-  await page.type("ab");
-  await page.eval("cf.field().insertAtom('p1'); true");
-  await page.type("cd");
+  await page.type("abcd");
   await page.selectAll();
-  assert.equal((await send("copy")).copied, "ab[Image 1]cd");
-  assert.equal(await text(), "ab￼cd");
+  assert.equal((await send("copy")).copied, "abcd");
+  assert.equal(await text(), "abcd");
   const cut = await send("cut");
-  assert.equal(cut.copied, "ab[Image 1]cd");
+  assert.equal(cut.copied, "abcd");
   assert.equal(await text(), "");
   await page.press("z", ["meta"]);
-  assert.equal(await text(), "ab￼cd");
+  assert.equal(await text(), "abcd");
 });
 
-test("a chip is one character: Backspace after it takes it whole and an undo brings it back with its marker", async () => {
+test("a drop of text lands at the point, and a dropped file goes to the card and leaves the text and the caret as they were", async () => {
   await mount();
-  await page.type("a");
-  await page.eval("cf.field().insertAtom('p1'); true");
-  assert.deepEqual((await page.eval<{ markers: string[] }>("cf.field().draft()")).markers, ["p1"]);
-  await page.press("Backspace");
-  assert.deepEqual((await page.eval<{ markers: string[] }>("cf.field().draft()")).markers, []);
-  await page.press("z", ["meta"]);
-  assert.deepEqual((await page.eval<{ markers: string[] }>("cf.field().draft()")).markers, ["p1"]);
-});
-
-test("a drop of text lands at the point, a point on a chip at its near edge, and a dropped file goes to the card", async () => {
-  await mount();
-  await page.type("ab");
-  await page.eval("cf.field().insertAtom('p1'); true");
-  await page.type("cd");
-  const chip = await page.eval<{ x: number; y: number; left: number; width: number }>(
-    "cf.chipCentre(0)",
-  );
-  await send("drop", { types: { "text/plain": "L" }, x: chip.left + 1, y: chip.y });
-  assert.equal(await text(), "abL￼cd");
-  const moved = await page.eval<{ x: number; y: number; left: number; width: number }>(
-    "cf.chipCentre(0)",
-  );
-  await send("drop", { types: { "text/plain": "R" }, x: moved.left + moved.width - 1, y: moved.y });
-  assert.equal(await text(), "abL￼Rcd");
-  await send("drop", { files: ["x.pdf"], x: moved.left, y: moved.y });
+  await page.type("abcd");
+  const end = await page.eval<{ x: number; y: number }>("cf.endPoint()");
+  await send("drop", { types: { "text/plain": "L" }, x: end.x, y: end.y });
+  assert.equal(await text(), "abcdL");
+  // The caret is where the owner left it, not where the file fell.
+  await page.eval("cf.placeSelection(0, 1); true");
+  await page.until("cf.field().caret()?.offset === 1");
+  await send("drop", { files: ["x.pdf"], x: end.x, y: end.y });
   assert.deepEqual((await seen()).files, ["x.pdf"]);
-  assert.equal(await text(), "abL￼Rcd");
+  assert.equal(await text(), "abcdL");
+  assert.equal(await page.eval("cf.field().caret()?.offset"), 1);
+  assert.equal(await page.eval("getSelection().anchorOffset"), 1);
 });
 
 test("an input method: its commit is one model edit and one undo step, and the field is not drawn again while it composes", async () => {
@@ -585,19 +547,14 @@ test("Return while an input method composes sends nothing and adds no line", asy
 
 test("a draft is given as the card holds it: restored reads Markdown, typed does not, and the same draft again changes nothing", async () => {
   await mount();
-  await page.eval("cf.field().setDraft({ text: '**b** x', markers: [] }); true");
+  await page.eval("cf.field().setDraft({ text: '**b** x' }); true");
   assert.equal(await page.eval("document.querySelectorAll('.pd-field strong').length"), 1);
-  await page.eval("cf.field().setDraft({ text: '**b** x', markers: [] }, true); true");
+  await page.eval("cf.field().setDraft({ text: '**b** x' }, true); true");
   // The same text is the draft already held: it is not read again, so the marks stay.
   assert.equal(await page.eval("document.querySelectorAll('.pd-field strong').length"), 1);
-  await page.eval("cf.field().setDraft({ text: '**b**!', markers: [] }, true); true");
+  await page.eval("cf.field().setDraft({ text: '**b**!' }, true); true");
   assert.equal(await page.eval("document.querySelectorAll('.pd-field strong').length"), 0);
   assert.equal(await text(), "**b**!");
-  await page.eval("cf.field().setDraft({ text: 'a\\uFFFCb\\uFFFC', markers: ['p1'] }); true");
-  assert.deepEqual((await page.eval<{ markers: unknown[] }>("cf.field().draft()")).markers, [
-    "p1",
-    undefined,
-  ]);
   assert.equal((await page.eval<{ canUndo: boolean }>("cf.field().state()")).canUndo, false);
 });
 
@@ -626,30 +583,6 @@ test("an empty field says its words by a class and an attribute, never as text, 
       "getComputedStyle(document.querySelector('.pd-field'), '::before').content",
     ),
     /Message #general/,
-  );
-});
-
-test("a chip says its number in the text and shows its picture when the card has it; the label follows a picture on the first line down", async () => {
-  await mount({ label: true, pictures: { p2: "app://main/thumb.png" } });
-  await page.eval("cf.field().insertAtom('p1'); cf.field().insertAtom('p2'); true");
-  assert.equal(await page.eval("document.querySelector('.pd-chip').textContent"), "Image 1");
-  assert.equal(
-    await page.eval("document.querySelectorAll('.pd-chip')[1].firstElementChild.alt"),
-    "Image 2",
-  );
-  assert.equal(
-    await page.eval("document.querySelector('.pd-label').classList.contains('tall')"),
-    true,
-  );
-  await page.eval("cf.field().removeAtom('p1'); true");
-  assert.equal(
-    await page.eval("document.querySelector('.pd-chip').firstElementChild.alt"),
-    "Image 1",
-  );
-  await page.eval("cf.field().setDraft({ text: 'plain', markers: [] }); true");
-  assert.equal(
-    await page.eval("document.querySelector('.pd-label').classList.contains('tall')"),
-    false,
   );
 });
 

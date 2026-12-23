@@ -89,10 +89,17 @@ The functions of this page:
 
 ## Images in place, the bot's part (issue #389): an image goes into the prompt right after the text before the place the prompt's `images` give (an `at` and the image's `sha256`); an entry that matches no image is dropped alone, and a malformed key reads as absent
 
-- Test suite: `test/chat/relay/attachments.test.ts`, `test/chat/relay/inbound-attachments.test.ts`, `test/protocol/content-vectors/prompt-images-content.json`
+- Test suite: `test/chat/relay/attachments.test.ts`, `test/chat/relay/inbound-attachments.test.ts`, `test/desktop/reading/message.test.ts`, `test/protocol/content-vectors/prompt-images-content.json`
 - Probe: by hand: the terminal's own order of text and images in a prompt was not measured
 - Rests on:
-- By hand: The app writes `images` ([the composer attaches files and pictures](desktop-composer.md#the-electron-apps-composer-attaches-files-and-pictures)); not run against a real bot
+- By hand: The app wrote this form until #585 and no longer writes it; the bot still reads it from an older app. Not run against a real bot
+
+## Images with no place in the text, the bot's and the reader's part (issue #585): a list of `images` with no `at` gives the order of the images, and the bot writes `[Image N]` before each
+
+- Test suite: `test/chat/relay/attachments.test.ts`, `test/chat/relay/inbound-attachments.test.ts`, `test/desktop/reading/message.test.ts`, `test/desktop/link/writers.test.ts`, `test/desktop/host-interface.test.ts`, `test/desktop/composer/drafts.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/card.window.ts`, `test/protocol/content-vectors/prompt-images-content.json`
+- Probe: by hand: the terminal's own order of text and images in a prompt was not measured
+- Rests on:
+- By hand: The app writes this form and no other ([the composer attaches files and pictures](desktop-composer.md#the-electron-apps-composer-attaches-files-and-pictures)): the images are the thumbnails above the field, in the order of the row, and the text carries no word for them. Not run against a real bot
 
 ## Background tasks of every kind: their line, the list of what still runs, each task's end line and Claude Code's report; the reply rests, its stream stopped with no turn-end message, until every task it started has ended and been reported
 

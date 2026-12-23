@@ -2,11 +2,12 @@
  * The field's events on the real page (plan 12.6, U5c; probe C's `c-input`): each is read, the rules of `editor.ts` decide, and the
  * model changes. `beforeinput` is cancelled and turned into an operation, except while an input method composes, when the page
  * rewrites nothing and takes the engine's text at `compositionend` (a `compositionend` on a field that is no longer editable is an abort: nothing is committed). A paste or a drop of files goes to the card through the port and
- * never into the field's DOM; text goes in through the model. No clipboard is read but the event's own `DataTransfer`.
+ * never into the field's DOM; text goes in through the model. No clipboard is read but the event's own `DataTransfer`. A drag is heard on
+ * the `zone` (the card around the field, the field itself where it has none): a file dropped anywhere on the zone is what a paste of it is,
+ * at the caret, and at the point where it lands when that is on the field; a text is taken on the field alone.
  */
 import {
   beforeInputVerdict,
-  dropEdge,
   dropEffect,
   type Editor,
   type FieldKey,
@@ -17,14 +18,14 @@ import {
   withNeighbours,
 } from "./editor.ts";
 import { collapsed, ordered, type Pos, samePos, sel } from "./model.ts";
-import { CHIP_ATTRIBUTE, type Renderer } from "./render.ts";
+import type { Renderer } from "./render.ts";
 import { fromDom, readSelection } from "./selection.ts";
 
 /** What the events ask of the card. */
 export interface InputPort {
   /** Answers true when the card used the key (it picked a bot, sent, took the suggestion, removed the label): the field then does nothing with it. */
   key(key: FieldKey): boolean;
-  /** Files pasted or dropped, with the caret where they go; the card reads them and puts a chip in with `insertAtom`. */
+  /** Files pasted or dropped; the card reads them and holds them in its row of attachments. */
   files(files: readonly File[]): void;
   /** Whether a whole text is refused, for a Character past the mark limit or a draft past the bound main keeps; the card tells the owner itself. */
   refuses?(text: string): boolean;
@@ -32,14 +33,13 @@ export interface InputPort {
   moved?(): void;
 }
 
-const indexIn = (n: Node): number => Array.prototype.indexOf.call(n.parentNode?.childNodes, n);
-
 /** Binds the field's events to `root`; the answer takes every one of them off again. */
 export function bindInput(
   root: HTMLElement,
   editor: Editor,
   renderer: Renderer,
   port: InputPort,
+  zone: HTMLElement = root,
 ): () => void {
   const off = new AbortController();
   const { signal } = off;
@@ -65,13 +65,8 @@ export function bindInput(
     return ordered(sel(a, b));
   };
 
-  /** The model position of a point of the page; a point on a chip is its near edge. */
+  /** The model position of a point of the page. */
   const dropPoint = (x: number, y: number): Pos | null => {
-    const chip = document.elementFromPoint(x, y)?.closest(`[${CHIP_ATTRIBUTE}]`);
-    if (chip?.parentNode && root.contains(chip)) {
-      const before = fromDom(renderer, chip.parentNode, indexIn(chip));
-      if (before) return dropEdge(x, chip.getBoundingClientRect(), before);
-    }
     const caret = document.caretPositionFromPoint?.(x, y);
     if (caret) return fromDom(renderer, caret.offsetNode, caret.offset);
     const range = document.caretRangeFromPoint?.(x, y);
@@ -145,34 +140,42 @@ export function bindInput(
     e.preventDefault();
     if (editor.composing || !root.isContentEditable) return;
     sync();
-    // An empty text is written too, as a copy of chips with no marker writes one; null means nothing was cut.
+    // Null means nothing was cut.
     const text = editor.cut();
     if (text !== null) e.clipboardData?.setData("text/plain", text);
   });
 
+  /** Whether a drag event is over the field, where a text may land; elsewhere on the zone only a file is taken. */
+  const overField = (e: DragEvent): boolean => e.target instanceof Node && root.contains(e.target);
+
+  /** Whether the zone takes this drag at all: over the field anything, off it only a drag of files. `dragover` and `drop` ask the same, so a drag shown as accepted is one that drops. */
+  const takesDrop = (e: DragEvent): e is DragEvent & { dataTransfer: DataTransfer } =>
+    e.dataTransfer != null && (overField(e) || e.dataTransfer.types.includes("Files"));
+
   on<DragEvent>(root, "dragstart", (e) => e.dataTransfer?.setData(ownDrag, ""));
-  on<DragEvent>(root, "dragover", (e) => {
+  on<DragEvent>(zone, "dragover", (e) => {
     // A field that takes no edit, or composes, takes no drop: the pointer shows it, and no `drop` comes.
-    if (editor.composing || !root.isContentEditable || !e.dataTransfer) return;
+    if (editor.composing || !root.isContentEditable || !takesDrop(e)) return;
     const effect = dropEffect(e.dataTransfer.effectAllowed);
     if (effect === "none") return;
     e.preventDefault();
     e.dataTransfer.dropEffect = effect;
   });
-  on<DragEvent>(root, "drop", (e) => {
+  on<DragEvent>(zone, "drop", (e) => {
+    if (!takesDrop(e)) return;
     e.preventDefault();
     // A field that takes no edit (the composer is not ready) takes no drop either, a file included.
-    if (editor.composing || !root.isContentEditable || !e.dataTransfer) return;
+    if (editor.composing || !root.isContentEditable) return;
     if (e.dataTransfer.types.includes(ownDrag)) return;
     const files = [...e.dataTransfer.files];
     const got = pasted(files, e.dataTransfer.getData("text/plain"));
-    if (got.is === "none") return;
-    const at = dropPoint(e.clientX, e.clientY);
+    const inside = overField(e);
+    if (got.is === "none" || (!inside && got.is === "text")) return;
     if (got.is === "files") {
-      if (at) editor.moveTo(at);
       port.files(files);
       return;
     }
+    const at = inside ? dropPoint(e.clientX, e.clientY) : null;
     if (at) editor.moveTo(at);
     if (!insertRefused(got.text)) editor.paste(got.text);
   });

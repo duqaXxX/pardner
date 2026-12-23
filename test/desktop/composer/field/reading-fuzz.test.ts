@@ -87,7 +87,7 @@ function act(next: (n: number) => number, st: FieldState): FieldState {
     case 8:
       return ops.setLink(st, ADDRESSES[next(3)] as never);
     case 9:
-      return ops.insertAtom(st, `pic-${next(1000)}`);
+      return ops.insertText(st, piece());
     case 10:
       return ops.selectAll(st);
     default: {
@@ -96,9 +96,6 @@ function act(next: (n: number) => number, st: FieldState): FieldState {
     }
   }
 }
-
-const atomsOf = (d: Doc): string[] =>
-  d.blocks.flatMap((b) => b.runs.flatMap((r) => (r.atom === undefined ? [] : [r.atom])));
 
 /** The lines the message view's reader draws for `markdown`, or null when it refuses or draws a table. */
 function viewLines(markdown: string): string[] | null {
@@ -128,12 +125,10 @@ test("2,000 seeded runs of 25 steps: what the field writes, the reader gives bac
       steps++;
       const markdown = serialize(st.doc);
       const where = `run ${run} step ${i}: ${JSON.stringify(markdown)}`;
-      const markers = atomsOf(st.doc);
-      const back = restored(markdown, markers);
+      const back = restored(markdown);
       assert.deepEqual(wellFormed({ doc: back, sel: sel(pos(0, 0)), pending: null }), [], where);
       assert.equal(serialize(back), markdown, where);
-      assert.deepEqual(atomsOf(back), markers, where);
-      const read = parse(markdown, markers);
+      const read = parse(markdown);
       if (serialize(read) !== markdown) continue;
       rich++;
       // The view writes a hidden code point or a blank of code as a number: a display change the field does not make.

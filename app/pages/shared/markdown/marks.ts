@@ -42,6 +42,11 @@ export function characters(text: string): string[] {
   return Array.from(GRAPHEMES.segment(text), (part) => part.segment);
 }
 
+/** Whether the first Character of `text` is `char` alone: a mark on it makes another Character. */
+export const startsWithAlone = (text: string, char: string): boolean =>
+  text.startsWith(char) &&
+  GRAPHEMES.segment(text.slice(0, 64))[Symbol.iterator]().next().value?.segment === char;
+
 /** Whether `text` holds more than `limit` Characters; stops counting at the first one past it. */
 export function exceedsCharacters(text: string, limit: number): boolean {
   if (text.length <= limit) return false;

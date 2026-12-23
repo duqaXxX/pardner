@@ -1,6 +1,6 @@
 /**
  * The page's memory rule (plan 3): what the reading model's files may name. No `console` line, no global kept, no request of the host
- * beyond the five of the reading, no value imported from `src/` (its types only), no engine storage.
+ * beyond the five of the reading, no value imported from `src/` (its types only, and the one reader of a message's `images`), no engine storage.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -10,6 +10,9 @@ import { blank } from "../../support/source-scan.ts";
 
 const FOLDER = join(import.meta.dirname, "..", "..", "..", "app", "pages", "shared", "reading");
 const HOST_CALLS = new Set(["onReading", "onDevices", "page", "floor", "drop"]);
+// The one value the model may take from `src/`: the reader of a message's `images` (#585), which the bot reads by too. It is a pure function of its
+// argument, with no state, no console and no storage, so the rule's reason holds: decrypted text is kept and logged nowhere.
+const ALLOWED_SRC = /(?:^|\/)src\/protocol\/image-list\.ts$/;
 
 const sources = () =>
   readdirSync(FOLDER)
@@ -39,7 +42,8 @@ const refusals = (name: string, text: string): string[] => {
   ];
   for (const door of doors)
     for (const [, specifier] of text.matchAll(door))
-      if (/(?:^|\/)src\//.test(specifier as string)) found.push(`value import ${specifier}`);
+      if (/(?:^|\/)src\//.test(specifier as string) && !ALLOWED_SRC.test(specifier as string))
+        found.push(`value import ${specifier}`);
   if (/\bimport\s*\(/.test(names)) found.push("dynamic import");
   return found.map((what) => `${name}: ${what}`);
 };
@@ -53,6 +57,19 @@ test("the rules refuse what they name", () => {
   assert.deepEqual(refusals("a.ts", 'import { toHex } from "../../../../src/protocol/bytes.ts";'), [
     "a.ts: value import ../../../../src/protocol/bytes.ts",
   ]);
+  // The reader of `images` is the one value allowed from `src/`; any other file of the protocol is still refused.
+  const reader = "../../../../src/protocol/image-list.ts";
+  assert.deepEqual(refusals("a.ts", `import { readImageList } from "${reader}";`), []);
+  for (const other of [
+    "../../../../src/protocol/image-list-more.ts",
+    "../../../../src/protocol/sub/image-list.ts",
+    "../../../../src/protocol/image-list.ts.js",
+    "../../../../src/chat/image-list.ts",
+    "../../../../src/protocol/bytes.ts",
+  ])
+    assert.deepEqual(refusals("a.ts", `import { x } from "${other}";`), [
+      `a.ts: value import ${other}`,
+    ]);
   assert.deepEqual(
     refusals("a.ts", 'import type { MessageView } from "../../../../src/protocol/index.ts";'),
     [],

@@ -74,13 +74,19 @@ export function conversation(): ReadingState {
 export const CHANNEL_PLACE: Place = { channel: CHANNEL_ID };
 export const threadPlace = (thread: string): Place => ({ channel: CHANNEL_ID, thread });
 
+/** What a field says of a draft when the caret is of no matter to the test: block 0's line (up to the first line break, which is kept when a block follows) and none. */
+export const shows = <D extends { text: string }>(draft: D) => ({
+  first: draft.text.slice(0, draft.text.indexOf("\n") + 1 || draft.text.length),
+  caret: null,
+  ...draft,
+});
+
 export function context(place: Place = CHANNEL_PLACE, more: Partial<Context> = {}): Context {
   return { place, reading: conversation(), devices: devices(), ...more };
 }
 
 export const draft = (text: string, more: Partial<Draft> = {}): Draft => ({
   text,
-  markers: [],
   pieces: [],
   ...more,
 });

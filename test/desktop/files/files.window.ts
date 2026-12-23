@@ -67,28 +67,28 @@ const pictures = (n = 1) =>
   page.until(
     `document.images.length === ${n} && [...document.images].every((i) => i.complete && i.naturalWidth > 0)`,
   );
-/** The parts of a message's files in the order drawn: `image` for an image's row, `card` for a card of its own. */
+/** The parts of a message's files in the order drawn: `images` for a row of thumbnails, `card` for a card of its own. */
 const parts = () =>
   page.eval<string[]>(
     `[...document.querySelector(".pd-files").children].map((el) =>
-      el.classList.contains("pd-image-row") ? "image" : "card")`,
+      el.classList.contains("pd-thumbs") ? "images" : "card")`,
   );
 
 // MARK: a person's files
 
 test("an image and a PDF are a picture and a card in body order, and the image alone is fetched", async () => {
   await show({ kind: "message", files: [shot, pdf] });
-  assert.deepEqual(await parts(), ["image", "card"]);
+  assert.deepEqual(await parts(), ["images", "card"]);
   await askedFor(1);
   await give(picture, FLAG);
   await pictures();
   assert.deepEqual(await asked(), [picture], "the PDF waits for a click");
-  assert.deepEqual(await texts(".pd-file-name"), ["shot.png", "report.pdf"]);
-  assert.deepEqual(await texts(".pd-file-size"), ["113 bytes", "113 bytes"]);
+  assert.deepEqual(await texts(".pd-file-name"), ["report.pdf"], "a thumbnail has no name line");
+  assert.deepEqual(await texts(".pd-file-size"), ["113 bytes"]);
   assert.equal(await count(".pd-files > .pd-file-card svg"), 1, "an icon and no picture of a page");
 
   await show({ kind: "message", files: [pdf, shot] });
-  assert.deepEqual(await parts(), ["card", "image"]);
+  assert.deepEqual(await parts(), ["card", "images"]);
 });
 
 test("images around a card keep the body's order, and the type alone makes an image", async () => {
@@ -102,10 +102,11 @@ test("images around a card keep the body's order, and the type alone makes an im
       info("05".repeat(32), "d.heic", "image/heic"),
     ],
   });
-  assert.deepEqual(await parts(), ["image", "image", "card", "image", "card"]);
-  // The rows are taller than the window while they load: each is fetched once it is looked at.
+  assert.deepEqual(await parts(), ["images", "card", "images", "card"]);
+  assert.equal(await count(".pd-thumbs:first-child .pd-thumb"), 2, "a run of images is one row");
+  // The boxes are taller than the window may be: each is fetched once it is looked at.
   for (let row = 0; row < 3; row++) {
-    await page.eval(`document.querySelectorAll(".pd-image-row")[${row}].scrollIntoView()`);
+    await page.eval(`document.querySelectorAll(".pd-thumb")[${row}].scrollIntoView()`);
     await askedFor(row + 1);
   }
   assert.deepEqual((await asked()).sort(), [picture, second, third]);
@@ -129,18 +130,16 @@ test("with nowhere to open it, a card and a picture are no button and keep the a
   await show({ kind: "message", files: [shot, pdf] });
   await give(picture, FLAG);
   await pictures();
-  assert.equal(await count("button"), 1, "the name line, which folds");
-  assert.equal(await count("button.pd-image-name"), 1);
+  assert.equal(await count("button"), 0, "no name line to fold: the image is a thumbnail");
   assert.equal(await page.style(".pd-files > .pd-file-card", "cursor"), "auto");
   assert.equal(await page.style(".pd-file-picture", "cursor"), "auto");
-  assert.equal(await page.style("button.pd-image-name", "cursor"), "pointer");
 });
 
 test("an image the relay no longer holds is the file's card with its name and size", async () => {
   await show({ kind: "message", files: [shot] });
-  await there(".pd-image-box");
+  await there(".pd-thumb-box");
   await give(picture, "gone");
-  await there(".pd-image-box", 0);
+  await there(".pd-thumb-box", 0);
   assert.deepEqual(await texts(".pd-file-card .pd-file-name"), ["shot.png"]);
   assert.deepEqual(await texts(".pd-file-card .pd-file-size"), ["113 bytes"]);
   assert.equal(await count("img"), 0);
@@ -306,13 +305,89 @@ test("a folded row that is loading again is its name line alone", async () => {
   assert.ok((await size(".pd-image-row"))[1] < 30);
 });
 
-test("a person's image folds by the same name line", async () => {
+test("a person's image has no name line and nothing to fold", async () => {
   await show({ kind: "message", files: [shot] });
   await give(picture, FLAG);
   await pictures();
-  await page.click("button.pd-image-name");
-  await there("img", 0);
-  assert.equal(await label(), "Show image");
+  assert.equal(await count(".pd-image-name"), 0);
+  assert.equal(await count(".pd-image-row"), 0);
+});
+
+// MARK: a person's images as thumbnails
+
+/** The box of every `img`: its top and its size, to the pixel. */
+const boxes = () =>
+  page.eval<{ top: number; width: number; height: number }[]>(
+    `[...document.images].map((i) => { const r = i.getBoundingClientRect();
+      return { top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; })`,
+  );
+
+test("a message's images are thumbnails at most 160 high that keep their ratio, a single one too", async () => {
+  await show({ kind: "message", files: [shot] });
+  assert.deepEqual(await size(".pd-thumb-box"), [160, 160], "the grey box while it loads");
+  await give(picture, { png: [640, 640] });
+  await pictures();
+  assert.deepEqual(await size(".pd-file-picture"), [160, 160]);
+  await show({ kind: "message", files: [info(second, "tall.png", "image/png")] });
+  await give(second, { png: [400, 1500] });
+  await pictures();
+  assert.deepEqual(await size(".pd-file-picture"), [43, 160]);
+  await show({ kind: "message", files: [info(third, "small.png", "image/png")] });
+  await give(third, FLAG);
+  await pictures();
+  assert.deepEqual(await size(".pd-file-picture"), [64, 32], "a small one is not stretched");
+});
+
+test("three images are one row, the fourth and fifth wrap under it", async () => {
+  const blobs = [picture, second, third, "05".repeat(32), "06".repeat(32)];
+  await show({ kind: "message", files: blobs.map((blob) => info(blob, "s.png", "image/png")) });
+  for (const blob of blobs) await give(blob, { png: [640, 640] });
+  await pictures(5);
+  const all = await boxes();
+  assert.ok(all.every((box) => box.height <= 160));
+  assert.deepEqual(
+    all.map((box) => box.top === all[0]?.top),
+    [true, true, true, false, false],
+    "three fit in 600 points (160 wide, 8 between), a fourth would need 664",
+  );
+  const [, row] = await size(".pd-thumbs");
+  assert.equal(row, 160 * 2 + 8, "two rows and the gap between");
+});
+
+test("a very wide image stays inside the row's width, with its ratio and under 160 high", async () => {
+  await show({ kind: "message", files: [shot, info(second, "b.png", "image/png")] });
+  await give(picture, { png: [3000, 100] });
+  await give(second, FLAG);
+  await pictures(2);
+  const edge = await page.eval<number>(
+    "document.querySelector('.pd-thumbs').getBoundingClientRect().right",
+  );
+  const [wide] = await boxes();
+  assert.ok(wide && wide.width <= 600 && wide.height <= 160);
+  assert.ok(Math.abs((wide?.width ?? 0) / (wide?.height ?? 1) - 30) < 0.6);
+  const right = await page.eval<number>(
+    "Math.max(...[...document.images].map((i) => i.getBoundingClientRect().right))",
+  );
+  assert.ok(right <= edge + 0.5, `${right} past ${edge}`);
+});
+
+test("a thumbnail says its name and size on hover and opens its own blob with a click", async () => {
+  await show({
+    kind: "message",
+    files: [shot, info(second, "b.png", "image/png", 2048)],
+    opener: true,
+  });
+  await give(picture, FLAG);
+  await give(second, FLAG);
+  await pictures(2);
+  assert.deepEqual(await page.eval("[...document.images].map((i) => i.title)"), [
+    "shot.png (113 bytes)",
+    "b.png (2 KB)",
+  ]);
+  await page.click(".pd-thumb:nth-child(2) .pd-file-picture");
+  await page.until("__opened.length === 1");
+  assert.deepEqual(await opened(), [[second, "b.png"]]);
+  assert.equal(await page.style(".pd-file-picture", "cursor"), "pointer");
 });
 
 // MARK: a row reused for another file
@@ -379,10 +454,10 @@ test("a call's images are a row of thumbnails, whatever their names, at most 160
     [64, 32],
     "a small one is not stretched",
   );
-  assert.equal(await page.style(".pd-call-images", "column-gap"), "8px");
+  assert.equal(await page.style(".pd-thumbs", "column-gap"), "8px");
 });
 
-test("wide thumbnails share the row's width and none leaves it", async () => {
+test("wide thumbnails of a call wrap and none leaves the row's width", async () => {
   const blobs = [picture, second, third];
   await show({ kind: "call", files: blobs.map((blob) => info(blob, "w.png")), opener: true });
   for (const blob of blobs) await give(blob, { png: [640, 160] });
@@ -391,11 +466,13 @@ test("wide thumbnails share the row's width and none leaves it", async () => {
     "Math.max(...[...document.images].map((i) => i.getBoundingClientRect().right))",
   );
   const edge = await page.eval<number>(
-    "document.querySelector('.pd-call-images').getBoundingClientRect().right",
+    "document.querySelector('.pd-thumbs').getBoundingClientRect().right",
   );
   assert.ok(right <= edge + 0.5, `${right} past ${edge}`);
   const [width, height] = await size("img");
   assert.ok(Math.abs(width / height - 4) < 0.1, `${width} x ${height} keeps its ratio`);
+  const tops = new Set((await boxes()).map((box) => Math.round(box.top)));
+  assert.equal(tops.size, 3, "each is wider than half the row, so each has a row of its own");
 });
 
 test("a call's thumbnail opens with the name the call's path gives it", async () => {
@@ -442,9 +519,14 @@ test("a hostile name is text: no element made, direction controls written out, d
   });
   await give(picture, FLAG);
   await pictures();
-  assert.deepEqual(await texts(".pd-file-name"), [marked, marked]);
+  assert.deepEqual(
+    await texts(".pd-file-name"),
+    [marked],
+    "the card's: a thumbnail has no name line",
+  );
   assert.equal(await count("img"), 1, "the fetched picture alone");
   assert.equal(await attribute(page, "img", "alt"), marked);
+  assert.equal(await attribute(page, "img", "title"), `${marked} (113 bytes)`);
   assert.equal(await page.style(".pd-file-name", "unicode-bidi"), "isolate");
   assert.deepEqual(await page.eval("__hits"), []);
   assert.deepEqual(await problems(page), []);
@@ -463,7 +545,7 @@ test("the card and the picture take the tokens' colours in the dark theme too", 
   await page.eval("document.documentElement.dataset.theme = 'dark'");
   await show({ kind: "message", files: [shot, pdf] });
   assert.equal(
-    await page.style(".pd-image-box", "background-color"),
+    await page.style(".pd-thumb-box", "background-color"),
     await computed(page, "background-color", "var(--color-surface)"),
   );
   assert.equal(
@@ -473,7 +555,7 @@ test("the card and the picture take the tokens' colours in the dark theme too", 
 });
 
 test("the name line answers the keyboard", async () => {
-  await show({ kind: "message", files: [shot] });
+  await show({ kind: "bot", files: [shot] });
   await give(picture, FLAG);
   await pictures();
   await page.eval("document.querySelector('button.pd-image-name').focus()");
@@ -487,8 +569,10 @@ test("in a slot that gives its children no width, the files still take the colum
     `void Object.assign(document.getElementById("root").style,
       { display: "flex", flexDirection: "column", alignItems: "flex-start" })`,
   );
-  await show({ kind: "message", files: [shot] });
+  await show({ kind: "bot", files: [shot] });
   assert.deepEqual(await size(".pd-image-box"), [600, 360]);
+  await show({ kind: "message", files: [shot] });
+  assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
   await show({ kind: "call", files: [info(second, "a.png"), info(third, "b.png")] });
   assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
 });

@@ -15,6 +15,7 @@ import type {
   PlaceRef,
   Results,
 } from "../../../app/host-interface.ts";
+import type { Pos } from "../../../app/pages/composer/field/model.ts";
 import { SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
 import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import type { Controller } from "../../../app/pages/composer/view/controller.ts";
@@ -29,13 +30,13 @@ import {
   MINE,
   MINI,
   STUDIO,
+  shows,
   threadPlace,
 } from "./rig.ts";
 import { withBound, withProfile } from "./world.ts";
 
 const state = (over: Partial<DraftState> = {}): DraftState => ({
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],
@@ -190,7 +191,7 @@ const settle = () => new Promise<void>((done) => setImmediate(done));
 
 /** What the field announces for a draft: the thunk the controller reads in its frame, and whether the field is blank. */
 const say = (text: string, label?: string) => ({
-  read: () => ({ text, markers: [], ...(label && { label }) }),
+  read: () => shows({ text, ...(label && { label }) }),
   empty: text === "",
 });
 
@@ -222,7 +223,7 @@ test("typing is set to the main process once for each frame, with the generation
   r.frame();
   await settle();
   assert.deepEqual(r.called("setDraft"), [
-    { place: CHANNEL_PLACE, generation: 4, text: "hel", label: id(MINI), markers: [] },
+    { place: CHANNEL_PLACE, generation: 4, text: "hel", label: id(MINI) },
   ]);
   r.frame();
   await settle();
@@ -1070,7 +1071,7 @@ function counted(text: string) {
     change: {
       read: () => {
         reads.count += 1;
-        return { text, markers: [] };
+        return shows({ text });
       },
       empty: text === "",
     },
@@ -1162,16 +1163,77 @@ const named = (r: Rig) => {
   });
 };
 
-test("a typed `@name ` becomes the label and the rest is given back to the field as Markdown", async () => {
+/**
+ * A field of one line as far as a mention goes: it announces its text with the caret, and takes out the `@name` or types the `@` it is asked to, as the
+ * real field does (an edit the controller hears like any other). `composing` is an input method holding text, which takes no edit from the card.
+ */
+function lineField(controller: Controller, text = "") {
+  let line = text;
+  let offset = text.length;
+  let composing = false;
+  const announce = () =>
+    controller.edit({
+      read: () => ({
+        text: line,
+        first: line,
+        caret: composing ? null : { block: 0, line, offset },
+      }),
+      empty: line === "",
+    });
+  const field = {
+    cuts: [] as { from: Pos; to: Pos }[],
+    get line() {
+      return line;
+    },
+    get offset() {
+      return offset;
+    },
+    compose(on: boolean) {
+      composing = on;
+    },
+    /** The owner typed `next`, the caret at `at` (the end by default). */
+    type(next: string, at = next.length) {
+      line = next;
+      offset = at;
+      announce();
+    },
+    /** The caret moved with no edit: the part tells the controller. */
+    move(at: number) {
+      offset = at;
+      controller.caret({ block: 0, line, offset });
+    },
+    cut(from: Pos, to: Pos) {
+      if (composing) return false;
+      field.cuts.push({ from, to });
+      line = line.slice(0, from.o) + line.slice(to.o);
+      offset = offset >= to.o ? offset - (to.o - from.o) : from.o;
+      announce();
+      return true;
+    },
+    insert(typed: string) {
+      if (composing) return false;
+      line = line.slice(0, offset) + typed + line.slice(offset);
+      offset += typed.length;
+      announce();
+      return true;
+    },
+  };
+  controller.bindField(field);
+  return field;
+}
+
+test("a typed `@name ` becomes the label and the field takes the @name out, the rest staying where it is", async () => {
   const r = rig();
   named(r);
   const controller = await r.of();
+  const field = lineField(controller);
   const before = controller.get().revision;
-  controller.edit(say("@mini fix **it**"));
+  field.type("@mini fix **it**");
   r.frame();
   const now = controller.get();
   assert.deepEqual([now.label, now.text, now.typed], [id(MINI), "fix **it**", false]);
-  assert.equal(now.revision, before + 1, "the field draws the rest again");
+  assert.equal(now.revision, before, "the field made the cut itself: nothing is drawn again");
+  assert.deepEqual(field.cuts, [{ from: { b: 0, o: 0 }, to: { b: 0, o: 6 } }]);
   await settle();
   assert.deepEqual(
     r.called("setDraft").map((c) => [c.text, c.label]),
@@ -1180,50 +1242,204 @@ test("a typed `@name ` becomes the label and the rest is given back to the field
   );
 });
 
-test("a name that is no whole bot's, and a thread's `@`, stay text", async () => {
+test("a mention in the middle of a text is made by a Space after the whole name and by nothing the text says", async () => {
   const r = rig();
   named(r);
   const controller = await r.of();
-  controller.edit(say("@min fix"));
+  const field = lineField(controller);
+  // Typed, or pasted, after text: the name and its space stay text.
+  field.type("fix @mini it", 10);
+  r.frame();
+  assert.deepEqual([controller.get().label, controller.get().text], [undefined, "fix @mini it"]);
+  field.type("fix it, then @studio go");
+  r.frame();
+  assert.deepEqual(
+    [controller.get().label, controller.get().text],
+    [undefined, "fix it, then @studio go"],
+  );
+  // The owner's Space, asked of the card at the keystroke, picks it.
+  field.type("fix @mini");
+  assert.equal(controller.listKey({ key: " " }), true, "the card takes the Space");
+  assert.deepEqual([controller.get().label, controller.get().text], [id(MINI), "fix "]);
+  assert.equal(field.line, "fix ", "the field took the @name out and no space was typed");
+  // A second mention replaces the label.
+  field.type("fix @studio");
+  assert.equal(controller.listKey({ key: " " }), true);
+  assert.deepEqual([controller.get().label, controller.get().text], [id(STUDIO), "fix "]);
+  // Not a whole name: the card leaves the Space to the field.
+  field.type("fix @stu");
+  assert.equal(controller.listKey({ key: " " }), false);
+  assert.equal(controller.get().label, id(STUDIO));
+});
+
+test("a name that is no whole bot's, an email address and a thread's `@` stay text", async () => {
+  const r = rig();
+  named(r);
+  const controller = await r.of();
+  const field = lineField(controller);
+  field.type("@min fix");
   controller.flush();
   assert.deepEqual([controller.get().label, controller.get().text], [undefined, "@min fix"]);
+  field.type("write to me@mini now");
+  controller.flush();
+  assert.deepEqual(
+    [controller.get().label, controller.get().text],
+    [undefined, "write to me@mini now"],
+  );
+  assert.equal(controller.listKey({ key: "Enter" }), false, "an @ inside a word opens no list");
   const thread = await r.of(threadPlace(MINE));
-  thread.edit(say("@mini fix"));
+  const inThread = lineField(thread);
+  inThread.type("@mini fix");
   thread.flush();
   assert.deepEqual([thread.get().label, thread.get().text], [undefined, "@mini fix"]);
 });
 
-test("the list opens on a leading `@`, Return picks the highlighted bot, Down moves without wrapping", async () => {
+test("the list opens on an @ after text, Return picks the highlighted bot, Down moves without wrapping", async () => {
   const r = rig();
   named(r);
   const controller = await r.of();
-  controller.edit(say("@"));
+  const field = lineField(controller);
+  field.type("fix @");
   assert.equal(controller.listKey({ key: "ArrowDown" }), true);
   assert.equal(controller.listKey({ key: "ArrowDown" }), true);
   assert.equal(controller.get().picker.index, 1, "two bots: the index stops at the last");
   assert.equal(controller.listKey({ key: "Enter" }), true);
   const now = controller.get();
   assert.deepEqual(
-    [now.label, now.text, now.picker],
-    [id(STUDIO), "", { closed: false, index: 0 }],
+    [now.label, now.text, now.picker.closed, now.picker.closedAt, now.picker.index],
+    [id(STUDIO), "fix ", false, undefined, 0],
   );
+  assert.equal(field.line, "fix ", "the field took the @ out");
   await settle();
   r.frame();
   assert.equal(controller.listKey({ key: "Enter" }), false, "no list, no key taken");
+  assert.deepEqual(
+    r.called("setDraft").map((c) => [c.text, c.label]),
+    [["fix ", id(STUDIO)]],
+    "main hears the label and the text without the @",
+  );
 });
 
-test("Escape closes the list and keeps the text; a new lone `@` opens it again", async () => {
+test("a pick from the list with the pointer takes the @word the caret ends, the words after it staying", async () => {
   const r = rig();
   named(r);
   const controller = await r.of();
-  controller.edit(say("@m"));
+  const field = lineField(controller);
+  field.type("fix @st it", 7);
+  controller.pick(id(STUDIO));
+  assert.deepEqual([controller.get().label, controller.get().text], [id(STUDIO), "fix it"]);
+  assert.equal(field.offset, 4);
+  // A pick with no list open does nothing.
+  controller.pick(id(MINI));
+  assert.equal(controller.get().label, id(STUDIO));
+  field.type("again @st", 9);
+  controller.pick(id(STUDIO));
+  assert.equal(controller.get().text, "again ", "the same bot again: the @word still goes");
+});
+
+test("Escape closes the list and keeps the text; a caret that leaves the @word and comes back opens it", async () => {
+  const r = rig();
+  named(r);
+  const controller = await r.of();
+  const field = lineField(controller);
+  field.type("fix @m");
   assert.equal(controller.listKey({ key: "Escape" }), true);
-  assert.equal(controller.get().picker.closed, true);
-  assert.equal(controller.get().text, "@m");
+  assert.deepEqual(controller.get().picker.closedAt, { block: 0, head: "fix " });
+  assert.equal(controller.get().picker.closed, false, "an @ after text is not the start's");
+  assert.equal(controller.get().text, "fix @m");
   assert.equal(controller.listKey({ key: "Enter" }), false, "closed: Return is the card's");
-  controller.edit(say(""));
-  controller.edit(say("@"));
-  assert.equal(controller.listKey({ key: "Escape" }), true, "the list was open again");
+  field.move(1);
+  assert.equal(controller.get().picker.closedAt, undefined, "the caret left the @word");
+  field.move(6);
+  assert.equal(controller.listKey({ key: "Enter" }), true, "and came back: the list is open");
+  field.type("");
+  field.type("@");
+  assert.equal(controller.listKey({ key: "Escape" }), true, "a lone @ opens it again");
+});
+
+test("Escape on the start's @ is its own and stays through a null caret and a caret elsewhere; a draft given forgets the other one", async () => {
+  const r = rig();
+  named(r);
+  const controller = await r.of();
+  const field = lineField(controller);
+  field.type("@m");
+  assert.equal(controller.listKey({ key: "Escape" }), true);
+  assert.deepEqual(
+    [controller.get().picker.closed, controller.get().picker.closedAt],
+    [true, undefined],
+  );
+  controller.caret(null);
+  field.move(0);
+  field.move(2);
+  assert.equal(controller.get().picker.closed, true, "a caret that leaves and comes back keeps it");
+  assert.equal(controller.listKey({ key: "Enter" }), false);
+  // The other kind is forgotten when a draft is given.
+  field.type("fix @m");
+  assert.equal(controller.listKey({ key: "Escape" }), true);
+  assert.notEqual(controller.get().picker.closedAt, undefined);
+  controller.give("again @m");
+  assert.equal(controller.get().picker.closedAt, undefined);
+  assert.equal(controller.get().caret, null, "the part reports the caret of the new text");
+});
+
+test("a cut the field refuses makes no label, and a cut it takes is put over the text it read", async () => {
+  const r = rig();
+  named(r);
+  const controller = await r.of();
+  const field = lineField(controller);
+  // An input method began since the edit: the field takes no cut, the `@mini ` stays and no label is made.
+  field.type("@mini fix");
+  field.compose(true);
+  r.frame();
+  assert.deepEqual([controller.get().label, controller.get().text], [undefined, "@mini fix"]);
+  assert.deepEqual(field.cuts, []);
+  // It ended, the next edit makes it, and the text is the one after the cut, not the one read before it.
+  field.compose(false);
+  field.type("@mini fix it");
+  r.frame();
+  assert.deepEqual([controller.get().label, controller.get().text], [id(MINI), "fix it"]);
+  assert.deepEqual(controller.get().caret, { block: 0, line: "fix it", offset: 6 });
+});
+
+test("the list follows the caret: it closes where the caret leaves the @word and where no mention can be made", async () => {
+  const r = rig();
+  named(r);
+  const controller = await r.of();
+  const field = lineField(controller);
+  field.type("fix @st it", 7);
+  field.move(2);
+  assert.equal(controller.listKey({ key: "Enter" }), false, "the caret is not in an @word");
+  field.move(7);
+  assert.equal(controller.listKey({ key: "ArrowDown" }), true, "back in it");
+  controller.caret(null);
+  assert.equal(controller.listKey({ key: "ArrowDown" }), false, "a selection has no @word");
+  field.move(7);
+  // An edit not read yet carries its own caret: a move meanwhile does not undo it.
+  field.type("fix @st it", 2);
+  field.move(7);
+  assert.equal(controller.listKey({ key: "ArrowDown" }), true);
+});
+
+test("an input method holding text makes no label and no pick", async () => {
+  const r = rig();
+  named(r);
+  const controller = await r.of();
+  const field = lineField(controller);
+  field.type("@mini fix");
+  controller.flush();
+  assert.equal(controller.get().label, id(MINI));
+  field.compose(true);
+  field.type("again @st");
+  assert.equal(controller.listKey({ key: "Enter" }), false, "no list while it composes");
+  assert.equal(controller.listKey({ key: " " }), false, "and no Space pick");
+  field.compose(false);
+  field.type("again @st");
+  controller.flush();
+  field.compose(true);
+  // The list was opened before the composition began: a click on it takes nothing from the field.
+  controller.pick(id(STUDIO));
+  assert.equal(controller.get().label, id(MINI), "the bot named before stays");
+  assert.equal(field.line, "again @st");
 });
 
 test("Shift and an input method's text keep the keys from the list", async () => {
@@ -1256,13 +1472,29 @@ test("Backspace at the start takes the label away, and only where there is one",
   assert.equal(panel.backspaceAtStart(), false, "the panel's label is its bot's");
 });
 
-test("the mention button types the `@` in a channel with a bot to choose, and does nothing in a thread", async () => {
+test("the mention button types an @ at the caret, a space before it after a word, and does nothing in a thread", async () => {
   const r = rig();
   const controller = await r.of();
+  const field = lineField(controller);
+  assert.equal(controller.startMention(), false, "no caret read yet");
+  field.move(0);
   assert.equal(controller.startMention(), true);
   assert.equal(controller.get().text, "@");
-  assert.equal(controller.startMention(), false, "the text is not empty any more");
+  assert.equal(controller.listKey({ key: "Escape" }), true, "the list is open");
+  field.type("fix");
+  assert.equal(controller.startMention(), true, "a text no longer turns it off");
+  assert.equal(controller.get().text, "fix @");
+  assert.equal(controller.listKey({ key: "ArrowDown" }), true, "the list opened at once");
+  field.type("fix it", 3);
+  assert.equal(controller.startMention(), true);
+  assert.equal(field.line, "fix @ it", "typed at the caret");
+  field.type("a ", 2);
+  assert.equal(controller.startMention(), true);
+  assert.equal(field.line, "a @", "no second space after one");
+  controller.caret(null);
+  assert.equal(controller.startMention(), false, "no caret to type at");
   const thread = await r.of(threadPlace(MINE));
+  lineField(thread);
   assert.equal(thread.startMention(), false);
 });
 
@@ -1299,7 +1531,7 @@ test("no message goes while the bot list is open, as Swift's canSend has it: the
   const r = rig();
   named(r);
   const controller = await r.of();
-  controller.edit(say("@"));
+  lineField(controller).type("@");
   await controller.send();
   assert.equal(
     r.called("sendDraft").length,
@@ -1354,27 +1586,6 @@ test("a text that was typed is given back as Markdown to read, as before", async
   r.answers.sendDraft = { is: "refused", line: "no" };
   await controller.send();
   assert.deepEqual([controller.get().text, controller.get().typed], ["run **the** tests", false]);
-});
-
-test("a marker taken out of the draft goes with its U+FFFC, and the main process hears it", async () => {
-  const r = rig();
-  const controller = await r.of();
-  controller.edit({
-    read: () => ({ text: "a\uFFFCb\uFFFC", markers: ["m1", "m2"] }),
-    empty: false,
-  });
-  controller.removeMarker("m1");
-  const now = controller.get();
-  assert.deepEqual([now.text, now.markers], ["ab\uFFFC", ["m2"]]);
-  controller.removeMarker("absent");
-  assert.deepEqual(
-    controller.get().markers,
-    ["m2"],
-    "a marker the draft does not hold changes nothing",
-  );
-  r.frame();
-  await settle();
-  assert.deepEqual(r.called("setDraft").at(-1).markers, ["m2"]);
 });
 
 test("two words of one press go one after the other, and the second stays when the first was not queued", async () => {

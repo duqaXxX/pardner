@@ -104,7 +104,7 @@ function attach(
   place: Place,
   name: string,
   bytes: Uint8Array,
-  more: { type?: string; marker?: string; thumbnail?: Uint8Array } = {},
+  more: { type?: string; thumbnail?: Uint8Array } = {},
 ) {
   const { type = "application/octet-stream", ...rest } = more;
   return drafts.attach(MAIN, { place, name, type, bytes, ...rest });
@@ -115,18 +115,12 @@ const attached = (answer: ReturnType<Drafts["attach"]>) => {
 };
 
 /** A draft with `body` typed, as a page does it. */
-function typed(
-  drafts: Drafts,
-  place: Place,
-  body: string,
-  more: { label?: string; markers?: (string | undefined)[] } = {},
-) {
+function typed(drafts: Drafts, place: Place, body: string, more: { label?: string } = {}) {
   const { generation } = stateOf(drafts, place);
   const answer = drafts.set(MAIN, {
     place,
     generation,
     text: body,
-    markers: more.markers ?? [],
     ...(more.label && { label: more.label }),
   });
   assert.equal(answer.kept, true);
@@ -147,7 +141,6 @@ test("a place has a draft of its own, empty with a generation, and a window is n
     { ...first, generation: 0 },
     {
       text: "",
-      markers: [],
       files: [],
       entries: [],
       window: false,
@@ -171,7 +164,7 @@ test("a place has a draft of its own, empty with a generation, and a window is n
 test("a set is kept with the generation the page has seen, and an older one is dropped and answered with the current", () => {
   const { drafts } = rig();
   const seen = stateOf(drafts, CHANNEL).generation;
-  assert.deepEqual(drafts.set(MAIN, { place: CHANNEL, generation: seen, text: "a", markers: [] }), {
+  assert.deepEqual(drafts.set(MAIN, { place: CHANNEL, generation: seen, text: "a" }), {
     kept: true,
     generation: seen,
   });
@@ -179,13 +172,12 @@ test("a set is kept with the generation the page has seen, and an older one is d
     place: CHANNEL,
     generation: seen - 1,
     text: "stale",
-    markers: [],
   });
   assert.deepEqual(stale, { kept: false, generation: seen });
   assert.equal(stateOf(drafts, CHANNEL).text, "a");
   // A generation from the future is no page's: it is dropped too.
   assert.equal(
-    drafts.set(MAIN, { place: CHANNEL, generation: seen + 1000, text: "x", markers: [] }).kept,
+    drafts.set(MAIN, { place: CHANNEL, generation: seen + 1000, text: "x" }).kept,
     false,
   );
   assert.equal(stateOf(drafts, CHANNEL).text, "a");
@@ -200,7 +192,7 @@ test("a late set that carries the generation of before a send cannot refill the 
     files: [],
   });
   assert.equal(sent.is, "sent");
-  const late = drafts.set(MAIN, { place: CHANNEL, generation: seen, text: "hello", markers: [] });
+  const late = drafts.set(MAIN, { place: CHANNEL, generation: seen, text: "hello" });
   assert.equal(late.kept, false);
   assert.equal(late.generation, (sent as { generation: number }).generation);
   assert.notEqual(late.generation, seen);
@@ -219,7 +211,7 @@ test("a keystroke typed just after a send survives the failure's restore: it is 
   assert.equal(sent.is, "sent");
   const generation = (sent as { generation: number }).generation;
   // The page sends the keystroke with the generation the send answered.
-  assert.equal(drafts.set(MAIN, { place: CHANNEL, generation, text: "x", markers: [] }).kept, true);
+  assert.equal(drafts.set(MAIN, { place: CHANNEL, generation, text: "x" }).kept, true);
   calls[0]?.answer({ is: "ended" });
   await turn();
   const state = stateOf(drafts, CHANNEL);
@@ -242,10 +234,10 @@ test("a keystroke typed before the answer, carrying the generation of the send, 
   const restored = stateOf(drafts, CHANNEL);
   assert.equal(restored.text, "first");
   assert.notEqual(restored.generation, sent.generation);
-  assert.deepEqual(
-    drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "", markers: [] }),
-    { kept: false, generation: restored.generation },
-  );
+  assert.deepEqual(drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "" }), {
+    kept: false,
+    generation: restored.generation,
+  });
   assert.equal(stateOf(drafts, CHANNEL).text, "first");
 });
 
@@ -255,21 +247,14 @@ test("a send adds the files the page names, tells apart their names, checks the 
   const b = attached(attach(drafts, CHANNEL, "a.png", bytesOf(4, 2), { type: "image/png" }));
   const c = attached(attach(drafts, CHANNEL, "notes.txt", bytesOf(5, 3), { type: "text/plain" }));
   typed(drafts, CHANNEL, "see");
-  const message = without(
-    prompt("see [Image 1] [Image 2]", {
-      images: [
-        { at: 5, name: "a.png" },
-        { at: 15, name: "a 2.png" },
-      ],
-    }),
-  );
+  const message = without(prompt("see", { images: [{ name: "a.png" }, { name: "a 2.png" }] }));
   const answer = await drafts.send(MAIN, { place: CHANNEL, message, files: [a.id, b.id, c.id] });
   assert.equal(answer.is, "sent");
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.from, MAIN);
   const forwarded = calls[0]?.message as Extract<Outgoing, { is: "prompt" }>;
   assert.equal(forwarded.is, "prompt");
-  assert.equal(forwarded.text, "see [Image 1] [Image 2]");
+  assert.equal(forwarded.text, "see");
   assert.deepEqual(
     forwarded.files.map((f) => [f.name, f.type, [...f.bytes]]),
     [
@@ -278,6 +263,39 @@ test("a send adds the files the page names, tells apart their names, checks the 
       ["notes.txt", "text/plain", [3, 3, 3, 3, 3]],
     ],
   );
+});
+
+test("a send forwards a list of images with no at, of a prompt and of a text to people, and refuses one that names no file", async () => {
+  const { drafts, calls } = rig();
+  const hold = () => [
+    attached(attach(drafts, CHANNEL, "a.png", bytesOf(3, 1), { type: "image/png" })).id,
+    attached(attach(drafts, CHANNEL, "b.png", bytesOf(4, 2), { type: "image/png" })).id,
+  ];
+  const images = [{ name: "b.png" }, { name: "a.png" }];
+  for (const message of [prompt("look", { images }), { ...text("look"), images }]) {
+    const answer = await drafts.send(MAIN, {
+      place: CHANNEL,
+      message: without(message),
+      files: hold(),
+    });
+    assert.equal(answer.is, "sent", message.is);
+    assert.deepEqual((calls[calls.length - 1]?.message as { images?: unknown })?.images, images);
+  }
+  for (const message of [
+    prompt("look", { images: [{ name: "other.png" }] }),
+    { ...text("look"), images: [{ name: "other.png" }] },
+    // The first form's `at` is no longer taken: the app writes the second form alone.
+    { ...text("look"), images: [{ at: 0, name: "a.png" }] },
+  ]) {
+    const before = calls.length;
+    const answer = await drafts.send(MAIN, {
+      place: CHANNEL,
+      message: without(message),
+      files: hold(),
+    });
+    assert.equal(answer.is, "refused", JSON.stringify(message));
+    assert.equal(calls.length, before);
+  }
 });
 
 test("a send refuses what the contract does not take, and changes nothing", async () => {
@@ -298,7 +316,7 @@ test("a send refuses what the contract does not take, and changes nothing", asyn
   await refused(without(text("x")), [a.id, a.id]);
   // A text past the contract's frame, a prompt that names an image no file carries.
   await refused(without(text("x".repeat(1_048_577))), []);
-  await refused(without(prompt("[Image 1]", { images: [{ at: 9, name: "other.png" }] })), [a.id]);
+  await refused(without(prompt("look", { images: [{ name: "other.png" }] })), [a.id]);
   assert.equal(calls.length, 0);
   const state = stateOf(drafts, CHANNEL);
   assert.equal(state.text, "keep me");
@@ -326,30 +344,28 @@ test("a control prompt, a reply and another channel's message are not a composer
   assert.equal(calls.length, 0);
 });
 
-test("the draft empties at the call: text, label, markers and files go into an entry, the generation rises, and the answer needs no link", async () => {
+test("the draft empties at the call: text, label and files go into an entry, the generation rises, and the answer needs no link", async () => {
   const { drafts, calls } = rig();
-  const piece = attached(
-    attach(drafts, CHANNEL, "a.png", bytesOf(7), { type: "image/png", marker: "m1" }),
-  );
-  const before = typed(drafts, CHANNEL, "look ￼", { label: BOT, markers: ["m1"] });
+  const piece = attached(attach(drafts, CHANNEL, "a.png", bytesOf(7), { type: "image/png" }));
+  const before = typed(drafts, CHANNEL, "look", { label: BOT });
   const answer = await drafts.send(MAIN, {
     place: CHANNEL,
-    message: without(prompt("look [Image 1]", { files: [], images: [{ at: 14, name: "a.png" }] })),
+    message: without(prompt("look", { files: [], images: [{ name: "a.png" }] })),
     files: [piece.id],
   });
   assert.equal(answer.is, "sent");
   assert.equal(calls.length, 1);
   const state = stateOf(drafts, CHANNEL);
   assert.deepEqual(
-    { text: state.text, label: state.label, markers: state.markers, files: state.files },
-    { text: "", label: undefined, markers: [], files: [] },
+    { text: state.text, label: state.label, files: state.files },
+    { text: "", label: undefined, files: [] },
   );
   assert.notEqual(state.generation, before);
   assert.equal((answer as { generation: number }).generation, state.generation);
   assert.deepEqual(state.entries, [
     {
       id: (answer as { entry: string }).entry,
-      text: "look [Image 1]",
+      text: "look",
       label: BOT,
       phase: "calling",
       files: [{ name: "a.png", type: "image/png" }],
@@ -378,15 +394,11 @@ test("on queued the files go at once, the entry takes the outbox item's name and
   assert.equal(stateOf(drafts, CHANNEL).text, "");
 });
 
-test("a failure releases the files and gives the text and the label back into an empty draft with no label, and no marker or file with them", async () => {
+test("a failure releases the files, images included, and gives the text and the label back into an empty draft with no label", async () => {
   const { drafts, calls } = rig();
-  const piece = attached(
-    attach(drafts, CHANNEL, "a.png", bytesOf(5), { type: "image/png", marker: "m1" }),
-  );
-  typed(drafts, CHANNEL, "see ￼", { label: BOT, markers: ["m1"] });
-  const message = without(
-    prompt("see [Image 1]", { files: [], images: [{ at: 13, name: "a.png" }] }),
-  );
+  const piece = attached(attach(drafts, CHANNEL, "a.png", bytesOf(5), { type: "image/png" }));
+  typed(drafts, CHANNEL, "see", { label: BOT });
+  const message = without(prompt("see", { files: [], images: [{ name: "a.png" }] }));
   await drafts.send(MAIN, { place: CHANNEL, message, files: [piece.id] });
   const sentAt = stateOf(drafts, CHANNEL).generation;
   calls[0]?.answer({ is: "not-saved" });
@@ -394,8 +406,8 @@ test("a failure releases the files and gives the text and the label back into an
   const state = stateOf(drafts, CHANNEL);
   assert.equal(drafts.stats().bytes, 0);
   assert.deepEqual(
-    { text: state.text, label: state.label, markers: state.markers, files: state.files },
-    { text: "see [Image 1]", label: BOT, markers: [], files: [] },
+    { text: state.text, label: state.label, files: state.files },
+    { text: "see", label: BOT, files: [] },
   );
   assert.notEqual(state.generation, sentAt);
   assert.equal(state.entries[0]?.phase, "failed");
@@ -413,7 +425,7 @@ test("a failure writes over nothing: a text or a label typed since, a thread's l
       message: without(text("one")),
       files: [],
     })) as { generation: number };
-    drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "two", markers: [] });
+    drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "two" });
     calls[0]?.answer({ is: "refused", why: "fault" });
     await turn();
     assert.equal(stateOf(drafts, CHANNEL).text, "two");
@@ -436,7 +448,6 @@ test("a failure writes over nothing: a text or a label typed since, a thread's l
       generation: sent.generation,
       text: "",
       label: OTHER,
-      markers: [],
     });
     calls[0]?.answer({ is: "ended" });
     await turn();
@@ -516,164 +527,79 @@ test("a chip removed releases its bytes, and a chip the draft does not hold is n
   assert.equal(drafts.remove(MAIN, { place: THREAD, file: "f1" }), false);
 });
 
-test("a marker the text no longer carries releases nothing: an undo brings it back and the picture's bytes are still there", () => {
-  const { drafts } = rig();
-  const piece = attached(
-    attach(drafts, CHANNEL, "a.png", bytesOf(20), { type: "image/png", marker: "m1" }),
-  );
-  attached(attach(drafts, CHANNEL, "b.txt", bytesOf(4)));
-  const generation = stateOf(drafts, CHANNEL).generation;
-  // A frame sent before the page put the marker in its text, the text that shows it, the text that lost it, and the undo.
-  for (const [body, markers] of [
-    ["a", []],
-    ["a\uFFFC", ["m1"]],
-    ["a", []],
-    ["", []],
-    ["a\uFFFC", ["m1"]],
-  ] as const) {
-    assert.equal(
-      drafts.set(MAIN, { place: CHANNEL, generation, text: body, markers: [...markers] }).kept,
-      true,
-    );
-    assert.equal(drafts.stats().bytes, 24, JSON.stringify(markers));
-  }
-  const state = stateOf(drafts, CHANNEL);
-  assert.deepEqual(
-    state.files.map((f) => [f.id, f.marker]),
-    [
-      [piece.id, "m1"],
-      [state.files[1]?.id, undefined],
-    ],
-  );
-});
-
-/** Attaches `count` inline pictures of `size` bytes, the marker of each `m<n>`, and answers their ids. */
+/** Attaches `count` pictures of `size` bytes, and answers their ids. */
 const pasted = (drafts: Drafts, count: number, size = 10, place: Place = CHANNEL) =>
   Array.from({ length: count }, (_, n) =>
-    attached(
-      attach(drafts, place, `s${n}.png`, bytesOf(size), { type: "image/png", marker: `m${n}` }),
-    ),
-  );
-/** The page's set with the markers the field shows, at the generation the store has. */
-const shows = (drafts: Drafts, markers: string[], place: Place = CHANNEL) =>
-  assert.equal(
-    drafts.set(MAIN, {
-      place,
-      generation: stateOf(drafts, place).generation,
-      text: "\uFFFC".repeat(markers.length),
-      markers,
-    }).kept,
-    true,
+    attached(attach(drafts, place, `s${n}.png`, bytesOf(size), { type: "image/png" })),
   );
 const TEN_IMAGES = "A message can hold 10 images at most.";
 
-test("ten pictures pasted and deleted by typing do not stop an eleventh: a picture no marker names counts nowhere, as Swift's `counted`", () => {
+test("a set that replaces the text drops no image: an image is a held file and the text never names it", () => {
   const { drafts } = rig();
-  for (let n = 0; n < LIMITS.pictures; n += 1) {
-    attached(
-      attach(drafts, CHANNEL, `s${n}.png`, bytesOf(10), { type: "image/png", marker: `m${n}` }),
-    );
-    shows(drafts, [`m${n}`]); // the field shows it
-    shows(drafts, []); // the owner deletes it
+  const piece = attached(attach(drafts, CHANNEL, "a.png", bytesOf(20), { type: "image/png" }));
+  attached(attach(drafts, CHANNEL, "b.txt", bytesOf(4)));
+  const generation = stateOf(drafts, CHANNEL).generation;
+  for (const body of ["a", "", "a\uFFFC", "something else"]) {
+    assert.equal(drafts.set(MAIN, { place: CHANNEL, generation, text: body }).kept, true);
+    assert.equal(drafts.stats().bytes, 24, body);
   }
-  attached(attach(drafts, CHANNEL, "s10.png", bytesOf(10), { type: "image/png", marker: "m10" }));
-  // The bytes are still held, for an undo.
-  assert.equal(drafts.stats().bytes, 110);
+  const state = stateOf(drafts, CHANNEL);
+  assert.equal(state.files[0]?.id, piece.id);
+  assert.equal(state.files.length, 2);
 });
 
-test("pictures deleted by typing do not count toward the 15 MiB of pictures", () => {
+test("ten images are the most a message holds, whatever the text says, and Remove frees a place at once", () => {
+  const { drafts } = rig();
+  const held = pasted(drafts, LIMITS.pictures);
+  assert.deepEqual(attach(drafts, CHANNEL, "x.png", bytesOf(1), { type: "image/png" }), {
+    is: "refused",
+    line: TEN_IMAGES,
+  });
+  // Typing, emptying or replacing the text changes nothing: the images are held until Remove.
+  typed(drafts, CHANNEL, "");
+  assert.deepEqual(attach(drafts, CHANNEL, "x.png", bytesOf(1), { type: "image/png" }), {
+    is: "refused",
+    line: TEN_IMAGES,
+  });
+  assert.equal(drafts.remove(MAIN, { place: CHANNEL, file: (held[3] as { id: string }).id }), true);
+  assert.equal(drafts.stats().bytes, 90);
+  attached(attach(drafts, CHANNEL, "x.png", bytesOf(1), { type: "image/png" }));
+  assert.equal(drafts.stats().bytes, 91);
+});
+
+test("the images of a message add up to 15 MiB, every held image counted once, and Remove gives the room back", () => {
   const { drafts } = rig();
   const MIB = 1024 * 1024;
-  for (let n = 0; n < 2; n += 1) {
-    attached(
-      attach(drafts, CHANNEL, `s${n}.png`, new Uint8Array(7 * MIB), {
-        type: "image/png",
-        marker: `m${n}`,
-      }),
-    );
-    shows(drafts, []);
-  }
-  // 14 MiB the field does not show: a 2 MiB picture is taken, and what the field shows still counts.
-  attached(
-    attach(drafts, CHANNEL, "x.png", new Uint8Array(2 * MIB), { type: "image/png", marker: "mx" }),
+  const first = attached(
+    attach(drafts, CHANNEL, "a.png", new Uint8Array(8 * MIB), { type: "image/png" }),
   );
-  shows(drafts, ["mx"]);
-  const answer = attach(drafts, CHANNEL, "y.png", new Uint8Array(14 * MIB), {
-    type: "image/png",
-    marker: "my",
-  });
-  assert.deepEqual(answer, {
+  attached(attach(drafts, CHANNEL, "b.png", new Uint8Array(7 * MIB), { type: "image/png" }));
+  const over = {
     is: "refused",
     line: "The images of a message can add up to 15 MiB at most.",
-  });
+  };
+  assert.deepEqual(attach(drafts, CHANNEL, "c.png", bytesOf(1), { type: "image/png" }), over);
+  // A set of the text, a thumbnail or a second look at the state does not count an image again.
+  typed(drafts, CHANNEL, "text");
+  stateOf(drafts, CHANNEL);
+  assert.deepEqual(attach(drafts, CHANNEL, "c.png", bytesOf(1), { type: "image/png" }), over);
+  assert.equal(drafts.remove(MAIN, { place: CHANNEL, file: first.id }), true);
+  attached(attach(drafts, CHANNEL, "c.png", new Uint8Array(8 * MIB), { type: "image/png" }));
 });
 
-test("a picture the field has not yet shown or omitted counts, and one a set has omitted does not", () => {
-  const { drafts } = rig();
-  pasted(drafts, LIMITS.pictures);
-  // No set has come since the attaches: the page may be about to show them all.
-  assert.deepEqual(
-    attach(drafts, CHANNEL, "x.png", bytesOf(1), { type: "image/png", marker: "mx" }),
-    {
-      is: "refused",
-      line: TEN_IMAGES,
-    },
-  );
-  // The first set names one of them: the other nine were seen and are not in the field.
-  shows(drafts, ["m0"]);
-  for (let n = 0; n < 9; n += 1)
-    attached(
-      attach(drafts, CHANNEL, `x${n}.png`, bytesOf(1), { type: "image/png", marker: `x${n}` }),
-    );
-  // An unmarked picture, a chip, counts always.
-  assert.equal(
-    attach(drafts, CHANNEL, "chip.png", bytesOf(1), { type: "image/png" }).is,
-    "refused",
-  );
-});
-
-test("a picture deleted by typing comes back with an undo: its bytes are still there and it counts again", () => {
-  const { drafts } = rig();
-  pasted(drafts, LIMITS.pictures);
-  shows(drafts, []);
-  assert.equal(drafts.stats().bytes, 100);
-  assert.equal(stateOf(drafts, CHANNEL).files.length, 10);
-  // The undo: the next set carries the markers again.
-  shows(
-    drafts,
-    Array.from({ length: 10 }, (_, n) => `m${n}`),
-  );
-  assert.equal(drafts.stats().bytes, 100);
-  assert.deepEqual(
-    attach(drafts, CHANNEL, "x.png", bytesOf(1), { type: "image/png", marker: "mx" }),
-    {
-      is: "refused",
-      line: TEN_IMAGES,
-    },
-  );
-});
-
-test("the 256 files and the 256 MiB sealed count every file held, also a picture the field does not show", () => {
+test("the 256 files and the 256 MiB sealed count every file held, images included", () => {
   const { drafts } = rig();
   pasted(drafts, 10, 0);
-  shows(drafts, []);
   for (let n = 10; n < 256; n += 1) attached(attach(drafts, CHANNEL, `f${n}`, bytesOf(0)));
   assert.deepEqual(attach(drafts, CHANNEL, "f256", bytesOf(0)), {
     is: "refused",
     line: "A message can hold 256 files at most.",
   });
-  // Seventeen unshown pictures of 15 MiB sealed each: 255 MiB held, none of them counted for the images.
+  // Seventeen files of 15 MiB sealed each: 255 MiB held.
   const other = { channel: OTHER };
   const MIB = 1024 * 1024;
-  for (let n = 0; n < 17; n += 1) {
-    attached(
-      attach(drafts, other, `big${n}.png`, new Uint8Array(15 * MIB - 16), {
-        type: "image/png",
-        marker: `b${n}`,
-      }),
-    );
-    shows(drafts, [], other);
-  }
+  for (let n = 0; n < 17; n += 1)
+    attached(attach(drafts, other, `big${n}`, new Uint8Array(15 * MIB - 16)));
   assert.deepEqual(attach(drafts, other, "c", new Uint8Array(MIB - 15)), {
     is: "refused",
     line: "The files of a message can add up to 256 MiB at most.",
@@ -681,69 +607,32 @@ test("the 256 files and the 256 MiB sealed count every file held, also a picture
   attached(attach(drafts, other, "c", new Uint8Array(MIB - 16)));
 });
 
-test("a failure drops the pictures no marker names and no set is waiting to show, and keeps the chips and the pending ones", async () => {
+test("a failure that gives the text back releases the images with the other files, and one that restores nothing keeps what the draft holds", async () => {
   const { drafts, calls } = rig();
   typed(drafts, CHANNEL, "ask", { label: BOT });
-  const sent = (await drafts.send(MAIN, {
-    place: CHANNEL,
-    message: without(prompt("ask")),
-    files: [],
-  })) as {
-    generation: number;
-  };
-  // Into the emptied field: a chip, a picture the field showed and the owner deleted, and one no set has seen yet.
+  await drafts.send(MAIN, { place: CHANNEL, message: without(prompt("ask")), files: [] });
+  // Into the emptied field: a chip and an image attached while the call was open.
   const chip = attached(attach(drafts, CHANNEL, "c.txt", bytesOf(3)));
-  attached(attach(drafts, CHANNEL, "gone.png", bytesOf(5), { type: "image/png", marker: "gone" }));
-  assert.equal(
-    drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "", markers: [] }).kept,
-    true,
-  );
-  const late = attached(
-    attach(drafts, CHANNEL, "late.png", bytesOf(9), { type: "image/png", marker: "late" }),
-  );
+  const image = attached(attach(drafts, CHANNEL, "late.png", bytesOf(9), { type: "image/png" }));
   calls[0]?.answer({ is: "ended" });
   await turn();
   const state = stateOf(drafts, CHANNEL);
   assert.equal(state.text, "ask");
   assert.deepEqual(
     state.files.map((file) => file.id),
-    [chip.id, late.id],
+    [chip.id, image.id],
   );
   assert.equal(drafts.stats().bytes, 12);
 });
 
-test("a failure that restores nothing keeps every picture the draft holds, named or not", async () => {
-  const { drafts, calls } = rig();
-  typed(drafts, CHANNEL, "ask");
-  const sent = (await drafts.send(MAIN, {
-    place: CHANNEL,
-    message: without(text("ask")),
-    files: [],
-  })) as {
-    generation: number;
-  };
-  attached(attach(drafts, CHANNEL, "gone.png", bytesOf(5), { type: "image/png", marker: "gone" }));
-  // Text typed since: the restore writes over nothing, and the picture the field may bring back stays.
-  assert.equal(
-    drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "two", markers: [] })
-      .kept,
-    true,
-  );
-  calls[0]?.answer({ is: "ended" });
-  await turn();
-  assert.equal(stateOf(drafts, CHANNEL).files.length, 1);
-  assert.equal(drafts.stats().bytes, 5);
-});
-
-test("a send that does not name a picture releases it, and a chip is released when the draft goes with the call", async () => {
+test("a send takes the whole draft: a file it does not name is released with it, and the ones it carries when the call is queued", async () => {
   const { drafts, calls } = rig();
   const kept = attached(attach(drafts, CHANNEL, "a.txt", bytesOf(6)));
-  attached(
-    attach(drafts, CHANNEL, "b.png", bytesOf(10), { type: "image/png", marker: "unplaced" }),
-  );
+  attached(attach(drafts, CHANNEL, "b.png", bytesOf(10), { type: "image/png" }));
   assert.equal(drafts.stats().bytes, 16);
   await drafts.send(MAIN, { place: CHANNEL, message: without(text("x")), files: [kept.id] });
   assert.equal(drafts.stats().bytes, 6);
+  assert.deepEqual(stateOf(drafts, CHANNEL).files, []);
   calls[0]?.answer({ is: "queued", name: "ab".repeat(16) });
   await turn();
   assert.equal(drafts.stats().bytes, 0);
@@ -950,10 +839,7 @@ test("a set that was sent before the drop cannot refill the place that was dropp
   const fresh = stateOf(drafts, CHANNEL);
   assert.equal(fresh.text, "");
   assert.notEqual(fresh.generation, generation);
-  assert.equal(
-    drafts.set(MAIN, { place: CHANNEL, generation, text: "old", markers: [] }).kept,
-    false,
-  );
+  assert.equal(drafts.set(MAIN, { place: CHANNEL, generation, text: "old" }).kept, false);
 });
 
 test("the windows of a place hear its changes, and the windows of another place do not", async () => {
@@ -1089,22 +975,18 @@ test("a channel's removal the link queued drops its places, and one it did not q
   assert.equal(stateOf(drafts, CHANNEL).text, "c");
 });
 
-test("two pasted pictures of one name reach the link under two names, each inline slot on its own file, as the page's assemble names them", async () => {
+test("two pasted pictures of one name reach the link under two names, each listed image on its own file, as the page's assemble names them", async () => {
   const { drafts, calls } = rig();
-  const one = attached(
-    attach(drafts, CHANNEL, "image.png", bytesOf(3, 1), { type: "image/png", marker: "m1" }),
-  );
-  const two = attached(
-    attach(drafts, CHANNEL, "image.png", bytesOf(4, 2), { type: "image/png", marker: "m2" }),
-  );
+  const one = attached(attach(drafts, CHANNEL, "image.png", bytesOf(3, 1), { type: "image/png" }));
+  const two = attached(attach(drafts, CHANNEL, "image.png", bytesOf(4, 2), { type: "image/png" }));
   // A file already named as the second picture would be, so the rename has to step over it.
   const chip = attached(
     attach(drafts, CHANNEL, "image 2.png", bytesOf(5, 3), { type: "image/png" }),
   );
-  const field = "a\uFFFC b\uFFFC";
-  typed(drafts, CHANNEL, field, { markers: ["m1", "m2"] });
+  const field = "a b";
+  typed(drafts, CHANNEL, field);
   const state = stateOf(drafts, CHANNEL);
-  const made = assemble(field, state.markers, state.files, true);
+  const made = assemble(field, state.files, true);
   assert.equal(made.is, "made");
   if (made.is !== "made") return;
   const sent = await drafts.send(MAIN, {
@@ -1114,11 +996,13 @@ test("two pasted pictures of one name reach the link under two names, each inlin
   });
   assert.equal(sent.is, "sent");
   const forwarded = calls[0]?.message as Extract<Outgoing, { is: "prompt" }>;
+  assert.equal(forwarded.text, "a b");
   const byName = new Map(forwarded.files.map((file) => [file.name, file.bytes[0]]));
   assert.equal(byName.size, 3, "three names");
+  // The list of images is in the order of the row, one name for each file, however alike their names were.
   assert.deepEqual(
     (forwarded.images ?? []).map((image) => byName.get(image.name)),
-    [1, 2],
+    [1, 2, 3],
   );
   assert.deepEqual(
     forwarded.files.map((file) => file.name),
@@ -1130,14 +1014,38 @@ test("two pasted pictures of one name reach the link under two names, each inlin
   );
 });
 
-test("a failure keeps the pictures the draft holds: one attached into the emptied field, whose marker no set has shown, survives the restore", async () => {
+test("the images reach the link in the order of the row, with a file between them and a list that names each one", async () => {
+  const { drafts, calls } = rig();
+  const ids = [
+    attached(attach(drafts, CHANNEL, "a.png", bytesOf(3, 1), { type: "image/png" })).id,
+    attached(attach(drafts, CHANNEL, "n.txt", bytesOf(2, 9))).id,
+    attached(attach(drafts, CHANNEL, "b.png", bytesOf(4, 2), { type: "image/png" })).id,
+  ];
+  const made = assemble("look", stateOf(drafts, CHANNEL).files, true);
+  assert.equal(made.is, "made");
+  if (made.is !== "made") return;
+  assert.deepEqual(made.images, [{ name: "a.png" }, { name: "b.png" }]);
+  const sent = await drafts.send(MAIN, {
+    place: CHANNEL,
+    message: without(prompt(made.text, { images: made.images })),
+    files: ids,
+  });
+  assert.equal(sent.is, "sent");
+  const forwarded = calls[0]?.message as Extract<Outgoing, { is: "prompt" }>;
+  assert.equal(forwarded.text, "look");
+  assert.deepEqual(forwarded.images, [{ name: "a.png" }, { name: "b.png" }]);
+  assert.deepEqual(
+    forwarded.files.map((file) => file.name),
+    ["a.png", "n.txt", "b.png"],
+  );
+});
+
+test("a failure keeps the images the draft holds: one attached into the emptied field survives the restore", async () => {
   const { drafts, calls } = rig();
   typed(drafts, CHANNEL, "ask", { label: BOT });
   await drafts.send(MAIN, { place: CHANNEL, message: without(prompt("ask")), files: [] });
   // The owner pastes a screenshot into the emptied field before the answer.
-  const piece = attached(
-    attach(drafts, CHANNEL, "p.png", bytesOf(9), { type: "image/png", marker: "late" }),
-  );
+  const piece = attached(attach(drafts, CHANNEL, "p.png", bytesOf(9), { type: "image/png" }));
   calls[0]?.answer({ is: "ended" });
   await turn();
   const state = stateOf(drafts, CHANNEL);
@@ -1157,10 +1065,10 @@ test("after a drop the generation the windows were told is the one the next call
   const heard = told[0]?.payload.state.generation;
   assert.equal(typeof heard, "number");
   assert.equal(stateOf(drafts, CHANNEL).generation, heard);
-  assert.deepEqual(
-    raw.set(MAIN, { place: CHANNEL, generation: heard as number, text: "new", markers: [] }),
-    { kept: true, generation: heard },
-  );
+  assert.deepEqual(raw.set(MAIN, { place: CHANNEL, generation: heard as number, text: "new" }), {
+    kept: true,
+    generation: heard,
+  });
   // The same after a place's own drop and a thread's.
   for (const drop of [
     () => drafts.forget(THREAD),
@@ -1171,19 +1079,13 @@ test("after a drop the generation the windows were told is the one the next call
     told.length = 0;
     drop();
     const generation = told.at(-1)?.payload.state.generation as number;
-    assert.equal(
-      drafts.set(MAIN, { place: THREAD, generation, text: "y", markers: [] }).kept,
-      true,
-    );
+    assert.equal(drafts.set(MAIN, { place: THREAD, generation, text: "y" }).kept, true);
     assert.equal(stateOf(drafts, THREAD).text, "y");
   }
   // A set that predates the drop is still dropped.
   const old = typed(drafts, CHANNEL, "z");
   drafts.phase({ is: "unpaired" });
-  assert.equal(
-    drafts.set(MAIN, { place: CHANNEL, generation: old, text: "z", markers: [] }).kept,
-    false,
-  );
+  assert.equal(drafts.set(MAIN, { place: CHANNEL, generation: old, text: "z" }).kept, false);
 });
 
 test("a send names the thread of its place: another thread's message, a thread's message in a channel and a channel's in a thread are the page's mistake", async () => {
@@ -1238,7 +1140,7 @@ test("a place is made by a draft, a set or an attach only: any other message on 
   assert.deepEqual(told, []);
   // The three that make one.
   raw.draft(MAIN, { place: { channel: ID } });
-  raw.set(MAIN, { place: { channel: OTHER }, generation: 0, text: "", markers: [] });
+  raw.set(MAIN, { place: { channel: OTHER }, generation: 0, text: "" });
   attach(raw, { channel: "99".repeat(32) }, "a", bytesOf(1));
   assert.equal(drafts.stats().places, 3);
 });
@@ -1316,7 +1218,6 @@ test("a failure that restored nothing leaves the generation as it was", async ()
     place: CHANNEL,
     generation: sent.generation,
     text: "typed since",
-    markers: [],
   });
   calls[0]?.answer({ is: "ended" });
   await turn();
@@ -1352,20 +1253,17 @@ const move = (drafts: Drafts, from: Place = OF_THREAD, to: Place = NEW_THREAD) =
   drafts.move(MAIN, { from, to });
 const names = (state: DraftState) => state.files.map((file) => file.name);
 
-test("a move takes the text with its pictures and the other files into an empty panel draft", () => {
+test("a move takes the text with its images and the other files into a panel draft that holds none", () => {
   const { drafts } = rig();
   stateOf(drafts, OF_THREAD);
-  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png" }));
   attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
-  typed(drafts, OF_THREAD, "look ￼", { markers: ["m1"] });
+  typed(drafts, OF_THREAD, "look");
   const before = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
   move(drafts);
   const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
-  assert.deepEqual([left.text, left.markers, names(left)], ["", [], []]);
-  assert.deepEqual(
-    [taken.text, taken.markers, names(taken)],
-    ["look ￼", ["m1"], ["p.png", "a.txt"]],
-  );
+  assert.deepEqual([left.text, names(left)], ["", []]);
+  assert.deepEqual([taken.text, names(taken)], ["look", ["p.png", "a.txt"]]);
   // Both generations are raised, so that a late set of either field writes nothing back.
   assert.ok(left.generation > (before[0]?.generation ?? 0));
   assert.ok(taken.generation > (before[1]?.generation ?? 0));
@@ -1373,62 +1271,62 @@ test("a move takes the text with its pictures and the other files into an empty 
     [OF_THREAD, before[0]?.generation],
     [NEW_THREAD, before[1]?.generation],
   ] as const) {
-    const late = { place, generation: generation ?? 0, text: "late", markers: [] };
+    const late = { place, generation: generation ?? 0, text: "late" };
     assert.equal(drafts.set(MAIN, late).kept, false);
   }
   assert.equal(stateOf(drafts, OF_THREAD).text, "");
-  assert.equal(stateOf(drafts, NEW_THREAD).text, "look ￼");
+  assert.equal(stateOf(drafts, NEW_THREAD).text, "look");
   assert.equal(drafts.stats().files, 2);
 });
 
-test("a draft that has a text keeps it: the other's text and pictures stay, its files move all the same", () => {
+test("a draft with only images moves them, with the empty text, and leaves nothing behind", () => {
   const { drafts } = rig();
   stateOf(drafts, OF_THREAD);
-  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png" }));
+  attached(attach(drafts, OF_THREAD, "q.png", bytesOf(3), { type: "image/png" }));
+  move(drafts);
+  assert.deepEqual(names(stateOf(drafts, OF_THREAD)), []);
+  assert.deepEqual(names(stateOf(drafts, NEW_THREAD)), ["p.png", "q.png"]);
+});
+
+test("a draft that has a text keeps it: the other's text and images stay, its files move all the same", () => {
+  const { drafts } = rig();
+  stateOf(drafts, OF_THREAD);
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png" }));
   attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
-  typed(drafts, OF_THREAD, "look ￼", { markers: ["m1"] });
+  typed(drafts, OF_THREAD, "look");
   typed(drafts, NEW_THREAD, "typed there");
   move(drafts);
   const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
-  assert.deepEqual([left.text, left.markers, names(left)], ["look ￼", ["m1"], ["p.png"]]);
+  assert.deepEqual([left.text, names(left)], ["look", ["p.png"]]);
   assert.deepEqual([taken.text, names(taken)], ["typed there", ["a.txt"]]);
 });
 
-test("a draft that holds a file takes no file: the text moves alone, with its pictures", () => {
+test("a draft that holds a file takes no file: the text moves alone, with its images", () => {
   const { drafts } = rig();
   stateOf(drafts, OF_THREAD);
   stateOf(drafts, NEW_THREAD);
-  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png" }));
   attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
   attached(attach(drafts, NEW_THREAD, "b.txt", bytesOf(2)));
-  typed(drafts, OF_THREAD, "look ￼", { markers: ["m1"] });
+  typed(drafts, OF_THREAD, "look");
   move(drafts);
   const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
   assert.deepEqual([left.text, names(left)], ["", ["a.txt"]]);
-  assert.deepEqual([taken.text, names(taken)], ["look ￼", ["b.txt", "p.png"]]);
+  assert.deepEqual([taken.text, names(taken)], ["look", ["b.txt", "p.png"]]);
 });
 
-test("a picture alone is a text, and a picture the text lost does not travel with it", () => {
+test("a draft that holds an image has a text of its own: nothing of the text or the images moves into it, and an image alone is a text", () => {
   const { drafts } = rig();
   stateOf(drafts, OF_THREAD);
-  attached(attach(drafts, OF_THREAD, "gone.png", bytesOf(3), { type: "image/png", marker: "m0" }));
-  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
-  // The page typed over the first picture: its marker is gone, the file is held for an undo.
-  typed(drafts, OF_THREAD, "￼", { markers: ["m1"] });
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png" }));
+  attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
+  typed(drafts, OF_THREAD, "look");
+  attached(attach(drafts, NEW_THREAD, "mine.png", bytesOf(2), { type: "image/png" }));
   move(drafts);
-  assert.deepEqual(names(stateOf(drafts, NEW_THREAD)), ["p.png"]);
-  // The field that was left takes its text anew: no undo can bring the marker back, so its picture goes.
-  assert.deepEqual(names(stateOf(drafts, OF_THREAD)), []);
-  assert.equal(drafts.stats().files, 1);
-});
-
-test("a picture whose marker no set has shown yet stays behind", () => {
-  const { drafts } = rig();
-  typed(drafts, OF_THREAD, "words");
-  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
-  move(drafts);
-  assert.deepEqual(names(stateOf(drafts, OF_THREAD)), ["p.png"]);
-  assert.equal(stateOf(drafts, NEW_THREAD).text, "words");
+  const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
+  assert.deepEqual([left.text, names(left)], ["look", ["p.png"]]);
+  assert.deepEqual([taken.text, names(taken)], ["", ["mine.png", "a.txt"]]);
 });
 
 test("a move with no text and no files raises the generations and changes nothing else; both places are told", () => {
@@ -1506,7 +1404,7 @@ test("a thread's window that ends leaves its place a new generation, so that a p
   typed(raw, THREAD, "hello");
   const { generation } = stateOf(raw, THREAD, own);
   const set = (from: Sender, body: string) =>
-    raw.set(from, { place: THREAD, generation, text: body, markers: [] });
+    raw.set(from, { place: THREAD, generation, text: body });
   set(own, "hello world");
   assert.equal(told.length, 0, "a set tells nobody");
   raw.rewritten({ ...THREAD, panel: false });

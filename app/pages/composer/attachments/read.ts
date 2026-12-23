@@ -19,11 +19,11 @@ export interface Incoming<F extends Source> {
   readonly nameless?: boolean;
 }
 
-/** What a chip draws and what the store lists for a file. */
+/** What the row draws and what the store lists for a file. */
 export interface Chip extends Piece {
-  /** A few kilobytes of a picture the chip shows; none for any other file. */
+  /** A few kilobytes of an image the row shows; none for any other file. */
   readonly thumbnail?: Uint8Array;
-  /** What the chip shows when it has no thumbnail: a picture that goes as a file (TIFF, HEIC), or any other file. */
+  /** The kind of file the page made of this one (a picture that goes as a file, such as a TIFF or a HEIC, or any other file). Nothing of the row reads it: an image with no thumbnail is a blank tile by its type, and any other file is a chip. */
   readonly icon?: "image" | "file";
 }
 
@@ -56,8 +56,8 @@ export interface Ports<F extends Source> {
   attach(file: Attachment): Promise<string | undefined>;
 }
 
-/** The chip's picture is 32 points high: twice that for a screen of two pixels a point. */
-export const THUMBNAIL_SIDE = 64;
+/** The longest side of an image's thumbnail: the row shows it 48 points high, which a screen of two pixels a point draws in 96. */
+export const THUMBNAIL_SIDE = 128;
 const THUMBNAIL_QUALITY = 0.8;
 /** A JPEG to send, its side stepping down by three quarters to the least worth sending. */
 const JPEG_QUALITY = 0.85;
@@ -124,6 +124,7 @@ async function make<F extends Source>(
   ports: Ports<F>,
 ): Promise<Made> {
   const claimed = nameless ? file.type : (typeOfName(file.name) ?? UNTYPED);
+  // Any `image/*` is read as a picture here: `pictureOf` decides whether it is held as an image or, when the page cannot decode it, as a file.
   if (isPictureType(claimed)) return pictureOf(file, nameless, claimed, ports);
   // Only a PDF given as bytes is named here; any other file of the clipboard has its own name.
   const name = nameless && claimed === "application/pdf" ? "Pasted.pdf" : file.name;

@@ -1,7 +1,6 @@
 /**
  * The composer field's document (plan 12.6, port of probe C's `c-model`). A block is one
- * paragraph (what stands between two line ends) with its block type; its text is runs that carry marks; a chip is a run of
- * one U+FFFC with an opaque atom id. Everything is frozen and an edit makes new objects, so a snapshot for undo is the document
+ * paragraph (what stands between two line ends) with its block type; its text is runs that carry marks. Everything is frozen and an edit makes new objects, so a snapshot for undo is the document
  * itself and the renderer tells a changed block by identity. Pure: no DOM, no Node API.
  */
 
@@ -20,8 +19,6 @@ export interface Marks {
 export interface Run {
   readonly text: string;
   readonly marks: Marks;
-  /** The opaque id of a chip: then `text` is one `ATOM`. */
-  readonly atom?: string;
 }
 
 export interface Block {
@@ -37,6 +34,15 @@ export interface Doc {
 export interface Pos {
   readonly b: number;
   readonly o: number;
+}
+
+/**
+ * Where a mention is made: the caret's block, that block's text with every inline-code character written U+FFFC (one for each UTF-16 unit), and the caret's offset in it. A `@` in code is no mention, so the model never reads the code's own characters.
+ */
+export interface Caret {
+  readonly block: number;
+  readonly line: string;
+  readonly offset: number;
 }
 
 /** `a` is where the selection began, `f` where its focus is. */
@@ -55,6 +61,7 @@ export interface FieldState {
   readonly pending: Marks | null;
 }
 
+/** The code point that stands for each character of an inline code in `Caret.line` (`neutralText`), so that the bot list reads no `@` inside a code. It is also the character the field drops from typed or pasted text (`insertText`, `pasted`). */
 export const ATOM = "￼";
 
 const NO_MARKS: Marks = Object.freeze({});
@@ -88,25 +95,19 @@ export function withoutLink(m: Marks): Marks {
   return marksOf(rest);
 }
 
-export function run(text: string, marks: Marks = NO_MARKS, atom?: string): Run {
-  return Object.freeze(
-    atom === undefined
-      ? { text, marks: marksOf(marks) }
-      : { text: ATOM, marks: marksOf(marks), atom },
-  );
+export function run(text: string, marks: Marks = NO_MARKS): Run {
+  return Object.freeze({ text, marks: marksOf(marks) });
 }
 
-/** A block with its runs normalised: no empty run, neighbours with the same marks joined (an atom never is). */
+/** A block with its runs normalised: no empty run, neighbours with the same marks joined. */
 export function block(type: BlockType, runs: readonly Run[]): Block {
   const out: Run[] = [];
   for (const r of runs) {
-    if (r.atom === undefined && r.text === "") continue;
+    if (r.text === "") continue;
     const last = out[out.length - 1];
-    if (last && last.atom === undefined && r.atom === undefined && sameMarks(last.marks, r.marks)) {
+    if (last && sameMarks(last.marks, r.marks))
       out[out.length - 1] = run(last.text + r.text, last.marks);
-    } else {
-      out.push(r.atom === undefined ? run(r.text, r.marks) : run(ATOM, r.marks, r.atom));
-    }
+    else out.push(run(r.text, r.marks));
   }
   return Object.freeze({ type, runs: Object.freeze(out) });
 }
@@ -124,13 +125,20 @@ export function textOf(b: Block): string {
   return s;
 }
 
+/** The text of `b` with each character of an inline code written U+FFFC, one for each UTF-16 unit. */
+export function neutralText(b: Block): string {
+  let s = "";
+  for (const r of b.runs) s += r.marks.code ? ATOM.repeat(r.text.length) : r.text;
+  return s;
+}
+
 export function lengthOf(b: Block): number {
   let n = 0;
   for (const r of b.runs) n += r.text.length;
   return n;
 }
 
-/** The runs of `b` between two offsets (UTF-16 units); an atom is whole or out. */
+/** The runs of `b` between two offsets (UTF-16 units). */
 export function slice(b: Block, start: number, end: number): Run[] {
   const out: Run[] = [];
   let at = 0;
@@ -139,11 +147,7 @@ export function slice(b: Block, start: number, end: number): Run[] {
     const e = at + r.text.length;
     at = e;
     if (e <= start || s >= end) continue;
-    if (r.atom !== undefined) out.push(r);
-    else
-      out.push(
-        run(r.text.slice(Math.max(0, start - s), Math.min(r.text.length, end - s)), r.marks),
-      );
+    out.push(run(r.text.slice(Math.max(0, start - s), Math.min(r.text.length, end - s)), r.marks));
   }
   return out;
 }
@@ -162,7 +166,7 @@ export function marksAt(b: Block, i: number): Marks | undefined {
 export function mapMarks(b: Block, start: number, end: number, f: (m: Marks) => Marks): Block {
   return block(b.type, [
     ...slice(b, 0, start),
-    ...slice(b, start, end).map((r) => run(r.text, f(r.marks), r.atom)),
+    ...slice(b, start, end).map((r) => run(r.text, f(r.marks))),
     ...slice(b, end, lengthOf(b)),
   ]);
 }
@@ -215,7 +219,7 @@ export function nextGrapheme(text: string, o: number): number {
 }
 
 /**
- * What a delete by word takes as a word: a word of the text, and a symbol (an emoji, `€`, `~`, a chip) on its own, which NSTextView
+ * What a delete by word takes as a word: a word of the text, and a symbol (an emoji, `€`, `~`) on its own, which NSTextView
  * does too (measured on macOS 27 with `deleteWordBackward` and `deleteWordForward`, 2026-12-09); blanks and punctuation are only
  * skipped. The engine gives the range of a word delete when it can: this is the fallback.
  */
@@ -241,7 +245,7 @@ export function sameBlock(x: Block, y: Block): boolean {
   if (x.type !== y.type || x.runs.length !== y.runs.length) return false;
   return x.runs.every((r, i) => {
     const q = y.runs[i] as Run;
-    return r.text === q.text && r.atom === q.atom && sameMarks(r.marks, q.marks);
+    return r.text === q.text && sameMarks(r.marks, q.marks);
   });
 }
 

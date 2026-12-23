@@ -5,11 +5,15 @@
  * hint. The logic is `card-controller.test.ts`'s. Synthetic content.
  */
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { ChannelsState, DraftState, Json, OutboxItem } from "../../../app/host-interface.ts";
 import { ROW } from "../../../app/pages/composer/field/tools.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
+import { png } from "../panels/png.ts";
 import { BOT, keyOf } from "../rows/session.ts";
 import { enter } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
@@ -26,7 +30,6 @@ after(() => page.close());
 
 const DRAFT: DraftState = {
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],
@@ -821,6 +824,89 @@ test("a leading @ opens the bot list: Down and Return pick, Escape closes it, an
   assert.equal(await exists(".pd-bot-list"), false);
 });
 
+test("an @ after text opens the bot list, a click picks, the @ goes and the caret stays where it was", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type("fix it");
+  await page.press("Left");
+  await page.press("Left");
+  await page.type("@");
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  await page.click(".pd-bot");
+  await page.until(`!document.querySelector(".pd-label").hidden`);
+  assert.equal(await exists(".pd-bot-list"), false);
+  assert.equal(await page.text(FIELD), "fix it", "the @ went and nothing else did");
+  await page.type("now ");
+  assert.equal(await page.text(FIELD), "fix now it", "the caret stayed where the @ was");
+  assert.deepEqual(await problems(), []);
+});
+
+test("a Space after a whole name in the middle of a text picks it, types no space, and a typed name stays text without it", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type("fix it");
+  for (let left = 0; left < 3; left++) await page.press("Left");
+  await page.type(` @${BOT_NAME}`);
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  await page.type(" ");
+  await page.until(`!document.querySelector(".pd-label").hidden`);
+  assert.equal(await page.text(FIELD), "fix it", "the name went and no space was typed");
+  await page.type("or ");
+  assert.equal(await page.text(FIELD), "fix or it", "the caret stayed where the name stood");
+  // Not a whole name: the field types the space, once.
+  await page.press("End");
+  await page.type(" mail me@");
+  await frames(page);
+  assert.equal(await exists(".pd-bot-list"), false, "an @ inside a word is text");
+  await page.type(" @");
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  await page.press("Escape");
+  await page.until(`document.querySelector(".pd-bot-list") === null`);
+  assert.equal(await page.text(FIELD), "fix or it mail me@ @", "Escape keeps the text");
+  // Escape then Space keeps the name as text.
+  await page.type(BOT_NAME);
+  await page.type(" ");
+  await frames(page);
+  assert.equal(
+    await page.text(FIELD),
+    `fix or it mail me@ @${BOT_NAME} `,
+    "one space, typed by the field",
+  );
+  assert.deepEqual(await problems(), []);
+});
+
+test("Return picks the highlighted bot after text, and an undo of the pick gives the @name back with the list open", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type(`ask @${BOT_NAME}`);
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  await page.press("Enter");
+  await page.until(`!document.querySelector(".pd-label").hidden`);
+  assert.equal(await page.text(FIELD), "ask ");
+  await page.press("z", ["meta"]);
+  await frames(page);
+  assert.equal(await page.text(FIELD), `ask @${BOT_NAME}`, "undo gives the @name back");
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  assert.deepEqual(await problems(), []);
+});
+
+test("the mention button types an @ at the caret after text, with the list open, and undo gives the @ back as text", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type("fix");
+  assert.equal(await disabled(tool("Mention a bot")), false, "a text no longer turns it off");
+  await page.click(tool("Mention a bot"));
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  assert.equal(await page.text(FIELD), "fix @");
+  await page.press("Enter");
+  await page.until(`!document.querySelector(".pd-label").hidden`);
+  assert.equal(await page.text(FIELD), "fix ");
+  await page.press("z", ["meta"]);
+  await frames(page);
+  assert.equal(await page.text(FIELD), "fix @", "undo gives the @ back");
+  assert.deepEqual(await problems(), []);
+});
+
 test("a long text with no break wraps in the field's host: no horizontal scroll bar", async () => {
   await showReal();
   await page.click(FIELD);
@@ -928,4 +1014,256 @@ test("the tools are off while the composer is not ready, and the field takes no 
     false,
   );
   assert.equal(await disabled(tool("Attach a file")), true);
+});
+
+// MARK: a file dropped on the card (#553)
+
+/** A point of the element `selector` names, counted from its left and top (from its right and bottom when negative), and whether the field is the element there. */
+const pointOn = (selector: string, dx: number, dy: number) =>
+  page.eval<{ x: number; y: number; onField: boolean }>(
+    `((el) => { const r = el.getBoundingClientRect(); const x = Math.round(r.left + (${dx} < 0 ? r.width + ${dx} : ${dx})); const y = Math.round(r.top + (${dy} < 0 ? r.height + ${dy} : ${dy})); return { x, y, onField: document.elementFromPoint(x, y)?.closest(".pd-field") != null }; })(document.querySelector(${literal(selector)}))`,
+  );
+
+const ATTACHED: Fixtures = {
+  attach: { is: "attached", file: { id: "f1", name: "shot.png", type: "image/png", size: 100 } },
+};
+
+/** A drag from outside over `point`, as Chromium builds it; the last `dragover` and `drop` the document heard say whether the card took them. */
+async function dragOnto(point: { x: number; y: number }, data: object, drop = true) {
+  await page.eval(
+    `globalThis.__heard = []; if (!globalThis.__hearing) { globalThis.__hearing = true; for (const type of ["dragover", "drop"]) document.addEventListener(type, (e) => __heard.push({ type, prevented: e.defaultPrevented })); } true`,
+  );
+  const types = drop ? ["dragEnter", "dragOver", "drop"] : ["dragEnter", "dragOver"];
+  for (const type of types)
+    await page.cdp("Input.dispatchDragEvent", { type, x: point.x, y: point.y, data });
+  if (!drop) await page.cdp("Input.dispatchDragEvent", { type: "dragCancel", ...point, data });
+  return page.eval<{ type: string; prevented: boolean }[]>("__heard");
+}
+
+test("a picture dragged from Finder onto the card lands in the row above the field wherever on the card it is dropped: the padding, below a short draft, the tools row", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-drop-"));
+  try {
+    const path = join(folder, "shot.png");
+    writeFileSync(path, png(8, 8));
+    await showReal({ answers: ATTACHED });
+    await page.click(FIELD);
+    await page.type("short");
+    const spots = {
+      // The one place the field's own drop reaches: the control that shows the dragged file is a real one.
+      "the field's text": await pointOn(FIELD, 10, 8),
+      "the host's padding": await pointOn(".pd-composer-field", 3, 3),
+      "below a short draft": await pointOn(".pd-composer-field", 40, -8),
+      "the tools row": await pointOn(".pd-composer-tools", -120, 3),
+    };
+    for (const [name, point] of Object.entries(spots))
+      assert.equal(
+        point.onField,
+        name === "the field's text",
+        `${name}: the point is where it says`,
+      );
+    for (const [name, point] of Object.entries(spots)) {
+      const before = (await calls(page, "attach")).length;
+      const heard = await dragOnto(point, { items: [], files: [path], dragOperationsMask: 1 });
+      assert.equal(heard.at(-1)?.type, "drop", `${name}: the drop came`);
+      assert.equal(heard.at(-1)?.prevented, true, `${name}: the drop was taken`);
+      await called("attach", before + 1);
+    }
+    // The answer is the same file each time, so the row holds it once: one picture, numbered 1, and the text is the owner's alone.
+    assert.deepEqual(
+      await page.eval(
+        "[...document.querySelectorAll('.pd-composer-image-number')].map((n) => n.textContent)",
+      ),
+      ["1"],
+    );
+    assert.equal(await page.text(FIELD), "short");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a picture dropped on the card, on the field's text or off it, is in the row and leaves the text and the caret as they were", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-drop-"));
+  try {
+    const path = join(folder, "shot.png");
+    writeFileSync(path, png(8, 8));
+    await showReal({ answers: ATTACHED });
+    await page.click(FIELD);
+    await page.type("abcdef");
+    await page.press("Left");
+    await page.press("Left");
+    await frames(page);
+    await page.until("getSelection().anchorOffset === 4");
+    const spots = {
+      "the field's text": await pointOn(FIELD, 10, 8),
+      "the tools row": await pointOn(".pd-composer-tools", -120, 3),
+    };
+    let drops = 0;
+    for (const [name, point] of Object.entries(spots)) {
+      await dragOnto(point, { items: [], files: [path], dragOperationsMask: 1 });
+      drops += 1;
+      await called("attach", drops);
+      assert.equal(await page.text(FIELD), "abcdef", name);
+      assert.equal(
+        await page.eval("document.querySelectorAll('.pd-composer-image').length"),
+        1,
+        name,
+      );
+      assert.equal(await page.eval("getSelection().anchorOffset"), 4, `${name}: the caret stays`);
+      assert.equal(await page.eval("getSelection().isCollapsed"), true, name);
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("off the field the card takes a file drag and no other: a text is left as it was, and a composer that is not ready takes nothing", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-drop-"));
+  try {
+    const path = join(folder, "shot.png");
+    writeFileSync(path, png(8, 8));
+    const file = { items: [], files: [path], dragOperationsMask: 1 };
+    const words = { items: [{ mimeType: "text/plain", data: "X" }], dragOperationsMask: 1 };
+    await showReal({ answers: ATTACHED });
+    await page.click(FIELD);
+    const point = await pointOn(".pd-composer-tools", -120, 3);
+    // The pointer shows a copy for a file, and for a text nothing: the field alone takes a text.
+    assert.equal((await dragOnto(point, file, false)).at(-1)?.prevented, true);
+    assert.equal((await dragOnto(point, words, false)).at(-1)?.prevented, false);
+    // A drag the page did not accept never drops: Chromium sends no `drop`.
+    assert.equal(
+      (await dragOnto(point, words)).some((heard) => heard.type === "drop"),
+      false,
+    );
+    assert.equal(await page.text(FIELD), "");
+    assert.equal((await calls(page, "attach")).length, 0);
+    await showReal({ unread: true, answers: ATTACHED });
+    const closed = await pointOn(".pd-composer-tools", -120, 3);
+    assert.equal((await dragOnto(closed, file, false)).at(-1)?.prevented, false);
+    assert.equal(
+      (await dragOnto(closed, file)).some((heard) => heard.type === "drop"),
+      false,
+    );
+    assert.equal((await calls(page, "attach")).length, 0);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// MARK: the images and the files above the field (#585)
+
+const held = (id: string, name: string, type: string, thumbnail?: Uint8Array) => ({
+  id,
+  name,
+  type,
+  size: 100,
+  ...(thumbnail && { thumbnail }),
+});
+const THUMB = new Uint8Array([1, 2, 3]);
+const IMAGE_ROW = [
+  held("f1", "a.png", "image/png", THUMB),
+  held("f2", "plan.pdf", "application/pdf"),
+  held("f3", "b.png", "image/png", THUMB),
+  held("f4", "c.png", "image/png"),
+];
+const changed = (files: ReturnType<typeof held>[]) =>
+  page.emit("composer:changed", { place: { channel: CHANNEL_ID }, state: { ...DRAFT, files } });
+
+test("the images are tiles in a row above the field, each numbered by its place among the images, and the other files follow as chips", async () => {
+  await showReal({ answers: { draft: { ...DRAFT, files: IMAGE_ROW } } });
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelector('.pd-composer-files').children].map((c) => c.className)",
+    ),
+    ["pd-composer-image", "pd-composer-image", "pd-composer-image", "pd-file-chip"],
+  );
+  assert.deepEqual(await texts(".pd-composer-image-number"), ["1", "2", "3"]);
+  assert.deepEqual(await texts(".pd-file-name"), ["plan.pdf"]);
+  assert.deepEqual(
+    await page.eval("[...document.querySelectorAll('.pd-composer-image-thumb')].map((i) => i.alt)"),
+    ["a.png, number 1", "b.png, number 2"],
+  );
+  // The image with no thumbnail keeps its number on a blank tile.
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('.pd-composer-image')].map((p) => p.querySelector('.pd-composer-image-blank') !== null)",
+    ),
+    [false, false, true],
+  );
+  // The row is above the field, and the text holds no word for an image.
+  assert.equal(
+    await page.eval(
+      "(document.querySelector('.pd-composer-files').compareDocumentPosition(document.querySelector('.pd-composer-field')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0",
+    ),
+    true,
+  );
+  assert.equal(
+    await page.eval(
+      "document.querySelector('.pd-composer-image-blank').getBoundingClientRect().height",
+    ),
+    48,
+  );
+});
+
+test("Remove on an image asks main to drop that file, and the numbers follow the images that are left", async () => {
+  await showReal({ answers: { draft: { ...DRAFT, files: IMAGE_ROW } } });
+  await page.click(".pd-composer-image:nth-child(2) button");
+  assert.deepEqual((await called("removeFile")).at(-1), {
+    place: { channel: CHANNEL_ID },
+    file: "f3",
+  });
+  await changed(IMAGE_ROW.filter((file) => file.id !== "f3"));
+  await page.until("document.querySelectorAll('.pd-composer-image').length === 2");
+  assert.deepEqual(await texts(".pd-composer-image-number"), ["1", "2"]);
+  assert.deepEqual(
+    await page.eval("[...document.querySelectorAll('.pd-composer-image')].map((p) => p.title)"),
+    ["a.png", "c.png"],
+  );
+});
+
+test("a card with no file draws no row, and one with only images draws no chip", async () => {
+  await show();
+  assert.equal(await exists(".pd-composer-files"), false);
+  await changed([held("f1", "a.png", "image/png", THUMB)]);
+  await page.until("document.querySelector('.pd-composer-image') !== null");
+  assert.equal(await exists(".pd-file-chip"), false);
+});
+
+test("a picture on its way to the store is a tile numbered after the held images, renumbered when a held one goes, and a held tile in its place once the store has it", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-drop-"));
+  try {
+    const path = join(folder, "shot.png");
+    writeFileSync(path, png(8, 8));
+    const first = held("h1", "a.png", "image/png", THUMB);
+    const second = held("h2", "b.png", "image/png", THUMB);
+    await showReal({ answers: { ...ATTACHED, draft: { ...DRAFT, files: [first, second] } } });
+    await page.eval("globalThis.__holdAttach = true; true");
+    const point = await pointOn(".pd-composer-tools", -120, 3);
+    await dragOnto(point, { items: [], files: [path], dragOperationsMask: 1 });
+    await page.until("document.querySelectorAll('.pd-composer-image[data-adding]').length === 1");
+    const numbers = () =>
+      page.eval<string[]>(
+        "[...document.querySelectorAll('.pd-composer-image')].map((p) => p.querySelector('.pd-composer-image-number').textContent)",
+      );
+    assert.deepEqual(await numbers(), ["1", "2", "3"]);
+    assert.equal(
+      await page.eval(
+        "document.querySelector('.pd-composer-image[data-adding] .pd-composer-image-number').textContent",
+      ),
+      "3",
+    );
+    await changed([second]);
+    await page.until("document.querySelectorAll('.pd-composer-image').length === 2");
+    assert.deepEqual(await numbers(), ["1", "2"]);
+    assert.equal(
+      await page.eval("document.querySelector('.pd-composer-image[data-adding]') !== null"),
+      true,
+      "the tile on its way is still there",
+    );
+    await page.eval("globalThis.__releaseAttach(); true");
+    await page.until("document.querySelectorAll('.pd-composer-image[data-adding]').length === 0");
+    assert.deepEqual(await numbers(), ["1", "2"]);
+    assert.equal(await page.eval("document.querySelectorAll('.pd-composer-image').length"), 2);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

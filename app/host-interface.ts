@@ -50,9 +50,8 @@ export const MAX_PICTURE_SOURCE = 32_000_000;
 export const MAX_FILES = 256;
 /** A composer's draft text, in UTF-16 units: the field takes a paste up to it (P7 plan 5.5; 1 MB a frame cost about 0.9 ms of the main process, probe Q7). */
 export const MAX_DRAFT = 4 * 1024 * 1024;
-/** The thumbnail of a picture chip, which the page makes and sends once: a few kilobytes. */
+/** The thumbnail of an image of the composer's row, which the page makes and sends once: a few kilobytes at 128 px. */
 export const MAX_THUMBNAIL = 65_536;
-const MAX_MARKERS = 4096;
 const id = hex(32);
 /** The most tabs a window holds that a request names; a page's own claim, checked against the window's list. */
 const MAX_TABS = 4096;
@@ -111,7 +110,7 @@ const noticeId = matching(new RegExp(`^(?:${THREAD}/[0-9a-f]{96}|done/${THREAD}/
 
 // A composer's place (P7 plan 5.5): a channel's, one of its threads' by the thread's key, and the Files panel's own.
 const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag) });
-const draftId = text(64, 1); // what the store names a file, an entry or a marker by
+const draftId = text(64, 1); // what the store names a file or an entry by
 // What a panel ticks (P8 plan 4): a reference a message names, never bytes. A title and a subject are GitHub's words.
 const tickedItem = union(
   object({ is: word("path"), path: text(MAX_TEXT, 1) }),
@@ -136,12 +135,15 @@ export type TickedItem = Of<typeof tickedItem>;
 export type TickedSource = Of<typeof tickedSource>;
 export type Json = null | boolean | number | string | Uint8Array | Json[] | { [key: string]: Json };
 
+/** A message's images, as the content's `images` writes them (`app/link/writers.ts`): the list's order is the order of the images, each named by its file. */
+const imageList = list(object({ name: text(255, 1) }), 256);
 /** The fields of a text and of a prompt, apart from their files: a composer sends them without, and the store adds its own. */
 const textMessage = {
   is: word("text"),
   channel: id,
   thread: maybe(ref),
   text: text(MAX_TEXT),
+  images: maybe(imageList),
 };
 /**
  * What a new thread starts with, chosen in its window (new thread window design, section 4): the five values of a channel's defaults, in
@@ -166,7 +168,7 @@ const promptMessage = {
   bot: id,
   thread: maybe(ref),
   text: text(MAX_TEXT),
-  images: maybe(list(object({ at: int(0, MAX_TEXT), name: text(255, 1) }), 256)), // puts an inline image after `at` UTF-16 units of the text
+  images: maybe(imageList),
   control: maybe(flag), // a word of the channel, such as `/bind`
   open: maybe(flag),
   panel: maybe(text(64)), // a panel's request, through the Panels channel
@@ -705,7 +707,6 @@ export const REQUESTS = {
       generation: int(0, Number.MAX_SAFE_INTEGER),
       text: text(MAX_DRAFT),
       label: maybe(id),
-      markers: list(maybe(draftId), MAX_MARKERS), // the marker's id at each U+FFFC of the text
     }),
   ),
   "composer:attach": toMain(
@@ -716,7 +717,6 @@ export const REQUESTS = {
       type: text(255, 1),
       bytes: bytes(MAX_FILE),
       thumbnail: maybe(bytes(MAX_THUMBNAIL)),
-      marker: maybe(draftId),
     }),
   ),
   "composer:remove": toMain("removeFile", object({ place, file: draftId })),
@@ -907,7 +907,7 @@ export interface Results {
   "window:print": undefined;
   "menu:pop": string | null; // the chosen item's id
   "clipboard:write": undefined;
-  // `picked`, for a pick with a place: each file's chip, picture or refusal; the other answer carries the files themselves
+  // `picked`, for a pick with a place: each file's record, picture or refusal; the other answer carries the files themselves
   "dialog:open":
     | { name: string; type: string; bytes: Uint8Array }[]
     | { picked: PickedFile[] }
@@ -955,8 +955,8 @@ export interface Results {
   "start:send": { is: "sent" | "no-mention" | "now-command" | "no-message" };
 }
 /**
- * One file of a pick with a place, as a page hears it: stored in the draft as a chip, a picture whose bytes come once for the page to make
- * its thumbnail and its marker from (it attaches it itself, the store keeps none), or refused with the words of the notice.
+ * One file of a pick with a place, as a page hears it: stored in the draft, a picture whose bytes come once for the page to make
+ * its thumbnail from (it attaches it itself, the store keeps none), or refused with the words of the notice.
  */
 export type PickedFile =
   | { is: "attached"; file: DraftFile }
@@ -968,8 +968,6 @@ export interface DraftFile {
   name: string;
   type: string;
   size: number;
-  /** The marker in the text that stands for a picture. */
-  marker?: string;
   /** What the page made of a picture, a few kilobytes. */
   thumbnail?: Uint8Array;
 }
@@ -977,7 +975,6 @@ export interface DraftFile {
 export interface DraftState {
   text: string;
   label?: string;
-  markers: (string | undefined)[];
   files: DraftFile[];
   /** The items a panel ticked, in the order ticked, and where they came from: a panel place's draft alone has them. */
   refs?: { source: TickedSource; items: TickedItem[] };

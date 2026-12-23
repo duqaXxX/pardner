@@ -7,15 +7,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   beforeInputVerdict,
-  dropEdge,
   Editor,
   type FieldKey,
-  firstLineTall,
   type Hooks,
   isBlank,
   type KeyInfo,
   keyAsked,
-  markersOf,
   pasted,
   selectedText,
   shortcutOf,
@@ -158,12 +155,24 @@ test("a file that is no picture, or a picture with no text, is a file; a picture
   assert.deepEqual(pasted([], ""), { is: "none" });
 });
 
-test("a pasted text loses its U+FFFC, and one that is only chips and blanks is nothing", () => {
+test("a pasted text loses its U+FFFC (another app's inline image), and one that is only that and blanks is nothing", () => {
   assert.deepEqual(pasted([], "a￼b"), { is: "text", text: "ab" });
   assert.deepEqual(pasted([], "￼ ￼\n"), { is: "none" });
   assert.deepEqual(pasted([], "￼"), { is: "none" });
-  // A blank text is a text: only the chips made it empty.
   assert.deepEqual(pasted([], "  "), { is: "text", text: "  " });
+  assert.deepEqual(pasted([], ""), { is: "none" });
+});
+
+test("a U+FFFC typed or pasted into the field never reaches its text", () => {
+  const entrances: [string, (editor: Editor) => void][] = [
+    ["typed", (editor) => editor.input("insertText", "a\uFFFCb\uFFFCc")],
+    ["pasted", (editor) => editor.paste("a\uFFFCb\uFFFCc")],
+  ];
+  for (const [how, enter] of entrances) {
+    const { editor } = rig();
+    enter(editor);
+    assert.equal(editor.draft().text, "abc", how);
+  }
 });
 
 test("a pasted or dropped text has its hidden code points written as numbers, which are then the text sent", () => {
@@ -211,42 +220,21 @@ test("a paste is judged with the Characters it would join, and not across a line
   assert.equal(withNeighbours(plain("éx"), sel(pos(0, 2)), "Y"), "éYx");
 });
 
-test("a copy writes the lines of the selection and each chip as its number in the whole text", () => {
+test("a copy writes the lines of the selection, and never a word for an image", () => {
   const d = doc([
-    block("p", [run("one "), run("￼", {}, "p1"), run(" two")]),
-    block("bullet", [run("three "), run("￼", {}, "p2")]),
+    block("p", [run("one "), run("two")]),
+    block("bullet", [run("three")]),
     block("p", [run("end")]),
   ]);
-  assert.equal(
-    selectedText(d, sel(pos(0, 0), pos(2, 3))),
-    "one [Image 1] two\nthree [Image 2]\nend",
-  );
-  // The number is the chip's place in the whole text, not in the selection.
-  assert.equal(selectedText(d, sel(pos(1, 0), pos(1, 7))), "three [Image 2]");
-  assert.equal(selectedText(d, sel(pos(1, 7), pos(1, 0))), "three [Image 2]");
+  assert.equal(selectedText(d, sel(pos(0, 0), pos(2, 3))), "one two\nthree\nend");
+  assert.equal(selectedText(d, sel(pos(1, 0), pos(1, 5))), "three");
+  assert.equal(selectedText(d, sel(pos(1, 5), pos(1, 0))), "three");
   assert.equal(selectedText(d, sel(pos(0, 1), pos(0, 3))), "ne");
   assert.equal(selectedText(d, sel(pos(0, 2))), "");
+  assert.doesNotMatch(selectedText(d, sel(pos(0, 0), pos(2, 3))), /\[Image/);
 });
 
-test("a drop on a chip lands at its near edge, and a drop elsewhere is the engine's point", () => {
-  const chip = { left: 100, width: 32 };
-  assert.deepEqual(dropEdge(110, chip, pos(2, 5)), pos(2, 5));
-  assert.deepEqual(dropEdge(120, chip, pos(2, 5)), pos(2, 6));
-  assert.deepEqual(dropEdge(131, chip, pos(2, 5)), pos(2, 6));
-});
-
-test("the chips are read in order, one the reader made with no marker as none", () => {
-  const d = restored("a￼b￼", ["m1"]);
-  assert.deepEqual(markersOf(d), ["m1", undefined]);
-  assert.deepEqual(markersOf(emptyDoc()), []);
-});
-
-test("the first line is tall with a chip in it and an empty field is blank", () => {
-  assert.equal(firstLineTall(doc([block("p", [run("￼", {}, "p")])])), true);
-  assert.equal(
-    firstLineTall(doc([block("p", [run("a")]), block("p", [run("￼", {}, "p")])])),
-    false,
-  );
+test("an empty field is blank", () => {
   assert.equal(isBlank(emptyDoc()), true);
   assert.equal(isBlank(plain("")), true);
   assert.equal(isBlank(plain("", "")), false);
@@ -347,19 +335,6 @@ test("a drop point moves the caret first and ends the typing step", () => {
   assert.equal(md(editor.state), "abc");
 });
 
-test("a chip goes in at the caret and out by its id, each one step an undo brings back", () => {
-  const { editor } = rig();
-  type(editor, "ab");
-  editor.sync(sel(pos(0, 1)));
-  editor.atom("pic-1");
-  assert.deepEqual(markersOf(editor.state.doc), ["pic-1"]);
-  assert.equal(editor.removeAtom("pic-1"), true);
-  assert.deepEqual(markersOf(editor.state.doc), []);
-  assert.equal(editor.removeAtom("pic-1"), false);
-  editor.undo();
-  assert.deepEqual(markersOf(editor.state.doc), ["pic-1"]);
-});
-
 test("a tool is a step of its own; a refused link address changes nothing", () => {
   const { editor } = rig();
   type(editor, "hello");
@@ -403,9 +378,7 @@ test("during a composition nothing is rewritten, and its end takes the engine's 
   // The engine's own updates, the card's calls and a selection read leave the model and the screen alone.
   editor.input("insertText", "X");
   editor.paste("Y");
-  // A chip the card gives waits for the end too (`input-fixes.test.ts`).
   assert.equal(editor.tool("strong"), false);
-  assert.equal(editor.removeAtom("pic"), false);
   assert.equal(editor.cut(), null);
   assert.equal(editor.undo(), false);
   assert.equal(editor.sync(sel(pos(0, 2))), false);
@@ -470,12 +443,11 @@ test("a draft given sets the caret at its end and drops the history", () => {
   assert.equal(editor.undo(), false);
 });
 
-test("the draft is its Markdown, as the writer gives it, and the marker of each chip", () => {
+test("the draft is its Markdown, as the writer gives it, and block 0's line", () => {
   const { editor } = rig();
   type(editor, "see ");
-  editor.atom("pic-9");
-  type(editor, " **x**");
-  assert.deepEqual(editor.draft(), { text: "see \uFFFC **x**", markers: ["pic-9"] });
+  type(editor, "x");
+  assert.deepEqual(editor.draft(), { text: "see x", first: "see x" });
 });
 
 test("the key shapes of the card's port are what the rules build", () => {
@@ -488,4 +460,151 @@ test("the key shapes of the card's port are what the rules build", () => {
     repeat: false,
     empty: true,
   });
+});
+
+// MARK: the Space the card is asked about, where a mention is made, and the @name taken out of the text
+
+test("Space: the card is asked about every bare one and about none with Shift, Command, Control or Option", () => {
+  const st = state(plain("fix @mini"));
+  assert.equal(keyAsked(key(" "), st)?.key, " ");
+  assert.equal(keyAsked(key(" ", { repeat: true }), st)?.repeat, true);
+  for (const more of [{ shiftKey: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true }])
+    assert.equal(keyAsked(key(" ", more), st), undefined, JSON.stringify(more));
+  // The field knows nothing about `@`: a Space in an empty field and one far from any `@` are asked about too.
+  assert.equal(keyAsked(key(" "), state(emptyDoc()))?.key, " ");
+});
+
+test("block 0's line is its text with each inline-code character written U+FFFC, and a line break when a block follows", () => {
+  const { editor } = rig();
+  editor.load(doc([block("p", [run("run "), run("@mini", { code: true })])]));
+  assert.equal(editor.draft().first, "run \uFFFC\uFFFC\uFFFC\uFFFC\uFFFC");
+  editor.load(doc([block("p", [run("@mini")]), block("p", [run("fix")])]));
+  assert.equal(editor.draft().first, "@mini\n", "a block follows");
+  editor.load(doc([block("bullet", [run("@mini")])]));
+  assert.equal(editor.draft().first, "@mini", "the block's own text, not its Markdown `- `");
+  editor.load(doc([block("p", [run("a")]), block("p", [run("@b")])]));
+  assert.equal(editor.draft().first, "a\n", "only block 0");
+});
+
+test("the caret of a mention is its block, the text of the block with code as U+FFFC, and the offset; a selection, a code block, code and a composition have none", () => {
+  const { editor } = rig();
+  editor.load(
+    doc([
+      block("p", [run("one")]),
+      block("p", [run("fix @st it")]),
+      block("code", [run("x @a")]),
+      block("p", [run("use "), run("@b", { code: true })]),
+      block("p", [run("a\u{1F600}"), run("b", { code: true })]),
+    ]),
+  );
+  editor.sync(sel(pos(1, 7)));
+  assert.deepEqual(editor.caret(), { block: 1, line: "fix @st it", offset: 7 });
+  editor.sync(sel(pos(0, 0), pos(1, 3)));
+  assert.equal(editor.caret(), null, "a selection");
+  editor.sync(sel(pos(2, 3)));
+  assert.equal(editor.caret(), null, "a code block");
+  editor.sync(sel(pos(3, 6)));
+  assert.equal(editor.caret(), null, "right after code");
+  editor.sync(sel(pos(3, 3)));
+  assert.deepEqual(
+    editor.caret(),
+    { block: 3, line: "use \uFFFC\uFFFC", offset: 3 },
+    "code is one U+FFFC for each UTF-16 unit",
+  );
+  editor.sync(sel(pos(4, 2)));
+  assert.deepEqual(
+    editor.caret(),
+    { block: 4, line: "a\u{1F600}\uFFFC", offset: 2 },
+    "the line keeps its length",
+  );
+  editor.sync(sel(pos(1, 7)));
+  editor.compositionStart();
+  assert.equal(editor.caret(), null, "an input method holds text");
+});
+
+test("the @name goes out as a step of its own, the caret stays among the words and an undo gives it back", () => {
+  const changes: string[] = [];
+  const editor = new Editor({
+    draw: () => {},
+    changed: (c) => changes.push(c.read().text),
+    invalidate: () => {},
+    composing: () => {},
+  });
+  editor.load(restored("fix **@st it** now"));
+  editor.sync(sel(pos(0, 7)));
+  assert.equal(editor.remove(pos(0, 4), pos(0, 8)), true);
+  assert.equal(md(editor.state), "fix **it** now");
+  assert.deepEqual(editor.state.sel, sel(pos(0, 4)), "where the name stood");
+  assert.equal(changes.at(-1), "fix **it** now");
+  editor.undo();
+  assert.equal(md(editor.state), "fix **@st it** now");
+  assert.equal(changes.at(-1), "fix **@st it** now");
+  // A caret after what went moves back by its length.
+  editor.sync(sel(pos(0, 12)));
+  editor.remove(pos(0, 4), pos(0, 8));
+  assert.deepEqual(editor.state.sel, sel(pos(0, 8)));
+  assert.equal(md(editor.state), "fix **it** now");
+  // A caret before it stays.
+  editor.undo();
+  editor.sync(sel(pos(0, 2)));
+  editor.remove(pos(0, 4), pos(0, 8));
+  assert.deepEqual(editor.state.sel, sel(pos(0, 2)));
+});
+
+test("a cut between two blocks joins them, and a caret after it keeps its distance from the end of the cut", () => {
+  const { editor } = rig();
+  editor.load(plain("@mini", "fix", "more"));
+  editor.sync(sel(pos(2, 2)));
+  assert.equal(editor.remove(pos(0, 0), pos(1, 0)), true, "the line break goes");
+  assert.equal(md(editor.state), "fix\nmore");
+  assert.deepEqual(editor.state.sel, sel(pos(1, 2)), "one block up, the same offset");
+  editor.undo();
+  assert.equal(md(editor.state), "@mini\nfix\nmore");
+  editor.sync(sel(pos(1, 2)));
+  editor.remove(pos(0, 0), pos(1, 0));
+  assert.deepEqual(
+    editor.state.sel,
+    sel(pos(0, 2)),
+    "a caret in the next block, in the joined one",
+  );
+  editor.undo();
+  editor.sync(sel(pos(0, 3)));
+  editor.remove(pos(0, 1), pos(0, 5));
+  assert.deepEqual(editor.state.sel, sel(pos(0, 1)), "a caret inside the cut goes to its start");
+});
+
+test("the @name is one undo step apart from the typing of it", () => {
+  const { editor } = rig();
+  type(editor, "see  @st");
+  assert.equal(editor.remove(pos(0, 5), pos(0, 8)), true);
+  assert.equal(md(editor.state), "see  ");
+  editor.undo();
+  assert.equal(md(editor.state), "see  @st", "the typing is still there");
+  editor.undo();
+  assert.equal(md(editor.state), "", "typing it is the step before");
+});
+
+test("nothing is taken out while an input method composes", () => {
+  const { editor } = rig();
+  type(editor, "a @b");
+  editor.compositionStart();
+  assert.equal(editor.remove(pos(0, 2), pos(0, 4)), false);
+  assert.equal(md(editor.state), "a @b");
+});
+
+test("a range the document does not hold takes nothing out", () => {
+  const { editor } = rig();
+  type(editor, "a @b");
+  for (const [from, to] of [
+    [pos(0, 2), pos(0, 9)],
+    [pos(0, 3), pos(0, 3)],
+    [pos(0, 4), pos(0, 2)],
+    [pos(0, -1), pos(0, 2)],
+    [pos(0, 2), pos(1, 0)],
+    [pos(1, 0), pos(1, 2)],
+    [pos(0, 9), pos(0, 10)],
+    [pos(1, 0), pos(0, 2)],
+  ] as const)
+    assert.equal(editor.remove(from, to), false, `${JSON.stringify([from, to])}`);
+  assert.equal(md(editor.state), "a @b");
 });

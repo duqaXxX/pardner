@@ -55,12 +55,6 @@ export function parseObject(text: unknown): Record<string, unknown> | undefined 
 export const jsonNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
-/** A JSON number with a whole value (`5` and `5.0`, as the bot's `Number.isInteger` reads them) below 1e15. */
-export const jsonInteger = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isInteger(value) && Math.abs(value) < 1e15
-    ? value
-    : undefined;
-
 /** The hex of `bytes`. */
 export const toHex = (bytes: Uint8Array): Hex =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

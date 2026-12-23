@@ -1,14 +1,14 @@
 /**
  * The composer's field as the card holds it (plan 12.6, U5c): `createField(host, port)` makes the editable element and the bot's
  * label in `host`, which React left empty, and answers the handle the card calls. The model is the source of truth and the DOM is
- * only drawn from it. The card keeps the draft (its label, its markers, what it sends): the field tells it each change through the
+ * only drawn from it. The card keeps the draft (its label, what it sends): the field tells it each change through the
  * port and is told a draft through `setDraft`. The card's own look is its CSS; the field's is `field.css` and `chips.css`.
  */
-import { chipRanks, Editor, type FieldKey, firstLineTall, isBlank } from "./editor.ts";
+import { type DraftText, Editor, type FieldKey, isBlank } from "./editor.ts";
 import { bindInput, type InputPort } from "./input.ts";
-import type { Doc } from "./model.ts";
+import type { Caret, Doc, Pos } from "./model.ts";
 import { plain, restored } from "./parse.ts";
-import { CHIP_ATTRIBUTE, Renderer } from "./render.ts";
+import { Renderer } from "./render.ts";
 import { writeSelection } from "./selection.ts";
 import type { ToolId } from "./tools.ts";
 import "./field.css";
@@ -16,23 +16,20 @@ import "./chips.css";
 
 export type { FieldKey, ToolId };
 
-/** What the card keeps of the draft, and what the field says of it: the Markdown, the bot label, and the marker of each U+FFFC in order. */
+/** What the card keeps of the draft, and what the field says of it: the Markdown and the bot label. */
 export interface Draft {
   readonly text: string;
   readonly label?: string | undefined;
-  readonly markers: readonly (string | undefined)[];
+  /** Block 0's own line, as `DraftText.first` says. */
+  readonly first: string;
+  /** Where the caret is when the draft is read, for a mention (`Editor.caret`); none where no mention can be made. */
+  readonly caret: Caret | null;
 }
 
 /** The bot label the card holds, as the chip over the first line draws it. */
 export interface LabelView {
   readonly id: string;
   readonly name: string;
-}
-
-/** What a picture chip shows once the card has it: a thumbnail's address, and whether its read is still going. */
-export interface PictureView {
-  readonly thumbnail?: string | undefined;
-  readonly reading?: boolean | undefined;
 }
 
 /** What the empty field says: its placeholder, or the bot's guess in its place (already made safe for display, drawn as a text and never as markup). */
@@ -57,7 +54,6 @@ export interface FieldPort extends InputPort {
   hint(): Hint;
   /** Whether the field takes edits now (the composer is ready); true when the port says nothing. */
   editable?(): boolean;
-  picture(id: string): PictureView | undefined;
   /** An input method began or ended a composition: the Send button is off while one holds uncommitted text. */
   composing?(on: boolean): void;
 }
@@ -74,15 +70,17 @@ export interface FieldInfo {
 
 export interface Field {
   /** Gives the field a draft (`typed` reads it as typed, as the bot's guess is); nothing changes when it is the draft already held. */
-  setDraft(draft: Pick<Draft, "text" | "markers">, typed?: boolean): void;
+  setDraft(draft: Pick<Draft, "text">, typed?: boolean): void;
   draft(): Draft;
   /** The model the draft is written from. */
   doc(): Doc;
   focus(): void;
-  /** A picture chip at the caret, in place of the selection. */
-  insertAtom(id: string): void;
-  /** Takes the chip `id` out, as an edit an undo brings back; false when there is none. */
-  removeAtom(id: string): boolean;
+  /** Where a mention is made (`Editor.caret`); none where `@` is no mention (a selection, a code block, an input method composing). */
+  caret(): Caret | null;
+  /** The text from `from` to `to` (the `@name` of a mention) taken out, as a step an undo brings back; false while an input method composes or for a range the text does not hold. */
+  cut(from: Pos, to: Pos): boolean;
+  /** `text` typed at the caret, in place of the selection, as a paste is; false while an input method composes. */
+  insert(text: string): boolean;
   /** A tool as one step (a mark, a block, the code block or a link: its address as typed, null takes it away); false when the address is refused or an input method composes. */
   tool(id: ToolId, address?: string | null): boolean;
   undo(): boolean;
@@ -94,8 +92,8 @@ export interface Field {
   destroy(): void;
 }
 
-/** Makes the field in `host`. */
-export function createField(host: HTMLElement, port: FieldPort): Field {
+/** Makes the field in `host`; `zone` is the element that takes a file dropped anywhere on it (the card around the field), the field itself with none. */
+export function createField(host: HTMLElement, port: FieldPort, zone?: HTMLElement): Field {
   const root = document.createElement("div");
   root.className = "pd-field";
   root.contentEditable = "true";
@@ -104,33 +102,7 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
   const label = document.createElement("span");
   label.className = "pd-label";
   label.hidden = true;
-  const renderer = new Renderer(root, () => {
-    const chip = document.createElement("span");
-    chip.className = "pd-chip";
-    return chip;
-  });
-
-  /** The chips say their number in the text (the markers up to them) and, once the card has the picture, show it; a number changes with an edit before the chip. */
-  const paintChips = () => {
-    const chips = root.querySelectorAll<HTMLElement>(`[${CHIP_ATTRIBUTE}]`);
-    const ids = Array.from(chips, (chip) => chip.getAttribute(CHIP_ATTRIBUTE) ?? "");
-    const ranks = chipRanks(ids);
-    chips.forEach((chip, i) => {
-      const view = port.picture(ids[i] as string);
-      const words = `Image ${ranks[i]}${view?.reading ? "…" : ""}`;
-      if (view?.thumbnail) {
-        let img = chip.firstElementChild as HTMLImageElement | null;
-        if (img?.localName !== "img") {
-          img = document.createElement("img");
-          // A chip is dragged as part of the text, never as its picture.
-          img.draggable = false;
-          chip.replaceChildren(img);
-        }
-        if (img.getAttribute("src") !== view.thumbnail) img.setAttribute("src", view.thumbnail);
-        if (img.alt !== words) img.alt = words;
-      } else if (chip.childElementCount > 0 || chip.textContent !== words) chip.textContent = words;
-    });
-  };
+  const renderer = new Renderer(root);
 
   const paint = (d: Doc) => {
     const blank = isBlank(d) && !editor.composing;
@@ -142,8 +114,6 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
       else root.setAttribute("data-suggestion", hint.suggestion);
       root.setAttribute("aria-placeholder", hint.suggestion ?? hint.placeholder);
     }
-    label.classList.toggle("tall", firstLineTall(d));
-    paintChips();
   };
 
   const editor: Editor = new Editor({
@@ -163,14 +133,15 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
     },
   });
 
-  const withLabel = (held: Pick<Draft, "text" | "markers">): Draft => ({
+  const withLabel = (held: DraftText): Draft => ({
     ...held,
     label: port.label()?.id,
+    caret: editor.caret(),
   });
   const draft = (): Draft => withLabel(editor.draft());
 
   host.append(label, root);
-  const unbind = bindInput(root, editor, renderer, port);
+  const unbind = bindInput(root, editor, renderer, port, zone);
   const refresh = () => {
     const shown = port.label();
     const editable = port.editable?.() !== false;
@@ -187,11 +158,7 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
   return {
     setDraft(next, typed = false) {
       const held = editor.draft();
-      const same =
-        held.text === next.text &&
-        held.markers.length === next.markers.length &&
-        held.markers.every((m, i) => m === next.markers[i]);
-      if (!same) editor.load((typed ? plain : restored)(next.text, next.markers));
+      if (held.text !== next.text) editor.load((typed ? plain : restored)(next.text));
       refresh();
     },
     draft,
@@ -200,8 +167,13 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
       root.focus();
       writeSelection(renderer, editor.state.sel);
     },
-    insertAtom: (id) => editor.atom(id),
-    removeAtom: (id) => editor.removeAtom(id),
+    caret: () => editor.caret(),
+    cut: (from, to) => editor.remove(from, to),
+    insert(text) {
+      if (editor.composing) return false;
+      editor.paste(text);
+      return true;
+    },
     tool: (id, address) => editor.tool(id, address),
     undo: () => editor.undo(),
     redo: () => editor.redo(),

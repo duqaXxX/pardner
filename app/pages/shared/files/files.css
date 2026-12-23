@@ -15,7 +15,7 @@
 /* The width of the column, whatever slot holds them: the loading box and a wide image are measured against it. */
 .pd-files,
 .pd-image-row,
-.pd-call-images {
+.pd-thumbs {
   align-self: stretch;
 }
 
@@ -140,12 +140,15 @@
   outline-offset: -1px;
 }
 
-.pd-call-images {
+/* The thumbnails of a call and of a person's message: a row that wraps, each within the row's width. */
+.pd-thumbs {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
 }
 
 .pd-thumb {
   min-width: 0;
+  max-width: 100%;
 }

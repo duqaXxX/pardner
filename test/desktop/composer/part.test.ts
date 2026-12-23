@@ -1,7 +1,7 @@
 /**
  * The card's wiring of its field (U7b, `view/field-part.ts`, `keys.ts`, `hint.ts`), with a field of the test's own that records what the card
- * calls on it: the gate on the draft's first read, the keys the card decides, the attach order (a picture's marker is in the field before
- * `composer:attach` is called, and goes when the store refuses the file), the composing and moved states, the place each read is saved under, and
+ * calls on it: the gate on the draft's first read, the keys the card decides, the attach path (a picture is a file like any other: nothing of it
+ * goes into the text, and the card shows it in its row, in a tile of its own until the store has answered), the composing and moved states, the place each read is saved under, and
  * the empty field's words. The real field runs in a window (`field/input.window.ts`).
  */
 import assert from "node:assert/strict";
@@ -14,6 +14,7 @@ import {
   type PickedFile,
 } from "../../../app/host-interface.ts";
 import type { FieldKey } from "../../../app/pages/composer/field/editor.ts";
+import type { Pos } from "../../../app/pages/composer/field/model.ts";
 import { STACK_NOTICE } from "../../../app/pages/composer/model/notice.ts";
 import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import type { World } from "../../../app/pages/composer/view/controller.ts";
@@ -27,6 +28,7 @@ import {
   MINE,
   MINI,
   STUDIO,
+  shows,
   threadPlace,
 } from "./rig.ts";
 import { hinted, withProfile } from "./world.ts";
@@ -49,7 +51,6 @@ function later<T = void>() {
 
 const state = (over: Partial<DraftState> = {}): DraftState => ({
   text: "",
-  markers: [],
   files: [],
   generation: 1,
   entries: [],
@@ -63,19 +64,16 @@ const PNG = Uint8Array.from([
 
 /** A field that records what the card calls on it, in order, in `log` (shared by every field of a rig). */
 class FakeField implements PartField {
-  readonly drafts: {
-    text: string;
-    markers: readonly (string | undefined)[];
-    typed: boolean | undefined;
-  }[] = [];
-  readonly atoms: string[] = [];
+  readonly drafts: { text: string; typed: boolean | undefined }[] = [];
+  readonly cuts: { from: Pos; to: Pos }[] = [];
   active: string[] = [];
   destroyed = false;
   focused = 0;
   refreshed = 0;
   typedText = "";
-  /** The markers of the pictures the text holds, in order. */
-  markers: string[] = [];
+  /** Where the caret is in the text, or the end; an input method that composes holds the card back from a mention. */
+  caretAt: number | undefined = undefined;
+  composes = false;
 
   readonly port: PartPort;
   readonly log: string[];
@@ -85,29 +83,45 @@ class FakeField implements PartField {
     this.log = log;
   }
 
-  setDraft(draft: { text: string; markers: readonly (string | undefined)[] }, typed?: boolean) {
+  setDraft(draft: { text: string }, typed?: boolean) {
     this.typedText = draft.text;
-    this.drafts.push({ text: draft.text, markers: draft.markers, typed });
+    this.caretAt = undefined;
+    this.drafts.push({ text: draft.text, typed });
   }
   focus() {
     this.focused += 1;
   }
-  insertAtom(id: string) {
-    this.log.push(`insertAtom ${id}`);
-    this.atoms.push(id);
-    this.markers.push(id);
-    this.typedText += "\uFFFC";
-    this.announce();
+  caret() {
+    return this.composes
+      ? null
+      : { block: 0, line: this.typedText, offset: this.caretAt ?? this.typedText.length };
   }
-  removeAtom(id: string) {
-    this.log.push(`removeAtom ${id}`);
-    const at = this.markers.indexOf(id);
-    if (at >= 0) {
-      this.markers.splice(at, 1);
-      this.typedText = this.typedText.replace("\uFFFC", "");
-      this.announce();
-    }
-    return this.atoms.includes(id);
+  cut(from: Pos, to: Pos) {
+    if (this.composes) return false;
+    this.cuts.push({ from, to });
+    const at = this.caretAt ?? this.typedText.length;
+    this.typedText = this.typedText.slice(0, from.o) + this.typedText.slice(to.o);
+    this.caretAt = at >= to.o ? at - (to.o - from.o) : from.o;
+    this.announce();
+    return true;
+  }
+  insert(text: string) {
+    if (this.composes) return false;
+    const at = this.caretAt ?? this.typedText.length;
+    this.typedText = this.typedText.slice(0, at) + text + this.typedText.slice(at);
+    this.caretAt = at + text.length;
+    this.announce();
+    return true;
+  }
+  /** The caret moves with no edit, as the page's selection does. */
+  moveTo(offset: number) {
+    this.caretAt = offset;
+    this.port.moved?.();
+  }
+  /** An input method begins or ends a composition. */
+  compose(on: boolean) {
+    this.composes = on;
+    this.port.composing?.(on);
   }
   tool(tool: string, address?: string | null) {
     this.log.push(`tool ${tool} ${address}`);
@@ -123,17 +137,18 @@ class FakeField implements PartField {
     this.destroyed = true;
   }
   /** The field announces a change of its text; the thunk reads the field's own text and the label the port says, as the real field's draft does. */
-  type(text: string) {
+  type(text: string, at?: number) {
     this.typedText = text;
-    this.markers = [];
+    this.caretAt = at;
     this.announce();
   }
   private announce() {
     this.port.change({
       read: () => ({
         text: this.typedText,
-        markers: [...this.markers],
         label: this.port.label()?.id,
+        first: this.typedText,
+        caret: this.caret(),
       }),
       empty: this.typedText === "",
     });
@@ -274,11 +289,11 @@ test("the field takes no edit until the draft is read, nor while the composer ca
 
 test("the draft main holds is given to the field, as Markdown to read back, and a typed one as typed", async () => {
   const r = rig();
-  r.answers.draft = state({ text: "**kept**", markers: [] });
+  r.answers.draft = state({ text: "**kept**" });
   const { field, controller } = await r.mount();
-  assert.deepEqual(field.drafts.at(-1), { text: "**kept**", markers: [], typed: false });
+  assert.deepEqual(field.drafts.at(-1), { text: "**kept**", typed: false });
   controller.give("guess");
-  assert.deepEqual(field.drafts.at(-1), { text: "guess", markers: [], typed: true });
+  assert.deepEqual(field.drafts.at(-1), { text: "guess", typed: true });
   assert.ok(field.refreshed > 0, "the label, the chips and the words are drawn again");
 });
 
@@ -287,7 +302,7 @@ test("the label the field draws is the controller's, named as the bot list names
   named(r);
   const { field, controller } = await r.mount();
   assert.equal(field.port.label(), undefined);
-  controller.edit({ read: () => ({ text: "x", markers: [], label: id(MINI) }), empty: false });
+  controller.edit({ read: () => shows({ text: "x", label: id(MINI) }), empty: false });
   controller.flush();
   assert.deepEqual(field.port.label(), { id: id(MINI), name: "@mini" });
 });
@@ -298,7 +313,7 @@ test("the empty field's words: the channel, the bot to reach, the thread's bot a
   const channel = await r.mount();
   assert.match(channel.field.port.hint().placeholder, /, or type @ to hand a task to a bot$/);
   channel.controller.edit({
-    read: () => ({ text: "", markers: [], label: id(MINI) }),
+    read: () => shows({ text: "", label: id(MINI) }),
     empty: true,
   });
   channel.controller.flush();
@@ -309,7 +324,7 @@ test("the empty field's words: the channel, the bot to reach, the thread's bot a
     placeholder: "Reply to mini",
     suggestion: "run the tests",
   });
-  thread.controller.edit({ read: () => ({ text: "a", markers: [] }), empty: false });
+  thread.controller.edit({ read: () => shows({ text: "a" }), empty: false });
   thread.controller.flush();
   assert.equal(thread.field.port.hint().suggestion, undefined, "a field with text has none");
 });
@@ -395,7 +410,7 @@ test("Tab and Right take the bot's guess in an empty field, and Tab with none is
 test("Backspace at the start takes the label, Control-G opens the window where there is one", async () => {
   const r = rig({ expand: true });
   const { field, controller } = await r.mount();
-  controller.edit({ read: () => ({ text: "x", markers: [], label: id(MINI) }), empty: false });
+  controller.edit({ read: () => shows({ text: "x", label: id(MINI) }), empty: false });
   assert.equal(field.port.key(key("Backspace")), true);
   assert.equal(controller.get().label, undefined);
   assert.equal(field.port.key(key("Backspace")), false, "no label to take");
@@ -450,7 +465,7 @@ test("the lit tools follow a move of the caret at once and an edit in the frame,
 const file = (name: string, bytes: Uint8Array, type: string) =>
   new File([bytes.slice()], name, { type });
 
-test("a pasted picture is in the field before composer:attach is called, and its chip shows once the card has it", async () => {
+test("a pasted picture goes to composer:attach with its thumbnail and no marker, the text stays as typed, and the card has its thumbnail", async () => {
   const r = rig();
   r.answers.attach = (argument) => ({
     is: "attached",
@@ -459,18 +474,14 @@ test("a pasted picture is in the field before composer:attach is called, and its
       name: argument.name,
       type: argument.type,
       size: 16,
-      marker: argument.marker,
       thumbnail: argument.thumbnail,
     },
   });
-  const { field, controller } = await r.mount();
+  const { part, field, controller } = await r.mount();
+  field.type("look at this");
+  r.frame();
   field.port.files([file("image.png", PNG, "image/png")]);
   await settle();
-  const order = r.log.filter((line) => line.startsWith("insertAtom") || line === "attach");
-  assert.deepEqual(
-    order.map((line) => line.split(" ")[0]),
-    ["insertAtom", "attach"],
-  );
   const [call] = r.called("attach");
   assert.equal(
     call.name,
@@ -478,61 +489,111 @@ test("a pasted picture is in the field before composer:attach is called, and its
     "a picture the clipboard gave bytes of is named by Swift's rule",
   );
   assert.deepEqual(call.place, CHANNEL_PLACE);
-  assert.equal(call.marker, field.atoms[0], "the marker is the one in the field");
+  assert.equal("marker" in call, false, "no marker goes to the store");
   assert.deepEqual([...call.thumbnail], [9, 9, 9]);
+  assert.equal(controller.get().text, "look at this", "nothing of the picture is in the text");
+  assert.equal(field.typedText, "look at this");
+  const [held] = controller.get().files;
   assert.equal(controller.get().files.length, 1);
-  assert.match(field.port.picture(call.marker)?.thumbnail ?? "", /^blob:/);
-  assert.equal(field.port.picture("another"), undefined);
+  assert.match(part.thumbnail(held as never) ?? "", /^blob:/);
+  assert.equal(
+    part.thumbnail({ ...(held as object), id: "other", thumbnail: undefined } as never),
+    undefined,
+  );
 });
 
-test("a chip that waits for the store says it is being read", async () => {
+test("a picture the store has not answered is a tile of the row, in the order handed over; a file that is no picture is not", async () => {
   const r = rig();
-  let answer!: (value: unknown) => void;
+  const answers: ((value: unknown) => void)[] = [];
   r.answers.attach = () =>
     new Promise((done) => {
-      answer = done;
+      answers.push(done);
     }) as never;
-  const { field } = await r.mount();
+  const { part, field, controller } = await r.mount();
   field.port.files([file("a.png", PNG, "image/png")]);
   await settle();
-  const marker = field.atoms[0] as string;
-  assert.deepEqual(field.port.picture(marker), { reading: true });
-  answer({ is: "refused", line: "no" });
+  assert.deepEqual(
+    part.get().adding.map((one) => one.name),
+    ["a.png"],
+  );
+  // The tile is a file on its way: no message goes before the store has it.
+  field.type("look");
+  r.frame();
+  assert.equal(part.get().reading, true, "Send is off while a tile is drawn");
+  assert.equal(field.port.key(key("Enter")), true);
   await settle();
-  assert.equal(field.port.picture(marker), undefined);
+  assert.equal(r.called("sendDraft").length, 0, "Return sent without the picture");
+  answers[0]?.({ is: "refused", line: "no" });
+  await settle();
+  assert.deepEqual(part.get().adding, []);
+  assert.equal(controller.get().notice?.text, "no");
+  // A drop of three: the files are handed over one at a time, so the tiles follow the order of the drop.
+  field.port.files([
+    file("one.png", PNG, "image/png"),
+    file("note.txt", Uint8Array.from([1]), ""),
+    file("two.png", PNG, "image/png"),
+  ]);
+  await settle();
+  assert.deepEqual(
+    part.get().adding.map((one) => one.name),
+    ["one.png"],
+  );
+  answers[1]?.({
+    is: "attached",
+    file: { id: "f1", name: "one.png", type: "image/png", size: 16 },
+  });
+  await settle();
+  assert.deepEqual(part.get().adding, [], "the text file is handed over now, and has no tile");
+  answers[2]?.({
+    is: "attached",
+    file: { id: "f2", name: "note.txt", type: "text/plain", size: 1 },
+  });
+  await settle();
+  assert.deepEqual(
+    part.get().adding.map((one) => one.name),
+    ["two.png"],
+    "the text file never had a tile",
+  );
+  answers[3]?.({
+    is: "attached",
+    file: { id: "f3", name: "two.png", type: "image/png", size: 16 },
+  });
+  await settle();
+  assert.deepEqual(part.get().adding, []);
+  assert.deepEqual(
+    controller.get().files.map((one) => one.name),
+    ["one.png", "note.txt", "two.png"],
+    "the row keeps the order they were held in",
+  );
 });
 
-test("a file the store refuses takes its chip out of the field again, and the owner is told why", async () => {
+test("a file the store refuses adds nothing to the text or the files, and the owner is told why", async () => {
   const r = rig();
   r.answers.attach = () => ({ is: "refused", line: "A message can hold 10 images at most." });
   const { field, controller } = await r.mount();
+  field.type("keep");
+  r.frame();
   field.port.files([file("a.png", PNG, "image/png")]);
   await settle();
-  const marker = field.atoms[0];
-  assert.deepEqual(
-    r.log.filter((line) => line.includes(marker as string)),
-    [`insertAtom ${marker}`, `removeAtom ${marker}`],
-  );
   assert.equal(controller.get().notice?.text, "A message can hold 10 images at most.");
   assert.equal(controller.get().files.length, 0);
+  assert.equal(controller.get().text, "keep");
 });
 
-test("a call that throws takes the chip out, and says the file could not be read", async () => {
+test("a call that throws says the file could not be read and leaves the draft as it was", async () => {
   const r = rig();
   r.answers.attach = () => {
     throw new Error("gone");
   };
-  const { field, controller } = await r.mount();
+  const { part, field, controller } = await r.mount();
   field.port.files([file("a.png", PNG, "image/png")]);
   await settle();
-  assert.deepEqual(
-    r.log.filter((line) => line.startsWith("removeAtom")),
-    [`removeAtom ${field.atoms[0]}`],
-  );
   assert.equal(controller.get().notice?.text, "Pardner could not read “a.png”.");
+  assert.equal(controller.get().files.length, 0);
+  assert.deepEqual(part.get().adding, []);
 });
 
-test("a file that is no picture is a chip above the field: no marker, no atom", async () => {
+test("a file that is no picture is a chip above the field: no thumbnail, no tile", async () => {
   const r = rig();
   r.answers.attach = (argument) => ({
     is: "attached",
@@ -541,9 +602,8 @@ test("a file that is no picture is a chip above the field: no marker, no atom", 
   const { field, controller } = await r.mount();
   field.port.files([file("notes.txt", Uint8Array.from([1, 2, 3]), "")]);
   await settle();
-  assert.deepEqual(field.atoms, []);
   const [call] = r.called("attach");
-  assert.deepEqual([call.name, call.marker, call.thumbnail], ["notes.txt", undefined, undefined]);
+  assert.deepEqual([call.name, call.thumbnail], ["notes.txt", undefined]);
   assert.deepEqual(
     controller.get().files.map((one) => one.name),
     ["notes.txt"],
@@ -583,7 +643,7 @@ test("a read file of a limit's kind is refused with its words and the others sta
   assert.match(controller.get().notice?.text ?? "", /over 100 MiB/);
 });
 
-test("the open panel's files: a stored file becomes a chip, a picture is made here at the caret, a refusal is the notice", async () => {
+test("the open panel's files: a stored file becomes a chip, a picture is made here and attached like a pasted one, a refusal is the notice", async () => {
   const r = rig();
   const picked: PickedFile[] = [
     { is: "attached", file: { id: "s1", name: "a.pdf", type: "application/pdf", size: 5 } },
@@ -593,9 +653,9 @@ test("the open panel's files: a stored file becomes a chip, a picture is made he
   r.answers.openPanel = { picked };
   r.answers.attach = (argument) => ({
     is: "attached",
-    file: { id: "s2", name: argument.name, type: argument.type, size: 16, marker: argument.marker },
+    file: { id: "s2", name: argument.name, type: argument.type, size: 16 },
   });
-  const { part, field, controller } = await r.mount();
+  const { part, controller } = await r.mount();
   part.attach();
   await settle();
   assert.deepEqual(r.called("openPanel"), [{ purpose: "attachments", place: CHANNEL_PLACE }]);
@@ -603,8 +663,8 @@ test("the open panel's files: a stored file becomes a chip, a picture is made he
     controller.get().files.map((one) => one.id),
     ["s1", "s2"],
   );
-  assert.equal(field.atoms.length, 1, "the picture is in the text");
   assert.equal(r.called("attach")[0].name, "photo.png");
+  assert.equal("marker" in r.called("attach")[0], false);
   assert.equal(controller.get().notice?.text, "“b.bin” is over 100 MiB, the most one file can be.");
 });
 
@@ -645,11 +705,83 @@ test("the mention button types the `@` and gives the field the keyboard", async 
   const r = rig();
   const { part, field } = await r.mount();
   part.mention();
-  assert.equal(field.drafts.at(-1)?.text, "@");
+  assert.equal(field.typedText, "@");
   assert.equal(field.focused, 1);
   const thread = await r.mount(threadPlace(MINE));
   thread.part.mention();
   assert.equal(thread.field.focused, 0, "a thread's `@` is plain text");
+});
+
+test("the mention button types at the caret after text, with a space after a word, and the list opens", async () => {
+  const r = rig();
+  named(r);
+  const { part, field, controller } = await r.mount();
+  field.type("fix");
+  part.mention();
+  assert.equal(field.typedText, "fix @");
+  assert.equal(field.port.key(key("ArrowDown")), true, "the list is open at once");
+  field.type("fix it", 3);
+  part.mention();
+  assert.equal(field.typedText, "fix @ it");
+  field.type("a selection", 3);
+  field.compose(true);
+  part.mention();
+  assert.equal(field.typedText, "a selection", "nothing while an input method composes");
+  assert.equal(controller.get().label, undefined);
+});
+
+test("a mention mid-text: the list follows the caret, Return picks, the field takes the @name out and is not drawn again", async () => {
+  const r = rig();
+  named(r);
+  const { field, controller } = await r.mount();
+  const drawn = field.drafts.length;
+  field.type("fix @st it", 7);
+  r.frame();
+  assert.equal(field.port.key(key("ArrowDown")), true, "the list is open for `@st`");
+  field.moveTo(2);
+  assert.equal(field.port.key(key("ArrowDown")), false, "the caret left the word: no list");
+  field.moveTo(7);
+  assert.equal(field.port.key(key("Enter")), true, "back in it: Return picks");
+  assert.deepEqual([controller.get().label, controller.get().text], [id(STUDIO), "fix it"]);
+  assert.deepEqual(field.cuts, [{ from: { b: 0, o: 4 }, to: { b: 0, o: 8 } }]);
+  assert.equal(field.typedText, "fix it");
+  assert.equal(field.drafts.length, drawn, "the text was not given to the field again");
+  assert.equal(r.called("sendDraft").length, 0, "a pick sends nothing");
+});
+
+test("a typed `@name ` becomes the label through the field at the start of the text only, and a composition holds it back", async () => {
+  const r = rig();
+  named(r);
+  const { field, controller } = await r.mount();
+  field.type("fix @mini ", 10);
+  r.frame();
+  assert.deepEqual([controller.get().label, field.typedText], [undefined, "fix @mini "]);
+  field.compose(true);
+  field.type("@studio go");
+  r.frame();
+  assert.deepEqual(
+    [controller.get().label, field.typedText],
+    [undefined, "@studio go"],
+    "no mention while an input method holds text",
+  );
+  field.compose(false);
+  field.type("@studio go");
+  r.frame();
+  assert.deepEqual([controller.get().label, field.typedText], [id(STUDIO), "go"]);
+});
+
+test("a Space after a whole name is asked of the card and picks it; any other Space is the field's", async () => {
+  const r = rig();
+  named(r);
+  const { field, controller } = await r.mount();
+  field.type("fix @mini");
+  r.frame();
+  assert.equal(field.port.key(key(" ")), true, "the card takes it: the field types no space");
+  assert.deepEqual([controller.get().label, field.typedText], [id(MINI), "fix "]);
+  field.type("fix @min");
+  r.frame();
+  assert.equal(field.port.key(key(" ")), false, "not a whole name: the field types the space");
+  assert.equal(controller.get().label, id(MINI));
 });
 
 test("a change read after the card moved to another place is saved under the place it was made in", async () => {
@@ -783,7 +915,7 @@ test("the open panel's pictures are being read too: no message goes before they 
   assert.equal(part.get().reading, false);
 });
 
-test("a picture whose marker the owner deleted from the text counts nowhere, as main does not count it", async () => {
+test("every image held counts toward the ten, whatever the text holds: deleting the text frees none", async () => {
   const r = rig();
   let next = 0;
   r.answers.attach = (argument) => ({
@@ -793,7 +925,6 @@ test("a picture whose marker the owner deleted from the text counts nowhere, as 
       name: argument.name,
       type: argument.type,
       size: 16,
-      marker: argument.marker,
       thumbnail: argument.thumbnail,
     },
   });
@@ -803,51 +934,38 @@ test("a picture whose marker the owner deleted from the text counts nowhere, as 
     await settle();
   }
   assert.equal(r.called("attach").length, 10);
-  // The eleventh is refused while the ten are in the text, and the notice is the limit's.
   field.port.files([file("late.png", PNG, "image/png")]);
   await settle();
-  assert.equal(r.called("attach").length, 10, "ten pictures in the text: the next is refused");
+  assert.equal(r.called("attach").length, 10, "ten images are held: the next is refused");
   assert.match(controller.get().notice?.text ?? "", /10 images at most/);
-  // The owner deletes every picture from the text: main keeps them for an undo and counts none.
   field.type("");
   r.frame();
   await settle();
-  assert.equal(controller.get().files.length, 10, "main still holds them");
+  assert.equal(controller.get().files.length, 10);
   field.port.files([file("again.png", PNG, "image/png")]);
   await settle();
-  assert.equal(r.called("attach").length, 11, "the page counts what main counts");
+  assert.equal(r.called("attach").length, 10, "an empty text frees no image");
+  // `Remove` of one does.
+  await controller.removeFile("f3");
+  field.port.files([file("again.png", PNG, "image/png")]);
+  await settle();
+  assert.equal(r.called("attach").length, 11);
 });
 
-test("a file the store refuses after the field is gone takes its marker out of the draft", async () => {
+test("a file the store refuses after the field is gone is a notice and changes nothing else", async () => {
   const r = rig();
   const answer = later<unknown>();
   r.answers.attach = () => answer.promise as never;
   const { field, dispose, controller } = await r.mount();
+  field.type("kept text");
+  r.frame();
   field.port.files([file("a.png", PNG, "image/png")]);
   await settle();
-  assert.deepEqual(field.markers, [field.atoms[0]]);
   dispose();
-  assert.deepEqual(controller.get().markers, [field.atoms[0]], "the text left with the marker");
   answer.resolve({ is: "refused", line: "A message can hold 10 images at most." });
   await settle();
-  assert.deepEqual(controller.get().markers, []);
-  assert.equal(controller.get().text.includes("\uFFFC"), false, "no orphan U+FFFC in the text");
-  r.frame();
-  await settle();
-  assert.deepEqual(r.called("setDraft").at(-1).markers, [], "main hears the draft without it");
-});
-
-test("a call that throws after the field is gone takes the marker out of the draft as well", async () => {
-  const r = rig();
-  const answer = later<unknown>();
-  r.answers.attach = () => answer.promise as never;
-  const { field, dispose, controller } = await r.mount();
-  field.port.files([file("a.png", PNG, "image/png")]);
-  await settle();
-  dispose();
-  answer.reject(new Error("gone"));
-  await settle();
-  assert.deepEqual(controller.get().markers, []);
+  assert.equal(controller.get().text, "kept text");
+  assert.equal(controller.get().files.length, 0);
 });
 
 test("a thumbnail's address goes when its file leaves the draft, not only when the field goes", async () => {
@@ -859,23 +977,22 @@ test("a thumbnail's address goes when its file leaves the draft, not only when t
       name: argument.name,
       type: argument.type,
       size: 16,
-      marker: argument.marker,
       thumbnail: argument.thumbnail,
     },
   });
-  const { field, controller } = await r.mount();
+  const { part, field, controller } = await r.mount();
   field.port.files([file("a.png", PNG, "image/png")]);
   await settle();
-  const marker = field.atoms[0] as string;
-  const address = field.port.picture(marker)?.thumbnail as string;
+  const held = controller.get().files[0] as never;
+  const address = part.thumbnail(held) as string;
   assert.match(address, /^blob:/);
+  assert.equal(part.thumbnail(held), address, "made once for the file");
   const revoked: string[] = [];
   const revoke = URL.revokeObjectURL;
   URL.revokeObjectURL = (url: string) => void revoked.push(url);
   try {
     controller.changed(state({ generation: 1, files: [] }));
     assert.deepEqual(revoked, [address], "revoked once the file is gone");
-    assert.equal(field.port.picture(marker), undefined);
   } finally {
     URL.revokeObjectURL = revoke;
   }

@@ -2,7 +2,7 @@
  * The field's renderer and selection map in a real window under the app's content policy (plan 12.6, U5b): a rendered model holds
  * only the allowed elements and attributes and no `style`; a block already drawn keeps its element and is not touched by a later
  * render; lists are grouped; an empty last item draws no marker; a model position maps to a DOM point and back for text, marks,
- * chips, list items and empty lines; the DOM selection is written only when it differs. Nothing here waits for a time.
+ * list items and empty lines; the DOM selection is written only when it differs. Nothing here waits for a time.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -22,7 +22,7 @@ const draw = (blocks: readonly Spec[]) => page.eval(`draw(${literal(blocks)})`);
 const change = (edit: unknown) => page.eval(`change(${literal(edit)})`);
 const mutated = () => page.eval<{ type: string; line: number; name: string | null }[]>("mutated()");
 
-/** The model of the window's tests: every kind of block, every mark, a link, chips alone and between text. */
+/** The model of the window's tests: every kind of block, every mark, a link, marks alone in a line and between text. */
 const RICH: readonly Spec[] = [
   ["h1", [["Title"]]],
   ["p", [["plain "], ["bold", { strong: true }], [" "], ["both", { strong: true, em: true }]]],
@@ -35,9 +35,9 @@ const RICH: readonly Spec[] = [
     ],
   ],
   ["bullet", [["one"]]],
-  ["bullet", [["chip "], ["￼", {}, "pic-1"], [" after"]]],
+  ["bullet", [["text "], ["x"], [" after"]]],
   ["number", [["first"]]],
-  ["number", [["￼", { strong: true }, "pic-2"]]],
+  ["number", [["x", { strong: true }]]],
   ["quote", [["quoted"]]],
   ["code", [["let x = 1"]]],
   ["code", []],
@@ -61,15 +61,8 @@ const ALLOWED = new Set([
   "code",
   "a",
   "br",
-  "span",
 ]);
-const ATTRIBUTES = new Set([
-  "a[href]",
-  "li[class]",
-  "span[class]",
-  "span[data-atom]",
-  "span[contenteditable]",
-]);
+const ATTRIBUTES = new Set(["a[href]", "li[class]"]);
 
 test("a rendered model holds only the allowed elements and attributes, and no style attribute", async () => {
   await draw(RICH);
@@ -103,10 +96,9 @@ test("a rendered model holds only the allowed elements and attributes, and no st
     "code",
     "a",
     "br",
-    "span",
   ])
     assert.ok(seen.elements.includes(tag), tag);
-  assert.ok(seen.text.includes("Title") && seen.text.includes("[pic-1]"));
+  assert.ok(seen.text.includes("Title"));
 });
 
 test("a link is drawn with its address only when it is a web address", async () => {
@@ -253,17 +245,9 @@ test("the empty last item draws no marker, and draws it again when a block follo
   assert.deepEqual(await page.eval("unmarked()"), []);
 });
 
-test("a chip is the element the renderer asks the caller for, marked as one", async () => {
-  await draw([["p", [["a"], ["￼", {}, "pic-9"], ["b"]]]]);
-  const chip = await page.eval<{ text: string; atom: string | null; editable: string | null }>(
-    "(() => { const c = document.querySelector('[data-atom]'); return { text: c.textContent, atom: c.getAttribute('data-atom'), editable: c.getAttribute('contenteditable') }; })()",
-  );
-  assert.deepEqual(chip, { text: "[pic-9]", atom: "pic-9", editable: "false" });
-});
-
 // The selection
 
-/** Every position of a spec, as the model has them: the UTF-16 offsets of each block's text, chips counting one. */
+/** Every position of a spec, as the model has them: the UTF-16 offsets of each block's text. */
 function positions(blocks: readonly Spec[]): { b: number; o: number }[] {
   return blocks.flatMap(([, runs], b) => {
     const length = runs.reduce((n, r) => n + String(r[0]).length, 0);
@@ -271,7 +255,7 @@ function positions(blocks: readonly Spec[]): { b: number; o: number }[] {
   });
 }
 
-test("every position of the model maps to a DOM point and back to itself: text, marks, chips, list items, empty lines", async () => {
+test("every position of the model maps to a DOM point and back to itself: text, marks, list items, empty lines", async () => {
   await draw(RICH);
   const all = positions(RICH);
   const result = await page.eval<({ b: number; o: number } | null)[]>(
@@ -334,10 +318,9 @@ test("a DOM point the model has no place for reads as the nearest position", asy
   );
   assert.deepEqual(await read([3], 1), at(4, 0), "on a list before an item");
   assert.deepEqual(await read([3], 2), at(4, 12), "on a list after its last item");
-  assert.deepEqual(await read([4, 1, 0, 0], 0), at(6, 0), "on a chip at its first offset");
-  assert.deepEqual(await read([4, 1, 0], 0), at(6, 0), "before a chip, in its mark");
-  assert.deepEqual(await read([4, 1, 0], 1), at(6, 1), "after a chip, in its mark");
-  assert.deepEqual(await read([4, 1, 0, 0, 0], 0), at(6, 1), "inside a chip reads as after it");
+  assert.deepEqual(await read([4, 1, 0, 0], 0), at(6, 0), "in a marked run at its first offset");
+  assert.deepEqual(await read([4, 1, 0], 0), at(6, 0), "before a marked run, in its mark");
+  assert.deepEqual(await read([4, 1, 0], 1), at(6, 1), "after a marked run, in its mark");
   assert.deepEqual(await read([7], 0), at(9, 0), "on an empty code line");
   assert.deepEqual(await read([7, 0], 0), at(9, 0), "on the br of an empty code line");
   assert.deepEqual(await read([8], 1), at(10, 0), "after the br of the empty plain line");
@@ -357,8 +340,8 @@ test("a position past the lines last drawn maps to the end of the last line, or 
     offset: 5,
     node: "#text",
   });
-  // The last line is a chip: the point after it.
-  await draw([["p", [["a"], ["￼", {}, "pic-1"]]]]);
+  // The last line ends in a marked run: the point after it.
+  await draw([["p", [["a"], ["b", { strong: true }]]]]);
   assert.deepEqual(await page.eval("selectPast(5, 0)"), await page.eval("selectPast(0, 2)"));
   // Before the first render there are no lines at all.
   assert.deepEqual(await page.eval("selectPast(0, 0, true)"), {
