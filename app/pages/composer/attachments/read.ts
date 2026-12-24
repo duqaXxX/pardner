@@ -53,7 +53,9 @@ export interface Ports<F extends Source> {
    * Hands the file over; the page's draft holds it (`held`) before this call's first await, so that a read begun meanwhile counts it.
    * The store's refusal (`composer:attach` answers `refused` with a line) is returned as the notice; a call that throws is "could not read".
    */
-  attach(file: Attachment): Promise<string | undefined>;
+  attach(file: Attachment, one?: Incoming<F>): Promise<string | undefined>;
+  /** `one` is done with: held, refused or left. Not called for a file the read never reached. */
+  settled?(one: Incoming<F>): void;
 }
 
 /** The longest side of an image's thumbnail: the row shows it 48 points high, which a screen of two pixels a point draws in 96. */
@@ -118,12 +120,14 @@ const chipOfFile = (name: string, type: string, bytes: Uint8Array): Attachment =
   icon: "file",
 });
 
+/** The type a file is taken for before a byte of it is read: its name's, or the clipboard's where it gave the file none. */
+export const claimedType = ({ file, nameless = false }: Incoming<Source>) =>
+  nameless ? file.type : (typeOfName(file.name) ?? UNTYPED);
+
 /** One file made ready, or the notice for why it cannot be. */
-async function make<F extends Source>(
-  { file, nameless = false }: Incoming<F>,
-  ports: Ports<F>,
-): Promise<Made> {
-  const claimed = nameless ? file.type : (typeOfName(file.name) ?? UNTYPED);
+async function make<F extends Source>(one: Incoming<F>, ports: Ports<F>): Promise<Made> {
+  const { file, nameless = false } = one;
+  const claimed = claimedType(one);
   // Any `image/*` is read as a picture here: `pictureOf` decides whether it is held as an image or, when the page cannot decode it, as a file.
   if (isPictureType(claimed)) return pictureOf(file, nameless, claimed, ports);
   // Only a PDF given as bytes is named here; any other file of the clipboard has its own name.
@@ -148,26 +152,30 @@ export async function attachFiles<F extends Source>(
   const notices: string[] = [];
   for (const one of incoming) {
     if (!ports.ready()) break;
-    const { name, size } = one.file;
-    const early = refusal({ name, type: UNTYPED, size }, []);
-    if (early) {
-      notices.push(early);
-      continue;
-    }
-    const made = await make(one, ports);
-    // The composer stopped being ready while the file was read (a send, a closed composer: the owner's own act): the file has nowhere to go.
-    if (!ports.ready()) break;
     try {
-      // The size judged is the bytes read: a file may be other than its claim.
-      const why = "notice" in made ? made.notice : refusal(made, ports.held());
-      if (why) notices.push(why);
-      else {
-        const refused = await ports.attach(made as Attachment);
-        if (refused !== undefined) notices.push(refused);
+      const { name, size } = one.file;
+      const early = refusal({ name, type: UNTYPED, size }, []);
+      if (early) {
+        notices.push(early);
+        continue;
       }
-    } catch {
-      // A draft that cannot take the file loses that file alone: the notices and the files still to come stay.
-      notices.push(unreadable(name));
+      const made = await make(one, ports);
+      // The composer stopped being ready while the file was read (a send, a closed composer: the owner's own act): the file has nowhere to go.
+      if (!ports.ready()) break;
+      try {
+        // The size judged is the bytes read: a file may be other than its claim.
+        const why = "notice" in made ? made.notice : refusal(made, ports.held());
+        if (why) notices.push(why);
+        else {
+          const refused = await ports.attach(made as Attachment, one);
+          if (refused !== undefined) notices.push(refused);
+        }
+      } catch {
+        // A draft that cannot take the file loses that file alone: the notices and the files still to come stay.
+        notices.push(unreadable(name));
+      }
+    } finally {
+      ports.settled?.(one);
     }
   }
   return notices;

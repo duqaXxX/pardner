@@ -21,9 +21,7 @@ import {
 import { type FileStore, fileStore, type Made } from "./store.ts";
 import "./files.css";
 
-/** The most a bot's image under a name line is high, in pixels. */
-const IMAGE_HEIGHT = 360;
-/** The most a thumbnail, of a call's image or of a person's, is high, in pixels. */
+/** The most a thumbnail is high, in pixels: of a call's image, of a person's and of a bot's file. */
 const THUMBNAIL_HEIGHT = 160;
 /** A text file's preview: its page's width, the room inside it and a line of it, in the page's own units (`Thumbnail.pageWidth`). */
 const PAGE_WIDTH = 480;
@@ -249,12 +247,14 @@ function ImageRow({ title, file, ...from }: From & { title: string; file: FileIn
             </svg>
             {line}
           </button>
-          {!folded && <Picture made={made} file={file} most={IMAGE_HEIGHT} onOpen={from.onOpen} />}
+          {!folded && (
+            <Picture made={made} file={file} most={THUMBNAIL_HEIGHT} onOpen={from.onOpen} />
+          )}
         </>
       ) : (
         <>
           <div className="pd-image-name">{line}</div>
-          {!folded && <div className="pd-image-box" />}
+          {!folded && <div className="pd-thumb-box" />}
         </>
       )}
     </div>

@@ -346,12 +346,12 @@ test("a bot's image folded away and shown again keeps the newest in view", async
   const start = talk.views.length;
   talk.put(1, BOT, { say: "file", title: "a.png" }, { files: [fileView(7, "a.png")] });
   await tell(delivered(talk, start));
-  const SHOWN = `document.querySelector(".pd-file-picture")?.getBoundingClientRect().height > 250`;
+  const SHOWN = `document.querySelector(".pd-file-picture")?.getBoundingClientRect().height > 150`;
   await page.until(SHOWN);
   await frames(page);
   assert.ok((await gap()) <= 1, `${await gap()} under the view`);
 
-  // The image's own state, with no commit of the column: folded away, then drawn again 300 high under its name. The engine's
+  // The image's own state, with no commit of the column: folded away, then drawn again 160 high under its name. The engine's
   // anchoring is off for it: it keeps the end here by itself, and what is checked is the column's own follower.
   await page.eval(`void (${LIST}.style.overflowAnchor = "none")`);
   const press = async (label: string) => {

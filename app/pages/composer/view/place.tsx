@@ -18,15 +18,14 @@ interface PlaceProps {
 
 /**
  * The card of a place, or in the small composer the stub while the place's window has the draft. In the window itself (`inWindow`) the card
- * fills the window, whatever the store says of the window being open: it is the one that is. A thread's own window passes `compact`.
+ * fills the window, whatever the store says of the window being open: it is the one that is.
  */
 export function PlaceComposer({
   composers,
   stores,
   place,
   inWindow = false,
-  compact = false,
-}: PlaceProps & { inWindow?: boolean; compact?: boolean }) {
+}: PlaceProps & { inWindow?: boolean }) {
   const controller = composers.of(place);
   const field = composers.part(place);
   const open = composers.expand && (() => composers.expand?.(place));
@@ -40,7 +39,6 @@ export function PlaceComposer({
       stores={stores}
       field={field}
       inWindow={inWindow}
-      compact={compact}
       {...(!inWindow && open && { expand: open })}
     />
   );

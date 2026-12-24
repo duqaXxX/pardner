@@ -217,7 +217,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             target={target}
             onTaken={take}
             pending={<PlacePending composers={composers} stores={stores} place={place} />}
-            composer={<PlaceComposer composers={composers} stores={stores} place={place} compact />}
+            composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
             onAttach={() => void host.attachThread().catch(() => {})}
             {...(caption && { caption })}
             attention={mark}

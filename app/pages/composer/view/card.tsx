@@ -3,14 +3,7 @@
  * place, a rule and the button row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
  * writes its children: the field's own code does, through the place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
  */
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { isPicture, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { shown } from "../../shared/markdown/marks.ts";
@@ -52,8 +45,6 @@ export interface ComposerProps {
   expand?: () => void;
   /** This is the composer's own window: the card fills it, Command-Return is the key that sends, and there is no window to open. */
   inWindow?: boolean;
-  /** A thread's own window (#571): the tools are shown only while the card holds the focus or a draft exists; the settings, the hint, the expand button and Send stay. */
-  compact?: boolean;
 }
 
 const NOT_YET = {
@@ -126,7 +117,7 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove(): void }) {
 }
 
 /**
- * An image of the message: its thumbnail, or a blank tile when it has none or is still being handed over (`adding`), with its number in the
+ * An image of the message: its thumbnail, or a blank tile when it has none or is still on its way (`adding`), with its number in the
  * row (the number the agent names it by) and, over the tile's corner, what removes it. The label names the file and the number once, for a
  * screen reader: the badge repeats the number for the eye only.
  */
@@ -161,7 +152,7 @@ function ImageTile({
 
 /**
  * What the message carries, above the field in one container: the images as tiles, then the other files as chips, each with a button that
- * removes it. An image still being handed over has a tile of its own in the place it will take.
+ * removes it. An image still on its way has a tile of its own in the place it will take.
  */
 function Attachments({ controller, field }: { controller: Controller; field: FieldPart }) {
   const { files } = useComposer(controller);
@@ -188,7 +179,7 @@ function Attachments({ controller, field }: { controller: Controller; field: Fie
       })}
       {adding.map((piece, at) => (
         <ImageTile
-          // A file being handed over has no id yet, and its place is its order.
+          // A file on its way has no id yet, and its place is its order.
           // biome-ignore lint/suspicious/noArrayIndexKey: the place of a file on its way is its order
           key={`adding-${at}`}
           name={shown(piece.name)}
@@ -233,14 +224,7 @@ function ReferenceChips({ controller }: { controller: Controller }) {
   return <div className="pd-composer-refs scroll">{refs.items.map(chip)}</div>;
 }
 
-export function Composer({
-  controller,
-  stores,
-  field,
-  expand,
-  inWindow = false,
-  compact = false,
-}: ComposerProps) {
+export function Composer({ controller, stores, field, expand, inWindow = false }: ComposerProps) {
   const state = useComposer(controller);
   const world = useWorld(stores);
   const { place } = controller;
@@ -288,11 +272,6 @@ export function Composer({
   }, [controller]);
   const host = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  // A draft, for which a compact card keeps its tools: text, an attachment or a reference chip.
-  const draft = state.text !== "" || state.files.length > 0 || state.refs !== undefined;
-  // A compact card keeps its tools from the first focus until another element of the page takes it: a focus lost with the window,
-  // when `document.hasFocus()` is false, leaves the card in use, so that side by side windows do not move at each switch.
-  const [used, setUsed] = useState(false);
   return (
     <div className="pd-composer" data-window={inWindow || undefined}>
       {isPicking(typing, env) && (
@@ -312,20 +291,7 @@ export function Composer({
           {held}
         </p>
       )}
-      {/* A compact card shows its tools by `:focus-within` or by these marks: they stay mounted, so that Tab from the field reaches the first. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only follows where the focus is; no action is on it */}
-      <div
-        ref={cardRef}
-        className="pd-composer-card"
-        data-compact={compact || undefined}
-        data-draft={draft || undefined}
-        data-used={used || undefined}
-        onFocus={() => setUsed(true)}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget) && document.hasFocus())
-            setUsed(false);
-        }}
-      >
+      <div ref={cardRef} className="pd-composer-card">
         {/* The region is there before a notice, so that a screen reader holds it when the words come; `key` puts the same words in again. */}
         <div role="status">
           {state.notice !== undefined && (

@@ -5,9 +5,16 @@
  * controller says (a draft given to the field, the label, the world) is drawn through `refresh`. The field is not offered before the main process's draft is read, nor while the composer cannot take text. No DOM here: the field
  * is made by `make`, so that Node tests run this with a field of their own.
  */
-import { isPicture, type Piece } from "../../../composer-rules.ts";
+import type { Piece } from "../../../composer-rules.ts";
 import type { DraftFile, HostApi } from "../../../host-interface.ts";
-import { type Attachment, attachFiles, type Incoming, type Ports } from "../attachments/read.ts";
+import { isPictureType } from "../attachments/kinds.ts";
+import {
+  type Attachment,
+  attachFiles,
+  claimedType,
+  type Incoming,
+  type Ports,
+} from "../attachments/read.ts";
 import type { FieldKey } from "../field/editor.ts";
 import type { Caret, Pos } from "../field/model.ts";
 import type { ToolId } from "../field/tools.ts";
@@ -77,7 +84,7 @@ export interface FieldView {
   readonly composing: boolean;
   /** A file is being read or handed over: no message goes before it is held. */
   readonly reading: boolean;
-  /** The images handed over that main has not answered yet: the row draws a placeholder tile for each, after the images it holds. */
+  /** The pictures on their way, from the drop until held or refused: the row draws a placeholder tile for each, after the images it holds. */
   readonly adding: readonly Piece[];
 }
 
@@ -137,8 +144,12 @@ export function createPart(deps: PartDeps): FieldPart {
   let cancelView: (() => void) | undefined;
   // The files being added (the limits count them before main has them) and the thumbnails' addresses.
   const adding: { name: string; type: string; size: number }[] = [];
+  // The pictures on their way, from the drop until each is held or refused: the row draws a tile for each.
+  const coming = new Map<Incoming<File>, Piece>();
   // The files being read or handed over, from before the first byte is read to the end of the drop: a Return or a Send press meanwhile sends nothing.
   let ingesting = 0;
+  // One read at a time, in the order asked: a later drop read first would take the number an earlier tile shows.
+  let reads: Promise<unknown> = Promise.resolve();
   const thumbnails = new Map<string, string>();
   let unnamed = 0;
 
@@ -155,7 +166,7 @@ export function createPart(deps: PartDeps): FieldPart {
   const update = () => {
     const active = field?.state().active ?? [];
     const busy = adding.length > 0 || ingesting > 0;
-    const pictures = adding.filter(isPicture);
+    const pictures = [...coming.values()];
     if (
       view.composing === composing &&
       view.reading === busy &&
@@ -249,7 +260,7 @@ export function createPart(deps: PartDeps): FieldPart {
     ready: () => field !== undefined && ready(),
     held: () => [...controller.get().files, ...adding],
     number: () => ++unnamed,
-    async attach(file: Attachment) {
+    async attach(file: Attachment, one?: Incoming<File>) {
       const piece = { name: file.name, type: file.type, size: file.size };
       adding.push(piece);
       update();
@@ -267,9 +278,15 @@ export function createPart(deps: PartDeps): FieldPart {
         }
         return answer.line;
       } finally {
+        // In the step the file is held, so that the row never draws the picture and its tile.
+        if (one) coming.delete(one);
         adding.splice(adding.indexOf(piece), 1);
         update();
       }
+    },
+    settled(one) {
+      coming.delete(one);
+      update();
     },
   };
 
@@ -277,10 +294,20 @@ export function createPart(deps: PartDeps): FieldPart {
   async function ingest(incoming: readonly Incoming<File>[], notices: string[] = []) {
     // Counted from before the first read to after the last hand-over, also between two files: `adding` is only the one being handed over.
     ingesting += 1;
+    // By the claimed type, since no byte is read yet: what the page then cannot decode leaves its tile for a chip or a notice.
+    for (const one of incoming) {
+      const { name, size } = one.file;
+      const type = claimedType(one);
+      if (isPictureType(type)) coming.set(one, { name, type, size });
+    }
     try {
       update();
-      notices.push(...(await attachFiles(incoming, ports)));
+      const read = reads.then(() => attachFiles(incoming, ports));
+      reads = read.catch(() => {});
+      notices.push(...(await read));
     } finally {
+      // The read ends early where the composer stops taking files: those tiles go too.
+      for (const one of incoming) coming.delete(one);
       ingesting -= 1;
       update();
     }

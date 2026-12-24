@@ -65,7 +65,7 @@ The functions of this page:
   title. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
   session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
-  its tasks, and the composer, whose tools are shown only while you use it (see [the composer](desktop-composer.md)). Its head has no magnifier and no close button. Its `…`
+  its tasks, and [the composer](desktop-composer.md). Its head has no magnifier and no close button. Its `…`
   menu is always there: `Status` for a session, `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
   window opened from it (a reply, a table, a file, the composer) opens on its screen.
 - A new thread window opens at the size and on the screen of the thread window you used last, 20 points down and right

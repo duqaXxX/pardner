@@ -46,14 +46,6 @@ The functions of this page:
 - The tools under the field are `Formatting`, `Attach a file`, `Emoji`, which puts the caret in the field and opens
   the system's emoji panel, and, in a channel, `Mention a bot`. Recording a video or an audio message and the list of
   commands are drawn off, each saying that it is not available yet.
-- In a thread's own window the composer is compact: the tools above are not shown while you are not using it. They
-  appear while the field, a tool or a chip holds the focus, and stay after it had it until the focus goes to another
-  element of the window: a window that loses the focus keeps them, so that windows side by side do not move when you
-  switch between them. They also stay while the draft has text, a file or a ticked item.
-  The session's settings, the hint, `Write in a window` and `Send` are always shown. Tab from the empty field reaches
-  the first tool. At the least window width, where the row wraps onto two lines, the composer is a line shorter at rest
-  and grows when you click into the field. The tools also stay shown while the
-  session's settings have the focus, since they are part of the card. The composer in the column and in its own window is as before.
 - A picture is not in the text, so a refusal of a picture that comes during an input method's composition touches
   nothing of what you composed.
 - The draft is limited by its length as typed: a paste or a drop is refused when the text and the pasted text together
@@ -234,8 +226,8 @@ The functions of this page:
 - `Attach a file` opens the system's panel for several files. The pictures are a row of thumbnails above the field,
   48 points high, in the order they were added. Each has its number (its place among the pictures, from 1), and a
   `Remove` button; the others follow in the same row as chips with the file's name and a `Remove` button. A picture
-  that is being handed to the store shows a plain tile with its number, after the images held; while it is read and
-  made into a thumbnail no tile shows. One that has no thumbnail keeps its number on a plain
+  shows a plain tile with its number, after the images held, from the moment it is dropped or pasted (for one picked with
+  `Attach a file`, once the app has read the picked files), and the thumbnail takes its place when the picture is ready. One that has no thumbnail keeps its number on a plain
   tile. A picture over the limits is written again as a JPEG, and one the page cannot read (a TIFF or a HEIC, for one) is sent as a file.
 - A paste or a drop of files does the same, for a picture as for any other file. A file dropped on the card, on the field
   or anywhere else on the composer's card (its padding, below a short draft, the files and tools rows), lands in the row

@@ -732,10 +732,3 @@
   flex: 1;
   max-height: none;
 }
-
-/* A thread's own window (#571): the tools are shown while the card holds the focus (Tab from the field reaches them: they stay mounted),
-   after it had it until another element of the page took it (`data-used`: a window that loses the focus keeps them), or while a draft
-   stands in it, and not displayed at rest. The row's right end, set apart in `.pd-composer-end`, stays. */
-.pd-composer-card[data-compact]:not(:focus-within):not([data-draft]):not([data-used]) .pd-composer-tools > :not(.pd-composer-end) {
-  display: none;
-}

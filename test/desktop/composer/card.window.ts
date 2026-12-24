@@ -189,7 +189,7 @@ test("the tools are 28 by 28, the send button 38 by 30, and each says what it is
   assert.equal(await page.text(".pd-composer-hint"), "Return to send");
 });
 
-test("the card of the column and of a channel shows every tool at rest: only a thread's own window hides them (#571)", async () => {
+test("the card shows every tool at rest, in a thread and in a channel", async () => {
   for (const thread of [true, false]) {
     await show({ thread });
     assert.equal(await page.eval(`document.activeElement === document.body`), true, "no focus");

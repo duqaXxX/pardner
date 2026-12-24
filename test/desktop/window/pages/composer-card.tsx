@@ -72,6 +72,8 @@ const link = {
 globalThis.__holdAttach = false;
 const waiting: (() => void)[] = [];
 globalThis.__releaseAttach = () => {
+  // A call not made yet goes through too: a tile is drawn before its picture is handed over.
+  globalThis.__holdAttach = false;
   for (const release of waiting.splice(0)) release();
 };
 const host: HostApi = {

@@ -219,7 +219,9 @@ function rig(options: { sends?: boolean; expand?: boolean } = {}) {
           await hold.gate?.(file.name);
           return new Uint8Array(await file.arrayBuffer());
         },
-        decode: async () => ({ width: 10, height: 10 }),
+        // The engine decodes no TIFF.
+        decode: async (_bytes, type) =>
+          type === "image/tiff" ? undefined : { width: 10, height: 10 },
         encode: async () => Uint8Array.from([9, 9, 9]),
       },
     },
@@ -536,14 +538,18 @@ test("a picture the store has not answered is a tile of the row, in the order ha
   await settle();
   assert.deepEqual(
     part.get().adding.map((one) => one.name),
-    ["one.png"],
+    ["one.png", "two.png"],
+    "a tile for each picture of the drop, none for the text file",
   );
   answers[1]?.({
     is: "attached",
     file: { id: "f1", name: "one.png", type: "image/png", size: 16 },
   });
   await settle();
-  assert.deepEqual(part.get().adding, [], "the text file is handed over now, and has no tile");
+  assert.deepEqual(
+    part.get().adding.map((one) => one.name),
+    ["two.png"],
+  );
   answers[2]?.({
     is: "attached",
     file: { id: "f2", name: "note.txt", type: "text/plain", size: 1 },
@@ -552,7 +558,6 @@ test("a picture the store has not answered is a tile of the row, in the order ha
   assert.deepEqual(
     part.get().adding.map((one) => one.name),
     ["two.png"],
-    "the text file never had a tile",
   );
   answers[3]?.({
     is: "attached",
@@ -850,6 +855,71 @@ test("no message goes while a file is being read: Return is taken and sends noth
 });
 
 // MARK: a file being read, a picture the text no longer names, and what a field that is gone leaves
+
+test("a dropped picture is a tile before it is read, and the tile goes with a file that cannot be read", async () => {
+  const r = rig();
+  const first = later();
+  const second = later();
+  r.hold.gate = (name) => (name === "a.png" ? first.promise : second.promise);
+  const { part, field, controller } = await r.mount();
+  const names = () => part.get().adding.map((one) => one.name);
+  field.port.files([file("a.png", PNG, "image/png"), file("b.png", PNG, "image/png")]);
+  assert.deepEqual(names(), ["a.png", "b.png"], "at the drop");
+  first.reject(new Error("gone"));
+  await settle();
+  assert.deepEqual(names(), ["b.png"], "the other is still being read");
+  assert.match(controller.get().notice?.text ?? "", /^$/, "the notice comes when the drop ends");
+  second.resolve();
+  await settle();
+  assert.deepEqual(names(), []);
+  assert.match(controller.get().notice?.text ?? "", /a\.png/);
+});
+
+test("a picture the page writes again has its tile from the drop, and one it cannot decode leaves a chip", async () => {
+  const r = rig();
+  const reading = later();
+  r.hold.gate = () => reading.promise;
+  r.answers.attach = (argument: Args) =>
+    ({ is: "attached", file: { id: argument.name, ...argument, size: 1 } }) as never;
+  const { part, field, controller } = await r.mount();
+  field.port.files([
+    file("a.bmp", Uint8Array.from([1]), "image/bmp"),
+    file("b.tif", Uint8Array.from([2]), "image/tiff"),
+  ]);
+  assert.deepEqual(
+    part.get().adding.map((one) => one.name),
+    ["a.bmp", "b.tif"],
+  );
+  reading.resolve();
+  await settle();
+  assert.deepEqual(part.get().adding, []);
+  assert.deepEqual(
+    controller.get().files.map((one) => one.type),
+    ["image/jpeg", "image/tiff"],
+  );
+});
+
+test("a second drop waits for the first, so that no picture takes the number of an earlier tile", async () => {
+  const r = rig();
+  const first = later();
+  r.hold.gate = (name) => (name === "a.png" ? first.promise : undefined);
+  const { part, field } = await r.mount();
+  field.port.files([file("a.png", PNG, "image/png")]);
+  field.port.files([file("b.png", PNG, "image/png")]);
+  await settle();
+  assert.deepEqual(
+    part.get().adding.map((one) => one.name),
+    ["a.png", "b.png"],
+  );
+  assert.equal(r.called("attach").length, 0, "the second was handed over first");
+  first.resolve();
+  await settle();
+  assert.deepEqual(
+    r.called("attach").map((one: Args) => one.name),
+    ["a.png", "b.png"],
+  );
+  assert.equal(part.get().reading, false);
+});
 
 test("no message goes from the first moment a file is being read: its read, not only its hand-over, and between the files of a drop", async () => {
   const r = rig();
