@@ -1,0 +1,58 @@
+# Trial branch, never merged: what CODEQL_TRACER_RELOCATION_EXCLUDE saves. Nothing is uploaded.
+name: Trial tracer
+on:
+  pull_request:
+permissions:
+  contents: read
+  security-events: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        exclude: ["no", "yes"]
+    name: Tracer (exclude ${{ matrix.exclude }})
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Programs that start no compiler: the tracer need not copy them.
+      - if: matrix.exclude == 'yes'
+        run: |
+          {
+            echo 'CODEQL_TRACER_RELOCATION_EXCLUDE<<END'
+            for name in clang 'clang\+\+' ld codesign vtool java node swift-plugin-server swift-help actool ibtool ibtoold lipo libtool dsymutil momc install_name_tool strip; do
+              echo ".*/$name\$"
+            done
+            echo END
+          } >> "$GITHUB_ENV"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: swift
+          build-mode: manual
+          trap-caching: false
+      - name: Addons
+        run: desktop/native/build.sh "$RUNNER_TEMP/addon"
+      - name: iPhone app
+        run: >-
+          xcodebuild build -quiet -project ios/Pardner.xcodeproj -scheme Pardner
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios"
+          CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+      - name: What was traced
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/codeql_databases"
+          echo "swift sources archived: $(find . -path '*src*' -name '*.swift' | wc -l)"
+          find . -path '*src*' -name '*.swift' | sed 's/.*pardner//' | sort | shasum
+          ls -la log; wc -l log/build-tracer.log
+          du -sh working/copy-root 2>/dev/null || true
+          find working/copy-root -type f -perm -u+x -size +100k 2>/dev/null | while read -r f; do stat -f '%SB %z %N' -t '%H:%M:%S' "$f"; done | sort | cut -c1-220 | head -60
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          upload: never
