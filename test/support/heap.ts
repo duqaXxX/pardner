@@ -1,4 +1,7 @@
-/** What is still reachable, asked of the heap itself: for the rule that a stopped or reset store keeps no copy of what it read (plan 3). */
+/**
+ * What is still reachable, asked of the heap itself: for the rule that a stopped or reset store keeps no copy
+ * of what it read (plan 3), for what the relay keeps after its deletions, and for what a fold holds.
+ */
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
@@ -11,4 +14,10 @@ export async function stillHeld(refs: Record<string, WeakRef<object>>): Promise<
   await new Promise((resolve) => setImmediate(resolve));
   gc();
   return Object.keys(refs).filter((name) => refs[name]?.deref() !== undefined);
+}
+
+/** The heap's bytes in use after a collection. */
+export function heapUsed(): number {
+  gc();
+  return process.memoryUsage().heapUsed;
 }

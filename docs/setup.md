@@ -461,10 +461,17 @@ all.
     ```
 
     It writes the plist `~/Library/LaunchAgents/local.pardner.plist`, checks it with `plutil
-    -lint`, and loads it with `launchctl bootstrap` in your login session. pardner starts at once,
-    and again at every login. The command prints the plist's path and the log's,
-    `~/Library/Logs/pardner/pardner.log`, then the copy of the package the plist starts and that
-    copy's version (`Runs the copy in <folder>, version <version>.`), and ends with status 0.
+    -lint` before it takes the place of an earlier one, and loads it with `launchctl bootstrap` in
+    your login session. pardner starts at once, and again at every login. The command prints the
+    plist's path and the log's, `~/Library/Logs/pardner/pardner.log`, then the copy of the package
+    the plist starts and that copy's version (`Runs the copy in <folder>, version <version>.`), and
+    ends with status 0. A failure before the file is replaced prints its reason and changes
+    nothing. When the load fails, an earlier plist is put back as it was, or the new file is removed
+    when there was none, and the last line of the output says what the file holds, or where the
+    earlier one is kept when it cannot be put back. If another install has written the plist or
+    loaded the job meanwhile, its file stays and only `launchctl`'s error is printed. If
+    `launchctl list` fails too, the new file stays and the earlier one is kept as
+    `<plist>.<pid>.earlier`.
 
 launchd does not expand `~` or `$HOME` and gives a service a minimal `PATH`, so the plist names
 everything by absolute paths. `ProgramArguments` has two entries: the first `node` on the `PATH`

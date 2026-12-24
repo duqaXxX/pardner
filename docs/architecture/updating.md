@@ -20,13 +20,17 @@ owner's view is in [Updating pardner](../setup/updating.md); This section is the
 | `host/npm` | what pardner asks of the owner's npm, never over HTTP of its own, so the owner's registry, proxy and credentials apply: `latestVersion` (`npm view pardner version --json -g`), `publishedVersion`, `updatableCopy`, `installVersion`. An answer that is no version (`semver.isVersion`) is a failure, and a version is checked before it reaches a command line |
 | `host/npm.declaredRequires` | what a release declares it needs of the other parts: `npm view pardner@<exact version> pardner --json -g`, stdout read only when npm exits 0, then `requires.readDeclaration`. `none` (no field), `declared` or `unknown` for every other way of not knowing (a gone version, a failure, a range, a minimum that is no version or above the release's own) |
 | `host/npm.updatableCopy` | whether the copy that runs is the one `npm install -g` replaces: `<npm root -g>/pardner`, compared by real path with this process's `dist/main.js`, not a link made by `npm link`, its version published. Else a `Refusal`: `not-global`, `link`, `unpublished`, or `npm` when npm could not say |
-| `host/npm.installVersion` | `npm install -g pardner@<exact version>`, then the copy's `package.json` read again: `installed`, `mismatch` (npm ended well and the copy holds another version, `found`, or none that can be read) or `failed`, classified by `npm.classifyFailure` from npm's words (`network`, `permission` with the path npm names, `other` with the exit status). npm's stderr goes to the log, never to the chat |
-| `host/service/seam.ServiceManager` | `instances()` returns every instance's service as data (`InstanceRow`: loaded, pid, the copy it starts and its version), which `host/service/listing.listReport` prints as `service list` and `host/service/listing.loadedOn` filters by copy; `runningPid()` returns the pid the service of this instance runs |
+| `host/npm.installVersion` | `npm install -g pardner@<exact version>`, then the copy's version read again (`program.copyVersion`): `installed`, `mismatch` (npm ended well and the copy holds another version, `found`, or none that can be read) or `failed`, classified by `npm.classifyFailure` from npm's words (`network`, `permission` with its path, `other` with the exit status). npm's stderr goes to the log, never to the chat |
+| `host/service/seam.ServiceManager` | `instances()` returns every instance's service as data (`InstanceRow`: loaded, pid, the copy it starts and its version), which `host/service/listing.listReport` prints as `service list` and `host/service/listing.loadedOn` filters by copy; `running()` returns the pid the service of this instance runs, or why that cannot be read, and `runningPid()` the same with a failure read as none |
 | `core/lock.updateLock` | one update at a time on the machine: a lock in `~/.config/pardner_update`, beside the chat identities' locks and by the same mechanism, taken by a click and by `pardner update`, so two instances on one copy never run two installs into one npm prefix. [More](#corelockupdatelock) |
 | `core/lock.updateHeld` | whether the update lock is held now, asked without holding it. [More](#corelockupdateheld) |
 | `updates-host.updatesHost` | the daemon's `UpdatesHost` over `UpdateMachine` (npm, the entry file, the service manager of an instance, the other jobs that run a copy as `host/service/seam.CopyJobs`; `updates-host.realMachine` is the real one and a test replaces it through `RunOptions.machine`) |
 | `core/port/updates.UpdatesHost` | what the core sees of the machine: `installed`, `latest`, `declaration`, `updatable`, `copyVersion`, `supervised`, `sharing`, `byHand`, `jobs(fresh?) -> ListedJobs` (kept 30 s unless `fresh`), `lock`, `updateHeld`, `install`, `restartOthers` (instances only), `restart`, `restartNow`, `logFile`, `changelog`. `latest`, `declaration`, `updatable` and `install` take the `AbortSignal` that ends npm |
 | `core/updates.Updates` | the state in memory: the latest version and when it was checked, why a check failed, what the newer version declares (`declaration`, kept with its version and read again only while `unknown`), whether the copy updates, and the phase of an update (`idle`, `installing`, `restarting`, `failed`). [More](#coreupdatesupdates) |
+| `core/updates.updateNeeded` | whether installing a version moves on from the one found in its place: false for the same or a newer one, true when that one cannot be read. The click asks it of the running version and of the copy, both under the lock; `pardner update` of its own version before the question, without the lock, and of the copy under it |
+| `core/updates.repairOf` | the version a failed install's sentence names in its repair command, in the chat and the terminal: the one the copy held before the install when it reads, else the one that runs |
+| `host/program.startedAfterReplaced` | whether a process certainly started after the copy was replaced: the change time of the copy's `package.json` against now less `ps -o etime= -p <pid>` (`processStart`, `elapsedSeconds`). False when either cannot be told |
+| `core/updates.npmReason` | why npm failed, as the clause both the chat and the terminal put in their own sentence, for reading a version or for installing one |
 | `core/updates.checkEvery` | the check at start and every `UPDATE_CHECK_SECONDS` (6 hours), or after `UPDATE_RETRY_SECONDS` (30) when a check could not finish, on the signal that ends the cleanup, and none once a drain has begun |
 | `core/flows/update.updating` | the `PardnerFlow`: `show` (`/pardner`), `update` (the offer), `restart`, `picked` (the click, from the offer or from the page), `start` (the same update with no offer) and `notice` |
 | `core/sessions/manager.SessionManager.blockStarts` | blocks every start of an agent process until the function it returns is called |
@@ -109,7 +113,8 @@ and the offer). The version is the choice's value, untrusted like every pick's.
    copy is listed (`UpdatesHost.jobs(true)`, read from the machine and never from the listing the pages keep: a relay is updated by hand, so a listed job, or a listing that
    failed, refuses with `by-hand` or `by-hand-unlisted`; the sentences come from `CopyJobs.byHand`, since
    the core knows no relay, and a system with no service manager has none), and the copy
-   does not already hold the version (it would only need `/pardner restart`). Each of these
+   does not already hold the version or a newer one (`updateNeeded`; it would only need `/pardner restart`,
+   and the sentence names the version the copy holds). Each of these
    refusals rewrites the offer into its sentence and changes nothing else; a refusal because of a relay
    leaves no `failed` phase (nothing was started), the panel's `blocked` carries it.
 3. `SessionManager.blockStarts`: for as long as the install runs, `ThreadSession.ensureConnected`
@@ -174,8 +179,32 @@ hand, stays on it.
 
 The terminal command (`cli.answerUpdate`) follows the same checks without a daemon behind it: the
 copy, the latest version, the list of services on the copy, the question, the update lock, the
-install, the copy read back, then `service restart` for each running service of the copy. No
-supervision test applies, since the command restarts services and is not restarted itself.
+version the copy holds now, the install, the copy read back, then `service restart` for each service
+of the copy that runs a process. No supervision test applies, since the command restarts services and
+is not restarted itself.
+
+The version the copy holds is read with the lock held, with no `await` between that read and the
+start of npm, since the question may have waited for hours. When it is the version asked or a newer
+one, nothing is installed, and a service gets the restart unless its process started after the copy
+was replaced. A new pid is no proof of that: a daemon may restart on the old code while the question
+waits, and an `npm install -g` by hand come after. The copy was replaced at the change time of its
+`package.json`, which every `npm install -g` makes anew, the same version again included (measured
+2026-12-24, npm 11.21.3, macOS 27.3), and no program can set that time back. A process started now
+less the elapsed time `ps` gives, in whole seconds, so only a start more than a second after the
+change counts as new: one within that second, or one `ps` cannot date, gets a restart it may not have
+needed. The services are every one loaded from the copy, listed with a process or not
+(`CopyJobs.jobsOn` answers a job with none too); one with no process under the lock gets nothing,
+since its next start is on the new copy. After an install of its own, a service listed with a process
+is restarted as before, and one listed with none is restarted if it has one by then.
+
+The restarts that wait for running turns are sent with the lock held, so that a second terminal comes
+after them and finds each stop waiting, or a process started after the copy was replaced. One case
+is left: a daemon writes that its stop waits a moment after the signal, and a second terminal that
+reads in those few milliseconds sends it a second one, which cuts the work; the next start takes it
+up again. The pids to cut are read with the lock held too, and the cuts are sent after it is
+released, to those pids: a cut pauses a second, and a daemon that is already back starts no session
+while the lock is held. A cut is every daemon after `r`, and with `--yes`, after an install of its
+own, a daemon whose stop already waits.
 
 ### The notice of a new version
 

@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import {
@@ -20,7 +19,7 @@ import {
 } from "../../src/protocol/messages.ts";
 import { type Out, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, keyed, message, signedBy } from "../relay/world.ts";
+import { fill, keyed, message, signedDeletion } from "../relay/world.ts";
 import { addChannel, kinds, play, scene } from "./reading-world.ts";
 
 /** A scene with an epoch, and `say` to put alice's messages to the bot on the wire, each with a counter of its own. */
@@ -51,17 +50,12 @@ function rig(over: { light?: boolean } = {}) {
   const del = (n: number, targets: Reference[]) =>
     s.wire.put(
       6,
-      signedBy(
-        alice,
-        encodeDeletion({
-          channel: s.channel,
-          signerPerson: s.alice.id,
-          signer: alice.id,
-          name: fill(n, 16),
-          scope: targets.length ? "messages" : "channel",
-          targets,
-        }),
-      ),
+      signedDeletion(alice, {
+        channel: s.channel,
+        signerPerson: s.alice.id,
+        name: fill(n, 16),
+        targets,
+      }),
     );
   return { s, epoch, say, light, ref, del, who };
 }

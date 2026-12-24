@@ -10,6 +10,7 @@ import { emptyReading, takeViews } from "../../../app/pages/shared/reading/readi
 import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
+import { heapUsed } from "../../support/heap.ts";
 import { fakeLink } from "./fake-link.ts";
 import { hexOf } from "./fixtures.ts";
 import { answerNamesOf } from "./parity/reading-fold.ts";
@@ -116,15 +117,11 @@ test("the memory of 10,000 messages of 1 KB of text is recorded, and five window
   const views = Array.from({ length: BIG }, (_, i) =>
     view({ channel: 1, position: 1 + i, text: { markdown: text } }),
   );
-  const heap = () => {
-    (globalThis as { gc?: () => void }).gc?.();
-    return process.memoryUsage().heapUsed;
-  };
-  const before = heap();
+  const before = heapUsed();
   const state = fold(views);
-  const used = heap() - before;
+  const used = heapUsed() - before;
   t.diagnostic(
-    `10,000 messages of 1 KB: heapUsed grew by ${(used / 1_048_576).toFixed(1)} MB with the views held (${((used * 5) / 1_048_576).toFixed(1)} MB for five windows)${(globalThis as { gc?: unknown }).gc ? "" : "; no gc exposed, an upper bound"}`,
+    `10,000 messages of 1 KB: heapUsed grew by ${(used / 1_048_576).toFixed(1)} MB with the views held (${((used * 5) / 1_048_576).toFixed(1)} MB for five windows)`,
   );
   assert.equal(state.channels.get(hexOf(1, 32))?.messages.length, BIG);
   assert.ok(used < 512 * 1_048_576, "a runaway copy of the texts would show here");

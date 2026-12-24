@@ -31,7 +31,7 @@ import type {
 import type { RestartNotice } from "../state.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
-import { type Outside, type Updates, whyUnknown } from "../updates.ts";
+import { npmReason, type Outside, repairOf, type Updates, updateNeeded } from "../updates.ts";
 import type { PardnerFlow, UpdateDecision, UpdateRefusal } from "./contract.ts";
 import type { RestartQuestion } from "./restart-question.ts";
 import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
@@ -96,29 +96,40 @@ export function updating(
 
   const notAService = (): string => named(texts.UPDATE_NOT_A_SERVICE, names);
 
-  /** The sentence of an install that left the version it was asked for, or did not end well. */
+  /**
+   * The sentence of an install that left the version it was asked for, or did not end well;
+   * `held` is what the copy held before it.
+   */
   const notInstalled = (
     outcome: Exclude<InstallOutcome, { kind: "installed" }>,
     version: string,
+    held: string | null,
   ): string => {
     const installed = updates.installed;
     if (outcome.kind === "mismatch") {
+      const { version: repair, puts } = repairOf(held, installed);
       return outcome.found === null
-        ? fill(texts.UPDATE_UNREADABLE, { installed })
-        : fill(texts.UPDATE_MISMATCH, { found: outcome.found, latest: version, installed });
+        ? fill(texts.UPDATE_UNREADABLE, { installed, repair })
+        : fill(texts.UPDATE_MISMATCH, {
+            found: outcome.found,
+            latest: version,
+            installed,
+            repair,
+            puts,
+          });
     }
     const { failure } = outcome;
-    if (failure.kind === "network") return fill(texts.UPDATE_FAILED_NETWORK, { installed });
-    const log = chat.escape(host.logFile, "notice");
-    if (failure.kind === "permission") {
-      const folder = failure.path === null ? "the folder it installs into" : failure.path;
-      return fill(texts.UPDATE_FAILED_PERMISSION, {
-        folder: chat.escape(folder, "notice"),
-        installed,
-        log,
-      });
+    const reason = npmReason(
+      failure.kind === "permission" && failure.path !== null
+        ? { ...failure, path: chat.escape(failure.path, "notice") }
+        : failure,
+      "installing",
+    );
+    if (failure.kind === "network") {
+      return fill(texts.UPDATE_FAILED_NETWORK, { reason, installed });
     }
-    return fill(texts.UPDATE_FAILED_OTHER, { status: failure.status ?? "unknown", installed, log });
+    const log = chat.escape(host.logFile, "notice");
+    return fill(texts.UPDATE_FAILED, { reason, installed, log });
   };
 
   /** The sentences of the instances an install's restart did not reach, one a line; null when none. */
@@ -159,7 +170,10 @@ export function updating(
   /** What `NotUpdatable` says to the owner when a click could not prove the copy. */
   const unproven = (refusal: NotUpdatable): { text: string; failed: boolean } =>
     refusal.kind === "npm"
-      ? { text: fill(texts.UPDATE_UNKNOWN, { reason: whyUnknown(refusal.failure) }), failed: true }
+      ? {
+          text: fill(texts.UPDATE_UNKNOWN, { reason: npmReason(refusal.failure, "reading") }),
+          failed: true,
+        }
       : { text: outside(refusal, "notice"), failed: false };
 
   /** The offer rewritten into `text`; a chat that refuses is logged, the update goes on. */
@@ -247,7 +261,7 @@ export function updating(
       if (lock === null) return stopped("elsewhere", texts.UPDATE_ELSEWHERE, "aside", false);
       if (sessions.draining) return stopped("draining", texts.UPDATE_DRAINING, "aside", false);
       const installed = updates.installed;
-      if (!isNewer(version, installed)) {
+      if (!updateNeeded(version, installed)) {
         const text = fill(texts.UPDATE_ALREADY_RUNS, { latest: installed });
         return stopped("already-runs", text, "offer", false);
       }
@@ -270,8 +284,11 @@ export function updating(
       // their last read would be installed over.
       const hand = byHand(host.jobs(true));
       if (hand !== null) return stopped(hand.kind, hand.text, "offer", false);
-      if (host.copyVersion(found.copy) === version) {
-        const text = fill(texts.UPDATE_COPY_HOLDS, { latest: version, installed });
+      // The copy may hold this version or a newer one, installed since the offer: the sentence
+      // names what a restart starts. A version that cannot be read is needed (`updateNeeded`).
+      const held = host.copyVersion(found.copy);
+      if (!updateNeeded(version, held)) {
+        const text = fill(texts.UPDATE_COPY_HOLDS, { latest: held as string, installed });
         return stopped("copy-holds", text, "offer", true);
       }
       unblock = sessions.blockStarts();
@@ -288,7 +305,7 @@ export function updating(
             if (offer !== null) await rewrite(offer.channel, offer.list, text);
             const outcome = await install(found.copy, version);
             if (outcome.kind !== "installed") {
-              const failure = notInstalled(outcome, version);
+              const failure = notInstalled(outcome, version, held);
               settled = true;
               updates.fail(version, failure);
               if (offer !== null) await rewrite(offer.channel, offer.list, failure);
@@ -361,7 +378,7 @@ export function updating(
       installed: updates.installed,
       newer: updates.newer,
       checkedAt: updates.checkedAt,
-      checkFailure: failure === null ? null : whyUnknown(failure),
+      checkFailure: failure === null ? null : npmReason(failure, "reading"),
       phase: updates.phase,
       // The copy first: a copy that updates outside the chat is no better for a service.
       blocked:
@@ -487,7 +504,11 @@ export function updating(
       const newer = updates.newer;
       const lines = [
         failure !== null
-          ? fill(texts.UPDATE_STATUS_UNKNOWN, { installed, reason: whyUnknown(failure), time })
+          ? fill(texts.UPDATE_STATUS_UNKNOWN, {
+              installed,
+              reason: npmReason(failure, "reading"),
+              time,
+            })
           : newer !== null
             ? fill(
                 chat.capabilities.channelLists
@@ -541,7 +562,7 @@ export function updating(
       } else if (failure !== null) {
         await talk.inChannel(
           channel,
-          fill(texts.UPDATE_UNKNOWN, { reason: whyUnknown(failure) }),
+          fill(texts.UPDATE_UNKNOWN, { reason: npmReason(failure, "reading") }),
           answers,
         );
       } else if (newer !== null && copy === null) {

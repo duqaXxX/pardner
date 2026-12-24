@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BotReader } from "../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { idKey, recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
@@ -26,6 +25,7 @@ import {
   message,
   person,
   signedBy,
+  signedDeletion,
 } from "../relay/world.ts";
 import {
   historySeal,
@@ -126,17 +126,12 @@ test("an item served under a kind its bytes are not of is a fault, never skipped
       (s) =>
         s.wire.put(
           6,
-          signedBy(
-            s.alice.first,
-            encodeDeletion({
-              channel: s.channel,
-              signerPerson: s.alice.id,
-              signer: s.alice.first.id,
-              name: fill(9, 16),
-              scope: "messages",
-              targets: [{ device: s.alice.first.id, name: fill(6, 16) }],
-            }),
-          ),
+          signedDeletion(s.alice.first, {
+            channel: s.channel,
+            signerPerson: s.alice.id,
+            name: fill(9, 16),
+            targets: [{ device: s.alice.first.id, name: fill(6, 16) }],
+          }),
         ),
       4,
     ],

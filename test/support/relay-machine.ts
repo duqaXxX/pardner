@@ -5,9 +5,10 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { agentLogPath } from "../../src/host/service/launch-agent.ts";
 import { plistFor } from "../../src/host/service/launchd.ts";
-import { relayLabelOf, relayLogPath, relayPlistFor } from "../../src/host/service/relay.ts";
-import type { Run } from "../../src/host/service/seam.ts";
+import { RELAY, relayLabelOf, relayPlistFor } from "../../src/host/service/relay.ts";
+import { recordingRun } from "./launch-agent.ts";
 
 export interface MachineJob {
   /** `relay` for a relay's job, `daemon` for a daemon's. */
@@ -22,11 +23,6 @@ export interface MachineJob {
   loaded?: boolean;
 }
 
-export interface Call {
-  command: string;
-  args: readonly string[];
-}
-
 const labelOf = (job: MachineJob): string =>
   job.kind === "relay"
     ? relayLabelOf(job.instance)
@@ -39,7 +35,7 @@ export function machineOf(
   home: string,
   jobs: readonly MachineJob[],
   failing: readonly string[] = [],
-): Run & { calls: Call[] } {
+) {
   const agents = join(home, "Library", "LaunchAgents");
   mkdirSync(agents, { recursive: true });
   const facts = new Map<string, { Label: string; ProgramArguments: string[] }>();
@@ -58,7 +54,7 @@ export function machineOf(
             { node: process.execPath, entry: job.entry },
             join(home, "dir"),
             "127.0.0.1:1",
-            relayLogPath(home, job.instance),
+            agentLogPath(RELAY, home, job.instance),
             job.instance,
           )
         : plistFor(
@@ -75,22 +71,14 @@ export function machineOf(
       .filter((job) => job.loaded !== false)
       .map((job) => `${job.pid ?? "-"}\t0\t${labelOf(job)}`),
   ].join("\n");
-  const calls: Call[] = [];
-  const run = ((command: string, args: readonly string[]) => {
-    calls.push({ command, args });
-    if (failing.includes(`${command} ${args[0]}`)) {
-      return { status: 1, stdout: "", stderr: "refused" };
-    }
-    if (command === "launchctl" && args[0] === "list") {
-      return { status: 0, stdout: listing, stderr: "" };
-    }
+  return recordingRun((command, args) => {
+    if (failing.includes(`${command} ${args[0]}`)) return { status: 1, stderr: "refused" };
+    if (command === "launchctl" && args[0] === "list") return { stdout: listing };
     if (command === "plutil" && args[0] === "-convert") {
       const found = facts.get(basename(args.at(-1) as string));
-      if (found === undefined) return { status: 1, stdout: "", stderr: "unreadable" };
-      return { status: 0, stdout: JSON.stringify(found), stderr: "" };
+      if (found === undefined) return { status: 1, stderr: "unreadable" };
+      return { stdout: JSON.stringify(found) };
     }
-    return { status: 0, stdout: "", stderr: "" };
-  }) as Run & { calls: Call[] };
-  run.calls = calls;
-  return run;
+    return undefined;
+  });
 }

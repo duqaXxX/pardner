@@ -175,8 +175,9 @@ export interface BindFlow {
  * Why an update was not started, as a word: another is under way, the daemon is stopping,
  * another process holds the machine's update lock or replaces the copy, the version asked is not
  * newer than the one that runs, the copy updates outside the chat, npm could not say whether it
- * does, no service runs the daemon, the copy already holds the version, a relay runs from the
- * copy (a relay is updated by hand), the services beside the daemon could not be listed.
+ * does, no service runs the daemon, the copy already holds the version or a newer one, a relay
+ * runs from the copy (a relay is updated by hand), the services beside the daemon could not be
+ * listed.
  */
 export type UpdateRefusal =
   | "under-way"

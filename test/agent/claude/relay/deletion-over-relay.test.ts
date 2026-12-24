@@ -7,10 +7,9 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { fromHex } from "../../../../src/chat/relay/hex.ts";
-import { encodeDeletion } from "../../../../src/protocol/deletion.ts";
 import type { Reference } from "../../../../src/protocol/messages.ts";
 import { DARWIN } from "../../../relay/process-support.ts";
-import { fill, signedBy } from "../../../relay/world.ts";
+import { fill, signedDeletion } from "../../../relay/world.ts";
 import { canUseToolCall, harnessFor, type Script } from "../../../support/sessions.ts";
 import { FIRST, type RelayWorld, relayWorld, turnSaying } from "./relay-session.ts";
 
@@ -26,17 +25,12 @@ async function started(t: TestContext, scripts: Script[]) {
 /** alice's deletion of `targets`, placed by the relay. */
 async function erase(w: RelayWorld, n: number, targets: Reference[]) {
   const { r } = w;
-  const e = signedBy(
-    r.alice.first,
-    encodeDeletion({
-      channel: r.channel,
-      signerPerson: r.alice.id,
-      signer: r.alice.first.id,
-      name: fill(n, 16),
-      scope: "messages",
-      targets,
-    }),
-  );
+  const e = signedDeletion(r.alice.first, {
+    channel: r.channel,
+    signerPerson: r.alice.id,
+    name: fill(n, 16),
+    targets,
+  });
   const answer = await r.as((link) => link.submit(6, e));
   assert.equal((answer as { code: number }).code, 0);
 }

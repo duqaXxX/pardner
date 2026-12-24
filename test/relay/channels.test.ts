@@ -23,6 +23,7 @@ import {
   memberEntry,
   message,
   person,
+  secondPerson,
   signedBy,
 } from "./world.ts";
 
@@ -284,8 +285,7 @@ test("6.2 member entry: an accept changes the set and closes the channel's epoch
   const add = memberEntry(w.alice, members, { kind: "add", person: bob.id, role: "member" });
   assert.equal(w.send(w.a, MEMBER, add).code, Code.accepted);
   await w.flush();
-  // Bob's log is placed through the journal, as a relay that held two persons would hold it.
-  w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  secondPerson(w.journal, bob);
   const started = await w.restart();
   const epoch = epochEntry(started.seq, w.channel, { person: w.alice, device: w.alice.first }, [
     w.alice,
@@ -358,11 +358,10 @@ test("SD 5.12 point 3: a blob not on disk that a message still wants is missing,
   assert.equal(messageKinds(w), 0);
 });
 
-/** Bob's log, journaled as a relay holding two persons would have it, with `shared` added to it. */
+/** Bob, a second person the relay holds after a start, with `shared` added to his log. */
 async function withBob(w: World, shared?: Keyed) {
-  const bob = person();
   await w.flush();
-  w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  const bob = secondPerson(w.journal);
   const started = await w.restart();
   if (shared) {
     const add = bob.add(started.seq.devices.get(idKey(bob.id)) as LoggedEntry[], shared);
@@ -406,7 +405,7 @@ test("duty 3: a device entry of a member who joined, not the creator, closes the
   const invite = memberEntry(w.alice, members(), { kind: "add", person: bob.id, role: "member" });
   assert.equal(w.send(w.a, MEMBER, invite).code, Code.accepted);
   await w.flush();
-  w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  secondPerson(w.journal, bob);
   const s = (await w.restart()).seq;
   const joined = () => s.channels.get(idKey(w.channel))?.members ?? [];
   const accept = memberEntry(bob, joined(), { kind: "accept" });

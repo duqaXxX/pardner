@@ -4,32 +4,23 @@
  * plist itself is checked by the real `plutil` where it exists.
  */
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { parseInstanceName } from "../../../src/core/instance.ts";
 import { copyOf, type Program } from "../../../src/host/program.ts";
 import { runCommand } from "../../../src/host/run.ts";
+import { isInstanceName, listedJob } from "../../../src/host/service/launch-agent.ts";
 import {
-  isInstanceName,
   Launchd,
   labelOf,
-  listedJob,
   logPath,
   plistFor,
   plistPath,
 } from "../../../src/host/service/launchd.ts";
 import { loadedOn } from "../../../src/host/service/listing.ts";
 import type { Run } from "../../../src/host/service/seam.ts";
+import { home, recordingRun } from "../../support/launch-agent.ts";
 
 const PROGRAM: Program = {
   node: "/opt/homebrew/bin/node",
@@ -46,32 +37,15 @@ const RUNNING = `PID\tStatus\tLabel\n123\t0\tcom.apple.x\n4242\t0\t${LABEL}\n`;
 const STOPPED = `PID\tStatus\tLabel\n-\t78\t${LABEL}\n`;
 const ABSENT = "PID\tStatus\tLabel\n123\t0\tcom.apple.x\n";
 
-interface Call {
-  command: string;
-  args: readonly string[];
-}
-
 /** A `Run` that answers `launchctl list` with `listing` and records every call. */
 function fakeRun(
   listing: string,
   answers: Record<string, { status: number; stdout?: string; stderr?: string }> = {},
-): Run & { calls: Call[] } {
-  const calls: Call[] = [];
-  const run = ((command: string, args: readonly string[]) => {
-    calls.push({ command, args });
+) {
+  return recordingRun((command, args) => {
     const key = `${command} ${args[0]}`;
-    if (key === "launchctl list") return { status: 0, stdout: listing, stderr: "" };
-    const answer = answers[key] ?? { status: 0 };
-    return { status: answer.status, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
-  }) as Run & { calls: Call[] };
-  run.calls = calls;
-  return run;
-}
-
-function home(t: { after(fn: () => void): void }): string {
-  const path = mkdtempSync(join(tmpdir(), "pardner-test-home-"));
-  t.after(() => rmSync(path, { recursive: true, force: true }));
-  return path;
+    return key === "launchctl list" ? { stdout: listing } : answers[key];
+  });
 }
 
 function manager(path: string, run: Run, instance: string | null = null): Launchd {
@@ -208,7 +182,7 @@ test("install writes the plist, lints it and bootstraps it in the user's domain"
     run.calls.map((call) => [call.command, ...call.args]),
     [
       ["launchctl", "list"],
-      ["plutil", "-lint", plistPath(path, null)],
+      ["plutil", "-lint", `${plistPath(path, null)}.${process.pid}.tmp`],
       ["launchctl", "enable", `gui/${UID}/${LABEL}`],
       ["launchctl", "bootstrap", `gui/${UID}`, plistPath(path, null)],
     ],
@@ -246,7 +220,7 @@ test("install of a named instance writes and loads the plist of its own label", 
     run.calls.map((call) => [call.command, ...call.args]),
     [
       ["launchctl", "list"],
-      ["plutil", "-lint", plistPath(path, "dev")],
+      ["plutil", "-lint", `${plistPath(path, "dev")}.${process.pid}.tmp`],
       ["launchctl", "enable", `gui/${UID}/${DEV_LABEL}`],
       ["launchctl", "bootstrap", `gui/${UID}`, plistPath(path, "dev")],
     ],
@@ -347,6 +321,7 @@ test("a failed bootstrap is reported with what launchctl said", (t) => {
   assert.equal(report.code, 1);
   assert.deepEqual(report.err, [
     "launchctl bootstrap failed: Bootstrap failed: 5: Input/output error",
+    `Removed ${plistPath(path, null)}.`,
   ]);
   assert.ok(!existsSync(plistPath(path, null)), "the plist it wrote is gone");
 });
@@ -381,7 +356,10 @@ test("a failed bootstrap over a stopped service puts its plist back and disables
   const plist = stoppedPlist(path);
   const run = fakeRun(ABSENT, { "launchctl bootstrap": { status: 5, stderr: "failed" } });
   const report = manager(path, run).install(PROGRAM);
-  assert.deepEqual(report.err, ["launchctl bootstrap failed: failed"]);
+  assert.deepEqual(report.err, [
+    "launchctl bootstrap failed: failed",
+    `Put back the earlier ${plist}.`,
+  ]);
   assert.equal(readFileSync(plist, "utf8"), "a stopped service's plist");
   const launchctl = run.calls.filter((call) => call.command === "launchctl");
   assert.deepEqual(
@@ -428,7 +406,10 @@ test("a failed bootstrap followed by a failed list leaves the plist as it is", (
     return { status: 0, stdout: "", stderr: "" };
   };
   const report = manager(path, run).install(PROGRAM);
-  assert.deepEqual(report.err, ["launchctl bootstrap failed: failed"]);
+  assert.deepEqual(report.err, [
+    "launchctl bootstrap failed: failed",
+    `Left ${plistPath(path, null)} as this install wrote it: launchd does not say whether the service is loaded.`,
+  ]);
   assert.ok(existsSync(plistPath(path, null)));
 });
 
@@ -722,25 +703,16 @@ function converted(main: string, extra: string[] = [], label?: string): string {
  * A `Run` for `service list`: `launchctl list` answers `listing`, and `plutil -convert` answers by
  * the plist it is given, the file's name being the key.
  */
-function listingRun(
-  listing: string,
-  plists: Record<string, { status?: number; stdout?: string }>,
-): Run & { calls: Call[] } {
-  const calls: Call[] = [];
-  const run = ((command: string, args: readonly string[]) => {
-    calls.push({ command, args });
-    if (command === "launchctl" && args[0] === "list") {
-      return { status: 0, stdout: listing, stderr: "" };
-    }
+function listingRun(listing: string, plists: Record<string, { status?: number; stdout?: string }>) {
+  return recordingRun((command, args) => {
+    if (command === "launchctl" && args[0] === "list") return { stdout: listing };
     assert.equal(command, "plutil");
     assert.deepEqual(args.slice(0, 3), ["-convert", "json", "-o"]);
     assert.equal(args[3], "-");
     const file = basename(String(args[4]));
     const answer = plists[file] ?? { status: 1 };
-    return { status: answer.status ?? 0, stdout: answer.stdout ?? "", stderr: "" };
-  }) as Run & { calls: Call[] };
-  run.calls = calls;
-  return run;
+    return answer;
+  });
 }
 
 function agents(path: string, names: string[]): void {
@@ -997,6 +969,19 @@ test("runningPid is null for a job that is not running, not loaded, or that laun
   const run = fakeRun(RUNNING);
   manager(path, run).runningPid();
   assert.deepEqual(run.calls, [{ command: "launchctl", args: ["list"] }]);
+});
+
+test("running is the pid of the instance's own job, null with none, and launchctl's words when it cannot say", (t) => {
+  const path = home(t);
+  assert.deepEqual(manager(path, fakeRun(RUNNING)).running(), { pid: 4242 });
+  assert.deepEqual(manager(path, fakeRun(STOPPED)).running(), { pid: null });
+  assert.deepEqual(manager(path, fakeRun(ABSENT)).running(), { pid: null });
+  const both = `PID\tStatus\tLabel\n11\t0\t${LABEL}\n22\t0\t${DEV_LABEL}\n`;
+  assert.deepEqual(manager(path, fakeRun(both), "dev").running(), { pid: 22 });
+  const broken: Run = () => ({ status: 1, stdout: "", stderr: "Could not connect\n" });
+  assert.deepEqual(manager(path, broken).running(), {
+    failure: "launchctl list failed: Could not connect",
+  });
 });
 
 test("instances gives the rows of service list as data, and what it refuses", (t) => {

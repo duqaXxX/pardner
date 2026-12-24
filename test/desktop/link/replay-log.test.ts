@@ -8,9 +8,9 @@ import type { DevicesState, Reading } from "../../../app/host-interface.ts";
 import { ReplayLog } from "../../../app/link/replay-log.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
+import { stillHeld } from "../../support/heap.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
-import { stillHeld } from "../reading/heap.ts";
 
 const ALICE = 3;
 const BOT = 8;

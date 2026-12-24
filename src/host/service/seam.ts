@@ -67,10 +67,11 @@ export interface ServiceManager {
   list(): Report;
   /** The data `list` prints: the default instance first, then the others by name. */
   instances(): InstanceListing;
+  /** The process this service runs now, null when it runs none or is not loaded; `failure` when the manager cannot say. */
+  running(): { pid: number | null } | { failure: string };
   /**
-   * The pid the service of this instance runs, null when it is not loaded, not running, or the
-   * manager cannot say. A daemon is supervised when this is its own pid: the manager then starts
-   * it again after any exit.
+   * `running()`'s pid, null also when the manager cannot say. A daemon is supervised when this is
+   * its own pid: the manager then starts it again after any exit.
    */
   runningPid(): number | null;
 }
@@ -78,6 +79,10 @@ export interface ServiceManager {
 /** A job that runs the copy of an update, beside the daemons: the owner reads its title. */
 export interface CopyJob {
   readonly title: string;
+  /** The process it ran when the jobs were listed, null when it ran none. */
+  readonly pid: number | null;
+  /** As `ServiceManager.running`. */
+  running(): { pid: number | null } | { failure: string };
   /** Sends the job a stop that the service manager answers with a start. */
   restart(): Report;
 }
@@ -97,8 +102,8 @@ export interface CopyJobs {
    * list of them is unknown (`unlisted`: nothing was installed).
    */
   readonly byHand: { readonly held: string; readonly unlisted: string };
-  /** The jobs that run now from the package folder `copy`, or the sentence that says why the machine could not be read. */
-  runningOn(copy: string): CopyJob[] | { failure: string };
+  /** The jobs loaded from the package folder `copy`, each with the process it runs, or the sentence that says why the machine could not be read. */
+  jobsOn(copy: string): CopyJob[] | { failure: string };
   /**
    * The jobs loaded from the package folder `copy`, running or not (one a restart just stopped is
    * still there), or the sentence that says why the machine could not be read. It reads the

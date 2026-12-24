@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { encodeDeletion, type Tombstone } from "../../src/protocol/deletion.ts";
+import type { Tombstone } from "../../src/protocol/deletion.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import { labelBytes } from "../../src/protocol/labels.ts";
@@ -20,7 +20,7 @@ import {
 import { dropCovered, KIND_DELETION, type OutboxItem } from "../../src/protocol/outbox.ts";
 import { type Kept, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, keyed, signedBy } from "../relay/world.ts";
+import { fill, type Keyed, keyed, signedBy, signedDeletion } from "../relay/world.ts";
 import { addChannel, historySeal, kinds, play, scene } from "./reading-world.ts";
 
 function rig() {
@@ -61,18 +61,13 @@ function rig() {
     );
     return s.wire.put(
       6,
-      signedBy(
-        by,
-        encodeDeletion({
-          channel: s.channel,
-          signerPerson: s.alice.id,
-          signer: by.id,
-          name: fill(n, 16),
-          scope: targets.length ? "messages" : "channel",
-          targets: sorted,
-          ...over,
-        }),
-      ),
+      signedDeletion(by, {
+        channel: s.channel,
+        signerPerson: s.alice.id,
+        name: fill(n, 16),
+        targets: sorted,
+        ...over,
+      }),
     );
   };
   /** The frames of a read from `from`, the items at `erased` as the relay serves them after erasing: a tombstone with the item's id. */

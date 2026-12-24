@@ -8,8 +8,8 @@ import type { Reading } from "../../../app/host-interface.ts";
 import { DONE_ROWS } from "../../../app/pages/shared/reading/history.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { threadState } from "../../../app/pages/shared/reading/thread.ts";
+import { stillHeld } from "../../support/heap.ts";
 import { fakeLink } from "./fake-link.ts";
-import { stillHeld } from "./heap.ts";
 import {
   ARRIVED,
   CHANNEL,

@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodeState } from "../../src/protocol/bot-state.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
 import {
@@ -39,7 +38,7 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { encodeName, encodeProfile } from "../../src/protocol/profile.ts";
 import { type KeptItem, Reading, type Stub } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, keyed, message, signedBy } from "../relay/world.ts";
+import { fill, type Keyed, keyed, message, signedBy, signedDeletion } from "../relay/world.ts";
 import { rig } from "./app-link-rig.ts";
 import { addChannel, historySeal, scene } from "./reading-world.ts";
 
@@ -885,17 +884,12 @@ function erasing(w: World, position: number) {
 const deletes = (w: World, targets: Reference[], name = fill(60, 16)) =>
   w.s.wire.put(
     6,
-    signedBy(
-      w.s.bot,
-      encodeDeletion({
-        channel: w.s.channel,
-        signerPerson: w.s.alice.id,
-        signer: w.s.bot.id,
-        name,
-        scope: "messages",
-        targets,
-      }),
-    ),
+    signedDeletion(w.s.bot, {
+      channel: w.s.channel,
+      signerPerson: w.s.alice.id,
+      name,
+      targets,
+    }),
   );
 
 test("a relay restart after a deletion erased a message the screens held reaches loaded: the position is no stub to ask again [row 1, model L14]", () => {

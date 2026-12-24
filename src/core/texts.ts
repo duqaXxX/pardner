@@ -374,10 +374,14 @@ export const UPDATE_STATUS_NEWER =
 export const UPDATE_STATUS_CURRENT = "pardner {installed} · the latest version, checked {time}";
 export const UPDATE_STATUS_UNKNOWN =
   "pardner {installed} · latest version unknown: {reason} at {time}";
-// Why npm could not say, as the terminal's `pardner update` words it.
+// Why npm failed (`npmReason`), for the chat and the terminal's `pardner update` alike.
 export const UPDATE_WHY_NETWORK = "npm could not reach the registry";
 export const UPDATE_WHY_PERMISSION = "npm may not read what it needs";
+export const UPDATE_WHY_NO_WRITE = "npm may not write where it installs";
+export const UPDATE_WHY_NO_WRITE_TO = "npm may not write to {path}";
 export const UPDATE_WHY_STATUS = "npm ended with status {status}";
+// No status: npm did not start, or was killed (`RunAsync`).
+export const UPDATE_WHY_NOT_RUN = "npm could not be run or was killed";
 export const UPDATE_OUTSIDE = naming("This copy updates outside {chat}: {reason}.");
 export const UPDATE_REASON_NOT_GLOBAL = "it is not the copy `npm install -g` replaces ({path})";
 export const UPDATE_REASON_LINK = "it is a link, not an install";
@@ -433,22 +437,21 @@ export const UPDATE_COPY_HOLDS =
 export const UPDATE_ELSEWHERE = "An update of pardner is already under way.";
 export const UPDATE_DRAINING =
   "pardner is stopping or restarting: if it is restarting, try the update again once it is back.";
-export const UPDATE_FAILED_PERMISSION =
-  "The update failed: npm may not write to {folder}. pardner keeps running {installed}. npm's " +
-  "message is in the log, {log}.";
+export const UPDATE_FAILED =
+  "The update failed: {reason}. pardner keeps running {installed}. npm's message is in the log, " +
+  "{log}.";
 export const UPDATE_FAILED_NETWORK =
-  "The update failed: npm could not reach the registry. pardner keeps running {installed}; " +
-  "try the update again.";
-export const UPDATE_FAILED_OTHER =
-  "The update failed: npm ended with status {status}. pardner keeps running {installed}. npm's " +
-  "message is in the log, {log}.";
+  "The update failed: {reason}. pardner keeps running {installed}; try the update again.";
 export const UPDATE_MISMATCH =
   "npm ended, but the copy now holds {found} instead of {latest}, so pardner does not restart " +
-  "and keeps running {installed}. In a terminal, `npm install -g pardner@{installed}` puts back " +
-  "the version that runs.";
+  "and keeps running {installed}. In a terminal, `npm install -g pardner@{repair}` puts back " +
+  "{puts}.";
 export const UPDATE_UNREADABLE =
   "npm ended, but the copy's version cannot be read, so pardner does not restart and keeps " +
-  "running {installed}. In a terminal, `npm install -g pardner@{installed}` repairs it.";
+  "running {installed}. In a terminal, `npm install -g pardner@{repair}` repairs it.";
+// What `{puts}` is, in the chat's words and the terminal's (`updates.repairOf`).
+export const UPDATE_PUTS_RUNNING = "the version that runs";
+export const UPDATE_PUTS_HELD = "the version the copy held";
 // The install went through and an instance on the same copy did not restart; the reason says
 // what the service manager answered.
 export const UPDATE_OTHER_FAILED =

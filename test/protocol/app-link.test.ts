@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodeState, encodeUsage } from "../../src/protocol/bot-state.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
-import { decodeDeletion, encodeDeletion } from "../../src/protocol/deletion.ts";
+import { decodeDeletion } from "../../src/protocol/deletion.ts";
 import { checkDeviceEntry, idKey, recipientsOf } from "../../src/protocol/device-log.ts";
 import {
   checkHistorySeal,
@@ -65,6 +65,7 @@ import {
   message,
   person,
   signedBy,
+  signedDeletion,
 } from "../relay/world.ts";
 import { BINDING, deviceOf, getsOf, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
@@ -4349,17 +4350,12 @@ test("deletion 3.6 a deletion of another device of the person's covers what the 
   const from = s.wire.items.length;
   s.wire.put(
     6,
-    signedBy(
-      s.bot,
-      encodeDeletion({
-        channel: s.channel,
-        signerPerson: s.alice.id,
-        signer: s.bot.id,
-        name: fill(60, 16),
-        scope: "messages",
-        targets: [refOf(app, 23)],
-      }),
-    ),
+    signedDeletion(s.bot, {
+      channel: s.channel,
+      signerPerson: s.alice.id,
+      name: fill(60, 16),
+      targets: [refOf(app, 23)],
+    }),
   );
   say(s.bot, 24, { kind: 4, re: refOf(app, 23) }); // an answer arriving after the deletion is never shown
   const fx = r.give(s.wire.push(from), 40);
@@ -4460,17 +4456,12 @@ test("deletion 3.2 the names the store gave back as fed count: what names one is
   say(s.bot, 22, { kind: 4, re: { device: s.bot.id, name: gone } });
   s.wire.put(
     6,
-    signedBy(
-      s.bot,
-      encodeDeletion({
-        channel: s.channel,
-        signerPerson: s.alice.id,
-        signer: s.bot.id,
-        name: fill(60, 16),
-        scope: "messages",
-        targets: [refOf(app, 21)],
-      }),
-    ),
+    signedDeletion(s.bot, {
+      channel: s.channel,
+      signerPerson: s.alice.id,
+      name: fill(60, 16),
+      targets: [refOf(app, 21)],
+    }),
   );
   // What the screens are told the deletion covers, at its read and again as the pages bring what it covers (stub headers design 2.3).
   const covered = (fed: boolean) =>
@@ -4589,17 +4580,13 @@ const putDeletion = (
 ) =>
   s.wire.put(
     6,
-    signedBy(
-      s.bot,
-      encodeDeletion({
-        channel: s.channel,
-        signerPerson: s.alice.id,
-        signer: s.bot.id,
-        name: fill(n, 16),
-        scope,
-        targets,
-      }),
-    ),
+    signedDeletion(s.bot, {
+      channel: s.channel,
+      signerPerson: s.alice.id,
+      name: fill(n, 16),
+      scope,
+      targets,
+    }),
   );
 const targetsOfOutbox = (o: AppOutbox | undefined, channel: Bytes) =>
   itemsOf(o, channel).flatMap((i) => {

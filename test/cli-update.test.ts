@@ -5,14 +5,24 @@
  * Nothing here runs `npm install`, `launchctl` or the daemon.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { answerUpdate, type Output, parseArguments, type UpdateHost, USAGE } from "../src/cli.ts";
-import { updateLock } from "../src/core/lock.ts";
+import { directoryHeld, updateDirectory, updateLock } from "../src/core/lock.ts";
 import { StateStore } from "../src/core/state.ts";
 import type { CommandResult, RunAsync } from "../src/host/run.ts";
+import { Launchd, plistPath } from "../src/host/service/launchd.ts";
 import { relayJobs } from "../src/host/service/relay.ts";
 import type {
   CopyJobs,
@@ -129,8 +139,12 @@ interface Setup {
   place?: "global" | "elsewhere" | "link";
   published?: boolean;
   noService?: boolean;
-  /** The pid `runningPid` reads for an instance when it restarts; null when it no longer runs. */
+  /** The pids whose process started after the copy was replaced; any other started a day before. */
+  since?: readonly number[];
+  /** The pid `running` reads for an instance when it restarts; null when it no longer runs. */
   pid?: (instance: string | null) => number | null;
+  /** What `running` answers for an instance, a failure included; `pid` when it answers nothing. */
+  running?: (instance: string | null) => ReturnType<ServiceManager["running"]> | undefined;
   /** The statuses of each instance's threads in its `state.json`, the default one under "". */
   work?: Record<string, readonly string[]>;
   /** The other jobs that run the copy, given the copy and the home. */
@@ -178,9 +192,10 @@ function world(t: { after(fn: () => void): void }, setup: Setup = {}): World {
         ? { status: 1, stdout: "", stderr: "npm error code E404\n" }
         : ok(`"${INSTALLED}"\n`);
     }
-    if (line === `npm install -g pardner@${LATEST}`) {
+    const asked = /^npm install -g pardner@(.+)$/.exec(line)?.[1];
+    if (asked !== undefined) {
       const result = setup.install ?? ok("changed 1 package\n");
-      const left = setup.installs === undefined ? LATEST : setup.installs;
+      const left = setup.installs === undefined ? asked : setup.installs;
       if (result.status === 0 && left !== null) {
         writeFileSync(join(copy, "package.json"), JSON.stringify({ version: left }));
       }
@@ -193,6 +208,8 @@ function world(t: { after(fn: () => void): void }, setup: Setup = {}): World {
     const fail = (): never => {
       throw new Error("not used by update");
     };
+    // A service listed with no process still has none; the others are read only where a test says.
+    const down = rows.some((row) => row.instance === instance && row.pid === null);
     return {
       install: fail,
       uninstall: fail,
@@ -200,6 +217,10 @@ function world(t: { after(fn: () => void): void }, setup: Setup = {}): World {
       stop: fail,
       start: fail,
       list: fail,
+      running: () =>
+        setup.running?.(instance) ?? {
+          pid: setup.pid !== undefined ? setup.pid(instance) : down ? null : fail(),
+        },
       runningPid: () => (setup.pid === undefined ? fail() : setup.pid(instance)),
       instances: () => setup.listing?.(copy) ?? { rows, refused: [] },
       restart: () => {
@@ -219,6 +240,14 @@ function world(t: { after(fn: () => void): void }, setup: Setup = {}): World {
       agentExecutables: [],
     }),
     run,
+    // `ps -o etime= -p <pid>` as macOS prints it, `[[dd-]hh:]mm:ss`.
+    system: (command, args) => {
+      assert.deepEqual([command, ...args.slice(0, -1)], ["ps", "-o", "etime=", "-p"]);
+      const since = setup.since?.includes(Number(args.at(-1))) === true;
+      return ok(since ? "00:00\n" : "01-00:00:00\n");
+    },
+    // A minute ahead, so that a process that has just started is after every file a test writes.
+    now: () => Date.now() + 60_000,
     home,
     version: () => INSTALLED,
     interactive: () => setup.interactive ?? true,
@@ -483,7 +512,7 @@ test("a failed install restarts nothing and says why", async (t) => {
     ],
     [
       { install: { status: null, stdout: "", stderr: "spawn npm ENOENT" } },
-      "the update failed: npm could not be run. Nothing was restarted.",
+      "the update failed: npm could not be run or was killed. Nothing was restarted.",
     ],
   ];
   for (const [setup, sentence] of cases) {
@@ -508,7 +537,7 @@ test("an install that leaves another version, or none, restarts nothing", async 
   );
   assert.equal(
     otherOutput.stderr,
-    `pardner update: npm ended, but the copy now holds ${INSTALLED} instead of ${LATEST}, so nothing was restarted; the services keep running ${INSTALLED}. \`npm install -g pardner@${INSTALLED}\` puts back the version that runs.\n`,
+    `pardner update: npm ended, but the copy now holds ${INSTALLED} instead of ${LATEST}, so nothing was restarted: the services keep running the version they started with. \`npm install -g pardner@${INSTALLED}\` puts back the version the copy held.\n`,
   );
   const none = world(t, { installs: null });
   // A killed npm leaves no package.json at all.
@@ -520,7 +549,7 @@ test("an install that leaves another version, or none, restarts nothing", async 
   );
   assert.equal(
     noneOutput.stderr,
-    `pardner update: npm ended, but the copy's version cannot be read, so nothing was restarted; the services keep running ${INSTALLED}. \`npm install -g pardner@${INSTALLED}\` repairs it.\n`,
+    `pardner update: npm ended, but the copy's version cannot be read, so nothing was restarted: the services keep running the version they started with. \`npm install -g pardner@${INSTALLED}\` repairs it.\n`,
   );
   assert.ok(!other.calls.some((call) => call.startsWith("restart")));
   assert.ok(!none.calls.some((call) => call.startsWith("restart")));
@@ -540,6 +569,7 @@ test("an update under way anywhere on the machine stops this one before it insta
       "pardner update: an update of pardner is already under way on this machine.\n",
     );
     assert.ok(!w.calls.some((call) => call.startsWith("npm install")));
+    assert.ok(!w.calls.some((call) => call.startsWith("restart")));
   } finally {
     await held.release();
   }
@@ -672,8 +702,17 @@ const TWO: Setup = {
   pid: (instance) => (instance === null ? 11 : 13),
   jobs: (copy) => ({
     byHand: { held: "held", unlisted: "unlisted" },
-    runningOn: (on) =>
-      on === copy ? [{ title: "the relay", restart: () => ({ code: 0, out: [], err: [] }) }] : [],
+    jobsOn: (on) =>
+      on === copy
+        ? [
+            {
+              title: "the relay",
+              pid: 900,
+              running: () => ({ pid: 900 }),
+              restart: () => ({ code: 0, out: [], err: [] }),
+            },
+          ]
+        : [],
     listedOn: () => [],
   }),
 };
@@ -766,6 +805,7 @@ test("an instance that no longer runs once the install has ended is restarted by
 /** Writes, as a daemon does when its wait begins, the process id that waits. */
 function waits(home: string, instance: string, pid: number): void {
   const folder = join(home, ".config", instance === "" ? "pardner" : `pardner-${instance}`);
+  mkdirSync(folder, { recursive: true });
   new StateStore(join(folder, "state.json"), {
     modules: { agent: "claude", chat: "relay" },
   }).setWaitingPid(pid);
@@ -880,6 +920,732 @@ test("a wait that began while the update installed gets no second signal", async
 
 test("--yes restarts a waiting instance as before", async (t) => {
   const w = waitingWorld(t, WAITS, "work2");
+  const output = captured();
+  assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 0);
+  // The signal that cuts goes to the process read under the lock, not to whatever runs the label.
+  assert.deepEqual(restarted(w.calls).slice(1), ["restart default", "SIGTERM 3"]);
+  assert.match(output.stdout, /Sent the restart to the default instance, work2 and the relay:/);
+});
+
+// ---- what is installed is looked at again under the update lock (#690)
+
+/** What the copy's `package.json` holds from now on, as another update or a hand install leaves it. */
+const holds = (w: World, version: string) =>
+  writeFileSync(join(w.copy, "package.json"), JSON.stringify({ version }));
+
+/** Runs `change` while the question waits for its answer. */
+function meanwhile(w: World, change: () => void): void {
+  const ask = w.host.ask;
+  w.host.ask = async (question) => {
+    const answer = await ask(question);
+    change();
+    return answer;
+  };
+}
+
+test("a newer version installed while the question waits is kept, and the restarts still go out", async (t) => {
+  const w = world(t, { pid: () => 100 });
+  w.answers.push("y");
+  meanwhile(w, () => holds(w, "0.3.2"));
+  const output = captured();
+  assert.equal(await answerUpdate(update, output, w.host), 0);
+  assert.deepEqual(restarted(w.calls), ["ask Update? [y/N] ", "restart default"]);
+  assert.ok(
+    output.stdout.endsWith(
+      "pardner 0.3.2 is already installed: another update came first, so nothing was installed.\n" +
+        "Sent the restart to the default instance: running turns finish first.\n",
+    ),
+    output.stdout,
+  );
+  assert.equal(output.stderr, "");
+});
+
+const nothingInstalled = (version: string) =>
+  `pardner ${version} is already installed: another update came first, so nothing was installed.\n`;
+const NONE_LEFT = "No service of this copy still runs the older version.\n";
+const installs = (w: World) => w.calls.filter((call) => call.startsWith("npm install"));
+
+/** Two daemons on the copy, listed as 1 and 3, both still running under those ids. */
+const SAME: Setup = {
+  rows: (copy) => [running(null, copy, 1), running("work2", copy, 3)],
+  pid: (instance) => (instance === null ? 1 : 3),
+};
+
+test("the version asked, already in the copy, is not installed again", async (t) => {
+  for (const yes of [true, false]) {
+    const w = world(t, SAME);
+    w.answers.push("y");
+    holds(w, LATEST);
+    const output = captured();
+    assert.equal(await answerUpdate({ ...update, yes }, output, w.host), 0);
+    assert.deepEqual(installs(w), []);
+    assert.equal(
+      output.stdout,
+      `Update pardner ${INSTALLED} → ${LATEST} · What changed: ${CHANGELOG}\n` +
+        "It restarts: the default instance, work2. Running turns finish first.\n" +
+        nothingInstalled(LATEST) +
+        "Sent the restart to the default instance and work2: running turns finish first.\n",
+    );
+    assert.equal(output.stderr, "");
+  }
+});
+
+test("a copy put back to an older version while the question waits is installed over", async (t) => {
+  const w = world(t, SAME);
+  w.answers.push("y");
+  meanwhile(w, () => holds(w, "0.2.9"));
+  const output = captured();
+  assert.equal(await answerUpdate(update, output, w.host), 0);
+  assert.deepEqual(installs(w), [`npm install -g pardner@${LATEST}`]);
+  assert.match(output.stdout, /Installed pardner 0\.3\.1\. Sent the restart to /);
+});
+
+test("a copy left with no package.json by another npm is repaired by the install", async (t) => {
+  const w = world(t, SAME);
+  w.answers.push("y");
+  meanwhile(w, () => rmSync(join(w.copy, "package.json")));
+  assert.equal(await answerUpdate(update, captured(), w.host), 0);
+  assert.deepEqual(installs(w), [`npm install -g pardner@${LATEST}`]);
+});
+
+test("a service whose process started after the copy was replaced, or that runs none, gets nothing", async (t) => {
+  for (const [pid, ask] of [
+    [101, "w"],
+    [101, "r"],
+    [null, "w"],
+    [null, "r"],
+  ] as const) {
+    const w = world(t, {
+      ...SAME,
+      work: { "": ["working"] },
+      pid: (instance) => (instance === null ? pid : 3),
+      since: [101],
+    });
+    w.answers.push("y", ask);
+    holds(w, "0.3.2");
+    const output = captured();
+    assert.equal(await answerUpdate(update, output, w.host), 0);
+    // Only the one whose process predates the copy, at its id.
+    assert.deepEqual(
+      restarted(w.calls).slice(2),
+      ask === "r" ? ["SIGTERM 3", "pause 1000", "SIGTERM 3"] : ["restart work2"],
+      `${pid} ${ask}`,
+    );
+    assert.ok(
+      output.stdout.endsWith(
+        `${nothingInstalled("0.3.2")}Sent the restart to work2: ${
+          ask === "r"
+            ? "the work is cut and resumed after the restart"
+            : "running turns finish first"
+        }.\n`,
+      ),
+      output.stdout,
+    );
+  }
+});
+
+test("with every process started after the copy was replaced, it says that none runs the older version", async (t) => {
+  for (const setup of [{ ...SAME, pid: () => 50, since: [50] }, { rows: () => [] }]) {
+    const w = world(t, setup);
+    holds(w, LATEST);
+    const output = captured();
+    assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 0);
+    assert.deepEqual(restarted(w.calls), []);
+    assert.ok(output.stdout.endsWith(`${nothingInstalled(LATEST)}${NONE_LEFT}`), output.stdout);
+  }
+});
+
+test("a stop that already waits on the old code is named and sent nothing, --yes included", async (t) => {
+  for (const yes of [true, false]) {
+    const w = waitingWorld(t, { ...SAME, work: { work2: ["waiting"] } }, "work2");
+    // Its pid under `SAME` is the one the mark names.
+    w.answers.push("y", "k");
+    holds(w, "0.3.2");
+    const output = captured();
+    assert.equal(await answerUpdate({ ...update, yes }, output, w.host), 0);
+    assert.deepEqual(
+      restarted(w.calls).filter((call) => !call.startsWith("ask")),
+      ["restart default"],
+      `--yes ${yes}`,
+    );
+    assert.ok(
+      output.stdout.endsWith(
+        `${nothingInstalled("0.3.2")}Sent the restart to the default instance: running turns finish first.\nThe restart of work2 still waits: it starts pardner 0.3.2.\n`,
+      ),
+      output.stdout,
+    );
+  }
+});
+
+test("with only a waiting stop left, it does not say that no service runs the older version", async (t) => {
+  const w = waitingWorld(t, { ...SAME, pid: (i) => (i === null ? 50 : 3), since: [50] }, "work2");
+  holds(w, LATEST);
+  const output = captured();
+  assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 0);
+  assert.ok(
+    output.stdout.endsWith(
+      `${nothingInstalled(LATEST)}The restart of work2 still waits: it starts pardner ${LATEST}.\n`,
+    ),
+    output.stdout,
+  );
+});
+
+test("`r` cuts a waiting stop on the old code too", async (t) => {
+  const w = waitingWorld(t, { ...SAME, work: { work2: ["working"] } }, "work2");
+  w.answers.push("y", "r");
+  holds(w, "0.3.2");
+  assert.equal(await answerUpdate(update, captured(), w.host), 0);
+  assert.deepEqual(restarted(w.calls).slice(2), [
+    "SIGTERM 1",
+    "pause 1000",
+    "SIGTERM 1",
+    "SIGTERM 3",
+    "pause 1000",
+    "SIGTERM 3",
+  ]);
+});
+
+test("a service whose process cannot be read is told on stderr, sent nothing, and ends with 1", async (t) => {
+  const down = { failure: "launchctl list failed: Could not connect" };
+  const asked: string[] = [];
+  const jobs = (): CopyJobs => ({
+    byHand: { held: "held", unlisted: "unlisted" },
+    jobsOn: () => [
+      {
+        title: "the relay",
+        pid: 900,
+        running: () => down,
+        restart: () => {
+          asked.push("the relay");
+          return { code: 0, out: [], err: [] };
+        },
+      },
+    ],
+    listedOn: () => [],
+  });
+  const w = world(t, {
+    ...SAME,
+    jobs,
+    running: (instance) => (instance === null ? down : undefined),
+  });
+  holds(w, LATEST);
+  const output = captured();
+  assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 1);
+  assert.equal(
+    output.stderr,
+    `the default instance: ${down.failure}\nthe relay: ${down.failure}\n`,
+  );
+  assert.deepEqual(restarted(w.calls), ["restart work2"]);
+  assert.deepEqual(asked, []);
+  assert.ok(!output.stdout.includes(NONE_LEFT), output.stdout);
+
+  // After an install of its own the pid is read only where a signal depends on it.
+  for (const [setup, answers, sent] of [
+    [{ ...SAME, work: { "": ["working"] } }, ["y", "r"], ["SIGTERM 3", "pause 1000", "SIGTERM 3"]],
+    [SAME, ["y"], ["restart work2"]],
+  ] as const) {
+    const own = world(t, { ...setup, running: (i) => (i === null ? down : undefined) });
+    if (answers.length === 1) waits(own.home, "", 1);
+    own.answers.push(...answers, ...(answers.length === 1 ? ["k"] : []));
+    const said = captured();
+    assert.equal(await answerUpdate(update, said, own.host), 1);
+    assert.equal(said.stderr, `the default instance: ${down.failure}\n`);
+    assert.deepEqual(
+      restarted(own.calls).filter((call) => !/^(ask|npm)/.test(call)),
+      sent,
+    );
+  }
+});
+
+test("with every restart refused or unread, it does not say that no service runs the older version", async (t) => {
+  const w = world(t, {
+    ...SAME,
+    restart: () => ({ code: 1, out: [], err: ["local.pardner is not running"] }),
+  });
+  holds(w, LATEST);
+  const output = captured();
+  assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 1);
+  assert.ok(output.stdout.endsWith(nothingInstalled(LATEST)), output.stdout);
+});
+
+test("a relay is restarted when its process predates the copy, and left when it started after", async (t) => {
+  let listings = 0;
+  const sent: string[] = [];
+  const job = (title: string, pid: number, now: number | null) => ({
+    title,
+    pid,
+    running: () => ({ pid: now }),
+    restart: () => {
+      sent.push(title);
+      return { code: 0, out: [], err: [] };
+    },
+  });
+  const w = world(t, {
+    rows: () => [],
+    since: [902],
+    jobs: () => ({
+      byHand: { held: "held", unlisted: "unlisted" },
+      // The services are listed once: a listing that fails after the question changes nothing.
+      jobsOn: () =>
+        ++listings > 1
+          ? { failure: "launchctl list failed: Could not connect" }
+          : [job("old", 900, 900), job("new", 901, 902), job("gone", 903, null)],
+      listedOn: () => [],
+    }),
+  });
+  w.answers.push("y");
+  holds(w, LATEST);
+  const output = captured();
+  assert.equal(await answerUpdate(update, output, w.host), 0);
+  assert.deepEqual(sent, ["old"]);
+  assert.equal(listings, 1);
+  assert.ok(output.stdout.endsWith("Sent the restart to old.\n"), output.stdout);
+});
+
+test("a daemon whose plist is gone or unreadable while its job runs is still restarted", async (t) => {
+  for (const change of ["gone", "unreadable"] as const) {
+    const w = world(t);
+    const machine = machineOf(w.home, [
+      { kind: "daemon", instance: null, entry: join(w.copy, "dist", "main.js"), pid: 100 },
+    ]);
+    let unreadable = false;
+    const run: typeof machine = Object.assign(
+      (command: string, args: readonly string[]) =>
+        unreadable && command === "plutil"
+          ? { status: null, stdout: "", stderr: "" }
+          : machine(command, args),
+      { calls: machine.calls },
+    );
+    w.host.service = (instance) =>
+      new Launchd({ home: w.home, uid: 501, instance: instance.name, configDir: w.home, run });
+    w.answers.push("y");
+    meanwhile(w, () => {
+      holds(w, LATEST);
+      if (change === "gone") rmSync(plistPath(w.home, null));
+      else unreadable = true;
+    });
+    const output = captured();
+    assert.equal(await answerUpdate(update, output, w.host), 0, `${change}: ${output.stderr}`);
+    const kills = machine.calls.filter((call) => call.args[0] === "kill");
+    assert.deepEqual(
+      kills.map((call) => call.args[2]),
+      ["gui/501/local.pardner"],
+      change,
+    );
+  }
+});
+
+/**
+ * Runs `probe` when the copy's `package.json` is first read, inside the read itself: what holds
+ * then holds when the version is looked at.
+ */
+function atFirstRead(t: Parameters<typeof world>[0], w: World, probe: () => void): void {
+  const real = fs.readFileSync;
+  let first = true;
+  const read = mock.method(fs, "readFileSync", ((...args: Parameters<typeof real>) => {
+    if (first && args[0] === join(w.copy, "package.json")) {
+      first = false;
+      probe();
+    }
+    return real(...args);
+  }) as typeof real);
+  syncBuiltinESMExports();
+  t.after(() => {
+    read.mock.restore();
+    syncBuiltinESMExports();
+  });
+}
+
+const locked = (w: World) => directoryHeld(updateDirectory(w.home));
+
+test("the copy is looked at with the update lock held, and npm starts in the same turn", async (t) => {
+  const w = world(t, SAME);
+  const seen: string[] = [];
+  let yielded = false;
+  atFirstRead(t, w, () => {
+    seen.push(`read, lock ${locked(w) ? "held" : "free"}`);
+    queueMicrotask(() => {
+      yielded = true;
+    });
+  });
+  const run = w.host.run;
+  w.host.run = async (command, args) => {
+    if (args[0] !== "install") return run(command, args);
+    seen.push(yielded ? "install after an await" : "install at once");
+    const result = await run(command, args);
+    seen.push("install ended");
+    return result;
+  };
+  const inner = w.host.service;
+  w.host.service = (instance) => {
+    const manager = inner(instance) as ServiceManager;
+    const restart = () => {
+      seen.push("restart");
+      return manager.restart();
+    };
+    return { ...manager, restart };
+  };
   assert.equal(await answerUpdate({ ...update, yes: true }, captured(), w.host), 0);
-  assert.deepEqual(restarted(w.calls).slice(1), ["restart default", "restart work2"]);
+  assert.deepEqual(seen, [
+    "read, lock held",
+    "install at once",
+    "install ended",
+    "restart",
+    "restart",
+  ]);
+});
+
+test("the restarts and the pids are read with the lock held, and every cut is sent with it free", async (t) => {
+  for (const [name, held, yes, answers] of [
+    ["--yes after an install of ours", false, true, []],
+    ["`r` after an install of ours", false, false, ["y", "r"]],
+    ["`r` with the version already there", true, false, ["y", "r"]],
+    ["--yes with the version already there", true, true, []],
+  ] as const) {
+    const w = waitingWorld(t, { ...SAME, work: { "": ["working"] } }, "work2");
+    w.answers.push(...answers);
+    if (held) holds(w, LATEST);
+    const seen: string[] = [];
+    const note = (what: string) => seen.push(`${what}, lock ${locked(w) ? "held" : "free"}`);
+    const inner = w.host.service;
+    w.host.service = (instance) => {
+      const manager = inner(instance) as ServiceManager;
+      const who = instance.name ?? "default";
+      return {
+        ...manager,
+        running: () => {
+          note(`pid of ${who}`);
+          return manager.running();
+        },
+        restart: () => {
+          note(`restart ${who}`);
+          return manager.restart();
+        },
+      };
+    };
+    const ps = w.host.system;
+    w.host.system = (command, args) => {
+      note(`start of ${args.at(-1)}`);
+      return ps(command, args);
+    };
+    w.host.signal = (pid) => void note(`signal ${pid}`);
+    w.host.pause = async () => {};
+    assert.equal(await answerUpdate({ ...update, yes }, captured(), w.host), 0, name);
+    const under = seen.filter((line) => line.endsWith("held"));
+    const after = seen.filter((line) => line.endsWith("free"));
+    assert.deepEqual(seen, [...under, ...after], name);
+    assert.ok(!under.some((line) => line.startsWith("signal")), name);
+    assert.ok(
+      after.every((line) => line.startsWith("signal")),
+      `${name}: ${after.join("; ")}`,
+    );
+    const cut = after.map((line) => line.split(",")[0]);
+    const expected = answers.length > 0 ? [1, 1, 3, 3] : held ? [] : [3];
+    assert.deepEqual(
+      cut,
+      expected.map((pid) => `signal ${pid}`),
+      name,
+    );
+  }
+});
+
+test("a cut goes to the pid read under the lock, whatever runs by then", async (t) => {
+  let pids: Record<string, number> = { default: 1, work2: 3 };
+  const w = world(t, {
+    ...SAME,
+    work: { "": ["working"] },
+    pid: (instance) => pids[instance ?? "default"] as number,
+  });
+  w.answers.push("y", "r");
+  // Another terminal restarts the second daemon while the first one is being cut.
+  w.host.pause = async (ms) => {
+    w.calls.push(`pause ${ms}`);
+    pids = { default: 1, work2: 4 };
+  };
+  assert.equal(await answerUpdate(update, captured(), w.host), 0);
+  assert.deepEqual(restarted(w.calls).slice(3), [
+    "SIGTERM 1",
+    "pause 1000",
+    "SIGTERM 1",
+    "SIGTERM 3",
+    "pause 1000",
+    "SIGTERM 3",
+  ]);
+});
+
+test("a second terminal finds the version there and leaves the stop the first one made to its work", async (t) => {
+  const w = world(t, SAME);
+  const inner = w.host.service;
+  w.host.service = (instance) => {
+    const manager = inner(instance) as ServiceManager;
+    return {
+      ...manager,
+      // The daemon at its signal: its stop waits.
+      restart: () => {
+        const name = instance.name ?? "";
+        waits(w.home, name, name === "" ? 1 : 3);
+        return manager.restart();
+      },
+    };
+  };
+  await answerUpdate({ ...update, yes: true }, captured(), w.host);
+  const output = captured();
+  assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 0);
+  assert.deepEqual(restarted(w.calls), [
+    `npm install -g pardner@${LATEST}`,
+    "restart default",
+    "restart work2",
+  ]);
+  assert.ok(output.stdout.endsWith(`${nothingInstalled(LATEST)}${STILL}`), output.stdout);
+});
+
+// ---- which process runs the older code (#690, revision 4)
+
+/** The default daemon listed as 1, and one listed with no process. */
+const IDLE = (copy: string) => [running(null, copy, 1), { ...running("idle", copy), pid: null }];
+
+test("a daemon that restarted on the older code while the question waited is restarted", async (t) => {
+  // Its own restart first, `npm install -g` by hand after: the new process is older than the copy.
+  for (const [answers, sent] of [
+    [
+      ["y", "w"],
+      ["restart default", "restart work2"],
+    ],
+    [
+      ["y", "r"],
+      ["SIGTERM 101", "pause 1000", "SIGTERM 101", "SIGTERM 3", "pause 1000", "SIGTERM 3"],
+    ],
+  ] as const) {
+    const w = world(t, {
+      ...SAME,
+      work: { "": ["working"] },
+      pid: (instance) => (instance === null ? 101 : 3),
+    });
+    w.answers.push(...answers);
+    meanwhile(w, () => holds(w, "0.3.2"));
+    const output = captured();
+    assert.equal(await answerUpdate(update, output, w.host), 0);
+    assert.deepEqual(restarted(w.calls).slice(2), sent);
+    assert.ok(!output.stdout.includes(NONE_LEFT), output.stdout);
+  }
+});
+
+test("a service with no process at the listing that runs the older code later is restarted", async (t) => {
+  const w = world(t, { rows: IDLE, pid: (instance) => (instance === null ? 1 : 7) });
+  w.answers.push("y");
+  meanwhile(w, () => holds(w, "0.3.2"));
+  const output = captured();
+  assert.equal(await answerUpdate(update, output, w.host), 0);
+  assert.deepEqual(restarted(w.calls).slice(1), ["restart default", "restart idle"]);
+  // The question names the services with a process; the other is named once it has the restart.
+  assert.match(output.stdout, /It restarts: the default instance\. Running turns finish first\./);
+  assert.ok(
+    output.stdout.endsWith(
+      "Sent the restart to the default instance and idle: running turns finish first.\n",
+    ),
+    output.stdout,
+  );
+});
+
+test("the only service, with no process at the listing, is restarted and named", async (t) => {
+  const w = world(t, { rows: (copy) => IDLE(copy).slice(1), pid: () => 7 });
+  holds(w, LATEST);
+  const output = captured();
+  assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), 0);
+  assert.deepEqual(restarted(w.calls), ["restart idle"]);
+  assert.ok(
+    output.stdout.endsWith(
+      `${nothingInstalled(LATEST)}Sent the restart to idle: running turns finish first.\n`,
+    ),
+    output.stdout,
+  );
+});
+
+test("the question counts the work of the services with a process alone", async (t) => {
+  // What `state.json` keeps of an instance that does not run is no work a restart would cut.
+  const w = world(t, {
+    rows: IDLE,
+    work: { idle: ["working"] },
+    pid: (instance) => (instance === null ? 1 : null),
+  });
+  w.answers.push("y");
+  assert.equal(await answerUpdate(update, captured(), w.host), 0);
+  assert.deepEqual(restarted(w.calls), [
+    "ask Update? [y/N] ",
+    `npm install -g pardner@${LATEST}`,
+    "restart default",
+  ]);
+});
+
+test("a process started within the second, or one `ps` cannot date, is restarted", async (t) => {
+  const cases: Array<[string, (w: World) => void]> = [
+    [
+      "within the second",
+      (w) => {
+        w.host.system = () => ok("00:00\n");
+        w.host.now = () => statSync(join(w.copy, "package.json")).ctimeMs + 500;
+      },
+    ],
+    [
+      // What it printed is no answer when it failed.
+      "ps ends with 1",
+      (w) => {
+        w.host.system = () => ({ status: 1, stdout: "00:00\n", stderr: "" });
+      },
+    ],
+    [
+      "ps cannot run",
+      (w) => {
+        w.host.system = () => ({ status: null, stdout: "", stderr: "spawn ps ENOENT" });
+      },
+    ],
+    [
+      "ps prints nothing",
+      (w) => {
+        w.host.system = () => ok("");
+      },
+    ],
+    [
+      "ps prints words",
+      (w) => {
+        w.host.system = () => ok("ELAPSED\n");
+      },
+    ],
+  ];
+  for (const [name, set] of cases) {
+    const w = world(t, SAME);
+    holds(w, LATEST);
+    set(w);
+    assert.equal(await answerUpdate({ ...update, yes: true }, captured(), w.host), 0, name);
+    assert.deepEqual(restarted(w.calls), ["restart default", "restart work2"], name);
+  }
+});
+
+test("a relay is told apart by its start too, listed with a process or not", async (t) => {
+  const sent: string[] = [];
+  const job = (title: string, pid: number | null, now: number | null) => ({
+    title,
+    pid,
+    running: () => ({ pid: now }),
+    restart: () => {
+      sent.push(title);
+      return { code: 0, out: [], err: [] };
+    },
+  });
+  const w = world(t, {
+    rows: () => [],
+    since: [906],
+    jobs: () => ({
+      byHand: { held: "held", unlisted: "unlisted" },
+      jobsOn: () => [
+        job("new pid", 900, 904),
+        job("started since", 901, 906),
+        job("came up old", null, 905),
+        job("came up new", null, 906),
+        job("still down", null, null),
+      ],
+      listedOn: () => [],
+    }),
+  });
+  w.answers.push("y");
+  meanwhile(w, () => holds(w, LATEST));
+  const output = captured();
+  assert.equal(await answerUpdate(update, output, w.host), 0);
+  assert.deepEqual(sent, ["new pid", "came up old"]);
+  assert.match(output.stdout, /It restarts: new pid, started since\.\n/);
+  assert.ok(
+    output.stdout.endsWith("Sent the restart to new pid and came up old.\n"),
+    output.stdout,
+  );
+});
+
+test("after its own install, a service that came up since the listing is restarted", async (t) => {
+  const down = { failure: "launchctl list failed: Could not connect" };
+  const installed = `Installed pardner ${LATEST}.`;
+  const none = `${installed} No service runs this copy, so nothing was restarted.\n`;
+  const only = (copy: string) => IDLE(copy).slice(1);
+  for (const [name, setup, sent, code, last] of [
+    // Its start is not asked: it may have loaded a folder half replaced.
+    [
+      "came up",
+      { rows: only, pid: () => 7, since: [7] },
+      ["restart idle"],
+      0,
+      `${installed} Sent the restart to idle: running turns finish first.\n`,
+    ],
+    ["still down", { rows: only, pid: () => null }, [], 0, none],
+    ["unread", { rows: only, running: () => down }, [], 1, `${installed}\n`],
+  ] as const) {
+    const w = world(t, setup);
+    const output = captured();
+    assert.equal(await answerUpdate({ ...update, yes: true }, output, w.host), code, name);
+    assert.deepEqual(restarted(w.calls).slice(1), sent, name);
+    assert.match(
+      output.stdout,
+      /^No service runs this copy now: it is installed, and a service that starts meanwhile is restarted\.$/m,
+      name,
+    );
+    assert.ok(output.stdout.endsWith(last), `${name}: ${output.stdout}`);
+    assert.equal(output.stderr, code === 0 ? "" : `idle: ${down.failure}\n`, name);
+  }
+});
+
+test("after its own install, one that came up is cut by `r`, and named or cut as its stop waits", async (t) => {
+  for (const [name, waiting, answers, yes, sent] of [
+    [
+      "r",
+      false,
+      ["y", "r"],
+      false,
+      ["SIGTERM 1", "pause 1000", "SIGTERM 1", "SIGTERM 7", "pause 1000", "SIGTERM 7"],
+    ],
+    ["its stop waits, w", true, ["y", "w"], false, ["restart default"]],
+    ["its stop waits, --yes", true, [], true, ["restart default", "SIGTERM 7"]],
+  ] as const) {
+    const w = world(t, {
+      rows: IDLE,
+      work: { "": ["working"] },
+      pid: (instance) => (instance === null ? 1 : 7),
+    });
+    if (waiting) waits(w.home, "idle", 7);
+    w.answers.push(...answers);
+    const output = captured();
+    assert.equal(await answerUpdate({ ...update, yes }, output, w.host), 0, name);
+    assert.deepEqual(
+      restarted(w.calls).filter((call) => !/^(ask|npm)/.test(call)),
+      sent,
+      name,
+    );
+    assert.equal(
+      output.stdout.endsWith(`The restart of idle still waits: it starts pardner ${LATEST}.\n`),
+      name === "its stop waits, w",
+      `${name}: ${output.stdout}`,
+    );
+  }
+});
+
+test("after a failed install the repair names the version the copy held, not an older one", async (t) => {
+  for (const [left, words] of [
+    [
+      "0.2.9",
+      "npm ended, but the copy now holds 0.2.9 instead of 0.3.2, so nothing was restarted: the services keep running the version they started with. `npm install -g pardner@0.3.1` puts back the version the copy held.",
+    ],
+    [
+      null,
+      "npm ended, but the copy's version cannot be read, so nothing was restarted: the services keep running the version they started with. `npm install -g pardner@0.3.1` repairs it.",
+    ],
+  ] as const) {
+    const w = world(t, { latest: ok('"0.3.2"\n'), installs: left });
+    w.answers.push("y");
+    meanwhile(w, () => holds(w, "0.3.1"));
+    const run = w.host.run;
+    w.host.run = async (command, args) => {
+      const result = await run(command, args);
+      if (left === null && args[0] === "install") rmSync(join(w.copy, "package.json"));
+      return result;
+    };
+    const output = captured();
+    assert.equal(await answerUpdate(update, output, w.host), 1);
+    assert.equal(output.stderr, `pardner update: ${words}\n`);
+  }
 });

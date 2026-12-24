@@ -9,9 +9,8 @@ import { fromHex, toHex } from "../../../src/chat/relay/hex.ts";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound, InboundMessage } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
-import { encodeDeletion } from "../../../src/protocol/deletion.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { fill, signedBy } from "../../relay/world.ts";
+import { fill, signedDeletion } from "../../relay/world.ts";
 import { botOn, incarnation, rig } from "./relay-rig.ts";
 
 for (const deletes of [false, true])
@@ -41,17 +40,12 @@ for (const deletes of [false, true])
         const taken = second.inbound.resume(ref, [id], [toHex(r.alice.first.id)]);
         assert.ok("handled" in taken, JSON.stringify(taken));
         if (deletes) {
-          const erasure = signedBy(
-            r.alice.first,
-            encodeDeletion({
-              channel: r.channel,
-              signerPerson: r.alice.id,
-              signer: r.alice.first.id,
-              name: fill(9, 16),
-              scope: "messages",
-              targets: [{ device: r.alice.first.id, name: fromHex(sent) }],
-            }),
-          );
+          const erasure = signedDeletion(r.alice.first, {
+            channel: r.channel,
+            signerPerson: r.alice.id,
+            name: fill(9, 16),
+            targets: [{ device: r.alice.first.id, name: fromHex(sent) }],
+          });
           const answer = await r.as((link) => link.submit(6, erasure));
           assert.equal((answer as { code: number }).code, 0);
           await second.until(() => second.gone.length === 1);

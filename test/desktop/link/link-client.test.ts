@@ -12,8 +12,8 @@ import { isToLink, type ToLink } from "../../../app/link-wire.ts";
 import { createLinkClient, DOWN, REFUSED, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
 import { Refusal, type Router, type Sender } from "../../../app/main/router.ts";
 import { nodeTime } from "../../../desktop/link-node/time.ts";
+import { stillHeld } from "../../support/heap.ts";
 import { GOOD } from "../good-arguments.ts";
-import { stillHeld } from "../reading/heap.ts";
 
 const CHANNELS = (Object.keys(REQUESTS) as Channel[]).filter(
   (channel): channel is LinkChannel => REQUESTS[channel].to === "link",

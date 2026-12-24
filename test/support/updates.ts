@@ -218,6 +218,10 @@ export class FakeService implements ServiceManager {
     return { rows: this.rows, refused: [] };
   }
 
+  running(): { pid: number | null } {
+    return { pid: this.pid };
+  }
+
   runningPid(): number | null {
     return this.pid;
   }
@@ -325,7 +329,7 @@ export class FakeJobs implements CopyJobs {
   readonly byHand = FAKE_BY_HAND;
   /** The copies asked about, in order. */
   readonly asked: string[] = [];
-  /** `runningOn` and `listedOn` answer a failure with this sentence while it is set. */
+  /** `jobsOn` and `listedOn` answer a failure with this sentence while it is set. */
   failure: string | null = null;
   /** `listedOn` throws this while it is set. */
   throws: Error | null = null;
@@ -344,12 +348,14 @@ export class FakeJobs implements CopyJobs {
     this.running = running;
   }
 
-  runningOn(copy: string): CopyJob[] | { failure: string } {
+  jobsOn(copy: string): CopyJob[] | { failure: string } {
     this.asked.push(copy);
     if (this.failure !== null) return { failure: this.failure };
     const titles = Array.isArray(this.running) ? this.running : (this.running[copy] ?? []);
-    return titles.map((title) => ({
+    return titles.map((title, index) => ({
       title,
+      pid: 900 + index,
+      running: () => ({ pid: 900 + index }),
       restart: (): Report => {
         this.restarted.push(title);
         const code = this.codes.get(title) ?? 0;

@@ -5,13 +5,24 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, relative } from "node:path";
 import { test } from "node:test";
-import { copyOf, findOnPath, programOf, servicePath } from "../../src/host/program.ts";
+import {
+  copyOf,
+  copyVersion,
+  elapsedSeconds,
+  findOnPath,
+  processStart,
+  programOf,
+  servicePath,
+  startedAfterReplaced,
+} from "../../src/host/program.ts";
+import { runCommand } from "../../src/host/run.ts";
 
 // Executable bits and symlinks: not on Windows, where the service does not exist yet.
 const POSIX = { skip: process.platform === "win32" };
@@ -135,4 +146,86 @@ test("the service PATH holds Node's folder, npm's, then the agents', without rep
 
 test("the copy of an entry file is the package folder above its dist", () => {
   assert.equal(copyOf(join("/p", "pardner", "dist", "main.js")), join("/p", "pardner"));
+});
+
+test("the copy's version is the one its package.json holds now, null when it cannot be read", (t) => {
+  const copy = join(folder(t), "with space", "pardner");
+  assert.equal(copyVersion(copy), null);
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, "package.json"), JSON.stringify({ version: "0.3.0" }));
+  assert.equal(copyVersion(copy), "0.3.0");
+  writeFileSync(join(copy, "package.json"), JSON.stringify({ version: "0.3.1" }));
+  assert.equal(copyVersion(copy), "0.3.1");
+  writeFileSync(join(copy, "package.json"), "{");
+  assert.equal(copyVersion(copy), null);
+});
+
+test("`ps` elapsed time reads as seconds, `[[dd-]hh:]mm:ss`, and anything else as none", () => {
+  for (const [etime, seconds] of [
+    ["00:00", 0],
+    ["00:05", 5],
+    ["59:59", 3599],
+    ["01:02:03", 3723],
+    ["2-03:04:05", 183_845],
+    ["04-02:12:50\n", 353_570],
+    ["123-00:00:00", 10_627_200],
+    ["  00:05  \n", 5],
+    ["", null],
+    ["   \n", null],
+    ["05", null],
+    ["ELAPSED", null],
+    ["-00:05", null],
+    ["2-04:05", null],
+    ["00:05 x", null],
+    ["00:05\n00:07\n", null],
+    ["00:5", null],
+    ["1:00:05.5", null],
+  ] as const) {
+    assert.equal(elapsedSeconds(etime), seconds, JSON.stringify(etime));
+  }
+});
+
+test("a process started after the copy was replaced only when a second earlier still is after it", (t) => {
+  const copy = folder(t);
+  const manifest = join(copy, "package.json");
+  writeFileSync(manifest, '{"version":"1.0.0"}');
+  const replaced = statSync(manifest).ctimeMs;
+  const ps = () => ({ status: 0, stdout: "00:05\n", stderr: "" });
+  // Five seconds old: it started at `now - 5000`, and `ps` counts in whole seconds.
+  assert.equal(
+    startedAfterReplaced(ps, 7, copy, () => replaced + 6001),
+    true,
+  );
+  assert.equal(
+    startedAfterReplaced(ps, 7, copy, () => replaced + 6000),
+    false,
+  );
+  assert.equal(
+    startedAfterReplaced(ps, 7, copy, () => replaced),
+    false,
+  );
+  const later = () => replaced + 60_000;
+  const gone = () => ({ status: 1, stdout: "", stderr: "" });
+  assert.equal(startedAfterReplaced(gone, 7, copy, later), false);
+  rmSync(manifest);
+  assert.equal(startedAfterReplaced(ps, 7, copy, later), false);
+});
+
+test("the clock is read before `ps` runs, so that a slow `ps` does not date a process later", () => {
+  let now = 100_000;
+  const slow = () => {
+    now += 30_000;
+    return { status: 0, stdout: "00:10\n", stderr: "" };
+  };
+  assert.equal(
+    processStart(slow, 7, () => now),
+    90_000,
+  );
+});
+
+test("the real `ps` dates this very process", POSIX, () => {
+  const start = processStart(runCommand, process.pid, Date.now);
+  assert.ok(start !== null, "ps gave no elapsed time");
+  const elapsed = (Date.now() - start) / 1000;
+  assert.ok(Math.abs(elapsed - process.uptime()) < 60, `${elapsed} against ${process.uptime()}`);
 });

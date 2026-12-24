@@ -14,9 +14,9 @@ import {
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
+import { stillHeld } from "../../support/heap.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
-import { stillHeld } from "./heap.ts";
 import { answerNameOf } from "./parity/reading-fold.ts";
 
 const CHANNEL = hexOf(1, 32);

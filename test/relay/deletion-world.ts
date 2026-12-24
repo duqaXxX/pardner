@@ -6,14 +6,22 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
-import { type Deletion, encodeDeletion } from "../../src/protocol/deletion.ts";
+import type { Deletion } from "../../src/protocol/deletion.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { answerName, decodeMessage, type Reference } from "../../src/protocol/messages.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { start } from "../../src/relay/start.ts";
 import { type Device, relayOver, settle } from "./session.ts";
 import { fakeSeam, platform, track } from "./support.ts";
-import { channelled, epochEntry, fill, keyed, memberEntry, message, signedBy } from "./world.ts";
+import {
+  channelled,
+  epochEntry,
+  fill,
+  keyed,
+  memberEntry,
+  message,
+  signedDeletion,
+} from "./world.ts";
 
 export const DARWIN = {
   skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
@@ -94,18 +102,13 @@ export async function world() {
     over: Partial<Deletion> = {},
     by = w.alice.first,
   ) =>
-    signedBy(
-      by,
-      encodeDeletion({
-        channel: w.channel,
-        signerPerson: w.alice.id,
-        signer: by.id,
-        name: name(n),
-        scope: targets.length > 0 ? "messages" : "channel",
-        targets,
-        ...over,
-      }),
-    );
+    signedDeletion(by, {
+      channel: w.channel,
+      signerPerson: w.alice.id,
+      name: name(n),
+      targets,
+      ...over,
+    });
   /** A second channel of alice's with its epoch placed; its first message is `text`. */
   const other = async () => {
     const create = memberEntry(w.alice, [], { kind: "create", nonce: fill(30, 16) });

@@ -6,7 +6,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
 import type { AppEffect } from "../../src/protocol/index.ts";
@@ -15,7 +14,7 @@ import { answerName, type Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, signedBy } from "../relay/world.ts";
+import { fill, signedDeletion } from "../relay/world.ts";
 import { addChannel, kinds, play } from "./reading-world.ts";
 import {
   answer,
@@ -299,17 +298,12 @@ test("a message under a key the device lacks is found as no-key, one that does n
   const forged = w.say(text("forged"));
   w.s.wire.put(
     6,
-    signedBy(
-      w.s.alice.first,
-      encodeDeletion({
-        channel: w.s.channel,
-        signerPerson: w.s.alice.id,
-        signer: w.s.alice.first.id,
-        name: fill(50, 16),
-        scope: "messages",
-        targets: [covered.ref],
-      }),
-    ),
+    signedDeletion(w.s.alice.first, {
+      channel: w.s.channel,
+      signerPerson: w.s.alice.id,
+      name: fill(50, 16),
+      targets: [covered.ref],
+    }),
   );
   // A second epoch whose seals hold another key than the epoch's own: this device cannot open its messages.
   const wrong = platform.random(32);
@@ -490,17 +484,12 @@ test("a deletion pushed between two gots of a batch reaches the screens after th
   const from = w.s.wire.items.length;
   w.s.wire.put(
     6,
-    signedBy(
-      w.s.alice.first,
-      encodeDeletion({
-        channel: w.s.channel,
-        signerPerson: w.s.alice.id,
-        signer: w.s.alice.first.id,
-        name: fill(51, 16),
-        scope: "messages",
-        targets: [x.ref],
-      }),
-    ),
+    signedDeletion(w.s.alice.first, {
+      channel: w.s.channel,
+      signerPerson: w.s.alice.id,
+      name: fill(51, 16),
+      targets: [x.ref],
+    }),
   );
   const fx = a.give(
     [

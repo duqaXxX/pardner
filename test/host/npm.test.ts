@@ -13,7 +13,6 @@ import {
   classifyFailure,
   declaredRequires,
   installVersion,
-  isNewer,
   isVersion,
   latestVersion,
   publishedVersion,
@@ -21,6 +20,7 @@ import {
 } from "../../src/host/npm.ts";
 import type { CommandResult, RunAsync } from "../../src/host/run.ts";
 import { setLevel, setWriter } from "../../src/log.ts";
+import { isNewer } from "../../src/semver.ts";
 
 // The failed installs below log npm's words; the lines are not wanted in the test report.
 setWriter(() => {});

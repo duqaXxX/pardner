@@ -66,14 +66,22 @@ pardner relay service install --listen 0.0.0.0:4433
 
 It refuses when the folder holds no relay (run `pardner relay init` first), when a relay is serving
 the folder now, and when a job with the label is loaded. Otherwise it writes the LaunchAgent
-`~/Library/LaunchAgents/local.pardner-relay.plist`, loads it, and prints where the log is. It says
-nothing about whether the relay serves: read the log, `~/Library/Logs/pardner/pardner.relay.log`,
-for `listening on port 4433`. The job restarts the relay whenever it exits, so a cause that does not
-go away (a port in use, a folder another relay holds, a failed Time Machine exclusion) adds a line
-to the log at each start. launchd starts a job at most once every 10 seconds (`man launchd.plist`,
-`ThrottleInterval`), and each start first sets the Time Machine exclusion, which took 11 seconds on
-a Mac mini and is given up after 60. With `--instance <name>` the label is `local.pardner-relay.<name>` and
-the log `pardner.relay.<name>.log`.
+`~/Library/LaunchAgents/local.pardner-relay.plist`, checks it with `plutil -lint`, loads it, and
+prints where the log is. A failure before that file is replaced prints its reason and changes
+nothing. When the load fails, an earlier plist, and so the address it names, is put back as it was,
+or the new file is removed when there was none, and the last line of the output says what the file
+holds, or where the earlier one is kept when it cannot be put back. If another install has written
+the plist or loaded the job meanwhile, its file stays and only `launchctl`'s error is printed. If
+`launchctl list` fails too, the new file stays and the earlier one is kept as
+`<plist>.<pid>.earlier`.
+
+A successful install says nothing about whether the relay serves: read the log,
+`~/Library/Logs/pardner/pardner.relay.log`, for `listening on port 4433`. The job restarts the relay
+whenever it exits, so a cause that does not go away (a port in use, a folder another relay holds, a
+failed Time Machine exclusion) adds a line to the log at each start. launchd starts a job at most
+once every 10 seconds (`man launchd.plist`, `ThrottleInterval`), and each start first sets the Time
+Machine exclusion, which took 11 seconds on a Mac mini and is given up after 60. With
+`--instance <name>` the label is `local.pardner-relay.<name>` and the log `pardner.relay.<name>.log`.
 
 `pardner relay service list` shows the relay jobs on the machine, and never a daemon's;
 `pardner service list` shows the daemons, and never a relay job. `pardner relay service uninstall`

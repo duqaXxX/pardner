@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { stillHeld } from "../../support/heap.ts";
 import { fakeLink } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
-import { stillHeld } from "./heap.ts";
 import { sidebarContract } from "./sidebar-contract.ts";
 import { linkHarness } from "./sidebar-link.ts";
 
