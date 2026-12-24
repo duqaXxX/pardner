@@ -45,15 +45,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Trial: the pull request changes no Swift, so main's analysis of the same Swift files is uploaded again.
+          fetch-depth: 0
+      # Trial: main's analysis is uploaded again only when it has no error and every file the Swift build reads is the
+      # same as in the commit it analysed. Anything else fails the job: the trial has no other way.
       - if: matrix.language == 'swift'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id="$(gh api "repos/$GITHUB_REPOSITORY/code-scanning/analyses?ref=refs/heads/main&per_page=100" --jq '[.[] | select(.category == "/language:swift")][0].id')"
-          gh api "repos/$GITHUB_REPOSITORY/code-scanning/analyses/$id" --jq '{id, commit_sha, results_count, error}'
-          gh api -H "Accept: application/sarif+json" "repos/$GITHUB_REPOSITORY/code-scanning/analyses/$id" > "$RUNNER_TEMP/swift.sarif"
+          api="repos/$GITHUB_REPOSITORY/code-scanning/analyses"
+          read -r id sha error < <(gh api "$api?ref=refs/heads/main&per_page=100" \
+            --jq '[.[] | select(.category == "/language:swift")][0] | "\(.id) \(.commit_sha) \(if .error == "" then "none" else "error" end)"')
+          echo "analysis $id of $sha, error: $error"
+          [ "$error" = none ]
+          git diff --exit-code --stat "$sha" HEAD -- ':(icase,glob)**/*.swift' ':(icase)ios' ':(icase)desktop/native'
+          gh api -H "Accept: application/sarif+json" "$api/$id" > "$RUNNER_TEMP/swift.sarif"
       - if: matrix.language == 'swift'
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

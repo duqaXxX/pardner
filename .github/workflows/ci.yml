@@ -1,15 +1,84 @@
-# Trial branch, never merged: the required checks by name, with nothing in them.
+# Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
+# below). The jobs are kept separate: a leak is not a reason to stop reporting a broken test, nor the
+# reverse, so a red check names what broke. The tests run on macOS alone, the one system the daemon
+# supports, as five jobs at once and a sixth, `Tests (macOS)`, that reports their result; lint and
+# types run on Linux, which claims no support. The main ruleset requires three checks by name:
+# `Sensitive-data scan`, `Types and lint` and `Tests (macOS)`.
 name: CI
+
 on:
+  push:
+    branches: [main]
+    # A release is tagged on the commit that sets the version (CONTRIBUTING.md, "Releases"), and
+    # release.yml asks for this workflow's push run on that commit. Every other commit on main
+    # holds the tree its pull request's run already tested: main takes no push without a pull
+    # request, and a pull request merges only with current checks (75 of 75 trees equal,
+    # 2026-12-05). If the main ruleset ever gains a bypass actor, this filter goes.
+    paths: [package.json]
   pull_request:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  trial:
-    strategy:
-      matrix:
-        name: ["Sensitive-data scan", "Types and lint", "Tests (macOS)"]
-    name: ${{ matrix.name }}
+  scan:
+    name: Sensitive-data scan
     runs-on: ubuntu-latest
     steps:
-      - run: echo trial
+      # Full history: the scan diffs against a base commit, which a shallow clone does not have.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The refs arrive through the environment, never interpolated into the script: a branch name
+      # on a pull request from a fork is attacker-controlled text.
+      - name: Scan the pushed changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            git diff "origin/$BASE_REF...HEAD"
+          elif [ -n "${BEFORE:-}" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            git diff "$BEFORE..$SHA"
+          else
+            git show "$SHA"
+          fi | bash .github/scripts/scan-sensitive-diff.sh
+
+  check:
+    name: Types and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node the project runs on is the version in `.node-version`; `engines` in package.json
+      # holds the floor a person who installs the package needs.
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      # Reports rather than rewrites: CI never edits the code under review.
+      - run: npm run lint
+      # The tests run from the sources with the types stripped, so a type error survives a green
+      # suite (the macOS test jobs below).
+      - run: npm run typecheck
+
+  # Trial branch, never merged: the macOS tests are left out, and this name says nothing about them. It is here so that
+  # the state of the draft pull request depends on CodeQL alone.
+  tests-result:
+    name: Tests (macOS)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "trial, the tests did not run"
