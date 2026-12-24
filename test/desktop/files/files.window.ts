@@ -180,7 +180,7 @@ test("with no opener the picture says its name to who cannot see it", async () =
 
 test("a file named .bin is the card at once, with no fetch", async () => {
   await show({ kind: "bot", files: [info(picture, "shot.bin")] });
-  assert.equal(await count(".pd-image-box"), 0);
+  assert.equal(await count(".pd-thumb-box"), 0);
   assert.deepEqual(await texts(".pd-file-card .pd-file-name"), ["shot.bin"]);
   await page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))");
   assert.deepEqual(await asked(), []);
@@ -195,9 +195,9 @@ test("a bot's file with no blob is a card of its title, with no size and nothing
 
 test("bytes that are no image leave the card", async () => {
   await show({ kind: "bot", files: [info(picture, "shot.png")] });
-  await there(".pd-image-box");
+  await there(".pd-thumb-box");
   await give(picture, { text: "plain text" });
-  await there(".pd-image-box", 0);
+  await there(".pd-thumb-box", 0);
   assert.equal(await count(".pd-file-card"), 1);
   assert.equal(await count("img"), 0);
 });
@@ -232,16 +232,17 @@ test("a truncated PNG falls back to the card, with no blob: URL", async () => {
   assert.equal(await count("img"), 0);
 });
 
-test("the grey box is as high as an image can be while the bytes load", async () => {
+test("the grey box is a thumbnail's while the bytes load", async () => {
   await show({ kind: "bot", files: [info(picture, "shot.png")] });
-  assert.deepEqual(await size(".pd-image-box"), [600, 360]);
+  assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
   assert.equal(await count("button"), 0, "nothing to fold yet");
 });
 
 test("the image keeps its ratio within the width and the most height", async () => {
   for (const [blob, png, drawn] of [
     [picture, [3000, 600], [600, 120]],
-    [second, [400, 1500], [96, 360]],
+    ["05".repeat(32), [2880, 1800], [256, 160]],
+    [second, [500, 1600], [50, 160]],
     [third, [64, 32], [64, 32]],
   ] as const) {
     await show({ kind: "bot", files: [info(blob, "big.png")] });
@@ -301,7 +302,7 @@ test("a folded row that is loading again is its name line alone", async () => {
   // Another store, as after the cache dropped the image: the same page, so the fold is held.
   await show({ kind: "bot", files: [info(picture, "shot.png")], host: "window" });
   await page.until("!document.querySelector('button.pd-image-name')");
-  assert.equal(await count(".pd-image-box"), 0);
+  assert.equal(await count(".pd-thumb-box"), 0);
   assert.ok((await size(".pd-image-row"))[1] < 30);
 });
 
@@ -398,7 +399,7 @@ test("a row reused for another file draws its grey box while the new fetch runs"
   await pictures();
   await show({ kind: "bot", files: [info(second, "second.png")] });
   assert.equal(await count("img"), 0, "not the first file's image under the second's name");
-  assert.equal(await count(".pd-image-box"), 1);
+  assert.equal(await count(".pd-thumb-box"), 1);
 });
 
 test("a late image of the old file is not drawn under the new name", async () => {
@@ -433,7 +434,7 @@ test("a row that comes back for an image already held is drawn at once, in view 
   await page.eval("window.scrollTo(0, 0)");
   await show({ ...shown, above: 4000 });
   assert.equal(await count("img"), 1, "no grey box first: nothing above or below it moves");
-  assert.equal(await count(".pd-image-box"), 0);
+  assert.equal(await count(".pd-thumb-box"), 0);
   assert.deepEqual(await asked(), [picture]);
 });
 
@@ -570,7 +571,7 @@ test("in a slot that gives its children no width, the files still take the colum
       { display: "flex", flexDirection: "column", alignItems: "flex-start" })`,
   );
   await show({ kind: "bot", files: [shot] });
-  assert.deepEqual(await size(".pd-image-box"), [600, 360]);
+  assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
   await show({ kind: "message", files: [shot] });
   assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
   await show({ kind: "call", files: [info(second, "a.png"), info(third, "b.png")] });

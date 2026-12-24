@@ -674,136 +674,21 @@ test("its composer sends to the thread", async () => {
   assert.deepEqual([sent?.place, sent?.message.text], [place, "again"]);
 });
 
-// MARK: the compact composer (#571)
+// MARK: the composer's tools (#662)
 
-/** What the card's tool row holds apart from its right end: the tools. */
-const TOOLS = ".pd-composer-card .pd-composer-tools > :not(.pd-composer-end)";
-const END = ".pd-composer-card .pd-composer-end";
-const FIELD = ".pd-composer-card .pd-field";
-/** The `display` of each tool, in the row's order. */
-const displays = () =>
-  page.eval<string[]>(
-    `[...document.querySelectorAll(${literal(TOOLS)})].map((e) => getComputedStyle(e).display)`,
-  );
-const toolsShown = async () => (await displays()).every((display) => display !== "none");
-const toolsHidden = async () => (await displays()).every((display) => display === "none");
-const composerHeight = () =>
-  page.eval<number>(`document.querySelector(".pd-composer").getBoundingClientRect().height`);
-const blurred = () =>
-  page.eval("document.activeElement?.blur(); document.activeElement === document.body");
-
-test("its composer hides the tools while it is not in use, and keeps the settings, the hint, the expand button and Send", async () => {
+test("its composer shows every tool at rest, and keeps them when the focus goes to the thread", async () => {
   const talk = new Talk();
   talk.answer();
   await open(talk);
-  assert.ok((await displays()).length >= 7, "the tools are there, mounted");
-  assert.equal(await toolsHidden(), true, "not displayed at rest");
-  assert.equal(
-    await page.eval(
-      `[...document.querySelectorAll(${literal(TOOLS)})].some((e) => e.checkVisibility())`,
-    ),
-    false,
-    "and not visible",
-  );
-  for (const kept of [
-    `${END} [aria-label="Send"]`,
-    `${END} .pd-composer-hint`,
-    `${END} [aria-label="Session settings"]`,
-    `${END} [aria-label="Write in a window (⌃G)"]`,
-  ])
-    assert.equal(
-      await page.eval(`document.querySelector(${literal(kept)})?.checkVisibility()`),
-      true,
-      kept,
+  const shown = () =>
+    page.eval<boolean[]>(
+      `[...document.querySelectorAll(".pd-composer-card .pd-composer-tools > :not(.pd-composer-end)")].map((e) => e.checkVisibility())`,
     );
-});
-
-test("the tools show while the card holds the focus, and Tab from the empty field reaches the first of them", async () => {
-  const talk = new Talk();
-  talk.answer();
-  await open(talk);
-  await page.click(FIELD);
-  assert.equal(await toolsShown(), true, "the field has the focus");
-  await page.press("Tab");
-  assert.equal(
-    await page.eval(`document.activeElement?.getAttribute("aria-label")`),
-    "Attach a file",
-    "the focus is on the first tool, which is still there",
-  );
-  assert.equal(await toolsShown(), true);
-  await blurred();
-  await page.until(
-    `getComputedStyle(document.querySelector(${literal(TOOLS)})).display === "none"`,
-  );
-});
-
-test("a focus lost with the window keeps the tools; one lost inside the window hides them again", async () => {
-  const talk = new Talk();
-  talk.answer();
-  await open(talk);
-  await page.click(FIELD);
-  assert.equal(await toolsShown(), true, "the field has the focus");
-  try {
-    await page.eval("document.hasFocus = () => false, document.activeElement.blur()");
-    await frames(page);
-    assert.equal(
-      await toolsShown(),
-      true,
-      "the window lost the focus: the composer is still in use",
-    );
-    await page.eval(`delete document.hasFocus, document.querySelector(${literal(FIELD)}).focus()`);
-    await page.eval("document.hasFocus = () => true, document.activeElement.blur()");
-    await page.until(
-      `getComputedStyle(document.querySelector(${literal(TOOLS)})).display === "none"`,
-    );
-  } finally {
-    await page.eval("delete document.hasFocus");
-  }
-});
-
-test("a draft keeps the tools shown without the focus: text, a file and an item, until it is gone", async () => {
-  const talk = new Talk();
-  talk.answer();
-  await open(talk);
-  await page.click(FIELD);
-  await page.type("again");
-  await blurred();
+  assert.deepEqual(await shown(), Array(7).fill(true), "never focused");
+  await page.click(".pd-composer-card .pd-field");
+  await page.eval("document.activeElement.blur()");
   await frames(page);
-  assert.equal(await toolsShown(), true, "text");
-  await page.click(FIELD);
-  await page.selectAll();
-  await page.press("Backspace");
-  await blurred();
-  await page.until(
-    `getComputedStyle(document.querySelector(${literal(TOOLS)})).display === "none"`,
-  );
-
-  const draft = (more: Partial<DraftState>) => ({ ...DRAFT, ...more });
-  await open(talk, {
-    draft: draft({ files: [{ id: "f1", name: "a.pdf", type: "application/pdf", size: 5 }] }),
-  });
-  await page.until(has(".pd-file-chip"));
-  assert.equal(await toolsShown(), true, "a file chip");
-  await open(talk, {
-    draft: draft({
-      refs: { source: { bot: BOT_ID, folder: "/w" }, items: [{ is: "path", path: "/w/a.ts" }] },
-    }),
-  });
-  await page.until(has(".pd-ref-chip"));
-  assert.equal(await toolsShown(), true, "an item chip");
-});
-
-test("at the least width the composer is a row shorter at rest than in use", async () => {
-  const talk = new Talk();
-  talk.answer();
-  await open(talk);
-  await page.resize(320, 600);
-  await frames(page);
-  const rest = await composerHeight();
-  await page.click(FIELD);
-  await frames(page);
-  assert.ok((await composerHeight()) > rest, `${rest} at rest`);
-  await page.resize(640, 600);
+  assert.deepEqual(await shown(), Array(7).fill(true), "the focus left the composer");
 });
 
 test("the activity row's Stop stops the thread's session", async () => {
