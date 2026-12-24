@@ -28,7 +28,7 @@ export default async function (running: Running, params: { folder: string; picke
   system.pickFiles = async (...args) => note("pickFiles", [params.picked])(...args);
   system.pickSavePath = async (...args) =>
     note("pickSavePath", join(params.folder, "saved", "out.bin"))(...args);
-  system.popMenu = async (...args) => note("popMenu", 2)(...args);
+  system.popMenu = async (...args) => note("popMenu", 1)(...args);
   system.setLoginItem = note("setLoginItem", "enabled" as const);
 
   const page = running.window.webContents;
@@ -56,11 +56,11 @@ export default async function (running: Running, params: { folder: string; picke
     clipboard: await ask('host.writeClipboard({ text: "copied \\u00fc" })'),
     emoji: await ask("host.showEmoji()"),
     menu: await ask(
-      `host.popMenu({ items: [{ is: "item", id: "a", label: "A" }, { is: "separator" }, { is: "item", id: "b", label: "B" }] })`,
+      `host.popMenu({ items: [{ is: "item", id: "a", label: "A" }, { is: "item", id: "b", label: "B" }] })`,
     ),
-    // A submenu: index 2 of the entries in order (A 0, the separator 1, B 2, C 3 is the one after).
+    // A submenu: index 1 of the entries in order (A 0, B 1, C 2 is the one after).
     submenu: await ask(
-      `host.popMenu({ items: [{ is: "submenu", label: "S", items: [{ is: "item", id: "a", label: "A" }, { is: "separator" }, { is: "item", id: "b", label: "B" }] }, { is: "item", id: "c", label: "C", enabled: false }] })`,
+      `host.popMenu({ items: [{ is: "submenu", label: "S", items: [{ is: "item", id: "a", label: "A" }, { is: "item", id: "b", label: "B" }] }, { is: "item", id: "c", label: "C", enabled: false }] })`,
     ),
     // One level only: a submenu in a submenu is refused before the menu is made.
     deepMenu: await ask(

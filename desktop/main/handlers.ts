@@ -75,8 +75,8 @@ export interface MenuLeaf {
   enabled: boolean;
   checked?: boolean;
 }
-/** An entry of the menu the system shows: `null` for a separator, a leaf, or a submenu of leaves and separators. */
-export type MenuEntry = null | MenuLeaf | (MenuLeaf & { items: (MenuLeaf | null)[] });
+/** An entry of the menu the system shows: a leaf, or a submenu of leaves. */
+export type MenuEntry = MenuLeaf | (MenuLeaf & { items: MenuLeaf[] });
 
 /** What Electron does for a page, behind one seam: a test replaces it, and no handler names Electron. */
 export interface System {
@@ -97,8 +97,7 @@ export interface System {
   secureInput(on: boolean): void;
   /**
    * Pops a menu of these entries, at `at` (a point of the window's page from its top left) or, with none, at the pointer; the index
-   * chosen, or null. An index counts the entries in order, a separator included and a submenu's own in place of the submenu, which
-   * cannot be chosen.
+   * chosen, or null. An index counts the entries in order, a submenu's own in place of the submenu, which cannot be chosen.
    */
   popMenu(id: number, entries: MenuEntry[], at?: { x: number; y: number }): Promise<number | null>;
   loginItem(): LoginItem;
@@ -243,16 +242,12 @@ export function createMainHandlers(deps: {
     deviceQr: (_from, { text }) => qrCode(text),
     popMenu: async (from, { items, at }) => {
       if (items.length === 0) return null;
-      // A separator has nothing to be off.
-      const on = (item: MenuItem) => item.is === "separator" || item.enabled !== false;
-      const leaf = (item: Exclude<MenuItem, { is: "submenu" }>) =>
-        item.is === "item"
-          ? {
-              label: item.label,
-              enabled: on(item),
-              ...(item.checked !== undefined && { checked: item.checked }),
-            }
-          : null;
+      const on = (item: MenuItem) => item.enabled !== false;
+      const leaf = (item: Exclude<MenuItem, { is: "submenu" }>) => ({
+        label: item.label,
+        enabled: on(item),
+        ...(item.checked !== undefined && { checked: item.checked }),
+      });
       const chosen = await system.popMenu(
         from.id,
         items.map((item) =>
@@ -269,7 +264,7 @@ export function createMainHandlers(deps: {
           : [{ item, on: on(item) }],
       );
       const entry = chosen === null ? undefined : entries[chosen];
-      return entry?.item.is === "item" && entry.on ? entry.item.id : null;
+      return entry?.on ? entry.item.id : null;
     },
     openPanel: async (from, { purpose, place }) => {
       const paths = await system.pickFiles(from.id, purpose);

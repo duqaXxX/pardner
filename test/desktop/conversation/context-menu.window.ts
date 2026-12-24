@@ -36,12 +36,12 @@ after(async () => {
 
 const has = (selector: string) => `document.querySelector(${literal(selector)}) !== null`;
 
-/** The labels of the menu popped by a right press at `point`, a separator as a dash. */
+/** The labels of the menu popped by a right press at `point`. */
 async function menu(point: Point): Promise<string[]> {
   await page.eval("void (__menus.length = 0)");
   await press(page, point, "right");
   await page.until("__menus.length === 1");
-  return page.eval("__menus[0].items.map((item) => item.label ?? '-')");
+  return page.eval("__menus[0].items.map((item) => item.label)");
 }
 
 /** Answers the menu held with the id of the entry labelled `label`, or with none. */

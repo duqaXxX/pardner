@@ -42,8 +42,6 @@ export interface AppMenu {
   threadWindows(count: number): void;
 }
 
-const line: MenuItemConstructorOptions = { type: "separator" };
-
 /** Sets the application menu at once, and again at each change of what turns one of its items on, off or checked. */
 export function createAppMenu(options: {
   set(template: MenuItemConstructorOptions[]): void;
@@ -113,18 +111,14 @@ export function createAppMenu(options: {
                 click: () => actions.open({ kind: "settings", pane: "About" }),
               }
             : { role: "about" },
-          line,
           opens("Settings…", "Command+,", () => state.paired, {
             kind: "settings",
             pane: "General",
           }),
-          line,
           { role: "services" },
-          line,
           { role: "hide" },
           { role: "hideOthers" },
           { role: "unhide" },
-          line,
           { role: "quit" },
         ],
       },
@@ -136,7 +130,6 @@ export function createAppMenu(options: {
             kind: "settings",
             pane: "Devices",
           }),
-          line,
           { role: "close", label: "Close" },
         ],
       },
@@ -146,12 +139,10 @@ export function createAppMenu(options: {
           // Not the roles: a composer's field keeps its own history (design 4.9).
           edit("Undo", "Command+Z", "undo"),
           edit("Redo", "Shift+Command+Z", "redo"),
-          line,
           { role: "cut" },
           { role: "copy" },
           { role: "paste" },
           { role: "selectAll" },
-          line,
           { label: "Find…", accelerator: "Command+F", click: () => actions.find() },
         ],
       },
@@ -168,7 +159,6 @@ export function createAppMenu(options: {
               click: () => void actions.appearance(value).catch(draw),
             })),
           },
-          line,
           { role: "togglefullscreen" },
         ],
       },
@@ -184,7 +174,6 @@ export function createAppMenu(options: {
             enabled: state.threadWindows >= 2 && state.threadWindows <= 4,
             click: (_item, window) => actions.arrange(window),
           },
-          line,
           tab("Select Next Tab", "next", "Command+Shift+]"),
           tab("Select Previous Tab", "previous", "Command+Shift+["),
           tab("Move Tab to New Window", "move-out"),
@@ -199,7 +188,6 @@ export function createAppMenu(options: {
           ...Array.from({ length: 9 }, (_, i) =>
             tab(`Select Tab ${i + 1}`, { nth: i + 1 }, `Command+${i + 1}`, true),
           ),
-          line,
           { role: "front" },
         ],
       },

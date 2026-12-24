@@ -390,8 +390,8 @@ test("a menu entry may be shown off, an item and a submenu alike", () => {
       { is: "submenu", label: "Move", items: [{ ...item, enabled }] },
     ])
       assert.equal(menu.is({ items: [entry] }), false, `${inspect(enabled)} ${entry.is}`);
-  // A separator has nothing to be off.
-  assert.equal(menu.is({ items: [{ is: "separator", enabled: false }] }), false);
+  // No menu draws a line between its entries.
+  assert.equal(menu.is({ items: [{ is: "separator" }] }), false);
   // An item's id is at most 32 units, so a section's id (32) or an index is the bare id of an item.
   assert.equal(menu.is({ items: [{ ...item, id: SECTION }] }), true);
   assert.equal(menu.is({ items: [{ ...item, id: ID }] }), false);
@@ -430,13 +430,9 @@ test("a menu may hold one level of submenu: each level has its own limit, a subm
   assert.equal(menu.is({ items: many(21) }), false);
   assert.equal(menu.is({ items: [...many(19), sub([item(0)])] }), true);
   assert.equal(menu.is({ items: [...many(20), sub([item(0)])] }), false);
-  // A submenu holds 64 sections, "Channels", a separator and "New Section…": 67.
-  assert.equal(menu.is({ items: [sub(many(67))] }), true);
-  assert.equal(menu.is({ items: [sub(many(68))] }), false);
-  assert.equal(
-    menu.is({ items: [sub([...many(64), item(64), { is: "separator" }, item(65)])] }),
-    true,
-  );
+  // A submenu holds 64 sections, "Channels" and "New Section…": 66.
+  assert.equal(menu.is({ items: [sub(many(66))] }), true);
+  assert.equal(menu.is({ items: [sub(many(67))] }), false);
   assert.equal(menu.is({ items: [sub([])] }), false);
   // A submenu in a submenu is refused, however it is written.
   assert.equal(menu.is({ items: [sub([sub([item(0)])])] }), false);

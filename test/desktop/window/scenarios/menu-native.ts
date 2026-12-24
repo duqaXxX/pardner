@@ -15,9 +15,11 @@ export default function () {
         {
           label: "Move to Section",
           enabled: true,
-          items: [{ label: "A", enabled: false }, null, { label: "New Section…", enabled: true }],
+          items: [
+            { label: "A", enabled: false },
+            { label: "New Section…", enabled: true },
+          ],
         },
-        null,
         { label: "Delete", enabled: false },
       ],
       (index) => clicked.push(index),

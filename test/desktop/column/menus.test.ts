@@ -27,9 +27,8 @@ const message = (ref: Ref, thread = keyOf(ref)): Spot => ({
 const acts = (talk: Talk, spot: Spot, devices = MINE) =>
   actsOf(talk.state, CHANNEL_ID, spot, devices) as Acts;
 
-/** The menu as its labels, a separator as a dash. */
-const labels = (of: Acts, selected = false) =>
-  menuOf(of, selected).map((item) => (item.is === "item" ? item.label : "-"));
+/** The menu as its labels. */
+const labels = (of: Acts, selected = false) => menuOf(of, selected).map((item) => item.label);
 const ids = (of: Acts, selected = false) =>
   menuOf(of, selected).flatMap((item) => (item.is === "item" ? [item.id] : []));
 

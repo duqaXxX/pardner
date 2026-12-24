@@ -30,7 +30,6 @@ const entry = (id: string, label: string, enabled?: boolean): MenuItem => ({
   label,
   ...(enabled !== undefined && { enabled }),
 });
-const SEPARATOR: MenuItem = { is: "separator" };
 
 /** W (a1) holds channels 1, 2, 3; C (a2) is inside it and empty; channel 4 is under "Channels". */
 const tree = treeOf(held(1, 2, 3, 4), layout([0xa1, "W", [1, 2, 3]], [0xa2, "C", [], 0xa1]));
@@ -40,9 +39,7 @@ test("a channel's menu in a section: its entries in order, and its home off", ()
   assert.deepEqual(pops(channelMenu({ ...on, channel: channel(2) })), [
     entry("rename", "Rename…", true),
     entry("settings", "Channel Settings…"),
-    SEPARATOR,
     entry("delete", "Delete Channel…", true),
-    SEPARATOR,
     {
       is: "submenu",
       label: "Move to Section",
@@ -51,7 +48,6 @@ test("a channel's menu in a section: its entries in order, and its home off", ()
         entry(section(0xa1), "W", false),
         entry(section(0xa2), "\u{2003}C", true),
         entry("channels", "Channels", true),
-        SEPARATOR,
         entry("new-section", "New Section…"),
       ],
     },
@@ -63,7 +59,7 @@ test("a channel's menu in a section: its entries in order, and its home off", ()
 test("Move Up and Move Down show only beside a neighbour", () => {
   const steps = (byte: number) =>
     channelMenu({ ...on, channel: channel(byte) })
-      .slice(6)
+      .slice(4)
       .map((item) => item.is === "item" && item.id);
   assert.deepEqual(steps(1), ["move-down"]);
   assert.deepEqual(steps(3), ["move-up"]);
@@ -71,29 +67,27 @@ test("Move Up and Move Down show only beside a neighbour", () => {
 });
 
 test("a channel under Channels has that entry off and every section on", () => {
-  const submenu = channelMenu({ ...on, channel: channel(4) })[5];
+  const submenu = channelMenu({ ...on, channel: channel(4) })[3];
   assert.equal(submenu?.is, "submenu");
   assert.deepEqual(
     submenu?.is === "submenu" && submenu.items.map((i) => i.is === "item" && i.enabled),
-    [true, true, false, false, undefined],
+    [true, true, false, undefined],
   );
 });
 
 test("a window with no section still offers Channels and New Section", () => {
   const items = pops(channelMenu({ ...on, tree: treeOf(held(4), undefined), channel: channel(4) }));
-  assert.deepEqual(items[5], {
+  assert.deepEqual(items[3], {
     is: "submenu",
     label: "Move to Section",
     enabled: true,
-    items: [entry("channels", "Channels", false), SEPARATOR, entry("new-section", "New Section…")],
+    items: [entry("channels", "Channels", false), entry("new-section", "New Section…")],
   });
 });
 
 test("the channel's entries are off until ready, and Rename also for a faulted channel", () => {
   const states = (change: Partial<typeof on>) =>
-    channelMenu({ ...on, ...change, channel: channel(2) }).flatMap((item) =>
-      item.is === "separator" ? [] : [item.enabled !== false],
-    );
+    channelMenu({ ...on, ...change, channel: channel(2) }).map((item) => item.enabled !== false);
   // Rename, Settings, Delete, Move to Section, Move Up, Move Down
   assert.deepEqual(states({ ready: false }), [false, true, false, true, true, true]);
   assert.deepEqual(states({ faulted: [channel(2)] }), [false, true, true, true, true, true]);
@@ -105,7 +99,6 @@ test("the header's menu: Channel Settings always, Delete until ready, Rename als
   const menu = (rename: boolean, remove: boolean) => [
     entry("rename", "Rename…", rename),
     { is: "item", id: "settings", label: "Channel Settings…" },
-    SEPARATOR,
     entry("delete", "Delete Channel…", remove),
   ];
   assert.deepEqual(pops(headerMenu({ ready: true, faulted: false })), menu(true, true));
@@ -123,8 +116,8 @@ test("64 sections fit the submenu the router takes, indented one em space a leve
     ]),
   );
   const items = pops(channelMenu({ ...on, tree: treeOf(held(4), sections), channel: channel(4) }));
-  const submenu = items[5];
-  assert.equal(submenu?.is === "submenu" && submenu.items.length, 67);
+  const submenu = items[3];
+  assert.equal(submenu?.is === "submenu" && submenu.items.length, 66);
   for (const item of submenu?.is === "submenu" ? submenu.items : [])
     if (item.is === "item") assert.ok([...item.label].length <= 80);
   const first = submenu?.is === "submenu" ? submenu.items[1] : undefined;

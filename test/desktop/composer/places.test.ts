@@ -166,6 +166,22 @@ test("the first set-up's held send closes the place's window, as a send does", (
   assert.deepEqual(r.closed, [CHANNEL]);
 });
 
+test("a held send leaves the place's window open where its field holds the next message", async () => {
+  for (const next of [{ text: "and this" }, { text: "", file: true }]) {
+    const r = rig();
+    const set = (text: string, label?: string) => {
+      const { generation } = r.drafts.draft(MAIN, { place: CHANNEL });
+      r.drafts.set(MAIN, { place: CHANNEL, generation, text, ...(label && { label }) });
+    };
+    set("hi", BOT);
+    r.drafts.hold(CHANNEL, BOT);
+    if (next.file) await picking(r, { place: CHANNEL, files: [read("next.txt", 3)] });
+    else set(next.text);
+    r.drafts.sendHeld(MAIN, CHANNEL);
+    assert.deepEqual(r.closed, [], next.file ? "a file waits" : "a text waits");
+  }
+});
+
 test("a send names only its own place's window to close", () => {
   const r = rig();
   r.opens(CHANNEL);

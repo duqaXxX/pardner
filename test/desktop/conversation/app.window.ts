@@ -176,7 +176,6 @@ const menu = (rename: boolean, remove: boolean) => ({
   items: [
     entry("rename", "Rename…", rename),
     { is: "item", id: "settings", label: "Channel Settings…" },
-    { is: "separator" },
     entry("delete", "Delete Channel…", remove),
   ],
 });

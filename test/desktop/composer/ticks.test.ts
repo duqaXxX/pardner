@@ -77,7 +77,9 @@ type Written = Extract<Outgoing, { is: "text" | "prompt" }>;
 function rig({ late = false } = {}) {
   const calls: { message: Written; answer(value: Sent | Error): void }[] = [];
   const listeners = new Set<(heard: { place: PlaceRef; state: DraftState }) => void>();
+  const closed: PlaceRef[] = [];
   const drafts = createDrafts({
+    closeWindow: (place) => void closed.push(place),
     router: {
       deliverTo: (_id, _event, changed) => {
         const heard = clone(changed as { place: PlaceRef; state: DraftState });
@@ -158,6 +160,7 @@ function rig({ late = false } = {}) {
     composers,
     calls,
     asked,
+    closed,
     moved,
     world,
     state: (place: PlaceRef) => drafts.draft(MAIN, { place }),
@@ -614,6 +617,16 @@ test("a first mention from the panel is held, with its lines", async () => {
   r.drafts.sendHeld(MAIN, PANEL);
   await turn();
   assert.equal(r.calls[0]?.message.text, "Review\n\nFiles: /w/a.ts");
+});
+
+test("an item ticked while a message is held keeps the composer's window open when it goes", async () => {
+  const r = rig();
+  r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: path("/w/a.ts"), on: true });
+  r.drafts.address(MAIN, { place: PANEL, source: HERE, label: mini });
+  assert.equal(r.drafts.hold(PANEL, mini), true);
+  r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: path("/w/b.ts"), on: true });
+  r.drafts.sendHeld(MAIN, PANEL);
+  assert.deepEqual(r.closed, []);
 });
 
 test("a send addresses the panel's composer again, so a later first mention is held without its view", async () => {
