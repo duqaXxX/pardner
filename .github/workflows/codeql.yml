@@ -22,7 +22,8 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ matrix.runner }}
+    # The matrix keeps main's values, since an upload sends them as the analysis's environment: only the machine differs.
+    runs-on: ${{ matrix.language == 'swift' && 'ubuntu-latest' || matrix.runner }}
     permissions:
       contents: read
       security-events: write
@@ -40,7 +41,7 @@ jobs:
             build-mode: manual
             # Pinned: the Xcode of the image decides the Swift version, which the CodeQL bundle must
             # support (GitHub changelog, 2026-10-19: no traced Swift extraction with Xcode 27).
-            runner: ubuntu-latest
+            runner: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

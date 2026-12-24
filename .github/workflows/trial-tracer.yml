@@ -50,9 +50,12 @@ jobs:
           cd "$RUNNER_TEMP/codeql_databases"
           echo "swift sources archived: $(find . -path '*src*' -name '*.swift' | wc -l)"
           find . -path '*src*' -name '*.swift' | sed 's/.*pardner//' | sort | shasum
-          ls -la log; wc -l log/build-tracer.log
-          du -sh working/copy-root 2>/dev/null || true
-          find working/copy-root -type f -perm -u+x -size +100k 2>/dev/null | while read -r f; do stat -f '%SB %z %N' -t '%H:%M:%S' "$f"; done | sort | cut -c1-220 | head -60
+          echo "extractor files, one for each compile traced: $(find . -path '*trap*' -type f | wc -l)"
+          ls . swift; ls -la log || true
+          log="$(find . -name build-tracer.log | head -1)"; [ -z "$log" ] || wc -l "$log"
+          root="$(find . -type d -name copy-root | head -1)"; echo "copy root: ${root:-none found}"
+          [ -z "$root" ] || du -sh "$root"
+          [ -z "$root" ] || find "$root" -type f -perm -u+x -size +100k 2>/dev/null | while read -r f; do stat -f '%SB %z %N' -t '%H:%M:%S' "$f"; done | sort | cut -c1-220 | head -60
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           upload: never
