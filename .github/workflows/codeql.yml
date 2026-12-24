@@ -61,7 +61,8 @@ jobs:
           [ "$error" = none ]
           git diff --exit-code --stat "$sha" HEAD -- ':(icase,glob)**/*.swift' ':(icase)ios' ':(icase)desktop/native'
           gh api -H "Accept: application/sarif+json" "$api/$id" > "$RUNNER_TEMP/swift.sarif"
-      - if: matrix.language == 'swift'
+      # The control: with no Swift result uploaded, the rule must block.
+      - if: matrix.language == 'swift' && false
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/swift.sarif

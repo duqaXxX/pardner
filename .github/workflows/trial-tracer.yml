@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exclude: ["no", "yes"]
-    name: Tracer (exclude ${{ matrix.exclude }})
+        leave_out: ["no", "yes"]
+    name: Tracer (exclude ${{ matrix.leave_out }})
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -23,7 +23,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       # Programs that start no compiler: the tracer need not copy them.
-      - if: matrix.exclude == 'yes'
+      - if: matrix.leave_out == 'yes'
         run: |
           {
             echo 'CODEQL_TRACER_RELOCATION_EXCLUDE<<END'
