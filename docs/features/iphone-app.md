@@ -52,6 +52,8 @@ The functions of this page:
 - A channel opens on its conversation, drawn as in the Electron app: every message, yours
   included, with its sender's picture or initial and name, and a thread's summary under it. A
   thread is drawn the same way.
+- A tap on a bot's picture or name opens [the card with its description](desktop-conversation.md#the-electron-app-opens-a-card-with-a-bots-description-from-its-name-or-picture),
+  when it has one.
 - At a launch the screen takes the app's ground colour, light or dark, and the logo and a spinner
   cover it until the list is read, or until the link
   says no read will end.

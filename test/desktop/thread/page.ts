@@ -49,12 +49,18 @@ export const profile = (
   account?: { name?: string; plan?: string; login?: string; loginEndsAt?: number },
   bot = BOT,
   panels?: readonly string[],
+  card?: true | { description?: string },
 ): Reading => ({
   is: "profile",
   value: {
     do: "profile",
     bot: filled(bot, 32),
-    profile: { name, ...(account && { account }), ...(panels && { panels }) },
+    profile: {
+      name,
+      ...(account && { account }),
+      ...(panels && { panels }),
+      ...(card && { card }),
+    },
   } as unknown as Json,
 });
 

@@ -3,7 +3,7 @@
  * the list of the tasks that run behind those words, and Stop, which the composer's part sends (`StopButton`). The names are the bot's text: they
  * reach the page as React children.
  */
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import type { Stopper } from "../composer/view/composers.ts";
 import { StopButton } from "../composer/view/stop-button.tsx";
 import { Avatar } from "../shared/avatar.tsx";
@@ -42,17 +42,6 @@ function Tasks({
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const now = useNow(open);
-  // The platform does not take the list's Escape: the frame would see it and close the panel too. In the capture phase on the document,
-  // since a press on a spot of the list that takes no focus leaves the focus on the body.
-  useEffect(() => {
-    const keyed = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !list.current?.matches(":popover-open")) return;
-      event.preventDefault();
-      list.current.hidePopover();
-    };
-    document.addEventListener("keydown", keyed, true);
-    return () => document.removeEventListener("keydown", keyed, true);
-  }, []);
   return (
     <>
       <button type="button" className="pd-activity-open" popoverTarget={id}>

@@ -189,25 +189,12 @@ function Whole({
   onClose(): void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  // The listener below is made once and reads the latest `onClose`.
-  const close = useRef(onClose);
-  close.current = onClose;
   useLayoutEffect(() => {
     const element = box.current as HTMLDivElement;
     element.showPopover();
-    // Its own Escape closes it, as a popover does; the card has the keyboard only when it is clicked or reached by Tab.
+    // The popover takes the keyboard, so that keys leave the control that opened it; the card takes it only by a click or Tab.
     element.focus({ preventScroll: true });
-    // On the document in the bubble phase: after the card's own (a card with a button for Escape takes it first), before the frame's on
-    // the window, which would close the thread's panel too. Not on the popover: after a selection the focus is on the body.
-    const keyed = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !element.matches(":popover-open"))
-        return;
-      event.preventDefault();
-      close.current();
-    };
-    document.addEventListener("keydown", keyed);
     return () => {
-      document.removeEventListener("keydown", keyed);
       if (element.matches(":popover-open")) element.hidePopover();
     };
   }, []);

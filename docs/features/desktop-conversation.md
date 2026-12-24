@@ -14,6 +14,7 @@ in the viewer, described in [files](desktop-files.md).
 The functions of this page:
 
 - [The Electron app shows a channel's messages by day, each thread with a summary under its message](#the-electron-app-shows-a-channels-messages-by-day-each-thread-with-a-summary-under-its-message)
+- [The Electron app opens a card with a bot's description from its name or picture](#the-electron-app-opens-a-card-with-a-bots-description-from-its-name-or-picture)
 - [The Electron app's channel shows the threads of the statuses you tick](#the-electron-apps-channel-shows-the-threads-of-the-statuses-you-tick)
 - [The Electron app shows the message that started a session as the session's title](#the-electron-app-shows-the-message-that-started-a-session-as-the-sessions-title)
 - [The Electron app opens a channel on its newest message and loads older ones at the top](#the-electron-app-opens-a-channel-on-its-newest-message-and-loads-older-ones-at-the-top)
@@ -56,6 +57,25 @@ The functions of this page:
   channel again each time it starts, and the line goes when the message is no longer on the relay or the app handles it.
 - A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an
   Apple silicon Mac with Electron 45.6.1, 2026-12-08).
+
+## The Electron app opens a card with a bot's description from its name or picture
+
+- Test suite: `test/desktop/conversation/open-click.window.ts`, `test/desktop/rows/message-rows.window.ts`, `test/desktop/conversation/model.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on: the browser's popover and CSS anchor positioning
+- By hand: not run yet
+
+### Details
+
+- In a channel and in a thread, a click on a bot's picture or name in the head of its message opens a card with the
+  picture at 64 points, the name and the description you gave the bot in [`Edit bot`](desktop-settings.md#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-which-the-bot-stores). The iPhone app does the same
+  at a tap.
+- The card stands under the picture, or above it at the window's end; on the iPhone with the keyboard open it stands
+  above. A second click on the name, a press outside and Escape close it, and that Escape leaves the thread panel
+  open. The press that closes it outside also does what it does there: on a message with a thread, it opens the
+  thread.
+- A bot with no description has no card: its name and picture look and act as before. A message under one of the same
+  author has no head, and so no card.
 
 ## The Electron app's channel shows the threads of the statuses you tick
 
@@ -186,7 +206,7 @@ The functions of this page:
   strip it stands in, the status tag and the answer to a typed word act on their own and open nothing. A press that ends a
   drag, such as one that selects text and lets go over the header, opens nothing and keeps the selection, and a copy of a
   selection works as before. The pointer is a hand over the whole block, its text included, and the arrow over the name, the
-  avatar, the answer to a typed word, the status tag, the file cards and a popover (a button or a link keeps its own hand);
+  avatar (but a hand over those of a bot with a description, which open its card), the answer to a typed word, the status tag, the file cards and a popover (a button or a link keeps its own hand);
   a message with no thread shows no hand. A right click keeps its menu, and the summary stays the way in from the keyboard.
 - Choosing another channel lets the open thread go. A reconnection that reads the channel again keeps it.
 - Above a summary, `Started` or `Interrupted` stands for a prompt the bot has started, or a run has cut, with no

@@ -83,6 +83,19 @@ textarea {
   color: inherit;
 }
 
+/* The frame of what floats over a page: every popover, and the menu that is none. Of no specificity, so that a part's own rule wins
+   wherever it stands. */
+:where([popover], .pd-menu) {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+}
+
+:where([popover]) {
+  color: var(--color-text);
+}
+
 /*
  * A menu button looks like a field: the page's surface and thin line, a focus that turns the line, an arrow made of two
  * gradients so that it takes the muted colour of either theme. Its list stays the system's: a page cannot restyle it.
@@ -118,7 +131,8 @@ select:disabled {
  * so their order decides nothing: `:is()` and `:not()` take the most specific selector of their list, which
  * would let `a[href]` beat a disabled rule written alone. A disabled element keeps the arrow and a text field
  * the text cursor; anything else inherits the cursor of what holds it. A fourth rule, further down, gives
- * the arrow back to the parts of a message block that act on their own: it has the same specificity and wins by coming later.
+ * the arrow back to the parts of a message block that act on their own: it has the same specificity and wins by coming later. The mark
+ * and the name that open a bot's card are buttons, and are left out of it.
  */
 :is(
     button,
@@ -155,7 +169,8 @@ select:disabled {
 /* A message with a thread opens it from a click (`conversation/block.tsx`): the hand shows over the whole block (the list above), its text
    and the empty space right of a short line included, and the parts a click does not open from take the arrow back. `cursor` is inherited,
    so each is set on the part; an `img` is always inside one, and a button or a link in them keeps the hand of the rule above. */
-.pd-block[data-opens-thread] :is(.pd-msg-name, .pd-avatar, .pd-block-word, .pd-state-control, .pd-files, [popover]) {
+.pd-block[data-opens-thread]
+  :is(.pd-msg-name:not(:where(.pd-who)), .pd-avatar:not(:where(.pd-who *)), .pd-block-word, .pd-state-control, .pd-files, [popover]) {
   cursor: auto;
 }
 

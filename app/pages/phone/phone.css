@@ -655,6 +655,11 @@ h2.phone-section {
   padding-bottom: 16px;
 }
 
+/* With the keyboard up, what is under a message's mark may be behind it: a bot's card opens above the mark. */
+:root[data-keyboard] .phone-screen .pd-who-card {
+  position-area: block-start span-inline-end;
+}
+
 /* `Bypass permissions` needs a wider column at this type. */
 .phone-screen .pd-settings-pickers {
   grid-template-columns: 84px minmax(0, 1fr);

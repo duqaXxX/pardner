@@ -141,6 +141,27 @@ test("a thread shown in another's place has its task list closed", async () => {
 
 // MARK: what closes it
 
+test("Escape on a bot's card closes the card alone, and then the panel", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk);
+  await openThread(talk.prompt);
+  await tell(
+    page,
+    profile("atlas", undefined, undefined, undefined, { description: "Writes docs." }),
+  );
+  const card = `${PANEL} .pd-who-card:popover-open`;
+  await page.until(has(`${PANEL} button.pd-msg-name`));
+  await page.click(`${PANEL} button.pd-msg-name`);
+  await page.until(has(card));
+  await page.press("Escape");
+  await page.until(gone(card));
+  await frames(page);
+  assert.equal(await count(page, PANEL), 1, "the key was the card's");
+  await page.press("Escape");
+  await page.until(gone(PANEL));
+});
+
 for (const [what, act] of [
   ["Esc", () => page.press("Escape")],
   ["the close button", () => page.click(CLOSE)],

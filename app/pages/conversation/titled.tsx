@@ -4,7 +4,7 @@
  * channel of titles draws no long prompt whole, and keeps it:
  * the question a link asks is a modal, which closes the popover and must not go with it.
  */
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "../shared/components/button.tsx";
 import { showsFiles } from "../shared/files/rules.ts";
 import { copyText } from "../shared/markdown/host.ts";
@@ -41,19 +41,6 @@ export function TitledPrompt({
   const words = shownText(message);
   const files = showsFiles(message.body, message.files, bot) ? message.files.length : 0;
   const preview = promptPreview(words, title);
-  // The popover's own Escape: one that went on would close the thread's panel too (`frame.tsx`). On the document, since a selection or a
-  // Tab past `Copy` leaves the keyboard outside the popover; from the start, since a listener added as the popover opens misses an Escape
-  // that comes at once.
-  useEffect(() => {
-    const keyed = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (!box.current?.matches(":popover-open")) return;
-      event.preventDefault();
-      box.current.hidePopover();
-    };
-    document.addEventListener("keydown", keyed);
-    return () => document.removeEventListener("keydown", keyed);
-  }, []);
   return (
     <>
       <div className={tinted ? "pd-msg-body pd-msg-tinted pd-titled" : "pd-msg-body pd-titled"}>

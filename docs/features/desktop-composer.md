@@ -53,7 +53,6 @@ The functions of this page:
   by the main process after it was typed, so that a very long draft may not be saved. Typed text is not checked at the
   field.
 - The window of a thread whose channel or first message the app no longer has stays off, with `Reading this thread…`, until you close it; the window of a channel that was removed opens normally with an empty draft.
-- In a thread's composer, Escape that dismisses the paragraph menu also closes the thread panel; the draft is kept. A thread's own window stays open.
 - Pasted text is plain text: the formatting of what you copy is dropped. A text with a character that carries more
   than 30 combining marks is not added, and the card says so. A character you cannot see (a zero-width space, a
   bidirectional control, a tag character) is written in the draft as its number, `[U+200B]`, so that what you read is what is sent;

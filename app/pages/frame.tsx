@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { Prefs } from "../host-interface.ts";
 import "./frame.css";
+import { takesEscape } from "./shared/escape.ts";
 import { type Bounds, Divider } from "./shared/split.tsx";
 
 /** A constant of `shared/base.css` (the columns' limits are written there once), in px. */
@@ -130,12 +131,12 @@ export function Frame({
     return () => observer.disconnect();
   }, [open]);
 
-  // A field, a menu, a tooltip and a drag take their own Escape and stop it; an open dialog's is the platform's.
+  // A field, a menu, a tooltip and a drag take their own Escape and stop it. An open dialog's and an open `auto` popover's are the
+  // platform's, which closes them; a `manual` popover (the thread's note) takes none it has not stopped.
   useEffect(() => {
     if (!open || onClosePanel === undefined) return;
     const keyed = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (document.querySelector("dialog[open]") === null) onClosePanel();
+      if (takesEscape(event, '[popover="auto"]')) onClosePanel();
     };
     window.addEventListener("keydown", keyed);
     return () => window.removeEventListener("keydown", keyed);

@@ -21,11 +21,7 @@
   width: calc(anchor-size(width) + var(--pd-peek-border) + var(--pd-peek-pad-x));
   margin: 0;
   padding: var(--pd-peek-pad-y) var(--pd-peek-pad-x);
-  border: var(--pd-peek-border) solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
-  box-shadow: 0 6px 20px var(--color-composer-shadow);
-  color: var(--color-text);
+  border-width: var(--pd-peek-border);
   overflow-wrap: anywhere;
   pointer-events: none;
   white-space: normal;

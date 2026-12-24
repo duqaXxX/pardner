@@ -8,11 +8,6 @@
   max-width: calc(100vw - 16px);
   margin: 6px 0;
   padding: var(--space-gap);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
-  box-shadow: 0 6px 20px var(--color-composer-shadow);
-  color: var(--color-text);
   outline: none;
   user-select: text;
 }

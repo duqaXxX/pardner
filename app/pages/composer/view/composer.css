@@ -217,11 +217,6 @@
   width: 300px;
   margin: 6px 0;
   padding: 16px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
-  box-shadow: 0 6px 20px var(--color-composer-shadow);
-  color: var(--color-text);
 }
 
 .pd-settings-heading {
@@ -430,11 +425,6 @@
 .pd-link-pop {
   inset: auto;
   margin: 4px 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
-  box-shadow: 0 6px 20px var(--color-composer-shadow);
-  color: var(--color-text);
 }
 
 .pd-paragraph-menu {

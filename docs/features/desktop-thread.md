@@ -38,8 +38,8 @@ The functions of this page:
 
 - A click on a thread's summary opens it in the window's right column, at its newest reply and with its task list
   closed.
-- `Close the panel` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and the
-  task list take their own Esc first.
+- `Close the panel` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and an
+  open popover (the task list, a bot's card, a menu of the composer) take their own Esc first.
 - It also closes when another channel is chosen, when the thread is deleted and when it turns out to be a typed
   word's answer. A reconnection closes it, and what the link reads again brings it back, at its end.
 - The column is at least 320 wide and 640 until the person sizes it; a double click on its divider gives 640 again.
