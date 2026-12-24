@@ -974,6 +974,25 @@ test("a start of the app deletes the agent exchanges this Mac left, once the Pan
   assert.equal(s.done(), 1);
 });
 
+// A bot that is off answers no card, and each run of the app asks again: the edit is kept by the app, not by the request.
+test("a start of the app deletes the card requests an earlier run left, and not one of this run", async (t) => {
+  const r = exchangeRig(t);
+  const card = (name: string, time: number) =>
+    r.view(
+      MAC,
+      name,
+      2,
+      PANELS,
+      JSON.stringify({ text: "/card", open: true, panel: "card", card: { name: "Rex" } }),
+      { to: fromHex(BOT), time },
+    );
+  r.deliver(card(NAMES.old, STARTED - 3000), card(NAMES.current, STARTED + 1));
+  await held(r, 2);
+  const s = swept(t, r);
+  await until(() => s.done() === 1, "the sweep's end");
+  assert.deepEqual([...r.deleted()], [NAMES.old]);
+});
+
 test("a sweep waits for the link, is not done until the history is read, and tries again with the next connection", async (t) => {
   const r = exchangeRig(t);
   leftovers(r);

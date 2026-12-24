@@ -1,5 +1,6 @@
 /** What the phone's screens share: a screen's Back, the bar at its top, and a sheet from the bottom. */
 import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+import { Dot } from "../shared/components/dot.tsx";
 import { Markdown } from "../shared/markdown/view.tsx";
 import type { Reply } from "../shared/rows/line.ts";
 
@@ -16,10 +17,13 @@ export const Glyph = ({ d, size = 16 }: { d: string; size?: number }) => (
 /** A screen's Back. */
 export function BackButton({
   className,
+  unread,
   onBack,
 }: {
   /** Added to the button's own class. */
   className?: string;
+  /** The dot of a reply not read in what Back returns to. */
+  unread?: boolean;
   onBack(): void;
 }) {
   return (
@@ -30,6 +34,7 @@ export function BackButton({
       onClick={onBack}
     >
       <Glyph d={BACK} />
+      {unread && <Dot />}
     </button>
   );
 }
@@ -43,17 +48,20 @@ export const onGround = (close: () => void) => (event: MouseEvent) => {
 export function NavBar({
   title,
   sub,
+  unread,
   onBack,
   children,
 }: {
   title: ReactNode;
   sub?: ReactNode;
+  /** As `BackButton`'s. */
+  unread?: boolean;
   onBack(): void;
   children?: ReactNode;
 }) {
   return (
     <header className="phone-nav">
-      <BackButton onBack={onBack} />
+      <BackButton onBack={onBack} {...(unread && { unread })} />
       <div className="phone-nav-titles">
         <h1>{title}</h1>
         {sub && <span className="phone-nav-sub">{sub}</span>}

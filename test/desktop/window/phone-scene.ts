@@ -6,7 +6,8 @@
 import type { Events, Json, Reading } from "../../../app/host-interface.ts";
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
-import { filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { task } from "../rows/session.ts";
 import { arrangement, arrived, devices, names } from "./shell.ts";
 
 export const RATES = hexOf(0x11, 32) as Hex;
@@ -382,3 +383,85 @@ export function extras(now: number): Reading {
   );
   return { is: "delivered", views: views as unknown as Json[] };
 }
+
+/** A session of atlas's at rest in `GENERAL`, which launched an agent, edited a file and sent a text file. */
+export const LAUNCHED = root(0xf0);
+/** Its line that launched the agent, and the one that names a file. */
+export const AGENT_LINE = hexOf(ATLAS, 32) + hexOf(0xf3, 16);
+export const PATH_LINE = hexOf(ATLAS, 32) + hexOf(0xf4, 16);
+
+/** `LAUNCHED`'s views, then `more` replies of atlas's, written at `now`: each a content with its kind. */
+export function launched(
+  now: number,
+  more: [kind: number, content: Record<string, unknown>][] = [],
+): Reading {
+  const re: [number, number] = [ALICE, 0xf0];
+  const inThread = (
+    kind: number,
+    name: number,
+    content: Record<string, unknown>,
+    rest: Partial<Parameters<typeof messageView>[0]> & { files?: FileView[] } = {},
+  ) =>
+    view(GENERAL, {
+      kind,
+      sender: ATLAS,
+      name,
+      position: 600 + name,
+      time: now - 20_000,
+      text: { thread: LAUNCHED, ...content },
+      thread: re,
+      ...rest,
+    });
+  const line = (name: number, title: string, fields: Record<string, unknown>) =>
+    inThread(1, name, { say: "task", markdown: "", task: task(title, fields) });
+  const views = [
+    view(GENERAL, {
+      kind: 2,
+      sender: ALICE,
+      name: 0xf0,
+      to: ATLAS,
+      position: 600 + 0xf0,
+      time: now - 20_000,
+      text: { text: "check the docs" },
+    }),
+    view(GENERAL, {
+      kind: 3,
+      sender: ATLAS,
+      name: 0xf1,
+      re,
+      position: 600 + 0xf1,
+      time: now - 20_000,
+      text: {},
+    }),
+    inThread(1, 0xf2, { say: "title", markdown: "Check the docs page" }),
+    line(0xf3, "Check the docs", {
+      task: true,
+      kind: "agent",
+      agent: "Check the docs",
+      agentType: "implementer",
+      model: "Sonnet 5.6",
+      effort: "high",
+      run: "session/agent",
+    }),
+    line(0xf4, "Update(notes.md)", { kind: "edit", path: "/srv/code/general/notes.md" }),
+    inThread(
+      1,
+      0xf5,
+      { say: "file", title: "notes.txt", markdown: "" },
+      { files: [fileView(0xf5, "notes.txt", "text/plain")] },
+    ),
+    inThread(5, 0xf6, { markdown: "Started it." }, { re }),
+    ...more.map(([kind, content], at) => inThread(kind, 0xf7 + at, content, { re, time: now })),
+  ];
+  return { is: "delivered", views: views as unknown as Json[] };
+}
+
+/** atlas as it is when it sends an agent's transcript (`panels`). */
+export const serving = (panels: string[]): Reading => ({
+  is: "profile",
+  value: {
+    do: "profile",
+    bot: filled(ATLAS, 32),
+    profile: { name: "atlas", panels },
+  } as unknown as Json,
+});

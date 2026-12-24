@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { crc32 } from "node:zlib";
 import { configuredIcon, configuredProfile, relaySetup } from "../../../src/chat/relay/module.ts";
 import { ConfigError } from "../../../src/core/port.ts";
+import { png } from "../../support/png.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const BRAND = ["Acme Agent"]; // a stand-in for the agent's `AgentWords.brand`
@@ -19,24 +19,6 @@ const refused = (variables: Record<string, string>, says: RegExp) =>
     () => of(variables),
     (e: Error) => e instanceof ConfigError && says.test(e.message),
   );
-
-/** A PNG of `w` by `h` pixels: the signature, IHDR and IEND, which is all the profile reads. */
-function png(w: number, h: number): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const t = Buffer.from(type, "ascii");
-    const n = Buffer.alloc(4);
-    n.writeUInt32BE(data.length);
-    const c = Buffer.alloc(4);
-    c.writeUInt32BE(crc32(Buffer.concat([t, data])));
-    return Buffer.concat([n, t, data, c]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr.set([8, 6, 0, 0, 0], 8);
-  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IEND", Buffer.alloc(0))]);
-}
 
 test("by default the name is the host's up to its first dot, then the instance's", () => {
   assert.deepEqual(of({}), { name: "mini" });
@@ -115,7 +97,7 @@ test("setup's finish builds the pairing name from the host it was given", async 
 
 test("configuredIcon reads an absolute path and refuses a relative, a missing, a wide, an oversized and a non-image file", () => {
   const dir = tempDirSync("pardner-test-icon-");
-  const write = (name: string, bytes: Buffer) => {
+  const write = (name: string, bytes: Uint8Array) => {
     const path = join(dir, name);
     writeFileSync(path, bytes);
     return path;

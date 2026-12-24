@@ -58,10 +58,10 @@ The functions of this page:
 
 ## The iPhone app shows a channel and a thread, and writes and stops there
 
-- Test suite: `test/desktop/phone-keyboard.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Test suite: `test/desktop/phone-keyboard.test.ts`, `test/desktop/phone-main.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet on an iPhone: the composer above the keyboard, the safe areas, and the light and dark appearance
+- By hand: not run yet on an iPhone: the composer above the keyboard, the safe areas, the light and dark appearance, and leaving the app and coming back with a running agent's view open
 
 ### Details
 
@@ -75,8 +75,17 @@ The functions of this page:
   [one summary line](replies.md#the-finished-steps-between-two-texts-of-the-bot-are-one-summary-line-read-1-file-ran-1-shell-command-with-the-icons-of-their-kinds-which-a-click-opens-into-a-row-for-each-step),
   and a tap on a step's row opens what
   [a click opens there](replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then),
-  under the row. All a failed hook printed opens in a sheet. The step of an agent's launch does not
-  open the agent.
+  under the row. All a failed hook printed opens in a sheet.
+- A tap on the step that launched an agent of one of your own bots shows the
+  [agent's view](desktop-thread.md#the-electron-app-shows-an-agents-transcript-in-the-threads-place)
+  in the thread's place, following the agent while it runs. `‹` goes back one level, to the agent
+  that started this one and then to the thread. `Copy report` is the one button at the bottom:
+  there is no `Save transcript…`. While the agent shows, the thread is not on screen and its replies
+  stay unread.
+- The view asks through the hidden channel the panels use, which the iPhone never makes. Until you
+  have opened an agent or a panel on a Mac, it reads `Open an agent on your Mac once.`; open one
+  there, go back and tap the step again. What a page that iOS ended left in that channel is deleted
+  when the page next loads.
 - The `ⓘ` in a thread's bar (`Session info`) shows the mode, the model, the effort, the branch and the
   context used, one on each line. The `…` (`Thread actions`) sets the thread's status and offers
   `Delete Thread…` where the Electron app does, after the same question. A status other than `Active`

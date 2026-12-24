@@ -45,6 +45,7 @@ export default async function (running: Running) {
     seenTogether: false,
     notes: {},
     avatars: {},
+    cards: {},
   });
   const loaded = new Promise<void>((resolve) =>
     window.webContents.once("did-finish-load", () => resolve()),

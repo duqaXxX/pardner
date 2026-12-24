@@ -158,6 +158,8 @@ export const PANEL_FOLDER_GONE = "The folder is not there any more.";
 // A panel request that came in a channel with another person in it: the bot serves panels in a
 // channel of the owner's alone (the relay module checks it, before the core is asked).
 export const PANEL_NOT_ALONE = "Panels are served only in a channel where you are the one member.";
+// A card request the bot could not read or store (the relay module answers it, not the core).
+export const CARD_REFUSED = "The bot did not save the picture, name or description.";
 // A subagent's view with no record to show: gone, or written on another machine.
 export const AGENT_NO_TRANSCRIPT = "The bot found no transcript for this agent.";
 export const AGENT_ANSWER_REFUSED = "The agent's transcript could not be shared: {error}.";

@@ -25,6 +25,7 @@ function provider(): ChatProvider {
     fetch: async () => undefined,
     uploads: "uploads",
     images: () => undefined,
+    card: () => undefined,
     log: () => {},
   });
   return new RelayProvider(self, outbox, inbound, platform, inertOrder(self));

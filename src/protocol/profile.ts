@@ -28,6 +28,16 @@ export interface ProfileModel {
   default?: true | undefined;
 }
 
+/** The picture, the name and the description the owner gave a bot, as its profile carries them (bot card design). */
+export interface ProfileCard {
+  /** 1 to 32 code points, as the profile's own name. */
+  name?: string | undefined;
+  /** 1 to 120 code points. */
+  description?: string | undefined;
+  /** The profile's `icon` is the owner's picture. */
+  picture?: true | undefined;
+}
+
 /** What a bot says of itself: its name, the agent's account where its members may read it, its icon, its model list, its folders. */
 export interface Profile {
   name: string;
@@ -42,6 +52,8 @@ export interface Profile {
     | undefined;
   /** A PNG or a JPEG, square, 16 to 256 pixels a side, 65,536 bytes at most. */
   icon?: Bytes | undefined;
+  /** `true`: the bot takes a card and holds none. A bot older than this field has none, and takes none. */
+  card?: true | ProfileCard | undefined;
   /** The agent's models, at most 64, absent while the bot has not connected a session (`[]` reads, and the bot writes none). */
   models?: ProfileModel[] | undefined;
   /** The folders a channel may be bound to (session settings design 3.8): relative to the bot's allowed root, at most 500, absent while the bot has not scanned. */
@@ -273,6 +285,26 @@ export function readableFolders(folders: readonly string[]): string[] {
   return folders.filter(readableFolder).slice(0, MAX_FOLDERS);
 }
 
+/** The card `v` reads as, or `undefined`: an unknown key is skipped, a known one that does not read refuses it. */
+export function readCard(v: unknown): ProfileCard | undefined {
+  if (!record(v)) return undefined;
+  const card: ProfileCard = {};
+  // A field set to `undefined` is no field, as in a model's entry.
+  if (v.name !== undefined) {
+    if (!nameTaken(v.name)) return undefined;
+    card.name = v.name;
+  }
+  if (v.description !== undefined) {
+    if (!text(v.description, 1, 120)) return undefined;
+    card.description = v.description;
+  }
+  if (v.picture !== undefined) {
+    if (v.picture !== true) return undefined;
+    card.picture = true;
+  }
+  return card;
+}
+
 /**
  * The profile of a message's content (design 3.1), or `bad-input`. A field it does not know is
  * ignored, so that a profile written by a later version still names its bot; a known field that
@@ -316,6 +348,11 @@ export function readProfile(content: string): Result<Profile> {
     const icon = readIcon(json.icon);
     if (!icon) return fail("bad-input");
     profile.icon = icon;
+  }
+  if ("card" in json) {
+    const card = json.card === true ? true : readCard(json.card);
+    if (!card) return fail("bad-input");
+    profile.card = card;
   }
   if ("models" in json) {
     const list = json.models;
@@ -370,6 +407,12 @@ export function encodeProfile(p: Profile): string {
       },
     }),
     ...(p.icon && { icon: toBase64(p.icon) }),
+    ...(p.card !== undefined && {
+      card:
+        typeof p.card === "object"
+          ? { name: p.card.name, description: p.card.description, picture: p.card.picture }
+          : p.card,
+    }),
     ...(p.models && {
       models: p.models.map((m) => ({
         value: m.value,

@@ -131,6 +131,7 @@ const DEVICES: DevicesState = {
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
 };
 
 /** A session through every event the log treats on its own: deletions, drops, a changed incarnation, `unreached` and a reset. */

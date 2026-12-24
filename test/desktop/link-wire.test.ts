@@ -129,7 +129,7 @@ test("a call names a request of the link, a window, an id, and an argument that 
     } else {
       refusedToLink({ is: "call", id: 1, channel, window: 2 }, `${channel} with no argument`);
       for (const good of GOOD[channel] ?? [])
-        for (const { where, bad } of wrongShapes(good))
+        for (const { where, bad } of wrongShapes(good, channel))
           refusedToLink(
             { is: "call", id: 1, channel, window: 2, argument: bad },
             `${channel} ${where}`,

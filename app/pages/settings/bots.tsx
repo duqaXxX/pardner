@@ -9,7 +9,7 @@ import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { botLight, type Presence } from "../shared/presence.ts";
 import { apiBots, windows } from "../shared/reading/derived.ts";
-import { isLabel } from "../shared/reading/naming.ts";
+import { botDescription, isLabel } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { loginNote, usageLine } from "../shared/reading/session-text.ts";
 import type { UsageBot } from "../shared/reading/usage-box.ts";
@@ -56,7 +56,7 @@ function Bot(props: {
   const light = botLight(id, props.presence);
   // The handle, under the display name that hides it.
   const handle = known.profiles.get(id)?.name;
-  const description = devices.notes[id]?.description;
+  const description = botDescription(id, known, devices.notes[id]?.description);
   const now = Date.now();
   const signedOut = profile?.login === "signed-out";
   const usage = usageLine({

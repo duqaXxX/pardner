@@ -17,6 +17,7 @@ import {
   MAX_DRAFT,
   MAX_FILE,
   MAX_FILES,
+  MAX_PICTURE,
   MAX_PICTURE_SOURCE,
   MAX_THUMBNAIL,
   opensTables,
@@ -75,7 +76,7 @@ test("each request's shape refuses a wrong value at every node of its good argum
   for (const [channel, goods] of Object.entries(GOOD)) {
     const shape = REQUESTS[channel as keyof typeof REQUESTS].arg;
     for (const good of goods) {
-      for (const { where, bad } of wrongShapes(good)) {
+      for (const { where, bad } of wrongShapes(good, channel)) {
         assert.equal(shape?.is(bad), false, `${channel} at ${where}: ${inspect(bad)}`);
         tried++;
       }
@@ -595,6 +596,38 @@ test("a request and an event never share a method or a channel, and a method is 
   assert.equal(new Set(methods).size, methods.length);
   for (const channel of Object.keys(EVENT_METHODS)) assert.equal(channel in REQUESTS, false);
   for (const method of methods) assert.match(method, /^[a-z][A-Za-z]*$/);
+});
+
+test("a bot's card: an edit is the form window's and its settling the main window's, and a card request's fields are checked", () => {
+  const edit = { bot: ID, name: "Rosie" };
+  for (const kind of Object.keys(WINDOWS) as (keyof typeof WINDOWS)[]) {
+    assert.equal(senderMayCall(kind, null, "bots:set-card", edit), kind === "form", kind);
+    assert.equal(senderMayCall(kind, null, "bots:card-settled", edit), kind === "main", kind);
+  }
+  const picture = (n: number) => ({ bot: ID, picture: new Uint8Array(n) });
+  for (const channel of ["bots:set-card", "bots:card-settled"] as const) {
+    assert.equal(REQUESTS[channel].arg.is(picture(MAX_PICTURE)), true);
+    assert.equal(REQUESTS[channel].arg.is(picture(MAX_PICTURE + 1)), false);
+    assert.equal(REQUESTS[channel].arg.is({ bot: ID, picture: "remove" }), false);
+  }
+  const send = (fields: object) =>
+    REQUESTS["channels:send"].arg.is({
+      message: { is: "prompt", channel: ID, bot: ID, text: "/card", files: [], ...fields },
+    });
+  assert.equal(send({ card: {} }), true);
+  assert.equal(send({ card: { name: null }, seed: {} }), true);
+  for (const bad of [
+    { card: { picture: false } },
+    { card: { name: 1 } },
+    { card: { other: "x" } },
+    { seed: { name: null } },
+    { seed: { picture: new Uint8Array(1) } },
+  ])
+    assert.equal(send(bad), false, JSON.stringify(bad));
+  // A card request is no request of the issue window's or of an agent's view's.
+  const message = { is: "prompt", channel: ID, bot: ID, text: "/issue-templates", files: [] };
+  const asked = { ...message, panel: "issue-templates", open: true, card: {} };
+  assert.equal(senderMayCall("issue", OWN, "channels:send", { message: asked }), false);
 });
 
 test("a kind that shows only a value it was given cannot ask the link for anything", () => {
@@ -1158,7 +1191,9 @@ test("the composer's messages are the main process's, sent by the main and compo
       for (const good of GOOD[channel] ?? [])
         assert.equal(
           senderMayCall(kind, kind === "issue" ? OWN : null, channel, good),
-          sender,
+          // The phone's page sends no panel's request by its composer (`phone-main.test.ts`).
+          sender &&
+            !(kind === "phone" && "panel" in ((good as { message?: object }).message ?? {})),
           `${kind} ${channel}`,
         );
     }

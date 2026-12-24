@@ -18,15 +18,17 @@ interface SweepDeps {
 }
 
 /**
- * What an earlier run of this Mac's left in a Panels channel read in full: each `agent` request older than `before` with its
- * answers, and each message of a bot to a request of this Mac's no longer held, which came after its deletion. The latter is taken
+ * What an earlier run of this device's left in a Panels channel read in full: each `agent` and `card` request older than `before`
+ * with its answers, and each message of a bot to a request of this device's no longer held, which came after its deletion. The latter is taken
  * whatever it says: a start, a cut or a refusal names no panel.
  */
 function leftovers(messages: readonly Message[], mac: Hex, before: number): Ref[] {
   const held = new Set(messages.map((message) => message.key));
   const old = new Set(
     messages
-      .filter((m) => m.panel === "agent" && m.sender === mac && m.time < before)
+      .filter(
+        (m) => (m.panel === "agent" || m.panel === "card") && m.sender === mac && m.time < before,
+      )
       .map((m) => m.key),
   );
   return messages
@@ -40,8 +42,10 @@ function leftovers(messages: readonly Message[], mac: Hex, before: number): Ref[
 }
 
 /**
- * Deletes what an earlier run of the app left of its agent views, once per run, when the main process asks: a crash, a pairing's
- * end or a late answer leaves it. It reads the Panels channel's history first, a light start holding no answered request, and is
+ * Deletes what an earlier run of the app left of its agent views and its bot cards, once per run (on the phone, once per load of its
+ * page), when the host asks: a crash, a pairing's end, a late answer or a bot that was off leaves it. A card's request can be deleted
+ * unread: the app holds the edit (`cards.json`), and the
+ * old copy it seeds from, until the bot's answer, and asks again. It reads the Panels channel's history first, a light start holding no answered request, and is
  * done only once that is read and the deletions are queued; what the link could not do is tried again at its next connection or
  * load. Returns the stop.
  */

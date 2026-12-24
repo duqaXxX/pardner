@@ -6,13 +6,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DevicesState } from "../../../app/host-interface.ts";
+import type { DevicesState, PendingCard } from "../../../app/host-interface.ts";
 import { toHex } from "../../../app/pages/shared/reading/ids.ts";
 import { type Message, readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
   activityWords,
   bareChannelName,
   bareTime,
+  botDescription,
   botName,
   botPictures,
   busy,
@@ -29,6 +30,7 @@ import {
   lastTime,
   mention,
   namedBot,
+  ownPicture,
   repliesWords,
   runLine,
   runningWords,
@@ -49,6 +51,7 @@ import {
   emptyReading,
   type ReadingState,
   setBotAvatars,
+  setBotCards,
   setBotNames,
   setOwn,
   takeNames,
@@ -133,6 +136,16 @@ test("a sender that is a bot is named as a bot", () => {
   );
   assert.equal(senderName(id(2), model), "Study");
   assert.equal(senderName(id(3), model), "Only a name", "a display name alone makes a bot of it");
+  assert.equal(
+    senderName(id(3), setBotCards(model, new Map([[id(3), { name: "Rosie" }]]))),
+    "Rosie",
+    "a pending name",
+  );
+  assert.equal(
+    senderName(id(8), setBotCards(model, new Map([[id(8), { name: "Den" }]]))),
+    "Den",
+    "a pending name alone makes a bot of it",
+  );
   assert.equal(
     senderName(id(4), model),
     shortId(id(4)),
@@ -255,6 +268,88 @@ test("an app removed from the devices list shows the initial", () => {
   assert.equal(botPictures(id(5), model).length, 1);
 });
 
+/** A model with bot 2's profile carrying `card`, and this Mac's old copy of its name and avatar. */
+const carded = (card: unknown, pending?: PendingCard): ReadingState => {
+  let model = takeProfile(emptyReading(), {
+    do: "profile",
+    bot: filled(2, 32),
+    profile: { name: "handle", icon: ICON, ...(card !== undefined && { card }) },
+  });
+  model = setBotNames(model, new Map([[id(2), "Old"]]));
+  model = setBotAvatars(model, new Map([[id(2), AVATAR]]));
+  return pending ? setBotCards(model, new Map([[id(2), pending]])) : model;
+};
+const MINE = filled(16, 8);
+
+test("a profile's card reaches the model: `true`, or the values it holds", () => {
+  const read = (card: unknown) => carded(card).profiles.get(id(2))?.card;
+  assert.equal(read(true), true);
+  assert.deepEqual(read({}), {});
+  assert.deepEqual(read({ name: "Rosie", picture: true, other: 1 }), {
+    name: "Rosie",
+    picture: true,
+  });
+  for (const bad of [undefined, false, "x", null])
+    assert.equal(read(bad), undefined, JSON.stringify(bad));
+  assert.deepEqual(read({ name: 7, picture: false }), {}, "a part of another shape is skipped");
+});
+
+test("a bot's name is the pending edit, else its card's, else this Mac's old copy, else its handle", () => {
+  const name = (card: unknown, pending?: PendingCard) => botName(id(2), carded(card, pending));
+  assert.equal(name(undefined), "Old", "a bot with no card");
+  assert.equal(name(true), "Old", "a bot that holds no card yet");
+  assert.equal(name({ name: "Card" }), "Card");
+  assert.equal(name({}), "handle", "the owner removed it: the old copy is out");
+  assert.equal(name({ name: "Card" }, { name: "Rosie" }), "Rosie");
+  assert.equal(name({ name: "Card" }, { name: null }), "handle");
+  assert.equal(name(true, { name: null }), "handle");
+  assert.equal(name({ name: "Card" }, { description: "d" }), "Card", "another field's edit");
+});
+
+test("a bot's description is the pending edit, else its card's, else this Mac's old copy", () => {
+  const line = (card: unknown, pending?: PendingCard) =>
+    botDescription(id(2), carded(card, pending), "Old line");
+  assert.equal(line(undefined), "Old line");
+  assert.equal(line(true), "Old line");
+  assert.equal(line({ description: "Card line" }), "Card line");
+  assert.equal(line({}), undefined);
+  assert.equal(line({ description: "Card line" }, { description: "New" }), "New");
+  assert.equal(line({ description: "Card line" }, { description: null }), undefined);
+  assert.equal(botDescription(id(9), emptyReading()), undefined);
+});
+
+test("a bot's picture is the pending one, else its profile's icon once it holds a card, else the old avatar then the icon", () => {
+  const pictures = (card: unknown, pending?: PendingCard) =>
+    botPictures(id(2), carded(card, pending));
+  assert.deepEqual(pictures(undefined), [AVATAR, ICON]);
+  assert.deepEqual(pictures(true), [AVATAR, ICON]);
+  assert.deepEqual(pictures({ picture: true }), [ICON]);
+  assert.deepEqual(pictures({}), [ICON], "the old avatar is out");
+  assert.deepEqual(pictures({ picture: true }, { picture: MINE }), [MINE]);
+  assert.deepEqual(pictures(true, { picture: MINE }), [MINE]);
+  assert.deepEqual(pictures({ picture: true }, { picture: null }), [], "the icon is the owner's");
+  assert.deepEqual(pictures({}, { picture: null }), [ICON]);
+  assert.deepEqual(pictures(true, { picture: null }), [ICON]);
+  assert.deepEqual(pictures({ picture: true }, { name: "n" }), [ICON], "another field's edit");
+});
+
+test("what the form shows after Remove, and whether a picture of the owner's is drawn", () => {
+  const after = (card: unknown, pending?: PendingCard) =>
+    botPictures(id(2), carded(card, pending), false);
+  assert.deepEqual(after({ picture: true }, { picture: MINE }), []);
+  assert.deepEqual(after({ picture: true }), []);
+  assert.deepEqual(after({}), [ICON]);
+  assert.deepEqual(after(true), [ICON]);
+  const mine = (card: unknown, pending?: PendingCard) => ownPicture(id(2), carded(card, pending));
+  assert.equal(mine(undefined), true, "the old avatar");
+  assert.equal(mine(true), true);
+  assert.equal(mine({ picture: true }), true);
+  assert.equal(mine({}), false);
+  assert.equal(mine({}, { picture: MINE }), true);
+  assert.equal(mine({ picture: true }, { picture: null }), false);
+  assert.equal(ownPicture(id(9), emptyReading()), false);
+});
+
 const devices = (avatars: DevicesState["avatars"]): DevicesState => ({
   rows: [],
   pendingEntry: false,
@@ -262,6 +357,7 @@ const devices = (avatars: DevicesState["avatars"]): DevicesState => ({
   seenTogether: false,
   notes: {},
   avatars,
+  cards: {},
 });
 
 test("the store learns the avatars from the devices list and keeps them across a reset", async () => {

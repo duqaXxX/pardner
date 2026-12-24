@@ -5,6 +5,7 @@
  */
 import { join } from "node:path";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
+import type { CardRequest } from "../../../src/chat/relay/card.ts";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
@@ -16,6 +17,7 @@ import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Message } from "../../../src/protocol/messages.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import type { ProfileCard } from "../../../src/protocol/profile.ts";
 import { Bot } from "../../protocol/bot.ts";
 import {
   channel as defaultChannel,
@@ -98,8 +100,13 @@ export function rig() {
     person: OWNER,
     reading: { channel: () => (members.log ? ({ members: members.log } as never) : undefined) },
   };
+  /** What the bot does with a card request: stores it and says what it holds, `undefined` when it could not. */
+  const card = {
+    store: (() => ({})) as (request: CardRequest) => ProfileCard | undefined,
+  };
   const options = {
     owner,
+    card: (request: CardRequest) => card.store(request),
     platform: bot.platform,
     self: bot.id,
     store,
@@ -225,6 +232,7 @@ export function rig() {
   const reconnect = () =>
     inbound.take({ do: "incarnation", incarnation: inc, first: false, changed: false });
   return {
+    card,
     covering,
     members,
     uploads,

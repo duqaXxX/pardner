@@ -119,8 +119,8 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
   port.say(init);
   for (const [index, channel] of CHANNELS.entries()) call(index + 1, channel);
   await until(() => port.answers().length === CHANNELS.length);
-  // The 41 of the design's 3.1, `link:sync` (3.3) and the iPhone's `pairing:read-code`.
-  assert.equal(CHANNELS.length, 43);
+  // The 41 of the design's 3.1, `link:sync` (3.3), the iPhone's `pairing:read-code` and the two of a bot's card.
+  assert.equal(CHANNELS.length, 45);
   const answered = Object.fromEntries(
     port.answers().map((a) => [CHANNELS[(a as { id: number }).id - 1], a]),
   );
@@ -149,6 +149,8 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
     "devices:confirm-removal": { refused: "not-ready" },
     "devices:handoff": null,
     "bots:set-note": "not-ready",
+    "bots:set-card": "not-ready",
+    "bots:card-settled": "not-ready",
     "pairing:recover": { refused: "relayKey" },
     "pairing:answer-devices": false,
     "pairing:answer-new-key": { refused: "notReady" },

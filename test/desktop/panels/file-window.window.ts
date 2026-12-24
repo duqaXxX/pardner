@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Content, Held } from "../../../app/host-interface.ts";
+import { png } from "../../support/png.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { count, rect } from "../rows/page.ts";
 import { problems } from "../window/components.ts";
@@ -13,7 +14,6 @@ import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, frames, PREFS } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
-import { png } from "./png.ts";
 
 let page: Page;
 before(async () => {

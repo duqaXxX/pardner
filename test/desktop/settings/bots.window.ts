@@ -83,6 +83,15 @@ test("before the log is read the bots are those whose profile is held, with no l
   assert.deepEqual(await texts(page, ".pd-devices-bot button"), []);
 });
 
+test("a card's name and description are shown, over this Mac's old copy, and a pending edit over them", async () => {
+  await shown(page, "Bots", devices({ notes: { [id(2)]: { description: "Old line" } } }));
+  await profile(2, "mini", { card: { name: "Rosie", description: "Card line" } });
+  await bot();
+  assert.deepEqual(await rows(), ["Rosie", "mini", "Card line"]);
+  await page.emit("link:devices", devices({ cards: { [id(2)]: { description: "New line" } } }));
+  await page.until("document.querySelector('.pd-devices-description').textContent === 'New line'");
+});
+
 const PLAN = "Claude Max · 5h 40% ↻ 2h · 7d 24%";
 const DAY = 86_400_000;
 const windows = () =>

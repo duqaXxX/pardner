@@ -184,3 +184,27 @@ test("an agent's step of an active bot shows its agent; another bot's, or with n
   assert.equal(agentOpens(undefined, open, work), undefined);
   assert.equal(agentOpens(opens, undefined, work), undefined);
 });
+
+test("openers with no viewer open an agent's step alone: no file, path or picture, and no text file's preview", () => {
+  const talk = new Talk();
+  const sent = talk.put(
+    1,
+    ALICE,
+    { markdown: "look" },
+    { inThread: true, files: [fileView(0x21, "a.txt", "text/plain")] },
+  );
+  const read = talk.line("Read", { path: "/srv/example/a.txt" });
+  const agent = talk.line("Check the docs", {
+    task: true,
+    kind: "agent",
+    agent: "Check the docs",
+    run: "session/agent",
+  });
+  const opens: Openers = { bots: new Set([BOT_ID]), devices: new Set([ALICE_ID, BOT_ID]) };
+  assert.deepEqual(messageOpens(opens, CHANNEL_ID, talk.thread.key, talk.message(sent)), {});
+  assert.equal(imageOpens(opens, CHANNEL_ID, talk.thread.key, line(talk, read)), undefined);
+  assert.equal(pathOpens(opens, CHANNEL_ID, talk.thread.key, line(talk, read)), undefined);
+  const shown: WorkLine[] = [];
+  agentOpens(opens, (of) => void shown.push(of), line(talk, agent))?.();
+  assert.deepEqual(shown, [line(talk, agent)]);
+});

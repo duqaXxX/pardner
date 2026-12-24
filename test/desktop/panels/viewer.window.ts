@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { DraftState, Prefs } from "../../../app/host-interface.ts";
 import type { ViewerTarget } from "../../../app/pages/panels/viewer/model.ts";
+import { png } from "../../support/png.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
@@ -28,7 +29,6 @@ import {
   tell,
 } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
-import { png } from "./png.ts";
 
 let page: Page;
 before(async () => {

@@ -3658,6 +3658,224 @@
    },
    "fails": "throws",
    "error": "RangeError"
+  },
+  {
+   "name": "a card: true, the bot takes one and holds none",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":true}",
+   "output": "{\"name\":\"mini\",\"card\":true}"
+  },
+  {
+   "name": "a card with its three values",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"Rosie\",\"description\":\"Builds the app\",\"picture\":true}}",
+   "output": "{\"name\":\"mini\",\"card\":{\"name\":\"Rosie\",\"description\":\"Builds the app\",\"picture\":true}}"
+  },
+  {
+   "name": "an empty card, its values removed",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{}}",
+   "output": "{\"name\":\"mini\",\"card\":{}}"
+  },
+  {
+   "name": "a card with an unknown key, which is skipped",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"Rosie\",\"later\":{\"a\":1}}}",
+   "output": "{\"name\":\"mini\",\"card\":{\"name\":\"Rosie\"}}"
+  },
+  {
+   "name": "a card name of 32 code points, the last outside the BMP",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀\"}}",
+   "output": "{\"name\":\"mini\",\"card\":{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀\"}}"
+  },
+  {
+   "name": "a card description of 120 code points, the last outside the BMP",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"description\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀\"}}",
+   "output": "{\"name\":\"mini\",\"card\":{\"description\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀\"}}"
+  },
+  {
+   "name": "a card's keys in another order",
+   "op": "profile-read",
+   "text": "{\"card\":{\"picture\":true,\"description\":\"Builds the app\",\"name\":\"Rosie\"},\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"card\":{\"name\":\"Rosie\",\"description\":\"Builds the app\",\"picture\":true}}"
+  },
+  {
+   "name": "a card that is false",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":false}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":1}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card that is a text",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":\"Rosie\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card that is a list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name empty",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name 33 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name with an @",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"a@b\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name starting with a space",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\" a\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name with a zero width space",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":\"a​b\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":1}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card name null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"name\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card description empty",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"description\":\"\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card description 121 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"description\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card description of two lines",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"description\":\"a\\nb\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card description a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"description\":1}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card description null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"description\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card picture that is false",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"picture\":false}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card picture that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"picture\":1}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card picture that is a text",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"picture\":\"true\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card picture that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"card\":{\"picture\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a card of true",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "card": true
+   },
+   "output": "{\"name\":\"mini\",\"card\":true}"
+  },
+  {
+   "name": "a card after the account and before the models, its keys in order",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "models": [
+     {
+      "value": "v",
+      "name": "V"
+     }
+    ],
+    "card": {
+     "picture": true,
+     "description": "Builds the app",
+     "name": "Rosie"
+    }
+   },
+   "output": "{\"name\":\"mini\",\"card\":{\"name\":\"Rosie\",\"description\":\"Builds the app\",\"picture\":true},\"models\":[{\"value\":\"v\",\"name\":\"V\"}]}"
+  },
+  {
+   "name": "a card that is false throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "card": false
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a card with an empty name throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "card": {
+     "name": ""
+    }
+   },
+   "fails": "throws",
+   "error": "RangeError"
   }
  ]
 }

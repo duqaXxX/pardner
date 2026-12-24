@@ -25,3 +25,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
     )
   );
 }
+
+/** `value` without its fields that hold `undefined`, which `sameValue` and a spread read apart from absent ones. */
+export const defined = <T extends object>(value: T): T =>
+  Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T;

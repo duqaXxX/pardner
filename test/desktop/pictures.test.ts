@@ -10,8 +10,8 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { Refusal } from "../../app/main/router.ts";
 import { createPictures } from "../../desktop/main/pictures.ts";
+import { png } from "../support/png.ts";
 import { tempDirSync } from "../support/temp.ts";
-import { png } from "./panels/png.ts";
 
 const SIPS = "/usr/bin/sips";
 const bytes = new Uint8Array([1, 2, 3]);

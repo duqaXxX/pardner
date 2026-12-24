@@ -9,8 +9,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import manifest from "../../../desktop/package.json" with { type: "json" };
+import { png } from "../../support/png.ts";
 import { tempDirSync } from "../../support/temp.ts";
-import { png } from "../panels/png.ts";
 import { pagesOfEveryKind } from "./pages.ts";
 import { runScenario } from "./run.ts";
 

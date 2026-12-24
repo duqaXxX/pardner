@@ -94,6 +94,7 @@ export function exchangeRig(
     ownAloneNamed: [],
     createChannel: { is: "created", channel: PANELS },
     arrange: { is: "queued", name: hexOf(0xed, 16) },
+    settleBotCard: "saved",
   });
   const held: { send?: Promise<void>; alone?: Promise<void>; fetch?: Promise<void> } = {};
   /** The name each queued request was given, in the order of `sent`. */
@@ -146,7 +147,7 @@ export function exchangeRig(
     reading.stop();
   });
 
-  const devices = (thisMac = true) =>
+  const devices = (thisMac = true, over: Partial<DevicesState> = {}) =>
     fake.emit("link:devices", {
       rows: [row(MAC, "app", thisMac), row(PHONE, "app"), row(BOT, "bot")],
       pendingEntry: false,
@@ -154,13 +155,15 @@ export function exchangeRig(
       seenTogether: false,
       notes: {},
       avatars: {},
+      cards: {},
+      ...over,
     });
-  const profile = (panels: string[] | undefined) =>
+  const profile = (panels: string[] | undefined, card?: unknown, bot = BOT) =>
     fake.emit("link:reading", {
       is: "profile",
       value: {
-        bot: fromHex(BOT),
-        profile: { name: "Mini", ...(panels && { panels }) },
+        bot: fromHex(bot),
+        profile: { name: "Mini", ...(panels && { panels }), ...(card !== undefined && { card }) },
       } as unknown as Json,
     });
   const arrangement = (panels: string | null, current = true) =>

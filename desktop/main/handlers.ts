@@ -178,7 +178,7 @@ export function createMainHandlers(deps: {
     router,
     setupOf: (from) => setupOf(from.kind, from.binding),
   });
-  // This start of the app, and whether what an earlier one left of its agent views is deleted: asked for until it is.
+  // This start of the app, and whether what an earlier one left of its agent views and bot cards is deleted: asked for until it is.
   const started = Date.now();
   let swept = false;
   /** A press in the panel that opens a window closes it. */

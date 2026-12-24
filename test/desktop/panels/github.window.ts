@@ -748,6 +748,7 @@ async function wired(panels = SERVED, list: object = LIST) {
     seenTogether: true,
     notes: {},
     avatars: {},
+    cards: {},
   });
   await tell(page, ...told(talkWithBot(), panels));
   await page.eval(`void window.__show(${literal(CHANNEL_ID)})`);

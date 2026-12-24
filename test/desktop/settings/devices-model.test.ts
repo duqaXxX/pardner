@@ -62,6 +62,7 @@ const state = (more: Partial<DevicesState> = {}, solo = 0): DevicesState => ({
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
   ...more,
 });
 const NONE: DevicesState = { ...state(), rows: [] };

@@ -4,7 +4,7 @@ A part of [the relay chat provider](relay-provider.md)'s page, for someone chang
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"` or `"agent"`, with `about: {channel, thread?, repository?}`, ids in hex) is
+A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"`, `"card"` or `"agent"`, with `about: {channel, thread?, repository?}`, ids in hex, except where a word below takes none) is
 routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
 click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
 `ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
@@ -69,3 +69,18 @@ gets `AGENT_ANSWER_REFUSED` (`The agent's transcript could not be shared: <reaso
 
 The profile names `agent` in `panels`, so an app asks only a bot that serves it. It is the eighth name of the eight the
 profile's list takes (`MAX_PANELS`).
+
+## A card request
+
+The word `card` (text `/card`, `open: true`) sets the bot's [picture, name and
+description](relay-provider-profile.md#the-owners-card). It is the bot's own, so it takes no `about`,
+and the relay chat module answers it itself: the core is not asked. It carries `card`, an object with
+the changed fields among `name`, `description` and `picture`, where a value sets the field and `null`
+removes it. `picture: true` means that the picture is the request's one file, a PNG or JPEG that passes
+the profile's icon rule. `seed`, optional, has the same shape without `null`: a Mac's copy from before
+the bot held a card, applied under `card` only while the bot holds none. The bot checks each value with
+the profile's codec and refuses the request whole when one fails, when a field names a file that is not
+there or a file is named by no field. Requests apply in the order the bot reads them. The answer comes
+as soon as the card is stored, without waiting for the profile: one blob, `card.json`, the card as the
+profile will hold it, without the picture's bytes. A refusal is `The bot did not save the picture,
+name or description.` A bot whose profile has no `card` field is never asked.

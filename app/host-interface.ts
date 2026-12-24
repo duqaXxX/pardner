@@ -26,6 +26,7 @@ import {
   maybe,
   type Of,
   object,
+  only,
   record,
   type Shape,
   text,
@@ -89,6 +90,16 @@ export const person = text(256, 1);
 const inChannel = object({ channel: id });
 const inPlace = object({ channel: id, root: maybe(ref), open: maybe(flag) }); // `open`: the channel read without its `Done` threads
 const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most))); // absent keeps it
+// A bot's card (bot card design 4): a field that is absent does not change, and `null` removes it. The lengths are a
+// note's too (`bots:set-note`), so that an old copy never fails the contract; the bot checks each value with the profile's codec.
+const cardName = text(64, 1);
+const cardDescription = text(1024, 1);
+const cardEdit = {
+  bot: id,
+  name: maybe(union(only(null), cardName)),
+  description: maybe(union(only(null), cardDescription)),
+  picture: maybe(union(only(null), bytes(MAX_PICTURE))),
+};
 // The sessions board's read marks: by `<channel>/<thread>`, a thread's key being its opening message's sender and
 // name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
 export const MAX_MARKS = 4096;
@@ -208,6 +219,22 @@ const panelFields = {
   // `agent` (#617), the two below: the run its step's line names, and, after the first answer, what the agent's view already holds
   run: maybe(text(256, 1)),
   have: maybe(text(4096, 1)),
+  // `card` (bot card design 2): the changed fields, and a Mac's old copy, which counts while the bot holds no card.
+  // `picture: true` names the request's one file.
+  card: maybe(
+    object({
+      name: maybe(union(only(null), cardName)),
+      description: maybe(union(only(null), cardDescription)),
+      picture: maybe(union(only(null), only(true))),
+    }),
+  ),
+  seed: maybe(
+    object({
+      name: maybe(cardName),
+      description: maybe(cardDescription),
+      picture: maybe(only(true)),
+    }),
+  ),
 };
 
 /** A message a page asks the link to write: the link makes the content and the header's `thread`. */
@@ -499,7 +526,7 @@ const toLink = request("link");
  */
 export const REQUESTS = {
   "app:info": toMain("appInfo", null),
-  // What an earlier run of the app left of its agent views' exchanges, which the main window deletes once per run (#617)
+  // What an earlier run of the app left of its agent views' exchanges and its card requests, which the main window deletes once per run, and the phone's page at each load (#617)
   "agent:sweep": toMain("agentSweep", null),
   "agent:swept": toMain("agentSwept", null),
 
@@ -547,11 +574,15 @@ export const REQUESTS = {
     "setBotNote",
     object({
       bot: id,
-      name: maybe(text(64, 1)),
-      description: maybe(text(1024, 1)),
+      name: maybe(cardName),
+      description: maybe(cardDescription),
       avatar: pictureUpTo(MAX_BOT_AVATAR),
     }),
   ),
+  // A bot that takes a card (bot card design 4): the fields an edit changed, kept until the bot has stored them
+  "bots:set-card": toLink("setBotCard", object(cardEdit)),
+  // The bot answered: what it was sent is no longer pending, and this Mac's old copy goes
+  "bots:card-settled": toLink("settleBotCard", object(cardEdit)),
 
   // Channels, messages, the profile and the sidebar's sections
   "channels:create": toLink("createChannel", object({ name: channelName, quiet: maybe(flag) })),
@@ -931,6 +962,8 @@ export interface Results {
   "devices:handoff": { relayAddress: string; relayKey: string; person: string } | null;
   "devices:qr": Uint8Array;
   "bots:set-note": "saved" | "not-ready" | "not-a-bot" | "not-saved";
+  "bots:set-card": "saved" | "not-ready" | "not-a-bot" | "not-saved";
+  "bots:card-settled": "saved" | "not-ready" | "not-a-bot" | "not-saved";
   "channels:create": { is: "created" | "not-saved"; channel: string } | Why | Ended;
   "channels:alone": boolean;
   "channels:own-alone-named": string[];
@@ -1156,6 +1189,14 @@ export interface DevicesState {
   };
   notes: Record<string, { name?: string; description?: string }>;
   avatars: Record<string, Uint8Array>;
+  /** The edits of a bot that takes a card, which the bot has not stored yet. */
+  cards: Record<string, PendingCard>;
+}
+/** A Mac's pending edits of one bot's card: an absent field is not pending, `null` is a removal. */
+export interface PendingCard {
+  name?: string | null;
+  description?: string | null;
+  picture?: Uint8Array | null;
 }
 export interface OutboxItem {
   name: string;
@@ -1371,6 +1412,7 @@ export const WINDOWS = {
       "pairing:recovery-done pairing:earlier-key pairing:give-up pairing:change-relay pairing:sheet-answer pairing:key-answer pairing:recovery-key",
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
+      "bots:card-settled",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
       `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept`,
       `${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
@@ -1394,7 +1436,7 @@ export const WINDOWS = {
     ...kind("app://form", "form", { width: 480, height: 400 }, true),
     // `setup:step` is a set-up's alone, `start:send` the message window's, and `window:open` a channel's settings form's (`senderMayCall`)
     may: names<Channel>(
-      "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
+      "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note bots:set-card",
       `dialog:open picture:convert window:fit setup:step start:send window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
     ),
     // `versions:changed` is for the Edit bot form, which shows the bot's version.
@@ -1461,11 +1503,12 @@ export const WINDOWS = {
   // The iPhone app's one page (iPhone app design, M5), which draws every screen itself: the pairing of an added device, the channels
   // and threads with their request cards, the composer, a bot's set-up and a new thread's settings. A request listed here serves the
   // phone, and the phone's main half answers it. It has no window to size: the figures are the screens document's.
+  // `channels:alone` is for a shown agent, as a thread's window (#617).
   phone: {
     ...kind("app://phone", "phone", { width: 393, height: 852 }, false),
     may: names<Channel>(
       "app:info pairing:join pairing:read-code pairing:cancel pairing:pair-again pairing:retry qr:scan share:open",
-      `${MESSAGES} files:fetch history:page history:floor history:drop`,
+      `${MESSAGES} files:fetch history:page history:floor history:drop channels:alone`,
       "composer:draft composer:set composer:send composer:dismiss composer:settled composer:setup composer:start start:send",
       `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}`,
     ),
@@ -1531,16 +1574,16 @@ const SETUP_WORD = new RegExp(
 
 /** Whether `argument` is a set-up's word to its bot in its channel: a control prompt with nothing else in it. */
 function maySetUp(bound: { channel: string; bot: string }, argument: unknown): boolean {
-  const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
+  const m = messageOf(argument);
   if (m.is !== "prompt" || typeof m.text !== "string" || !SETUP_WORD.test(m.text)) return false;
   return (
     m.channel === bound.channel &&
     m.bot === bound.bot &&
     m.control === true &&
+    // Not `marksPanel`: a set-up's word may say `open: false`.
     !m.open &&
+    !namesPanel(argument) &&
     m.thread === undefined &&
-    m.panel === undefined &&
-    m.about === undefined &&
     m.start === undefined &&
     (m.files as unknown[]).length === 0 &&
     ((m.images as unknown[] | undefined) ?? []).length === 0
@@ -1576,20 +1619,24 @@ const aboutIs = (about: unknown, bound: Binding["about"]): boolean => {
 
 /** The fields of a new issue's request, which `/issue` alone carries. */
 const ISSUE_FIELDS = ["title", "body", "by", "template", "answers"];
+/** The fields of an agent's view's request (#617). */
+const AGENT_FIELDS = ["run", "have"];
 const PANEL_FIELDS = Object.keys(panelFields);
 
+/** The message of a send's argument, to be read field by field. */
+const messageOf = (argument: unknown): Record<string, unknown> =>
+  (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
+
 /**
- * Whether `argument` is a prompt the issue window sends: `/issue` or
- * `/issue-templates` with the panel of the same name, no thread, no `control`, no attachment and no
- * field of another panel. A daemon word in any other text (`/bypass on`, `/bind`, `!ls`) would run
- * with no confirmation.
+ * Whether `m` is the whole of a request of the panel `panel`: the prompt `/<panel>` with that panel and `open`, no thread, no
+ * `control`, no start, no attachment and no panel field but `fields`. A daemon word in any other text (`/bypass on`, `/bind`,
+ * `!ls`) would run with no confirmation.
  */
-function mayAskIssue(argument: unknown): boolean {
-  const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
-  if (m.is !== "prompt" || (m.text !== "/issue" && m.text !== "/issue-templates")) return false;
-  const fields = m.text === "/issue" ? ISSUE_FIELDS : [];
+function isPanelRequest(m: Record<string, unknown>, panel: string, fields: string[]): boolean {
   return (
-    m.panel === m.text.slice(1) &&
+    m.is === "prompt" &&
+    m.text === `/${panel}` &&
+    m.panel === panel &&
     m.open === true &&
     !m.control &&
     m.thread === undefined &&
@@ -1600,11 +1647,41 @@ function mayAskIssue(argument: unknown): boolean {
   );
 }
 
+/** Whether `argument` is a prompt the issue window sends: the request of `issue` or of `issue-templates`. */
+function mayAskIssue(argument: unknown): boolean {
+  const m = messageOf(argument);
+  return isPanelRequest(m, "issue", ISSUE_FIELDS) || isPanelRequest(m, "issue-templates", []);
+}
+
 /** Whether a message to send holds a panel's own field. */
 const asksPanel = (argument: unknown): boolean => {
-  const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
+  const m = messageOf(argument);
   return PANEL_FIELDS.some((field) => m[field] !== undefined);
 };
+
+/** Whether a message to send holds a panel's own field, names a panel or names a panel's subject. */
+const namesPanel = (argument: unknown): boolean => {
+  const m = messageOf(argument);
+  return asksPanel(argument) || m.panel !== undefined || m.about !== undefined;
+};
+
+/** Whether a message to send holds anything of a panel's request: what makes the bot answer with its machine's data. */
+const marksPanel = (argument: unknown): boolean =>
+  namesPanel(argument) || messageOf(argument).open !== undefined;
+
+/**
+ * Whether the phone's page may send `argument` by `request`: it draws no panel but an agent's view (#617), whose request goes by
+ * `channels:send`, whole. A composer's send, which takes the same message, asks none.
+ */
+function mayFromPhone(request: Channel, argument: unknown): boolean {
+  if (request === "window:open") return setupAsked(argument) !== undefined;
+  if (request !== "channels:send" && request !== "composer:send") return true;
+  if (!marksPanel(argument)) return true;
+  const m = messageOf(argument);
+  return (
+    request === "channels:send" && m.run !== undefined && isPanelRequest(m, "agent", AGENT_FIELDS)
+  );
+}
 
 /** Whether a message to send carries a new thread's start: only the main process writes one, from `start:send`. */
 const carriesStart = (argument: unknown): boolean =>
@@ -1635,14 +1712,16 @@ function mayFromThread(request: Channel, argument: unknown): boolean {
 
 /**
  * Whether a window of `kind`, opened with `binding`, may send `request` with this shape-checked
- * `argument`: it is on the kind's list; a panel's own fields are the main, thread and issue windows' alone;
+ * `argument`: it is on the kind's list; a panel's own fields are the main, thread and issue windows' alone, and the phone's page's
+ * in an agent's view's request (`mayFromPhone`);
  * a file's window is opened by the main and thread windows alone; a thread's window is narrowed further by
  * `mayFromThread`; and the issue window (a form a broken page
  * could use) writes only the prompts of `mayAskIssue` and names no channel or bot but its own, and
  * no subject but the one it was opened with. An issue window with no binding may send nothing.
  *
  * The phone's page is bound to nothing and draws every screen: of the windows it opens a set-up's screen alone (the others are its
- * own), and it tells that set-up's steps and the message screen's Send, which the main process holds to the screen it follows.
+ * own), and it tells that set-up's steps and the message screen's Send, which the main process holds to the screen it follows. Of
+ * the panels it asks the agent's alone, and no send of it carries `open`, `panel`, `about` or a panel's field otherwise.
  *
  * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
@@ -1661,7 +1740,13 @@ export function senderMayCall(
   // The two windows that draw a thread: the main window's panel and a thread's own.
   const drawsThreads = kind === "main" || kind === "thread";
   if (request === "window:open" && !drawsThreads && opensFile(argument)) return false;
-  if (request === "channels:send" && !drawsThreads && kind !== "issue" && asksPanel(argument))
+  if (
+    request === "channels:send" &&
+    !drawsThreads &&
+    kind !== "issue" &&
+    kind !== "phone" &&
+    asksPanel(argument)
+  )
     return false;
   // A thread's note is written from the thread's head, its state from the head, the channel's summary, the board's row and the
   // phone's thread, which shows no note.
@@ -1671,7 +1756,7 @@ export function senderMayCall(
   // write `beside`, which the main process adds to what it hands the link.
   const sends = request === "channels:send" || request === "composer:send";
   if (sends && (carriesStart(argument) || carriesBeside(argument))) return false;
-  if (kind === "phone") return request !== "window:open" || setupAsked(argument) !== undefined;
+  if (kind === "phone") return mayFromPhone(request, argument);
   const setup = setupOf(kind, binding);
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));

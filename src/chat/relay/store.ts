@@ -176,6 +176,25 @@ function check(saved: Saved): void {
   }
 }
 
+/** The text of `path`, `undefined` when there is no file; one that cannot be read is refused, naming it and `remedy`. */
+export function readIfThere(path: string, remedy: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new ConfigError(`${path} does not read: ${remedy}`);
+  }
+}
+
+/** Replaces `path` with `content`, whole. A file renamed whose directory could not be flushed holds it: that is written too. */
+export function writeWhole(path: string, content: string): void {
+  try {
+    writeFileAtomic(path, content);
+  } catch (error) {
+    if (!(error instanceof RenamedOnly)) throw error;
+  }
+}
+
 /** A store that is not JSON, or not what the store writes: it has nothing to keep (an I/O error is not this). */
 class Unparsable extends ConfigError {}
 
@@ -211,13 +230,8 @@ function decode(content: string): Saved {
 
 /** The file's content, `undefined` when there is none; a file that does not read or parse is refused, naming it. */
 function load(path: string): Saved | undefined {
-  let content: string;
-  try {
-    content = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new ConfigError(`${path} does not read: remove it, or ${AGAIN}`);
-  }
+  const content = readIfThere(path, `remove it, or ${AGAIN}`);
+  if (content === undefined) return undefined;
   try {
     return decode(content);
   } catch {
@@ -242,10 +256,9 @@ export function resetStore(directory: string, who: Identity, old?: Saved): Saved
   }
   const saved = fresh(who, decided);
   try {
-    writeFileAtomic(path, encode(saved));
-  } catch (error) {
-    // `RenamedOnly`: the file holds the reset, only the flush of its directory failed.
-    if (!(error instanceof RenamedOnly)) throw new ConfigError(`${path} cannot be written`);
+    writeWhole(path, encode(saved));
+  } catch {
+    throw new ConfigError(`${path} cannot be written`);
   }
   return saved;
 }
@@ -303,12 +316,7 @@ export class Store {
     if (this.#queued) return this.#queued;
     const queued = this.#last.then(() => {
       this.#queued = undefined;
-      try {
-        writeFileAtomic(this.#path, encode(this.saved));
-      } catch (error) {
-        // The file holds the whole text: only the flush of its directory failed.
-        if (!(error instanceof RenamedOnly)) throw error;
-      }
+      writeWhole(this.#path, encode(this.saved));
     });
     this.#queued = queued;
     // A failed write is the caller's to see; the chain goes on, and a caller that dropped the promise ends nothing.

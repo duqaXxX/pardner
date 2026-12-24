@@ -10,6 +10,9 @@ import { inFrame } from "../composer/view/animation-frame.ts";
 import { composerSources, createComposers } from "../composer/view/composers.ts";
 import { webField } from "../composer/view/web-field.ts";
 import { shownStates, toggled } from "../conversation/state-filter.ts";
+import { startAgentSweep } from "../panels/agent/sweep.ts";
+import type { Agents } from "../panels/agent/view.tsx";
+import { namedChannel } from "../panels/exchange/panels-channel.ts";
 import { boardInputs } from "../requests/board/board.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createAnswers } from "../requests/cards/store.ts";
@@ -118,8 +121,19 @@ export function startPhone(raw: HostApi) {
   // Each channel's ticked thread statuses, for as long as the app runs.
   const filters = held<NonNullable<Prefs["stateFilters"]>>({});
 
+  // What an agent's view is drawn with (#617), one for the page's life: it asks in the Panels channel a Mac made.
+  const agents: Agents = {
+    host,
+    link,
+    marks,
+    gate: namedChannel(host, reading, "Open an agent on your Mac once."),
+    keptOnPageHide: true,
+  };
+
   // The history of what is on screen, asked when that changes. What the channel's filter hides is not read either.
   const { pages } = reading;
+  // The page's life is the sweep's: nothing stops it.
+  if (pages) startAgentSweep({ host, reading, link, pages });
   const asked = () => {
     const next = wanted(nav.get());
     // A thread opened from the sessions screen keeps reading `Done`: the board under it keeps the pages it asked.
@@ -161,6 +175,7 @@ export function startPhone(raw: HostApi) {
     // What a thread's status is written through, and where a pick on its way is read.
     states: { host, link, marks },
     answers,
+    agents,
     openWorld: () => world,
     nav,
     link,

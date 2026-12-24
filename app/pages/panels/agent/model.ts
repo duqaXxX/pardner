@@ -114,7 +114,7 @@ export function createAgentModel({
       !asked &&
       served === true &&
       run !== undefined &&
-      // The request is written by this Mac, whose row the link may not have told yet.
+      // The request is written by this device, whose row the link may not have told yet.
       link.get().devices?.rows.some((row) => row.isThisMac)
     )
       ask(run);

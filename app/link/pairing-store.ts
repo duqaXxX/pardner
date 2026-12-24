@@ -1,7 +1,8 @@
 /**
  * The app's pairing between launches (P1 design 2.3): how far this
  * Mac has got in becoming a device of a person, the relay it pairs with and what the Devices screen
- * keeps. One file, `pairing.json`, written whole, and one file a bot in `avatars/`. It holds no
+ * keeps. One file, `pairing.json`, written whole, one file a bot in `avatars/`, and `cards.json`, the
+ * edits a bot with a card has not stored yet. It holds no
  * secret: the keys are in the Secure Enclave, the recovery secret and the enrolment secret are never
  * stored. A device or a bot is named by its id in hex.
  */
@@ -9,6 +10,8 @@ import { isBytes, toHex } from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
+import type { PendingCard } from "../host-interface.ts";
+import { defined } from "../same-value.ts";
 import { join } from "./path.ts";
 import {
   bytesOfHex,
@@ -145,6 +148,7 @@ const FIELDS = [
 ];
 /** The most a stored avatar holds; a larger file is no avatar of ours and is not read whole. */
 const AVATAR_LIMIT = 1 << 20;
+const CARDS_VERSION = 1;
 const isId = (name: string) => /^[0-9a-f]{64}$/.test(name);
 
 /** The file's text for a state, whole: `write` reads it back before it is kept. */
@@ -159,12 +163,25 @@ export function encodePairing(state: PairingState): string {
       ...rest,
       ...(noted.length > 0 && { bots: Object.fromEntries(noted) }),
     },
-    // The value before any `toJSON` of its own (a Node `Buffer` has one): bytes are written in hex.
-    function (this: Record<string, unknown>, key, value) {
-      const raw = this[key];
-      return isBytes(raw) ? toHex(raw) : value;
-    },
+    hexBytes,
   );
+}
+
+// The value before any `toJSON` of its own (a Node `Buffer` has one): bytes are written in hex.
+function hexBytes(this: Record<string, unknown>, key: string, value: unknown): unknown {
+  const raw = this[key];
+  return isBytes(raw) ? toHex(raw) : value;
+}
+
+/** The fields of an entry of `cards.json` that read. */
+function pendingCard(o: Record<string, unknown>): PendingCard {
+  const text = (v: unknown) => (typeof v === "string" || v === null ? v : undefined);
+  const card = {
+    name: text(o.name),
+    description: text(o.description),
+    picture: o.picture === null ? null : bytesOfHex(o.picture),
+  };
+  return defined(card) as PendingCard;
 }
 
 function refuse(why: string): never {
@@ -473,6 +490,45 @@ export class PairingStore {
     } finally {
       held.release();
     }
+  }
+
+  /**
+   * The pending card edits, by bot device id (bot card design 4). An entry or a field that does not
+   * read is skipped; a file that cannot be read, or of another version, holds none.
+   */
+  cards(): Record<string, PendingCard> {
+    let data: Bytes | undefined;
+    try {
+      data = readStoreFile(this.#host.disk, this.#path("cards.json"));
+    } catch {
+      return {};
+    }
+    const file = data && jsonObject(this.#host.crypto, data);
+    if (file?.version !== CARDS_VERSION || !isRecord(file.bots)) return {};
+    return Object.fromEntries(
+      Object.entries(file.bots).flatMap(([bot, entry]) => {
+        const card = isId(bot) && isRecord(entry) ? pendingCard(entry) : {};
+        return Object.keys(card).length > 0 ? [[bot, card]] : [];
+      }),
+    );
+  }
+
+  /** Keeps the pending card edits, written whole; with none the file goes. */
+  setCards(bots: Record<string, PendingCard>): void {
+    if (Object.keys(bots).length === 0) {
+      this.eraseCards();
+      return;
+    }
+    const content = JSON.stringify({ version: CARDS_VERSION, bots }, hexBytes);
+    writeStoreFile(this.#host, this.#path("cards.json"), content);
+  }
+
+  /** Removes the pending card edits and what a stopped write left. */
+  eraseCards(): void {
+    const path = this.#path("cards.json");
+    removeStoreFile(this.#host.disk, path);
+    removeStoreFile(this.#host.disk, `${path}.tmp`);
+    this.#folder.sync();
   }
 
   /**

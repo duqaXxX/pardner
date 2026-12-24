@@ -64,6 +64,7 @@ export const devices = (botActive = true): DevicesState => ({
   seenTogether: true,
   notes: {},
   avatars: {},
+  cards: {},
 });
 
 export const item = (name: number, state: OutboxItem["state"] = "waiting"): OutboxItem => ({

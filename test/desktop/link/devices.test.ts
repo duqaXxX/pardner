@@ -270,6 +270,125 @@ for (const keepingPairing of [false, true]) {
   });
 }
 
+// MARK: a bot's card: the edits that wait for the bot
+
+const setCard = async (r: DevicesRig, bot: string, fields: object = {}) =>
+  await r.table["bots:set-card"]({ bot, ...fields } as never, 1);
+const settled = async (r: DevicesRig, bot: string, sent: object = {}) =>
+  await r.table["bots:card-settled"]({ bot, ...sent } as never, 1);
+const cardsFile = (data: string) => join(data, "pairing", "cards.json");
+const png2 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 4, 5]);
+
+test("a card edit is kept in cards.json, told, merged with the next and read back at the next launch; the pairing is not written", async () => {
+  const r = await reading(paired(), bots());
+  const file = join(r.data, "pairing", "pairing.json");
+  const before = readFileSync(file, "utf8");
+  assert.equal(await setCard(r, A.hex, { name: "Rosie" }), "saved");
+  assert.equal(await setCard(r, A.hex, { picture: png, description: null }), "saved");
+  assert.equal(await setCard(r, A.hex, { name: "Rose" }), "saved");
+  const kept = { [A.hex]: { name: "Rose", description: null, picture: png } };
+  assert.deepEqual(r.list().cards, kept);
+  assert.equal(await setCard(r, A.hex, { picture: null }), "saved");
+  assert.deepEqual(r.list().cards, { [A.hex]: { ...kept[A.hex], picture: null } });
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.deepEqual(r.list().avatars, {}, "the old copy is not the pending edits'");
+  await r.stop();
+  const again = await reading(paired(), undefined, r.data);
+  assert.deepEqual(again.list().cards, { [A.hex]: { ...kept[A.hex], picture: null } });
+});
+
+test("a card edit and its settling are refused before the log is read, and for what is no active bot", async () => {
+  const r = await reading();
+  assert.equal(await setCard(r, A.hex, { name: "Rosie" }), "not-ready");
+  assert.equal(await settled(r, A.hex), "not-ready");
+  await r.read(bots({}, { active: false }));
+  for (const bot of [ME.hex, B.hex, stranger]) {
+    assert.equal(await setCard(r, bot, { name: "Rosie" }), "not-a-bot", bot);
+    assert.equal(await settled(r, bot), "not-a-bot", bot);
+  }
+  assert.deepEqual(r.list().cards, {});
+  assert.equal(existsSync(cardsFile(r.data)), false);
+});
+
+test("settling clears the pending fields still equal to what was sent, and the Mac's old copy", async () => {
+  const data = await withAvatars(A.hex);
+  const notes = { [A.hex]: { name: "Mini", description: "In the study" } };
+  const r = await reading(paired({ bots: notes }), bots(), data);
+  assert.equal(await setCard(r, A.hex, { name: "Rosie", picture: png2 }), "saved");
+  // The picture changed after the request left: it stays pending.
+  assert.equal(await settled(r, A.hex, { name: "Rosie", picture: png }), "saved");
+  assert.deepEqual(r.list().cards, { [A.hex]: { picture: png2 } });
+  assert.deepEqual(r.list().notes, {});
+  assert.deepEqual(r.list().avatars, {});
+  assert.deepEqual(r.stored().bots, {});
+  assert.equal(existsSync(avatarFile(data, A.hex)), false);
+  assert.equal(await settled(r, A.hex, { picture: png2 }), "saved");
+  assert.deepEqual(r.list().cards, {});
+  assert.equal(existsSync(cardsFile(data)), false);
+});
+
+test("a removal is settled like a value, and a settling with nothing sent clears the old copy alone", async () => {
+  const data = await withAvatars(A.hex);
+  const r = await reading(paired({ bots: { [A.hex]: { name: "Mini" } } }), bots(), data);
+  assert.equal(await settled(r, A.hex), "saved");
+  assert.deepEqual([r.list().notes, r.list().avatars], [{}, {}]);
+  assert.equal(await setCard(r, A.hex, { description: null }), "saved");
+  assert.equal(await settled(r, A.hex), "saved");
+  assert.deepEqual(r.list().cards, { [A.hex]: { description: null } });
+  assert.equal(await settled(r, A.hex, { description: null }), "saved");
+  assert.deepEqual(r.list().cards, {});
+});
+
+test("a removed bot's pending edit shows nowhere, and leaves cards.json at the pairing's next write", async () => {
+  const r = await reading(paired(), bots());
+  assert.equal(await setCard(r, A.hex, { name: "Rosie" }), "saved");
+  assert.equal(await setCard(r, B.hex, { name: "Gone" }), "saved");
+  await r.read(bots({}, { active: false }));
+  assert.deepEqual(r.list().cards, { [A.hex]: { name: "Rosie" } });
+  assert.equal(await note(r, A.hex, { name: "Mini" }), "saved");
+  await r.stop();
+  const again = await reading(paired(), undefined, r.data);
+  assert.deepEqual(again.list().cards, { [A.hex]: { name: "Rosie" } });
+});
+
+for (const keepingPairing of [false, true]) {
+  test(`an erase drops the pending card edits, ${keepingPairing ? "keeping" : "without"} the pairing file`, async () => {
+    const r = await reading(paired(), bots());
+    assert.equal(await setCard(r, A.hex, { name: "Rosie" }), "saved");
+    await r.core.eraseAll({ keepingPairing });
+    assert.equal(existsSync(cardsFile(r.data)), false);
+    assert.deepEqual(r.list().cards, {});
+  });
+}
+
+test("a cards.json that does not read holds no edit, and one bad entry or field drops alone", async () => {
+  const first = await reading(paired(), bots());
+  assert.equal(await setCard(first, A.hex, { name: "Rosie" }), "saved");
+  await first.stop();
+  for (const content of ["", "not json", "[]", '{"version":2,"bots":{}}', '{"version":1}']) {
+    writeFileSync(cardsFile(first.data), content);
+    const r = await reading(paired(), undefined, first.data);
+    assert.deepEqual(r.list().cards, {}, content);
+    assert.equal(r.phase().is, "paired");
+    await r.stop();
+  }
+  const bad = { name: 7, description: "d", picture: "zz" };
+  writeFileSync(
+    cardsFile(first.data),
+    JSON.stringify({ version: 1, bots: { [A.hex]: bad, short: { name: "x" }, [B.hex]: 3 } }),
+  );
+  const r = await reading(paired(), undefined, first.data);
+  assert.deepEqual(r.list().cards, { [A.hex]: { description: "d" } });
+});
+
+test("a card edit that cannot be written is not saved, and nothing is told of it", async () => {
+  const r = await reading(paired(), bots());
+  mkdirSync(cardsFile(r.data)); // the rename onto it fails
+  assert.equal(await setCard(r, A.hex, { name: "Rosie" }), "not-saved");
+  assert.deepEqual(r.list().cards, {});
+  assert.equal(r.phase().is, "paired");
+});
+
 test("a save asked while an add waits for the link keeps both", async () => {
   const r = await reading(paired(), logTwo({ kind: "bot" }));
   const t = await token(r, stringOf(B));

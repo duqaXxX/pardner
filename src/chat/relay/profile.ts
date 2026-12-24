@@ -1,11 +1,12 @@
 /**
- * The bot's profile (bot-profile design 3.2 and 4): its name, its icon, the agent's account, its
- * model list and its folders, written into its person's space alone (personal space design 4.2), in the space's
+ * The bot's profile (bot-profile design 3.2 and 4): its name, its icon, the owner's card (bot card
+ * design), the agent's account, its model list and its folders, written into its person's space alone (personal space design 4.2), in the space's
  * current epoch, when what it would write differs from its newest profile there and from the
  * newest of its own run, and none of the run was written there in the last minute; a write the
- * minute holds back is made when it ends (session settings design 3.9). Nothing is stored: what to
- * write follows from the sequence, the configuration and the run, so a restart or a store gone
- * back writes one again at worst.
+ * minute holds back is made when it ends (session settings design 3.9), except a new card or
+ * picture, which goes at once. The writer stores the card alone: the rest of what to write follows
+ * from the sequence, the configuration and the run, so a restart or a store gone back writes one
+ * again at worst.
  */
 
 import type { ModelInfo } from "../../agent/seam.ts";
@@ -17,6 +18,7 @@ import type { Bytes, Platform } from "../../protocol/platform.ts";
 import {
   encodeProfile,
   type Profile,
+  type ProfileCard,
   type ProfileModel,
   Profiles,
   readableBuild,
@@ -27,6 +29,7 @@ import {
   readProfile,
 } from "../../protocol/profile.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
+import { type Card, type CardRequest, cardOf, mergeCard, profileCard } from "./card.ts";
 import { type Clock, realClock } from "./connection.ts";
 import { toHex } from "./hex.ts";
 import type { Outbox } from "./outbox.ts";
@@ -39,6 +42,8 @@ export interface ProfileOptions {
   reading: Reading;
   outbox: Outbox;
   store: Store;
+  /** The card kept across restarts (`CardFile`): what the bot holds before its newest profile's. */
+  cards: { readonly held: Card | undefined; save(card: Card): void };
   /**
    * The name and the icon of the configuration (4.1), already checked by `encodeProfile`, and the
    * version and the build the bot runs: one the codec refuses is left out of what is written.
@@ -207,6 +212,28 @@ export class ProfileWriter {
     this.#decideSoon();
   }
 
+  /**
+   * A card request of the owner's (bot card design 3): merged over the card held, stored, and
+   * written in the profile. What the bot holds now, without the picture's bytes, or `undefined` when
+   * it could not be stored.
+   */
+  card(request: CardRequest): ProfileCard | undefined {
+    const card = mergeCard(this.#heldCard(), request);
+    try {
+      this.#o.cards.save(card);
+    } catch (error) {
+      this.#o.log(`relay: the bot's card was not stored: ${(error as Error).message}`);
+      return undefined;
+    }
+    this.#decideSoon();
+    return profileCard(card);
+  }
+
+  /** The card the bot holds: the stored one, else its newest profile's; `undefined` for none. */
+  #heldCard(): Card | undefined {
+    return this.#o.cards.held ?? cardOf(this.#profiles.of(this.#o.self));
+  }
+
   /** Nothing more is written: the wait for the interval's end is dropped, and none is held again. */
   stop(): void {
     this.#stopped = true;
@@ -330,7 +357,15 @@ export class ProfileWriter {
     // A carried list of models is never empty in what is written: `[]` is no list (design 3.5).
     // An empty list of folders is one: the root holds none (design 3.8).
     // A version or a build the codec refuses is left out: it never costs the bot its models, folders and panels.
-    const { version, build, ...configured } = this.#o.configured;
+    const { version, build, icon, ...rest } = this.#o.configured;
+    const held = this.#heldCard();
+    // The owner's picture is the profile's icon when the bot holds one, else the configured one.
+    const picture = held?.picture ?? icon;
+    const configured = {
+      ...rest,
+      ...(picture && { icon: picture }),
+      card: held ? profileCard(held) : (true as const),
+    };
     const marks = {
       ...(readableVersion(version) ? { version } : {}),
       ...(readableBuild(build) ? { build } : {}),
@@ -408,7 +443,10 @@ export class ProfileWriter {
     if (last && same(last.profile)) return;
     const slot = `${key}/${idKey(epoch.id)}`;
     const wrote = this.#wrote.get(slot);
-    if (wrote !== undefined && clock.now() - wrote < PROFILE_INTERVAL_MS) {
+    // A card or a picture that differs from the newest profile's does not wait the minute: the owner just set it.
+    const shows = (p: Profile) => encodeProfile({ name: "bot", icon: p.icon, card: p.card });
+    const recarded = newest !== undefined && shows(newest.profile) !== shows(want);
+    if (!recarded && wrote !== undefined && clock.now() - wrote < PROFILE_INTERVAL_MS) {
       this.#hold(wrote + PROFILE_INTERVAL_MS - clock.now());
       return;
     }

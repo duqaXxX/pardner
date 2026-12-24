@@ -12,8 +12,8 @@ import { readDeviceEntry } from "../../src/protocol/device-builders.ts";
 import type { DeviceKeys } from "../../src/protocol/device-log.ts";
 import { inspectPairingString } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import type { ArgOf, DevicesState, Results } from "../host-interface.ts";
-import { sameValue } from "../same-value.ts";
+import type { ArgOf, DevicesState, PendingCard, Results } from "../host-interface.ts";
+import { defined, sameValue } from "../same-value.ts";
 import type { RelayConnection, RelayEvent } from "./connection.ts";
 import { deviceSubject, devicesState, NO_DEVICES, takeDeviceNames } from "./devices-state.ts";
 import type { PairingCore } from "./pairing.ts";
@@ -29,6 +29,8 @@ export type DevicesChannel =
   | "devices:confirm-removal"
   | "devices:handoff"
   | "bots:set-note"
+  | "bots:set-card"
+  | "bots:card-settled"
   | RecoveryChannel;
 
 /** What the link's table takes from here: the devices' requests, the bots' notes and the recovery's. */
@@ -64,6 +66,7 @@ export function createDevices(core: PairingCore): Devices {
   /** The device the pending entry adds; none for a removal's. Each rest reads the entry again. */
   let pendingAdd: string | undefined;
   let avatars: Record<string, Bytes> | undefined;
+  let cards: DevicesState["cards"] | undefined;
   const candidates = new Map<string, Candidate>();
   let notice: Notice | undefined;
   /** The list as last told. */
@@ -73,8 +76,11 @@ export function createDevices(core: PairingCore): Devices {
 
   function look() {
     const state = core.state();
-    if (state?.stage === "paired") avatars ??= core.stores().pairing.avatars();
-    return { snapshot, state, names, pendingAdd, avatars: avatars ?? {} };
+    if (state?.stage === "paired") {
+      avatars ??= core.stores().pairing.avatars();
+      pendingCards();
+    }
+    return { snapshot, state, names, pendingAdd, avatars: avatars ?? {}, cards: cards ?? {} };
   }
   function built(): DevicesState {
     const { notice: _, ...previous } = shown;
@@ -92,7 +98,7 @@ export function createDevices(core: PairingCore): Devices {
 
   const gone = () => snapshot?.devices.filter((d) => !d.active).map((d) => toHex(d.id)) ?? [];
 
-  /** A bot the log lists as inactive keeps no note and no avatar. */
+  /** A bot the log lists as inactive keeps no note, no avatar and no card edit. */
   function withoutGone(state: PairingState): PairingState {
     const bots = { ...state.bots };
     for (const id of gone()) delete bots[id];
@@ -109,9 +115,25 @@ export function createDevices(core: PairingCore): Devices {
     avatars = data ? { ...others, [bot]: data } : others;
     return true;
   }
-  /** `core.save`, without what a removed bot left. An avatar that stays goes at a later write. */
+  const pendingCards = () => (cards ??= core.stores().pairing.cards());
+  /** `bot`'s pending edit is `edit` from now on; `false` when `cards.json` could not be written. */
+  function keepCard(bot: string, edit: PendingCard): boolean {
+    const { [bot]: _, ...others } = pendingCards();
+    const next = Object.keys(edit).length > 0 ? { ...others, [bot]: edit } : others;
+    try {
+      core.stores().pairing.setCards(next);
+    } catch (error) {
+      if (!(error instanceof RenamedOnly)) return false;
+    }
+    cards = next;
+    return true;
+  }
+  /** `core.save`, without what a removed bot left. An avatar or a card edit that stays goes at a later write. */
   function save(state: PairingState): boolean {
-    for (const id of gone()) setAvatar(id, undefined);
+    for (const id of gone()) {
+      setAvatar(id, undefined);
+      if (pendingCards()[id]) keepCard(id, {});
+    }
     return core.save(withoutGone(state));
   }
 
@@ -414,6 +436,15 @@ export function createDevices(core: PairingCore): Devices {
     });
   }
 
+  /** `ready`, for an act on `bot`, which the log lists as an active bot. */
+  function readyFor(bot: string) {
+    const now = ready();
+    if (!now) return "not-ready";
+    const isBot = (d: Read["devices"][number]) =>
+      d.active && d.kind === "bot" && toHex(d.id) === bot;
+    return now.read.devices.some(isBot) ? now : "not-a-bot";
+  }
+
   function setNote({
     bot,
     name,
@@ -421,11 +452,8 @@ export function createDevices(core: PairingCore): Devices {
     avatar,
   }: ArgOf<"bots:set-note">): Promise<Results["bots:set-note"]> {
     return core.serially(async () => {
-      const now = ready();
-      if (!now) return "not-ready";
-      const isBot = (d: Read["devices"][number]) =>
-        d.active && d.kind === "bot" && toHex(d.id) === bot;
-      if (!now.read.devices.some(isBot)) return "not-a-bot";
+      const now = readyFor(bot);
+      if (typeof now === "string") return now;
       // The avatar first: when it fails, nothing of this edit is written.
       if (avatar !== undefined && !setAvatar(bot, avatar === "remove" ? undefined : avatar))
         return "not-saved";
@@ -436,6 +464,38 @@ export function createDevices(core: PairingCore): Devices {
       const saved =
         (avatar !== undefined && sameValue(before, kept)) ||
         save({ ...now.state, bots: { ...others, ...(kept && { [bot]: kept }) } });
+      publish();
+      return saved ? "saved" : "not-saved";
+    });
+  }
+
+  function setCard({ bot, ...edit }: ArgOf<"bots:set-card">): Promise<Results["bots:set-card"]> {
+    return core.serially(async () => {
+      const now = readyFor(bot);
+      if (typeof now === "string") return now;
+      const saved = keepCard(bot, { ...pendingCards()[bot], ...defined(edit) });
+      publish();
+      return saved ? "saved" : "not-saved";
+    });
+  }
+
+  /** The bot answered a card request: the fields still as they were sent are pending no more, and the old copy goes. */
+  function settleCard({
+    bot,
+    ...sent
+  }: ArgOf<"bots:card-settled">): Promise<Results["bots:card-settled"]> {
+    return core.serially(async () => {
+      const now = readyFor(bot);
+      if (typeof now === "string") return now;
+      const edit = Object.entries(pendingCards()[bot] ?? {});
+      const stored = defined(sent) as Record<string, unknown>;
+      const left = edit.filter(([field, value]) => !sameValue(value, stored[field]));
+      let saved = left.length === edit.length || keepCard(bot, Object.fromEntries(left));
+      // A file that is not there is not written: most calls find no old copy.
+      if ((avatars ?? core.stores().pairing.avatars())[bot])
+        saved = setAvatar(bot, undefined) && saved;
+      const { [bot]: note, ...others } = now.state.bots;
+      if (note) saved = save({ ...now.state, bots: others }) && saved;
       publish();
       return saved ? "saved" : "not-saved";
     });
@@ -480,7 +540,7 @@ export function createDevices(core: PairingCore): Devices {
       snapshot = undefined;
       names.clear();
       candidates.clear();
-      [pendingAdd, avatars, notice] = [undefined, undefined, undefined];
+      [pendingAdd, avatars, cards, notice] = [undefined, undefined, undefined, undefined];
       shown = NO_DEVICES;
       core.env.hub.publish("link:devices", shown);
     },
@@ -497,6 +557,8 @@ export function createDevices(core: PairingCore): Devices {
       "devices:confirm-removal": confirmRemoval,
       "devices:handoff": handoff,
       "bots:set-note": setNote,
+      "bots:set-card": setCard,
+      "bots:card-settled": settleCard,
       ...recovery,
     },
   };

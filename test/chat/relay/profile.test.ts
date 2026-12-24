@@ -88,7 +88,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual(
         (await profiles(r))[0]?.body,
-        { name: "mini", panels: PANELS, start: true },
+        { name: "mini", panels: PANELS, start: true, card: true },
         "no account known yet",
       );
       b.profile?.account(ACCOUNT);
@@ -104,6 +104,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         account: ACCOUNT,
       });
       b.profile?.account(BOB); // another login within the run: written, a minute after the last
@@ -129,7 +130,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2]?.body,
-        { name: "studio", panels: PANELS, start: true, account: ACCOUNT },
+        { name: "studio", panels: PANELS, start: true, card: true, account: ACCOUNT },
         "the account of its newest profile, while this run does not know it",
       );
       assert.deepEqual(
@@ -157,7 +158,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual(
         (await profiles(r))[0]?.body,
-        { name: "mini", panels: PANELS, start: true },
+        { name: "mini", panels: PANELS, start: true, card: true },
         "no session connected yet",
       );
       b.profile?.models(LIST);
@@ -167,6 +168,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         models: WIRE,
       });
       b.profile?.models(LIST.map((m) => ({ ...m }))); // another session connecting: the same list
@@ -180,6 +182,7 @@ test(
       assert.deepEqual((await profiles(r))[2]?.body, {
         panels: PANELS,
         start: true,
+        card: true,
         name: "mini",
         models: [...WIRE, { value: "opus", name: "OPUS" }],
       });
@@ -199,6 +202,7 @@ test(
       assert.deepEqual((await profiles(r))[3]?.body, {
         panels: PANELS,
         start: true,
+        card: true,
         name: "studio",
         models: [...WIRE, { value: "opus", name: "OPUS" }],
       });
@@ -274,6 +278,7 @@ test(
       assert.deepEqual((await profiles(r))[1]?.body, {
         panels: PANELS,
         start: true,
+        card: true,
         name: "mini",
         models: [{ value: "a", name: "A" }],
       });
@@ -356,7 +361,7 @@ test(
       assert.notEqual(first?.epoch, second?.epoch);
       assert.deepEqual(
         second?.body,
-        { name: "mini", panels: PANELS, start: true },
+        { name: "mini", panels: PANELS, start: true, card: true },
         "an agent that reports no account",
       );
 
@@ -539,8 +544,8 @@ test(
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
         [
-          { name: "mini", panels: PANELS, start: true },
-          { name: "mini", panels: PANELS, start: true, account: ACCOUNT },
+          { name: "mini", panels: PANELS, start: true, card: true },
+          { name: "mini", panels: PANELS, start: true, card: true, account: ACCOUNT },
         ],
         "once, not twice",
       );
@@ -578,7 +583,7 @@ test(
       await waiting();
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
-        [{ name: "studio", panels: PANELS, start: true }],
+        [{ name: "studio", panels: PANELS, start: true, card: true }],
         "the earlier run's name never lands",
       );
     } finally {
@@ -615,6 +620,7 @@ test(
       assert.deepEqual((await profiles(r))[0]?.body, {
         panels: PANELS,
         start: true,
+        card: true,
         name: "wired",
         account: ACCOUNT,
         models: WIRE,
@@ -675,6 +681,7 @@ test(
         name: "studio",
         panels: PANELS,
         start: true,
+        card: true,
         models: WIRE,
       });
     } finally {
@@ -702,6 +709,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         models: WIRE,
       });
     } finally {
@@ -835,6 +843,7 @@ for (const order of ["account first", "models first"] as const) {
           name: "mini",
           panels: PANELS,
           start: true,
+          card: true,
           account: ACCOUNT,
           models: WIRE,
         });
@@ -864,6 +873,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         version: "0.17.0",
         build: "abcdef0",
       });
@@ -885,7 +895,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 2);
       assert.deepEqual(
         (await profiles(r))[1]?.body,
-        { name: "mini", panels: PANELS, start: true, version: "0.18.0" },
+        { name: "mini", panels: PANELS, start: true, card: true, version: "0.18.0" },
         "a release carries no build",
       );
     } finally {

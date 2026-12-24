@@ -28,6 +28,7 @@ const NONE: DevicesState = {
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
 };
 
 export interface DevicesPaneState {

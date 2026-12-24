@@ -8,10 +8,11 @@ import { lineState } from "../../../app/pages/shared/reading/thread.ts";
 import { Talk } from "../conversation/data.ts";
 import { all, count, handlers, rect, redraw, texts } from "../rows/page.ts";
 import { BOT } from "../rows/session.ts";
+import { PICTURE } from "../settings/devices-page.ts";
 import { computed } from "../window/components.ts";
 import type { Page } from "../window/page-driver.ts";
 import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";
-import { calls, frames } from "../window/shell.ts";
+import { calls, devices, frames } from "../window/shell.ts";
 import { has, more, openParts, problems, profile, show, tell } from "./page.ts";
 
 /** Every hostile text of the gallery, as one. */
@@ -57,6 +58,17 @@ async function openList() {
 }
 
 // MARK: the row
+
+test("the row's picture is the bot's as every other place draws it: a pending edit's too", async () => {
+  const talk = new Talk();
+  const list = {
+    ...devices(),
+    cards: { [BOT.toString(16).padStart(2, "0").repeat(32)]: { picture: PICTURE } },
+  };
+  await show(page, talk, { list });
+  await tell(page, profile("mini"));
+  await page.until(has(".pd-activity .pd-avatar img"));
+});
 
 test("the row says what the session does while it runs, with the bot and a live Stop", async () => {
   const talk = new Talk();

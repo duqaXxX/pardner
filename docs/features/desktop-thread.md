@@ -396,7 +396,9 @@ The functions of this page:
 
 - In a thread, a click on a step of one of your own bots that launched an agent shows the agent in the thread's place,
   while it runs or after, on its own row or inside a summary line. It does so in the panel you clicked: the main
-  window's column, a thread's own window, or the thread beside a viewed file. The step of an agent's end or reply, the
+  window's column, a thread's own window, or the thread beside a viewed file. The
+  [iPhone app](iphone-app.md#the-iphone-app-shows-a-channel-and-a-thread-and-writes-and-stops-there) shows the same view
+  in its thread screen. The step of an agent's end or reply, the
   `Resumed` step and the steps of a typed word's answer in the conversation do not open it.
 - The head keeps its tabs and buttons. In place of the thread's title and session line it has `‹`, then
   `<type> · <task>` (the type, or `Agent`), then one line with `Status` (with a spinner while the agent runs), `Model`,

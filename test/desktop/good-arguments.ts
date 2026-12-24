@@ -44,6 +44,15 @@ export const GOOD: Record<string, unknown[]> = {
     { bot: ID, name: "Bot", description: "d", avatar: new Uint8Array(2) },
     { bot: ID, avatar: "remove" },
   ],
+  "bots:set-card": [
+    { bot: ID, name: "Bot", description: "d", picture: new Uint8Array(2) },
+    { bot: ID, name: null, description: null, picture: null },
+  ],
+  "bots:card-settled": [
+    { bot: ID, name: "Bot", description: "d", picture: new Uint8Array(2) },
+    { bot: ID, name: null, description: null, picture: null },
+    { bot: ID },
+  ],
   "picture:convert": [{ bytes: new Uint8Array(2) }],
   "channels:create": [{ name: "general", quiet: true }],
   "channels:alone": [{ channel: ID }],
@@ -398,16 +407,22 @@ export function changed(
 }
 
 /** Every wrong argument made from `good`: a wrong value at each node, and an unknown key in each object. */
-export function* wrongShapes(good: unknown): Generator<{ where: string; bad: unknown }> {
+export function* wrongShapes(
+  good: unknown,
+  request?: string,
+): Generator<{ where: string; bad: unknown }> {
   for (const path of paths(good)) {
     const where = path.join(".");
-    for (const wrong of WRONG)
+    const nullable = NULLABLE[request ?? ""]?.includes(where);
+    for (const wrong of WRONG) {
+      if (wrong === null && nullable) continue;
       yield {
         where,
         bad: changed(good, path, (parent, key) => {
           parent[key] = wrong as never;
         }),
       };
+    }
     const node = at(good, path.slice(0, -1));
     const here = path.length === 0 ? good : node[path[path.length - 1] as never];
     if (here instanceof Uint8Array || typeof here !== "object" || here === null) continue;
@@ -420,6 +435,13 @@ export function* wrongShapes(good: unknown): Generator<{ where: string; bad: unk
       };
   }
 }
+
+const CARD_FIELDS = ["name", "description", "picture"];
+/** Where `null` is a value and no wrong shape of a request: a card's removal. */
+const NULLABLE: Record<string, string[]> = {
+  "bots:set-card": CARD_FIELDS,
+  "bots:card-settled": CARD_FIELDS,
+};
 
 /** What a file's window is handed by the main page's viewer: the bytes and what its header draws. */
 export const HELD = {
@@ -475,6 +497,8 @@ export const PANEL_FIELDS = {
   answers: { "1": "x", "2": ["a", "b"], "3": [true, false] },
   run: "toolu_1",
   have: "opaque",
+  card: {},
+  seed: {},
 };
 
 export const BOUND = ["issue"] as const;

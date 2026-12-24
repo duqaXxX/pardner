@@ -283,7 +283,10 @@ relay chat is the only one.
 The bot writes its name, its icon and the account of its Claude Code login into your own space,
 in the space's current epoch, encrypted, so the relay reads none of them; the account goes into
 every profile, since the space is yours alone. It writes them again when one of them changes and in every new epoch of the space; a
-change of name or icon takes a restart. A name or an icon that does not fit stops the
+change of `PARDNER_BOT_HANDLE` or `PARDNER_BOT_ICON` takes a restart. The picture, name and
+description you set for the bot in the desktop app are stored by the bot too, in `card.json` in its
+instance's folder, and written into the same profile: the picture takes the icon's place while you
+have one. A name or an icon that does not fit stops the
 start, and the message names the variable and the rule. A relay of an earlier version refuses the
 profile: the bot logs `relay: the relay refused the bot's profile`, goes on, and tries again at its
 next start, so update the relay and restart the bot.

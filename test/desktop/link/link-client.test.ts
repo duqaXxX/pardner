@@ -202,6 +202,8 @@ test("every request of the link has an answer for a link that is down, none of t
     "devices:confirm-removal": { refused: "not-ready" },
     "devices:handoff": null,
     "bots:set-note": "not-ready",
+    "bots:set-card": "not-ready",
+    "bots:card-settled": "not-ready",
     "channels:create": ended,
     "channels:alone": false,
     "channels:own-alone-named": [],

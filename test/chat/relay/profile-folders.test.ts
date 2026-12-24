@@ -74,6 +74,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         folders: FOLDERS,
         root: ROOT,
       });
@@ -98,6 +99,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         folders: [],
         root: ROOT,
       });
@@ -130,7 +132,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual(
         (await profiles(r))[0],
-        { name: "mini", panels: PANELS, start: true },
+        { name: "mini", panels: PANELS, start: true, card: true },
         "the list is unknown, not empty",
       );
       b.profile?.folders(FOLDERS, ROOT);
@@ -150,7 +152,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2],
-        { name: "studio", panels: PANELS, start: true, folders: FOLDERS, root: ROOT },
+        { name: "studio", panels: PANELS, start: true, card: true, folders: FOLDERS, root: ROOT },
         "a changed configuration carries the list while this run's scan fails",
       );
     } finally {
@@ -198,7 +200,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual(
         (await profiles(r))[0],
-        { name: "mini", panels: PANELS, start: true },
+        { name: "mini", panels: PANELS, start: true, card: true },
         "no list is known: none written",
       );
       b.profile?.folders(FOLDERS, ROOT); // the scan answers at last
@@ -215,7 +217,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2],
-        { name: "studio", panels: PANELS, start: true, folders: FOLDERS, root: ROOT },
+        { name: "studio", panels: PANELS, start: true, card: true, folders: FOLDERS, root: ROOT },
         "the newest profile's list is carried",
       );
     } finally {
@@ -281,6 +283,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         folders: FOLDERS,
         root: ROOT,
       });
@@ -292,6 +295,7 @@ test(
         name: "mini",
         panels: PANELS,
         start: true,
+        card: true,
         folders: FOLDERS,
         root: "/other",
       });
@@ -304,7 +308,14 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2],
-        { name: "studio", panels: PANELS, start: true, folders: FOLDERS, root: "/other" },
+        {
+          name: "studio",
+          panels: PANELS,
+          start: true,
+          card: true,
+          folders: FOLDERS,
+          root: "/other",
+        },
         "the carried folders keep the root they were listed under",
       );
       // A root the codec refuses is no root: the folders go as an older bot's.
@@ -315,6 +326,7 @@ test(
         name: "studio",
         panels: PANELS,
         start: true,
+        card: true,
         folders: ["x"],
       });
     } finally {

@@ -3,12 +3,7 @@
  * is online, through the exchange, and the usage a bot answers is kept in memory until its kind 18 is as new. The exchange gives a request
  * no timeout, so a request also ends here: when its bot turns offline before it answered, or on a timer.
  */
-import {
-  type Exchange,
-  isWaiting,
-  type Panel,
-  type PanelWords,
-} from "../panels/exchange/exchange.ts";
+import { BOT_WORDS, type Exchange, isWaiting, type Panel } from "../panels/exchange/exchange.ts";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { type BotLight, botLight, type Presence } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -26,13 +21,6 @@ export const NO_ANSWER = "The bot did not answer. Try again.";
 const READY = "Refresh usage";
 const OFFLINE = "The bot is offline";
 const OLD = "Update the bot to refresh usage";
-
-const WORDS: PanelWords = {
-  unreadable: "The answer of the bot could not be read.",
-  notSent: "The request could not be sent.",
-  restarted: (bot) => `${bot} restarted before it answered.`,
-  notRead: (bot) => `${bot} did not read the request.`,
-};
 
 /** The answer's blob: the content of a kind 18. */
 const readAnswer = (bytes: Uint8Array): SessionUsage | undefined =>
@@ -120,7 +108,7 @@ export function createUsageRefresh(deps: UsageRefreshDeps): UsageRefreshModel {
   }
 
   function make(bot: Hex): Track {
-    const panel = exchange.panel({ word: "usage", words: WORDS, read: readAnswer });
+    const panel = exchange.panel({ word: "usage", words: BOT_WORDS, read: readAnswer });
     // The request is about the bot, never a channel: the word sends no `about`.
     panel.use({ channel: bot, bot });
     const track: Track = {
@@ -138,7 +126,7 @@ export function createUsageRefresh(deps: UsageRefreshDeps): UsageRefreshModel {
     const track = tracks.get(bot) ?? make(bot);
     track.waiting = { timer: timers.set(() => giveUp(track), REQUEST_MS) };
     track.panel.refresh();
-    if (!isWaiting(track.panel.snapshot())) end(track, WORDS.notSent);
+    if (!isWaiting(track.panel.snapshot())) end(track, BOT_WORDS.notSent);
   }
 
   const offLink = link.subscribe(() => {

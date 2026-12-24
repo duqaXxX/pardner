@@ -23,12 +23,36 @@ import {
 /** The first eight hex digits of an id: enough to tell apart the few devices and channels of one person. */
 export const shortId = (id: Hex): string => id.slice(0, 8);
 
+/**
+ * What the owner gave a bot (bot card design 4): this Mac's pending edit, a removal being no value; else the card's
+ * value once the bot holds one; else `old`, this Mac's own copy.
+ */
+export function ownerText(
+  id: Hex,
+  reading: ReadingState,
+  field: "name" | "description",
+  old: string | undefined,
+): string | undefined {
+  const pending = reading.botCards.get(id)?.[field];
+  if (pending !== undefined) return pending ?? undefined;
+  const card = reading.profiles.get(id)?.card;
+  return typeof card === "object" ? card[field] : old;
+}
+
+/** Whether a bot's profile, as read, says it takes a card (bot card design 1). */
+export const takesCard = (profiles: ReadingState["profiles"], id: Hex): boolean =>
+  profiles.get(id)?.card !== undefined;
+
 /** A bot's name without its short id: the display name the owner gave it, else its profile's (its handle), else the one the names tell, else `label`, which its pairing string gave. */
 export const namedBot = (id: Hex, reading: ReadingState, label?: string): string | undefined =>
-  reading.botNames.get(id) ??
+  ownerText(id, reading, "name", reading.botNames.get(id)) ??
   reading.profiles.get(id)?.name ??
   reading.names.devices.get(id) ??
   label;
+
+/** The description the owner gave a bot, if any; `old` is this Mac's own copy, which its note holds. */
+export const botDescription = (id: Hex, reading: ReadingState, old?: string): string | undefined =>
+  ownerText(id, reading, "description", old);
 
 /** A bot's name, wherever the app shows one: `namedBot`, else the short id. No other place decides it. */
 export const botName = (id: Hex, reading: ReadingState, label?: string): string =>
@@ -40,21 +64,39 @@ export const isLabel = (id: Hex, reading: ReadingState, label?: string): boolean
 
 /** A sender as a message shows it: a bot by `botName`, an app of the person's own by the person's name, any other by its device's. */
 export function senderName(id: Hex, reading: ReadingState): string {
-  if (reading.profiles.has(id) || reading.botNames.has(id)) return botName(id, reading);
+  if (reading.profiles.has(id) || reading.botNames.has(id) || reading.botCards.has(id))
+    return botName(id, reading);
   const person = reading.ownApps.has(id) ? personName(reading.names) : undefined;
   return person ?? reading.names.devices.get(id) ?? shortId(id);
 }
 
+/** The pictures of a bot, best first (bot card design 4); with `keep` false, those it shows once the owner removes his. */
+function ofBot(id: Hex, reading: ReadingState, keep: boolean) {
+  const card = reading.profiles.get(id)?.card;
+  const pending = keep ? reading.botCards.get(id)?.picture : null;
+  if (pending) return [pending];
+  const icon = reading.profiles.get(id)?.icon;
+  // A removal not stored yet: the icon of a card with a picture is still the owner's.
+  if (pending === null) return typeof card === "object" && card.picture ? [] : [icon];
+  return typeof card === "object" ? [icon] : [reading.botAvatars.get(id), icon];
+}
+
 /**
  * The pictures a sender's mark may be drawn from, best first, none for the initial: the page draws the first that decodes, so that an avatar
- * that does not gives way to the profile's icon. An app of the person's own has the person's picture. `avatar: false` leaves the owner's avatar
+ * that does not gives way to the profile's icon. An app of the person's own has the person's picture. `avatar: false` leaves the owner's picture
  * out: what the bot shows once the owner removes it.
  */
 export function botPictures(id: Hex, reading: ReadingState, avatar = true): readonly Uint8Array[] {
-  const held = reading.ownApps.has(id)
-    ? [personIcon(reading.names)]
-    : [avatar ? reading.botAvatars.get(id) : undefined, reading.profiles.get(id)?.icon];
+  const held = reading.ownApps.has(id) ? [personIcon(reading.names)] : ofBot(id, reading, avatar);
   return held.filter((picture) => picture !== undefined);
+}
+
+/** Whether a picture of the owner's is drawn for a bot, which `Remove picture` can take away. */
+export function ownPicture(id: Hex, reading: ReadingState): boolean {
+  const pending = reading.botCards.get(id)?.picture;
+  if (pending !== undefined) return pending !== null;
+  const card = reading.profiles.get(id)?.card;
+  return typeof card === "object" ? card.picture === true : reading.botAvatars.has(id);
 }
 
 /** A channel's name without its `#`, for a row that draws the `#` in a colour of its own: its name when one shows, else its short id. */
