@@ -21,6 +21,7 @@ import {
   memberEntry,
   message,
   person,
+  secondPerson,
   signedBy,
 } from "./world.ts";
 
@@ -155,8 +156,7 @@ test("personal space: a profile outside the space and a prompt inside it are ref
 
 /** A seals file over a restart that also holds bob's log, as a relay that held two persons would. */
 async function sealing(w: World) {
-  const bob = person();
-  w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  const bob = secondPerson(w.journal);
   await w.flush();
   const started = await w.restart();
   const path = `${w.dir}/seals`;

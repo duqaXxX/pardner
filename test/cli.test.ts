@@ -232,6 +232,7 @@ function fakeHost(
     start: answering("start"),
     list: answering("list"),
     instances: () => ({ rows: [], refused: [] }),
+    running: () => ({ pid: runningPid }),
     runningPid: () => runningPid,
   };
   return {

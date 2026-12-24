@@ -16,13 +16,12 @@ import { makeProof } from "../protocol/proof.ts";
 import { openAppending, platform } from "./support.ts";
 import {
   channelled,
-  DEVICE,
   epochEntry,
   fill,
   type Keyed,
   keyed,
   memberEntry,
-  person,
+  secondPerson,
   signedBy,
 } from "./world.ts";
 
@@ -455,9 +454,7 @@ test("3.4 duty 6: a seal to a replaced recovery key survives a start, and one to
 
 test("3.4 duty 6: a seal to a device or recovery key of another person the relay holds is accepted and survives a start", async () => {
   const w = await world();
-  const bob = person();
-  // The relay's `enrol` refuses a second genesis, so bob's log is placed through the journal, as a relay that held two persons would hold it.
-  w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  const bob = secondPerson(w.journal);
   const started = await w.restart();
   const open = () =>
     Seals.open(platform, w.s.rounds, started.seq, openAppending(w.path), w.relay, w.s.log);

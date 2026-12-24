@@ -16,7 +16,6 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../../src/protocol/deletion.ts";
 import { recipientsOf } from "../../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../../src/protocol/epochs.ts";
 import { type FieldValue, fieldDraft } from "../../../src/protocol/fields.ts";
@@ -28,7 +27,7 @@ import type { Bytes } from "../../../src/protocol/platform.ts";
 import { rig } from "../../protocol/app-link-rig.ts";
 import { addChannel, historySeal, scene } from "../../protocol/reading-world.ts";
 import { platform } from "../../relay/support.ts";
-import { fill, type Keyed, signedBy } from "../../relay/world.ts";
+import { fill, type Keyed, signedBy, signedDeletion } from "../../relay/world.ts";
 
 /** A message put on the wire: its reference and its position. */
 export type Put = Reference & { position: number };
@@ -139,17 +138,12 @@ export function world() {
     const name = Uint8Array.from([9, n >> 8, n & 255, ...new Array(13).fill(9)]);
     s.wire.put(
       6,
-      signedBy(
-        app,
-        encodeDeletion({
-          channel: (channels[c] as (typeof channels)[number]).id,
-          name,
-          signer: app.id,
-          signerPerson: s.alice.id,
-          scope: "messages",
-          targets: targets.map(bare),
-        }),
-      ),
+      signedDeletion(app, {
+        channel: (channels[c] as (typeof channels)[number]).id,
+        name,
+        signerPerson: s.alice.id,
+        targets: targets.map(bare),
+      }),
     );
     for (const x of targets) erased.add(idOf(x));
     closeErased();

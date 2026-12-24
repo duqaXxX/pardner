@@ -5,10 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type AppOutbox, Boxes } from "../../src/protocol/app-outbox.ts";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
 import { KIND_DELETION } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { fill, keyed, message, signedBy } from "../relay/world.ts";
+import { fill, keyed, message, signedDeletion } from "../relay/world.ts";
 
 const channel = fill(9);
 const item = { name: fill(1, 16), kind: 2, to: fill(2), content: "{}", files: [] };
@@ -146,17 +145,12 @@ test("deletion 3.1: an item of a deletion is kept with its built bytes, which de
   const sender = keyed();
   const name = fill(1, 16);
   const made = (n: Bytes, of: Bytes = channel) =>
-    signedBy(
-      sender,
-      encodeDeletion({
-        channel: of,
-        signerPerson: fill(2),
-        signer: sender.id,
-        name: n,
-        scope: "messages",
-        targets: [{ device: sender.id, name: fill(3, 16) }],
-      }),
-    );
+    signedDeletion(sender, {
+      channel: of,
+      signerPerson: fill(2),
+      name: n,
+      targets: [{ device: sender.id, name: fill(3, 16) }],
+    });
   const ok = made(name);
   const item = { name, kind: KIND_DELETION, content: "", files: [] };
   const built = (b: { signed: Bytes; sig: Bytes }, sig = b.sig) => ({

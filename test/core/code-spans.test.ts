@@ -59,6 +59,7 @@ const OWN_FIELDS = new Set([
   "logout",
   "mode",
   "name",
+  "repair",
   "root",
   "session",
   "thread",

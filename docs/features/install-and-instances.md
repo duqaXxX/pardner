@@ -87,7 +87,7 @@ The functions of this page:
 
 ## `pardner service install`, `uninstall`, `status`, `restart`, `stop` and `start` manage the LaunchAgent: install writes and loads the plist, refuses to replace a loaded one that differs and names the copy it starts, restart sends `SIGTERM`, stop unloads it and keeps the plist until start
 
-- Test suite: `test/host/service/launchd.test.ts`, `test/host/program.test.ts`, `test/cli.test.ts`
+- Test suite: `test/host/service/launchd.test.ts`, `test/host/service/launch-agent.test.ts`, `test/host/program.test.ts`, `test/cli.test.ts`
 - Probe: n/a: LaunchAgent
 - Rests on:
 - By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
@@ -136,7 +136,7 @@ The functions of this page:
 
 ## `pardner relay service install`, `uninstall` and `list` run the relay as a LaunchAgent with `KeepAlive`: install refuses a folder `init` did not make, a folder a running relay holds and a loaded label, then prints where the log is; each listing shows its own kind of job only
 
-- Test suite: `test/host/service/relay.test.ts`, `test/cli-relay.test.ts`, `test/vocabulary.test.ts`
+- Test suite: `test/host/service/relay.test.ts`, `test/host/service/launch-agent.test.ts`, `test/cli-relay.test.ts`, `test/vocabulary.test.ts`
 - Probe: n/a: LaunchAgent
 - Rests on:
 - By hand: Run on a Mac mini (macOS 27.2.1, 2026-11-19): install on a named instance, `listening on port <n>` in the log, a TLS 1.3 connection answered, each listing showing its own jobs, a second install refused, a `SIGTERM` restarted by launchd, uninstall

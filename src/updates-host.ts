@@ -18,14 +18,14 @@ import type {
 } from "./core/port/updates.ts";
 import { stopWaits, threadsAtWork } from "./core/state.ts";
 import { declaredRequires, installVersion, latestVersion, updatableCopy } from "./host/npm.ts";
-import { copyOf, programOf } from "./host/program.ts";
+import { copyOf, copyVersion, programOf } from "./host/program.ts";
 import { type RunAsync, runAsync } from "./host/run.ts";
 import { logPath } from "./host/service/launchd.ts";
 import { loadedOn } from "./host/service/listing.ts";
 import type { CopyJobs, InstanceRow, ServiceManager } from "./host/service/seam.ts";
 import { getLogger } from "./log.ts";
 import { errorCode, errorName } from "./values.ts";
-import { changelogOf, packageVersion } from "./version.ts";
+import { changelogOf } from "./version.ts";
 
 export const logger = getLogger("pardner.updates-host");
 
@@ -123,7 +123,7 @@ export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
       if (!existsSync(main)) return { swapping: true };
       return updatableCopy(machine.run, main, installed, signal);
     },
-    copyVersion: (copy) => packageVersion(join(copy, "package.json")),
+    copyVersion,
     // A system with no service manager has nothing that starts the daemon again.
     supervised() {
       if (manager === null) return false;

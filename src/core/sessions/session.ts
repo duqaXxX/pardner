@@ -696,12 +696,12 @@ export class ThreadSession {
   // null for the agent's default. Kept apart from `effort`: a default setting still runs at some
   // level, and the turn-end message says both (`auto (medium)`), as the terminal's `/effort` does.
   effortSetting: string | null = null;
-  // The level the last turn ran at (`effort_observed`), cleared by a command that sets the
-  // effort. Null for a model without effort, and until a turn has reported one.
+  // The level the last turn ran at (`effort_observed`), cleared by a connect, a change of model
+  // and a change of the effort. Null for a model without effort, and until a turn has reported one.
   effort: string | null = null;
   // Whether an agent without a word for its default has said anything about the level since the
-  // client started (a report or a command): until then it is not known, since the settings do
-  // not decide it (measured 2026-09-25).
+  // client started or the model changed (a report or a command): until then it is not known, since
+  // the settings do not decide it (measured 2026-09-25).
   effortReported = false;
   // Whether a turn has reported that the model takes no effort (the Stop hook's level is null):
   // the turn-end message then says so whatever the setting. Cleared by anything that may change the model
@@ -1775,9 +1775,7 @@ export class ThreadSession {
     // until the agent's own report (every turn ends with one) corrects it.
     const requested = this.validEffort(effort);
     this.effortSetting = requested;
-    this.effort = null;
-    this.effortReported = requested !== null;
-    this.effortUnsupported = false;
+    this.forgetEffort();
     this.workingDirectory = null; // the new process starts in the bound folder
     this.modelSwitched = null; // the new client starts from its own state
     this.sessionTokens = null; // counted by the client process, which starts at zero
@@ -2302,8 +2300,7 @@ export class ThreadSession {
       this.chosenModel = next.model;
       this.modelLearned = false;
       // The turn-end message names the new model now, not at the next turn's usage.
-      this.modelSwitched = this.models.find((m) => m.value === next.model)?.resolvedModel ?? null;
-      this.forgetContext();
+      this.modelReplaced(this.models.find((m) => m.value === next.model)?.resolvedModel ?? null);
     }
     const effort = next.effort === DEFAULT ? null : next.effort;
     if (effort !== this.effortSetting && client.setEffort !== undefined) {
@@ -2315,8 +2312,7 @@ export class ThreadSession {
       // next connect starts with is the default.
       this.deps.state.setEffort(this.channelId, this.threadId, null);
       this.effortSetting = null;
-      this.effort = null;
-      this.effortReported = false;
+      this.forgetEffort();
     }
   }
 
@@ -2490,9 +2486,7 @@ export class ThreadSession {
     await setEffort(level);
     this.clientEffort = effort;
     this.effortSetting = level;
-    this.effort = null;
-    this.effortReported = level !== null;
-    this.effortUnsupported = false;
+    this.forgetEffort();
   }
 
   /**
@@ -4158,9 +4152,9 @@ export class ThreadSession {
         return;
       case "effort_changed":
         // What ran before the command is no longer what runs: the next turn reports the level.
-        this.effort = null;
+        // Unlike other forgetting, the effort is still said meanwhile, with no setting too.
+        this.forgetEffort();
         this.effortReported = true;
-        this.effortUnsupported = false;
         // Stored so the next connect can pass it back (a model set by command survives a
         // resume by itself; effort does not). A null level means "unknown" (a model change
         // that names no effort), not "back to default": the stored override, if any, is left
@@ -4173,7 +4167,6 @@ export class ThreadSession {
         }
         return;
       case "model_changed":
-        this.modelSwitched = event.model;
         this.modelSwitchedInTurn = this.active !== null;
         // The settings name what runs: a fallback or a resume (an agent need not report the
         // daemon's own `setModel`). A choice the new id already names stays (the default's id
@@ -4182,8 +4175,7 @@ export class ThreadSession {
           this.chosenModel = this.modelOf(event.model);
           this.modelLearned = true;
         }
-        // The share was measured against the old model's window.
-        this.forgetContext();
+        this.modelReplaced(event.model);
         this.lastModel = event.model;
         return;
       case "folder_changed":
@@ -5318,6 +5310,26 @@ export class ThreadSession {
     this.workStartedAt = null;
     this.workOwed = { durationMs: Math.max(0, now - started), doneAt: now };
     return this.workOwed;
+  }
+
+  /**
+   * What turns reported of the effort no longer holds (another process, model or level): the
+   * setting alone is known until a turn reports.
+   */
+  private forgetEffort(): void {
+    this.effort = null;
+    this.effortReported = this.effortSetting !== null;
+    this.effortUnsupported = false;
+  }
+
+  /**
+   * The session runs another model from now on, `id` when its full id is known: what was learned
+   * on the one before is dropped (the context share was measured against its window).
+   */
+  private modelReplaced(id: string | null): void {
+    this.modelSwitched = id;
+    this.forgetContext();
+    this.forgetEffort();
   }
 
   /** Drop the kept model and context share, and any read that is on its way to replace it. */

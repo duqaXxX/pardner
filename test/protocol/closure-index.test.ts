@@ -14,33 +14,10 @@ import { answerName, type Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { platform } from "../relay/support.ts";
 import { fill } from "../relay/world.ts";
+import { PlainCovered, seeded } from "./plain-closure.ts";
 
 /** The expression `idKey` was before B1: an array and a string for each byte. */
 const oldIdKey = (id: Bytes) => Array.from(id, (b) => String.fromCharCode(b)).join("");
-
-/** A small seeded generator (mulberry32): the same seed gives the same case, and a failure prints it. */
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const int = (n: number) => Math.floor(next() * n);
-  const chance = (p: number) => next() < p;
-  const pick = <T>(list: readonly T[]): T => list[int(list.length)] as T;
-  const shuffle = <T>(list: readonly T[]): T[] => {
-    const out = [...list];
-    for (let i = out.length; i-- > 1; ) {
-      const j = int(i + 1);
-      [out[i], out[j]] = [out[j] as T, out[i] as T];
-    }
-    return out;
-  };
-  return { next, int, chance, pick, shuffle };
-}
 
 test("idKey is the string the old expression built, for every byte value and for 16, 32 and 48 bytes (B1)", () => {
   const all = Uint8Array.from({ length: 256 }, (_, i) => i);
@@ -59,60 +36,6 @@ test("idKey is the string the old expression built, for every byte value and for
   const view = all.subarray(10, 26);
   assert.equal(idKey(view), oldIdKey(view));
 });
-
-/** The closure as it was before the index: ask every row until nothing grows (the plain definition, DD 3.2). */
-class PlainCovered {
-  keys = new Map<string, Reference>();
-  answers = new Set<string>();
-  mine: (sender: Bytes) => boolean;
-  constructor(
-    held: readonly Held[],
-    targets: readonly Reference[],
-    mine: (sender: Bytes) => boolean,
-  ) {
-    this.mine = mine;
-    for (const t of targets) this.feed(t);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const h of held) {
-        const known = this.keys.size;
-        this.covers(h);
-        grew ||= this.keys.size > known;
-      }
-    }
-  }
-  get size() {
-    return this.keys.size;
-  }
-  covers(h: Held): boolean {
-    const at = { device: h.sender, name: h.name };
-    if (this.keys.has(refKey(at))) return true;
-    const covered =
-      this.mine(h.sender) &&
-      ((h.thread !== undefined && this.keys.has(refKey(h.thread))) ||
-        (h.re !== undefined &&
-          (this.keys.has(refKey(h.re)) || this.answers.has(idKey(h.re.name)))));
-    if (covered) this.feed(at);
-    return covered;
-  }
-  feed(m: Reference): void {
-    this.keys.set(refKey(m), m);
-    this.answers.add(idKey(answerName(platform, m)));
-  }
-  /** After `m` joined: every row of `held` that names `m`, or a row that joined after it, joins too, as the walk from `m` reaches them. */
-  grow(held: readonly Held[], m: Reference): void {
-    const fresh = new PlainCovered([], [m], this.mine);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const h of held) {
-        const at = { device: h.sender, name: h.name };
-        if (this.keys.has(refKey(at)) || !fresh.covers(h)) continue;
-        this.feed(at);
-        grew = true;
-      }
-    }
-  }
-}
 
 const memberKeys = (c: { members(): Reference[] } | PlainCovered) =>
   (c instanceof PlainCovered ? [...c.keys.values()] : c.members()).map(refKey).sort();

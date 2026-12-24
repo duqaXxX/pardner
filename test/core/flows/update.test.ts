@@ -594,6 +594,18 @@ test("a click when the copy already holds the version tells to restart instead",
   assert.equal(world.updates?.line()?.failure !== null, true, "the page says it too");
 });
 
+test("a click on an offer older than what the copy holds installs nothing and names what it holds", async (t) => {
+  const { world, host } = await updating(t);
+  const list = await offered(world);
+  host.held = "0.3.2";
+  await world.chat.as(OWNER).picks(list.message, VERSION);
+  assert.deepEqual(host.installs, []);
+  assert.equal(
+    world.inChannel().at(-1),
+    "The copy already holds 0.3.2; pardner runs 0.3.0 until it restarts: `/pardner restart`.",
+  );
+});
+
 test("a newer version that came out since the offer is named, and the click installs the one it shows", async (t) => {
   const { world, host, updates } = await updating(t);
   const list = await offered(world);
@@ -623,7 +635,7 @@ const FAILURES = [
   [
     "a folder npm did not name",
     { kind: "failed", failure: { kind: "permission", path: null } },
-    "The update failed: npm may not write to the folder it installs into. pardner keeps running 0.3.0. npm's message is in the log, /fake/logs/pardner.log.",
+    "The update failed: npm may not write where it installs. pardner keeps running 0.3.0. npm's message is in the log, /fake/logs/pardner.log.",
   ],
   [
     "a registry that cannot be reached",
@@ -638,7 +650,7 @@ const FAILURES = [
   [
     "a copy that holds another version",
     { kind: "mismatch", found: "0.2.9" },
-    "npm ended, but the copy now holds 0.2.9 instead of 0.3.1, so pardner does not restart and keeps running 0.3.0. In a terminal, `npm install -g pardner@0.3.0` puts back the version that runs.",
+    "npm ended, but the copy now holds 0.2.9 instead of 0.3.1, so pardner does not restart and keeps running 0.3.0. In a terminal, `npm install -g pardner@0.3.0` puts back the version the copy held.",
   ],
   [
     "a copy left unreadable",
@@ -668,6 +680,29 @@ for (const [name, outcome, sentence] of FAILURES) {
   });
 }
 
+test("the repair of a mismatch never names a version older than the copy held", async (t) => {
+  // The daemon runs 0.2.0 and the copy, installed by hand since, already holds 0.3.0.
+  for (const [found, sentence] of [
+    [
+      "0.2.9",
+      "npm ended, but the copy now holds 0.2.9 instead of 0.3.1, so pardner does not restart and keeps running 0.2.0. In a terminal, `npm install -g pardner@0.3.0` puts back the version the copy held.",
+    ],
+    [
+      null,
+      "npm ended, but the copy's version cannot be read, so pardner does not restart and keeps running 0.2.0. In a terminal, `npm install -g pardner@0.3.0` repairs it.",
+    ],
+  ] as const) {
+    const host = new FakeUpdatesHost();
+    host.installed = "0.2.0";
+    host.held = "0.3.0";
+    host.outcome = { kind: "mismatch", found };
+    const { world } = await updating(t, host);
+    const list = await offered(world);
+    await world.chat.as(OWNER).picks(list.message, VERSION);
+    assert.equal(world.inChannel().at(-1), sentence);
+  }
+});
+
 test("an install that cannot run at all is a failed install", async (t) => {
   const { world, host } = await updating(t);
   host.install = async () => {
@@ -675,7 +710,10 @@ test("an install that cannot run at all is a failed install", async (t) => {
   };
   const list = await offered(world);
   await world.chat.as(OWNER).picks(list.message, VERSION);
-  assert.match(world.inChannel().at(-1) ?? "", /^The update failed: npm ended with status unknown/);
+  assert.match(
+    world.inChannel().at(-1) ?? "",
+    /^The update failed: npm could not be run or was killed/,
+  );
   assert.equal(world.sessions.startsBlocked, false);
   assert.equal(host.heldLocks, 0);
 });

@@ -7,13 +7,29 @@
 import type { Clock } from "../clock.ts";
 import { getLogger } from "../log.ts";
 import type { Declaration } from "../requires.ts";
-import { isNewer } from "../semver.ts";
+import { isNewer, isVersion } from "../semver.ts";
 import { errorName } from "../values.ts";
 import type { NotUpdatable, UpdatableAnswer, UpdateFailure, UpdatesHost } from "./port/updates.ts";
 import * as texts from "./texts.ts";
 import { fill } from "./texts.ts";
 
 export const logger = getLogger("pardner.core.updates");
+
+/** Whether installing `version` moves on from `held`, the version found in its place: false when that is the same or a newer one, true when it cannot be read (a half-written copy, which the install repairs). */
+export function updateNeeded(version: string, held: string | null): boolean {
+  return held === null || !isVersion(held) || isNewer(version, held);
+}
+
+/**
+ * What the words of a failed install name, so that they never advise a version older than the copy
+ * held: `held`, what it held before the install, when that reads as a version, else `running`; and
+ * `puts`, what installing it again puts back.
+ */
+export function repairOf(held: string | null, running: string): { version: string; puts: string } {
+  return held !== null && isVersion(held)
+    ? { version: held, puts: texts.UPDATE_PUTS_HELD }
+    : { version: running, puts: texts.UPDATE_PUTS_RUNNING };
+}
 
 /** A copy that updates outside the chat, and why (a `NotUpdatable` that npm's failure is not). */
 export type Outside = Exclude<NotUpdatable, { readonly kind: "npm" }>;
@@ -410,15 +426,20 @@ export async function checkEvery(options: {
   }
 }
 
-/** Why npm could not say what it was asked, as a clause after a colon. */
-export function whyUnknown(failure: UpdateFailure): string {
+/** Why npm failed, as a clause after a colon: `reading` a version, or `installing` one. A `path` is written as given: a chat escapes it first. */
+export function npmReason(failure: UpdateFailure, doing: "reading" | "installing"): string {
   switch (failure.kind) {
     case "network":
       return texts.UPDATE_WHY_NETWORK;
     case "permission":
-      return texts.UPDATE_WHY_PERMISSION;
+      if (doing === "reading") return texts.UPDATE_WHY_PERMISSION;
+      return failure.path === null
+        ? texts.UPDATE_WHY_NO_WRITE
+        : fill(texts.UPDATE_WHY_NO_WRITE_TO, { path: failure.path });
     case "other":
-      return fill(texts.UPDATE_WHY_STATUS, { status: failure.status ?? "unknown" });
+      return failure.status === null
+        ? texts.UPDATE_WHY_NOT_RUN
+        : fill(texts.UPDATE_WHY_STATUS, { status: failure.status });
   }
 }
 

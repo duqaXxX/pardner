@@ -19,13 +19,12 @@ import { join } from "node:path";
 import { getLogger } from "../log.ts";
 import { type Declaration, readDeclaration } from "../requires.ts";
 import { isVersion } from "../semver.ts";
-import { packageVersion } from "../version.ts";
-import { copyOf } from "./program.ts";
+import { copyOf, copyVersion } from "./program.ts";
 import type { CommandResult, RunAsync } from "./run.ts";
 
 export const logger = getLogger("pardner.host.npm");
 
-export { isNewer, isVersion } from "../semver.ts";
+export { isVersion } from "../semver.ts";
 
 /**
  * Why an npm command failed, from its own words: `network` when it could not reach the registry,
@@ -224,6 +223,6 @@ export async function installVersion(
     );
     return { kind: "failed", failure };
   }
-  const found = packageVersion(join(copy, "package.json"));
+  const found = copyVersion(copy);
   return found === version ? { kind: "installed", version } : { kind: "mismatch", found };
 }

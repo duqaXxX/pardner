@@ -159,7 +159,13 @@ test("an install that leaves another version changes nothing and the daemon keep
   await world.settle();
   assert.equal(
     world.chat.texts(world.channel).at(-1),
-    fill(texts.UPDATE_MISMATCH, { found: "0.0.1", latest: NEWER, installed: RUNNING }),
+    fill(texts.UPDATE_MISMATCH, {
+      found: "0.0.1",
+      latest: NEWER,
+      installed: RUNNING,
+      repair: RUNNING,
+      puts: texts.UPDATE_PUTS_HELD,
+    }),
   );
   assert.equal(world.signals.listenerCount("SIGTERM") > 0, true, "still running");
   assert.equal(await world.stop("SIGTERM"), 0);

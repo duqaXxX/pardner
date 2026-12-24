@@ -9,12 +9,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fromHex, toHex } from "../../../src/chat/relay/hex.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
-import { encodeDeletion } from "../../../src/protocol/deletion.ts";
 import { answerName, decodeMessage, type Reference } from "../../../src/protocol/messages.ts";
 import { KIND_DELETION } from "../../../src/protocol/outbox.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
-import { fill, signedBy } from "../../relay/world.ts";
+import { fill, signedDeletion } from "../../relay/world.ts";
 import { botOn, hex, incarnation, rig, type Submit } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -25,17 +24,12 @@ const idOf = (m: Reference) => toHex(m.device) + toHex(m.name);
 
 /** alice's deletion of `targets` (a channel's when none), placed by the relay. */
 async function erase(r: Rig, n: number, targets: Reference[] = []) {
-  const e = signedBy(
-    r.alice.first,
-    encodeDeletion({
-      channel: r.channel,
-      signerPerson: r.alice.id,
-      signer: r.alice.first.id,
-      name: fill(n, 16),
-      scope: targets.length ? "messages" : "channel",
-      targets,
-    }),
-  );
+  const e = signedDeletion(r.alice.first, {
+    channel: r.channel,
+    signerPerson: r.alice.id,
+    name: fill(n, 16),
+    targets,
+  });
   const answer = await r.as((link) => link.submit(6, e));
   assert.equal((answer as { code: number }).code, 0);
 }

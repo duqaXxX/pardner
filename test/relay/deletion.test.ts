@@ -8,8 +8,6 @@ import assert from "node:assert/strict";
 import { closeSync, existsSync, openSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { encodeDeletion } from "../../src/protocol/deletion.ts";
-import { idKey } from "../../src/protocol/device-log.ts";
 import { changed } from "../../src/relay/directory.ts";
 import {
   DARWIN,
@@ -31,14 +29,15 @@ import {
 import { type Device, hold, settle } from "./session.ts";
 import { platform, track } from "./support.ts";
 import {
-  DEVICE,
+  admit,
   epochEntry,
   fill,
   keyed,
   memberEntry,
   message,
   person,
-  signedBy,
+  secondPerson,
+  signedDeletion,
 } from "./world.ts";
 
 /** The heads a device was given after its first tombstone: none may end at or before the deletion's position (3.6, point 2). */
@@ -219,22 +218,16 @@ test("a target of the other channel is refused: the name is held under its own c
 
 test("c1: a deletion from a device of a person who is not a member of the channel is refused (SD 5.5)", async () => {
   const w = await world();
-  const bob = person();
-  w.journal.append({ kind: 1, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  const bob = secondPerson(w.journal);
   await w.flush();
   const started = await w.restart();
   const own = { device: bob.first.id, name: name(2) };
-  const d = signedBy(
-    bob.first,
-    encodeDeletion({
-      channel: w.channel,
-      signerPerson: bob.id,
-      signer: bob.first.id,
-      name: name(1),
-      scope: "messages",
-      targets: [own],
-    }),
-  );
+  const d = signedDeletion(bob.first, {
+    channel: w.channel,
+    signerPerson: bob.id,
+    name: name(1),
+    targets: [own],
+  });
   assert.equal(started.seq.submit(bob.conn(), DELETION, d.signed, d.sig).code, 1);
   assert.equal(started.journal.placed.length, w.journal.placed.length);
 });
@@ -499,17 +492,11 @@ test(
   DARWIN,
   async () => {
     const w = await world();
-    const bob = person();
-    // A relay enrols one person; a second one is in the journal, as the other tests of channels put her.
-    w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+    const bob = secondPerson(w.journal);
     await w.flush();
     const relay = await started(w.dir);
     const seq = relay.seq;
-    const members = () => seq.channels.get(idKey(w.channel))?.members ?? [];
-    const invite = memberEntry(w.alice, members(), { kind: "add", person: bob.id, role: "member" });
-    assert.equal(seq.submit(w.a, MEMBER, invite.signed, invite.sig).code, 0);
-    const accept = memberEntry(bob, members(), { kind: "accept" });
-    assert.equal(seq.submit(bob.conn(), MEMBER, accept.signed, accept.sig).code, 0);
+    admit(seq, w.channel, w.alice, bob);
     const e = epochEntry(seq, w.channel, { person: w.alice, device: w.alice.first }, [
       w.alice,
       bob,

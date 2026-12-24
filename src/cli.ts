@@ -19,17 +19,23 @@ import {
 } from "./core/instance.ts";
 import { directoryHeld, UpdateUnderWay, updateDirectory, updateLock } from "./core/lock.ts";
 import { stopWaits, threadsAtWork } from "./core/state.ts";
+import { npmReason, repairOf, updateNeeded } from "./core/updates.ts";
 import { answerWizard, type SetupModules } from "./core/wizard.ts";
 import {
   type InstallResult,
   installVersion,
-  isNewer,
   latestVersion,
   type NpmFailure,
   type Refusal,
   updatableCopy,
 } from "./host/npm.ts";
-import { findOnPath, type Program, programOf } from "./host/program.ts";
+import {
+  copyVersion,
+  findOnPath,
+  type Program,
+  programOf,
+  startedAfterReplaced,
+} from "./host/program.ts";
 import { askTerminal, chooseTerminal, isAbort, readLine } from "./host/prompter.ts";
 import { type RelayProgram, relayDirOf, runRelayChild } from "./host/relay-child.ts";
 import { type RunAsync, runAsync, runCommand } from "./host/run.ts";
@@ -37,8 +43,10 @@ import { Launchd } from "./host/service/launchd.ts";
 import { loadedOn } from "./host/service/listing.ts";
 import { RelayLaunchd, type RelayManager, relayJobs } from "./host/service/relay.ts";
 import {
+  type CopyJob,
   type CopyJobs,
   type Report,
+  type Run,
   SERVICE_ACTIONS,
   type ServiceAction,
   type ServiceManager,
@@ -638,6 +646,10 @@ export interface UpdateHost extends RestartHost {
   jobs(): CopyJobs | null;
   /** Runs npm. */
   run: RunAsync;
+  /** Runs a short system command and waits for it: `ps`, which says how old a process is. */
+  system: Run;
+  /** Wall-clock milliseconds, on the scale of a file's change time. */
+  now(): number;
   /** The version of this process, read from its own `package.json` at its start. */
   version(): string;
 }
@@ -646,6 +658,8 @@ export const machineUpdateHost: UpdateHost = {
   ...machineRestartHost,
   jobs: machineJobs,
   run: runAsync,
+  system: runCommand,
+  now: Date.now,
   version: installedVersion,
 };
 
@@ -656,15 +670,7 @@ const failure = (output: Output, sentence: string): number => {
 
 /** Why the latest version is unknown, from what npm failed with. */
 function unknownLatest(why: NpmFailure): string {
-  const reason =
-    why.kind === "network"
-      ? "npm could not reach the registry"
-      : why.kind === "permission"
-        ? "npm may not read what it needs"
-        : why.status === null
-          ? "npm could not be run"
-          : `npm ended with status ${why.status}`;
-  return `the latest version is unknown: ${reason}.`;
+  return `the latest version is unknown: ${npmReason(why, "reading")}.`;
 }
 
 /** Why the copy is not one `update` replaces. */
@@ -681,40 +687,109 @@ function notUpdated(refusal: Refusal): string {
   }
 }
 
-/** The sentence for an install that did not leave the version asked, or null when it did. */
-function installFailed(result: InstallResult, running: string, latest: string): string | null {
+/**
+ * The sentence for an install that did not leave the version asked, or null when it did; `held` is
+ * what the copy held before it, `running` the version of this process.
+ */
+function installFailed(
+  result: InstallResult,
+  held: string | null,
+  running: string,
+  latest: string,
+): string | null {
   switch (result.kind) {
     case "installed":
       return null;
-    case "mismatch":
+    case "mismatch": {
+      const { version, puts } = repairOf(held, running);
       return result.found === null
-        ? `npm ended, but the copy's version cannot be read, so nothing was restarted; the services keep running ${running}. \`npm install -g pardner@${running}\` repairs it.`
-        : `npm ended, but the copy now holds ${result.found} instead of ${latest}, so nothing was restarted; the services keep running ${running}. \`npm install -g pardner@${running}\` puts back the version that runs.`;
-    case "failed": {
-      const why = result.failure;
-      const reason =
-        why.kind === "network"
-          ? "npm could not reach the registry"
-          : why.kind === "permission"
-            ? why.path === null
-              ? "npm may not write where it installs"
-              : `npm may not write to ${why.path}`
-            : why.status === null
-              ? "npm could not be run"
-              : `npm ended with status ${why.status}`;
-      return `the update failed: ${reason}. Nothing was restarted.`;
+        ? `npm ended, but the copy's version cannot be read, so nothing was restarted: the services keep running the version they started with. \`npm install -g pardner@${version}\` repairs it.`
+        : `npm ended, but the copy now holds ${result.found} instead of ${latest}, so nothing was restarted: the services keep running the version they started with. \`npm install -g pardner@${version}\` puts back ${puts}.`;
     }
+    case "failed":
+      return `the update failed: ${npmReason(result.failure, "installing")}. Nothing was restarted.`;
   }
 }
 
 const instanceName = (instance: string | null): string => instance ?? "the default instance";
 
+/** A service loaded from the copy as an update restarts it; a daemon carries the instance whose `state.json` says what its stop waits for. */
+type Restartable = Pick<CopyJob, "title" | "pid" | "running"> & {
+  readonly instance?: Instance;
+  restart(): Report | undefined;
+};
+
+/** How `update` restarts: `cut` after `Restart now`, `yes` without asking, `installed` when this command did the install. */
+interface Restarts {
+  readonly cut: boolean;
+  readonly yes: boolean;
+  readonly installed: boolean;
+  /** Whether the process `pid` certainly started after the copy was replaced, and so runs it. */
+  readonly startedSince: (pid: number) => boolean;
+}
+
+/**
+ * What one service gets, decided with the update lock held: the restart is sent here and reported;
+ * `waits` leaves a stop to its work; `none` is a service with nothing that runs the old code; a
+ * function cuts the process read here, and runs once the lock is free.
+ */
+function underLock(
+  service: Restartable,
+  how: Restarts,
+  host: RestartHost,
+): Report | undefined | "waits" | "none" | (() => void | Promise<void>) {
+  const found = service.instance === undefined ? null : workIn(service.instance, host);
+  // After an install of our own a service listed with a process gets the restart as ever, with
+  // nothing to look at first.
+  const asListed = how.installed && service.pid !== null;
+  if (asListed && (found === null || (!how.cut && found.waitingPid === null))) {
+    return service.restart();
+  }
+  const now = service.running();
+  if ("failure" in now) return { code: 1, out: [], err: [now.failure] };
+  const { pid } = now;
+  // With no process, its next start is on the new copy.
+  if (pid === null && !asListed) return "none";
+  // When another update installed, a process runs the old code unless it started after the copy
+  // was replaced: a new pid alone does not say so, a restart may have come before the install.
+  if (!how.installed && pid !== null && how.startedSince(pid)) return "none";
+  if (found !== null && pid !== null) {
+    if (how.cut) return () => cutRestart(pid, host);
+    if (stopWaits(found, pid)) {
+      // `--yes` cuts a stop that already waited, after an install of our own alone.
+      return how.installed && how.yes ? () => host.signal(pid) : "waits";
+    }
+  }
+  return service.restart();
+}
+
+/**
+ * What the sentences say of running turns when `services` are restarted; null when none is a
+ * daemon, the one kind that has turns.
+ */
+function waitWords(services: readonly Restartable[]) {
+  if (!services.some((service) => service.instance !== undefined)) return null;
+  return services.every((service) => service.instance !== undefined)
+    ? {
+        sentence: " Running turns finish first.",
+        clause: ": running turns finish first",
+        cutClause: ": the work is cut and resumed after the restart",
+      }
+    : {
+        sentence: " Running turns finish first on the instances; the others restart at once.",
+        clause: ": running turns finish first on the instances",
+        cutClause: ": the work on the instances is cut and resumed after the restart",
+      };
+}
+
 /**
  * Answers `pardner update`: `--check` prints the installed and the latest version; otherwise
  * checks that this copy is the one `npm install -g` replaces, asks (unless `--yes`), takes the
- * machine's update lock, installs the latest version, checks the copy now holds it, and sends the
- * restart to every service running this copy. Returns the exit status: 0 when it updated or had
- * nothing to do, 1 when it failed.
+ * machine's update lock, and looks again at what the copy holds: it installs the latest version,
+ * checks the copy now holds it and sends the restart to every service running this copy, or, when
+ * another update brought that version or a newer one meanwhile, installs nothing and restarts the
+ * services whose process did not start after the copy was replaced. Returns the exit status: 0
+ * when it updated or had nothing to do, 1 when it failed.
  */
 export async function answerUpdate(
   invocation: Extract<Invocation, { kind: "update" }>,
@@ -734,62 +809,47 @@ export async function answerUpdate(
   if ("refusal" in updatable) return failure(output, notUpdated(updatable.refusal));
   const latest = await latestVersion(host.run);
   if ("failure" in latest) return failure(output, unknownLatest(latest.failure));
-  if (!isNewer(latest.version, running)) {
+  if (!updateNeeded(latest.version, running)) {
     output.out(`pardner ${running} is already the latest version.\n`);
     return 0;
   }
   const listing = host.service(DEFAULT_INSTANCE)?.instances() ?? { rows: [], refused: [] };
   if ("failure" in listing) return failure(output, listing.failure);
-  const jobs = host.jobs()?.runningOn(updatable.copy) ?? [];
+  const jobs = host.jobs()?.jobsOn(updatable.copy) ?? [];
   if ("failure" in jobs) return failure(output, jobs.failure);
-  // The daemons and the other jobs that run this copy, each with how it is restarted. A daemon
+  // The daemons and the other jobs loaded from this copy, each with how it is restarted. A daemon
   // waits for its running turns, or is cut when the owner says so; another job restarts at once.
   let cut = false;
-  const live = loadedOn(listing.rows, updatable.copy).filter((row) => row.pid !== null);
-  const daemons = live.map((row) => ({
-    title: instanceName(row.instance),
-    restart: async (): Promise<Report | "waits" | undefined> => {
-      const manager = host.service({ name: row.instance });
-      // A stop that already waits takes the new version when it ends; `--yes` restarts as ever.
-      const found = workIn({ name: row.instance }, host);
-      if (!cut && (invocation.yes || found.waitingPid === null)) return manager?.restart();
-      // Read now, after the install: a pid read before it may be another process's by this time.
-      const pid = manager?.runningPid() ?? null;
-      if (cut && pid !== null) {
-        await cutRestart(pid, host);
-        return { code: 0, out: [], err: [] };
-      }
-      return stopWaits(found, pid) ? "waits" : manager?.restart();
-    },
-  }));
-  const restarts = [...daemons, ...jobs];
-  const wait =
-    daemons.length === 0
-      ? null
-      : jobs.length === 0
-        ? {
-            sentence: " Running turns finish first.",
-            clause: ": running turns finish first",
-            cutClause: ": the work is cut and resumed after the restart",
-          }
-        : {
-            sentence: " Running turns finish first on the instances; the others restart at once.",
-            clause: ": running turns finish first on the instances",
-            cutClause: ": the work on the instances is cut and resumed after the restart",
-          };
+  const daemons = loadedOn(listing.rows, updatable.copy).map(({ instance, pid }) => {
+    const manager = host.service({ name: instance });
+    return {
+      title: instanceName(instance),
+      instance: { name: instance },
+      pid,
+      running: () => manager?.running() ?? { pid: null },
+      restart: () => manager?.restart(),
+    };
+  });
+  // One with no process now may have one once the lock is held; the question names the others.
+  const restarts: readonly Restartable[] = [...daemons, ...jobs];
+  const listed = restarts.filter((service) => service.pid !== null);
   output.out(
     `Update pardner ${running} → ${latest.version} · What changed: ${changelogOf(latest.version)}\n`,
   );
   output.out(
     restarts.length === 0
       ? "No service runs this copy: it is installed and nothing restarts.\n"
-      : `It restarts: ${restarts.map((job) => job.title).join(", ")}.${wait?.sentence ?? ""}\n`,
+      : listed.length === 0
+        ? "No service runs this copy now: it is installed, and a service that starts meanwhile is restarted.\n"
+        : `It restarts: ${listed.map((job) => job.title).join(", ")}.${waitWords(listed)?.sentence ?? ""}\n`,
   );
   if (!invocation.yes) {
     if (!host.interactive()) {
       return failure(output, "there is no terminal to ask on; --yes updates without asking.");
     }
-    const asked: Restarted[] = live.map((row) => [{ name: row.instance }, row.pid]);
+    const asked: Restarted[] = daemons
+      .filter((daemon) => daemon.pid !== null)
+      .map(({ instance, pid }) => [instance, pid]);
     const choice = /^y(es)?$/i.test(await reply(host, "Update? [y/N] "))
       ? await askRestart(asked, host)
       : "cancel";
@@ -809,42 +869,82 @@ export async function answerUpdate(
     }
     throw error;
   }
+  // The version another update left in the copy; null when this command installs.
+  let held: string | null = null;
+  let steps: { title: string; step: ReturnType<typeof underLock> }[];
   try {
-    output.out(`Installing pardner ${latest.version}…\n`);
-    const installed = await installVersion(host.run, updatable.copy, latest.version);
-    const refusal = installFailed(installed, running, latest.version);
-    if (refusal !== null) return failure(output, refusal);
+    // (sync) The question may have waited for hours. Nothing is awaited between this read of the
+    // copy and the start of npm.
+    const found = copyVersion(updatable.copy);
+    if (updateNeeded(latest.version, found)) {
+      output.out(`Installing pardner ${latest.version}…\n`);
+      const installed = await installVersion(host.run, updatable.copy, latest.version);
+      const refusal = installFailed(installed, found, running, latest.version);
+      if (refusal !== null) return failure(output, refusal);
+    } else {
+      held = found;
+      output.out(
+        `pardner ${held} is already installed: another update came first, so nothing was installed.\n`,
+      );
+    }
+    const startedSince = (pid: number) =>
+      startedAfterReplaced(host.system, pid, updatable.copy, host.now);
+    const how = { cut, yes: invocation.yes, installed: held === null, startedSince };
+    // The restarts go out with the lock held, so a second terminal comes after them: it finds each
+    // stop waiting, or a process started after the copy was replaced. One case is left: before a
+    // daemon has written that its stop waits, a few milliseconds, a second signal cuts its work,
+    // which the next start takes up again. A cut pauses a second, and a daemon already back starts
+    // no session under the lock: it waits for the release.
+    steps = restarts.map((service) => ({
+      title: service.title,
+      step: underLock(service, how, host),
+    }));
   } finally {
     await lock.release();
   }
   const sent: string[] = [];
   const left: string[] = [];
   let code = 0;
-  for (const job of restarts) {
-    const report = await job.restart();
-    if (report === "waits") {
-      left.push(job.title);
-    } else if (report === undefined || report.code !== 0) {
+  for (const { title, step } of steps) {
+    if (step === "none") continue;
+    if (step === "waits") {
+      left.push(title);
+    } else if (typeof step === "function") {
+      await step();
+      sent.push(title);
+    } else if (step === undefined || step.code !== 0) {
       code = 1;
-      for (const line of report?.err ?? []) output.err(`${job.title}: ${line}\n`);
+      for (const line of step?.err ?? []) output.err(`${title}: ${line}\n`);
     } else {
-      sent.push(job.title);
+      sent.push(title);
     }
   }
   // The clause is about the daemons: none of it holds when none was sent the restart.
   const toDaemons = daemons.some((daemon) => sent.includes(daemon.title));
-  const clause = toDaemons ? (cut ? wait?.cutClause : wait?.clause) : undefined;
-  output.out(
-    restarts.length === 0
-      ? `Installed pardner ${latest.version}. No service runs this copy, so nothing was restarted.\n`
-      : sent.length === 0
-        ? `Installed pardner ${latest.version}.\n`
-        : `Installed pardner ${latest.version}. Sent the restart to ${joined(sent)}${clause ?? ""}.\n`,
+  const wait = waitWords(
+    restarts.filter((service) => service.pid !== null || sent.includes(service.title)),
   );
+  const clause = toDaemons ? (cut ? wait?.cutClause : wait?.clause) : undefined;
+  const sentence = sent.length === 0 ? null : `Sent the restart to ${joined(sent)}${clause ?? ""}.`;
+  if (held === null) {
+    // Said of a copy no service ran at the listing and none came up on since.
+    const unused = listed.length === 0 && sent.length === 0 && left.length === 0 && code === 0;
+    output.out(
+      unused
+        ? `Installed pardner ${latest.version}. No service runs this copy, so nothing was restarted.\n`
+        : `Installed pardner ${latest.version}.${sentence === null ? "" : ` ${sentence}`}\n`,
+    );
+  } else if (sentence !== null) {
+    output.out(`${sentence}\n`);
+  }
   if (left.length > 0) {
     output.out(
-      `The restart of ${joined(left)} still waits: it starts pardner ${latest.version}.\n`,
+      `The restart of ${joined(left)} still waits: it starts pardner ${held ?? latest.version}.\n`,
     );
+  }
+  // Said only when every service answered and none is left on the old code.
+  if (held !== null && code === 0 && sent.length === 0 && left.length === 0) {
+    output.out("No service of this copy still runs the older version.\n");
   }
   return code;
 }

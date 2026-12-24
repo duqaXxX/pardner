@@ -721,3 +721,114 @@ test(
     assert.equal(world.session(ref).settings().model, "big");
   },
 );
+
+// What turns reported of the effort is about the model that ran them (#692).
+
+/** The effort line of the thread's `/status`, undefined when it shows none. */
+const effortLine = async (world: HoldWorld, ref: ThreadRef) =>
+  (await world.session(ref).status()).split("\n").find((line) => line.startsWith("Effort: "));
+const effortOf = (value: string) => `Effort: ${ticked(value)}`;
+
+/** The two ways a session's model changes: the owner's `/model`, and the agent saying so. */
+const MODEL_CHANGES: readonly (readonly [
+  string,
+  (world: HoldWorld, agent: ModeAgent, ref: ThreadRef) => Promise<void>,
+])[] = [
+  [
+    "/model typed",
+    async (world, _agent, ref) => {
+      await world.says("/model big", ref.thread);
+      await world.settle();
+    },
+  ],
+  [
+    "model_changed from the agent",
+    async (world, agent) => {
+      agent.sessions.at(-1)?.emit({ type: "model_changed", model: "big-2" });
+      await world.settle();
+    },
+  ],
+];
+
+/** A turn of the thread's process reports the level it ran at. */
+async function observed(world: HoldWorld, agent: ModeAgent, level: string | null): Promise<void> {
+  agent.sessions.at(-1)?.emit({ type: "effort_observed", level });
+  await world.settle();
+}
+
+for (const [way, change] of MODEL_CHANGES) {
+  test(
+    `a model without effort left by ${way}: /status shows the default's word`,
+    LIMIT,
+    async (t) => {
+      const { world, agent } = await worldOf(t);
+      world.useDefaults({ model: "small" });
+      const ref = await world.opened("hello");
+      assert.equal(await effortLine(world, ref), effortOf("not supported"));
+      await change(world, agent, ref);
+      assert.equal(await effortLine(world, ref), effortOf("standard"));
+    },
+  );
+
+  test(`the level a turn ran at is gone after ${way}`, LIMIT, async (t) => {
+    const { world, agent } = await worldOf(t);
+    world.useDefaults({ model: "small" });
+    const ref = await world.opened("hello");
+    await observed(world, agent, "full");
+    assert.equal(await effortLine(world, ref), effortOf("standard (full)"));
+    await change(world, agent, ref);
+    assert.equal(await effortLine(world, ref), effortOf("standard"));
+  });
+
+  test(`with no word for the default, ${way} leaves no effort to show`, LIMIT, async (t) => {
+    const { world, agent } = await worldOf(t, { effortDefault: null });
+    world.useDefaults({ model: "small" });
+    const ref = await world.opened("hello");
+    assert.equal(await effortLine(world, ref), effortOf("not supported"));
+    await change(world, agent, ref);
+    assert.equal(await effortLine(world, ref), undefined, "unknown, not `default`");
+  });
+
+  test(`a fixed effort is shown again after ${way}`, LIMIT, async (t) => {
+    const { world, agent } = await worldOf(t);
+    const ref = await world.opened("hello");
+    await world.says("/effort full", ref.thread);
+    await world.settle();
+    await observed(world, agent, null);
+    assert.equal(await effortLine(world, ref), effortOf("not supported"));
+    await change(world, agent, ref);
+    assert.equal(await effortLine(world, ref), effortOf("full"));
+  });
+}
+
+test("/model typed during a turn clears what that turn said of the effort", LIMIT, async (t) => {
+  const { world, agent } = await worldOf(t);
+  world.useDefaults({ model: "small" });
+  const ref = await world.opened("hello");
+  agent.next(say("Working"), hold());
+  await world.says("work", ref.thread);
+  await world.settle();
+  const typed = world.says("/model big", ref.thread);
+  await world.settle();
+  agent.sessions[0]?.release();
+  await typed;
+  await world.settle();
+  assert.equal(await effortLine(world, ref), effortOf("standard"));
+});
+
+test("a /model that changes nothing keeps what a turn said of the effort", LIMIT, async (t) => {
+  const { world, agent } = await worldOf(t);
+  const ref = await world.opened("hello");
+  await world.says("/model small", ref.thread); // the owner's own choice from here on
+  await world.says("again", ref.thread);
+  await world.settle();
+  assert.equal(await effortLine(world, ref), effortOf("not supported"));
+  await world.says("/model small", ref.thread); // the same again: nothing is set
+  await world.settle();
+  assert.equal(await effortLine(world, ref), effortOf("not supported"));
+  agent.modelFails = new Error("the agent did not take the model");
+  await world.says("/model big", ref.thread);
+  await world.settle();
+  assert.deepEqual(agent.recorded.at(-1)?.models, ["small", "big"], "tried, and failed");
+  assert.equal(await effortLine(world, ref), effortOf("not supported"));
+});

@@ -115,7 +115,7 @@ version it knows only when that is `expect`; with no `expect`, a different one o
 installs nothing and answers the state with `outcome` `stale`. No field of the request names a version, so a
 request that waited while the bot was down cannot install a version the owner did not see. Otherwise it makes
 the checks a click on the offer makes (an update under way, a stop under way, the machine's update lock, the
-copy, a service, a relay on the copy, a copy that already holds the version) and answers with the state and an `outcome`: `started`,
+copy, a service, a relay on the copy, a copy that already holds the version or a newer one) and answers with the state and an `outcome`: `started`,
 or `refused` with a `why` (`under-way`, `draining`, `elsewhere`, `already-runs`, `outside`, `unknown`,
 `not-a-service`, `by-hand`, `by-hand-unlisted`, `copy-holds`) and the sentence of that refusal as `/pardner update` words it. After `started` the install goes on
 as steps 1 to 3 above describe, with no offer to rewrite and no restart notice recorded, so the app is left to
@@ -228,9 +228,13 @@ Nothing changes and the old version keeps running. The offer becomes the sentenc
 | What happened | What it says |
 |---|---|
 | npm could not reach the registry | ``The update failed: npm could not reach the registry. pardner keeps running <installed>; try the update again.`` |
-| npm may not write to the prefix | `The update failed: npm may not write to <folder>. pardner keeps running <installed>. npm's message is in the log, <log>.` |
+| npm may not write to the prefix | `The update failed: npm may not write to <folder>. pardner keeps running <installed>. npm's message is in the log, <log>.` When npm names no folder: `npm may not write where it installs`. |
 | npm ended with another status | `The update failed: npm ended with status <code>. pardner keeps running <installed>. npm's message is in the log, <log>.` |
-| npm ended well but the copy holds another version, or none that can be read | pardner does not restart and names the command that puts back the version that runs, `npm install -g pardner@<installed>` |
+| npm could not be started, or was killed | `The update failed: npm could not be run or was killed. pardner keeps running <installed>. npm's message is in the log, <log>.` |
+| npm ended well but the copy holds another version, or none that can be read | pardner does not restart and names a command, `npm install -g pardner@<version>`: the version the copy held before the install, or the one that runs when that could not be read, so it never goes below what the copy held |
+
+`pardner update` in a terminal gives the same reason, as `pardner update: the update failed: <reason>. Nothing
+was restarted.`
 
 npm's own message goes to the log (`~/Library/Logs/pardner/pardner.log` for the default
 instance), never to the chat. The machine runs one update at a time (a lock in
@@ -275,10 +279,35 @@ copy's `package.json` again, and sends the restart to every running service of t
 after its running turns finish, or cuts them when you say so (see
 [below](#a-restart-from-a-terminal-with-work-running)). The relay services whose entry is in that copy get a `SIGTERM` too,
 at once, and `launchd` starts them again; the "It restarts:" line names them ("the default relay",
-"relay `mini`"), and each failure line on stderr starts with the name of the service it is about. It needs no service: with none running the copy, it ends with
+"relay `mini`"), and each failure line on stderr starts with the name of the service it is about. The line names the services that run a process at that moment; one that has a process only after the install gets the restart too and is named by `Sent the restart to <names>`. It needs no service: with none running the copy, it ends with
 `No service runs this copy, so nothing was restarted.` once installed. It takes no `--instance`,
 since it is about a copy. It exits with 0 when it updated or had nothing to do and with 1 when it
 failed or could not tell.
+
+The question can wait for hours, so `update` reads the version the copy holds again once it has the
+machine's update lock. When the copy then holds the version the question named, or a newer one
+(another update installed it: from the app or the chat, from another `pardner update`, or
+`npm install -g` by hand), it installs nothing and says
+`pardner <held> is already installed: another update came first, so nothing was installed.`
+It then restarts what still runs the older code: every service of the copy whose process did not
+start after the copy was replaced. That takes in a daemon that restarted by itself while the question
+waited, before the newer version arrived, and a service that had no process then and has one now.
+pardner compares the process's age, which `ps` gives in whole seconds, with the change time of the
+copy's `package.json`; when it cannot tell, or the two are about a second apart, it restarts.
+
+- A service whose process started after the copy was replaced, or that runs none now, gets nothing,
+  also after `r`.
+- A daemon whose restart already waits for its work gets nothing, also with `--yes`, and is named:
+  `The restart of <names> still waits: it starts pardner <held>.` An `r` cuts it like the others.
+- Every other one is restarted as after an install, and named by `Sent the restart to <names>`.
+- With nothing left to restart it says `No service of this copy still runs the older version.`
+
+When the service manager cannot say which process a service runs, that service is sent nothing, the
+reason goes to stderr under its name and the command exits with 1. The restarts that wait for running
+turns are sent while the lock is still held, so that a second terminal comes after them, and the cuts
+after it is released. A second terminal that reads in the few milliseconds before a daemon writes that
+its restart waits sends it a second signal, which cuts the work; the daemon takes it up again when it
+starts.
 
 To update by hand, `npm install -g pardner@latest` then `pardner service restart` for each
 instance on the copy works as before.

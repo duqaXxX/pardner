@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { fill } from "../../relay/world.ts";
+import { random } from "../../support/random.ts";
 import { open, type Screens, session, settle, text } from "./channel-view-rig.ts";
-import { random } from "./whole-threads-histories.ts";
 import { bare, type Put, type World, world } from "./whole-threads-world.ts";
 
 const FROM = Number(process.env.PARDNER_SEEDS_FROM ?? 1);

@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   checkEvery,
+  npmReason,
+  repairOf,
   sharedCopyLine,
   UPDATE_CHECK_SECONDS,
   UPDATE_RETRY_LIMIT,
   UPDATE_RETRY_SECONDS,
   Updates,
-  whyUnknown,
+  updateNeeded,
 } from "../../src/core/updates.ts";
 import type { Declaration } from "../../src/requires.ts";
 import { AsyncEvent, FakeClock } from "../support/fake-clock.ts";
@@ -425,11 +427,67 @@ test("the instances that restart with this one are named", () => {
   );
 });
 
-test("why npm could not say is worded as the terminal words it", () => {
-  assert.equal(whyUnknown({ kind: "network" }), "npm could not reach the registry");
-  assert.equal(whyUnknown({ kind: "permission", path: null }), "npm may not read what it needs");
-  assert.equal(whyUnknown({ kind: "other", status: 3 }), "npm ended with status 3");
-  assert.equal(whyUnknown({ kind: "other", status: null }), "npm ended with status unknown");
+// The terminal and the chat both read these: each frames the clause in its own sentence.
+const REASONS = [
+  [{ kind: "network" }, "npm could not reach the registry", "npm could not reach the registry"],
+  [
+    { kind: "permission", path: "/p/lib/node_modules" },
+    "npm may not read what it needs",
+    "npm may not write to /p/lib/node_modules",
+  ],
+  [
+    { kind: "permission", path: null },
+    "npm may not read what it needs",
+    "npm may not write where it installs",
+  ],
+  [{ kind: "other", status: 3 }, "npm ended with status 3", "npm ended with status 3"],
+  [{ kind: "other", status: 0 }, "npm ended with status 0", "npm ended with status 0"],
+  [
+    { kind: "other", status: null },
+    "npm could not be run or was killed",
+    "npm could not be run or was killed",
+  ],
+] as const;
+
+test("why npm failed is one clause, for reading a version and for installing one", () => {
+  for (const [failure, reading, installing] of REASONS) {
+    assert.equal(npmReason(failure, "reading"), reading);
+    assert.equal(npmReason(failure, "installing"), installing);
+  }
+});
+
+test("a failed install's words name the version the copy held when it reads, else the one that runs", () => {
+  const runs = "the version that runs";
+  const copyHeld = "the version the copy held";
+  for (const [held, version, puts] of [
+    ["0.3.0", "0.3.0", copyHeld],
+    ["0.3.2", "0.3.2", copyHeld],
+    ["0.2.9", "0.2.9", copyHeld],
+    ["0.3.1-beta.1", "0.3.1-beta.1", copyHeld],
+    [null, "0.3.0", runs],
+    ["", "0.3.0", runs],
+    ["1.0.0; rm -rf x", "0.3.0", runs],
+  ] as const) {
+    assert.deepEqual(repairOf(held, "0.3.0"), { version, puts }, String(held));
+  }
+});
+
+test("a version is installed when it moves on from the one found, or when that one cannot be read", () => {
+  const cases: Array<[asked: string, held: string | null, needed: boolean]> = [
+    ["0.3.1", "0.3.0", true],
+    ["0.3.1", "0.3.1", false],
+    ["0.3.1", "0.3.2", false],
+    ["0.3.10", "0.3.9", true],
+    ["0.3.1", "0.3.1-rc.1", true],
+    ["0.3.1-rc.1", "0.3.1", false],
+    // A half-written copy: the install repairs it.
+    ["0.3.1", null, true],
+    ["0.3.1", "", true],
+    ["0.3.1", "not a version", true],
+  ];
+  for (const [asked, held, needed] of cases) {
+    assert.equal(updateNeeded(asked, held), needed, `${asked} over ${held}`);
+  }
 });
 
 // ---- what the newer version declares it needs of the other parts

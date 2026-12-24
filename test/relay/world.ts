@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { type Deletion, encodeDeletion } from "../../src/protocol/deletion.ts";
 import {
   type DeviceEntry,
   type DeviceKeys,
@@ -25,6 +26,7 @@ import { encodeMemberEntry, type MemberEntry } from "../../src/protocol/member-l
 import { type MessageHeader, sealMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { relayPublicKey, relaySigner } from "../../src/relay/directory.ts";
+import type { Journal } from "../../src/relay/journal.ts";
 import { Code, type Conn, type Fetched, type Read, Sequence } from "../../src/relay/sequence.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { tempDirSync } from "../support/temp.ts";
@@ -54,6 +56,18 @@ export function signedBy(by: Keyed, bytes: Bytes) {
   const sig = platform.sign(by.sign, bytes);
   assert.ok(sig.ok);
   return { signed: bytes, sig: sig.value };
+}
+
+/**
+ * A deletion signed by `by`, as a `submit` frame carries it: of its targets, or of the channel when there are none.
+ * `signer` and `scope` follow from `by` and the targets unless `d` says otherwise.
+ */
+export function signedDeletion(
+  by: Keyed,
+  d: Pick<Deletion, "channel" | "signerPerson" | "name" | "targets"> & Partial<Deletion>,
+) {
+  const scope = d.targets.length > 0 ? "messages" : "channel";
+  return signedBy(by, encodeDeletion({ signer: by.id, scope, ...d }));
 }
 
 /** A person: a first device, a recovery key, and the entries that extend its log as the relay holds it. */
@@ -108,6 +122,27 @@ export function memberEntry(by: Person, log: { id: Bytes }[], body: Record<strin
       signerDevice: by.first.id,
     } as unknown as MemberEntry),
   );
+}
+
+/**
+ * A second person, her log written into the journal as a relay holding two persons would have it: a relay enrols one, so
+ * only a start after this knows her.
+ */
+export function secondPerson(journal: Journal, other = person()): Person {
+  const { signed, sig } = other.genesis;
+  journal.append({ kind: DEVICE, signed, sig });
+  return other;
+}
+
+/** `other`, whose log `seq` holds, made a member of `channel`: `owner` invites her and she accepts. */
+export function admit(seq: Sequence, channel: Bytes, owner: Person, other: Person) {
+  const place = (by: Person, body: Record<string, unknown>) => {
+    const members = seq.channels.get(idKey(channel))?.members ?? [];
+    const e = memberEntry(by, members, body);
+    assert.equal(seq.submit(by.conn(), MEMBER, e.signed, e.sig).code, Code.accepted);
+  };
+  place(owner, { kind: "add", person: other.id, role: "member" });
+  place(other, { kind: "accept" });
 }
 
 /**

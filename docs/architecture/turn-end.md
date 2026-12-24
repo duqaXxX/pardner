@@ -90,10 +90,12 @@ agent's word for it (`Capabilities.effortDefault`; Claude: `auto`) in `TurnEndFi
 the observed level in `TurnEndFields.effortObserved`, which the turn-end message draws as
 `auto (medium)`, as the terminal's `/effort` reads `auto (currently medium)`. Once a turn has
 reported that the model takes no effort (`effort_observed` with a null level), the turn-end message shows
-`not supported` (`texts.EFFORT_NOT_SUPPORTED`) whatever the setting, until a turn reports a level
-or a command changes the effort or the model. An agent with no default word shows the observed level
-alone, left out until reported, unless the daemon itself just set a stored level, and `not supported` once a
-turn reports a model that takes none. The limits come from the agent (`AgentBackend.usageLimits`, present with the
+`not supported` (`texts.EFFORT_NOT_SUPPORTED`) whatever the setting, until a turn reports a level,
+a command changes the effort or the model, or the agent changes the model (`model_changed`). A change
+of model clears the observed level too: the setting alone shows until a turn reports on the new one.
+An agent with no default word shows the observed level alone, left out until reported, unless the daemon
+itself just set a stored level, and `not supported` once a turn reports a model that takes none.
+The limits come from the agent (`AgentBackend.usageLimits`, present with the
 capability `usageLimits`); for Claude they are read on a session of its own. The read asks the SDK's
 structured usage request first (`ClaudeSession.usageStructured`, no model turn, checked by
 `usage-structured.ts`): the percent is the request's `utilization` and the reset the date of its `resets_at`.

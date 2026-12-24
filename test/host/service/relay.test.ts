@@ -5,21 +5,21 @@
  * temporary home, and the real `plutil` lints it where it exists.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runCommand } from "../../../src/host/run.ts";
+import { agentLogPath, agentPlistPath } from "../../../src/host/service/launch-agent.ts";
 import { Launchd } from "../../../src/host/service/launchd.ts";
 import {
+  RELAY,
   RelayLaunchd,
   relayCopyOf,
   relayJobs,
   relayLabelOf,
-  relayLogPath,
   relayPlistFor,
-  relayPlistPath,
 } from "../../../src/host/service/relay.ts";
+import { home } from "../../support/launch-agent.ts";
 import { machineOf } from "../../support/relay-machine.ts";
 
 const UID = 501;
@@ -30,12 +30,6 @@ const PROGRAM = {
 const DIRECTORY = "/Us" + "ers/alice/.local/share/pardner-relay";
 const COPY = "/Us" + "ers/alice/.local/lib/node_modules/pardner";
 
-function home(t: { after(fn: () => void): void }): string {
-  const path = mkdtempSync(join(tmpdir(), "pardner-test-relay-service-"));
-  t.after(() => rmSync(path, { recursive: true, force: true }));
-  return path;
-}
-
 const relay = (path: string, run: ReturnType<typeof machineOf>, instance: string | null = null) =>
   new RelayLaunchd({ home: path, uid: UID, instance, run });
 
@@ -43,16 +37,16 @@ test("the names hold per instance, and share no prefix with the daemon's", () =>
   assert.equal(relayLabelOf(null), "local.pardner-relay");
   assert.equal(relayLabelOf("mini"), "local.pardner-relay.mini");
   assert.equal(
-    relayPlistPath("/h", "mini"),
+    agentPlistPath(RELAY, "/h", "mini"),
     "/h/Library/LaunchAgents/local.pardner-relay.mini.plist",
   );
-  assert.equal(relayLogPath("/h", null), "/h/Library/Logs/pardner/pardner.relay.log");
-  assert.equal(relayLogPath("/h", "mini"), "/h/Library/Logs/pardner/pardner.relay.mini.log");
+  assert.equal(agentLogPath(RELAY, "/h", null), "/h/Library/Logs/pardner/pardner.relay.log");
+  assert.equal(agentLogPath(RELAY, "/h", "mini"), "/h/Library/Logs/pardner/pardner.relay.mini.log");
   assert.ok(!relayLabelOf(null).startsWith("local.pardner."));
 });
 
 test("the plist runs the entry as serve on the directory and the address, kept alive, logging to the relay's file", () => {
-  const log = relayLogPath("/h", "mini");
+  const log = agentLogPath(RELAY, "/h", "mini");
   assert.equal(
     relayPlistFor(PROGRAM, DIRECTORY, "0.0.0.0:7443", log, "mini"),
     `<?xml version="1.0" encoding="UTF-8"?>
@@ -101,24 +95,24 @@ test("install writes the plist, lints it and loads it, and says where the log is
   const path = home(t);
   const run = machineOf(path, []);
   const report = relay(path, run, "mini").install(PROGRAM, DIRECTORY, "127.0.0.1:7443");
-  const file = relayPlistPath(path, "mini");
+  const file = agentPlistPath(RELAY, path, "mini");
   assert.equal(report.code, 0);
   assert.equal(
     readFileSync(file, "utf8"),
-    relayPlistFor(PROGRAM, DIRECTORY, "127.0.0.1:7443", relayLogPath(path, "mini"), "mini"),
+    relayPlistFor(PROGRAM, DIRECTORY, "127.0.0.1:7443", agentLogPath(RELAY, path, "mini"), "mini"),
   );
   assert.deepEqual(
     run.calls.map((call) => [call.command, ...call.args]),
     [
       ["launchctl", "list"],
-      ["plutil", "-lint", file],
+      ["plutil", "-lint", `${file}.${process.pid}.tmp`],
       ["launchctl", "bootstrap", `gui/${UID}`, file],
     ],
   );
   assert.deepEqual(report.out, [
     `Wrote ${file}.`,
     "Loaded local.pardner-relay.mini: the relay starts now and at every login.",
-    `Log: ${relayLogPath(path, "mini")}`,
+    `Log: ${agentLogPath(RELAY, path, "mini")}`,
     "Whether it serves is in the log: look for `listening on port <n>`.",
   ]);
   assert.ok(existsSync(join(path, "Library", "Logs", "pardner")), "the log's folder exists");
@@ -127,7 +121,7 @@ test("install writes the plist, lints it and loads it, and says where the log is
 test("install refuses while a job with the label is loaded, and writes nothing", (t) => {
   const path = home(t);
   const run = machineOf(path, [{ kind: "relay", instance: null, entry: PROGRAM.entry, pid: 7 }]);
-  const file = relayPlistPath(path, null);
+  const file = agentPlistPath(RELAY, path, null);
   const before = readFileSync(file, "utf8");
   const report = relay(path, run).install({ ...PROGRAM, node: "/other/node" }, DIRECTORY, "h:1");
   assert.equal(report.code, 1);
@@ -141,44 +135,22 @@ test("install refuses while a job with the label is loaded, and writes nothing",
   );
 });
 
-test("install stops when plutil refuses the plist, loads nothing and leaves no plist", (t) => {
-  const path = home(t);
-  const run = machineOf(path, [], ["plutil -lint"]);
-  const report = relay(path, run).install(PROGRAM, DIRECTORY, "h:1");
-  assert.equal(report.code, 1);
-  assert.match(report.err[0] as string, /^plutil refused .*local\.pardner-relay\.plist: /);
-  assert.equal(
-    run.calls.some((call) => call.args[0] === "bootstrap"),
-    false,
-  );
-  assert.equal(existsSync(relayPlistPath(path, null)), false);
-});
-
-test("install reports a launchctl that refuses, with its words, and removes the plist it wrote", (t) => {
-  // A plist left behind would start the relay at the next login.
-  const path = home(t);
-  const run = machineOf(path, [], ["launchctl bootstrap"]);
-  const report = relay(path, run).install(PROGRAM, DIRECTORY, "h:1");
-  assert.equal(report.code, 1);
-  assert.deepEqual(report.err, [
-    "launchctl bootstrap failed: refused",
-    `Removed ${relayPlistPath(path, null)}.`,
-  ]);
-  assert.equal(existsSync(relayPlistPath(path, null)), false);
-});
-
 test("uninstall unloads the job, removes the plist and names the directory it leaves", (t) => {
   const path = home(t);
   const run = machineOf(path, [{ kind: "relay", instance: "mini", entry: PROGRAM.entry, pid: 7 }]);
   const report = relay(path, run, "mini").uninstall(DIRECTORY);
   assert.equal(report.code, 0);
-  assert.equal(existsSync(relayPlistPath(path, "mini")), false);
-  assert.ok(
-    run.calls.some((call) => call.args.join(" ") === `bootout gui/${UID}/local.pardner-relay.mini`),
+  assert.equal(existsSync(agentPlistPath(RELAY, path, "mini")), false);
+  assert.deepEqual(
+    run.calls.map((call) => [call.command, ...call.args]),
+    [
+      ["launchctl", "list"],
+      ["launchctl", "bootout", `gui/${UID}/local.pardner-relay.mini`],
+    ],
   );
   assert.deepEqual(report.out, [
     "Stopping local.pardner-relay.mini.",
-    `Removed ${relayPlistPath(path, "mini")}.`,
+    `Removed ${agentPlistPath(RELAY, path, "mini")}.`,
     `Left in place: ${DIRECTORY} and ${join(path, "Library", "Logs", "pardner")}.`,
   ]);
   assert.deepEqual(relay(path, run, "mini").uninstall(DIRECTORY).code, 0);
@@ -245,7 +217,7 @@ test("a relay job whose plist was removed by hand is listed as such, and a daemo
     { kind: "relay", instance: "mini", entry: `${COPY}/dist/relay/main.js`, pid: 9 },
     { kind: "daemon", instance: "relay", entry: `${COPY}/dist/main.js`, pid: 11 },
   ]);
-  rmSync(relayPlistPath(path, "mini"));
+  rmSync(agentPlistPath(RELAY, path, "mini"));
   rmSync(join(path, "Library", "LaunchAgents", "local.pardner.relay.plist"));
   const listing = relay(path, run).instances();
   assert.deepEqual(listing, {
@@ -293,7 +265,7 @@ test("a file that is no relay job it can manage is named, not listed", (t) => {
   assert.deepEqual(listing.rows, []);
   assert.match(
     listing.refused[0] as string,
-    /local\.pardner-relay\.Bad_Name\.plist: not a pardner relay job it can manage/,
+    /local\.pardner-relay\.Bad_Name\.plist: not a pardner relay job it can manage: "Bad_Name" is not an instance name$/,
   );
 });
 
@@ -315,13 +287,22 @@ test("the jobs an update restarts are the running relay jobs of its copy, three 
     { kind: "relay", instance: "off", entry: `${COPY}/dist/relay/main.js`, pid: 23, loaded: false },
     { kind: "relay", instance: "else", entry: `${other}/dist/relay/main.js`, pid: 24 },
   ]);
-  const jobs = relayJobs({ home: path, uid: UID, run }).runningOn(COPY);
+  const jobs = relayJobs({ home: path, uid: UID, run }).jobsOn(COPY);
   assert.ok(Array.isArray(jobs));
+  // The loaded jobs of the copy, one with no process among them.
   assert.deepEqual(
     jobs.map((job) => job.title),
-    ["the default relay", "relay `mini`"],
+    ["the default relay", "relay `idle`", "relay `mini`"],
   );
-  const report = jobs[1]?.restart();
+  assert.deepEqual(
+    jobs.map((job) => job.pid),
+    [21, null, 22],
+  );
+  assert.deepEqual(
+    jobs.map((job) => job.running()),
+    [{ pid: 21 }, { pid: null }, { pid: 22 }],
+  );
+  const report = jobs[2]?.restart();
   assert.equal(report?.code, 0);
   assert.ok(
     run.calls.some(
@@ -329,13 +310,37 @@ test("the jobs an update restarts are the running relay jobs of its copy, three 
     ),
   );
   // The daemon's own rule, two folders up, would see `<copy>/dist` and find none.
-  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).runningOn(`${COPY}/dist`), []);
+  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).jobsOn(`${COPY}/dist`), []);
+});
+
+test("a relay job asks again for its pid: a new one, none, or why launchctl cannot say", (t) => {
+  const path = home(t);
+  const run = machineOf(path, [
+    { kind: "relay", instance: "mini", entry: `${COPY}/dist/relay/main.js`, pid: 22 },
+  ]);
+  let list: { status: number; stdout: string; stderr: string } | null = null;
+  const changing: typeof run = Object.assign(
+    (command: string, args: readonly string[]) =>
+      args[0] === "list" && list !== null ? list : run(command, args),
+    { calls: run.calls },
+  );
+  const jobs = relayJobs({ home: path, uid: UID, run: changing }).jobsOn(COPY);
+  assert.ok(Array.isArray(jobs));
+  const [job] = jobs;
+  assert.ok(job !== undefined);
+  list = { status: 0, stdout: "31\t0\tlocal.pardner-relay.mini\n", stderr: "" };
+  assert.deepEqual(job.running(), { pid: 31 });
+  assert.equal(job.pid, 22, "the pid at the listing stays");
+  list = { status: 0, stdout: "PID\tStatus\tLabel\n", stderr: "" };
+  assert.deepEqual(job.running(), { pid: null });
+  list = { status: 1, stdout: "", stderr: "Could not connect" };
+  assert.deepEqual(job.running(), { failure: "launchctl list failed: Could not connect" });
 });
 
 test("a listing that fails is the sentence the update reports", (t) => {
   const path = home(t);
   const run = machineOf(path, [], ["launchctl list"]);
-  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).runningOn(COPY), {
+  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).jobsOn(COPY), {
     failure: "launchctl list failed: refused",
   });
 });

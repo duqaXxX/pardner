@@ -26,16 +26,10 @@ export const settle = async () => {
   for (let i = 0; i < 4; i++) await tick();
 };
 
-/** The relay of `r` as `serve` builds it, without a socket; `version` is what its start read (null: nothing readable). */
-export async function relayOver<R extends Rig>(
-  r: R,
-  figures: Partial<typeof FIGURES> = {},
-  given?: Blobs,
-  version: string | null = "0.17.0",
-) {
+/** The files of the relay of `r`, opened as a start opens them: what `erase.ts` and the sessions work on. */
+export async function filesOf(r: Rig, given?: Blobs) {
   const blobs = given ?? new Blobs(platform, r.s.rounds, r.s.seam, join(r.dir, "blobs"));
   blobs.start(r.seq);
-  const limits = new Limits(Date.now, { ...FIGURES, ...figures });
   const seals = await Seals.open(
     platform,
     r.s.rounds,
@@ -44,23 +38,27 @@ export async function relayOver<R extends Rig>(
     r.relay,
   );
   const lock = track(openSync(r.dir, "r"));
+  const { seq, journal, dir } = r;
+  return { seq, journal, seals, blobs, rounds: r.s.rounds, dir, lock };
+}
+
+/** The relay of `r` as `serve` builds it, without a socket; `version` is what its start read (null: nothing readable). */
+export async function relayOver<R extends Rig>(
+  r: R,
+  figures: Partial<typeof FIGURES> = {},
+  given?: Blobs,
+  version: string | null = "0.17.0",
+) {
+  const files = await filesOf(r, given);
+  const { seals, blobs } = files;
+  const limits = new Limits(Date.now, { ...FIGURES, ...figures });
   const proofs = new Proofs({
     platform,
     relayPublic: r.publicKey,
     limits,
     log: r.s.log,
     version,
-    serving: {
-      seq: r.seq,
-      journal: r.journal,
-      rounds: r.s.rounds,
-      seam: r.s.seam,
-      dir: r.dir,
-      lock,
-      incarnation: fill(7, 16),
-      seals,
-      blobs,
-    },
+    serving: { ...files, seam: r.s.seam, incarnation: fill(7, 16) },
   });
   const signHead = relaySigner(createNodePlatform(), readFileSync(join(r.dir, "key.pem")));
   const headOf = (n: number, chain?: Uint8Array) => {
