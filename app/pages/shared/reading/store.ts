@@ -3,7 +3,7 @@
  * device list, takes them in order through one queue, and holds one snapshot, replaced only when the model or the history's state changed.
  * What it holds is the page's memory alone, emptied by a reset and by `stop()` (plan 3).
  */
-import type { DevicesState, HostApi, Reading } from "../../../host-interface.ts";
+import type { DevicesState, HostApi, PendingCard, Reading } from "../../../host-interface.ts";
 import { answerName } from "./answer-name.ts";
 import { listedChannels } from "./derived.ts";
 import { type History, paging } from "./history.ts";
@@ -12,6 +12,7 @@ import {
   emptyReading,
   type ReadingState,
   setBotAvatars,
+  setBotCards,
   setBotNames,
   setOwn,
   takeArrangement,
@@ -227,8 +228,8 @@ function byDevice<V>(record: unknown, read: (value: unknown) => V | undefined): 
 
 /**
  * One device list: the person's own apps are the active ones, the own bots every one the log names, removed ones
- * too, and the bots' display names and avatars. The avatars' bytes are the event's own, a copy made for this page: the model keeps those very
- * arrays, so nothing here writes into them.
+ * too, and the bots' display names, avatars and pending card edits. Their bytes are the event's own, a copy made for this page: the model
+ * keeps those very arrays, so nothing here writes into them.
  */
 function withDevices(reading: ReadingState, list: unknown): ReadingState {
   if (!isRecord(list) || !Array.isArray(list.rows)) return reading;
@@ -250,7 +251,11 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
   const avatars = byDevice(list.avatars, (bytes) =>
     bytes instanceof Uint8Array ? bytes : undefined,
   );
-  return setBotAvatars(setBotNames(setOwn(reading, apps, bots, gone), names), avatars);
+  const cards = byDevice(list.cards, (card) =>
+    isRecord(card) ? (card as PendingCard) : undefined,
+  );
+  const named = setBotNames(setOwn(reading, apps, bots, gone), names);
+  return setBotCards(setBotAvatars(named, avatars), cards);
 }
 
 /** Calls each listener that `skip` lets through, also after one threw, so that none is left holding the reading; then throws the first error. */
@@ -346,7 +351,7 @@ export function startReading(
         break;
       case "reset": {
         // The list and the readings are two streams: a new connection's list can come before its reset, so what it said stays.
-        const { generation, ownApps, ownBots, goneBots, botNames, botAvatars } = reading;
+        const { generation, ownApps, ownBots, goneBots, botNames, botAvatars, botCards } = reading;
         const kept = {
           generation: generation + 1,
           ownApps,
@@ -354,6 +359,7 @@ export function startReading(
           goneBots,
           botNames,
           botAvatars,
+          botCards,
         };
         put({ ...emptyReading(), ...kept }, START);
         pages?.reset();

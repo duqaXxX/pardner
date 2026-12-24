@@ -71,6 +71,8 @@ export const DOWN: { readonly [C in LinkChannel]: Results[C] | typeof REFUSED } 
   "devices:confirm-removal": { refused: "not-ready" },
   "devices:handoff": null,
   "bots:set-note": "not-ready",
+  "bots:set-card": "not-ready",
+  "bots:card-settled": "not-ready",
   "channels:create": ENDED,
   "channels:alone": false,
   "channels:own-alone-named": [],

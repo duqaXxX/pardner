@@ -58,6 +58,7 @@ const read = (over: Partial<DevicesRead> = {}): DevicesRead => ({
   state: paired(),
   names: new Map(),
   avatars: {},
+  cards: {},
   ...over,
 });
 
@@ -179,6 +180,14 @@ test("a bot the log lists as inactive shows no avatar; one it does not name keep
   const avatars = { [hex(A)]: bytes(1, 4), [hex(B)]: bytes(2, 4), [hex(9)]: bytes(3, 4) };
   const shown = devicesState(NO_DEVICES, read({ avatars }));
   assert.deepEqual(Object.keys(shown.avatars).sort(), [hex(B), hex(9)]);
+});
+
+test("pending card edits show from the store before the log is read, and a removed bot shows none", () => {
+  const cards = { [hex(A)]: { name: "Rosie" }, [hex(B)]: { picture: null } };
+  const early = devicesState(NO_DEVICES, read({ snapshot: undefined, cards }));
+  assert.deepEqual(early.cards, cards);
+  const shown = devicesState(early, read({ cards }));
+  assert.deepEqual(Object.keys(shown.cards), [hex(B)]);
 });
 
 test("without a log to read, the rows of the last one stay, and so does the notice", () => {

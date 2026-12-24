@@ -16,6 +16,7 @@ Detail that the install sequence links to, kept out of its way.
 |---|---|---|
 | `.env` | you | the relay's values and the settings of Part 2 |
 | `state.json` | pardner | the names of the agent and the chat that wrote it; [More](#statejson) |
+| `card.json` | pardner | the picture, name and description you gave the bot in the desktop app, once you gave it one |
 
 `state.json` looks like this; you never need to edit it:
 

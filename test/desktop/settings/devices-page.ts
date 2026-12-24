@@ -33,6 +33,7 @@ export const devices = (more: Partial<DevicesState> = {}): DevicesState => ({
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
   ...more,
 });
 

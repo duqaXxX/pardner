@@ -8,27 +8,36 @@ import { after, before, test } from "node:test";
 import type { Json, Reading } from "../../../app/host-interface.ts";
 import { fromHex, type Hex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
+import { agentExchange, answerExchange, PANELS, type Sent } from "../panels/agent-exchange.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
+import { ALICE, BOT, task } from "../rows/session.ts";
 import { computed } from "./components.ts";
 import { openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 import {
+  AGENT_LINE,
   CALLS,
   CUT,
   extras,
   GENERAL,
+  LAUNCHED,
   LONG_COMMAND,
+  launched,
   NOTES,
+  PATH_LINE,
   phoneDevices,
   RATES,
   RESTING,
   RUNNING,
   scene,
+  serving,
   UNREAD_PROMPT,
   WAITING,
 } from "./phone-scene.ts";
-import { calls, FIXTURES, frames, PREFS } from "./shell.ts";
+import { arrangement, calls, FIXTURES, frames, PREFS, says } from "./shell.ts";
+import { count } from "./sidebar.ts";
+import { waitFor } from "./wait.ts";
 
 let page: Page;
 before(async () => {
@@ -75,8 +84,8 @@ const tap = (selector: string) => page.click(`main:not([inert]) ${selector}`);
 const CANCEL = ".phone-start .pd-form-actions button:first-of-type";
 
 /** A fresh paired page on the channel list. */
-async function open(): Promise<void> {
-  await page.load("phone.html", PHONE, { kind: "phone" });
+async function open(fixtures: Fixtures = {}): Promise<void> {
+  await page.load("phone.html", { ...PHONE, ...fixtures }, { kind: "phone" });
   await until("#root > *");
   await page.emit("link:phase", { is: "paired" });
   await page.emit("link:light", "connected");
@@ -1589,5 +1598,286 @@ test("the channel follows a status picked here before it is read back", async ()
     undelivered: {},
   });
   await gone(block(RESTING));
+  await clean();
+});
+
+// An agent's view (#617) on the phone.
+
+const AGENT_NAME = 0x40;
+const AGENT_VIEW = "main:not([inert]) .pd-agent-body";
+const AGENT_BAR = "main:not([inert]) .phone-nav";
+const AGENT_BACK = '.phone-nav [aria-label="Back"]';
+const COMPOSER = "main:not([inert]) .phone-composer";
+
+/** The paired page with a Mac's Panels channel and atlas sending transcripts, on `LAUNCHED`'s thread. */
+async function launchedThread({ panels = true, served = ["agent"] } = {}): Promise<void> {
+  queuedAs = AGENT_NAME;
+  await open({
+    aloneIn: true,
+    fetchFile: { is: "gone" },
+    writeClipboard: undefined,
+    send: { is: "queued", name: hexOf(AGENT_NAME, 16) },
+  });
+  if (panels) await page.emit("link:reading", arrangement([], { panels: PANELS as Hex }));
+  await page.emit("link:reading", serving(served));
+  await page.emit("link:reading", launched(Date.now()));
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await tap(`.pd-block[data-message="${LAUNCHED}"] .pd-summary`);
+  await on("thread");
+  await until(`main:not([inert]) [data-line="${AGENT_LINE}"]`);
+}
+
+async function openAgent(): Promise<void> {
+  await tap(`[data-line="${AGENT_LINE}"] button`);
+  await until(AGENT_VIEW);
+}
+
+const requested = async (count: number) =>
+  (await asked<{ message: Sent }>("send", count)).map(({ message }) => message);
+
+/** The name the next request is queued under, and the place its echo takes. */
+let queuedAs = AGENT_NAME;
+let answeredAt = 1000;
+/** The bot's answer of `value` to request `n`, the last one sent; the next is queued under a name of its own. */
+async function answerAgent(n: number, value: object): Promise<void> {
+  answeredAt += 2;
+  await answerExchange(page, n, { name: queuedAs++, position: answeredAt, value });
+}
+
+const FACTS = { ended: false, calls: 2, tokens: 48_000, start: Date.now() - 134_000 };
+const AGENT_RUNNING = {
+  base: 0,
+  have: "h1",
+  facts: FACTS,
+  entries: [
+    { is: "prompt", text: "Add one row to the limits page." },
+    { is: "text", text: "I read the probe's claims first." },
+    {
+      is: "call",
+      id: "c1",
+      line: task("Explore", {
+        task: true,
+        status: "in_progress",
+        kind: "agent",
+        agent: "Find the checks",
+        agentType: "Explore",
+        run: "session/nested",
+      }),
+    },
+  ],
+};
+const AGENT_ENDED = {
+  base: 3,
+  have: "h2",
+  facts: { ...FACTS, ended: true, status: "completed", end: Date.now() },
+  entries: [{ is: "text", text: "Done." }],
+};
+
+/** A control's target is a finger's height. */
+async function finger(selector: string): Promise<void> {
+  const { height } = await rect(selector);
+  assert.ok(height >= 44, `${selector} is ${height} high`);
+}
+
+const agentButtons = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll("${AGENT_VIEW} .pd-agent-bar button")].map((b) => b.textContent)`,
+  );
+const titled = (words: string) =>
+  page.until(
+    `document.querySelector("${AGENT_BAR} h1")?.textContent === ${JSON.stringify(words)}`,
+    10_000,
+  );
+
+test("a tap on an agent's step shows the agent in the thread's place, follows it and offers Copy report alone", async () => {
+  await launchedThread();
+  const before = (await page.calls()).length;
+  await openAgent();
+  await titled("implementer \u00b7 Check the docs");
+  assert.equal(await count(page, `${COMPOSER}, main:not([inert]) .pd-activity`), 0);
+  assert.equal(
+    await page.eval(
+      `getComputedStyle(document.querySelector("main:not([inert]) .pd-thread-rows").closest(".pd-list")).visibility`,
+    ),
+    "hidden",
+  );
+  assert.deepEqual(await requested(1), [
+    {
+      is: "prompt",
+      channel: PANELS,
+      bot: ATLAS_ID,
+      text: "/agent",
+      files: [],
+      open: true,
+      panel: "agent",
+      about: { channel: GENERAL, thread: LAUNCHED },
+      run: "session/agent",
+    },
+  ]);
+  assert.deepEqual(await asked("aloneIn"), [{ channel: PANELS }]);
+  await answerAgent(0, AGENT_RUNNING);
+  await says(page, "Comes when the agent finishes.");
+  assert.equal((await requested(2))[1]?.have, "h1");
+  assert.equal(await count(page, `${AGENT_VIEW} .pd-agent-bar`), 0, "no report, no bar");
+  await answerAgent(1, AGENT_ENDED);
+  await until(`${AGENT_VIEW} .pd-agent-report`);
+  assert.deepEqual(await agentButtons(), ["Copy report"]);
+  const { height, left, right } = await rect(`${AGENT_VIEW} .pd-agent-bar button`);
+  assert.ok(height >= 44 && right - left > 300, `${right - left} by ${height}`);
+  await finger("main:not([inert]) .pd-agent-more");
+  await tap(".pd-agent-bar button");
+  assert.deepEqual(await asked("writeClipboard"), [{ text: "Done." }]);
+
+  // The thread stays the one the reading holds open, so an old `Done` thread is not let go under the view.
+  assert.deepEqual(
+    (await page.calls())
+      .slice(before)
+      .filter(({ method }) => ["page", "floor", "drop"].includes(method))
+      .filter(({ argument }) => (argument as { channel: string }).channel === GENERAL),
+    [],
+  );
+  await tap(AGENT_BACK);
+  await gone(AGENT_VIEW);
+  await on("thread");
+  await until(COMPOSER);
+  // What the view exchanged is deleted as it is left.
+  await asked("deleteMessages");
+  await tap('[aria-label="Back"]');
+  await on("channel");
+  await clean();
+});
+
+test("an agent of an agent opens over it, Back returns one level at a time, and Go to thread returns", async () => {
+  await launchedThread();
+  await openAgent();
+  await answerAgent(0, AGENT_RUNNING);
+  await says(page, "Comes when the agent finishes.");
+  await requested(2);
+  const nested = async () => {
+    await tap(".pd-agent-row button.pd-call-toggle");
+    await titled("Explore \u00b7 Find the checks");
+  };
+  await nested();
+  assert.equal((await requested(3))[2]?.run, "session/nested");
+  await tap(AGENT_BACK);
+  await titled("implementer \u00b7 Check the docs");
+  assert.equal((await requested(4))[3]?.run, "session/agent");
+  await answerAgent(3, AGENT_RUNNING);
+  await says(page, "Comes when the agent finishes.");
+  await requested(5);
+  await nested();
+  await page.emit("link:reading", launched(Date.now(), [[9, { title: "Allow?", request: {} }]]));
+  await until(`${AGENT_VIEW} .pd-agent-wait`);
+  await finger(`${AGENT_VIEW} .pd-agent-wait button`);
+  await tap(".pd-agent-wait button");
+  await gone(AGENT_VIEW);
+  await until(COMPOSER);
+  await on("thread");
+  await clean();
+});
+
+test("a reply that arrives while an agent shows stays unread: a dot on Back, and read once back", async () => {
+  await launchedThread();
+  await asked("setPrefs");
+  for (let i = 0; i < 5; i++) await frames(page);
+  const read = (await calls(page, "setPrefs")).length;
+  await openAgent();
+  const DOT = `${AGENT_BAR} [aria-label="Back"] .pd-dot`;
+  assert.equal(await count(page, DOT), 0);
+  await page.emit("link:reading", launched(Date.now(), [[5, { markdown: "And the rest." }]]));
+  await until(DOT);
+  for (let i = 0; i < 5; i++) await frames(page);
+  assert.equal((await calls(page, "setPrefs")).length, read, "not read while not on screen");
+  await tap(AGENT_BACK);
+  await asked("setPrefs", read + 1);
+  await clean();
+});
+
+test("with no Panels channel the view says to open an agent on a Mac, and a bot that sends none says so", async () => {
+  await launchedThread({ panels: false });
+  await openAgent();
+  await says(page, "Open an agent on your Mac once.");
+  assert.equal(await count(page, `${AGENT_VIEW} .pd-agent-bar`), 0);
+  assert.equal((await calls(page, "send")).length, 0);
+  await clean();
+  await launchedThread({ served: [] });
+  await openAgent();
+  await says(page, "This bot does not send transcripts.");
+  assert.equal((await calls(page, "send")).length, 0);
+  await clean();
+});
+
+test("a hidden page keeps the agent's view following: the phone's model is not stopped as its page hides", async () => {
+  await launchedThread();
+  await openAgent();
+  await requested(1);
+  await page.eval(`void dispatchEvent(new Event("pagehide"))`);
+  await answerAgent(0, AGENT_RUNNING);
+  await says(page, "Comes when the agent finishes.");
+  await requested(2);
+  await clean();
+});
+
+test("a thread deleted while its agent shows takes the screen and the view with it", async () => {
+  await launchedThread();
+  await openAgent();
+  const covered = [0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6].map((name) => ({
+    device: hexOf(name === 0xf0 ? ALICE : BOT, 32),
+    name: hexOf(name, 16),
+  }));
+  await page.emit("link:reading", deletion(GENERAL, covered));
+  await on("channel");
+  await gone(".pd-agent-body");
+  await clean();
+});
+
+test("on the phone no file or path opens, and no text file is fetched for a preview", async () => {
+  await launchedThread();
+  await until("main:not([inert]) .pd-file-card");
+  await until(`main:not([inert]) [data-line="${PATH_LINE}"]`);
+  for (let i = 0; i < 10; i++) await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector("main:not([inert]) .pd-file-card").tagName`),
+    "DIV",
+  );
+  assert.equal(await count(page, `main:not([inert]) [data-line="${PATH_LINE}"] button`), 0);
+  assert.deepEqual(await calls(page, "fetchFile"), []);
+  await clean();
+});
+
+test("each load of the page deletes what an earlier load left of its agent views, and nothing newer", async () => {
+  await open({ aloneIn: true, page: { is: "asked", page: 1 } });
+  const request: Sent = {
+    is: "prompt",
+    channel: PANELS,
+    bot: ATLAS_ID,
+    text: "/agent",
+    files: [],
+    open: true,
+    panel: "agent",
+    run: "session/agent",
+  };
+  /** A request made at `time`, queued as `name`, with its answer. */
+  const left = (name: number, position: number, time: number) =>
+    agentExchange(request, { name, position, markdown: "Gone.", file: false, time });
+  await page.emit("link:reading", arrangement([], { panels: PANELS as Hex }));
+  // The sweep reads the channel's history first.
+  await waitFor("the Panels channel's history to be asked", async () =>
+    ((await calls(page, "page")) as { channel: string }[]).some((one) => one.channel === PANELS),
+  );
+  await page.emit("link:reading", {
+    is: "delivered",
+    views: [...left(0x21, 2000, Date.now() - 60_000), ...left(0x23, 2002, Date.now() + 60_000)],
+  });
+  await page.emit("link:reading", pageEvent({ channel: PANELS }, true));
+  const [deleted] = await asked<{ channel: string; targets: unknown[] }>("deleteMessages");
+  assert.deepEqual(deleted, {
+    channel: PANELS,
+    targets: [
+      { device: hexOf(ALICE, 32), name: hexOf(0x21, 16) },
+      { device: hexOf(BOT, 32), name: hexOf(0x21 ^ 0xff, 16) },
+    ],
+  });
   await clean();
 });

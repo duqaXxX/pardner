@@ -9,7 +9,7 @@ import type { LinkStore } from "../../composer/view/hooks.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
 import type { FileInfo } from "../../shared/reading/message.ts";
-import { botName } from "../../shared/reading/naming.ts";
+import { botName, takesCard } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { type PanelsGate, panelsChannel } from "./panels-channel.ts";
@@ -34,6 +34,7 @@ export type PanelWord =
   | "updates"
   | "update"
   | "usage"
+  | "card"
   | "agent";
 
 /** The sentences a view shows for what its request came to when the bot gave none. */
@@ -44,14 +45,24 @@ export interface PanelWords {
   readonly notRead: (bot: string) => string;
 }
 
-/** Whether `bot`'s profile lists the panel `word`; undefined while its profile is not read. */
+/** The sentences of a request whose view needs no words of its own about what was asked. */
+export const BOT_WORDS: PanelWords = {
+  unreadable: "The answer of the bot could not be read.",
+  notSent: "The request could not be sent.",
+  restarted: (bot) => `${bot} restarted before it answered.`,
+  notRead: (bot) => `${bot} did not read the request.`,
+};
+
+/** Whether `bot`'s profile lists the panel `word`, or for `card` has the field; undefined while its profile is not read. */
 export const panelServed = (
   profiles: ReadingState["profiles"],
   bot: Hex,
   word: string,
 ): boolean | undefined => {
   const profile = profiles.get(bot);
-  return profile && profile.panels?.includes(word) === true;
+  if (!profile) return undefined;
+  // `card` is said by the profile's own field (bot card design 1).
+  return word === "card" ? takesCard(profiles, bot) : profile.panels?.includes(word) === true;
 };
 
 /** The line while a request waits for its bot. */
@@ -100,8 +111,13 @@ export type PanelFields = Partial<
     | "restart"
     | "run"
     | "have"
+    | "card"
+    | "seed"
   >
 >;
+
+/** The one file a request may carry: a card's picture. */
+export type PanelFile = Prompt["files"][number];
 
 interface View<V> {
   snapshot(): PanelState<V>;
@@ -118,7 +134,7 @@ export interface Panel<V> extends View<V> {
    */
   follow(place: PanelPlace | undefined, options?: { reload?: boolean; retrying?: boolean }): void;
   /** Asks the bot again; the newest request wins. Nothing happens for a bot that does not serve the panel, or with the setting off. */
-  refresh(fields?: PanelFields): void;
+  refresh(fields?: PanelFields, file?: PanelFile): void;
   /** The request that waits is given up and deleted; what was read stays. */
   cancel(): void;
   /** Drops the value: held elsewhere now, or none the view shows. */
@@ -185,7 +201,7 @@ export interface Exchange {
 /**
  * The profile's word each request needs, whether the `GitHub panel` setting must be on, and whether the request is about a channel
  * (`about`). A bot lists no `issue`: `github` says it, and `update` rides on `updates`. The words of the bot's own state (`updates`,
- * `update`, `usage`) are about no channel: their place's channel is never sent.
+ * `update`, `usage`, `card`) are about no channel: their place's channel is never sent.
  */
 const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean }> = {
   files: { serves: "files", github: false, about: true },
@@ -197,6 +213,7 @@ const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean
   updates: { serves: "updates", github: false, about: false },
   update: { serves: "updates", github: false, about: false },
   usage: { serves: "usage", github: false, about: false },
+  card: { serves: "card", github: false, about: false },
   agent: { serves: "agent", github: false, about: true },
 };
 
@@ -640,7 +657,7 @@ export function createExchange({
         const nothing = value === undefined && (sentence === undefined || (retrying && !refused));
         if (!held.pending && (reload || nothing)) view.refresh();
       },
-      refresh(fields = {}) {
+      refresh(fields = {}, file) {
         const { place } = held.state;
         if (stopped || !place || servedBy(place.bot, serves) !== true) return;
         if (github && !githubPanel()) return;
@@ -659,7 +676,7 @@ export function createExchange({
             channel: to,
             bot,
             text: `/${word}`,
-            files: [],
+            files: file ? [file] : [],
             open: true,
             panel: word,
             ...(about && {

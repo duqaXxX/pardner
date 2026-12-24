@@ -163,6 +163,17 @@ test("what a desktop alone has is answered without a call of the phone's host", 
   assert.deepEqual(calls, []);
 });
 
+test("each load of the page sweeps what earlier loads left of their agent views, older than its own start", async () => {
+  const { host, calls } = fake();
+  const before = Date.now();
+  const own = phoneHost(host, () => assert.fail("no form"));
+  const after = Date.now();
+  const asked = await own.agentSweep();
+  assert.ok(asked && asked.before >= before && asked.before <= after, JSON.stringify(asked));
+  await own.agentSwept();
+  assert.deepEqual(calls, [], "the phone's main half keeps no sweep");
+});
+
 test("a form the main half opened is told to the page, one that was not is not", async () => {
   const place = { channel: CHANNEL };
   for (const [method, answer, told] of [

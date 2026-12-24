@@ -43,6 +43,7 @@ export const DEVICES: DevicesState = {
   seenTogether: true,
   notes: {},
   avatars: {},
+  cards: {},
 };
 
 const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));

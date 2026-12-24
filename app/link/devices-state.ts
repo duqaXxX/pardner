@@ -14,6 +14,7 @@ export const NO_DEVICES: DevicesState = {
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
 };
 
 /** What the list is built from. A device is named by its id in hex, as the pairing store names it. */
@@ -27,6 +28,8 @@ export interface DevicesRead {
   pendingAdd?: string | undefined;
   /** The avatars of the pairing store. */
   avatars: Record<string, Uint8Array>;
+  /** The pending card edits of the pairing store. */
+  cards: DevicesState["cards"];
 }
 
 const KIND_DEVICE_NAME = 16;
@@ -87,13 +90,15 @@ function listed({ snapshot, state, names, pendingAdd }: DevicesRead) {
 
 /**
  * The state to publish after `previous`. With no list read (a new connection's, until its log is),
- * the rows of `previous` stay; the notes and avatars are the store's alone and show at once. The
- * notice is the caller's, carried over.
+ * the rows of `previous` stay; the notes, avatars and card edits are the store's alone and show at
+ * once. The notice is the caller's, carried over.
  */
 export function devicesState(previous: DevicesState, read: DevicesRead): DevicesState {
   const gone = new Set(
     read.snapshot?.devices.filter((d) => !d.active).map((d) => toHex(d.id)) ?? [],
   );
+  const kept = <T>(byBot: Record<string, T>) =>
+    Object.fromEntries(Object.entries(byBot).filter(([id]) => !gone.has(id)));
   return {
     ...previous,
     ...listed(read),
@@ -102,7 +107,8 @@ export function devicesState(previous: DevicesState, read: DevicesRead): Devices
         ([, note]) => note.name !== undefined || note.description !== undefined,
       ),
     ),
-    avatars: Object.fromEntries(Object.entries(read.avatars).filter(([id]) => !gone.has(id))),
+    avatars: kept(read.avatars),
+    cards: kept(read.cards),
   };
 }
 

@@ -51,6 +51,7 @@ function chain(w: World) {
     seenTogether: true,
     notes: {},
     avatars: {},
+    cards: {},
   };
   const pages: { id: number; queue: Reading[]; tell(event: Reading): Promise<void> }[] = [];
   const hub = new Hub((message) => {

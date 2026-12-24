@@ -70,6 +70,10 @@ export const bytes = (max: number) =>
 export const word = <const W extends readonly string[]>(...words: W) =>
   shape((v): v is W[number] => typeof v === "string" && words.includes(v));
 
+/** This very value. */
+export const only = <const V extends null | boolean | number | string>(value: V) =>
+  shape((v): v is V => v === value);
+
 /** The inner shape, or nothing. */
 export const maybe = <T>(inner: Shape<T>) =>
   shape((v): v is T | undefined => v === undefined || inner.is(v));

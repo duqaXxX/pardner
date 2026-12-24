@@ -17,7 +17,7 @@ profiles of the sequence (kind 13) with the package's `Profiles`, taken from the
 its newest profile there is absent or differs from what it would write, when the newest of this run's
 there is absent or differs too (another copy's profile never counts for this, so two copies of one
 bot with two configurations write each change once and come to rest), when no profile of this run
-was written into that epoch in the last 60 seconds, when none waits in the outbox, and when no
+was written into that epoch in the last 60 seconds (a new card or a new picture does not wait for them, see [The owner's card](#the-owners-card)), when none waits in the outbox, and when no
 profile of this run left the outbox without landing (`Outbox.profileDropped`). A write the 60
 seconds hold back is made when they end, with what the bot would write then; a change back to what
 the run wrote makes none. The account arrives through `ChatProvider.agentAccount` and the agent's
@@ -31,7 +31,7 @@ owner's alone. While the agent holds no valid login (its read at a session start
 `value`, its display `name`, the `effort` levels when the model takes any, and `default: true` on the
 agent's default entry, at most 64 entries in the agent's order; an entry the codec refuses (a value
 or a name over 128 code points, a hidden character, more than 16 levels) is left out, so one bad entry
-never makes the profile unreadable. Nothing is stored.
+never makes the profile unreadable. None of the account, the models and the folders is stored.
 
 The panels the bot serves are the profile's `panels` field: `["files", "github", "issue-templates", "commit", "github-item", "updates", "usage", "agent"]` (`PROFILE_PANELS` in
 `profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own; `issue-templates` is the New issue window's read of the repository's templates; `commit` is a commit opened from the panel's list, a value of `panel` that a bot without it never gets asked; `github-item` is an issue or a pull request opened from the panel's lists or from a reference; `updates` is the bot's update state and, with the word `update`, installing the latest, neither taking `about`; `usage` is a read of the account's usage made now, with no `about` either; `agent` is a subagent's transcript), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
@@ -79,6 +79,25 @@ profile`, and the channel goes on: a relay of an earlier version does not know t
 the writer logs `relay: another process is writing as this bot` once, when a profile of another run
 is placed after one of this run's, and at its first rest `relay: another bot of this owner is also
 named <name>` for another active bot whose profile holds its name.
+
+## The owner's card
+
+The picture, name and description the owner gives a bot in an app are the profile's `card` field and,
+for the picture, its `icon`. `card` is written by every bot that reads a card request: `true` when it
+holds no card, else an object with `name` (the codec's name rule, 1 to 32 code points), `description`
+(1 to 120) and `picture: true`, each present only when set; `picture` says that `icon` is the owner's
+and not `PARDNER_BOT_ICON`'s. `{}` is a card whose values the owner removed. A reader skips unknown
+keys inside it and refuses the whole profile for a known one that does not read. An older app skips the
+field, so it shows the bot's handle, and the owner's picture as the bot's icon.
+
+The app sends a [panel request](relay-provider-panels.md#a-card-request). The bot merges its fields
+over the card it holds and writes the result, with the picture's bytes, to `card.json` in the
+instance's folder (mode 600, written whole and atomically, with the device and relay of the pairing,
+so that a new pairing starts with no card). With no `card.json` that reads, the card held is the one
+of the bot's newest profile, its `icon` included when `picture` is true. The writer puts the card held
+in every profile, and `icon` is the owner's picture when the card has one, else the configured icon. A
+card or an icon that differs from the newest profile's is written without waiting for the minute, as
+soon as the bot is at rest.
 
 ## The bot's usage and each channel's state
 

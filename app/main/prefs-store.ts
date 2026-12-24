@@ -1,5 +1,6 @@
 /** This machine's settings as the pages see them, and as a change merges into them. */
 import { type ArgOf, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
+import { defined } from "../same-value.ts";
 import { text } from "../shape.ts";
 import { Refusal, type Router } from "./router.ts";
 
@@ -30,9 +31,6 @@ export interface PrefsStore {
   set(change: PrefsChange): Promise<Prefs>;
 }
 
-const defined = <T extends object>(value: T | undefined): Partial<T> =>
-  Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
-
 type Read = NonNullable<Prefs["read"]>;
 
 /**
@@ -52,7 +50,7 @@ const mergedRead = (held: Read | undefined, change: Read): Read => {
 const merge = (base: Prefs, change: PrefsChange): Prefs => ({
   ...base,
   ...defined(change),
-  columns: { ...base.columns, ...defined(change.columns) },
+  columns: { ...base.columns, ...defined(change.columns ?? {}) },
   ...(change.read && { read: mergedRead(base.read, change.read) }),
   ...(change.stateFilters && { stateFilters: { ...base.stateFilters, ...change.stateFilters } }),
 });

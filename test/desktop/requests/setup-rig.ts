@@ -63,6 +63,7 @@ export const devices = (label?: string): DevicesState => ({
   seenTogether: true,
   notes: {},
   avatars: {},
+  cards: {},
 });
 
 /** The bot's notice to a `/bind`; `applied: undefined` is an older bot's. */

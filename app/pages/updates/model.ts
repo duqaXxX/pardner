@@ -7,12 +7,7 @@
  * what to do with it (#632), and `update`, which carries the newer version the owner was shown, goes with the answer.
  */
 import type { BotVersion, DevicesState, Events, Versions } from "../../host-interface.ts";
-import {
-  type Exchange,
-  isWaiting,
-  type Panel,
-  type PanelWords,
-} from "../panels/exchange/exchange.ts";
+import { BOT_WORDS, type Exchange, isWaiting, type Panel } from "../panels/exchange/exchange.ts";
 import { botLight } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
@@ -36,13 +31,6 @@ export const FOLLOW_MS = 35 * 60_000;
 /** Said when the bot installed nothing because its newest version is no longer the one shown. */
 export const STALE_SENTENCE =
   "The version shown is out of date, so nothing was installed. Look at About again: if a newer version is listed, press Update again.";
-
-const WORDS: PanelWords = {
-  unreadable: "The answer of the bot could not be read.",
-  notSent: "The request could not be sent.",
-  restarted: (bot) => `${bot} restarted before it answered.`,
-  notRead: (bot) => `${bot} did not read the request.`,
-};
 
 /** What the model reads of the link: the connection light, the bots the relay says are connected, the device list and the relay's version. */
 export interface UpdatesLink {
@@ -334,8 +322,8 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
   function make(bot: Hex): Track {
     // The request is about the bot, never a channel: `WORDS.about` is false for both words, so the place's channel is not sent.
     const place = { channel: bot, bot };
-    const read = exchange.panel({ word: "updates", words: WORDS, read: readUpdates });
-    const act = exchange.panel({ word: "update", words: WORDS, read: readUpdate });
+    const read = exchange.panel({ word: "updates", words: BOT_WORDS, read: readUpdates });
+    const act = exchange.panel({ word: "update", words: BOT_WORDS, read: readUpdate });
     read.use(place);
     act.use(place);
     const track: Track = {

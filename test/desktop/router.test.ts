@@ -116,7 +116,7 @@ const HELD = new Set([
   // A thread's window sends this with a certain argument alone (`thread-window-contract.test.ts`).
   "thread prefs:set",
   // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
-  ...["phone window:open", "phone channels:send"],
+  ...["phone window:open", "phone channels:send", "phone composer:send"],
 ]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
@@ -192,7 +192,7 @@ test("every wrong shape of every request is refused before a handler hears of it
     // The shape is checked before the sender's rules: `setup:step` has no free sender.
     const kind = free(channel)[0] ?? "form";
     for (const good of GOOD[channel] ?? []) {
-      for (const { where, bad } of wrongShapes(good)) {
+      for (const { where, bad } of wrongShapes(good, channel)) {
         await assert.rejects(
           h.router.route(window[kind], channel, [bad]),
           /\(wrong shape\)/,

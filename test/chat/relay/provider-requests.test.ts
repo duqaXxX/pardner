@@ -39,6 +39,7 @@ function setup(queue: () => Promise<boolean> = async () => true) {
     fetch: async () => undefined,
     uploads: "uploads",
     images: () => undefined,
+    card: () => undefined,
     log: () => {},
   });
   const provider = new RelayProvider(self, outbox, inbound, platform, inertOrder(self));

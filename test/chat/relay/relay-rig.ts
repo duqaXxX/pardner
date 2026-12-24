@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { BlobFiles } from "../../../src/chat/relay/blob-files.ts";
 import { BotStateWriters } from "../../../src/chat/relay/bot-state.ts";
+import { CardFile } from "../../../src/chat/relay/card.ts";
 import { type Clock, Connection } from "../../../src/chat/relay/connection.ts";
 import { idOf, referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
@@ -397,6 +398,7 @@ export function botOn(
     fetch: over.fetch?.(realFetch) ?? realFetch,
     uploads: join(dir, "uploads"),
     images: () => IMAGE_LIMITS,
+    card: (request) => profile?.card(request),
     devices: () => connection.reading.devices,
     log: (l) => lines.push(l),
     ...(over.owner ? { owner: { person: pairing.person, reading: connection.reading } } : {}),
@@ -410,6 +412,7 @@ export function botOn(
       reading: connection.reading,
       outbox,
       store,
+      cards: new CardFile(dir, identityOf(held, pairing.device, pairing.relay)),
       configured: over.profile,
       ...(over.profileClock ? { clock: over.profileClock } : {}),
       ...(over.scansFolders ? { scansFolders: true } : {}),

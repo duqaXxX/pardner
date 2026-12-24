@@ -67,6 +67,7 @@ export const devices = ({ bot = true } = {}): Events["link:devices"] => ({
   seenTogether: true,
   notes: {},
   avatars: {},
+  cards: {},
 });
 
 /** The page is told it is paired, with its device list. */
@@ -176,6 +177,10 @@ export const calls = async (page: Page, method: string): Promise<unknown[]> =>
   (await page.calls()).filter((call) => call.method === method).map((call) => call.argument);
 
 export { rightClick } from "./sidebar.ts";
+
+/** Waits until the page's text holds `words`. */
+export const says = (page: Page, words: string): Promise<unknown> =>
+  page.until(`document.body.textContent.includes(${JSON.stringify(words)})`, 10_000);
 
 /** Two frames: what a pointer or an event changes in the layout is drawn a frame later, so "nothing changed" is read after them. */
 export const frames = (page: Page): Promise<unknown> =>

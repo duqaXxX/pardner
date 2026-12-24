@@ -73,6 +73,7 @@ test("a removed device's message offers deletion: the rule reads every row of th
     seenTogether: false,
     notes: {},
     avatars: {},
+    cards: {},
   };
   assert.equal(f.reading.ownApps.has(device(OLD_APP)), false, "the reading counts active apps");
   assert.equal(ofMessage(f, old, personDevices(list))?.title, "Delete…");

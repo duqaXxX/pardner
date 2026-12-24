@@ -3,7 +3,7 @@
  * asks for it and named in the arrangement beside the sections, through which the panels' requests and answers travel so that no other
  * member of a channel holds their key. The main window finds or makes it, and gives an issue window the resolved channel. A thread's window
  * (#115) holds an exchange too, and makes no channel: its files and calls' paths are asked in their own channel, and what an agent's view
- * asks (#617) in the Panels channel already made (`namedChannel`).
+ * asks (#617) in the Panels channel already made (`namedChannel`), as the phone's page asks it.
  */
 import { type HostApi, PANELS_NAME, type Results } from "../../../host-interface.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -41,8 +41,8 @@ export const givenChannel = (host: Pick<HostApi, "aloneIn">, channel: Hex): Pane
 });
 
 /**
- * The gate of a thread's own window, which makes no channel: the Panels channel the arrangement names, while the person is its one
- * member; with none named, `sentence` stands in place of the content.
+ * The gate of a page that makes no channel, a thread's own window and the phone's: the Panels channel the arrangement names, while
+ * the person is its one member; with none named, `sentence` stands in place of the content.
  */
 export const namedChannel = (
   host: Pick<HostApi, "aloneIn">,

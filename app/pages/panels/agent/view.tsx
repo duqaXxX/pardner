@@ -1,7 +1,8 @@
 /**
  * An agent's view (#617), which stands in the place of its thread's rows: the head's title with the way back and its data line; the
- * transcript, the prompt, the steps and texts as a thread draws them and the report; and what copies the report and saves the
- * transcript. Every name and text is another device's: it reaches the page as React children and attribute values.
+ * transcript, the prompt, the steps and texts as a thread draws them and the report; and what copies the report and, where the
+ * device saves files, saves the transcript. The desktop's thread panel and the phone's thread screen both draw it (`useAgentStack`).
+ * Every name and text is another device's: it reaches the page as React children and attribute values.
  */
 import {
   type KeyboardEventHandler,
@@ -24,8 +25,8 @@ import { Dot } from "../../shared/components/dot.tsx";
 import { useOpened } from "../../shared/markdown/fold.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
-import { refKey } from "../../shared/reading/ids.ts";
-import { botName } from "../../shared/reading/naming.ts";
+import { type Hex, refKey } from "../../shared/reading/ids.ts";
+import { botName, threadTitle } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { type LineState, lineState, type Thread } from "../../shared/reading/thread.ts";
 import { Chevron, LineRow, StepRow, useNow } from "../../shared/rows/call.tsx";
@@ -42,13 +43,21 @@ import "../../shared/column/column.css";
 import "../../shared/components/spinner.css";
 import "./view.css";
 
-/** What a thread's panel needs to show an agent in its place. */
+/** What a thread's panel, or the phone's thread screen, needs to show an agent in its place. */
 export interface Agents {
-  readonly host: ExchangeDeps["host"] & Pick<HostApi, "writeClipboard" | "savePanel">;
+  /** A device that saves no file (the phone) has no `savePanel`: the view then offers no `Save transcript`. */
+  readonly host: ExchangeDeps["host"] &
+    Pick<HostApi, "writeClipboard"> &
+    Partial<Pick<HostApi, "savePanel">>;
   readonly link: LinkStore;
   /** Where the requests go: the Panels channel. */
   readonly gate: PanelsGate;
   readonly marks: Pick<ReadMarks, "subscribe" | "isUnread">;
+  /**
+   * The model is not stopped as the page hides: on the phone, whose app is suspended and comes back, and where a `pagehide` there
+   * would stop it for good. A window that closes runs no React cleanup, so the desktop's is.
+   */
+  readonly keptOnPageHide?: true;
 }
 
 /** The drawn lines of the prompt, of a later instruction and of an earlier run's report that show before `Show more`. */
@@ -89,7 +98,7 @@ export function useAgentModel(
       exchange.stop();
     };
     // Also as the page goes, which unmounts nothing.
-    addEventListener("pagehide", leave);
+    if (!agents.keptOnPageHide) addEventListener("pagehide", leave);
     setMade({ content, model });
     return () => {
       removeEventListener("pagehide", leave);
@@ -99,6 +108,56 @@ export function useAgentModel(
   const model = made && made.content === content ? made.model : undefined;
   useLayoutEffect(() => model?.live(live), [model, live]);
   return model;
+}
+
+/**
+ * The agents shown in the place of the thread `thread` of `channel`, each over the one that launched it, none being the thread; one
+ * model exists, for the one on top (`useAgentModel`).
+ */
+export function useAgentStack({
+  agents,
+  reading,
+  channel,
+  thread,
+  live = true,
+}: {
+  agents: Agents | undefined;
+  reading: ReadingStore;
+  channel: Hex;
+  thread: string;
+  /** False while the thread is not on screen: the agent on top then asks its bot nothing. */
+  live?: boolean;
+}) {
+  const [stack, setStack] = useState<readonly AgentContent[]>([]);
+  const top = stack.at(-1);
+  const model = useAgentModel(top, agents, reading, live);
+  // The thread's rows are memoised: one function for the thread's life.
+  const open: OpenAgent = useCallback(
+    (line) => {
+      const held = reading.snapshot().reading.channels.get(channel)?.threads.get(thread);
+      const from = {
+        bot: line.ref.device,
+        about: { channel, thread },
+        ...(held && { threadTitle: threadTitle(held) }),
+      };
+      setStack([agentViewOf(line.fields, from)]);
+    },
+    [reading, channel, thread],
+  );
+  return {
+    top,
+    model,
+    /** One for each agent reached: a view's open steps, its `Details` and its focus are its own. */
+    level: top && `${stack.length} ${top.run}`,
+    /** Shows the agent of a step of the thread. */
+    open,
+    /** Shows an agent of the one on top, over it. */
+    push: (content: AgentContent) => setStack((now) => [...now, content]),
+    /** Returns to what launched the one on top. */
+    back: () => setStack((now) => now.slice(0, -1)),
+    /** Returns to the thread. */
+    clear: () => setStack([]),
+  };
 }
 
 /** `attentionOf` the thread the agent ran in, which is not on screen while the view is. */
@@ -129,6 +188,23 @@ const named = (content: AgentContent) => ({
   task: shownInProse(content.task),
 });
 
+/** Whether the thread an agent ran in holds a reply not read: what marks the way back from the view. */
+export const useReplyUnread = (
+  reading: ReadingStore,
+  marks: Agents["marks"],
+  about: AgentContent["about"],
+): boolean => useAttention(reading, marks, about) === "unread";
+
+/** The agent's type and task, as the view's title says them. */
+export function AgentName({ content }: { content: AgentContent }) {
+  const { name, task } = named(content);
+  return (
+    <>
+      <bdi>{name}</bdi> {"\u00b7"} <bdi>{task}</bdi>
+    </>
+  );
+}
+
 /** The head's title while an agent is shown: the way back, marked when the thread holds a reply not read, and the agent. */
 export function AgentTitle({
   content,
@@ -143,7 +219,7 @@ export function AgentTitle({
   onBack: () => void;
   onKeyDown: KeyboardEventHandler;
 }) {
-  const unread = useAttention(reading, marks, content.about) === "unread";
+  const unread = useReplyUnread(reading, marks, content.about);
   const back = useRef<HTMLButtonElement>(null);
   // The keys are the view's as it opens, and again at each agent it reaches.
   useLayoutEffect(() => back.current?.focus(), []);
@@ -165,7 +241,7 @@ export function AgentTitle({
         {unread && <Dot />}
       </Button>
       <h2 className="pd-thread-title" title={`${name} \u00b7 ${task}`}>
-        <bdi>{name}</bdi> {"\u00b7"} <bdi>{task}</bdi>
+        <AgentName content={content} />
       </h2>
     </div>
   );
@@ -179,7 +255,8 @@ export function AgentData({
 }: {
   content: AgentContent;
   model: AgentModel;
-  onKeyDown: KeyboardEventHandler;
+  /** Takes Escape, where there is a key to press. */
+  onKeyDown?: KeyboardEventHandler;
 }) {
   const { facts, following } = useSyncExternalStore(model.subscribe, model.snapshot);
   const now = useNow(following && facts !== undefined && !facts.ended);
@@ -308,7 +385,7 @@ export function AgentBody({
   onOpenAgent: (content: AgentContent) => void;
   /** Returns to the thread. */
   onThread: () => void;
-  onKeyDown: KeyboardEventHandler;
+  onKeyDown?: KeyboardEventHandler;
 }) {
   const { host, marks } = agents;
   const { entries, facts, sentence, following } = useSyncExternalStore(
@@ -344,7 +421,7 @@ export function AgentBody({
       folder: facts?.folder,
     });
     try {
-      await host.savePanel({
+      await host.savePanel?.({
         name: savedName(content.agentType ?? "Agent", content.task),
         bytes: new TextEncoder().encode(markdown),
       });
@@ -421,10 +498,10 @@ export function AgentBody({
           <Button onClick={onThread}>Go to thread</Button>
         </div>
       )}
-      {facts && (
+      {facts && (report !== undefined || host.savePanel) && (
         <footer className="pd-agent-bar">
           {report !== undefined && <Button onClick={copy}>Copy report</Button>}
-          <Button onClick={() => void save()}>{"Save transcript\u2026"}</Button>
+          {host.savePanel && <Button onClick={() => void save()}>{"Save transcript\u2026"}</Button>}
         </footer>
       )}
       {alert !== undefined && (

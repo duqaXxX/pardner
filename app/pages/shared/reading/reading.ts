@@ -4,6 +4,8 @@
  * same object when the event changes nothing, and shares every part it did not change (plan 4); nothing it is given is written. A value of an
  * unexpected shape is skipped, never thrown at (plan 2.1).
  */
+import type { ProfileCard } from "../../../../src/protocol/profile.ts";
+import type { PendingCard } from "../../../host-interface.ts";
 import { type Channel, ChannelDraft, newChannel, readChannel } from "./channel.ts";
 import { type Hex, isRecord, jsonNumber, type Ref, readHex, refKey, toHex } from "./ids.ts";
 import { type Message, readMessage } from "./message.ts";
@@ -23,6 +25,8 @@ export interface BotProfile {
   /** When the agent's login ends, in epoch milliseconds, as the bot's last usage read gave it; absent when it names none. */
   readonly loginEndsAt?: number;
   readonly icon?: Uint8Array;
+  /** The owner's card (bot card design 1): `true` while the bot takes one and holds none; absent from a bot older than the field. */
+  readonly card?: true | ProfileCard;
   /** The agent's models, empty until the bot has connected a session. */
   readonly models: readonly ProfileModel[];
   /** The folders a channel may be bound to, relative to the bot's allowed root, in the bot's order; absent while the bot has told no list. */
@@ -75,6 +79,8 @@ export interface ReadingState {
   readonly botNames: ReadonlyMap<Hex, string>;
   /** The avatars the owner set for bots (PNG bytes), by device id. */
   readonly botAvatars: ReadonlyMap<Hex, Uint8Array>;
+  /** This Mac's edits of bots that take a card, not stored by the bot yet (bot card design 4), by device id. */
+  readonly botCards: ReadonlyMap<Hex, PendingCard>;
   /** The channels a deletion of scope channel took: what tells a channel that was deleted from one that left the model by a reset. */
   readonly erased: ReadonlySet<Hex>;
   /** The person's own app devices, as the Devices list names them. */
@@ -108,6 +114,7 @@ export const emptyReading = (): ReadingState => ({
   usages: noMap(),
   botNames: noMap(),
   botAvatars: noMap(),
+  botCards: noMap(),
   erased: noSet(),
   ownApps: noSet(),
   ownBots: noSet(),
@@ -426,6 +433,18 @@ function entry<V>(held: ReadonlyMap<Hex, V>, key: Hex, value: V | undefined): Re
   return d.result().held;
 }
 
+/** A profile's card. The link read it with the protocol, which refuses a profile whose card does not read: the shape alone is checked here. */
+function readCardShown(v: unknown): true | ProfileCard | undefined {
+  if (v === true) return true;
+  if (!isRecord(v)) return undefined;
+  const [name, description] = [text(v.name), text(v.description)];
+  return {
+    ...(name !== undefined && { name }),
+    ...(description !== undefined && { description }),
+    ...(v.picture === true && { picture: true as const }),
+  };
+}
+
 /** One `profile` effect: the profile shown for a bot, or none. */
 export function takeProfile(state: ReadingState, effect: unknown): ReadingState {
   const bot = isRecord(effect) ? hexOf(effect.bot) : undefined;
@@ -444,6 +463,7 @@ export function takeProfile(state: ReadingState, effect: unknown): ReadingState 
       bytesOf(p.icon),
       text(p.root),
     ];
+    const card = readCardShown(p.card);
     profile = {
       name,
       ...(accountName !== undefined && { account: accountName }),
@@ -452,6 +472,7 @@ export function takeProfile(state: ReadingState, effect: unknown): ReadingState 
       ...(Number.isSafeInteger(account?.loginEndsAt) &&
         (account?.loginEndsAt as number) >= 0 && { loginEndsAt: account?.loginEndsAt as number }),
       ...(icon && { icon }),
+      ...(card && { card }),
       models: listOf(p.models).flatMap((m) => readProfileModel(m) ?? []),
       ...(folders && { folders }),
       ...(folders && root !== undefined && { root }),
@@ -486,4 +507,13 @@ export function setBotAvatars(
 ): ReadingState {
   const avatars = reuse(state.botAvatars, new Map(botAvatars));
   return avatars === state.botAvatars ? state : { ...state, botAvatars: avatars };
+}
+
+/** The pending card edits of the pairing store changed: the state holds a copy of the map, and keeps the object of every unchanged edit. */
+export function setBotCards(
+  state: ReadingState,
+  botCards: ReadonlyMap<Hex, PendingCard>,
+): ReadingState {
+  const cards = reuse(state.botCards, new Map(botCards));
+  return cards === state.botCards ? state : { ...state, botCards: cards };
 }

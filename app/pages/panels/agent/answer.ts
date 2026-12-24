@@ -3,6 +3,7 @@
  * and `have`, which the next request sends back. Its shape is `test/fixtures/agent-panel/answer.json`. Every text is another
  * device's.
  */
+import { defined } from "../../../same-value.ts";
 import { isRecord, parseObject } from "../../shared/reading/ids.ts";
 import { type LineFields, readLine } from "../../shared/reading/message.ts";
 import { utf8 } from "../viewer/content.ts";
@@ -75,8 +76,7 @@ function readFacts(value: unknown): AgentFacts | undefined {
     effort: words(value.effort),
     folder: words(value.folder),
   };
-  const held = Object.fromEntries(Object.entries(read).filter(([, v]) => v !== undefined));
-  return { ended: value.ended, ...held };
+  return { ended: value.ended, ...defined(read) };
 }
 
 /** The answer `bytes` hold; none for bytes of another shape. */

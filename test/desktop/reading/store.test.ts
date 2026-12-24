@@ -96,6 +96,7 @@ const devices = (over: Partial<DevicesState> = {}): DevicesState => ({
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
   ...over,
 });
 
@@ -699,6 +700,23 @@ test("the model holds the very bytes of an avatar the list brought, and the stor
   assert.deepEqual(bytes, filled(7, 16));
 });
 
+test("the pending card edits of the list reach the model, unchanged ones keeping their object, and are kept across a reset", () => {
+  const { link, store } = started();
+  const card = { name: "Rosie", description: null, picture: filled(7, 16) };
+  const told = () => link.devices(devices({ cards: { [hexOf(BOT, 32)]: structuredClone(card) } }));
+  told();
+  const held = () => store.snapshot().reading.botCards.get(hexOf(BOT, 32));
+  const first = held();
+  assert.deepEqual(first, card);
+  told();
+  assert.equal(held(), first);
+  link.reading({ is: "reset" });
+  assert.equal(held(), first);
+  link.devices(devices());
+  assert.equal(held(), undefined);
+  store.stop();
+});
+
 // MARK: the door
 
 test("a value of an unexpected shape is skipped, never thrown at", () => {
@@ -715,11 +733,13 @@ test("a value of an unexpected shape is skipped, never thrown at", () => {
     rows: [null, { id: "zz", kind: "bot" }, { id: hexOf(BOT, 32).toUpperCase(), kind: "bot" }],
     notes: { short: { name: "x" }, [hexOf(BOT, 32)]: null },
     avatars: { [hexOf(BOT, 32)]: "x" },
+    cards: { [hexOf(BOT, 32)]: "x", short: { name: "x" } },
   } as unknown as DevicesState);
   const { reading } = store.snapshot();
   assert.deepEqual([...reading.ownBots], [hexOf(BOT, 32)], "the good entry stays, in lowercase");
   assert.equal(reading.botNames.size, 0);
   assert.equal(reading.botAvatars.size, 0);
+  assert.equal(reading.botCards.size, 0);
 });
 
 // MARK: the history's state

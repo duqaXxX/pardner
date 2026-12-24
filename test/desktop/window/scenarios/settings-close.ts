@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron";
-import type { Content, Events } from "../../../../app/host-interface.ts";
+import type { Content, Events, Json } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { fromHex } from "../../../../src/protocol/bytes.ts";
 import { DEVICES } from "../../form/form-page.ts";
 import { waitFor } from "../wait.ts";
 
@@ -76,11 +77,21 @@ export default async function (running: Running) {
   await typeAndClose(
     { kind: "form", form: { is: "edit-bot", bot: BOT } },
     "input[aria-label='Display name']",
-    () =>
+    () => {
       says("link:devices", {
         ...DEVICES,
         rows: [self, { ...self, id: BOT, kind: "bot", isThisMac: false }],
-      }),
+      });
+      // The form waits for the bot's profile: here one of a bot that takes no card.
+      says("link:reading", {
+        is: "profile",
+        value: {
+          do: "profile",
+          bot: fromHex(BOT),
+          profile: { name: "mini", models: [] },
+        } as unknown as Json,
+      });
+    },
   );
   return { sent };
 }

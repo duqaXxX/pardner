@@ -17,18 +17,17 @@ import {
 } from "react";
 import type { Attention } from "../../host-interface.ts";
 import type { Stopper } from "../composer/view/composers.ts";
-import { type AgentContent, agentViewOf, type OpenAgent } from "../panels/agent/content.ts";
+import type { OpenAgent } from "../panels/agent/content.ts";
 import {
   AgentBody,
   AgentData,
   type Agents,
   AgentTitle,
-  useAgentModel,
+  useAgentStack,
 } from "../panels/agent/view.tsx";
 import type { Menus } from "../shared/column/context-menu.ts";
 import { createReveal, type RevealTarget } from "../shared/column/reveal.ts";
 import { takesEscape } from "../shared/escape.ts";
-import { threadTitle } from "../shared/reading/naming.ts";
 import { rowId } from "../shared/rows/thread-rows.ts";
 import { ThreadActivity } from "./activity.tsx";
 import { ThreadHead } from "./head.tsx";
@@ -118,14 +117,20 @@ export function ThreadPanel({
   }, [target, reveal, onTaken]);
 
   // The agents shown in the thread's place, each over the one that launched it; none is the thread.
-  const [stack, setStack] = useState<readonly AgentContent[]>([]);
+  const {
+    top,
+    model,
+    level,
+    open: showAgent,
+    push,
+    back,
+    clear,
+  } = useAgentStack({ agents, reading, channel, thread, live });
   // What last brought the owner to the thread: a new one returns to it, in the render that draws its row.
   const [heard, setHeard] = useState({ opened, n: target?.n });
   const returns = opened !== heard.opened || (target !== undefined && target.n !== heard.n);
   if (returns) setHeard({ opened, n: target?.n ?? heard.n });
-  if (stack.length > 0 && (returns || search?.open || search?.list !== undefined)) setStack([]);
-  const top = stack.at(-1);
-  const model = useAgentModel(top, agents, reading, live);
+  if (top && (returns || search?.open || search?.list !== undefined)) clear();
   const shown = top !== undefined;
   useLayoutEffect(() => {
     if (!shown) return;
@@ -138,24 +143,15 @@ export function ThreadPanel({
   const openAgent: OpenAgent = useCallback(
     (line) => {
       searching.current?.onClose();
-      const held = reading.snapshot().reading.channels.get(channel)?.threads.get(thread);
-      const from = {
-        bot: line.ref.device,
-        about: { channel, thread },
-        ...(held && { threadTitle: threadTitle(held) }),
-      };
-      setStack([agentViewOf(line.fields, from)]);
+      showAgent(line);
     },
-    [reading, channel, thread],
+    [showAgent],
   );
-  const back = () => setStack((now) => now.slice(0, -1));
   const onEscape = (event: KeyboardEvent) => {
     if (!takesEscape(event.nativeEvent)) return;
     event.preventDefault();
     back();
   };
-  // A new view for each agent reached: its open steps, its `Details` and its focus are its own.
-  const level = top && `${stack.length} ${top.run}`;
   return (
     <>
       <ThreadHead
@@ -203,8 +199,8 @@ export function ThreadPanel({
           model={model}
           reading={reading}
           agents={agents}
-          onOpenAgent={(content) => setStack((now) => [...now, content])}
-          onThread={() => setStack([])}
+          onOpenAgent={push}
+          onThread={clear}
           onKeyDown={onEscape}
         />
       )}

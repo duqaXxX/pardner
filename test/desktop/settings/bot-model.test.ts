@@ -8,6 +8,14 @@ import { test } from "node:test";
 import type { ArgOf, DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
 import { createBotModel, hasAvatar } from "../../../app/pages/settings/bot-model.ts";
 import type { Made, PictureSource } from "../../../app/pages/settings/picture.ts";
+import {
+  emptyReading,
+  type ReadingState,
+  setBotAvatars,
+  setBotCards,
+  takeProfile,
+} from "../../../app/pages/shared/reading/reading.ts";
+import { fromHex } from "../../../src/protocol/bytes.ts";
 import { DEVICES } from "../form/form-page.ts";
 
 type Request = ArgOf<"bots:set-note">;
@@ -42,27 +50,65 @@ function gate<T>() {
 }
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function rig(state: DevicesState | undefined = devices(), bot = BOT) {
+/** What a form's reading holds of `list`, with the profile of BOT carrying `card`; `"none"`: no profile read. */
+function readingOf(list: DevicesState, card: unknown): ReadingState {
+  let reading = setBotAvatars(emptyReading(), new Map(Object.entries(list.avatars)));
+  reading = setBotCards(reading, new Map(Object.entries(list.cards)));
+  if (card === "none") return reading;
+  return takeProfile(reading, {
+    do: "profile",
+    bot: fromHex(BOT),
+    profile: { name: "mini", ...(card !== undefined && { card }) },
+  });
+}
+
+function rig(
+  state: DevicesState | undefined = devices(),
+  bot = BOT,
+  { card, loaded = true }: { card?: unknown; loaded?: boolean } = {},
+) {
   const asked: Request[] = [];
+  const cardAsked: ArgOf<"bots:set-card">[] = [];
+  const madeFor: boolean[] = [];
   const calls = {
     answer: (_: Request): Outcome | Promise<Outcome> => "saved",
+    cardAnswer: (_: ArgOf<"bots:set-card">): Outcome | Promise<Outcome> => "saved",
     made: (_: PictureSource): Made | Promise<Made> => ({ bytes: A }),
   };
+  let held = { list: state, card, loaded };
+  const reading = () => readingOf(held.list ?? devices(), held.card);
   const model = createBotModel(bot, {
     set: async (request) => {
       asked.push(request);
       return calls.answer(request);
     },
-    picture: async (source) => calls.made(source),
+    setCard: async (request) => {
+      cardAsked.push(request);
+      return calls.cardAnswer(request);
+    },
+    takesCard: () => reading().profiles.get(bot)?.card !== undefined,
+    picture: async (source, forCard) => {
+      madeFor.push(forCard);
+      return calls.made(source);
+    },
   });
-  if (state) model.fill(state);
+  /** A change of what the window hears: the list, the bot's profile or the history's end. */
+  const hear = (change: Partial<typeof held> = {}) => {
+    held = { ...held, ...change };
+    if (held.list) model.fill(held.list, reading(), held.loaded);
+  };
+  hear();
   const source: PictureSource = { size: 1, read: async () => A };
   return {
     model,
     asked,
+    cardAsked,
+    madeFor,
     calls,
     source,
+    hear,
     state: () => model.get(),
+    settled,
     async commit() {
       model.commit();
       await settled();
@@ -89,13 +135,13 @@ test("the form is filled with what was set, once, and only for an active bot", a
   await r.commit();
   assert.deepEqual(r.asked, [], "nothing changed");
   r.model.type("name", "Den");
-  r.model.fill(noted({ name: "Elsewhere" }));
+  r.hear({ list: noted({ name: "Elsewhere" }) });
   assert.equal(r.state().name, "Den", "a later list does not take what is typed");
 
   const unread = rig(devices({ rows: [] }));
   assert.equal(unread.state().filled, false);
   assert.equal(unread.state().problem, undefined);
-  unread.model.fill(devices());
+  unread.hear({ list: devices() });
   assert.equal(unread.state().filled, true);
 });
 
@@ -293,6 +339,135 @@ test("a refused Remove puts the picture back, also when a name commit overtook i
   assert.equal(r.state().avatar, undefined);
   assert.equal(hasAvatar(r.state()), true);
   assert.equal(r.state().problem, NOT_SAVED);
+});
+
+// MARK: a bot that takes a card
+
+const CARD = { name: "Card", description: "Card line" };
+
+test("the form waits for the bot's profile, or for a reading loaded with none, and fills with what is drawn", async () => {
+  const waiting = rig(noted({ name: "Old", description: "Old line" }), BOT, {
+    card: "none",
+    loaded: false,
+  });
+  assert.equal(waiting.state().filled, false);
+  assert.equal(waiting.state().problem, undefined);
+  waiting.hear({ card: CARD });
+  assert.deepEqual([waiting.state().name, waiting.state().description], ["Card", "Card line"]);
+
+  const none = rig(noted({ name: "Old" }), BOT, { card: "none", loaded: false });
+  none.hear({ loaded: true });
+  assert.equal(none.state().name, "Old");
+
+  const pending = rig(
+    devices({
+      notes: { [BOT]: { name: "Old", description: "Old line" } },
+      cards: { [BOT]: { name: "Rosie", description: null } },
+    }),
+    BOT,
+    { card: CARD },
+  );
+  assert.deepEqual([pending.state().name, pending.state().description], ["Rosie", ""]);
+  await pending.commit();
+  assert.deepEqual(pending.cardAsked, []);
+  // A card that holds no name leaves the field empty: the handle is the placeholder, not a value.
+  const removed = rig(noted({ name: "Old" }), BOT, { card: {} });
+  assert.equal(removed.state().name, "");
+  const empty = rig(noted({ name: "Old" }), BOT, { card: true });
+  assert.equal(empty.state().name, "Old");
+});
+
+test("a commit to a bot with a card sends the changed fields alone, a cleared one as null, and no note", async () => {
+  const r = rig(devices(), BOT, { card: CARD });
+  await r.commit();
+  r.model.type("name", " Rosie ");
+  await r.commit();
+  r.model.type("description", "");
+  await r.commit();
+  await r.commit();
+  assert.deepEqual(r.cardAsked, [
+    { bot: BOT, name: "Rosie" },
+    { bot: BOT, description: null },
+  ]);
+  assert.deepEqual(r.asked, []);
+});
+
+test("a form open before the bot's first profile sends what differs from the last asked through the card, once the profile has one", async () => {
+  const r = rig(noted({ name: "Old", description: "Old line" }), BOT, { card: "none" });
+  r.model.type("name", "Den");
+  await r.commit();
+  assert.deepEqual(r.asked, [{ bot: BOT, name: "Den", description: "Old line" }]);
+  r.hear({ card: true });
+  r.model.type("description", "By the door");
+  await r.commit();
+  await r.choose();
+  await r.remove();
+  assert.deepEqual(r.cardAsked, [
+    { bot: BOT, description: "By the door" },
+    { bot: BOT, picture: A },
+    { bot: BOT, picture: null },
+  ]);
+  assert.equal(r.asked.length, 1);
+  assert.deepEqual(r.madeFor, [true]);
+});
+
+test("a refused card commit says so and is asked again; an overtaken one is not", async () => {
+  const r = rig(devices(), BOT, { card: CARD });
+  r.calls.cardAnswer = () => "not-saved";
+  r.model.type("name", "Den");
+  await r.commit();
+  assert.equal(r.state().problem, NOT_SAVED);
+  r.calls.cardAnswer = () => "saved";
+  await r.commit();
+  await r.commit();
+  assert.deepEqual(r.cardAsked, [
+    { bot: BOT, name: "Den" },
+    { bot: BOT, name: "Den" },
+  ]);
+  const first = gate<Outcome>();
+  r.calls.cardAnswer = (request) => (request.name === "Hall" ? first.promise : "saved");
+  r.model.type("name", "Hall");
+  r.model.commit();
+  r.model.type("name", "Attic");
+  await r.commit();
+  first.open("not-saved");
+  await settled();
+  assert.equal(r.state().problem, undefined);
+  await r.commit();
+  assert.equal(r.cardAsked.length, 4, "Attic is kept: nothing more is asked");
+});
+
+test("Remove is offered while a picture of the owner's is drawn, and a refused one puts it back", async () => {
+  const drawn = (list: DevicesState, card: unknown) => hasAvatar(rig(list, BOT, { card }).state());
+  const old = devices({ avatars: { [BOT]: A } });
+  assert.equal(drawn(old, {}), false, "a card with no picture: the old copy is out");
+  assert.equal(drawn(devices(), { picture: true }), true);
+  assert.equal(drawn(old, true), true);
+  assert.equal(drawn(devices({ cards: { [BOT]: { picture: null } } }), { picture: true }), false);
+
+  const r = rig(devices(), BOT, { card: {} });
+  r.hear({ card: { picture: true } });
+  assert.equal(hasAvatar(r.state()), true, "it follows what is heard");
+  r.calls.cardAnswer = () => "not-saved";
+  await r.remove();
+  assert.equal(r.state().avatar, undefined);
+  assert.equal(hasAvatar(r.state()), true);
+  assert.equal(r.state().problem, NOT_SAVED);
+});
+
+test("a picture made while the bot's card arrives is made again at the profile's limit", async () => {
+  const r = rig(devices(), BOT, { card: "none" });
+  const made = gate<Made>();
+  r.calls.made = () => made.promise;
+  const choosing = r.model.choose(r.source);
+  r.hear({ card: true });
+  r.calls.made = () => ({ bytes: new Uint8Array([7]) });
+  made.open({ bytes: A });
+  await choosing;
+  await settled();
+  assert.deepEqual(r.madeFor, [false, true]);
+  assert.deepEqual(r.cardAsked, [{ bot: BOT, picture: new Uint8Array([7]) }]);
+  assert.deepEqual(r.asked, []);
 });
 
 test("a refused choice does not undo a later Remove", async () => {

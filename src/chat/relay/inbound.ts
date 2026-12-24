@@ -23,6 +23,7 @@ import {
 } from "../../protocol/messages.ts";
 import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
+import type { ProfileCard } from "../../protocol/profile.ts";
 import type { Out } from "../../protocol/reading.ts";
 import type {
   AgentPanel,
@@ -45,6 +46,7 @@ import type {
 } from "../seam.ts";
 import { attach, imagePositions } from "./attachments.ts";
 import { usageContent } from "./bot-state.ts";
+import { type CardRequest, readCardRequest } from "./card.ts";
 import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
@@ -75,6 +77,8 @@ export interface InboundOptions {
   self: Bytes;
   store: Store;
   outbox: Outbox;
+  /** A card request of the owner's, applied and stored: what the bot holds now, `undefined` when it could not store it. */
+  card: (request: CardRequest) => ProfileCard | undefined;
   /** The thread tails: told of each answer the bot writes itself that the app draws as a row. */
   order: Order;
   /** The run of the bot, the outbox's own (R6): a start read back is of this run. */
@@ -929,7 +933,7 @@ export class Inbound {
     const text = body.text;
     // Before `open`: a panel request carries it too, and `#openFile` would not know the word.
     if (body.panel !== undefined) {
-      void this.#panel(run, channel, thread ?? id, body.panel, text, body.about, body);
+      void this.#panel(run, channel, thread ?? id, body.panel, text, body.about, body, held);
       return;
     }
     if (body.open === true) {
@@ -1043,8 +1047,9 @@ export class Inbound {
   /**
    * A panel request (design 4): the files of a folder, or one file to open, of the channel and thread
    * `about` names, which the core serves from its own record of them, never from the channel the request
-   * came in. The answer is the request's kind 5 with the result as one blob, or a sentence and no blob.
-   * It reaches no session or turn, and a panel the bot does not serve is a refusal.
+   * came in. `card` is the module's own (bot card design), with the request's file. The answer is the
+   * request's kind 5 with the result as one blob, or a sentence and no blob. It reaches no session or
+   * turn, and a panel the bot does not serve is a refusal.
    */
   async #panel(
     run: Prompt,
@@ -1054,6 +1059,7 @@ export class Inbound {
     text: string,
     about: unknown,
     fields: Record<string, unknown>,
+    files: Bytes[],
   ) {
     const target = this.#target;
     const named = record(about);
@@ -1109,6 +1115,13 @@ export class Inbound {
                 : { name: "usage.json", title: "usage", content: Buffer.from(content) };
           }
         }
+      } else if (panel === "card") {
+        // The bot's own too, and applied before the first await: requests apply in the order read.
+        const request = readCardRequest(fields, files);
+        const held = request && this.#o.card(request);
+        answer = held
+          ? { name: "card.json", title: "card", content: Buffer.from(JSON.stringify(held)) }
+          : { refusal: texts.CARD_REFUSED };
       } else if (panel === "update") {
         // Installing is the bot's too. `expect` is the version the app showed: a request without a text one is asked as none.
         if (target?.panelUpdate) {

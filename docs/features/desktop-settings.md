@@ -13,7 +13,7 @@ The functions of this page:
 - [The Electron app's Notifications pane keeps which notifications this Mac wants](#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants)
 - [The Electron app's Relay pane shows the relay, changes its address and offers to pair again](#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again)
 - [The Electron app's Profile pane keeps your picture, your name and your id](#the-electron-apps-profile-pane-keeps-your-picture-your-name-and-your-id)
-- [The Electron app's Edit bot form sets a bot's picture, name and description on this Mac](#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-on-this-mac)
+- [The Electron app's Edit bot form sets a bot's picture, name and description, which the bot stores](#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-which-the-bot-stores)
 - [The Electron app's Devices pane lists your devices, adds one by its pairing string and removes devices](#the-electron-apps-devices-pane-lists-your-devices-adds-one-by-its-pairing-string-and-removes-devices)
 - [The Electron app's Bots pane lists your bots, adds one, edits one and removes one](#the-electron-apps-bots-pane-lists-your-bots-adds-one-edits-one-and-removes-one)
 - [The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot](#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
@@ -132,9 +132,9 @@ and when its window takes the focus again, so no line shows before a first notif
   `Your last change to your profile was not applied. Make it again if you still want it.` A save or a picture
   that fails says why.
 
-## The Electron app's Edit bot form sets a bot's picture, name and description on this Mac
+## The Electron app's Edit bot form sets a bot's picture, name and description, which the bot stores
 
-- Test suite: `test/desktop/settings/bot-form.window.ts`, `test/desktop/settings/bot-model.test.ts`, `test/desktop/settings/bot-name-rule.test.ts`, `test/desktop/settings/picture-real.window.ts`, `test/desktop/settings/close.window.ts`, `test/agent/claude/brand.test.ts`
+- Test suite: `test/desktop/bot-card/model.test.ts`, `test/chat/relay/profile-card.test.ts`, `test/chat/relay/panel-card.test.ts`, `test/chat/relay/card.test.ts`, `test/desktop/settings/bot-form.window.ts`, `test/desktop/settings/bot-model.test.ts`, `test/desktop/settings/bot-name-rule.test.ts`, `test/desktop/settings/picture-real.window.ts`, `test/desktop/settings/close.window.ts`, `test/agent/claude/brand.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none; the form opens from `Bots`
@@ -146,9 +146,14 @@ and when its window takes the focus again, so no line shows before a first notif
 - The name is 1 to 32 characters with no `@`, no hidden character, no space at either end and no `Claude Code`;
   left empty, the bot's handle shows. The description is one line of up to 120 characters. A field that breaks its
   rule says so in place of its hint, and neither field is written until it is right.
-- The picture is chosen or dropped as the profile's is, and saved when it is made, as a PNG of 256 pixels at most.
-  `Remove picture` goes back to the bot's icon, else its initial.
-- All three stay on this Mac: nothing is sent to the relay or the bot.
+- The picture is chosen or dropped as the profile's is, saved when it is made, and fits your profile picture's
+  limit (256 pixels and 65,536 bytes at most) with a bot that stores it; with an older one it is a PNG of 256 pixels at most. `Remove picture` goes back to the bot's icon, else its initial.
+- The bot stores all three on its machine and writes them in its profile, so your other Macs show
+  them too, and your iPhone shows the name and the picture. The fields you changed go to the bot through the hidden channel the panels use, encrypted like any
+  message; with the bot off, the request waits and this Mac shows your edit at once. What you had set on this Mac
+  before the bot could store it is sent to the bot, and the first request the bot reads wins.
+- With a bot older than this, the three stay on this Mac, and the picture's hint starts with
+  `Shown on this Mac only.`
 - Under the fields, `Details` holds what the card leaves out: `Version <installed>` (with `(dev <commit>)` for a
   development pack, and none until the app has read the bot's versions), the bot's short form, who added it with its
   position, and when this Mac read it. The short form tells two bots with one description apart.

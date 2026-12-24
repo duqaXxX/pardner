@@ -65,6 +65,7 @@ const devices: DevicesState = {
   seenTogether: true,
   notes: {},
   avatars: {},
+  cards: {},
 };
 
 const permission = { type: "permission", allow: true } as const;

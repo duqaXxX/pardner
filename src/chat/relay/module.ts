@@ -26,6 +26,7 @@ import { installedBuild, installedVersion } from "../../version.ts";
 import type { ChatProvider } from "../seam.ts";
 import { prepareUploads, sweepEvery } from "./attachments.ts";
 import { BotStateWriters } from "./bot-state.ts";
+import { CardFile } from "./card.ts";
 import { Connection, realClock } from "./connection.ts";
 import { AGAIN, fromHex, toHex } from "./hex.ts";
 import { Inbound } from "./inbound.ts";
@@ -315,10 +316,9 @@ export function relayChat(): ChatEntry {
         const address = context.variables.RELAY_ADDRESS ?? "";
         // Before the store opens: a start that cannot go on must not reset a store of another pairing.
         if (!validAddress(address)) throw new ConfigError(`RELAY_ADDRESS: ${BAD_ADDRESS}`);
-        const store = Store.open(
-          context.configDir,
-          identityOf(platform, pairing.device, pairing.relay),
-        );
+        const identity = identityOf(platform, pairing.device, pairing.relay);
+        const store = Store.open(context.configDir, identity);
+        const cards = new CardFile(context.configDir, identity);
         const uploads = context.scratchDir; // the instance's own folder, as the earlier product's uploads folder was
         // A folder that cannot be prepared costs the files only: each is refused as unsaved, and the prompts without files run.
         await prepareUploads(uploads).catch((error) =>
@@ -376,6 +376,7 @@ export function relayChat(): ChatEntry {
           fetch: (id, size) => connection.getBlob(id, size),
           uploads,
           images: () => context.core().agent.capabilities.images,
+          card: (request) => profile.card(request),
           log,
           owner: { person: pairing.person, reading: connection.reading },
           devices: () => connection.reading.devices,
@@ -387,6 +388,7 @@ export function relayChat(): ChatEntry {
           reading: connection.reading,
           outbox,
           store,
+          cards,
           // The version and the commit this package runs, read at the start; the writer drops one the codec refuses.
           configured: { ...configured, version: installedVersion(), ...(build ? { build } : {}) },
           scansFolders: true,

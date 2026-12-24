@@ -11,9 +11,9 @@ import type {
   DevicesState,
   Json,
 } from "../../../app/host-interface.ts";
+import { noise, png } from "../../support/png.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { DEVICES, PREFS } from "../form/form-page.ts";
-import { png } from "../panels/png.ts";
 import { problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -177,6 +177,47 @@ test("the avatar and the icon a bot has show, and an answer that fails says why"
   await press(page, "Remove picture");
   await says(".pd-form-problem", "Pardner could not save the changes. Try again.");
   await page.until("document.querySelector('.pd-avatar img')?.naturalWidth === 40");
+});
+
+test("once the bot's profile says it takes a card, the fields and a picture go to the bot, and nothing says this Mac alone", async () => {
+  await open(devices(), {
+    openPanel: [{ name: "n.png", type: "image/png", bytes: noise(256) }],
+    setBotCard: "saved",
+  });
+  await filled();
+  const hint = () => page.eval<string>("document.querySelector('.pd-picture-hint').textContent");
+  assert.match(await hint(), /^Shown on this Mac only\. /);
+  await page.emit("link:reading", {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot: new Uint8Array(Buffer.from(BOT, "hex")),
+      profile: { name: "mini", models: [], card: true },
+    } as unknown as Json,
+  });
+  await page.until("!document.querySelector('.pd-picture-hint').textContent.includes('this Mac')");
+  assert.match(await hint(), /^Click it to choose one/);
+  await type(NAME, "Den");
+  await page.press("Enter");
+  await called(page, "setBotCard");
+  await page.click(CHOOSE);
+  await called(page, "setBotCard", 2);
+  const [typed, chosen] = (await asked(page, "setBotCard")) as { picture?: Uint8Array }[];
+  assert.deepEqual(typed, { bot: BOT, name: "Den" });
+  // Grain of 256 pixels is over a profile's picture as a bot's avatar keeps it: it is made to fit.
+  assert.ok(chosen?.picture && chosen.picture.length <= 65_536, `${chosen?.picture?.length}`);
+  assert.deepEqual(await notes(), []);
+});
+
+test("a bot put back to an older version keeps taking edits as pending while this Mac holds one", async () => {
+  await open(devices({ cards: { [BOT]: { name: "Unsent" } } }), { setBotCard: "saved" });
+  await filled();
+  assert.equal(await page.eval(`${field(NAME)}.value`), "Unsent");
+  await type(NAME, "Newer");
+  await page.press("Enter");
+  await called(page, "setBotCard");
+  assert.deepEqual(await asked(page, "setBotCard"), [{ bot: BOT, name: "Newer" }]);
+  assert.deepEqual(await notes(), []);
 });
 
 test("a bot that is no longer in the devices gets no fields", async () => {

@@ -48,6 +48,7 @@ export const devices = (): DevicesState => ({
   seenTogether: true,
   notes: {},
   avatars: {},
+  cards: {},
 });
 
 export const MINE = key(ALICE, 1);

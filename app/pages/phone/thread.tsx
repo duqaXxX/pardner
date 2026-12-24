@@ -1,9 +1,18 @@
 /**
  * A thread's screen: the desktop's rows, which a tap opens in place, the activity row with its Stop,
- * and the composer.
+ * and the composer. A tap on an agent's step puts the desktop's view of the agent (#617) in the rows' place.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { MenuItem } from "../../host-interface.ts";
+import type { AgentContent } from "../panels/agent/content.ts";
+import {
+  AgentBody,
+  AgentData,
+  AgentName,
+  useAgentStack,
+  useReplyUnread,
+} from "../panels/agent/view.tsx";
+import type { Openers } from "../panels/viewer/openers.ts";
 import { RequestCard } from "../requests/cards/view.tsx";
 import { createReveal } from "../shared/column/reveal.ts";
 import type { Deletions } from "../shared/deletion/deletions.ts";
@@ -144,6 +153,20 @@ function ThreadBar({
   );
 }
 
+/** The bar over a shown agent: Back to what launched it, marked when the thread holds a reply not read, and the agent. */
+function AgentBar({
+  phone,
+  content,
+  onBack,
+}: {
+  phone: Phone;
+  content: AgentContent;
+  onBack(): void;
+}) {
+  const unread = useReplyUnread(phone.reading, phone.marks, content.about);
+  return <NavBar title={<AgentName content={content} />} unread={unread} onBack={onBack} />;
+}
+
 /** One thread: its rows and its composer, with the sheet of a failed hook's words over them. */
 export function ThreadScreen({
   phone,
@@ -165,6 +188,16 @@ export function ThreadScreen({
   );
   /** A failed hook's words, whole in a sheet. */
   const [reply, setReply] = useState<Reply>();
+  // The phone has no viewer, so no `open`: an agent's step opens, and no file or path does.
+  const { activeBots } = presence;
+  const opens = useMemo<Openers>(() => ({ bots: activeBots, devices: new Set() }), [activeBots]);
+  const agent = useAgentStack({
+    agents: phone.agents,
+    reading: phone.reading,
+    channel,
+    thread: root,
+  });
+  const shown = agent.top !== undefined;
   useEffect(
     () =>
       closeWhenDeleted(phone.reading, { channel, thread: root }, () =>
@@ -176,31 +209,58 @@ export function ThreadScreen({
   );
   return (
     <>
-      <ThreadBar phone={phone} channel={channel} root={root} deletions={deletions} />
+      {agent.top ? (
+        <AgentBar phone={phone} content={agent.top} onBack={agent.back} />
+      ) : (
+        <ThreadBar phone={phone} channel={channel} root={root} deletions={deletions} />
+      )}
+      {agent.top && agent.model && (
+        <AgentData key={agent.level} content={agent.top} model={agent.model} />
+      )}
       <div className="phone-thread">
+        {agent.top && agent.model && (
+          <AgentBody
+            key={agent.level}
+            content={agent.top}
+            model={agent.model}
+            reading={phone.reading}
+            agents={phone.agents}
+            onOpenAgent={agent.push}
+            onThread={agent.clear}
+          />
+        )}
+        {/* Kept while an agent shows: its place and its open folds are what Back returns to. */}
         <ThreadList
           reading={phone.reading}
           channel={channel}
           thread={root}
           presence={presence}
           files={phone.files}
+          opens={opens}
           menus={menus}
           reveal={reveal}
           card={card}
           pending={<Sending phone={phone} channel={channel} thread={root} />}
           onOpenReply={setReply}
+          onOpenAgent={agent.open}
+          kept={shown}
         />
       </div>
-      <ThreadActivity
-        store={phone.reading}
-        channel={channel}
-        thread={root}
-        presence={presence}
-        stop={phone.composers.stop}
-        onTask={(line) => reveal.to({ channel, root: rowId(line) })}
-      />
-      <Writing phone={phone} channel={channel} thread={root} />
-      <ReadsDrawn store={phone.reading} marks={phone.marks} channel={channel} thread={root} />
+      {!shown && (
+        <>
+          <ThreadActivity
+            store={phone.reading}
+            channel={channel}
+            thread={root}
+            presence={presence}
+            stop={phone.composers.stop}
+            onTask={(line) => reveal.to({ channel, root: rowId(line) })}
+          />
+          <Writing phone={phone} channel={channel} thread={root} />
+          {/* Not while an agent shows: the thread's replies are then not on screen. */}
+          <ReadsDrawn store={phone.reading} marks={phone.marks} channel={channel} thread={root} />
+        </>
+      )}
       {reply && <ReplySheet reply={reply} onClose={() => setReply(undefined)} />}
     </>
   );

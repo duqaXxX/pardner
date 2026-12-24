@@ -146,7 +146,7 @@ export interface PairingCore {
   submit(kind: 1 | 2 | 3 | 4, signed: Bytes, sig: Bytes): Promise<Submitted>;
   /** Stops the connection on a fault of the protocol's code, said as the `failed` fault. */
   hostFaulted(why: string): Promise<void>;
-  /** The connection, the keys, the link's files, the avatars and, unless kept, the pairing; in that order. */
+  /** The connection, the keys, the link's files, the avatars, the card edits and, unless kept, the pairing; in that order. */
   eraseAll(options?: { keepingPairing?: boolean }): Promise<void>;
   /** The devices' one queue: `work` runs once every turn before it ended. Not reentrant, and `eraseAll` takes a turn. */
   serially<T>(work: () => Promise<T>): Promise<T>;
@@ -654,6 +654,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       }
       eraseLink();
       pairing.eraseAvatars(); // also when the file stays: a new pairing must not show these
+      pairing.eraseCards();
       if (!options.keepingPairing) pairing.erase();
       hold(undefined);
       return true;

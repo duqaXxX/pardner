@@ -10,34 +10,43 @@ import { FormWindow } from "../form/form-window.tsx";
 import { host } from "../form/host.ts";
 import { reading, useDevices, useVersions } from "../form/source.ts";
 import type { Form } from "../form/types.ts";
+import { takesCard } from "../shared/reading/naming.ts";
 import type { ReadingSnapshot } from "../shared/reading/store.ts";
 import { useReading } from "../shared/reading/use-reading.ts";
 import { versionWord } from "../updates/view.ts";
 import { BotMark } from "./bot-mark.tsx";
 import { createBotModel, hasAvatar } from "./bot-model.ts";
 import { DeviceFacts } from "./device-parts.tsx";
-import { botAvatar } from "./picture.ts";
+import { botAvatar, personPicture } from "./picture.ts";
 import { PictureRow } from "./picture-row.tsx";
 import "./devices.css";
 import { webPictures } from "./picture-web.ts";
 
 const all = (snapshot: ReadingSnapshot) => snapshot.reading;
+const loadedOf = (snapshot: ReadingSnapshot) => snapshot.history.loaded;
 
 export function EditBot({ form }: { form: Extract<Form, { is: "edit-bot" }> }) {
   const [model] = useState(() =>
     createBotModel(form.bot, {
       set: (request) => host.setBotNote(request),
-      picture: (source) => botAvatar(source, webPictures(host)),
+      setCard: (request) => host.setBotCard(request),
+      // A bot put back to an older version keeps its pending edit: a newer one goes with it, else it is hidden and lost.
+      takesCard: () => {
+        const { profiles, botCards } = reading.snapshot().reading;
+        return takesCard(profiles, form.bot) || botCards.has(form.bot);
+      },
+      picture: (source, card) => (card ? personPicture : botAvatar)(source, webPictures(host)),
     }),
   );
   const state = useSyncExternalStore(model.subscribe, model.get);
   const known = useReading(reading, all);
+  const loaded = useReading(reading, loadedOf);
   const devices = useDevices();
   const version = useVersions()?.bots.find((entry) => entry.bot === form.bot);
   const row = devices?.rows.find((one) => one.id === form.bot && one.kind === "bot");
   useEffect(() => {
-    if (devices) model.fill(devices);
-  }, [devices, model]);
+    if (devices) model.fill(devices, known, loaded);
+  }, [devices, known, loaded, model]);
   // The bot's handle is in its profile, which this window opened too late to hear.
   useEffect(() => void host.sync().catch(() => {}), []);
   useEffect(() => {
@@ -49,6 +58,8 @@ export function EditBot({ form }: { form: Extract<Form, { is: "edit-bot" }> }) {
   }, [model]);
 
   const handle = known.profiles.get(form.bot)?.name;
+  // A bot that takes a card keeps the three itself; for any other they stay on this Mac.
+  const here = takesCard(known.profiles, form.bot) ? "" : "Shown on this Mac only. ";
   const field = (what: "name" | "description") => ({
     value: state[what],
     onChange: (event: { target: { value: string } }) => model.type(what, event.target.value),
@@ -63,7 +74,7 @@ export function EditBot({ form }: { form: Extract<Form, { is: "edit-bot" }> }) {
       {state.filled && (
         <>
           <PictureRow
-            hint="Shown on this Mac only. Click it to choose one, or drop an image on it. With none, the bot's icon or initial shows."
+            hint={`${here}Click it to choose one, or drop an image on it. With none, the bot's icon or initial shows.`}
             problem={state.avatarProblem}
             mark={
               <BotMark

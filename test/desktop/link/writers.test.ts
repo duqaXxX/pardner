@@ -168,6 +168,24 @@ test("an agent's request is written with its run and, after the first answer, wh
   );
 });
 
+test("a card request is written with the changed fields, a removal as null, and the old copy as its seed", () => {
+  const made = written({
+    is: "prompt",
+    channel,
+    bot,
+    text: "/card",
+    files: [],
+    open: true,
+    panel: "card",
+    card: { name: null, description: "d" },
+    seed: { name: "Old" },
+  }).content;
+  assert.equal(
+    made,
+    '{"card":{"description":"d","name":null},"open":true,"panel":"card","seed":{"name":"Old"},"text":"/card"}',
+  );
+});
+
 test("an update's `restart` is written beside its `expect`, for the bot to cut the running work or wait", () => {
   const { content } = written({
     is: "prompt",

@@ -1,7 +1,7 @@
 /**
  * What the app does with the file the owner chose as a picture (P9 design 4.5):
- * any image the page or `sips` decodes, cut to the centre square at 256 pixels at most. A bot's avatar
- * is kept as that PNG; a person's picture travels, so it is encoded again until it fits. The decoder and
+ * any image the page or `sips` decodes, cut to the centre square at 256 pixels at most. The avatar of
+ * a bot that takes no card is kept as that PNG; a person's picture and a card's travel, so each is encoded again until it fits. The decoder and
  * the encoder are given (`picture-web.ts`): this file only says which steps are taken.
  */
 import { MAX_PICTURE, MAX_PICTURE_SOURCE, type Results } from "../../host-interface.ts";

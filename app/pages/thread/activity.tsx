@@ -12,6 +12,7 @@ import { openLines } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import {
   activityWords,
+  botPictures,
   OFFLINE_STATE,
   runningWords,
   senderName,
@@ -108,11 +109,12 @@ export function ThreadActivity({
   const thread = useHeld(store, (reading) => reading.channels.get(channel)?.threads.get(key));
   const bot = thread?.bot;
   const name = useHeld(store, (reading) => (bot === undefined ? "" : senderName(bot, reading)));
-  const avatar = useHeld(store, (reading) =>
-    bot === undefined ? undefined : reading.botAvatars.get(bot),
+  // The first two of the bot's pictures, each a value of its own: `botPictures` makes its list anew at each call.
+  const first = useHeld(store, (reading) =>
+    bot === undefined ? undefined : botPictures(bot, reading)[0],
   );
-  const icon = useHeld(store, (reading) =>
-    bot === undefined ? undefined : reading.profiles.get(bot)?.icon,
+  const second = useHeld(store, (reading) =>
+    bot === undefined ? undefined : botPictures(bot, reading)[1],
   );
   if (!thread || bot === undefined) return null;
   const tasks = openLines(thread).filter((line) => line.fields.task);
@@ -123,7 +125,7 @@ export function ThreadActivity({
     <div className="pd-activity" data-away={away || undefined}>
       <Avatar
         name={name}
-        pictures={[avatar, icon].filter((picture) => picture !== undefined)}
+        pictures={[first, second].filter((picture) => picture !== undefined)}
         bot
         size={20}
       />

@@ -76,6 +76,8 @@ function prompt(platform: Pick<Platform, "sha256">, message: Extract<Outgoing, {
     answers: message.answers,
     run: message.run,
     have: message.have,
+    card: message.card,
+    seed: message.seed,
   };
 }
 

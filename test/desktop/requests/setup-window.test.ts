@@ -47,7 +47,14 @@ const OTHERS: Form[] = [
 /** What the form kind could send before the set-up was bound: the other forms keep each. */
 const FORM_REQUESTS = [
   ...["channels:create", "channels:alone", "channels:own-alone-named", "channels:set-name"],
-  ...["channels:delete", "bots:set-note", "dialog:open", "window:fit", "link:sync"],
+  ...[
+    "channels:delete",
+    "bots:set-note",
+    "bots:set-card",
+    "dialog:open",
+    "window:fit",
+    "link:sync",
+  ],
   ...["window:content", "window:close", "menu:pop", "clipboard:write", "link:open", "prefs:get"],
   ...["channels:send", "channels:delete-messages", "channels:acknowledge"],
 ] as Channel[];

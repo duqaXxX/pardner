@@ -18,6 +18,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createBotCards } from "../bot-card/model.ts";
 import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
@@ -52,6 +53,7 @@ import { boardInputs, unreadChannels, unreadThreads } from "../requests/board/bo
 import { SessionsEntry } from "../requests/board/entry.tsx";
 import { placeKey } from "../requests/board/read-marks.ts";
 import { BoardHeader, SessionsBoard } from "../requests/board/view.tsx";
+import { webPictures } from "../settings/picture-web.ts";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
 import { channelAsk } from "../shared/deletion/offer.ts";
@@ -136,9 +138,18 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       link: shell.link,
       publish: (state) => void host.tellVersions(state).catch(() => {}),
     });
+    // This Mac's edits of the bots' cards, sent through the same exchange.
+    const botCards = createBotCards({
+      exchange,
+      reading,
+      link: shell.link,
+      host,
+      tools: webPictures(host),
+    });
     return {
       exchange,
       updates,
+      botCards,
       // What the usage boxes ask their bots, and what the bots answered: it goes with the pairing.
       usageRefresh: createUsageRefresh({ exchange, reading, link: shell.link }),
       viewer: createViewer(exchange),
@@ -162,7 +173,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     }
   }
 
-  // What an earlier run left of its agent views' exchanges, deleted once per run of the app.
+  // What an earlier run left of its agent views' exchanges and its card requests, deleted once per run of the app.
   useEffect(
     () => pages && startAgentSweep({ host, reading, link: shell.link, pages }),
     [host, reading, shell.link, pages],
@@ -268,6 +279,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     () => () => {
       viewer.stop();
       panels.updates.stop();
+      panels.botCards.stop();
       panels.usageRefresh.stop();
       panels.exchange.stop();
       panels.issue.stop();

@@ -77,6 +77,7 @@ const DEVICES: DevicesState = {
   seenTogether: false,
   notes: {},
   avatars: {},
+  cards: {},
 };
 
 /** The link's process with its hub, as the main process's client sees it: it answers `link:sync`. */

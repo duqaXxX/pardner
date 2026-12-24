@@ -5,16 +5,13 @@
  * `thread-page.window.ts`'s, the rules are `agent.test.ts`'s. Synthetic content.
  */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
-import type { ArgOf, DraftState, Json, Prefs, Reading } from "../../../app/host-interface.ts";
-import { writeDraft } from "../../../app/link/writers.ts";
+import type { ArgOf, DraftState, Prefs, Reading } from "../../../app/host-interface.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
-import type { MessageView } from "../../../src/protocol/index.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { at, drag, selected } from "../conversation/pointing.ts";
 import type { Fixtures } from "../fake-host.ts";
-import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { fileView, hexOf } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref, task } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
@@ -28,9 +25,11 @@ import {
   openedOn,
   PREFS,
   paired,
+  says,
   tell,
 } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
+import { answerExchange, PANELS, type Sent } from "./agent-exchange.ts";
 
 let page: Page;
 before(async () => {
@@ -39,7 +38,6 @@ before(async () => {
 });
 after(() => page.close());
 
-const PANELS = hexOf(0x50, 32);
 const NAME = 0x40;
 const PANEL = "#pd-panel";
 const VIEW = `${PANEL} .pd-agent-body`;
@@ -63,8 +61,6 @@ const texts = (selector: string) =>
   page.eval<string[]>(
     `[...document.querySelectorAll(${literal(selector)})].map((e) => e.textContent)`,
   );
-const says = (words: string) =>
-  page.until(`document.body.textContent.includes(${literal(words)})`, 10_000);
 const button = (words: string, within = PANEL) =>
   `[...document.querySelectorAll(${literal(`${within} button`)})].find((b) => b.textContent === ${literal(words)})`;
 const press = (words: string) => page.eval(`void ${button(words)}.click()`);
@@ -160,7 +156,6 @@ async function arrives(talk: Talk, more: () => void) {
   await frames(page);
 }
 
-type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
 const sends = async () =>
   ((await calls(page, "send")) as ArgOf<"channels:send">[]).map(({ message }) => message as Sent);
 const requests = (n: number) =>
@@ -170,50 +165,13 @@ async function onlyRequests(n: number) {
   for (let i = 0; i < 5; i++) await frames(page);
   assert.equal((await sends()).length, n);
 }
-const platform = {
-  sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
-};
-
 let position = 1000;
-/** The relay's echo of request `n` and the bot's message to it; the next request is queued under its own name. */
-async function reply(n: number, fixtures: Fixtures, markdown: string, files: boolean) {
-  const name = NAME + n;
-  await page.set({ ...fixtures, send: { is: "queued", name: hexOf(name + 1, 16) } });
-  const message = (await sends())[n] as Sent;
-  const made = writeDraft(platform, message);
-  assert.equal(made.is, "draft");
-  const view = (options: Parameters<typeof messageView>[0]): MessageView => ({
-    ...messageView(options),
-    channel: filled(0x50, 32),
-  });
+/** The bot's reply to request `n`, a message of `markdown` or `value` as its `agent.json`. */
+async function reply(n: number, answered: { markdown?: string; value?: object }) {
   position += 2;
-  const echo = view({
-    kind: 2,
-    text: made.is === "draft" ? made.draft.content : "",
-    sender: ALICE,
-    name,
-    to: BOT,
-    position,
-  });
-  const said = view({
-    kind: 5,
-    text: { markdown, panel: "agent" },
-    sender: BOT,
-    name: name ^ 0xff,
-    re: [ALICE, name],
-    position: position + 1,
-    ...(files && { files: [fileView(name, "agent.json", "application/json")] }),
-  });
-  await tell(page, { is: "delivered", views: [echo, said] as unknown as Json[] });
+  await answerExchange(page, n, { name: NAME + n, position, ...answered });
 }
-
-const answer = (n: number, value: object) =>
-  reply(
-    n,
-    { fetchFile: { is: "file", bytes: new TextEncoder().encode(JSON.stringify(value)) } },
-    "",
-    true,
-  );
+const answer = (n: number, value: object) => reply(n, { value });
 
 const step = (over: object) => ({
   ...task("Read: /srv/example/project/probe/limits.ts", {
@@ -274,7 +232,7 @@ test("a click on an agent's step draws the agent in the thread's place, follows 
   assert.equal(await count(page, VIEW), 1);
   assert.equal(await count(page, `${PANEL} .pd-session, ${PANEL} .pd-activity, ${COMPOSER}`), 0);
   assert.equal(await page.style(THREAD_LIST, "visibility"), "hidden");
-  await says("Waiting for alpha…");
+  await says(page, "Waiting for alpha…");
   await requests(1);
   assert.deepEqual(await sends(), [
     {
@@ -290,7 +248,7 @@ test("a click on an agent's step draws the agent in the thread's place, follows 
     },
   ]);
   await answer(0, RUNNING);
-  await says("Comes when the agent finishes.");
+  await says(page, "Comes when the agent finishes.");
   assert.deepEqual(await texts(HEADINGS), ["Prompt", "Transcript", "Report"]);
   await page.until(`${button("Show more")} !== undefined`);
   assert.deepEqual(await texts(`${VIEW} .pd-fold-said`), ["Read 1 file"]);
@@ -319,7 +277,7 @@ test("a click on an agent's step draws the agent in the thread's place, follows 
 
   // A fold opens into its steps, a path written from the run's folder.
   await page.eval(`void document.querySelector("${VIEW} .pd-fold-row").click()`);
-  await says("probe/limits.ts");
+  await says(page, "probe/limits.ts");
   // An agent the record names no run of is a plain step.
   assert.deepEqual(
     await page.eval(
@@ -496,7 +454,7 @@ test("Escape goes back and the column stays, also after a click on the view's te
   await openAgent(line);
   await requests(1);
   await answer(0, RUNNING);
-  await says("Comes when the agent finishes.");
+  await says(page, "Comes when the agent finishes.");
   await page.click(`${HEADINGS}:first-of-type`);
   await page.press("Escape");
   await page.until(gone(VIEW));
@@ -536,7 +494,7 @@ test("under another tab the view asks nothing, and asks once when it is back", a
   // The Files panel asks its own list: the agent's requests are counted alone.
   const mine = async () => (await sends()).filter((sent) => sent.panel === "agent").length;
   await answer(0, RUNNING);
-  await says("I read how the probe declares its checks.");
+  await says(page, "I read how the probe declares its checks.");
   for (let i = 0; i < 5; i++) await frames(page);
   assert.equal(await mine(), 1);
   await pick("Thread");
@@ -589,7 +547,7 @@ test("a view beside a file and the one under its card do not ask in a loop", asy
 
 test("a bot that sends no transcript has the head, the line's details and the sentence, and nothing is asked", async () => {
   await viewing(() => {}, ["github"]);
-  await says("This bot does not send transcripts. Update it to see this agent's steps.");
+  await says(page, "This bot does not send transcripts. Update it to see this agent's steps.");
   // The step ran at the click, and the view will not hear of it: no status.
   assert.deepEqual(await texts(`${DATA} > span`), ["Sonnet 5.6", "high"]);
   await press("Details");
@@ -674,8 +632,8 @@ test("a view that can follow no longer stops its clock and says no status and no
   await page.until(has(`${VIEW} .pd-agent-row .pd-spinner`));
   assert.equal(await count(page, `${VIEW} .pd-agent-row .pd-call-state`), 1, "the step's time");
   await requests(2);
-  await reply(1, {}, "The bot found no transcript for this agent.", false);
-  await says("The bot found no transcript for this agent.");
+  await reply(1, { markdown: "The bot found no transcript for this agent." });
+  await says(page, "The bot found no transcript for this agent.");
   assert.deepEqual(await texts(`${DATA} > span`), ["Sonnet 5.6", "high", "212k tokens", "3 calls"]);
   assert.equal(
     await count(
