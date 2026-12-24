@@ -162,7 +162,6 @@ export const GOOD: Record<string, unknown[]> = {
     {
       items: [
         { is: "item", id: "copy", label: "Copy" },
-        { is: "separator" },
         { is: "item", id: "delete", label: "Delete", danger: true },
       ],
     },
@@ -174,7 +173,6 @@ export const GOOD: Record<string, unknown[]> = {
           label: "Move to Section",
           items: [
             { is: "item", id: "to-a", label: "A" },
-            { is: "separator" },
             { is: "item", id: "new", label: "New Section…", danger: false },
           ],
         },

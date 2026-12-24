@@ -480,23 +480,20 @@ export type Content = Of<typeof content>;
 
 /**
  * A submenu holds the 64 sections of the sidebar's `Move to Section` (`MAX_SECTIONS` of the
- * protocol), the section-less "Channels", a separator and "New Section…": 67 entries, which is
+ * protocol), the section-less "Channels" and "New Section…": 66 entries, which is
  * the most it shows. `MAX_MENU` is the limit of a menu's own level.
  */
-const MAX_SUBMENU = 67;
+const MAX_SUBMENU = 66;
 /** The most entries of a menu's own level: the repositories a bot lists for one folder are the longest, 20. */
 export const MAX_MENU = 20;
-const leaf = union(
-  object({
-    is: word("item"),
-    id: text(32, 1), // a section's id (32) or an index is the bare id of an item
-    label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
-    danger: maybe(flag),
-    enabled: maybe(flag), // absent is on; an item that is off cannot be chosen
-    checked: maybe(flag), // one of a set of choices, shown with the system's check while true; absent is a plain item
-  }),
-  object({ is: word("separator") }),
-);
+const leaf = object({
+  is: word("item"),
+  id: text(32, 1), // a section's id (32) or an index is the bare id of an item
+  label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
+  danger: maybe(flag),
+  enabled: maybe(flag), // absent is on; an item that is off cannot be chosen
+  checked: maybe(flag), // one of a set of choices, shown with the system's check while true; absent is a plain item
+});
 // One level only: the entries of a submenu are `leaf`, which has no submenu, so a deeper one is refused.
 const menuItem = union(
   leaf,

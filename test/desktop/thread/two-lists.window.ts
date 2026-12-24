@@ -156,7 +156,7 @@ test("a right click on a row of the second list gives that row's menu, on its ow
   const point: Point = await at(page, replyBody(one), "three");
   await press(page, point, "right");
   await page.until("__menus.length === 1");
-  assert.deepEqual(await page.eval("__menus[0].items.map((item) => item.label ?? '-')"), [
+  assert.deepEqual(await page.eval("__menus[0].items.map((item) => item.label)"), [
     "Copy",
     "Copy as Markdown",
     "Delete…",

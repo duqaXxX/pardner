@@ -55,14 +55,11 @@ const item = (id: string, label: string, enabled?: boolean): MenuItem => ({
   label,
   ...(enabled !== undefined && { enabled }),
 });
-const SEPARATOR: MenuItem = { is: "separator" };
 
 const ROW_MENU = [
   item("rename", "Rename…", true),
   item("settings", "Channel Settings…"),
-  SEPARATOR,
   item("delete", "Delete Channel…", true),
-  SEPARATOR,
   {
     is: "submenu",
     label: "Move to Section",
@@ -71,7 +68,6 @@ const ROW_MENU = [
       item(W, "Work", false),
       item(C, "\u{2003}Clients", true),
       item("channels", "Channels", true),
-      SEPARATOR,
       item("new-section", "New Section…"),
     ],
   },
@@ -81,7 +77,7 @@ const ROW_MENU = [
 
 const MORE = `${rowOf(TWO)} [aria-label="Channel actions"]`;
 
-test("a row's right click and its … pop one list, in order, with the separators and the submenu", async () => {
+test("a row's right click and its … pop one list, in order, with the submenu", async () => {
   await show(page, FILLED);
   await rightClick(page, `${rowOf(TWO)} .pd-row-main`);
   assert.deepEqual(await called(page, "popMenu"), [{ items: ROW_MENU }]);
@@ -114,9 +110,7 @@ test("the entries are off while the device is not ready or not current, and Rena
   await show(page, { ...FILLED, current: false }, { ready: false });
   await rightClick(page, `${rowOf(TWO)} .pd-row-main`);
   const [asked] = (await called(page, "popMenu")) as { items: MenuItem[] }[];
-  const off = asked?.items.flatMap((entry) =>
-    entry.is !== "separator" && entry.enabled === false ? [entry.label] : [],
-  );
+  const off = asked?.items.flatMap((entry) => (entry.enabled === false ? [entry.label] : []));
   assert.deepEqual(off, ["Rename…", "Delete Channel…", "Move to Section", "Move Up", "Move Down"]);
   await show(page, FILLED, { channels: { faulted: [TWO] } });
   await rightClick(page, `${rowOf(TWO)} .pd-row-main`);

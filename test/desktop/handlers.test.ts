@@ -491,23 +491,25 @@ test("a window's requests for its tabs reach the windows with the page that aske
   ]);
 });
 
-test("a menu answers the id of the item chosen, and null when none or a separator or nothing was", async () => {
+test("a menu answers the id of the item chosen, and null when none or nothing was", async () => {
   const { handlers, calls, answers } = harness();
   const items = [
     { is: "item", id: "open", label: "Open" },
-    { is: "separator" },
     { is: "item", id: "delete", label: "Delete", danger: true },
   ] as const;
-  answers.menu = 2;
+  answers.menu = 1;
   assert.equal(await handlers.popMenu(from, { items: [...items] }), "delete");
   assert.deepEqual(calls[0], [
     "popMenu",
     7,
-    [{ label: "Open", enabled: true }, null, { label: "Delete", enabled: true }],
+    [
+      { label: "Open", enabled: true },
+      { label: "Delete", enabled: true },
+    ],
   ]);
   answers.menu = 0;
   assert.equal(await handlers.popMenu(from, { items: [...items] }), "open");
-  for (const chosen of [null, 1, 3, -1]) {
+  for (const chosen of [null, 2, -1]) {
     answers.menu = chosen;
     assert.equal(await handlers.popMenu(from, { items: [...items] }), null, String(chosen));
   }
@@ -559,7 +561,6 @@ test("a submenu is shown with its own entries, and the index chosen counts every
       label: "Move to Section",
       items: [
         { is: "item", id: "to-a", label: "A" },
-        { is: "separator" },
         { is: "item", id: "new", label: "New Section…" },
       ],
     },
@@ -578,17 +579,19 @@ test("a submenu is shown with its own entries, and the index chosen counts every
       {
         label: "Move to Section",
         enabled: true,
-        items: [{ label: "A", enabled: true }, null, { label: "New Section…", enabled: true }],
+        items: [
+          { label: "A", enabled: true },
+          { label: "New Section…", enabled: true },
+        ],
       },
       { label: "Delete", enabled: true },
     ],
   ]);
   assert.equal(await choose(1), "to-a");
-  assert.equal(await choose(3), "new");
-  assert.equal(await choose(4), "delete");
-  // The separator inside the submenu, nothing, and an index past the entries answer nothing.
-  for (const chosen of [2, null, 5, -1, 1.5])
-    assert.equal(await choose(chosen), null, String(chosen));
+  assert.equal(await choose(2), "new");
+  assert.equal(await choose(3), "delete");
+  // Nothing, and an index past the entries, answer nothing.
+  for (const chosen of [null, 4, -1, 1.5]) assert.equal(await choose(chosen), null, String(chosen));
   // A menu of a submenu alone is a menu.
   answers.menu = 0;
   const alone: MenuItem[] = [

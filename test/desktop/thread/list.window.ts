@@ -523,12 +523,12 @@ test("hostile texts in every field of the list make no element and run nothing",
 
 // MARK: the menus
 
-/** The labels of the menu popped by a right press at `point`, a separator as a dash; none when nothing pops. */
+/** The labels of the menu popped by a right press at `point`; none when nothing pops. */
 async function menu(point: Point): Promise<string[]> {
   await page.eval("void (__menus.length = 0)");
   await press(page, point, "right");
   await frames(page);
-  return page.eval("__menus[0]?.items.map((item) => item.label ?? '-') ?? []");
+  return page.eval("__menus[0]?.items.map((item) => item.label) ?? []");
 }
 
 /** Answers the menu held with the id of the entry labelled `label`. */

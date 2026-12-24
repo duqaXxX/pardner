@@ -1,6 +1,6 @@
 /**
  * The native menu of `menu:pop` (design 3.5), built with Electron's own `Menu` from what the handler
- * hands the system: a submenu is a real submenu of its own entries, a separator is a separator, and
+ * hands the system: a submenu is a real submenu of its own entries, and
  * each entry that can be chosen answers its index, counted as the handler counts.
  */
 import assert from "node:assert/strict";
@@ -27,13 +27,12 @@ before(async () => {
   live = result.result as typeof live;
 });
 
-test("a submenu is a submenu of its own entries, and a separator is one at either level", () => {
+test("a submenu is a submenu of its own entries", () => {
   assert.deepEqual(
     live.shape.map(({ type, label }) => [type, label]),
     [
       ["normal", "Rename…"],
       ["submenu", "Move to Section"],
-      ["separator", ""],
       ["normal", "Delete"],
     ],
   );
@@ -41,20 +40,19 @@ test("a submenu is a submenu of its own entries, and a separator is one at eithe
     live.shape[1]?.submenu?.map(({ type, label }) => [type, label]),
     [
       ["normal", "A"],
-      ["separator", ""],
       ["normal", "New Section…"],
     ],
   );
 });
 
 test("each entry that can be chosen answers its index in order, a submenu's own in place of the submenu", () => {
-  // The entries in order: Rename… 0, A 1, the separator 2, New Section… 3, the separator 4, Delete 5.
-  assert.deepEqual(live.answers, [[0], [1], [], [3], [], [5]]);
+  // The entries in order: Rename… 0, A 1, New Section… 2, Delete 3.
+  assert.deepEqual(live.answers, [[0], [1], [2], [3]]);
 });
 
 test("a submenu's parent answers nothing, and no entry of a submenu holds another", () => {
   assert.deepEqual(live.parent, [[]]);
-  assert.deepEqual(live.depth, [null, [null, null, null], null, null]);
+  assert.deepEqual(live.depth, [null, [null, null], null]);
 });
 
 test("an entry that is off is shown off, at either level", () => {
@@ -63,7 +61,6 @@ test("an entry that is off is shown off, at either level", () => {
     [
       ["Rename…", true],
       ["Move to Section", true],
-      ["", true],
       ["Delete", false],
     ],
   );
@@ -71,7 +68,6 @@ test("an entry that is off is shown off, at either level", () => {
     live.shape[1]?.submenu?.map(({ label, enabled }) => [label, enabled]),
     [
       ["A", false],
-      ["", true],
       ["New Section…", true],
     ],
   );

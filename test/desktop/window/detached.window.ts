@@ -103,7 +103,7 @@ const column = async () => {
   await page.until(has(HEAD));
 };
 
-/** Clicks the `…` of the panel inside `within` and gives the ids of the menu the page popped, a separator by its word. */
+/** Clicks the `…` of the panel inside `within` and gives the ids of the menu the page popped. */
 async function actions(within: string): Promise<string[]> {
   const popped = (await calls(page, "popMenu")).length;
   await page.click(`${within} ${ACTIONS}`);

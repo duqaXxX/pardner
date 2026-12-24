@@ -9,7 +9,7 @@ import type { Hex } from "../../shared/reading/ids.ts";
 import { type End, moveStep } from "./acts.ts";
 import { type Group, homeOf, type Tree } from "./tree.ts";
 
-type Entry = Extract<MenuItem, { is: "item" | "separator" }>;
+type Entry = Extract<MenuItem, { is: "item" }>;
 
 const item = (id: string, label: string, enabled?: boolean): Entry => ({
   is: "item",
@@ -17,7 +17,6 @@ const item = (id: string, label: string, enabled?: boolean): Entry => ({
   label,
   ...(enabled !== undefined && { enabled }),
 });
-const SEPARATOR: Entry = { is: "separator" };
 
 /** The words of the entries of a channel's menu that put the channel in another place, beside a section's own id under Move to Section. */
 export const MOVE_WORDS = { up: "move-up", down: "move-down", channels: "channels" } as const;
@@ -52,9 +51,7 @@ export function channelMenu({
   return [
     item("rename", "Rename…", ready && !faulted.includes(channel)),
     item("settings", "Channel Settings…"),
-    SEPARATOR,
     item("delete", "Delete Channel…", ready),
-    SEPARATOR,
     {
       is: "submenu",
       label: "Move to Section",
@@ -65,7 +62,6 @@ export function channelMenu({
           item(group.id, cutLabel("\u{2003}".repeat(group.depth) + group.name), group.id !== home),
         ),
         item(MOVE_WORDS.channels, "Channels", home !== undefined),
-        SEPARATOR,
         item("new-section", "New Section…"),
       ],
     },
@@ -84,7 +80,6 @@ export const headerMenu = ({
 }): MenuItem[] => [
   item("rename", "Rename…", ready && !faulted),
   item("settings", "Channel Settings…"),
-  SEPARATOR,
   item("delete", "Delete Channel…", ready),
 ];
 
