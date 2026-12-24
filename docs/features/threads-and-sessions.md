@@ -125,7 +125,7 @@ delivered, and after `Don’t send`. Search does not find the card's question.
 - Test suite: `test/core/flows/restart-card.test.ts`, `test/daemon.test.ts`
 - Probe: n/a: daemon shutdown
 - Rests on:
-- By hand: Not run yet. With a turn running a command, type `/pardner restart` in the channel: a card under your message names the thread and the command. `Wait` posts `Restarting pardner once running turns finish.`; `Restart now` posts `Restarting pardner now.` and the thread is taken up again when the bot is back.
+- By hand: Seen on a development bot (2026-12-24, desktop): with threads at work, `/pardner restart` put the card with a row for each; `Cancel`, `Wait`, `Keep waiting` and `Restart now` did what they say, and `Restart now` brought the bot back in about 3 seconds with the threads taken up again. Not run yet: on iOS
 
 ### Details
 
@@ -143,16 +143,16 @@ delivered, and after `Don’t send`. Search does not find the card's question.
 
 ## A restart that stops waiting for running work takes it up again: at the next start the session gets one prompt and goes on
 
-- Test suite: `test/core/flows/after-restart.test.ts`, `test/core/sessions/restart-marks.test.ts`, `test/core/sessions/restart-cut.test.ts`, `test/chat/relay/restart.test.ts`, `test/chat/relay/restart-relay.test.ts`, `test/daemon.test.ts`
+- Test suite: `test/core/flows/after-restart.test.ts`, `test/core/sessions/restart-marks.test.ts`, `test/core/sessions/restart-cut.test.ts`, `test/chat/relay/restart.test.ts`, `test/chat/relay/restart-relay.test.ts`, `test/chat/relay/restart-shown.test.ts`, `test/daemon.test.ts`
 - Probe: n/a: daemon shutdown and start
 - Rests on: `Query.setPermissionMode`
-- By hand: Not run yet. With a turn running a command, send `launchctl kill TERM` twice: the reply ends with `pardner restarted: the work goes on below.`, the new daemon sends the session its prompt, the thread reads `Running` until that turn ends, and the message that was cut then reads `Ended`.
+- By hand: Seen on a development bot (2026-12-24, desktop), the work cut with `Restart now`: the reply ended with `pardner restarted: the work goes on below.` and the session ran its cut command again to its end. `Writing…` stayed under the cut reply, which is corrected since (issue #686) and not seen again by hand. Not run yet: on iOS, and the work cut by a second `launchctl kill TERM`
 
 ### Details
 
 - The work is cut when the restart stops waiting for it: a second `SIGTERM`, or the 29-minute limit. `SIGINT` (Ctrl-C) and a failure of the daemon mark nothing, and nothing goes on after them.
 - A thread is taken up again when it had a turn running, a background command or agent, or the report of one still to come. A `!command` of yours alone, a turn you were stopping and a first prompt with no session yet are not.
-- The cut reply ends with `pardner restarted: the work goes on below.` No end of work is written, so no `Work done` notification comes then.
+- The cut reply ends with `pardner restarted: the work goes on below.`, and `Writing…` leaves it when the app learns of the cut. No end of work is written, so no `Work done` notification comes then.
 - At the next start the session gets one prompt: the bot has restarted, a restart it asked for is complete, its background work of the kinds named has ended, a command that was cut is run again only when that does no harm, and an open approval or question was not refused and is to be made again.
 - A session in plan mode comes back in plan mode, with the bypass that was waiting for the plan's approval.
 - The thread reads `Running` while that turn runs. When it ends, the messages the restart cut are answered and read as ended.

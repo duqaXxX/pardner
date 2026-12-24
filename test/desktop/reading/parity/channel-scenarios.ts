@@ -3265,7 +3265,7 @@ scenario(
 );
 
 scenario(
-  "an-edit-that-does-not-withdraw-leaves-the-text-and-a-session-text-or-a-prompt-is-never-withdrawn",
+  "an-edit-that-does-not-withdraw-rewrites-the-text-in-its-place-and-a-session-text-or-a-prompt-is-never-withdrawn",
   ["Conversation.swift 461-466, 744-749: what the bot's withdrawal takes out of the timeline"],
   (w) => {
     prompt(w, "go"); // a bot the channel knows

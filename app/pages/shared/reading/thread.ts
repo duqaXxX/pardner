@@ -68,6 +68,7 @@ export interface AnswerGroup {
   /** The time of its first part, or of the answer when no part came: the day the answer begins on. */
   readonly time: number;
   readonly markdown: string;
+  /** Nothing more is written in it: the whole answer came, or its prompt was cut. */
   readonly done: boolean;
   /** The prompt it answers, once the answer names it. */
   readonly prompt?: Ref;
@@ -238,6 +239,10 @@ type Mutable<M> = M extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never;
 export const trusts = (thread: Thread, sender: Hex, ctx: FoldContext): boolean =>
   thread.owners.has(sender) || ctx.own.has(sender);
 
+/** Whether the edit `m` can withdraw or rewrite `text`: a text of the edit's own sender that no session word stands in for. */
+export const isOwnText = (text: Message, m: Message): boolean =>
+  text.body.is === "text" && text.sender === m.sender && text.sessionText === undefined;
+
 /**
  * A thread being folded: a working copy that copies each collection the first time it writes one, so that a batch of messages costs one copy
  * of what it touches, and that `thread()` hands back the thread it started from when nothing changed.
@@ -377,17 +382,12 @@ export class ThreadDraft {
     return false;
   }
 
-  /** The index of the item the edit `m` withdraws: a text of the edit's own sender that no session word stands in for, by `re`. */
+  /** The index of the item the edit `m` withdraws, by `re`. */
   #withdrawnText(m: Message): number {
     const { re } = m;
     if (!re) return -1;
     return this.#w.items.findIndex(
-      (item) =>
-        item.item === "message" &&
-        item.body.is === "text" &&
-        sameRef(refOf(item), re) &&
-        item.sender === m.sender &&
-        item.sessionText === undefined,
+      (item) => item.item === "message" && sameRef(refOf(item), re) && isOwnText(item, m),
     );
   }
 
@@ -411,6 +411,13 @@ export class ThreadDraft {
     this.#items().push(m);
     this.#set("hint", undefined);
     this.#lastReply(m.time);
+  }
+
+  /** The bot rewrote `text`, which this thread opens with or holds as a line: the new text takes its place, and that is no reply. */
+  rewrite(text: Message): void {
+    if (this.#w.root?.key === text.key) this.#set("root", text);
+    const i = this.#w.items.findIndex((item) => item.item === "message" && item.key === text.key);
+    if (i >= 0) this.#items()[i] = text;
   }
 
   /**
@@ -531,6 +538,7 @@ export class ThreadDraft {
           this.#put("prompts", re, body.is === "cut" ? "cut" : "not-read");
           if (body.why) this.#put("whys", re, body.why);
           else this.#drop("whys", re);
+          this.#cut(m.sender, re);
         }
         break;
       case "part": {
@@ -726,6 +734,17 @@ export class ThreadDraft {
         break;
     }
     return true;
+  }
+
+  /** The prompt `prompt` was cut: nothing more is written in the segments of its answer, whose text stays. */
+  #cut(bot: Hex, prompt: string): void {
+    for (const [name, ref] of this.#w.answered) {
+      if (refKey(ref) !== prompt) continue;
+      for (const i of this.#w.segments.get(refKey({ device: bot, name })) ?? []) {
+        const a = this.#w.items[i];
+        if (a?.item === "answer" && !a.done) this.#items()[i] = { ...a, done: true };
+      }
+    }
   }
 
   /** The whole answer `m`: it marks every segment of its answer done, and replaces them when they do not add up to it. */

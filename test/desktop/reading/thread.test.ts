@@ -74,6 +74,27 @@ test("a draft that nothing changed gives back the thread it started from", () =>
   assert.equal(draft.thread(), thread, "the thread is the same object");
 });
 
+test("a cut ends the reply to its own prompt alone, and the answer that comes later still counts", () => {
+  const draft = new ThreadDraft(started());
+  const answer = {
+    device: hexOf(BOT, 32),
+    name: answerNameOf({ device: hexOf(ALICE, 32), name: hexOf(10, 16) }),
+  };
+  draft.take({ ...part("cut here", 3), re: answer }, NONE);
+  draft.take(part("another reply", 4), NONE);
+  const done = () =>
+    draft.thread().items.flatMap((item) => (item.item === "answer" ? [item.done] : []));
+  assert.deepEqual(done(), [false, false]);
+  const says = (kind: number, text: object, position: number) =>
+    message({ kind, text, sender: BOT, name: position + 20, re: ROOT, position, ...inRoot });
+  draft.take(says(6, {}, 5), NONE);
+  assert.deepEqual(done(), [true, false], "the other reply is still written");
+  const closing = { ...says(5, { markdown: "" }, 6), name: answer.name };
+  draft.take({ ...closing, key: refKey(answer) }, NONE);
+  assert.equal(draft.thread().prompts.get(refKey(refOf(started().root as Message))), "answered");
+  assert.deepEqual(done(), [true, false]);
+});
+
 test("a fold copies what it writes and leaves the rest as it was", () => {
   const first = started();
   const draft = new ThreadDraft(first);

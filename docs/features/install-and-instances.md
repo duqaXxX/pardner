@@ -101,10 +101,10 @@ The functions of this page:
 
 ## `/pardner restart`: restarts with no install, asking first when work is running; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back
 
-- Test suite: `test/core/flows/update.test.ts`, `test/core/flows/restart-card.test.ts`, `test/core/flows/restart-notice.test.ts`, `test/core/state.test.ts`, `test/conformance/chat.test.ts`, `test/scenario/step-9-update-from-chat.test.ts`
+- Test suite: `test/core/flows/update.test.ts`, `test/core/flows/restart-card.test.ts`, `test/core/flows/restart-notice.test.ts`, `test/chat/relay/restart-shown.test.ts`, `test/core/state.test.ts`, `test/conformance/chat.test.ts`, `test/scenario/step-9-update-from-chat.test.ts`
 - Probe: n/a: daemon restart
 - Rests on:
-- By hand: Seen on a development instance under the package's earlier name (2026-10-18, desktop): with a turn running in a thread the daemon waited for it, then started again; with none running, the restart line became the restarted-at line in place, both carrying the earlier name, with no new message. Not run yet: on iOS, and the rewrite after a restart that waited for a turn
+- By hand: Seen on a development instance under the package's earlier name (2026-10-18, desktop): with a turn running in a thread the daemon waited for it, then started again; with none running, the restart line became the restarted-at line in place, both carrying the earlier name, with no new message. On the relay chat the line was not rewritten (seen 2026-12-24), which is corrected since (issue #686) and not seen again by hand. Not run yet: on iOS, and the rewrite after a restart that waited for a turn
 
 ## `pardner update [--check] [--yes]`: the versions, or the install of the latest with a question, the machine's update lock and the restart of every running service of the copy
 

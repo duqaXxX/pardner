@@ -6,15 +6,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { turnEndContent } from "../../../src/chat/relay/turn-end.ts";
 import type { InboundMessage, ThreadSettings, TurnEndFields } from "../../../src/chat/seam.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { platform } from "../../relay/support.ts";
-import { botOn, incarnation, rig } from "./relay-rig.ts";
+import { botOn, incarnation, provider, rig } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
-type Bot = ReturnType<typeof botOn>;
 
 interface Case {
   name: string;
@@ -30,8 +27,6 @@ const vectors = JSON.parse(
 const written = (say: string) =>
   vectors.cases.filter((c) => c.settings !== null && c.content.say === say);
 
-const provider = (r: Rig, b: Bot) =>
-  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);
 const kind = async (r: Rig, k: number) => (await r.held()).messages.filter((m) => m.kind === k);
 
 test(

@@ -236,7 +236,7 @@ The functions of this page:
 
 - A day word stands over the opening message and at each change of day. Under the opening message, `1 reply` or
   `N replies`, once a message or an answer has followed it. Calls are not counted.
-- A bot's reply has one head, with `Bot` beside its name and the time. An answer still being written says `Writing…`.
+- A bot's reply has one head, with `Bot` beside its name and the time. An answer still being written says `Writing…`, until its whole text comes or the bot says it was cut.
 - The turn's length is a line of its own after the turn's last row, `Worked for 9s`, as the terminal writes it. It is
   small, muted, not clickable and not selectable, and it hangs on the text's column like a row with no head. It shows
   whenever the bot wrote a turn-end message with a length, also when a person's message stands inside the turn. A turn

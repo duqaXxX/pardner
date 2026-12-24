@@ -16,13 +16,10 @@ import type {
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
-import { botOn, hex, incarnation, rig } from "./relay-rig.ts";
+import { botOn, hex, incarnation, provider, rig } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 type Bot = ReturnType<typeof botOn>;
-
-const provider = (b: Bot, r: Rig) =>
-  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);
 
 const HOLD: OwnerRequest = {
   type: "hold",
@@ -81,7 +78,7 @@ async function started(r: Rig, b: Bot) {
   const sent = await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "go" });
   await b.until(() => b.messages.length === 1);
   const message = b.messages[0] as (typeof b.messages)[number];
-  const chat = provider(b, r).thread(message.ref);
+  const chat = provider(r, b).thread(message.ref);
   return { message, chat, reply: chat.openReply(() => {}, message.id), sent };
 }
 
@@ -247,7 +244,7 @@ test(
       b.connection.start();
       await b.rested();
       const { reply, message } = await started(r, b);
-      const p = provider(b, r);
+      const p = provider(r, b);
       await reply.task(line());
       assert.equal(reply.last, true, "a line's text is a row");
       await reply.task(line({ status: "complete" }));
@@ -353,7 +350,7 @@ test(
       next = botOn(r);
       next.connection.start();
       await next.rested();
-      const again = provider(next, r)
+      const again = provider(r, next)
         .thread(message.ref)
         .openReply(() => {}, message.id);
       assert.equal(again.last, false, "no row of this process yet");

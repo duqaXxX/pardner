@@ -14,13 +14,11 @@ import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
-import { botOn, hex, incarnation, rig } from "./relay-rig.ts";
+import { botOn, hex, incarnation, provider, rig } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 type Bot = ReturnType<typeof botOn>;
 
-const provider = (r: Rig, b: Bot) =>
-  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);
 const kind = async (r: Rig, k: number) => (await r.held()).messages.filter((m) => m.kind === k);
 
 /** alice's prompt reaches the core; the message the core was handed and its thread. */

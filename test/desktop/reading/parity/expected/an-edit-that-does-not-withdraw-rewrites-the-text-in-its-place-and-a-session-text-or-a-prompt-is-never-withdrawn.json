@@ -1,5 +1,5 @@
 {
-  "case" : "an-edit-that-does-not-withdraw-leaves-the-text-and-a-session-text-or-a-prompt-is-never-withdrawn",
+  "case" : "an-edit-that-does-not-withdraw-rewrites-the-text-in-its-place-and-a-session-text-or-a-prompt-is-never-withdrawn",
   "snapshots" : [
     {
       "model" : {
@@ -727,7 +727,7 @@
                 "root" : {
                   "body" : {
                     "is" : "text",
-                    "markdown" : "A notice.",
+                    "markdown" : "A notice, rewritten.",
                     "say" : "notice"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
@@ -1036,7 +1036,7 @@
                 "root" : {
                   "body" : {
                     "is" : "text",
-                    "markdown" : "A notice.",
+                    "markdown" : "A notice, rewritten.",
                     "say" : "notice"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
@@ -1443,7 +1443,7 @@
                 "root" : {
                   "body" : {
                     "is" : "text",
-                    "markdown" : "A notice.",
+                    "markdown" : "A notice, rewritten.",
                     "say" : "notice"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
@@ -1856,7 +1856,7 @@
                 "root" : {
                   "body" : {
                     "is" : "text",
-                    "markdown" : "A notice.",
+                    "markdown" : "A notice, rewritten.",
                     "say" : "notice"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
@@ -2364,7 +2364,7 @@
                 "root" : {
                   "body" : {
                     "is" : "text",
-                    "markdown" : "A notice.",
+                    "markdown" : "A notice, rewritten.",
                     "say" : "notice"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
@@ -2876,7 +2876,7 @@
                 "root" : {
                   "body" : {
                     "is" : "text",
-                    "markdown" : "A notice.",
+                    "markdown" : "A notice, rewritten.",
                     "say" : "notice"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",

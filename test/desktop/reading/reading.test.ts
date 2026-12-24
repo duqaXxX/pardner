@@ -525,6 +525,41 @@ test("the names of the channels leave out a deleted channel and the Panels chann
   assert.deepEqual([...channelNames(w.model).keys()], [hexOf(1, 32), hexOf(9, 32), hexOf(4, 32)]);
 });
 
+test("a bot's edit gives its own text of the channel new words, whichever of the two is read first, and nobody else's edit does", () => {
+  const w = world();
+  prompt(w, "go");
+  const line = (from: number, markdown: string) =>
+    w.deliver({ kind: 1, from, json: { say: "notice", markdown } });
+  const edit = (from: number, re: Ref, markdown: string) =>
+    w.deliver({ kind: 11, from, json: { markdown }, re });
+  const texts = () => {
+    const channel = channelOf(w.model);
+    const listed = channel.timeline.map((at) => messageAt(channel, at) as Message);
+    for (const message of listed)
+      assert.equal(channel.threads.get(message.key)?.root, message, "its thread opens with it");
+    return listed.flatMap(({ body }) => (body.is === "text" ? [body.markdown] : []));
+  };
+  const notice = line(BOT, "Restarting.");
+  const hers = line(ALICE, "hers");
+  edit(ALICE, notice, "not hers to change");
+  edit(BOT, hers, "not the bot's to change");
+  edit(ALICE, hers, "a person's text stays as it is");
+  assert.deepEqual(texts(), ["Restarting.", "hers"]);
+  const before = channelOf(w.model);
+  edit(BOT, notice, "Restarted.");
+  assert.deepEqual(texts(), ["Restarted.", "hers"]);
+  assert.equal(channelOf(w.model).timeline, before.timeline, "it keeps its place in the list");
+  assertReadFromScratch(w.model, "after the edit");
+  // An older page brings the text after its edit was read.
+  const early = w.position;
+  w.position += 1;
+  const at = w.view({ kind: 1, from: BOT, json: { say: "notice", markdown: "Older." } }, early);
+  edit(BOT, { device: hexOf(BOT, 32), name: hexOf(at.name[0] as number, 16) }, "Newer.");
+  assert.deepEqual(texts(), ["Restarted.", "hers"]);
+  w.raw(at);
+  assert.deepEqual(texts(), ["Restarted.", "hers", "Newer."]);
+});
+
 test("a message is found by its position in a channel held in position order", () => {
   const w = world();
   assert.equal(

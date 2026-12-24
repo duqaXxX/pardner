@@ -17,6 +17,7 @@ import type { SessionChoice } from "./session-settings.ts";
 import { Draft } from "./share.ts";
 import {
   type FoldContext,
+  isOwnText,
   newThread,
   type ReplyRecord,
   type Thread,
@@ -204,6 +205,27 @@ export class ChannelDraft {
     for (const [key, draft] of this.#threads)
       if (!this.#d.now.threads.has(key) && draft.bot === bot) return true;
     return false;
+  }
+
+  /** The bot's edit `m` gives its text `key`, of the channel's list or under the prompt it answers, the words `markdown`. False when it names no such text. */
+  #rewrite(m: Message, key: string, markdown: string): boolean {
+    const at = this.#d.now.messages.findLastIndex((text) => text.key === key);
+    const text = this.#d.now.messages[at];
+    if (
+      text?.body.is !== "text" ||
+      !isOwnText(text, m) ||
+      text.thread !== undefined ||
+      !this.#hasBot(m.sender)
+    )
+      return false;
+    const rewritten: Message = { ...text, body: { ...text.body, markdown } };
+    (this.#d.own("messages") as Message[])[at] = rewritten;
+    const thread = this.#d.now.threadOf.get(key);
+    if (thread !== undefined) {
+      this.#d.put("threadOf", m.key, thread);
+      this.#thread(thread)?.rewrite(rewritten);
+    }
+    return true;
   }
 
   /** A control or a click counts only from the person's own devices, or from one whose prompt the thread's bot started. */
@@ -404,15 +426,20 @@ export class ChannelDraft {
       if (
         root &&
         refKey(refOf(root)) === refKey(m.re) &&
-        root.sender === m.sender &&
-        root.sessionText === undefined &&
-        root.body.is === "text" &&
+        isOwnText(root, m) &&
         this.#hasBot(m.sender)
       ) {
         d.remove("timeline", (position) => position === root.position);
         return;
       }
     }
+    if (
+      body.is === "edit" &&
+      body.markdown !== undefined &&
+      re !== undefined &&
+      this.#rewrite(m, re, body.markdown)
+    )
+      return;
     const key = this.#route(m, ctx);
     if (key === undefined) return;
     d.put("threadOf", m.key, key);

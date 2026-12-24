@@ -333,16 +333,20 @@ export class RelayProvider implements ChatProvider {
     return toHex(name);
   }
 
-  /** An edit of the bot's own request (kind 11): once queued, nothing waits on the request. False when it was not queued. */
-  async #edit(ref: ThreadRef, request: MessageId, body: object): Promise<boolean> {
-    const name = fromHex(request);
+  /** An edit of the bot's own request, or of its text in a thread or in the channel (kind 11): once queued, nothing waits on the request. False when it was not queued. */
+  async #edit(
+    { channel, thread }: { channel: string; thread?: string },
+    message: MessageId,
+    body: object,
+  ): Promise<boolean> {
+    const name = fromHex(message);
     if (name.length !== 16) return false;
     const content = JSON.stringify(body);
     const queued = await this.#outbox
-      .queue(fromHex(ref.channel), {
+      .queue(fromHex(channel), {
         kind: 11,
         re: { device: this.#self, name },
-        thread: referenceOf(ref.thread),
+        thread: thread === undefined ? undefined : referenceOf(thread),
         content,
       })
       .catch(() => false);
@@ -766,15 +770,16 @@ export class RelayProvider implements ChatProvider {
       await this.#text(channel, say, markdown, undefined, answers);
     };
     return {
-      notice: async (markdown, answers, bind, defaults) => {
-        // Placed in the outbox before the first await, as `bind.ts` relies on.
-        await this.#text(channel, "notice", markdown, undefined, answers, bind, defaults);
-        return null;
-      },
+      // Placed in the outbox before the first await, as `bind.ts` relies on.
+      notice: (markdown, answers, bind, defaults) =>
+        this.#text(channel, "notice", markdown, undefined, answers, bind, defaults),
       say: text("say"),
       tell: (markdown) => text("tell")(markdown),
       withdraw: async () => false,
-      rewrite: async () => {},
+      rewrite: async (message, markdown) => {
+        if (!(await this.#edit({ channel }, message, { markdown })))
+          throw new ChatError("relay_not_queued", { failure: "failed" });
+      },
     };
   }
 

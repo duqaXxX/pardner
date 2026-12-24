@@ -1078,8 +1078,11 @@ export interface ChannelChat {
   offer?(list: OwnerList, title: string): Promise<void>;
   /** Removes a list that did its job. False when the chat refused and it still shows. */
   withdraw(list: MessageId): Promise<boolean>;
-  /** Rewrites a list into a notice that says `text`, in a notice's markup, with nothing left to press. */
-  rewrite(list: MessageId, text: string): Promise<void>;
+  /**
+   * Rewrites a list, or a line `notice` posted, into a notice that says `text`, in a notice's markup, with nothing
+   * left to press.
+   */
+  rewrite(message: MessageId, text: string): Promise<void>;
   /**
    * A line that answers what the owner just pressed in the channel, for the owner alone where the
    * chat can, else a notice of the channel; a notice's markup.
