@@ -661,9 +661,14 @@ export class Inbound {
         if (!this.#target) return;
         for (const run of runs) {
           this.#turns.delete(refKey(run.ref));
-          // The empty answer that closes a prompt: it wins over the cut the app was told.
-          if (answer)
-            void this.#finish({ ref: run.ref, body: { content: "{}" } }, channel, ref.thread, "");
+          // The empty answer that closes a prompt: it wins over the cut the app was told, and has the name
+          // the parts written before the restart carry, which is how the app knows the reply it closes.
+          if (answer) {
+            const prompt = { ref: run.ref, body: { content: "{}" } };
+            const { name, text } = this.replyOf(run.ref);
+            this.#replies.delete(refKey(run.ref));
+            void this.#finish(prompt, channel, ref.thread, text, name);
+          }
         }
       },
     };

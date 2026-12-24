@@ -115,7 +115,12 @@ nothing of it is stored. Then, once in the process whatever incarnation follows,
 deletion covers one of them, when there is no origin, and when an origin is not active in the owner's
 device log as read then. Otherwise it puts the prompts and the origins where a hand-on puts them, so a
 later removal or deletion stops the work, and returns `handled(answer)`: with `true` each prompt gets
-the empty answer (kind 5) that closes it, with `false` none.
+the empty answer (kind 5) that closes it, under the name the parts of its reply carry, with `false` none.
+
+`ChannelChat.notice` resolves with the name of the line it queued, its first piece's when it is long, and
+`ChannelChat.rewrite` queues an edit of that line (kind 11, `re` the line, no thread, content
+`{"markdown"}`): the line of a restart is rewritten so by the next start. The app puts the new text in the
+line's place, for a bot's edit of its own text alone.
 
 ## A removed device
 

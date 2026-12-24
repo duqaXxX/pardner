@@ -213,7 +213,7 @@ on `AgentBackend`: `start`, `listSessions` and `datedSessions` (with `sessionLis
 
 ### a channel
 
-`ChannelChat`, from `ChatProvider.channel`: `notice` (which resolves with the id of the message posted, null when the chat cannot say; it also takes `bind`, the folder a `/bind` answer reports and its state, which only the relay chat writes) and `say`, each taking the top-level prompt of the owner's it answers when there is one, `open` (with `threadOpen`: a message that starts a thread, which `/fork` posts), `tell`, `rewrite`, and the lists a word posts (`offer`, `withdraw`)
+`ChannelChat`, from `ChatProvider.channel`: `notice` (which resolves with the id of the message posted, null when the chat cannot say; it also takes `bind`, the folder a `/bind` answer reports and its state, which only the relay chat writes) and `say`, each taking the top-level prompt of the owner's it answers when there is one, `open` (with `threadOpen`: a message that starts a thread, which `/fork` posts), `tell`, `rewrite` (a list, or a line `notice` posted; the relay chat writes a kind 11 with no thread), and the lists a word posts (`offer`, `withdraw`)
 
 ### the provider
 

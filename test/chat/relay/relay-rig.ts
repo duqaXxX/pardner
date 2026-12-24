@@ -10,6 +10,7 @@ import { relayOrder } from "../../../src/chat/relay/order.ts";
 import { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
 import { ProfileWriter } from "../../../src/chat/relay/profile.ts";
+import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { identityOf, Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, Gone, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
@@ -523,3 +524,7 @@ export function stepClock() {
 export const incarnation = (b: ReturnType<typeof botOn>) =>
   (b.outs.find((o) => o.do === "incarnation") as { incarnation: Bytes }).incarnation;
 export const waiting = () => new Promise((s) => setTimeout(s, 300));
+
+/** The chat provider over the bot `b` of the rig `r`, on the bot's own clock. */
+export const provider = (r: Awaited<ReturnType<typeof rig>>, b: ReturnType<typeof botOn>) =>
+  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);

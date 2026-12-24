@@ -312,7 +312,7 @@ export type Body =
     }
   /** Kind 10: the owner's answer to the request named by `re`. */
   | { readonly is: "reply"; readonly type?: string; readonly json: string }
-  /** Kind 11: the request named by `re` withdrawn, answered elsewhere, or rewritten as `markdown`. */
+  /** Kind 11: the request, or the bot's own text, named by `re` withdrawn or rewritten as `markdown`; a request also answered elsewhere. */
   | {
       readonly is: "edit";
       readonly withdrawn: boolean;

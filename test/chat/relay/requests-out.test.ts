@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { OwnerRequest, ThreadChat } from "../../../src/chat/seam.ts";
 import { decodeMessage, sealMessage } from "../../../src/protocol/messages.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { fill } from "../../relay/world.ts";
-import { botOn, hex, incarnation, rig } from "./relay-rig.ts";
+import { botOn, hex, incarnation, provider, rig } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 type Bot = ReturnType<typeof botOn>;
@@ -22,8 +21,6 @@ const HOLD: OwnerRequest = {
 /** The thread of alice's first prompt (sender and name in hex), as the core names it. */
 const threadOf = (r: Rig, prompt = fill(100, 16)) => hex(r.alice.first.id) + hex(prompt);
 
-const provider = (r: Rig, b: Bot) =>
-  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);
 const bodyOf = async (r: Rig, kind: number) => {
   const held = await r.held();
   return held.messages.filter((m) => m.kind === kind);

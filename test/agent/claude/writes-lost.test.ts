@@ -201,14 +201,16 @@ test("the three allowed records do not cut the wait", LIMIT, async (t) => {
 });
 
 test("a stream that does not end is closed after the grace", LIMIT, async (t) => {
-  const { session, query } = await idle(t, {}, 20);
+  // Long beside `settle`, which took over 20 ms on a loaded CI machine: the stream is looked at before the grace ends.
+  const grace = 1_000;
+  const { session, query } = await idle(t, {}, grace);
   const started = Date.now();
   const closing = session.close({ awaitExit: true });
   await settle();
   assert.equal(query.closed, false);
   await closing;
   assert.equal(query.closed, true);
-  assert.ok(Date.now() - started >= 15);
+  assert.ok(Date.now() - started >= grace * 0.9);
 });
 
 test("a close before the process answered its start closes at once", LIMIT, async (t) => {
