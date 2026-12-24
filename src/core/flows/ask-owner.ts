@@ -19,7 +19,7 @@ import type { RequestKind } from "../state.ts";
 import * as texts from "../texts.ts";
 import { named } from "../texts.ts";
 import { rootGone } from "./gone.ts";
-import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
+import { type FlowDeps, isCancelled, logger, type Resumption, type Talk } from "./talk.ts";
 
 /** The question to put: what to show. */
 export interface Question {
@@ -40,12 +40,14 @@ export interface Question {
    * is told here. An abort after that reaches the hold through `session.stop()`.
    */
   readonly signal?: AbortSignal;
+  /** Set when the question holds a restart's prompt, not a message of the owner's. */
+  readonly resumption?: Resumption | undefined;
 }
 
 /**
  * Put a question that holds the owner's message and wait for the answer: whatever the owner
  * answered, or null when it was cancelled (`/stop`, a drain) or never shown (`Not sent.` or the
- * unposted notice, told already). A `/stop` or drain that lands after the answer cancels it
+ * unposted notice, told already; `Not sent.` never for a restart's prompt). A `/stop` or drain that lands after the answer cancels it
  * (`Pending.cancelled`: nothing is sent, the message is removed, `Not sent.`).
  */
 export async function askOwner(
@@ -60,12 +62,12 @@ export async function askOwner(
   // and never one opened after, so nothing is awaited between the two.
   if (talk.stopped) return null;
   if (question.signal?.aborted) {
-    await talk.tell(ref, texts.NOT_SENT);
+    await talk.notSent(ref, question.resumption);
     return null;
   }
   if (sessions.draining) {
     // a restart could have started during an await before this
-    await talk.refuseRestarting(ref);
+    await talk.refuseRestarting(ref, undefined, question.resumption);
     return null;
   }
   // The thread's first message is gone and `rootGone` is forgetting it: no form, no post.
@@ -91,7 +93,9 @@ export async function askOwner(
     // approval does, rather than send into a folder another session is using.
     logger.error(`could not post a hold in ${ref.channel}/${ref.thread}: ${errorName(error)}`);
     holds.discard(holdId);
-    await talk.tell(ref, named(texts.HOLD_UNPOSTED, deps.names));
+    // A restart's prompt is no message the owner could send again.
+    if (question.resumption) await talk.tell(ref, texts.NOT_RESUMED, { stays: true });
+    else await talk.tell(ref, named(texts.HOLD_UNPOSTED, deps.names));
     return null;
   }
   // False when the answer came before `ask` returned (a fast answer, `/stop`, a drain): nobody
@@ -117,6 +121,7 @@ export async function askOwner(
     if (waiting) session.holdStart();
     answer = await pending.answer;
     if (pending.cancelled) answer = null;
+    else if (answer === null && question.resumption) question.resumption.refused = true;
     // once, though a cancelled hold is also a null answer
     if (answer === null && !waiting) await talk.removeRequest(ref, shownAt);
     sent = answer !== null;
@@ -125,17 +130,16 @@ export async function askOwner(
     holds.discard(holdId); // catches a cancelled wait, and ends an answered hold
   }
   if (question.ends !== undefined && !pending.cancelled) {
-    await endQuestion(
-      deps,
-      talk,
-      ref,
-      shownAt,
-      sent ? question.ends.sent : question.ends.cancelled,
-    );
+    // A restart's prompt has no message the line could call not sent: the question goes instead.
+    if (!sent && question.resumption) await talk.removeRequest(ref, shownAt);
+    else {
+      const line = sent ? question.ends.sent : question.ends.cancelled;
+      await endQuestion(deps, talk, ref, shownAt, line);
+    }
     return answer;
   }
   // A thread whose first message is gone is told nothing (`Holds.cancel`'s `gone`).
-  if (answer === null && !pending.gone) await talk.tell(ref, texts.NOT_SENT);
+  if (answer === null && !pending.gone) await talk.notSent(ref, question.resumption);
   return answer;
 }
 

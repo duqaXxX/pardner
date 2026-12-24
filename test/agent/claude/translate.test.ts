@@ -1421,6 +1421,15 @@ test("a message about a failed login is an authentication error", () => {
   ]);
 });
 
+test("a turn the login failed holds no word of the agent's and no call", () => {
+  // What tells a resume prompt the agent did nothing with, so that its mark is given back (#632).
+  const types: string[] = events("auth-failed").map((event) => event.type);
+  assert.deepEqual(
+    types.filter((type) => ["call_started", "text_delta", "text"].includes(type)),
+    [],
+  );
+});
+
 const API_ERRORS: readonly (readonly [string, "authentication" | "other", string, string])[] = [
   [
     "api-error-401",

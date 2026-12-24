@@ -10,6 +10,7 @@ import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { defaultsOf, startOf } from "../../protocol/bot-state.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
+import { activeDevices, idKey, type LoggedEntry } from "../../protocol/device-log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { type FieldSlot, fieldSlot, isRuns, readField } from "../../protocol/fields.ts";
 import { SEAL_OVERHEAD } from "../../protocol/files.ts";
@@ -36,6 +37,7 @@ import type {
   IssueTemplates,
   OwnerAnswer,
   PanelAbout,
+  TakenUp,
   ThreadRef,
   ThreadSettings,
   UpdateAnswer,
@@ -43,7 +45,7 @@ import type {
 } from "../seam.ts";
 import { attach, imagePositions } from "./attachments.ts";
 import { usageContent } from "./bot-state.ts";
-import { idOf, referenceOf, toHex } from "./hex.ts";
+import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
 import { type FileSent, isListPanel, listRefusedText, type Outbox, refusedText } from "./outbox.ts";
@@ -86,6 +88,8 @@ export interface InboundOptions {
   log: (line: string) => void;
   /** The owner and what the module read of the channels: a panel is served in a channel of the owner's alone. */
   owner?: Owner;
+  /** The owner's device log as read now, which `resume` judges a thread's devices by; with none, it refuses. */
+  devices?: () => readonly LoggedEntry[];
 }
 
 type MessageOut = Extract<Out, { do: "message" }>;
@@ -294,6 +298,7 @@ export class Inbound {
   #turns = new Map<string, Turn>(); // the prompts handed on and not answered: the turns a deletion may touch, with the thread each is in
   #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion or a removal's stop, which a prompt or reply into the thread waits for
   #byDevice = new Map<string, Set<string>>(); // a sender's hex id -> the `channel/thread` it handed a prompt to the core in, in this process: what a removal stops, kept after the answer (a background task outlives its turn)
+  #caughtUp = false; // the core was told that what was written while the bot was away is read
   #stopped: ((ref: ThreadRef) => Promise<void>) | undefined; // the provider's line for a thread a removal stopped
   // The bot's own lines read back that are still open, by the text's name: its channel and the newest body read.
   #lines = new Map<
@@ -406,6 +411,7 @@ export class Inbound {
       if (out.first) {
         this.#queue(undefined, this.#reader.caughtUp());
         this.#tellPlans();
+        this.#tellCaughtUp();
       }
       this.#channels.clear();
       this.#closeLines();
@@ -598,6 +604,68 @@ export class Inbound {
   }
 
   /**
+   * Once in a run, on the chain of the hand-ons: after the lines of the lost plan modes, and ahead of
+   * every prompt read later. The core takes up what a restart cut (#632) and waits for no prompt.
+   */
+  #tellCaughtUp(): void {
+    if (this.#caughtUp) return;
+    this.#caughtUp = true;
+    this.#chain = this.#chain
+      .then(() => this.#target?.caughtUp?.())
+      .catch(() => this.#o.log("relay: the core did not take up what a restart cut"));
+  }
+
+  /** The devices whose prompts made `ref`'s thread work in this run, by hex id (`ChatProvider.origins`). */
+  origins(ref: ThreadRef): string[] {
+    const where = `${ref.channel}/${ref.thread}`;
+    return [...this.#byDevice].filter(([, sent]) => sent.has(where)).map(([device]) => device);
+  }
+
+  /**
+   * As `ChatProvider.resume`: takes up again the prompts a restart cut, unless the owner deleted one
+   * of them or a device that made the thread work is no longer active in the owner's device log, as
+   * read now (SD 5.8, condition 3). It waits for nothing, so a removal or a deletion read next finds
+   * the prompts and the devices where a hand-on puts them.
+   */
+  resume(ref: ThreadRef, prompts: readonly string[], origins: readonly string[]): TakenUp {
+    const channel = fromHex(ref.channel);
+    const runs = prompts.flatMap((id) => {
+      const reference = referenceOf(id);
+      if (!reference) return [];
+      const thread = id === ref.thread ? undefined : referenceOf(ref.thread);
+      return [{ channel, ref: reference, thread }];
+    });
+    if (runs.some((run) => this.#covers(run, channel))) return { refused: "deleted" };
+    if (origins.length === 0 || !this.#o.devices) return { refused: "no-device" };
+    const active = activeDevices(this.#o.platform, this.#o.devices());
+    if (!origins.every((device) => active.has(idKey(fromHex(device)))))
+      return { refused: "removed-device" };
+    const where = `${ref.channel}/${ref.thread}`;
+    for (const run of runs) {
+      this.#turns.set(refKey(run.ref), {
+        channel,
+        thread: ref.thread,
+        ref: run.ref,
+        root: run.thread,
+        core: true,
+      });
+      this.#latest.set(where, run.ref);
+    }
+    for (const device of origins) this.#register(device, where);
+    return {
+      handled: (answer) => {
+        if (!this.#target) return;
+        for (const run of runs) {
+          this.#turns.delete(refKey(run.ref));
+          // The empty answer that closes a prompt: it wins over the cut the app was told.
+          if (answer)
+            void this.#finish({ ref: run.ref, body: { content: "{}" } }, channel, ref.thread, "");
+        }
+      },
+    };
+  }
+
+  /**
    * At each rest of the reading every line a dead process left open is closed, as last read: its end, if it
    * came, was read before the rest. The line leaves the map once queued; one that does not fit the room a line
    * write keeps, or that the outbox refuses, stays for the next rest.
@@ -684,9 +752,8 @@ export class Inbound {
     for (const [device, sent] of this.#byDevice) {
       for (const key of sent) {
         const slash = key.indexOf("/");
-        if (over(key.slice(0, slash), key.slice(slash + 1))) sent.delete(key);
+        if (over(key.slice(0, slash), key.slice(slash + 1))) this.#unregister(device, key);
       }
-      if (sent.size === 0) this.#byDevice.delete(device);
     }
     const keys = [...ended].map((thread) => `${at}/${thread}`);
     const close: Promise<void> = (async () => {
@@ -726,8 +793,12 @@ export class Inbound {
     const threads = new Set<string>();
     for (const device of devices) {
       for (const thread of this.#byDevice.get(toHex(device)) ?? []) threads.add(thread);
-      this.#byDevice.delete(toHex(device));
     }
+    // The devices leave a thread once its stop returned: a restart that cuts the removal still marks
+    // the thread as theirs, and `resume` then refuses it.
+    const leave = (thread: string) => {
+      for (const device of devices) this.#unregister(toHex(device), thread);
+    };
     const target = this.#target;
     if (!target) return;
     for (const key of threads) {
@@ -741,11 +812,25 @@ export class Inbound {
         } catch {
           this.#o.log("relay: the core did not take the stop of a removal");
         }
+        leave(key);
       })().finally(() => {
         if (this.#closing.get(key) === stop) this.#closing.delete(key);
       });
       this.#closing.set(key, stop);
     }
+  }
+
+  /** Records that `device` (hex id) made the thread `where` (`channel/thread`) work (`#byDevice`). */
+  #register(device: string, where: string): void {
+    const sent = this.#byDevice.get(device) ?? new Set<string>();
+    this.#byDevice.set(device, sent.add(where));
+  }
+
+  /** Takes `where` from `device`'s threads; a device with none left leaves `#byDevice`. */
+  #unregister(device: string, where: string): void {
+    const sent = this.#byDevice.get(device);
+    sent?.delete(where);
+    if (sent?.size === 0) this.#byDevice.delete(device);
   }
 
   /** The name of the request a `waiting` key holds: the key is the bot's device and the name, each as `refKey` writes it. */
@@ -788,7 +873,7 @@ export class Inbound {
   }
 
   /** Whether a deletion read covers the prompt `run` of `channel`: its message, or the thread it is in. */
-  #covers(run: Prompt, channel: Bytes): boolean {
+  #covers(run: Pick<Prompt, "ref" | "thread">, channel: Bytes): boolean {
     const { device, name } = run.ref;
     return this.#o.outbox.covers(channel, { sender: device, name }, run.thread ?? run.ref);
   }
@@ -867,9 +952,7 @@ export class Inbound {
     const where = `${toHex(channel)}/${thread ?? id}`;
     this.#latest.set(where, run.ref);
     turn.core = true;
-    const sent = this.#byDevice.get(toHex(run.ref.device)) ?? new Set<string>();
-    sent.add(where);
-    this.#byDevice.set(toHex(run.ref.device), sent);
+    this.#register(toHex(run.ref.device), where);
     let built: Promise<PromptContent | null> | undefined; // the files are taken once
     const message: InboundMessage = {
       ref: { channel: toHex(channel), thread: thread ?? id },
@@ -1031,6 +1114,8 @@ export class Inbound {
         if (target?.panelUpdate) {
           answer = await target.panelUpdate(
             typeof fields.expect === "string" ? fields.expect : null,
+            // An app from before the question sends no `restart`, and waits (#632).
+            fields.restart === "now" ? "now" : "wait",
           );
         }
       } else if (
@@ -1128,7 +1213,7 @@ export class Inbound {
    * answers with `SHARE_REFUSED` instead (design G 3.3). It names no answer, so no name is in the outbox twice.
    */
   async #finish(
-    run: Prompt,
+    run: Pick<Prompt, "ref" | "answers"> & { body: Pick<Prompt["body"], "content"> },
     channel: Bytes,
     thread: string,
     markdown: string,

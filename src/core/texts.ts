@@ -321,6 +321,25 @@ export const CHAT_REFUSED_REPLY = naming("{chat} refused this message: `{error}`
 export const CHAT_FAILED_REPLY = naming("A call to {chat} failed: `{error}`");
 export const ENDED = "_This reply ended before an answer: {reason}._";
 export const ENDED_SHUTDOWN = "pardner stopped";
+// The end of a reply a restart cut, whose work the next start takes up (#632).
+export const CUT_FOR_RESTART = "pardner restarted: the work goes on below.";
+// What the next start sends a marked session (#632). Measured as written, so a change to it is
+// measured again (design section 5). `background` is `RESTART_BACKGROUND`, or empty with no task.
+export const RESTART_PROMPT =
+  "The bot has restarted and is back, and this session goes on in a new process. If this session " +
+  "asked for that restart, the restart is complete: take that step as done, do not ask for it " +
+  "again, and go on with the next one.{background} If a foreground command was cut, follow what " +
+  "its own result says: run it again when repeating it does no harm, and do not run it again if " +
+  "it may already have taken effect. If you cannot tell whether it did, ask. A question or a " +
+  "permission request that was open got no answer: the user did not refuse it, so make it again. " +
+  "Then continue from where you left off.";
+export const RESTART_BACKGROUND =
+  " Its background work ended with the old one: {tasks}. Start again what the task still needs " +
+  "of it, but nothing that restarts the bot or waits for its return.";
+export const NOT_RESUMED = "Not resumed after the restart: send a message to go on.";
+export const NOT_RESUMED_REMOVED =
+  "Not resumed after the restart: a device that wrote here was removed.";
+export const RESTART_GIVEN_UP = "The work the restart cut will not be resumed.";
 // Crash repair: what a reply the daemon died in the middle of ends with.
 export const STOPPED_BEFORE_ANSWER = "pardner stopped before this answer.";
 // Messages a restart or a failure dropped from the queue (S3): they get no reply of their own,
@@ -450,9 +469,7 @@ export const UPDATE_NOT_TAKEN =
 export const RESTART_WAITS_FOR = "It is waiting for:";
 export const RESTART_WAITS_HEADER = `pardner is stopping or restarting. ${RESTART_WAITS_FOR}`;
 export const RESTART_WAIT_ROW = "• {channel}, {link}: {hold}";
-export const RESTART_WAIT_SESSION = "Session"; // the link's label for a session with no title yet
 export const RESTART_WAIT_STOP = "`/stop` in a thread ends the wait there.";
-export const RESTART_WAITS_MORE = "…and {count} more.";
 // In a channel's `/status`, a post every member reads: the threads of other channels are counted
 // and not named.
 export const RESTART_WAITS_ELSEWHERE = "{count} more in other channels.";
@@ -461,6 +478,26 @@ export const RESTART_HOLD_TURN = "a turn is running";
 export const RESTART_HOLD_TASKS = "{counts} running";
 // Ends by itself (`INJECTED_TURN_WAIT`): `/stop` has nothing to stop there.
 export const RESTART_HOLD_REPORT = "a background task is about to report, within 30 seconds";
+// The question before a restart, asked where the owner asks it and only when work is running
+// (design of 2026-12-22, #632, sections 2 and 10): a question card. What the app's Updates panel
+// says too is in `restart-words.ts`; the rest is the card's own.
+export {
+  moreWords,
+  notSentWords,
+  RESTART_CANCEL,
+  RESTART_CANCEL_SAYS,
+  RESTART_CARD,
+  RESTART_CARD_WARNING,
+  RESTART_NOW,
+  RESTART_NOW_SAYS,
+  RESTART_WAIT,
+  RESTART_WAIT_SAYS,
+  RESTART_WAIT_SESSION,
+} from "../restart-words.ts";
+export const RESTART_CARD_ROW = "• {title}: {hold}";
+export const RESTART_CARD_CALL = "  {call}";
+export const RESTART_KEEP_WAITING = "Keep waiting";
+export const RESTART_NOW_LINE = "Restarting pardner now.";
 // The title of the card of a subagent's words, the terminal's header for them: `› Message from
 // @mechanical` (the name is the agent's type, with the `@` the terminal writes; none when it has
 // no type), which `ctrl+o` opens on the report (captured 2026-10-24 on Claude Code 2.1.310, the
@@ -1008,7 +1045,6 @@ export const UNTRUSTED_REPOSITORIES = naming(
     "without asking once it is trusted. To trust it, run its line in the terminal and accept " +
     "the trust dialog:",
 );
-export const UNTRUSTED_MORE = "…and {count} more.";
 export const ACTIVITY_IDLE = "idle";
 export const VERSION_PENDING = "started, version shown after the first turn";
 export const STATUS_BACKGROUND = "Background: `{counts}`";
@@ -1118,8 +1154,9 @@ export const HELP_WORDS: readonly Named[] = [
     "once you click Run; {agent} gets the command and its output and answers; inside a " +
     "thread, refused in the channel",
   "`/pardner [update|restart]` the version that runs and the latest one; `update` offers the " +
-    "latest and installs it on your click, `restart` restarts pardner, both once running turns " +
-    "finish; `update` and `restart` in the channel, refused inside a thread",
+    "latest and installs it on your click, once running turns finish; `restart` restarts " +
+    "pardner, asking first when work is running; `update` and `restart` in the channel, refused " +
+    "inside a thread",
 ].map(naming);
 // The words for an agent that keeps no record of trust: only the `/bind` line differs.
 const HELP_BIND_ANY = naming(

@@ -455,7 +455,8 @@ test("restart hold says what a stop waits for in the thread", async (t) => {
   const turn = await session.submit("clean");
   await h.until(() => pending(h.approvals).length > 0);
   assert.equal(session.restartHold, texts.RESTART_HOLD_OWNER);
-  assert.deepEqual(h.manager.restartHolds(), []); // no stop under way
+  // Listed with no stop under way too: the question before a restart is asked on it (#632).
+  assert.deepEqual(h.manager.restartHolds(), [[session, texts.RESTART_HOLD_OWNER]]);
   await session.stop();
   await turn.done.wait();
   assert.equal(session.restartHold, "");

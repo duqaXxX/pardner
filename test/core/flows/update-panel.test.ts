@@ -263,6 +263,7 @@ function cachedJobs(t: Parameters<typeof MessagesWorld.make>[0]) {
     home: join(base, "home"),
     installed: "0.3.0",
     restart: () => {},
+    restartNow: () => {},
     now: () => clock.now,
   });
   class CachedHost extends FakeUpdatesHost {
@@ -338,4 +339,23 @@ test("the answer to an ask carries the declaration of the version shown, as the 
     });
   }
   await settled();
+});
+
+test("`restart: now` cuts the running work once the install is done; the other instances only get the restart", async (t) => {
+  const { world, host, settled } = await panel(t);
+  const answer = await world.inbound.panelUpdate?.(NEWER, "now");
+  assert.ok(answer !== undefined && "outcome" in answer);
+  assert.deepEqual(answer.outcome, { kind: "started" });
+  await settled();
+  assert.deepEqual(host.calls.slice(-3), ["restartOthers", "restartNow", "unlock"]);
+  assert.ok(!host.calls.includes("restart"));
+});
+
+test("`restart: wait`, and an app that sends none, restart once the work has finished", async (t) => {
+  for (const restart of ["wait", undefined] as const) {
+    const { world, host, settled } = await panel(t);
+    await world.inbound.panelUpdate?.(NEWER, restart);
+    await settled();
+    assert.deepEqual(host.calls.slice(-3), ["restartOthers", "restart", "unlock"], String(restart));
+  }
 });

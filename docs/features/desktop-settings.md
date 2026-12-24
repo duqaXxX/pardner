@@ -244,6 +244,10 @@ and when its window takes the focus again, so no line shows before a first notif
   installs it only when that is still its newer one, else the pane says `The version shown is out of date, so nothing was installed. Look at About again: if a newer version is listed, press Update again.`
   A refusal shows the bot's sentence, whether it came as an answer to `update` or as the bot's own refusal of the request,
   cut to 2,000 characters.
+- A press of `Update` reads the bot again first. With work running in it, the card of the bot in About and in Bots asks
+  `Restart now?`, names each thread at work with what holds it, and offers `Restart now`, `Wait` and `Cancel` in place of
+  `Update` ([what each does](../setup/updating.md#what-the-app-does-with-it)). With the bot not connected only `Cancel`
+  is on, and the question goes when the version it was asked for can no longer be installed.
 - While an update runs the button reads `Updating…` and is off, and a line says `Installing <version>…`,
   `Restarting on <version>…` or `The update to <version> failed.` with the bot's text. The app reads the bot again when its
   light turns green again, when a new profile with another version arrives and, while an update is followed, every

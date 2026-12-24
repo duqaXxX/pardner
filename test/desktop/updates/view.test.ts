@@ -483,3 +483,10 @@ test("minimums that are met, or none, add no sentence", () => {
   assert.deepEqual(met?.button, { label: "Update", disabled: false });
   assert.equal(met?.notes.length, 3);
 });
+
+test("while the question about the running work is up there is no Update button: its three buttons answer (#632)", () => {
+  const question = {
+    rows: [{ channel: "a1".repeat(32), thread: "t-1", title: "", hold: "a turn is running" }],
+  };
+  assert.equal(updateCall(bot({ question })), undefined);
+});

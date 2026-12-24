@@ -7,12 +7,15 @@ import type {
   ListPick,
   MessageId,
   OwnerAnswer,
+  RestartChoice,
   ThreadRef,
   UpdateAnswer,
   UpdatesPanel,
 } from "../../chat/seam.ts";
 import type { ThreadSession } from "../sessions/session.ts";
+import type { CaughtUp } from "./after-restart.ts";
 import type { Ticket } from "./in-flight.ts";
+import type { Resumption } from "./talk.ts";
 
 /** The words that set what a channel's next thread starts with. */
 export interface DefaultsFlow {
@@ -71,9 +74,15 @@ export interface TerminalFlow {
    * left open whether to send here, and shows the turns written there since. True to send; false
    * when it is not sent, and the owner was told. A stop before a question opens ends as false,
    * `Not sent.` already told; one caught after a question or with none to ask rejects with
-   * `StoppedByOwner`, which the caller maps to `Not sent.`.
+   * `StoppedByOwner`, which the caller maps to `Not sent.`. With `resumption`, the message is a
+   * restart's prompt: no `Not sent.` is told, and the owner's no is kept in it.
    */
-  beforeSending(ref: ThreadRef, session: ThreadSession, signal?: AbortSignal): Promise<boolean>;
+  beforeSending(
+    ref: ThreadRef,
+    session: ThreadSession,
+    signal?: AbortSignal,
+    resumption?: Resumption,
+  ): Promise<boolean>;
   /**
    * `/terminal`: moves `session` to a terminal, confirmed first when it would stop background
    * work, and tells the owner the line to run there.
@@ -192,8 +201,11 @@ export interface PardnerFlow {
   show(): Promise<string>;
   /** `/pardner update` typed in a channel: the offer of the latest version, or why there is none. */
   update(channel: string, answers?: MessageId): Promise<void>;
-  /** `/pardner restart` typed in a channel. */
-  restart(channel: string, answers?: MessageId): Promise<void>;
+  /**
+   * `/pardner restart` typed in a channel, as the message at `ref`: with work running it asks
+   * first, on a card in that message's thread.
+   */
+  restart(ref: ThreadRef, answers?: MessageId): Promise<void>;
   /** The owner pressed the control that installs a version, on an offer or on the chat's own page. */
   picked(pick: Extract<ListPick, { type: "update" }>): Promise<void>;
   /**
@@ -202,14 +214,15 @@ export interface PardnerFlow {
    * Rejects when the decision itself threw.
    */
   start(version: string): Promise<UpdateDecision>;
-  /** The Updates panel's read: the state of the update from memory; asks npm for nothing. */
+  /** The Updates panel's read: where the update stands and the work running; asks npm for nothing. */
   panelUpdates(): Promise<UpdatesPanel>;
   /**
    * The Updates panel's install: starts the update to the newer version the bot knows when it is
    * `expect` (what the owner was shown; null when none was named), else installs nothing. Answers
-   * with the outcome and the state once the decision is made; the install goes on after it.
+   * with the outcome and the state once the decision is made; the install goes on after it, and
+   * the restart after it cuts the running work when `restart` is `now`.
    */
-  panelUpdate(expect: string | null): Promise<UpdateAnswer>;
+  panelUpdate(expect: string | null, restart?: RestartChoice): Promise<UpdateAnswer>;
   /**
    * An owner's message arrived: when a newer version is known and he was not told of it, tells
    * him for his eyes alone, once per version. Decides and records before its first await; never
@@ -237,6 +250,8 @@ export interface MessagesFlow {
   /** As `ChatInbound.message`. */
   message(message: InboundMessage): Promise<void>;
   suggestionPicked: NextFlow["picked"];
+  /** As `ChatInbound.caughtUp`. */
+  caughtUp: CaughtUp;
 }
 
 /** What the message flow calls of the others. */

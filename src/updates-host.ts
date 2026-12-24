@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { machineHost, machineJobs } from "./cli.ts";
 import { systemClock } from "./clock.ts";
-import type { Instance } from "./core/instance.ts";
+import { configDirOf, type Instance } from "./core/instance.ts";
 import { UpdateUnderWay, updateHeld, updateLock } from "./core/lock.ts";
 import type {
   ListedJob,
@@ -16,6 +16,7 @@ import type {
   UpdatableAnswer,
   UpdatesHost,
 } from "./core/port/updates.ts";
+import { stopWaits, threadsAtWork } from "./core/state.ts";
 import { declaredRequires, installVersion, latestVersion, updatableCopy } from "./host/npm.ts";
 import { copyOf, programOf } from "./host/program.ts";
 import { type RunAsync, runAsync } from "./host/run.ts";
@@ -66,6 +67,8 @@ export interface UpdatesHostOptions {
   readonly installed: string;
   /** Asks this daemon's own drained stop (`StopSignals.request`). */
   readonly restart: () => void;
+  /** The same stop with the running work cut (`StopSignals.restartNow`). */
+  readonly restartNow: () => void;
   /** Wall-clock seconds; the listing's age is read on it. */
   readonly now?: () => number;
 }
@@ -174,6 +177,10 @@ export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
     async restartOthers(copy) {
       const failed: RestartFailure[] = [];
       for (const row of othersOn(copy).filter((other) => other.pid !== null)) {
+        // A stop that already waits starts the new version when its work ends; the signal of a
+        // restart would be its second and cut that work, which nobody was asked about (#632).
+        const file = join(configDirOf({ name: row.instance }, home), "state.json");
+        if (stopWaits(threadsAtWork(file), row.pid)) continue;
         const report = machine.service(row.instance)?.restart();
         if (report === undefined || report.code !== 0) {
           logger.warning(
@@ -185,6 +192,7 @@ export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
       return failed;
     },
     restart: options.restart,
+    restartNow: options.restartNow,
     changelog: changelogOf,
   };
 }

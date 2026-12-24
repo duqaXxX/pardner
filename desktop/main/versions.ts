@@ -5,6 +5,7 @@
  */
 import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../../app/host-interface.ts";
 import type { Router } from "../../app/main/router.ts";
+import { installable } from "../../app/pages/updates/view.ts";
 import type { PrefsChange } from "./prefs.ts";
 
 /** The id of the notification of an update: a press on it opens Settings, About. */
@@ -15,15 +16,11 @@ export const NO_MAIN_WINDOW =
   "Pardner cannot ask this bot now: the main window is closed. Open it, then press Update again.";
 
 /**
- * A part the owner can update from the app: it has a newer version, nothing keeps it from installing, it runs no dev pack, the app's check
- * finds no part too old for it, and none is on its way. A notice that sends the owner to a button that is off would be no help.
+ * A part the owner can update from the app: it has a newer version and nothing keeps it from installing. A notice that sends the owner
+ * to a button that is off would be no help.
  */
 const updatable = (bot: BotVersion): bot is BotVersion & { newer: string } =>
-  bot.newer !== undefined &&
-  bot.blocked === undefined &&
-  bot.build === undefined &&
-  bot.compat?.kind !== "too-old" &&
-  (bot.phase.kind === "idle" || bot.phase.kind === "failed");
+  bot.newer !== undefined && installable(bot);
 
 export interface VersionsDeps {
   readonly router: Pick<Router, "deliver" | "has" | "onEnd">;
@@ -91,7 +88,8 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
     if (kind !== "main") return;
     current = {
       ...current,
-      bots: current.bots.map((bot) => ({ ...bot, old: true, asking: false })),
+      // The question about the running work is the model's: nothing could take its answer.
+      bots: current.bots.map(({ question: _, ...bot }) => ({ ...bot, old: true, asking: false })),
     };
     deliver();
   });

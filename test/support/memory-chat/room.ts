@@ -297,6 +297,10 @@ export class Room {
   )[] = [];
   /** What the core told the chat about the agent (`agentAccount`, `agentLogin`, `agentLoginEnds`, `agentModels`), in the order it did. */
   readonly told: ("account" | "login" | "loginEnds" | "models")[] = [];
+  /** The origins the provider names per thread id; `device-1` for a thread not listed. */
+  readonly devices = new Map<string, readonly string[]>();
+  /** While set, the provider refuses to take cut work up again, for this reason. */
+  refusesResume: "deleted" | "removed-device" | "no-device" | null = null;
   #clock: ChatContext["clock"] | null = null;
   #inbound: ChatInbound | null = null;
   #sequence = 0;
@@ -597,6 +601,11 @@ export class Room {
   /** From here what the owner does reaches `inbound`. */
   attach(inbound: ChatInbound): void {
     this.#inbound = inbound;
+  }
+
+  /** The chat has read all that was written while the daemon was away. */
+  async caughtUp(): Promise<void> {
+    await this.#inbound?.caughtUp?.();
   }
 
   /** Nothing the owner does reaches the daemon any more, if `inbound` is the one attached. */

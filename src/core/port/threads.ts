@@ -17,4 +17,6 @@ export type ThreadsState = Pick<
   | "channels"
   | "thread"
   | "removeThread"
+  | "restartCard"
+  | "clearRestartCard"
 >;

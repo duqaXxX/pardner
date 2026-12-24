@@ -20,7 +20,7 @@ registry. The agent module (`src/agent/claude/`) implements the agent seam; the 
 (under `src/chat/`) implements the chat seam. The source is three layers and a registry, wired by
 `daemon.run` (`src/main.ts` loads it). Six files sit above them and any layer imports them: `src/clock.ts`, `src/log.ts`,
 `src/text.ts` (Python's whitespace and its order of strings, where JavaScript's differ),
-`src/values.ts` (reading a parsed value or a caught error by what it is), `src/semver.ts` (whether a text is a version and which of two is newer) and `src/version.ts` (the
+`src/values.ts` (reading a parsed value or a caught error by what it is, and a list put in words), `src/semver.ts` (whether a text is a version and which of two is newer) and `src/version.ts` (the
 version that runs, `version.installedVersion`, and the address of a section of its setup guide on
 GitHub, `version.setupGuide`, which the texts that send the owner to the guide use, since the
 package does not carry `docs/`). Beside the layers,

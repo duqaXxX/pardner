@@ -16,7 +16,7 @@ export type PlanLost = (ref: ThreadRef, settings: ThreadSettings) => Promise<voi
 
 export function planLost(deps: FlowDeps): PlanLost {
   const { sessions, state, names } = deps;
-  return async ({ channel, thread }, settings) => {
+  const tellLost = async ({ channel, thread }: ThreadRef, settings: ThreadSettings) => {
     const stored = state.thread(channel, thread);
     if (stored === null || stored.sessionId === null) return;
     if (sessions.planning(channel, thread)) return;
@@ -32,5 +32,15 @@ export function planLost(deps: FlowDeps): PlanLost {
     await sessions.chatOf(channel, thread).tell(named(text, names), {
       settings: { ...rest, bypass, mode: bypass ? "bypass" : "normal" },
     });
+  };
+  return async (ref, settings) => {
+    // A thread a restart marked in plan mode gets it back with its prompt (#632): the line is kept,
+    // for a mark that goes with nothing sent.
+    if (state.thread(ref.channel, ref.thread)?.restart?.plan) {
+      sessions.restartHeld(ref.channel, ref.thread).planLost = (known) =>
+        tellLost(ref, known ?? settings);
+      return;
+    }
+    await tellLost(ref, settings);
   };
 }

@@ -233,8 +233,8 @@ export async function cleanEvery(options: {
  * The signals of a stop. The first one starts it: `SIGTERM` lets running turns finish
  * (`drain`), `SIGINT` does not, since a Ctrl-C in a terminal reaches the Claude Code processes
  * too, which share the daemon's process group. A signal that arrives while the drain runs ends
- * the wait. One that arrives before the drain starts (during a long repair, say) is only
- * counted.
+ * the wait, and a second one that arrives before the drain starts (during a long repair, say)
+ * ends it as it starts.
  */
 export class StopSignals {
   readonly received: Stop[] = [];
@@ -275,6 +275,15 @@ export class StopSignals {
   }
 
   /**
+   * `Restart now` (#632): asks the stop as `request` does and ends its wait at once, as a second
+   * signal does, so that what it cuts is resumed at the next start.
+   */
+  restartNow(): void {
+    this.request();
+    this.#stop("SIGTERM");
+  }
+
+  /**
    * Asks for a stop the process cannot go without (an uncaught exception, a connection that is
    * gone for good): counted as a SIGINT, so no drain starts and one under way is cut short.
    */
@@ -287,7 +296,8 @@ export class StopSignals {
 
   /**
    * Runs `drain` until it ends, `limitSeconds` pass, or another signal arrives, the last two
-   * through the signal `drain` is given. Leaves no timer behind.
+   * through the signal `drain` is given; at once when a second signal came before it started.
+   * Leaves no timer behind.
    */
   async drain(
     drain: (cutShort: AbortSignal) => Promise<void>,
@@ -296,6 +306,7 @@ export class StopSignals {
   ): Promise<void> {
     const cut = new AbortController();
     this.#draining = cut;
+    if (this.received.length > 1) cut.abort();
     const limit = clock.sleep(limitSeconds, cut.signal).then(
       () => cut.abort(),
       () => undefined, // ended by the drain
@@ -468,6 +479,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
       home,
       installed,
       restart: () => stop?.request(),
+      restartNow: () => stop?.restartNow(),
     });
     const usage =
       limits === undefined
@@ -504,7 +516,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
     // Aborted once the chat has stopped: a flow still in flight then does nothing more.
     const stopping = new AbortController();
     const updates = new Updates(host, { now: () => wall.time(), build: installedBuild() });
-    const { inbound } = buildFlows({
+    const { inbound, restartQuestion } = buildFlows({
       chat,
       agent: backend,
       sessions,
@@ -586,6 +598,23 @@ export async function run(options: RunOptions = {}): Promise<number> {
       if (options.failure?.aborted) signals.fail();
       else options.failure?.addEventListener("abort", onFailure, { once: true });
 
+      // `pardner service restart` and `pardner update` must not send a stop that waits a second
+      // SIGTERM, which cuts the work: this id tells them that it waits (#632). The id an earlier
+      // process left goes first.
+      const waitsAs = (pid: number | null): void => {
+        try {
+          state.setWaitingPid(pid);
+        } catch (error) {
+          logger.warning(`could not record whether a stop waits: ${errorName(error)}`);
+        }
+      };
+      waitsAs(null);
+      // Written at the signal, not at the drain: one that comes while the daemon still starts
+      // waits too, and a second one before the drain cuts it at once.
+      void signals.requested.then(() => {
+        if (signals.received[0] === "SIGTERM") waitsAs(process.pid);
+      });
+
       // Repaired, then cleaned, before the connection opens: the chat (already built, and so
       // known to its workspace) works without it, and opening it is what starts delivering
       // events. A pruned thread's leftovers must be repaired first.
@@ -626,6 +655,9 @@ export async function run(options: RunOptions = {}): Promise<number> {
       // The message a restart asked from the chat left, now that the daemon is back.
       await rewriteRestartNotice(chat, state, restartNotice, updates.installed, wall.time());
       await signals.requested;
+      // A card put before this stop asks about a restart that is under way: it goes (#632). A
+      // wait can put another one, which the step before the chat stops takes away.
+      void restartQuestion.withdraw();
       // launchd stops and restarts with SIGTERM: the turns already running finish first. Not on
       // SIGINT: see `StopSignals`. A second signal stops without waiting.
       if (signals.received[0] === "SIGTERM") {
@@ -638,6 +670,9 @@ export async function run(options: RunOptions = {}): Promise<number> {
           steady,
           DRAIN_LIMIT_SECONDS,
         );
+        // What the stop cuts is resumed at the next start (#632), unless a SIGINT or a failure
+        // ended the wait: the process was asked gone, not restarted.
+        if (!signals.received.includes("SIGINT")) sessions.markCut();
       }
     } finally {
       logger.info("shutting down");
@@ -674,10 +709,13 @@ export async function run(options: RunOptions = {}): Promise<number> {
         () => tellPlanLosses(sessions, chat, steady),
         progress,
       );
+      // Before the chat stops, while it still removes: an owner's card about this restart (#632).
+      await step("remove the restart card", () => restartQuestion.close(), progress);
       // The connection, and the clips' waits, whose timers would keep the process alive.
       await step(
         "stop the chat",
         async () => {
+          sessions.keepMarks();
           try {
             await chat.stop();
           } finally {

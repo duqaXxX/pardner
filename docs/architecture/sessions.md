@@ -241,7 +241,7 @@ closed when the start returns (`ThreadSession.connect`).
   prompt ends with nothing else of the session running, queued or owed (`ThreadSession.idle`); a
   second prompt queued behind the first keeps it `⏳` until everything has ended. `❌` error: a turn
   fails, a restart's drain drops a queued or taken turn, `SessionGone`, or a shutdown's drain cuts
-  short a busy session. A session whose only unfinished work at the shutdown is a task the drain
+  short a busy session that the next start does not take up again (one it does keeps `⏳`). A session whose only unfinished work at the shutdown is a task the drain
   left out (`ThreadSession.mayHaveOrderedRestart`) gets `✅` instead. `🔄` restarting: while a
   stop waits for the thread, the root shows it in place of `⏳` (`ThreadSession.rootStatus`, the
   chat seam's `RootStatus`), so the channel's own view says why the session has not ended; it is
@@ -259,12 +259,13 @@ closed when the start returns (`ThreadSession.connect`).
   rest of the run. A top-level word (`/status`, `/stop`,
   `/bind`) is not a session and gets no reaction of its own.
 - `ThreadSession.workingAside` says whether the agent works in the thread beyond what a prompt's
-  own turn says, which a chat that keeps the bot's state tells its app (`botState`). It is true
-  while the agent has a process and one of these holds: a background task lives (the last
+  own turn says, which a chat that keeps the bot's state tells its app (`botState`). It is true from
+  the submit to the end of a prompt with no message of the owner's (the one after a restart, `/fork`,
+  `/next`), with or without a process, and while the agent has a process and one of these holds: a background task lives (the last
   `tasks_live` is not empty; for an agent without `declaredTasks`, a task that outlived its turn
   runs or ended less than 30 seconds ago with no notification yet), the report of a task is
-  awaited, the line of a task's end is being written, or a turn the agent started itself runs. A
-  prompt's plain turn does not count: its messages say it. `/stop` and `/terminal` ask the same
+  awaited, the line of a task's end is being written, or a turn the agent started itself runs. The
+  plain turn of an owner's prompt does not count: its messages say it. `/stop` and `/terminal` ask the same
   value to decide whether there is work to end. The chat is told at each change, from
   `ThreadSession.showThreadStatus`.
 - Each `ThreadSession` also has the thread's activity line (`ThreadChat.showActivity`; for a chat

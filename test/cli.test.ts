@@ -6,21 +6,29 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   answer,
+  answerCommand,
   answerSetup,
   type Host,
   machineHost,
+  machineRestartHost,
   type Output,
   parseArguments,
+  type RestartHost,
   USAGE,
 } from "../src/cli.ts";
+import { systemClock } from "../src/clock.ts";
 import { DEFAULT_INSTANCE } from "../src/core/instance.ts";
 import { updateLock } from "../src/core/lock.ts";
 import type { ChatEntry } from "../src/core/port.ts";
+import { StateStore } from "../src/core/state.ts";
+import { StopSignals } from "../src/daemon.ts";
 import type { Report, ServiceManager } from "../src/host/service/seam.ts";
 import { tempDirSync } from "./support/temp.ts";
 
@@ -446,4 +454,358 @@ test("setup hands the wizard the service of the instance, and the manager the pr
   assert.deepEqual(host.calls, ["service dev", "program alpha-cli", "install /m/main.js"]);
   assert.match(output.stdout, /installed/);
   assert.equal(asked.length, 3);
+});
+
+// ---- `service restart` in a terminal, with work running (#632)
+
+/** A home whose instances' `state.json` hold threads in these statuses; `null` is a thread at rest. */
+function homeWith(
+  instances: Record<string, ReadonlyArray<readonly [status: string | null, ended?: string]>>,
+): string {
+  const home = tempDirSync("pardner-test-cli-restart-");
+  for (const [name, threads] of Object.entries(instances)) {
+    const folder = join(home, ".config", name === "" ? "pardner" : `pardner-${name}`);
+    mkdirSync(folder, { recursive: true });
+    const entries = threads.map(([status, ended], index) => [
+      `t-${index}`,
+      { directory: "/w", status, ended: ended ?? null },
+    ]);
+    const channels = { "chan-1": { directory: "/w", threads: Object.fromEntries(entries) } };
+    writeFileSync(
+      join(folder, "state.json"),
+      JSON.stringify({ version: 3, agent: "claude", chat: "relay", channels }),
+    );
+  }
+  return home;
+}
+
+interface Asked {
+  readonly host: RestartHost & { calls: string[] };
+  readonly questions: string[];
+  /** The signals and the pauses, in order. */
+  readonly sent: string[];
+}
+
+function restartHost(
+  home: string,
+  reply: string | Error,
+  { pid = 41 as number | null, interactive = true } = {},
+): Asked {
+  const questions: string[] = [];
+  const sent: string[] = [];
+  const host: RestartHost & { calls: string[] } = {
+    ...fakeHost({ code: 0, out: ["restarted"], err: [] }, false, pid),
+    home,
+    interactive: () => interactive,
+    ask: async (question) => {
+      questions.push(question);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+    signal: (to) => void sent.push(`SIGTERM ${to}`),
+    pause: async (ms) => void sent.push(`pause ${ms}`),
+  };
+  return { host, questions, sent };
+}
+
+const RESTART = { kind: "service", action: "restart", instance: DEFAULT_INSTANCE } as const;
+const THREE = {
+  "": [["working"], ["waiting"], ["working"], [null], ["working", "error"]],
+} as const;
+const QUESTION =
+  "3 threads are at work, 1 of them waits for you. Restart now and resume them [r], wait [w], cancel [c]? ";
+
+for (const reply of ["r", " R "]) {
+  test(`service restart with work asks once, and \`${reply}\` cuts it with two signals to the pid read, a second apart`, async () => {
+    const { host, questions, sent } = restartHost(homeWith(THREE), reply);
+    const output = captured();
+    assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+    assert.deepEqual(questions, [QUESTION]);
+    assert.deepEqual(sent, ["SIGTERM 41", "pause 1000", "SIGTERM 41"]);
+    assert.ok(!host.calls.includes("restart"), "the manager sends no third signal");
+    assert.equal(
+      output.stdout,
+      "Sent SIGTERM twice to the default instance (pid 41): running work is cut, and resumed once it has started again.\n",
+    );
+  });
+}
+
+test("`w` restarts as without the question: the manager's one signal", async () => {
+  const { host, sent } = restartHost(homeWith(THREE), "w");
+  const output = captured();
+  assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+  assert.deepEqual(sent, []);
+  assert.ok(host.calls.includes("restart"));
+  assert.equal(output.stdout, "restarted\n");
+});
+
+const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
+for (const [what, reply] of [
+  ["`c`", "c"],
+  ["an empty line", ""],
+  ["any other word", "yes"],
+  ["Ctrl-C", aborted],
+] as const) {
+  test(`${what} cancels: nothing is restarted`, async () => {
+    const { host, sent } = restartHost(homeWith(THREE), reply);
+    const output = captured();
+    assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+    assert.deepEqual(sent, []);
+    assert.ok(!host.calls.includes("restart"));
+    assert.equal(output.stdout, "Not restarted.\n");
+  });
+}
+
+for (const [threads, question] of [
+  [[["working"]], "1 thread is at work. Restart now and resume it [r], wait [w], cancel [c]? "],
+  [
+    [["waiting"]],
+    "1 thread is at work and waits for you. Restart now and resume it [r], wait [w], cancel [c]? ",
+  ],
+  [
+    [["working"], ["working"]],
+    "2 threads are at work. Restart now and resume them [r], wait [w], cancel [c]? ",
+  ],
+  [
+    [["waiting"], ["waiting"], ["working"]],
+    "3 threads are at work, 2 of them wait for you. Restart now and resume them [r], wait [w], cancel [c]? ",
+  ],
+] as const) {
+  test(`the question counts: ${question}`, async () => {
+    const { host, questions } = restartHost(homeWith({ "": threads }), "c");
+    await answerCommand(RESTART, captured(), {}, host);
+    assert.deepEqual(questions, [question]);
+  });
+}
+
+test("the counts are of the instance restarted", async () => {
+  const home = homeWith({ "": [["working"], ["working"]], dev: [["waiting"]] });
+  const { host, questions } = restartHost(home, "c");
+  await answerCommand({ ...RESTART, instance: DEV }, captured(), {}, host);
+  assert.match(questions[0] ?? "", /^1 thread is at work and waits for you\./);
+});
+
+test("no question, and the restart of today, with nothing at work, no terminal, no daemon or no readable state", async () => {
+  const rest = homeWith({ "": [[null], [null, "done"], ["working", "error"]] });
+  const none = homeWith({});
+  const broken = homeWith({ "": [["working"]] });
+  writeFileSync(join(broken, ".config", "pardner", "state.json"), "{ not json");
+  const cases = [
+    restartHost(rest, "r"),
+    restartHost(none, "r"),
+    restartHost(broken, "r"),
+    restartHost(homeWith(THREE), "r", { interactive: false }),
+    restartHost(homeWith(THREE), "r", { pid: null }),
+  ];
+  for (const { host, questions, sent } of cases) {
+    assert.equal(await answerCommand(RESTART, captured(), {}, host), 0);
+    assert.deepEqual(questions, []);
+    assert.deepEqual(sent, []);
+    assert.ok(host.calls.includes("restart"));
+  }
+});
+
+// ---- the same while a stop of the daemon already waits for the work (#632)
+
+/** Writes, as the daemon does when its wait begins, the process id that waits. */
+function waits(home: string, instance: string, pid: number): void {
+  const folder = join(home, ".config", instance === "" ? "pardner" : `pardner-${instance}`);
+  new StateStore(join(folder, "state.json"), {
+    modules: { agent: "claude", chat: "relay" },
+  }).setWaitingPid(pid);
+}
+
+/** A home with these threads in the default instance, whose daemon (pid 41) waits to stop. */
+function waiting(threads: Parameters<typeof homeWith>[0][string]): string {
+  const home = homeWith({ "": threads });
+  waits(home, "", 41);
+  return home;
+}
+
+const WAITING =
+  "A restart is already waiting for 3 threads. Restart now and resume them [r], keep waiting [k]? ";
+
+test("a restart already waiting is asked about with two answers, and `r` cuts it", async () => {
+  const { host, questions, sent } = restartHost(waiting(THREE[""]), "r");
+  const output = captured();
+  assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+  assert.deepEqual(questions, [WAITING]);
+  assert.deepEqual(sent, ["SIGTERM 41", "pause 1000", "SIGTERM 41"]);
+  assert.ok(!host.calls.includes("restart"));
+});
+
+for (const [what, reply] of [
+  ["`k`", "k"],
+  ["`w`, an answer of the other question", "w"],
+  ["an empty line", ""],
+  ["Ctrl-C", aborted],
+] as const) {
+  test(`${what} while a restart waits sends no signal and says that it still waits`, async () => {
+    const { host, sent } = restartHost(waiting(THREE[""]), reply);
+    const output = captured();
+    assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+    assert.deepEqual(sent, []);
+    assert.ok(!host.calls.includes("restart"), "`launchctl kill` would be the second signal");
+    assert.equal(output.stdout, "The restart still waits.\n");
+  });
+}
+
+for (const [threads, question] of [
+  [
+    [["working"]],
+    "A restart is already waiting for 1 thread. Restart now and resume it [r], keep waiting [k]? ",
+  ],
+  // Nothing `state.json` counts (a `!command` alone): the daemon waits all the same.
+  [[[null]], "A restart is already waiting. Restart now [r], keep waiting [k]? "],
+] as const) {
+  test(`while a restart waits: ${question}`, async () => {
+    const { host, questions, sent } = restartHost(waiting(threads), "k");
+    await answerCommand(RESTART, captured(), {}, host);
+    assert.deepEqual(questions, [question]);
+    assert.deepEqual(sent, []);
+    assert.ok(!host.calls.includes("restart"));
+  });
+}
+
+test("an id that another process left is no restart that waits", async () => {
+  const home = homeWith(THREE);
+  waits(home, "", 40);
+  const { host, questions } = restartHost(home, "c");
+  await answerCommand(RESTART, captured(), {}, host);
+  assert.deepEqual(questions, [QUESTION]);
+});
+
+test("a wait that begins while the question is up gets no second signal from `w`", async () => {
+  const home = homeWith(THREE);
+  const { host, sent } = restartHost(home, "w");
+  const ask = host.ask;
+  host.ask = async (question) => {
+    waits(home, "", 41);
+    return ask(question);
+  };
+  const output = captured();
+  assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+  assert.deepEqual(sent, []);
+  assert.ok(!host.calls.includes("restart"));
+  assert.equal(output.stdout, "The restart still waits.\n");
+});
+
+test("with no terminal a restart while one waits is the manager's one signal, as before", async () => {
+  const { host, questions } = restartHost(waiting(THREE[""]), "r", { interactive: false });
+  assert.equal(await answerCommand(RESTART, captured(), {}, host), 0);
+  assert.deepEqual(questions, []);
+  assert.ok(host.calls.includes("restart"));
+});
+
+test("answering while a restart already waits leaves the work running", async () => {
+  // The daemon: a first `wait` began a stop that waits for a turn.
+  const source = new EventEmitter();
+  const signals = new StopSignals(source);
+  source.emit("SIGTERM");
+  let cut = false;
+  let finish = () => {};
+  const drained = signals.drain(
+    (cutShort) =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+        cutShort.addEventListener("abort", () => {
+          cut = true;
+          resolve();
+        });
+      }),
+    systemClock,
+    60,
+  );
+  let wasCut = false;
+  try {
+    const { host } = restartHost(waiting(THREE[""]), "w");
+    // `restart()` is `launchctl kill TERM`, and `signal` the command's own: one SIGTERM each.
+    const service = host.service(DEFAULT_INSTANCE) as ServiceManager;
+    service.restart = () => {
+      source.emit("SIGTERM");
+      return { code: 0, out: [], err: [] };
+    };
+    host.service = () => service;
+    host.signal = () => void source.emit("SIGTERM");
+    await answerCommand(RESTART, captured(), {}, host);
+    wasCut = cut;
+  } finally {
+    finish();
+    await drained;
+    signals.dispose();
+  }
+  assert.equal(wasCut, false, "the owner did not ask to restart now, and the work was cut");
+});
+
+// ---- `service restart` while pardner updates
+
+const UNDER_WAY =
+  "pardner service restart: an update of pardner is under way on this machine; run this again once it has ended.\n";
+
+test("service restart during an update asks nothing and is the manager's one signal", async () => {
+  for (const interactive of [true, false]) {
+    const { host, questions, sent } = restartHost(homeWith(THREE), "r", { interactive });
+    host.updateUnderWay = () => true;
+    assert.equal(await answerCommand(RESTART, captured(), {}, host), 0);
+    assert.deepEqual(questions, []);
+    assert.deepEqual(sent, []);
+    assert.equal(host.calls.filter((call) => call === "restart").length, 1);
+  }
+});
+
+test("a second service restart during an update does not cancel the install", async () => {
+  const { host, questions, sent } = restartHost(waiting(THREE[""]), "r");
+  host.updateUnderWay = () => true;
+  const output = captured();
+  assert.equal(await answerCommand(RESTART, output, {}, host), 0);
+  assert.equal(output.stdout, "The restart still waits.\n");
+  assert.deepEqual(questions, []);
+  assert.deepEqual(sent, []);
+  assert.ok(!host.calls.includes("restart"));
+});
+
+for (const [reply, restarts] of [
+  ["r", 0],
+  ["w", 1],
+] as const) {
+  test(`an update that began while the question was up: \`${reply}\` cuts nothing`, async () => {
+    const { host, sent } = restartHost(homeWith(THREE), reply);
+    const ask = host.ask;
+    host.ask = async (question) => {
+      host.updateUnderWay = () => true;
+      return ask(question);
+    };
+    const output = captured();
+    await answerCommand(RESTART, output, {}, host);
+    assert.equal(output.stderr, reply === "r" ? UNDER_WAY : "");
+    assert.deepEqual(sent, []);
+    assert.equal(host.calls.filter((call) => call === "restart").length, restarts);
+  });
+}
+
+// ---- what importing the command line does
+
+test("importing the command line leaves stdin closed: the daemon imports it too", () => {
+  // Reading `process.stdin` opens it, so the reads are counted.
+  const script = `
+    const real = Object.getOwnPropertyDescriptor(process, "stdin");
+    let reads = 0;
+    Object.defineProperty(process, "stdin", {
+      configurable: true,
+      get() { reads++; return real.get.call(process); },
+    });
+    await import(${JSON.stringify(pathToFileURL(join(ROOT, "src", "cli.ts")).href)});
+    process.stdout.write(String(reads));
+  `;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(child.stderr, "");
+  assert.equal(child.stdout, "0");
+});
+
+test("the second signal to a process that has already ended is no error", () => {
+  // No process has this id: macOS stops at 99999.
+  assert.doesNotThrow(() => machineRestartHost.signal(2 ** 31 - 2));
 });

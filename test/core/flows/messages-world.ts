@@ -30,7 +30,7 @@ import {
   type ThreadRef,
 } from "../../../src/chat/seam.ts";
 import type { Clock } from "../../../src/clock.ts";
-import { buildFlows } from "../../../src/core/flows/flows.ts";
+import { type Built, buildFlows } from "../../../src/core/flows/flows.ts";
 import type { FlowDeps } from "../../../src/core/flows/talk.ts";
 import { Holds } from "../../../src/core/hold.ts";
 import { LoginState } from "../../../src/core/login-state.ts";
@@ -463,6 +463,8 @@ export interface WorldOptions {
   readonly agent?: AgentBackend;
   /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
   readonly botState?: boolean;
+  /** The chat names a thread's origins and takes cut work up again. */
+  readonly resumes?: boolean;
   /** The chat can share a file; `openFile` records its calls in `World.fileCalls`. */
   readonly files?: boolean;
   /** `openFile` rejects. */
@@ -596,6 +598,8 @@ export class MessagesWorld {
   );
   /** The update of the daemon, when the world was given a host. */
   readonly updates: Updates | undefined;
+  /** The card before a restart, as the daemon takes it away when a stop begins. */
+  readonly restartQuestion: Built["restartQuestion"];
   readonly #deps: FlowDeps;
 
   private constructor(
@@ -657,7 +661,9 @@ export class MessagesWorld {
       now: () => this.now,
       ...(this.updates === undefined ? {} : { updates: this.updates }),
     };
-    this.inbound = buildFlows(this.#deps).inbound;
+    const built = buildFlows(this.#deps);
+    this.inbound = built.inbound;
+    this.restartQuestion = built.restartQuestion;
   }
 
   /** What the flows were built over, for a test that builds one flow of its own. */
@@ -695,6 +701,7 @@ export class MessagesWorld {
         ...(options.hints === true && { nextPromptHint: true }),
         ...(options.images === true && { lineImages: true }),
         ...(options.botState === true && { botState: true }),
+        ...(options.resumes === true && { resumes: true }),
       });
     const built = await chat.build({
       variables: {},

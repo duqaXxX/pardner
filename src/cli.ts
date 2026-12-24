@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   configDirOf,
@@ -17,6 +18,7 @@ import {
   parseInstanceName,
 } from "./core/instance.ts";
 import { directoryHeld, UpdateUnderWay, updateDirectory, updateLock } from "./core/lock.ts";
+import { stopWaits, threadsAtWork } from "./core/state.ts";
 import { answerWizard, type SetupModules } from "./core/wizard.ts";
 import {
   type InstallResult,
@@ -28,7 +30,7 @@ import {
   updatableCopy,
 } from "./host/npm.ts";
 import { findOnPath, type Program, programOf } from "./host/program.ts";
-import { askTerminal, chooseTerminal, readLine } from "./host/prompter.ts";
+import { askTerminal, chooseTerminal, isAbort, readLine } from "./host/prompter.ts";
 import { type RelayProgram, relayDirOf, runRelayChild } from "./host/relay-child.ts";
 import { type RunAsync, runAsync, runCommand } from "./host/run.ts";
 import { Launchd } from "./host/service/launchd.ts";
@@ -41,6 +43,7 @@ import {
   type ServiceAction,
   type ServiceManager,
 } from "./host/service/seam.ts";
+import { joined } from "./values.ts";
 import { changelogOf, installedVersion } from "./version.ts";
 
 export const USAGE = [
@@ -281,6 +284,9 @@ export const machineHost: Host = {
   },
 };
 
+const updateUnderWayLine = (action: string): string =>
+  `pardner service ${action}: an update of pardner is under way on this machine; run this again once it has ended.\n`;
+
 /**
  * Answers an invocation that does not run the daemon, and returns the exit status: 0, 2 for
  * arguments it does not know (with the usage on stderr), or the service action's own status.
@@ -315,9 +321,7 @@ export function answer(
         manager.runningPid() !== null &&
         host.updateUnderWay()
       ) {
-        output.err(
-          `pardner service ${invocation.action}: an update of pardner is under way on this machine; run this again once it has ended.\n`,
-        );
+        output.err(updateUnderWayLine(invocation.action));
         return 1;
       }
       const report =
@@ -329,6 +333,150 @@ export function answer(
       return report.code;
     }
   }
+}
+
+/** What a restart from a terminal needs beyond the service: the instances' files, a terminal, the signals. */
+export interface RestartHost extends Host {
+  /** The owner's home, where the instances' configuration and the update lock live. */
+  home: string;
+  /** Whether there is a terminal to ask on. A method: reading `process.stdin` at import would open it in the daemon too. */
+  interactive(): boolean;
+  /** Prints `question` and returns the line the owner types. */
+  ask(question: string): Promise<string>;
+  /** Sends the process `pid` the stop signal; a process that has ended is no error. */
+  signal(pid: number): void;
+  pause(ms: number): Promise<void>;
+}
+
+export const machineRestartHost: RestartHost = {
+  ...machineHost,
+  home: homedir(),
+  interactive: () => process.stdin.isTTY === true && process.stdout.isTTY === true,
+  ask: (question) => readLine(question),
+  signal: (pid) => {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+    }
+  },
+  pause: (ms) => sleep(ms),
+};
+
+/** Ctrl-C and Ctrl-D end a question like any answer the question does not offer. */
+async function reply(host: RestartHost, question: string): Promise<string> {
+  const line = await host.ask(question).catch((error: unknown) => {
+    if (isAbort(error)) return "";
+    throw error;
+  });
+  return line.trim();
+}
+
+/** What a restart finds in `instance` (`threadsAtWork`). */
+const workIn = (instance: Instance, host: RestartHost) =>
+  threadsAtWork(join(configDirOf(instance, host.home), "state.json"));
+
+/** A running daemon a restart is about, with its process id; null where none runs. */
+type Restarted = readonly [instance: Instance, pid: number | null];
+
+/** Whether the stop of this daemon already waits for its work: one more SIGTERM would cut it. */
+const waits = ([instance, pid]: Restarted, host: RestartHost): boolean =>
+  stopWaits(workIn(instance, host), pid);
+
+const STILL_WAITS = "The restart still waits.";
+
+/**
+ * The one line asked before a restart of `daemons` when work runs in them (design of 2026-12-22,
+ * #632, sections 2 and 10), with counts alone: `now` cuts the work, `wait` is the restart that lets
+ * it finish, `cancel` is anything else. While the stop of one of them already waits, it offers
+ * `now` or `keep`, which sends that one nothing. Null with no terminal or with nothing to ask.
+ */
+async function askRestart(
+  daemons: readonly Restarted[],
+  host: RestartHost,
+): Promise<"now" | "wait" | "keep" | "cancel" | null> {
+  if (!host.interactive()) return null;
+  const counts = daemons.map(([instance, pid]) => {
+    const found = workIn(instance, host);
+    return { ...found, waits: stopWaits(found, pid) };
+  });
+  const atWork = counts.reduce((sum, count) => sum + count.atWork, 0);
+  const waiting = counts.reduce((sum, count) => sum + count.waiting, 0);
+  const one = atWork === 1;
+  const threads = one ? "1 thread" : `${atWork} threads`;
+  const work = `${threads} ${one ? "is" : "are"} at work`;
+  const resume = `Restart now and resume ${one ? "it" : "them"} [r]`;
+  if (counts.some((count) => count.waits)) {
+    // Work of a daemon that does not wait yet is not what the waiting restart is for.
+    const others = counts.some((count) => !count.waits && count.atWork > 0);
+    const already = "A restart is already waiting";
+    const question =
+      atWork === 0
+        ? `${already}. Restart now [r]`
+        : `${already}${others ? `, and ${work}` : ` for ${threads}`}. ${resume}`;
+    const answer = await reply(host, `${question}, keep waiting [k]? `);
+    if (/^r$/i.test(answer)) return "now";
+    return /^k$/i.test(answer) ? "keep" : "cancel";
+  }
+  if (atWork === 0) return null;
+  let waitsForOwner = "";
+  if (waiting > 0) {
+    waitsForOwner = one
+      ? " and waits for you"
+      : `, ${waiting} of them ${waiting === 1 ? "waits" : "wait"} for you`;
+  }
+  const answer = await reply(host, `${work}${waitsForOwner}. ${resume}, wait [w], cancel [c]? `);
+  if (/^r$/i.test(answer)) return "now";
+  return /^w$/i.test(answer) ? "wait" : "cancel";
+}
+
+/**
+ * `Restart now`: the stop signal, and a second one that cuts what the daemon would wait for. Both
+ * go to the pid read once, so a daemon started meanwhile is never hit.
+ */
+async function cutRestart(pid: number, host: RestartHost): Promise<void> {
+  host.signal(pid);
+  await host.pause(1000);
+  host.signal(pid);
+}
+
+/**
+ * `service restart`: asked first when work runs in the instance, else as every service action.
+ * With a terminal, a daemon whose stop already waits is signalled only on `Restart now`.
+ */
+async function answerRestart(
+  invocation: Extract<Invocation, { kind: "service" }>,
+  output: Output,
+  agents: SetupModules["agents"],
+  host: RestartHost,
+): Promise<number> {
+  const manager = host.service(invocation.instance);
+  const running = manager?.runningPid() ?? null;
+  // During an update nothing is asked: a cut would cancel the install, and the one signal of the
+  // restart waits for it, which is also the way out of an install that hangs.
+  const choice =
+    running === null || host.updateUnderWay()
+      ? null
+      : await askRestart([[invocation.instance, running]], host);
+  // Read again: an update, another restart or a new daemon may have come while the question waited.
+  const pid = manager?.runningPid() ?? null;
+  if (choice === "now" && pid !== null && host.updateUnderWay()) {
+    output.err(updateUnderWayLine("restart"));
+    return 1;
+  }
+  if (choice === "now" && pid !== null) {
+    await cutRestart(pid, host);
+    output.out(
+      `Sent SIGTERM twice to ${instanceName(invocation.instance.name)} (pid ${pid}): running work is cut, and resumed once it has started again.\n`,
+    );
+    return 0;
+  }
+  const stillWaits = host.interactive() && waits([invocation.instance, pid], host);
+  if (stillWaits || choice === "keep" || choice === "cancel") {
+    output.out(`${stillWaits ? STILL_WAITS : "Not restarted."}\n`);
+    return 0;
+  }
+  return answer(invocation, output, agents, host);
 }
 
 /** What `relay` needs of the machine: the home its directory is under, and what it runs. */
@@ -433,10 +581,13 @@ export async function answerCommand(
   invocation: Exclude<Invocation, { kind: "run" | "setup" }>,
   output: Output,
   agents: SetupModules["agents"],
+  host: RestartHost = machineRestartHost,
 ): Promise<number> {
   if (invocation.kind === "update") return answerUpdate(invocation, output);
   if (invocation.kind === "relay") return answerRelay(invocation, output);
-  return answer(invocation, output, agents);
+  if (invocation.kind === "service" && invocation.action === "restart")
+    return answerRestart(invocation, output, agents, host);
+  return answer(invocation, output, agents, host);
 }
 
 /** What `setup` needs of the machine beyond the service: the home and a terminal to ask on. */
@@ -453,7 +604,7 @@ export interface SetupHost extends Host {
 export const machineSetupHost: SetupHost = {
   ...machineHost,
   home: homedir(),
-  // A getter, as in `machineUpdateHost`.
+  // A getter: reading `process.stdin` at import would open it in the daemon too.
   get interactive() {
     return process.stdin.isTTY === true && process.stdout.isTTY === true;
   },
@@ -482,32 +633,20 @@ export function answerSetup(
 }
 
 /** What `update` needs of the machine beyond the service: npm, the home, a terminal. */
-export interface UpdateHost extends Host {
+export interface UpdateHost extends RestartHost {
   /** The other jobs that run a copy, which an update restarts with the daemons; null where there are none. */
   jobs(): CopyJobs | null;
   /** Runs npm. */
   run: RunAsync;
-  /** The owner's home, where the update lock lives. */
-  home: string;
   /** The version of this process, read from its own `package.json` at its start. */
   version(): string;
-  /** Whether there is a terminal to ask on. */
-  interactive: boolean;
-  /** Prints `question` and returns the line the owner types. */
-  ask(question: string): Promise<string>;
 }
 
 export const machineUpdateHost: UpdateHost = {
-  ...machineHost,
+  ...machineRestartHost,
   jobs: machineJobs,
   run: runAsync,
-  home: homedir(),
   version: installedVersion,
-  // A getter: reading `process.stdin` at import would open it in the daemon too.
-  get interactive() {
-    return process.stdin.isTTY === true && process.stdout.isTTY === true;
-  },
-  ask: (question) => readLine(question),
 };
 
 const failure = (output: Output, sentence: string): number => {
@@ -604,22 +743,39 @@ export async function answerUpdate(
   const jobs = host.jobs()?.runningOn(updatable.copy) ?? [];
   if ("failure" in jobs) return failure(output, jobs.failure);
   // The daemons and the other jobs that run this copy, each with how it is restarted. A daemon
-  // waits for its running turns; another job restarts at once.
-  const daemons = loadedOn(listing.rows, updatable.copy)
-    .filter((row) => row.pid !== null)
-    .map((row) => ({
-      title: instanceName(row.instance),
-      restart: () => host.service({ name: row.instance })?.restart(),
-    }));
+  // waits for its running turns, or is cut when the owner says so; another job restarts at once.
+  let cut = false;
+  const live = loadedOn(listing.rows, updatable.copy).filter((row) => row.pid !== null);
+  const daemons = live.map((row) => ({
+    title: instanceName(row.instance),
+    restart: async (): Promise<Report | "waits" | undefined> => {
+      const manager = host.service({ name: row.instance });
+      // A stop that already waits takes the new version when it ends; `--yes` restarts as ever.
+      const found = workIn({ name: row.instance }, host);
+      if (!cut && (invocation.yes || found.waitingPid === null)) return manager?.restart();
+      // Read now, after the install: a pid read before it may be another process's by this time.
+      const pid = manager?.runningPid() ?? null;
+      if (cut && pid !== null) {
+        await cutRestart(pid, host);
+        return { code: 0, out: [], err: [] };
+      }
+      return stopWaits(found, pid) ? "waits" : manager?.restart();
+    },
+  }));
   const restarts = [...daemons, ...jobs];
   const wait =
     daemons.length === 0
       ? null
       : jobs.length === 0
-        ? { sentence: " Running turns finish first.", clause: ": running turns finish first" }
+        ? {
+            sentence: " Running turns finish first.",
+            clause: ": running turns finish first",
+            cutClause: ": the work is cut and resumed after the restart",
+          }
         : {
             sentence: " Running turns finish first on the instances; the others restart at once.",
             clause: ": running turns finish first on the instances",
+            cutClause: ": the work on the instances is cut and resumed after the restart",
           };
   output.out(
     `Update pardner ${running} → ${latest.version} · What changed: ${changelogOf(latest.version)}\n`,
@@ -630,18 +786,19 @@ export async function answerUpdate(
       : `It restarts: ${restarts.map((job) => job.title).join(", ")}.${wait?.sentence ?? ""}\n`,
   );
   if (!invocation.yes) {
-    if (!host.interactive) {
+    if (!host.interactive()) {
       return failure(output, "there is no terminal to ask on; --yes updates without asking.");
     }
-    // Ctrl-C and Ctrl-D end the question like any answer that is not a yes.
-    const reply = await host.ask("Update? [y/N] ").catch((error: unknown) => {
-      if (error instanceof Error && error.name === "AbortError") return "";
-      throw error;
-    });
-    if (!/^y(es)?$/i.test(reply.trim())) {
-      output.out("Not updated.\n");
+    const asked: Restarted[] = live.map((row) => [{ name: row.instance }, row.pid]);
+    const choice = /^y(es)?$/i.test(await reply(host, "Update? [y/N] "))
+      ? await askRestart(asked, host)
+      : "cancel";
+    if (choice === "cancel") {
+      const stillWaits = asked.some((daemon) => waits(daemon, host));
+      output.out(`Not updated.${stillWaits ? ` ${STILL_WAITS}` : ""}\n`);
       return 0;
     }
+    cut = choice === "now";
   }
   let lock: Awaited<ReturnType<typeof updateLock>>;
   try {
@@ -661,24 +818,33 @@ export async function answerUpdate(
     await lock.release();
   }
   const sent: string[] = [];
+  const left: string[] = [];
   let code = 0;
   for (const job of restarts) {
-    const report = job.restart();
-    if (report === undefined || report.code !== 0) {
+    const report = await job.restart();
+    if (report === "waits") {
+      left.push(job.title);
+    } else if (report === undefined || report.code !== 0) {
       code = 1;
       for (const line of report?.err ?? []) output.err(`${job.title}: ${line}\n`);
     } else {
       sent.push(job.title);
     }
   }
-  const named =
-    sent.length < 2 ? sent.join("") : `${sent.slice(0, -1).join(", ")} and ${sent.at(-1)}`;
+  // The clause is about the daemons: none of it holds when none was sent the restart.
+  const toDaemons = daemons.some((daemon) => sent.includes(daemon.title));
+  const clause = toDaemons ? (cut ? wait?.cutClause : wait?.clause) : undefined;
   output.out(
     restarts.length === 0
       ? `Installed pardner ${latest.version}. No service runs this copy, so nothing was restarted.\n`
       : sent.length === 0
         ? `Installed pardner ${latest.version}.\n`
-        : `Installed pardner ${latest.version}. Sent the restart to ${named}${wait?.clause ?? ""}.\n`,
+        : `Installed pardner ${latest.version}. Sent the restart to ${joined(sent)}${clause ?? ""}.\n`,
   );
+  if (left.length > 0) {
+    output.out(
+      `The restart of ${joined(left)} still waits: it starts pardner ${latest.version}.\n`,
+    );
+  }
   return code;
 }

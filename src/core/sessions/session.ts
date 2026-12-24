@@ -105,10 +105,10 @@ import {
   terminalStatus,
 } from "../reply/renderer.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
-import { DENY, type Decision, toAnswer } from "../requests.ts";
+import { DENY, type Decision, keepAnswersOn, toAnswer } from "../requests.ts";
 import { type Choice, DEFAULT } from "../setup.ts";
 import { runShell, shellHead } from "../shell.ts";
-import type { PendingCut } from "../state.ts";
+import type { PendingCut, RestartMark } from "../state.ts";
 import { endsWork } from "../status.ts";
 import type { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
@@ -149,6 +149,7 @@ import {
   BypassUnavailable,
   BypassWaitsForPlan,
   DirectoryUnavailable,
+  DirectoryUntrusted,
   PlanJustApproved,
   PlanNotSet,
   PlanUnavailable,
@@ -162,7 +163,7 @@ import { RewindMemory } from "./rewind-memory.ts";
 import { shareFile } from "./share.ts";
 import { Cancelled, cancellable, Event, Mutex, Queue, Task } from "./tasks.ts";
 import { ThreadTitle } from "./title.ts";
-import { type ActiveTurn, notSent, Turn, takenNote } from "./turn.ts";
+import { type ActiveTurn, notSent, owners, Turn, takenNote } from "./turn.ts";
 
 /** What an agent reported it could not save as a client closed. */
 type Unsaved = NonNullable<ClosedReport["unsaved"]>;
@@ -299,6 +300,17 @@ function callOf(event: SessionEvent): string | null {
   if ("parentCallId" in event) return event.parentCallId;
   if ("callId" in event && isTaskEvent(event)) return event.callId;
   return null;
+}
+
+/**
+ * What a thread's restart mark still owes once the next start read it (#632): kept by the manager,
+ * beyond a session's object, which an idle close replaces.
+ */
+export interface RestartHeld {
+  /** The chat's, for the messages it took up again (`ChatProvider.resume`). */
+  handled?: ((answer: boolean) => void) | undefined;
+  /** The kept `planLost` call, run if the mark goes with no prompt of it sent. */
+  planLost?: ((settings: ThreadSettings | undefined) => Promise<void>) | undefined;
 }
 
 export class ThreadSession {
@@ -759,6 +771,19 @@ export class ThreadSession {
   // background command that sends the signal and then waits started before it, and is still
   // waited for.
   mayHaveOrderedRestart = false;
+  /**
+   * Set while the mark this stop wrote for the thread may still change (`SessionManager.markCut`
+   * to `keepMarks`): a turn that ends meanwhile is answered, and the mark follows.
+   */
+  marked = false;
+  /** Set when a mark this stop wrote covers what it cuts: the close then says the work goes on. */
+  resumes = false;
+  /** The plan mode the drain ended in (`notePlan`). */
+  private drainedPlan: RestartMark["plan"] = null;
+  /** The mark a resume prompt spent, given back if the login fails its turn (`markSent`). */
+  private spentMark: RestartMark | null = null;
+  /** Set by a close that cuts a marked thread: its agent's process is gone. */
+  private cutProcessEnded: Event | null = null;
   private readonly afterRestart = new Set<string>();
   /** The names the texts of this session take from its agent and its chat. */
   private readonly names: texts.Names;
@@ -766,6 +791,9 @@ export class ThreadSession {
   private readonly previews: Previews;
   /** The agent's last guess at the next prompt (`/next`): the manager's, or the session's own. */
   private readonly suggestions: Suggestions;
+  private readonly restartHeld: RestartHeld;
+  /** The turns of the daemon's own prompts, until they end. */
+  private readonly unasked = new Set<Turn>();
   private readonly modelsSeen: ((models: readonly ModelInfo[]) => void) | undefined;
   // Tasks whose start the agent had no capability for, by the capability: their later events
   // are ignored with them.
@@ -782,6 +810,8 @@ export class ThreadSession {
       readonly stopped?: () => boolean;
       /** The store the thread's suggestion is held in; the manager's, shared with the flows. */
       readonly suggestions: Suggestions;
+      /** What the thread's restart mark still owes. */
+      readonly held: RestartHeld;
       /** Told the agent's model list at each connect that brings one. */
       readonly modelsSeen?: (models: readonly ModelInfo[]) => void;
     },
@@ -798,6 +828,7 @@ export class ThreadSession {
     this.thread = deps.chat.thread({ channel: channelId, thread: threadId });
     this.predecessor = options.predecessor ?? null;
     this.suggestions = options.suggestions;
+    this.restartHeld = options.held;
     this.modelsSeen = options.modelsSeen;
     this.settled.set();
     this.noTurn.set();
@@ -1060,16 +1091,28 @@ export class ThreadSession {
    * `/terminal` ask the same, so whatever names the thread they end.
    */
   get workingAside(): boolean {
-    if (this.closedFlag || this.client === null) return false;
+    if (this.closedFlag) return false;
+    // A prompt with no message of the owner's shows nowhere else as work, from its submit on.
+    if ([...this.unasked].some((turn) => !turn.done.isSet)) return true;
+    if (this.backgroundAtWork()) return true;
+    return this.client !== null && this.active !== null && this.active.turn === null;
+  }
+
+  /**
+   * A background task that lives, or a report of one still due or its end being written: what
+   * `workingAside` and `restartMark` both ask. None without a process, whatever a path left set.
+   * `cut`, for a restart mark: a task the owner stopped is no work, though the agent has not said
+   * yet that it ended, and the wait for a report counts for an agent that says which tasks live too.
+   */
+  private backgroundAtWork(cut = false): boolean {
+    if (this.client === null) return false;
     // An agent that does not say which tasks live is read from its tasks' own events.
-    const lives = this.deps.agent.capabilities.declaredTasks
-      ? this.liveTasks.length > 0
-      : this.runningKindsOf() !== "" || this.reporting;
-    if (lives) return true;
+    const declared = this.deps.agent.capabilities.declaredTasks;
+    const tasks = declared ? this.liveTasks : this.runningTaskIds({ outlived: true });
+    if (tasks.some((taskId) => !(cut && this.stopped.has(taskId)))) return true;
     // `unfolded` is not read: a path that does not clear it would name the thread for good.
-    if (this.injectedExpected || this.reportDue) return true;
-    if (this.endsWriting > 0) return true;
-    return this.active !== null && this.active.turn === null;
+    if (this.injectedExpected || this.reportDue || this.endsWriting > 0) return true;
+    return (cut || !declared) && this.reporting;
   }
 
   // The `workingAside` the chat was last told of: the channel's state is poked when it changes.
@@ -1225,6 +1268,44 @@ export class ThreadSession {
     return texts.RESTART_HOLD_TURN;
   }
 
+  /** The owner's messages a restart would drop: those not sent, and those sent with no turn begun. */
+  get unsent(): number {
+    const taken = this.taken === null ? [] : [this.taken];
+    const queued = [...this.stopQueued, ...taken, ...this.queue.waiting];
+    return owners(this.undelivered(this.active, queued).dropped).length;
+  }
+
+  /**
+   * The prompts no answer comes for if the process ends now: those sent whose turn has not begun,
+   * a cut turn's unanswered one, and `more`, those not sent. The ones the running turn of `active`
+   * took into it are `takenIn` and not dropped. `abandon` drops them, and `unsent` counts them
+   * before.
+   */
+  private undelivered(
+    active: ActiveTurn | null,
+    more: readonly Turn[],
+  ): { readonly takenIn: readonly Turn[]; readonly dropped: readonly Turn[] } {
+    const ended = active?.cut ? active : null;
+    const released = ended?.released ?? [];
+    const unanswered = ended?.unanswered ?? null;
+    // A cut turn's are in `released`: the agent took them, and `abandon` notes them as taken.
+    const takenIn =
+      active !== null && !active.cut ? active.taken.filter((turn) => turn !== active.turn) : [];
+    const dropped = [
+      ...(unanswered === null ? [] : [unanswered]),
+      ...this.sent.filter(
+        (turn) => !released.includes(turn) && !takenIn.includes(turn) && turn !== unanswered,
+      ),
+      ...more,
+    ];
+    return { takenIn, dropped };
+  }
+
+  /** The title of the call the running turn waits on, or null with none. */
+  get runningCall(): string | null {
+    return this.active?.renderer.runningCall ?? null;
+  }
+
   private quiet(options: { readonly awaitedOnly: boolean }): boolean {
     return (
       !this.busy &&
@@ -1249,6 +1330,12 @@ export class ThreadSession {
   /** Whether the agent's process is up: what a message needs to be sent without starting one. */
   get connected(): boolean {
     return this.client !== null;
+  }
+
+  /** The owner stopped the thread: the tasks whose report is due count as stopped, and none is awaited. */
+  private dropReports(): void {
+    for (const taskId of this.unreported.keys()) this.stopped.add(taskId);
+    this.unreported.clear();
   }
 
   /**
@@ -1404,23 +1491,27 @@ export class ThreadSession {
     options: { readonly error?: boolean; readonly lines?: readonly EndLine[] } = {},
   ): Promise<void> {
     if (turns.length === 0) return;
+    const named = owners(turns);
     try {
+      if (named.length === 0) return;
       if (options.error) this.reactError();
       // End lines with no reply left to say them ride on the note, as plain text: a note holds no
       // card, and an end that is a card alone has no text to ride.
       const texts = (options.lines ?? []).map((end) => end.text).filter((text) => text !== "");
-      const note = [notSent(turns, because), ...texts].join("\n");
+      const note = [notSent(named, because), ...texts].join("\n");
       if (this.busy && !this.endNotesRead) this.endNotes.push(note);
       else await this.post(note);
     } finally {
-      for (const turn of turns) turn.done.set();
+      for (const turn of turns) turn.end();
       this.showThreadStatus();
     }
   }
 
   /** End note: the agent took `count` prompts into the turn, and the reply answers them. */
   private noteTaken(prompts: readonly Turn[]): void {
-    this.endNotes.push(takenNote(prompts.length, this.names));
+    const own = owners(prompts);
+    if (own.length === 0) return;
+    this.endNotes.push(takenNote(own.length, this.names));
     for (const { messageId } of prompts) if (messageId !== null) this.takenIds.push(messageId);
   }
 
@@ -1453,6 +1544,11 @@ export class ThreadSession {
     title: string | null = null,
     messageId: MessageId | null = null,
     replyFor: MessageId | null = messageId,
+    /**
+     * Set for a prompt of the daemon's own (`/fork`'s, `/next`'s, a restart's), which no message
+     * of the owner's stands for; `restart`: the messages whose prompts it takes up and answers.
+     */
+    own: { readonly restart?: readonly MessageId[] } | null = null,
   ): Promise<Turn> {
     signal?.throwIfAborted();
     if (this.closedFlag) throw new SessionClosed();
@@ -1477,6 +1573,7 @@ export class ThreadSession {
         messageId,
         replyFor,
       );
+      if (own?.restart !== undefined) turn.restart = { prompts: own.restart, answer: null };
       if (this.closedFlag) {
         // The session closed (an idle close or a restart, or `ensureConnected`'s SessionGone
         // branch, which already drained the queue) while the reply was made: no worker will
@@ -1493,6 +1590,11 @@ export class ThreadSession {
       // (sync) from here to the end: the turn is queued, the worker made and the idle timer
       // read with nothing in between.
       this.queue.putNowait(turn);
+      for (const earlier of this.unasked) if (earlier.done.isSet) this.unasked.delete(earlier);
+      if (own !== null) {
+        this.unasked.add(turn);
+        this.stateChanged();
+      }
       this.markRan();
       // Only a queued prompt uses the start's choice up: one lost to a close meanwhile leaves it
       // for the thread's next session.
@@ -1610,6 +1712,7 @@ export class ThreadSession {
         }
       }
       await this.failQueued(texts.named(texts.SESSION_GONE, this.names));
+      await this.dropMark();
       throw new SessionGone(this.names, { cause: error });
     }
     // A process started: the owner may have trusted the repository since the channel's folder was checked.
@@ -1718,6 +1821,7 @@ export class ThreadSession {
     // beside the rewind, and the lock below keeps a queued prompt from connecting in between.
     this.rewinding = true;
     try {
+      await this.dropMark();
       const known = this.rewinds.knows(dropped);
       const replies = this.rewinds.messagesOf(dropped);
       const release = await this.connectLock.acquire();
@@ -1845,6 +1949,9 @@ export class ThreadSession {
    * `tell` the thread is owed a line, which `announcePlanLost` posts.
    */
   private takePlanLoss(tell = true): void {
+    // A marked thread's plan comes back with its resume prompt (#632): until then neither a stop,
+    // a close nor a lost process says it ended.
+    const owed = tell && (this.keptMark?.plan ?? null) === null;
     // A bypass waiting for the approval goes with the client however it went, also where plan
     // itself stays (a folder that starts in plan): the switch already reads off.
     const bypassPending = this.afterPlan !== undefined;
@@ -1852,13 +1959,13 @@ export class ThreadSession {
     this.planApproving = false;
     if (!this.planLost) {
       // Plan stays with the folder's own settings: only the bypass that waited for it went.
-      if (tell && bypassPending && this.planning) {
+      if (owed && bypassPending && this.planning) {
         this.planLineDue = { bypassPending, planStays: true };
       }
       return;
     }
     this.mode = this.modeAfterLoss();
-    if (tell) this.planLineDue = { bypassPending };
+    if (owed) this.planLineDue = { bypassPending };
   }
 
   /**
@@ -1993,10 +2100,12 @@ export class ThreadSession {
         if (this.closedFlag) throw new SessionClosed();
         if (on) throw new PlanNotSet();
         if (this.planning) throw new SessionClosed();
+        this.unmarkPlan();
         return true;
       }
       this.mode = mode;
       if (on && mode !== plan) undo?.();
+      if (!on) this.unmarkPlan();
       return true;
     } finally {
       release();
@@ -2026,9 +2135,11 @@ export class ThreadSession {
         if (on) this.afterPlan = { choice: true };
         else this.afterPlan = undefined;
         this.deps.state.setBypass(this.channelId, this.threadId, false);
+        this.unmarkPlan();
         return true;
       }
       await this.setBypass(on);
+      this.unmarkPlan();
       return true;
     } finally {
       release();
@@ -2735,8 +2846,10 @@ export class ThreadSession {
       // A query already closed refuses the request; the tasks below still stop.
       logger.warning(`could not interrupt ${this.where}: ${errorName(error)}`);
     }
+    this.dropReports();
     for (const taskId of [...tasks, ...unseen]) {
       this.stopped.add(taskId);
+      this.unreported.delete(taskId); // no report of it is awaited
       (this.taskReplies.get(taskId) ?? this.active?.renderer)?.cutTask(taskId);
       try {
         await client.stopTask?.(taskId);
@@ -2778,6 +2891,7 @@ export class ThreadSession {
    * the next message resumes it. `cut` when a turn was cut, `idle` otherwise.
    */
   async moveToTerminal(): Promise<"cut" | "idle"> {
+    await this.dropMark();
     // The terminal resumes the whole record (it ignores a cut), and what it writes lands after it.
     const waited = this.rewinds.cutAt !== null;
     this.dropCut();
@@ -2821,26 +2935,9 @@ export class ThreadSession {
     // A turn that started while the idle path waited for the lock is cut too, and said so.
     const cut = this.busy;
     this.agentState = null;
-    // (sync) As a stop: no handler's `finally` shows working over the end below.
-    this.interrupting = true;
-    this.shellStop?.abort();
     const requests = this.requestMessages();
     try {
-      // The worker waits on the cut turn (or holds the connect lock through a start) and the
-      // reader would draw what the process still says: both go before the process does, which
-      // then ends with the turn unfinished. Cancelled again under the lock, as `close` does: a
-      // start that finished meanwhile left a reader.
-      await this.cancelTasks();
-      const release = await this.connectLock.acquire();
-      try {
-        await this.cancelTasks();
-        await this.dropClientLocked(false);
-      } finally {
-        release();
-        await this.announceUnsaved();
-      }
-      // Answered once the process is gone, so no denial reaches the turn the terminal continues.
-      await this.settleRequests(requests);
+      await this.endProcessThenSettle(requests, { awaitExit: false, tellPlanLoss: true });
       const taken = this.taken;
       this.taken = null;
       this.stopTaken = null;
@@ -2924,8 +3021,7 @@ export class ThreadSession {
       // A report the agent was about to open, or a task's notification still on its way, went
       // with the process: what waited on them ends now, as when none comes. A
       // resumed process's word on such a task is not shown, as for a stopped one.
-      for (const taskId of this.unreported.keys()) this.stopped.add(taskId);
-      this.unreported.clear();
+      this.dropReports();
       for (const expiry of this.expiring) expiry.cancel();
       this.notificationWaits = false;
       // The end these draw is the owner's `/stop`: he is not told of it.
@@ -3296,7 +3392,7 @@ export class ThreadSession {
     // (sync) Read before anything below settles it back to idle. A close that cuts anything
     // short (a shutdown or a restart's drain, most likely: `busy` alone misses a queued or
     // taken turn and a task that outlived its own turn, which `idle` already accounts for)
-    // gets ❌; the idle close, always called on an idle session, never does, and only finishes
+    // gets ❌, unless the next start takes the work up again (`resumes`); the idle close, always called on an idle session, never does, and only finishes
     // a change of the status still on its way (`ThreadChat.settleStatus`).
     const cutShort = !this.idle;
     // at the end of a stop, a session whose only unfinished work is a background
@@ -3306,6 +3402,9 @@ export class ThreadSession {
     // the one thing this close cut was the close of a reply whose turn had ended.
     // Its answer is whole: ✅, as that turn would have shown.
     let endedWell = false;
+    // A thread this stop marked goes on at the next start (#632): nothing here says it ended.
+    const resumes = !forgotten && !silent && this.resumes && this.keptMark !== null;
+    if (resumes) this.cutProcessEnded = new Event();
     this.closedFlag = true;
     // In the same step: from here a held window looks up the next session's runs, or none, and
     // asks these no more how a run ended.
@@ -3316,37 +3415,43 @@ export class ThreadSession {
       // message must go either way. Deleting each message here does not depend on the handler
       // ever seeing a decision.
       const requestsToDelete = this.requestMessages();
-      // The worker may hold the connect lock while the agent starts: cancelled first.
-      await this.cancelTasks();
-      // A daemon word may be starting the client on its own. Its start finishes, then the
-      // reader it started is cancelled and its client closed below: no process outlives the
-      // session, and none resumes the session id the next one will resume.
-      const release = await this.connectLock.acquire();
-      try {
+      if (resumes) {
+        await this.endProcessThenSettle(requestsToDelete, { awaitExit, tellPlanLoss: !forgotten });
+      } else {
+        // The worker may hold the connect lock while the agent starts: cancelled first.
         await this.cancelTasks();
-        // After the reader, as in `dropClientLocked`, and before `abandon` posts anything.
-        this.takePlanLoss(!forgotten);
-      } finally {
-        release();
+        // A daemon word may be starting the client on its own. Its start finishes, then the
+        // reader it started is cancelled and its client closed below: no process outlives the
+        // session, and none resumes the session id the next one will resume.
+        const release = await this.connectLock.acquire();
+        try {
+          await this.cancelTasks();
+          // After the reader, as in `dropClientLocked`, and before `abandon` posts anything.
+          this.takePlanLoss(!forgotten);
+        } finally {
+          release();
+        }
+        await this.settleRequests(requestsToDelete);
       }
-      await this.settleRequests(requestsToDelete);
       // A turn the worker took but had not sent yet is in no queue.
       const taken = this.taken;
       this.taken = null;
       this.stopTaken = null;
       const unsent = taken === null ? [] : [taken];
       unsent.push(...this.takeQueued());
-      endedWell = await this.abandon(texts.fill(texts.ENDED, { reason }), {
+      const line = resumes ? texts.CUT_FOR_RESTART : texts.fill(texts.ENDED, { reason });
+      endedWell = await this.abandon(line, {
         more: unsent,
         because: texts.BECAUSE_SHUTDOWN,
         silent,
+        resumes,
       });
       if (this.client !== null) {
         const client = this.client;
         this.client = null;
         this.settleGoalDebt();
         // The caller says whether the process may exit on its own: a shutdown keeps its time,
-        // since closes are sequential and launchd kills the job 60 s after `bootout`.
+        // since launchd kills the job 60 s after `bootout`.
         await this.disconnect(client, awaitExit);
         await this.announceUnsaved();
       }
@@ -3380,7 +3485,7 @@ export class ThreadSession {
       }
       if ((onlySkipped || endedWell) && !lost) {
         await this.setStatus("done");
-      } else if (cutShort || lost) {
+      } else if ((cutShort && !resumes) || lost) {
         // Awaited, not `react`. Before `doneClosing`/`onClosed`, not after: those let the
         // manager evict this session and hand the same root to a freshly built one right away,
         // whose own first status strips every other one: this ❌ must already be on the root
@@ -3608,6 +3713,36 @@ export class ThreadSession {
     }
   }
 
+  /**
+   * Cuts the turn by ending the agent's process, then settles the open requests: a live process
+   * takes a denial for the owner's refusal, and whatever resumes the session would read one. The
+   * worker waits on the cut turn (or holds the connect lock through a start) and the reader would
+   * draw what the process still says: both go first. Cancelled again under the lock, as `close`
+   * does: a start that finished meanwhile left a reader.
+   */
+  private async endProcessThenSettle(
+    requests: readonly (MessageId | null)[],
+    end: { readonly awaitExit: boolean; readonly tellPlanLoss: boolean },
+  ): Promise<void> {
+    // (sync) As a stop: no handler's `finally` shows working over the end that follows.
+    this.interrupting = true;
+    this.shellStop?.abort();
+    try {
+      await this.cancelTasks();
+      const release = await this.connectLock.acquire();
+      try {
+        await this.cancelTasks();
+        await this.dropClientLocked(end.awaitExit, end.tellPlanLoss);
+      } finally {
+        release();
+        await this.announceUnsaved();
+      }
+    } finally {
+      this.cutProcessEnded?.set();
+    }
+    await this.settleRequests(requests);
+  }
+
   /** The messages of this thread's open requests, read before anything settles them. */
   private requestMessages(): Array<MessageId | null> {
     return this.deps.approvals
@@ -3698,6 +3833,8 @@ export class ThreadSession {
           await this.endStopped(turn, signal);
           continue;
         }
+        const plan = turn.restart === null ? null : (this.keptMark?.plan ?? null);
+        if (plan !== null) await this.restorePlan(plan, signal);
         // Either wait may have outlived the process: the prompt goes to the one alive now.
         client = await this.ensureConnected(signal);
         // (sync) from the check to the send: a drain raises every flag before its first
@@ -3710,12 +3847,19 @@ export class ThreadSession {
           await this.endStopped(turn, signal);
           continue;
         }
+        // (sync) A resume prompt goes only while its mark stands, to a process in the plan mode
+        // the mark kept.
+        if (turn.restart !== null && !this.resumable(client)) {
+          await this.endUnsentResume(turn, signal);
+          continue;
+        }
         this.sent.push(turn);
         this.taken = null;
         this.stopTaken = null;
         await cancellable(client.send({ id: turn.uuid, content: turn.prompt }), signal);
         // A prompt written after a cut is what makes the agent keep it.
         this.dropCut();
+        await this.markSent(turn);
         // Nothing is sent behind a command until its turn has ended: its replay can come after
         // its own text (measured 2026-11-09), so a prompt sent now could take its turn.
         if (!atOnce || this.isCommand(turn.prompt)) await turn.done.wait(signal);
@@ -3733,6 +3877,9 @@ export class ThreadSession {
         ) {
           this.unsend(turn);
           await this.fail(turn, error.message, { error: true });
+          // A resume prompt refused for good: the thread has said why.
+          const forGood = error instanceof DirectoryUntrusted || error instanceof SessionGone;
+          if (forGood && turn.restart !== null) await this.dropMark();
           this.idleTimerCheck(); // a no-op if this also closed the session
         } else {
           // a failed turn must not stop this thread's queue
@@ -4144,6 +4291,8 @@ export class ThreadSession {
       }
     }
     if (event.type === "task_started") {
+      // A subagent that goes on keeps its id: a stop of the run before is not of this one.
+      this.stopped.delete(event.taskId);
       // A task whose parent is a subagent this session knows is that subagent's, even when its
       // call is one this process never saw: a subagent continued after a restart still names
       // its first call, and its task. An unknown parent counts as none (`sdk.d.ts` 0.3.300).
@@ -4436,6 +4585,9 @@ export class ThreadSession {
       }
     }
     if (event.type === "turn_ended" && event.ending === "error") this.deps.login.turnFailed();
+    if (event.type === "call_started" || event.type === "text_delta" || event.type === "text") {
+      active.acted = true;
+    }
     if (event.type === "call_ended" && event.fileChange !== null) {
       this.turnChanges.note(event.fileChange);
     }
@@ -4477,6 +4629,7 @@ export class ThreadSession {
             // that the thread is not told idle between the two report turns.
             if (this.ended.length > 0) this.notified();
             this.showThreadStatus(); // whichever way it ended, `/stop` included
+            await this.judgeMark();
           }
         }
         // Checked only now, with the turn no longer active: `finish` alone still reads busy.
@@ -5500,6 +5653,7 @@ export class ThreadSession {
       unanswered: null,
       ended: false,
       authFailed: false,
+      acted: false,
       run,
       startedAt: this.now(),
     };
@@ -5779,11 +5933,12 @@ export class ThreadSession {
     return replies;
   }
 
-  /** The tasks still running: those that outlived their turn, and the running turn's. */
-  private runningTaskIds(): string[] {
+  /** The tasks still running: those that `outlived` their turn, and the running turn's. */
+  private runningTaskIds(options: { readonly outlived?: boolean } = {}): string[] {
     const outlived = [...this.taskReplies]
       .filter(([taskId, reply]) => reply.backgroundTasks.includes(taskId))
       .map(([taskId]) => taskId);
+    if (options.outlived) return outlived;
     // What runs in the background, as the terminal counts it: a command the turn is still
     // waiting for shows on its own line and is no shell left running.
     const current = this.active?.renderer.backgroundTasks ?? [];
@@ -5795,15 +5950,233 @@ export class ThreadSession {
    * the tasks a stop does not wait for (`mayHaveOrderedRestart`).
    */
   private runningKindsOf(options: { readonly awaitedOnly?: boolean } = {}): string {
+    const running = this.runningTaskIds({ outlived: true });
+    return this.kindsOf(
+      options.awaitedOnly ? running.filter((taskId) => !this.afterRestart.has(taskId)) : running,
+    );
+  }
+
+  /** `taskIds` counted by kind: `1 shell · 2 agents`, or empty for none. */
+  private kindsOf(taskIds: readonly string[]): string {
     const counts = new Map<string, number>();
-    for (const [taskId, renderer] of this.taskReplies) {
-      if (options.awaitedOnly && this.afterRestart.has(taskId)) continue;
-      if (renderer.backgroundTasks.includes(taskId)) {
-        const counted = TASK_WORDS[this.tasks.get(taskId)?.[0] ?? "other"][0];
-        counts.set(counted, (counts.get(counted) ?? 0) + 1);
-      }
+    for (const taskId of taskIds) {
+      const counted = TASK_WORDS[this.tasks.get(taskId)?.[0] ?? "other"][0];
+      counts.set(counted, (counts.get(counted) ?? 0) + 1);
     }
     return [...counts].map(([kind, n]) => `${n} ${kind}${n > 1 ? "s" : ""}`).join(" · ");
+  }
+
+  /**
+   * What a restart that cuts this thread now leaves to be taken up (#632), or null when nothing: a
+   * turn of the agent's the owner is not stopping, a background task, or a task's report still due.
+   * A prompt sent whose turn has not begun is told as not sent, except the resume prompt, which
+   * nobody would send again. A thread with no stored session has nothing to resume.
+   */
+  restartMark(): RestartMark | null {
+    const thread = this.deps.state.thread(this.channelId, this.threadId);
+    if (this.closedFlag || thread === null || thread.sessionId === null) return null;
+    if (this.interrupting || this.stopInGap || this.stopAtBoundary) return null;
+    const resuming = this.sent.filter((turn) => turn.restart !== null);
+    const atWork = this.active !== null || resuming.length > 0;
+    if (!atWork && !this.backgroundAtWork(true)) return null;
+    const held = [this.active?.turn, ...(this.active?.taken ?? []), ...resuming];
+    const prompts = held.flatMap((turn) =>
+      turn ? [turn.replyFor, ...(turn.restart?.prompts ?? [])] : [],
+    );
+    return {
+      tasks: this.kindsOf(this.runningTaskIds().filter((taskId) => !this.stopped.has(taskId))),
+      prompts: [...new Set(prompts.filter((id): id is MessageId => id !== null))],
+      origins: this.deps.chat.origins?.(this.ref) ?? [],
+      plan: this.planMark,
+    };
+  }
+
+  /** The plan mode a restart mark keeps, with the bypass that waits; null outside plan. */
+  private get planMark(): RestartMark["plan"] {
+    if (!this.planning) return null;
+    const waits = this.afterPlan;
+    return { bypass: waits === undefined ? null : waits.choice === true ? "owner" : "folder" };
+  }
+
+  /** As the drain ends: keeps the plan mode, which `tellPlanLoss` ends before the chat stops. */
+  notePlan(): void {
+    this.drainedPlan = this.planMark;
+  }
+
+  /**
+   * The mark this stop writes for the thread as it stands (`SessionManager.markCut`, `keepMarks`,
+   * and a turn's end between the two): null drops the one it wrote, undefined leaves what is
+   * stored. A mark it wrote keeps its devices and plan while the thread still works.
+   */
+  cutMark(): RestartMark | null | undefined {
+    if (this.closedFlag) return undefined;
+    const now = this.restartMark();
+    const mine = this.marked ? this.keptMark : null;
+    if (now === null) return mine === null ? undefined : null;
+    if (mine === null) return { ...now, plan: this.drainedPlan ?? now.plan };
+    return { ...now, origins: mine.origins, plan: mine.plan };
+  }
+
+  /** What the thread's last restart mark still holds, or null with none. */
+  private get keptMark(): RestartMark | null {
+    return this.deps.state.thread(this.channelId, this.threadId)?.restart ?? null;
+  }
+
+  /**
+   * A failed write costs only what the next start would read, so it fails neither a prompt already
+   * sent nor a stop.
+   */
+  private keepMark(mark: RestartMark | null): void {
+    try {
+      this.deps.state.setRestartMarks([[this.channelId, this.threadId, mark]]);
+    } catch (error) {
+      logger.warning(`could not store the restart mark in ${this.where}: ${errorName(error)}`);
+    }
+  }
+
+  /** Takes what the mark owes: each is paid once. */
+  private takeHeld(): RestartHeld {
+    const { handled, planLost } = this.restartHeld;
+    this.restartHeld.handled = undefined;
+    this.restartHeld.planLost = undefined;
+    return { handled, planLost };
+  }
+
+  /**
+   * Gives up the work a restart cut, with no prompt of it sent (#632): the mark goes, its messages
+   * are closed unanswered, and a plan mode it kept is told ended. False with no mark. A line that
+   * cannot be posted is logged.
+   */
+  async dropMark(): Promise<boolean> {
+    // A mark spent on a turn that has not ended is given up too: it is not given back.
+    this.spentMark = null;
+    const kept = this.keptMark;
+    if (kept === null) return false;
+    const { handled, planLost } = this.takeHeld();
+    this.keepMark(null);
+    handled?.(false);
+    if (kept.plan === null) return true;
+    try {
+      if (planLost !== undefined) await planLost(this.knownSettings());
+      else if (kept.plan.bypass !== null && this.afterPlan === undefined) {
+        // No line was kept for a folder that starts in plan: plan stays, and the bypass went.
+        await this.thread.tell(texts.named(texts.PLAN_STAYS_BYPASS_OFF, this.names), {
+          settings: this.knownSettings(),
+        });
+      }
+    } catch (error) {
+      logger.warning(`could not say that plan mode ended in ${this.where}: ${errorName(error)}`);
+    }
+    return true;
+  }
+
+  /** The owner has said the mode: the mark puts none back, and says nothing of it. */
+  private unmarkPlan(): void {
+    this.drainedPlan = null;
+    const kept = this.keptMark;
+    if (kept === null || kept.plan === null) return;
+    this.restartHeld.planLost = undefined;
+    this.keepMark({ ...kept, plan: null });
+  }
+
+  /**
+   * A prompt reached the agent, so the mark is spent. The resume prompt's own messages are
+   * answered when its turn ends; any other prompt gives the mark up. A resume prompt the login
+   * failed with nothing done is as not sent: the mark is given back and its messages stay cut.
+   */
+  private async markSent(turn: Turn): Promise<void> {
+    const { restart } = turn;
+    if (restart === null) {
+      await this.dropMark();
+      return;
+    }
+    this.spentMark = this.keptMark;
+    const { handled, planLost } = this.takeHeld();
+    this.keepMark(null);
+    const answer = () => {
+      const mark = restart.loggedOut === true ? this.spentMark : null;
+      this.spentMark = null;
+      if (mark !== null) this.giveBack(mark, planLost);
+      handled?.(mark === null);
+    };
+    if (turn.done.isSet) answer();
+    else restart.answer = answer;
+  }
+
+  /**
+   * The agent did nothing with a resume prompt but fail for the login: no call and no word of its
+   * own. An expired login fails the turn and not the start, which keeps a mark (#632).
+   */
+  private noteLoggedOut(active: ActiveTurn, result: TurnEnded): void {
+    const restart = active.turn?.restart;
+    if (restart && result.ending === "error" && active.authFailed && !active.acted) {
+      restart.loggedOut = true;
+    }
+  }
+
+  /**
+   * Puts a spent mark back as a mark an earlier stop left: the stop under way does not judge it.
+   * Its plan mode is the one the session has now, or had as the drain ended, since the owner may
+   * have set another during the turn.
+   */
+  private giveBack(spent: RestartMark, planLost: RestartHeld["planLost"]): void {
+    const plan = spent.plan === null ? null : (this.planMark ?? this.drainedPlan);
+    this.marked = false;
+    if (plan !== null) this.restartHeld.planLost = planLost;
+    this.keepMark({ ...spent, plan });
+  }
+
+  /**
+   * Puts back the plan mode a restart cut, and the bypass that waited for its approval, on the
+   * process that takes the resume prompt. The check before the send reads a switch that failed.
+   */
+  private async restorePlan(
+    plan: NonNullable<RestartMark["plan"]>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      await cancellable(this.switchPlan(true), signal);
+    } catch (error) {
+      if (error instanceof Cancelled) throw error;
+      logger.warning(`could not put plan mode back in ${this.where}: ${errorName(error)}`);
+      return;
+    }
+    if (plan.bypass === null || !this.planning) return;
+    // (sync) After the switch, as `switchBypass` in plan: a report of the new process's mode that
+    // is read late drops a wait set before it.
+    this.pendBypass(plan.bypass === "owner");
+    this.showSettings();
+  }
+
+  private resumable(client: AgentSession): boolean {
+    const kept = this.keptMark;
+    return kept !== null && (kept.plan === null || (this.client === client && this.planning));
+  }
+
+  /** A resume prompt that is not sent: plan mode could not be put back, or the mark went meanwhile. */
+  private async endUnsentResume(turn: Turn, signal: AbortSignal): Promise<void> {
+    this.taken = null;
+    this.stopTaken = null;
+    // With the mark gone already, whatever took it has told the thread.
+    if (await this.dropMark()) await this.thread.tell(texts.NOT_RESUMED);
+    turn.end();
+    this.showThreadStatus();
+    this.idleTimerCheck();
+    await this.reactDoneIfIdle(signal);
+  }
+
+  /**
+   * A turn ended while the chat still sends, on a thread this stop marked (#632): it was answered,
+   * so the mark keeps the background work alone, with no prompt, or goes (`cutMark`). A plan whose
+   * mark goes is told now, while the chat sends.
+   */
+  private async judgeMark(): Promise<void> {
+    if (!this.marked || this.closedFlag) return;
+    const kept = this.keptMark;
+    if (kept === null) return;
+    const mark = this.cutMark() ?? null;
+    this.keepMark(mark);
+    if (mark === null && kept.plan !== null) await this.tellPlanLoss();
   }
 
   private showRunning(): void {
@@ -5935,6 +6308,7 @@ export class ThreadSession {
       stopped = result.ending === "interrupted";
       // A turn that did not end well is no ground to wait for a report under its reply.
       if (result.ending !== "done") this.unfolded.clear();
+      this.noteLoggedOut(active, result);
       this.interrupting = false; // this turn's own tail, whichever way it ended
       if (released.length > 0) {
         this.noteTaken(released);
@@ -5943,7 +6317,9 @@ export class ThreadSession {
       // The stop cut the turn the moment it began: the agent never took the prompt in, and the
       // note stands in the reply where the turn's own empty `Stopped.` would.
       if (this.cutAtStart(active, result) && active.turn !== null) {
-        this.endNotes.push(notSent([active.turn], texts.BECAUSE_OWNER_STOPPED));
+        if (active.turn.restart === null) {
+          this.endNotes.push(notSent([active.turn], texts.BECAUSE_OWNER_STOPPED));
+        }
       }
       // What a restart dropped meanwhile is said where the running turn ends.
       await this.feedEndNotes(active.renderer);
@@ -6169,7 +6545,7 @@ export class ThreadSession {
   private releaseTaken(taken: readonly Turn[]): void {
     for (const turn of taken) {
       this.unsend(turn);
-      turn.done.set();
+      turn.end();
     }
     this.settled.set();
   }
@@ -6206,7 +6582,7 @@ export class ThreadSession {
     this.reportDue = false;
     for (const taken of released) {
       this.unsend(taken);
-      taken.done.set();
+      taken.end();
     }
     const waiting = this.owed()[0];
     if (turn === null && !injected && waiting !== undefined && released.length === 0) {
@@ -6214,7 +6590,7 @@ export class ThreadSession {
       // Only misrouted, not failed, so no ❌. Its answer is already in the reply that was
       // guessed to be the report: the owner turn's own reply is never written.
       this.unsend(waiting);
-      waiting.done.set();
+      waiting.end();
       this.expectInjectedTurn();
     } else if (turn !== null && injected && !released.includes(turn)) {
       logger.warning(`a background reply in ${this.where} went to an owner reply`);
@@ -6223,7 +6599,7 @@ export class ThreadSession {
       this.sent.unshift(turn);
       this.settled.set();
     } else if (turn !== null && !injected) {
-      turn.done.set();
+      turn.end();
       if (reportDue) {
         // The report that was awaited when this prompt's turn started is still to come.
         this.expectInjectedTurn();
@@ -6256,14 +6632,17 @@ export class ThreadSession {
       readonly callsStopped?: boolean;
       /** No ending line and no note: the reply only closes (a deletion's close). */
       readonly silent?: boolean;
+      /** The work goes on at the next start: no end of work is written. */
+      readonly resumes?: boolean;
     } = {},
   ): Promise<boolean> {
     const {
       error = false,
       more = [],
       because = texts.named(texts.BECAUSE_STOPPED, this.names),
-      callsStopped = false,
       silent = false,
+      resumes = false,
+      callsStopped = resumes,
     } = options;
     // (sync) The turn, the sent prompts and every flag of a turn in progress are taken before
     // the first write: whatever reads the session meanwhile sees it with no turn.
@@ -6276,29 +6655,21 @@ export class ThreadSession {
     if (ended !== null && released.length > 0 && !ended.takenNoted) {
       this.noteTaken(released);
     }
-    const unanswered = ended?.unanswered ?? null;
     // Prompts the agent took into the running turn were received: they get the taken note, not
-    // the not-sent one (a cut turn's are in `released` and noted above).
-    const takenIn =
-      active !== null && !active.cut ? active.taken.filter((turn) => turn !== active.turn) : [];
+    // the not-sent one.
+    const { takenIn, dropped } = this.undelivered(active, more);
     if (takenIn.length > 0) this.noteTaken(takenIn);
-    const dropped = [
-      ...(unanswered === null ? [] : [unanswered]),
-      ...this.sent.filter(
-        (turn) => !released.includes(turn) && !takenIn.includes(turn) && turn !== unanswered,
-      ),
-      ...more,
-    ];
     this.sent = [];
     this.gapSent = [];
     this.cutWait = null;
     const waiting = [...(active?.turn ? [active.turn] : []), ...released, ...takenIn, ...dropped];
+    const unsent = owners(dropped);
     // What `reactDoneIfIdle` reads at a normal end, before anything below changes it: an error
     // that stands (a restart dropped prompts) and a task of any reply's that still runs keep the
     // root from the status of a turn that ended.
     const endedWell =
       ended !== null &&
-      dropped.length === 0 &&
+      unsent.length === 0 &&
       !this.errorStanding &&
       ended.renderer.runningTasks.length === 0 &&
       !this.runningKindsOf();
@@ -6325,7 +6696,7 @@ export class ThreadSession {
       }
     }
     const owed =
-      active !== null || dropped.length > 0 || this.endNotes.length > 0 || waitingReplies.size > 0;
+      active !== null || unsent.length > 0 || this.endNotes.length > 0 || waitingReplies.size > 0;
     if (error && owed) {
       // Not for a session that was idle with nothing running: its last reply ended well,
       // nothing is lost, and the next message connects a new process.
@@ -6338,28 +6709,34 @@ export class ThreadSession {
       if (active !== null) {
         try {
           if (!whole && !silent) await active.renderer.feedEnding(line, { callsStopped });
-          if (dropped.length > 0 && !silent) {
-            await active.renderer.feedError(notSent(dropped, because));
+          if (unsent.length > 0 && !silent) {
+            await active.renderer.feedError(notSent(unsent, because));
           }
           await this.feedEndNotes(active.renderer);
           await this.closeReply(active.renderer, { force: true });
         } catch {
           // the tasks' replies below still end, and the waiters are still released
         }
-      } else if (!silent && (dropped.length > 0 || this.endNotes.length > 0)) {
+      } else if (!silent && (unsent.length > 0 || this.endNotes.length > 0)) {
         const notes = this.endNotes;
         this.endNotes = [];
-        if (dropped.length > 0) notes.push(notSent(dropped, because));
+        if (unsent.length > 0) notes.push(notSent(unsent, because));
         await this.post(notes.join("\n")).catch(() => {});
       }
       await this.stopTaskReplies();
     } finally {
-      for (const turn of waiting) turn.done.set();
+      for (const turn of waiting) {
+        // A close writes no answer: cut again, the next start takes its messages up.
+        if (this.closedFlag && turn.restart !== null) turn.restart.answer = null;
+        turn.end();
+      }
+      this.stateChanged();
       this.settled.set();
       this.stopTailEnded();
     }
     // A forced end is an end: the turn-end message reads what it can, under the reply of the latest work.
-    await this.showTurnEndIfEnded(undefined, { live: false }).catch(() => {});
+    if (!resumes) await this.showTurnEndIfEnded(undefined, { live: false }).catch(() => {});
+    await this.judgeMark();
     return endedWell;
   }
 
@@ -6516,8 +6893,11 @@ export class ThreadSession {
     // A session that is closing has denied its open requests (`close`), and the agent can ask
     // again on that denial while the close still waits for the first handler: this one would be
     // shown in a thread whose session is going away, and nothing would ever settle it. It gets
-    // the answer the others got.
-    if (this.closedFlag) return toAnswer(DENY, questions);
+    // the answer the others got. A session cut for a restart answers once its process is gone.
+    if (this.closedFlag) {
+      await this.cutProcessEnded?.wait();
+      return toAnswer(DENY, questions);
+    }
     // The words that announce bypass are the bot's alone: an app reads them at the end of the title, and
     // a title holds what the agent wrote, a command's trailing comment included.
     const heading =
@@ -6696,23 +7076,12 @@ export class ThreadSession {
       await this.deleteRequest(messageId);
       return;
     }
-    try {
-      await this.thread.keepAnswers(messageId, questions, answers);
-    } catch (error) {
-      // The request must not keep buttons that no longer work: remove it.
-      logger.warning(`could not record an answer in ${this.where}: ${errorName(error)}`);
-      await this.deleteRequest(messageId);
-      return;
-    }
-    // Crash repair: it carries no buttons now, so it leaves the tracked list.
-    // Outside the try above: a failed write here must never delete a message just rewritten.
-    try {
-      this.deps.state.removeRequest(this.channelId, this.threadId, messageId);
-    } catch (error) {
-      logger.warning(
-        `could not clear an answered request from state.json in ${this.where}: ${errorName(error)}`,
-      );
-    }
+    await keepAnswersOn(this.thread, messageId, questions, answers, {
+      remove: () => this.deleteRequest(messageId),
+      // Crash repair: it carries no buttons now, so it leaves the tracked list.
+      forget: () => this.deps.state.removeRequest(this.channelId, this.threadId, messageId),
+      where: this.where,
+    });
   }
 
   /**
@@ -6812,7 +7181,7 @@ export class ThreadSession {
       this.trackLanding(await turn.sink.closeOut(), turn.sink);
       if (options.error) this.reactError();
     } finally {
-      turn.done.set();
+      turn.end();
       this.showThreadStatus();
     }
   }

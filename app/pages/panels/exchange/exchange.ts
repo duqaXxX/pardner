@@ -97,6 +97,7 @@ export type PanelFields = Partial<
     | "template"
     | "answers"
     | "expect"
+    | "restart"
     | "run"
     | "have"
   >

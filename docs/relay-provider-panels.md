@@ -16,10 +16,11 @@ is the bot's second line of defence for a request in any other channel. Another 
 channel not read yet, gets `PANEL_NOT_ALONE` (`Panels are served only in a channel where you are the one
 member.`), with `"session": false`, no `panel` and no blob, for every `panel` word, and the core is not asked.
 The `updates` read is the exception to `about`: it is the bot's own state, so its branch sits after the owner check and
-before the `about` test, whatever `about` holds, and goes to `ChatInbound.panelUpdates`, which the core serves from the memory of
-`Updates` and never from npm. Its answer is `updates.json` (its fields, the `relays` of the copy and the optional `declaration` of the newer version included, are in [Updating](setup/updating.md#the-updates-panel)). The profile always names `updates`, whatever the
+before the `about` test, whatever `about` holds, and goes to `ChatInbound.panelUpdates`, which the core serves from
+`Updates` and never from npm, with the running work read from the sessions and the agent's titles. Its answer is `updates.json` (its fields, the `relays` of the copy and the optional `declaration` of the newer version included, are in [Updating](setup/updating.md#the-updates-panel)). The profile always names `updates`, whatever the
 daemon can serve; a daemon built with no updater has no flow for it, and the request gets `The bot did not run this prompt.`, as for any panel the core has no flow for. The word `update` installs, is served the same way
-(to `ChatInbound.panelUpdate`) and carries `expect`, the newer version the app showed: a request whose `expect` is not text is asked as none,
+(to `ChatInbound.panelUpdate`) and carries `expect`, the newer version the app showed, and `restart`, `now` or `wait`, for the work the
+restart after the install finds running (any value but `now`, or none, is `wait`): a request whose `expect` is not text is asked as none,
 and the core installs the newer version it knows only when it is `expect`, otherwise nothing, so no request names a version to install and a prompt
 that waited while the bot was down installs nothing it was not shown. Its answer is `update.json`, the state with an `outcome` (`started`, `stale` or
 `refused` with a `why` and the sentence the owner reads, among them `by-hand` and `by-hand-unlisted` when a relay runs from the bot's copy or the services could not be listed: a relay is updated by hand); the install goes on after the answer.

@@ -17,7 +17,7 @@ import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import { askOwner } from "./ask-owner.ts";
 import type { TerminalFlow } from "./contract.ts";
-import { type FlowDeps, logger, type Talk } from "./talk.ts";
+import { type FlowDeps, logger, type Resumption, type Talk } from "./talk.ts";
 
 // How often a terminal's running turn is looked at while a message waits for its end: the list
 // answers in about 0.1 s (measured 2026-10-27).
@@ -78,6 +78,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     ref: ThreadRef,
     session: ThreadSession,
     signal?: AbortSignal,
+    resumption?: Resumption,
   ): Promise<boolean> {
     let holdId: string | null = null;
     // Ends the looking as soon as the wait is over, whichever way: no look outlives it.
@@ -118,6 +119,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
         },
         ends: { sent: texts.TERMINAL_TURN_ENDED, cancelled: texts.NOT_SENT },
         signal,
+        resumption,
       });
       return answer !== null;
     } finally {
@@ -208,13 +210,14 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     ref: ThreadRef,
     session: ThreadSession,
     signal?: AbortSignal,
+    resumption?: Resumption,
   ): Promise<boolean> {
     for (;;) {
       if (talk.stopped) return false;
       const found = await terminals(session);
       if (found === null || found.length === 0 || terminal === null) break;
       if (found.some((holder) => holder.busy)) {
-        if (!(await waitForTurn(ref, session, signal))) return false;
+        if (!(await waitForTurn(ref, session, signal, resumption))) return false;
         continue;
       }
       if (found.every((holder) => session.terminalAllowed(holder.id))) break;
@@ -225,6 +228,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
         request: (requestId) => request(requestId, "open", command),
         ends: { sent: texts.TERMINAL_SENT, cancelled: texts.NOT_SENT },
         signal,
+        resumption,
       });
       if (answer === null) return false;
       signal?.throwIfAborted();
@@ -251,6 +255,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
         }),
         ends: { sent: texts.TERMINAL_SENT, cancelled: texts.NOT_SENT },
         signal,
+        resumption,
       });
       if (answer === null) return false;
       signal?.throwIfAborted();

@@ -17,7 +17,7 @@ import type { SessionDeps } from "./deps.ts";
 import { checkDirectory, repositoryBy, trustedBy } from "./directory.ts";
 import { DirectoryUnavailable, SessionClosed } from "./errors.ts";
 import type { RewindMemory } from "./rewind-memory.ts";
-import { logger, ThreadSession } from "./session.ts";
+import { logger, type RestartHeld, ThreadSession } from "./session.ts";
 import type { Event } from "./tasks.ts";
 
 function keyOf(channelId: string, threadId: string): string {
@@ -34,6 +34,9 @@ export class SessionManager {
   private readonly deps: SessionDeps;
   private readonly names: texts.Names;
   private readonly sessions = new Map<string, ThreadSession>();
+  private readonly restartsHeld = new Map<string, RestartHeld>();
+  /** Set by `markCut`: the stop under way resumes what it cuts. */
+  private cutResumes = false;
   readonly suggestions = new Suggestions();
   /** The newest model list any session of this run connected with; empty until one did (`/model` at the top of a channel checks against it). */
   models: readonly ModelInfo[] = [];
@@ -205,6 +208,7 @@ export class SessionManager {
         predecessor,
         stopped: () => this.closed,
         suggestions: this.suggestions,
+        held: this.restartHeld(channelId, threadId),
         modelsSeen: (models) => {
           this.models = models;
         },
@@ -268,11 +272,13 @@ export class SessionManager {
         this.rewinds.delete(key);
       }
     }
-    // The kept start choice goes the same way; its key is the thread's (`keyOf`).
-    for (const key of this.startChoices.keys()) {
-      const cut = key.indexOf("\n");
-      if (this.deps.state.thread(key.slice(0, cut), key.slice(cut + 1)) === null) {
-        this.startChoices.delete(key);
+    // The kept start choice and what a restart mark owes go the same way; their key is the thread's (`keyOf`).
+    for (const kept of [this.startChoices, this.restartsHeld]) {
+      for (const key of kept.keys()) {
+        const cut = key.indexOf("\n");
+        if (this.deps.state.thread(key.slice(0, cut), key.slice(cut + 1)) === null) {
+          kept.delete(key);
+        }
       }
     }
     return [...this.sessions.values()]
@@ -291,15 +297,21 @@ export class SessionManager {
   }
 
   /**
-   * While a stop waits: each thread that holds it, of any channel, with what it waits for
-   * there (`ThreadSession.restartHold`). Empty when no stop is under way.
+   * Each thread whose work a stop waits for, of any channel, with what it waits for there
+   * (`ThreadSession.restartHold`), whether or not a stop is under way.
    */
   restartHolds(): Array<readonly [session: ThreadSession, hold: string]> {
-    if (!this.draining) return [];
     return [...this.sessions.values()]
       .filter((session) => !session.closed)
       .map((session) => [session, session.restartHold] as const)
       .filter(([, hold]) => hold !== "");
+  }
+
+  /** The owner's messages a restart would drop, of every thread (`ThreadSession.unsent`). */
+  unsentCount(): number {
+    let count = 0;
+    for (const session of this.sessions.values()) if (!session.closed) count += session.unsent;
+    return count;
   }
 
   /**
@@ -440,6 +452,7 @@ export class SessionManager {
     if (deletion?.forget ?? true) {
       this.rewinds.delete(keyOf(channelId, threadId));
       this.startChoices.delete(keyOf(channelId, threadId));
+      this.restartsHeld.delete(keyOf(channelId, threadId));
     }
   }
 
@@ -480,11 +493,17 @@ export class SessionManager {
    * got `Not sent.` or the note.
    */
   async stopChannel(channelId: string): Promise<boolean | null> {
+    // A marked thread with no session yet has work to give up too.
+    for (const [channel, thread, stored] of this.deps.state.threads()) {
+      if (channel === channelId && stored.restart !== null) this.get(channel, thread);
+    }
     // Together: a stop that closes a process takes seconds, and the sessions share nothing.
     const sessions = this.sessionsOf(channelId);
     // Before the first await: a message written during the stops waits for the goal's drop.
     for (const session of sessions) session.oweGoalDrop();
-    const results = await Promise.all(sessions.map((session) => session.stop()));
+    const results = await Promise.all(
+      sessions.map(async (session) => this.giveUp(session, await session.stop())),
+    );
     // Before the answer of an idle session: once the owner reads it, no goal resumes with the
     // next message. A session with a turn still to run pays its debt when that turn ends.
     await Promise.all(sessions.map((session) => session.dropGoal()));
@@ -492,6 +511,25 @@ export class SessionManager {
     const heldOnly = results.some((result) => result === null);
     if (stopped) return true;
     return heldOnly ? null : false;
+  }
+
+  /**
+   * After the owner's stop of `session`, which answered `stopped`: the work a restart cut there is
+   * given up too, and said so where nothing else stopped. That counts as work cut with no notice
+   * of the caller's (null). `quiet` posts no line.
+   */
+  async giveUp(
+    session: ThreadSession,
+    stopped: boolean | null,
+    quiet = false,
+  ): Promise<boolean | null> {
+    if (!(await session.dropMark()) || stopped === true) return stopped;
+    if (!quiet) {
+      await this.chatOf(session.channelId, session.threadId).tell(texts.RESTART_GIVEN_UP, {
+        stays: true,
+      });
+    }
+    return null;
   }
 
   /**
@@ -615,6 +653,60 @@ export class SessionManager {
   }
 
   /**
+   * Right after the drain of a stop that resumes (#632): what it cuts of each thread, written in one
+   * go, so that a process killed during the closes still leaves every mark. A thread with nothing to
+   * cut keeps the mark an earlier stop left it. Never throws: the stop goes on.
+   */
+  markCut(): void {
+    // A chat that cannot take work up again: every thread ends as with no mark.
+    if (this.deps.chat.resume === undefined) return;
+    this.cutResumes = true;
+    for (const session of this.sessions.values()) session.notePlan();
+    this.writeMarks();
+  }
+
+  /** What the stop cuts of each thread as it stands now (`ThreadSession.cutMark`), in one write. */
+  private writeMarks(): void {
+    const cut = [...this.sessions.values()].flatMap((session) => {
+      const mark = session.cutMark();
+      return mark === undefined ? [] : [{ session, mark }];
+    });
+    let written = true;
+    try {
+      this.deps.state.setRestartMarks(
+        cut.map(({ session, mark }) => [session.channelId, session.threadId, mark] as const),
+      );
+    } catch (error) {
+      written = false;
+      logger.error(`could not keep what the stop cuts: ${errorName(error)}`);
+    }
+    for (const { session, mark } of cut) {
+      session.marked = true;
+      session.resumes = written && mark !== null;
+    }
+  }
+
+  /** What a thread's restart mark still owes, the same object for as long as the bot runs. */
+  restartHeld(channelId: string, threadId: string): RestartHeld {
+    const key = keyOf(channelId, threadId);
+    let held = this.restartsHeld.get(key);
+    if (held === undefined) {
+      held = {};
+      this.restartsHeld.set(key, held);
+    }
+    return held;
+  }
+
+  /**
+   * (sync) Right before the chat stops, after `markCut`: what the stop cuts is judged again, since a
+   * turn may have begun meanwhile. From here no turn's end changes what was marked.
+   */
+  keepMarks(): void {
+    if (this.cutResumes) this.writeMarks();
+    for (const session of this.sessions.values()) session.marked = false;
+  }
+
+  /**
    * At a stop, before the chat's connection closes: every live session whose plan mode will end
    * with its process tells its thread (`ThreadSession.tellPlanLoss`). True when any posted a line.
    */
@@ -625,28 +717,32 @@ export class SessionManager {
   }
 
   /**
-   * Close every session and wait for each to be fully torn down, including one an idle close
-   * already had in flight: `close()` is safe to call again on a session already closing, but
-   * returning as soon as this call's own no-op finds the client already gone would not wait for
-   * whichever call is actually disconnecting it. From its first line the manager refuses to open,
+   * Close every session, together, and wait for each to be fully torn down, including one an
+   * idle close already had in flight: `close()` is safe to call again on a session already
+   * closing, but returning as soon as this call's own no-op finds the client already gone would
+   * not wait for whichever call is actually disconnecting it. From its first line the manager refuses to open,
    * resume or bind, and hands out no session. `closed` is called after each session's close, so
    * a caller can tell a long shutdown that goes on from one that is stuck.
    */
   async closeAll(closed?: () => void): Promise<void> {
     this.closed = true;
     const sessions = [...this.sessions.values()];
-    for (const session of sessions) {
-      if (session.closed) continue;
-      try {
-        await session.close();
-      } catch (error) {
-        // one session's failure must not skip the rest
-        logger.error(
-          `could not close ${session.channelId}/${session.threadId}: ${errorName(error)}`,
-        );
-      }
-      closed?.();
-    }
+    // (sync) Every session is marked closed before the first await: a close takes seconds, and a
+    // turn that ended meanwhile would find the chat stopped, its answer never written.
+    await Promise.all(
+      sessions.map(async (session) => {
+        if (session.closed) return;
+        try {
+          await session.close();
+        } catch (error) {
+          // one session's failure must not skip the rest
+          logger.error(
+            `could not close ${session.channelId}/${session.threadId}: ${errorName(error)}`,
+          );
+        }
+        closed?.();
+      }),
+    );
     for (const session of sessions) await session.doneClosing.wait();
     this.sessions.clear();
   }

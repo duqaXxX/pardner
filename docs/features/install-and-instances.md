@@ -14,7 +14,7 @@ The functions of this page:
 - [`pardner setup` writes an instance's `.env`: the agent picked from a list, the relay's address, key and owner id, the bot's handle and icon, `ALLOWED_ROOT`, the command timeout, mode 600, never over an existing file; then the bot is paired (string, name, short form) and the service offered](#pardner-setup-writes-an-instances-env-the-agent-picked-from-a-list-the-relays-address-key-and-owner-id-the-bots-handle-and-icon-allowed_root-the-command-timeout-mode-600-never-over-an-existing-file-then-the-bot-is-paired-string-name-short-form-and-the-service-offered)
 - [`pardner service install`, `uninstall`, `status`, `restart`, `stop` and `start` manage the LaunchAgent: install writes and loads the plist, refuses to replace a loaded one that differs and names the copy it starts, restart sends `SIGTERM`, stop unloads it and keeps the plist until start](#pardner-service-install-uninstall-status-restart-stop-and-start-manage-the-launchagent-install-writes-and-loads-the-plist-refuses-to-replace-a-loaded-one-that-differs-and-names-the-copy-it-starts-restart-sends-sigterm-stop-unloads-it-and-keeps-the-plist-until-start)
 - [`/pardner`: the version that runs, the latest npm publishes and when npm was asked; for a copy that updates outside the chat or a daemon no service runs, the reason](#pardner-the-version-that-runs-the-latest-npm-publishes-and-when-npm-was-asked-for-a-copy-that-updates-outside-the-chat-or-a-daemon-no-service-runs-the-reason)
-- [`/pardner restart`: restarts once running turns finish, with no install; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back](#pardner-restart-restarts-once-running-turns-finish-with-no-install-its-line-is-rewritten-into-pardner-restarted-at-hhmm-when-the-daemon-is-back)
+- [`/pardner restart`: restarts with no install, asking first when work is running; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back](#pardner-restart-restarts-with-no-install-asking-first-when-work-is-running-its-line-is-rewritten-into-pardner-restarted-at-hhmm-when-the-daemon-is-back)
 - [`pardner update [--check] [--yes]`: the versions, or the install of the latest with a question, the machine's update lock and the restart of every running service of the copy](#pardner-update---check---yes-the-versions-or-the-install-of-the-latest-with-a-question-the-machines-update-lock-and-the-restart-of-every-running-service-of-the-copy)
 - [Several instances: `--instance <name>` or `PARDNER_INSTANCE` gives a daemon its own configuration folder, scratch folder, LaunchAgent and log; `pardner service list` shows every instance, the copy it runs and that copy's version](#several-instances---instance-name-or-pardner_instance-gives-a-daemon-its-own-configuration-folder-scratch-folder-launchagent-and-log-pardner-service-list-shows-every-instance-the-copy-it-runs-and-that-copys-version)
 - [An instance with its own Claude Code login: `CLAUDE_CONFIG_DIR` in its `.env`](#an-instance-with-its-own-claude-code-login-claude_config_dir-in-its-env)
@@ -25,7 +25,7 @@ The functions of this page:
 - [The bot's profile: its handle (`PARDNER_BOT_HANDLE`, host name by default), its icon (`PARDNER_BOT_ICON`), its agent's account, models and effort levels, written encrypted in the person's space at the start, in each new epoch and on a change (at most once a minute); a refusing relay stops nothing](#the-bots-profile-its-handle-pardner_bot_handle-host-name-by-default-its-icon-pardner_bot_icon-its-agents-account-models-and-effort-levels-written-encrypted-in-the-persons-space-at-the-start-in-each-new-epoch-and-on-a-change-at-most-once-a-minute-a-refusing-relay-stops-nothing)
 - [The bot's profile lists the folders a channel can be bound to: trusted, under the allowed root, three levels, 500 at most, in case-insensitive alphabetical order, kept current by a watch with no restart](#the-bots-profile-lists-the-folders-a-channel-can-be-bound-to-trusted-under-the-allowed-root-three-levels-500-at-most-in-case-insensitive-alphabetical-order-kept-current-by-a-watch-with-no-restart)
 - [The bot's profile carries the version it runs and, for a pack from a checkout, the commit: `version` and `build`, each left out when the codec refuses it](#the-bots-profile-carries-the-version-it-runs-and-for-a-pack-from-a-checkout-the-commit-version-and-build-each-left-out-when-the-codec-refuses-it)
-- [The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered from memory with no npm and no `about`](#the-bot-serves-the-updates-panel-a-read-of-the-version-it-runs-the-newest-its-last-check-found-the-phase-of-an-update-and-why-it-cannot-install-answered-from-memory-with-no-npm-and-no-about)
+- [The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered with no npm and no `about`](#the-bot-serves-the-updates-panel-a-read-of-the-version-it-runs-the-newest-its-last-check-found-the-phase-of-an-update-and-why-it-cannot-install-answered-with-no-npm-and-no-about)
 - [The bot installs the update an app asks for: the word `update` carries `expect`, the newer version shown, and installs only that one; nothing else names a version](#the-bot-installs-the-update-an-app-asks-for-the-word-update-carries-expect-the-newer-version-shown-and-installs-only-that-one-nothing-else-names-a-version)
 - [The agent keeps a session's tag: `AgentBackend.tagSession` sets it or clears it, and Claude Code writes it into the session's transcript](#the-agent-keeps-a-sessions-tag-agentbackendtagsession-sets-it-or-clears-it-and-claude-code-writes-it-into-the-sessions-transcript)
 
@@ -99,9 +99,9 @@ The functions of this page:
 - Rests on:
 - By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
-## `/pardner restart`: restarts once running turns finish, with no install; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back
+## `/pardner restart`: restarts with no install, asking first when work is running; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back
 
-- Test suite: `test/core/flows/update.test.ts`, `test/core/flows/restart-notice.test.ts`, `test/core/state.test.ts`, `test/conformance/chat.test.ts`, `test/scenario/step-9-update-from-chat.test.ts`
+- Test suite: `test/core/flows/update.test.ts`, `test/core/flows/restart-card.test.ts`, `test/core/flows/restart-notice.test.ts`, `test/core/state.test.ts`, `test/conformance/chat.test.ts`, `test/scenario/step-9-update-from-chat.test.ts`
 - Probe: n/a: daemon restart
 - Rests on:
 - By hand: Seen on a development instance under the package's earlier name (2026-10-18, desktop): with a turn running in a thread the daemon waited for it, then started again; with none running, the restart line became the restarted-at line in place, both carrying the earlier name, with no new message. Not run yet: on iOS, and the rewrite after a restart that waited for a turn
@@ -111,7 +111,7 @@ The functions of this page:
 - Test suite: `test/cli-update.test.ts`, `test/cli.test.ts`, `test/host/npm.test.ts`, `test/host/run.test.ts`, `test/core/lock.test.ts`
 - Probe: n/a: npm and LaunchAgent
 - Rests on:
-- By hand: Seen on a default instance of the package under its earlier name, installed from npmjs (2026-10-18): `update --check` answered `0.3.0 · latest 0.3.0`. Not run yet: `pardner update` with a newer version published, answering n and then y; a second `pardner update` while one runs is refused
+- By hand: Seen on a default instance of the package under its earlier name, installed from npmjs (2026-10-18): `update --check` answered `0.3.0 · latest 0.3.0`. Not run yet: `pardner update` with a newer version published, answering n and then y; a second `pardner update` while one runs is refused; the line asked with work running, and `r` cutting it
 
 ## Several instances: `--instance <name>` or `PARDNER_INSTANCE` gives a daemon its own configuration folder, scratch folder, LaunchAgent and log; `pardner service list` shows every instance, the copy it runs and that copy's version
 
@@ -176,7 +176,7 @@ The functions of this page:
 - Rests on:
 - By hand: Not run by hand yet: with the bot running from an install of the registry, its profile holds `version` and no `build`; from `npm install -g "./$(npm pack --silent)"` in a clone, it holds both
 
-## The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered from memory with no npm and no `about`
+## The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered with no npm and no `about`
 
 - Test suite: `test/core/flows/updates-panel.test.ts`, `test/chat/relay/panel-updates.test.ts`, `test/chat/relay/outbox-files.test.ts`
 - Probe: n/a: the relay chat

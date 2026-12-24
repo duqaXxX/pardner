@@ -31,6 +31,7 @@ import {
   type ModelInfo,
   type OwnerRequest,
   type Reply,
+  type TakenUp,
   type TaskUpdate,
   type ThreadChat,
   type ThreadRef,
@@ -781,6 +782,14 @@ export class RelayProvider implements ChatProvider {
   code = (text: string) => codeSpan(text);
   channelName = (channel: string) => channel.slice(0, 8);
   openedAt = () => null;
+
+  origins(ref: ThreadRef): readonly string[] {
+    return this.#inbound.origins(ref);
+  }
+
+  resume(ref: ThreadRef, prompts: readonly MessageId[], origins: readonly string[]): TakenUp {
+    return this.#inbound.resume(ref, prompts, origins);
+  }
 
   async start(inbound: ChatInbound): Promise<void> {
     this.#inbound.start(inbound, (ref) => this.thread(ref).tell(STOPPED_BY_REMOVAL));

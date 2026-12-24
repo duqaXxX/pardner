@@ -23,7 +23,7 @@ import { model, presence } from "./devices-source.ts";
 import { titleOf } from "./devices-words.ts";
 import { host } from "./host.ts";
 import { useLink, useVersions } from "./source.ts";
-import { BotNotes, UpdateButton, WithCommand } from "./updates.tsx";
+import { BotNotes, RestartQuestion, UpdateButton, WithCommand } from "./updates.tsx";
 
 const LIGHTS = { online: "Online", offline: "Offline", unknown: "Unknown" };
 
@@ -115,6 +115,7 @@ function Bot(props: {
           </p>
         )}
         {version && <BotNotes bot={version} card />}
+        {version && <RestartQuestion bot={version} name={name} known={known} />}
       </div>
       {row && (
         <div className="pd-devices-acts">

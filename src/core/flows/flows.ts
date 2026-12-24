@@ -1,5 +1,5 @@
 /** Every flow of the core, built over one set of stores and wired to one another. */
-import type { ListPick } from "../../chat/seam.ts";
+import type { ListPick, RestartChoice } from "../../chat/seam.ts";
 import { panelAgent } from "./agent-panel.ts";
 import { asking } from "./asking.ts";
 import type { OtherFlows } from "./contract.ts";
@@ -21,6 +21,7 @@ import { lists } from "./lists.ts";
 import { messages } from "./messages.ts";
 import { openFile } from "./open.ts";
 import { planLost } from "./plan-lost.ts";
+import { type RestartQuestion, restartQuestion } from "./restart-question.ts";
 import { rewindFlow } from "./rewind.ts";
 import { type FlowDeps, Talk } from "./talk.ts";
 import { updating } from "./update.ts";
@@ -30,6 +31,8 @@ import { inboundStop } from "./words.ts";
 export interface Built {
   /** What the chat provider calls when the owner did something. */
   readonly inbound: Inbound;
+  /** The card before a restart, which the daemon takes away when a stop begins by another way. */
+  readonly restartQuestion: RestartQuestion;
 }
 
 export function buildFlows(deps: FlowDeps): Built {
@@ -38,7 +41,9 @@ export function buildFlows(deps: FlowDeps): Built {
   const { resume, bind, picks } = lists(deps, talk);
   const diff = diffFlow(deps, talk);
   const rewind = rewindFlow(deps, talk);
-  const pardner = deps.updates === undefined ? undefined : updating(deps, deps.updates, talk);
+  const question = restartQuestion(deps, talk);
+  const pardner =
+    deps.updates === undefined ? undefined : updating(deps, deps.updates, talk, question);
   const flows: OtherFlows = {
     defaults: defaultsFlow(deps, talk),
     hold,
@@ -65,6 +70,7 @@ export function buildFlows(deps: FlowDeps): Built {
     );
   };
   return {
+    restartQuestion: question,
     inbound: new Inbound({
       // The notice decides before the message is handled and is not waited for: the message
       // takes its place in its thread's line first (`messages.ts`), the line follows it.
@@ -86,6 +92,7 @@ export function buildFlows(deps: FlowDeps): Built {
       rootGone: rootGone(deps, talk),
       deleted: deleted(deps),
       planLost: planLost(deps),
+      caughtUp: all.caughtUp,
       stop: inboundStop(deps, talk, inFlight),
       openFile: openFile(deps),
       panelFiles: panelFiles(deps),
@@ -101,7 +108,8 @@ export function buildFlows(deps: FlowDeps): Built {
       ...(pardner
         ? {
             panelUpdates: () => pardner.panelUpdates(),
-            panelUpdate: (expect: string | null) => pardner.panelUpdate(expect),
+            panelUpdate: (expect: string | null, restart?: RestartChoice) =>
+              pardner.panelUpdate(expect, restart),
           }
         : {}),
     }),

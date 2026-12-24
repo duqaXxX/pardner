@@ -742,9 +742,6 @@ test("a long list of waits is cut between rows, and says how many were left out"
   await world.says("list the files", ref.thread);
   const lines = (world.shown(ref).at(-1) ?? "").split("\n");
   assert.equal(lines.filter((line) => line.startsWith("• ")).length, 8);
-  assert.deepEqual(lines.slice(-2), [
-    fill(texts.RESTART_WAITS_MORE, { count: 3 }),
-    texts.RESTART_WAIT_STOP,
-  ]);
+  assert.deepEqual(lines.slice(-2), [texts.moreWords(3), texts.RESTART_WAIT_STOP]);
   world.sessions.draining = false;
 });

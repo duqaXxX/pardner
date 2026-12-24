@@ -500,6 +500,17 @@ export class TurnRenderer {
     return this.runningTasks.filter((taskId) => !this.#waited.has(taskId));
   }
 
+  /** The title of the last line drawn as running in the foreground, or null with none. */
+  get runningCall(): string | null {
+    let title: string | null = null;
+    for (const [id, line] of this.#lines) {
+      if (line.status === "in_progress" && !line.background && this.#drawn.has(id)) {
+        title = line.title;
+      }
+    }
+    return title;
+  }
+
   /** The line title of a task this reply shows, running or ended. */
   taskTitle(taskId: string): string | null {
     return this.#lines.get(this.#lineOfTask.get(taskId) ?? "")?.title ?? null;

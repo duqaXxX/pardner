@@ -161,6 +161,10 @@ export class FakeUpdatesHost implements UpdatesHost {
     this.calls.push("restart");
   }
 
+  restartNow(): void {
+    this.calls.push("restartNow");
+  }
+
   changelog(version: string): string {
     return `https://example.test/changelog/v${version}`;
   }

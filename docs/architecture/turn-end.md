@@ -9,7 +9,7 @@ The sections of this page:
 ## Turn-end message
 
 The turn-end message is one context line, shown once when the session has ended everything it was doing,
-and at a forced end (`/stop`, a restart, a lost process, an error). The session decides it and
+and at a forced end (`/stop`, a restart that does not take the work up again, a lost process, an error). The session decides it and
 no provider does: `ThreadSession.showTurnEndIfEnded` runs at that moment, right after the
 checkmark (`ThreadSession.reactDoneIfIdle`), at the forced ends (`ThreadSession.abandon`, which a
 close and a lost process reach, and the end of a turn or of a task that `/stop` cut), and when

@@ -4,10 +4,11 @@
  * managers are fields (`FakeMachine`). The real machine is never reached.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { StateStore } from "../src/core/state.ts";
 import { logPath } from "../src/host/service/launchd.ts";
 import { relayJobs } from "../src/host/service/relay.ts";
 import { logger, updatesHost } from "../src/updates-host.ts";
@@ -28,6 +29,7 @@ function setup(t: TestContext, name: string | null = null, service = true, now =
     home: join(base, "home"),
     installed: "0.3.0",
     restart: () => restarts.push("restart"),
+    restartNow: () => restarts.push("restartNow"),
     now,
   });
   return { base, machine, host, own, restarts };
@@ -127,6 +129,30 @@ test("a restart that a manager refuses does not stop the others, and is reported
   assert.deepEqual([first.restarts, second.restarts], [1, 1]);
 });
 
+test("an instance whose own stop already waits gets no second signal, and is no failure", async (t) => {
+  const { base, host, machine, own } = setup(t);
+  const waiting = new FakeService();
+  const stale = new FakeService();
+  machine.services.set("a", waiting);
+  machine.services.set("b", stale);
+  for (const [name, pid] of [
+    ["a", 11],
+    ["b", 20],
+  ] as const) {
+    const folder = join(base, "home", ".config", `pardner-${name}`);
+    mkdirSync(folder, { recursive: true });
+    new StateStore(join(folder, "state.json"), {
+      modules: { agent: "claude", chat: "relay" },
+    }).setWaitingPid(pid);
+  }
+  own.rows = [
+    { instance: "a", loaded: true, pid: 11, entry: entry(machine.copy) },
+    { instance: "b", loaded: true, pid: 21, entry: entry(machine.copy) }, // written by the process before
+  ];
+  assert.deepEqual(await host.restartOthers(machine.copy), []);
+  assert.deepEqual([waiting.restarts, stale.restarts], [0, 1]);
+});
+
 test("an instance with no service manager to restart it is reported with no status", async (t) => {
   const { host, machine, own } = setup(t);
   own.rows = [{ instance: "gone", loaded: true, pid: 3, entry: entry(machine.copy) }];
@@ -181,6 +207,7 @@ test("a lock that cannot be asked about is no update under way, and is logged by
     home,
     installed: "0.3.0",
     restart: () => {},
+    restartNow: () => {},
   });
   const warned = t.mock.method(logger, "warning", () => {});
   assert.equal(await host.updateHeld(), false);

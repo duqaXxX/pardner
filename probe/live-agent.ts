@@ -34,6 +34,7 @@ import type {
   SessionEvent,
 } from "../src/agent/seam.ts";
 import { ResumeRefused } from "../src/agent/seam.ts";
+import { resumePrompt } from "../src/core/flows/after-restart.ts";
 
 const TURN_MS = 120_000;
 const MODEL = "haiku";
@@ -107,7 +108,8 @@ class Recorder {
 class Owner implements RequestHandler {
   readonly permissions: PermissionRequest[] = [];
   readonly questions: QuestionRequest[] = [];
-  onPermission: (request: PermissionRequest) => PermissionAnswer = () => ({ allow: true });
+  onPermission: (request: PermissionRequest) => PermissionAnswer | Promise<PermissionAnswer> =
+    () => ({ allow: true });
   onQuestion: (request: QuestionRequest) => QuestionAnswer = () => ({
     answered: false,
     message: "skipped",
@@ -569,6 +571,59 @@ async function main(): Promise<void> {
         alive === null ? "cannot tell" : `alive set of ${alive.size}`,
       );
       await deep.session.close();
+    });
+
+    // 14. A restart cuts a session that waits for an approval (#632): the process ends with the
+    // request open and the refusal comes after it, as the daemon's cut settles it. A new session
+    // resumes the id with the bot's own prompt.
+    await section("cut with an approval open", async () => {
+      const place = await folder("restart");
+      const file = join(place, "cut.txt");
+      const cut = await open(place);
+      let answer: (value: PermissionAnswer) => void = () => {};
+      const held = new Promise<PermissionAnswer>((resolve) => {
+        answer = resolve;
+      });
+      owner.permissions.length = 0;
+      const asked = new Promise<void>((resolve) => {
+        owner.onPermission = () => {
+          resolve();
+          return held;
+        };
+      });
+      const from = cut.recorder.events.length;
+      await cut.session.send({
+        id: randomUUID(),
+        content:
+          "Use the Write tool to create the file cut.txt with exactly this content: CUT-58. Then reply with the single word done.",
+      });
+      await Promise.race([
+        asked,
+        cut.recorder.wait(from, (events) => events.some((event) => event.type === "turn_ended")),
+      ]);
+      const id = ofType(cut.recorder.events, "session_started")[0]?.sessionId;
+      const waiting = owner.permissions.length;
+      await cut.session.close();
+      answer({ allow: false, message: "The request was closed." });
+      report(
+        waiting === 1 && id !== undefined,
+        "a session is closed with a permission request open",
+        `${waiting} request open, session id ${id === undefined ? "none" : "present"}`,
+      );
+      if (id === undefined) return;
+
+      owner.permissions.length = 0;
+      owner.onPermission = () => ({ allow: true });
+      const again = await open(place, id);
+      const run = await turn(again.session, again.recorder, resumePrompt({ tasks: "" }));
+      const request = owner.permissions[0];
+      const written = await readFile(file, "utf8").catch(() => "");
+      report(
+        request?.toolName === "Write" && written.includes("CUT-58"),
+        "resumed with the restart's prompt, the request is made again",
+        `${owner.permissions.length} request, tool ${request?.toolName ?? "none"}, the file was written: ${written.includes("CUT-58")}, reply ${finalTextOf(run.events)}`,
+      );
+      await again.session.close();
     });
   } finally {
     await Promise.allSettled(sessions.map((session) => session.close()));

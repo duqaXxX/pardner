@@ -57,6 +57,8 @@ export interface WorldOptions {
   readonly restartOf?: AskingWorld;
   /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
   readonly botState?: boolean;
+  /** The chat names a thread's origins and takes cut work up again. */
+  readonly resumes?: boolean;
   /** The chat's replies take the daemon's steps (`ReplySink.step`). */
   readonly steps?: boolean;
   /** The usage cache the sessions share; none by default. */
@@ -150,7 +152,11 @@ export class AskingWorld {
       earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-asking-")));
     const chat =
       earlier?.chat ??
-      memoryChat({ botState: options.botState === true, steps: options.steps === true });
+      memoryChat({
+        botState: options.botState === true,
+        steps: options.steps === true,
+        resumes: options.resumes === true,
+      });
     const provider = await chat.build({
       variables: {},
       allowedRoot: folder,

@@ -132,12 +132,14 @@ export interface UpdatesHost {
    */
   install(copy: string, version: string, signal: AbortSignal): Promise<InstallOutcome>;
   /**
-   * Sends the restart to the other instances on the copy the install replaced (a relay is updated
-   * by hand, never here); the ones it did not reach.
+   * Sends the restart to the other instances on the copy the install replaced, but one whose stop
+   * already waits (a relay is updated by hand, never here); the ones it did not reach.
    */
   restartOthers(copy: string): Promise<readonly RestartFailure[]>;
   /** Asks this daemon's own drained stop (`StopSignals.request`); the service starts it again. */
   restart(): void;
+  /** `restart` that waits for no running work: what it cuts is resumed at the next start (`StopSignals.restartNow`). */
+  restartNow(): void;
   /** Where the log is, for a sentence that sends the owner to npm's own words. */
   readonly logFile: string;
   /** The address of what `version` changed. */

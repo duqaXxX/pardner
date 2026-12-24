@@ -25,7 +25,7 @@ owner's view is in [Updating pardner](../setup/updating.md); This section is the
 | `core/lock.updateLock` | one update at a time on the machine: a lock in `~/.config/pardner_update`, beside the chat identities' locks and by the same mechanism, taken by a click and by `pardner update`, so two instances on one copy never run two installs into one npm prefix. [More](#corelockupdatelock) |
 | `core/lock.updateHeld` | whether the update lock is held now, asked without holding it. [More](#corelockupdateheld) |
 | `updates-host.updatesHost` | the daemon's `UpdatesHost` over `UpdateMachine` (npm, the entry file, the service manager of an instance, the other jobs that run a copy as `host/service/seam.CopyJobs`; `updates-host.realMachine` is the real one and a test replaces it through `RunOptions.machine`) |
-| `core/port/updates.UpdatesHost` | what the core sees of the machine: `installed`, `latest`, `declaration`, `updatable`, `copyVersion`, `supervised`, `sharing`, `byHand`, `jobs(fresh?) -> ListedJobs` (kept 30 s unless `fresh`), `lock`, `updateHeld`, `install`, `restartOthers` (instances only), `restart`, `logFile`, `changelog`. `latest`, `declaration`, `updatable` and `install` take the `AbortSignal` that ends npm |
+| `core/port/updates.UpdatesHost` | what the core sees of the machine: `installed`, `latest`, `declaration`, `updatable`, `copyVersion`, `supervised`, `sharing`, `byHand`, `jobs(fresh?) -> ListedJobs` (kept 30 s unless `fresh`), `lock`, `updateHeld`, `install`, `restartOthers` (instances only), `restart`, `restartNow`, `logFile`, `changelog`. `latest`, `declaration`, `updatable` and `install` take the `AbortSignal` that ends npm |
 | `core/updates.Updates` | the state in memory: the latest version and when it was checked, why a check failed, what the newer version declares (`declaration`, kept with its version and read again only while `unknown`), whether the copy updates, and the phase of an update (`idle`, `installing`, `restarting`, `failed`). [More](#coreupdatesupdates) |
 | `core/updates.checkEvery` | the check at start and every `UPDATE_CHECK_SECONDS` (6 hours), or after `UPDATE_RETRY_SECONDS` (30) when a check could not finish, on the signal that ends the cleanup, and none once a drain has begun |
 | `core/flows/update.updating` | the `PardnerFlow`: `show` (`/pardner`), `update` (the offer), `restart`, `picked` (the click, from the offer or from the page), `start` (the same update with no offer) and `notice` |
@@ -51,7 +51,10 @@ the state in memory: the latest version and when it was checked, why a check fai
 ### A stop during an update
 
 `service stop` and `service uninstall` refuse while the instance's daemon runs and the update lock
-is held (`cli.answer`), since launchd kills the daemon `ExitTimeOut` after a `bootout`.
+is held (`cli.answer`), since launchd kills the daemon `ExitTimeOut` after a `bootout`. `service
+restart` asks nothing then and sends its one `SIGTERM`, which waits for the install; from a terminal
+it sends none to a daemon whose stop already waits (`cli.answerCommand`), since a second signal
+cancels the install.
 
 An install under way is work the drain waits for: after a `SIGTERM` the drain ends when the turns
 and the click (`Updates.track`, `Updates.settled`) have ended, so the daemon that exits has the
@@ -119,7 +122,8 @@ and the offer). The version is the choice's value, untrusted like every pick's.
    phase becomes `failed` with the sentence, the offer is rewritten into it, the block lifts and
    the daemon goes on with the old code: there is nothing to undo, and no drain was started.
 5. On `installed`, `UpdatesHost.restartOthers` sends the restart (`ServiceManager.restart`) to every
-   other loaded instance whose service runs the same copy and has a pid; a failure there is logged
+   other loaded instance whose service runs the same copy and has a pid, except one whose stop
+   already waits (`core/state.stopWaits`), which starts the new version when its work ends; a failure there is logged
    and does not stop the update, and the instance that was not reached is named on the offer (`Instance <name> did not restart: <reason>. ...`), since it keeps running
    the old code over the new copy until restarted. A relay is never restarted here: a relay is updated by hand, and `decide` has refused the update while a job of the copy is listed (step 3). The phase becomes `restarting`, the offer reads
    `Installed pardner <version>. Restarting once running turns finish.`, the offer's channel,
@@ -153,7 +157,14 @@ leaves a record whose message is still rewritten. `run` takes the record before
 `Updates.installed` is the version asked, else `texts.UPDATE_NOT_TAKEN`. It then removes the key,
 after a rewrite the chat refused or for a message deleted since (the log line carries the error's
 name only), but only while the key still names that message (`StateStore.clearRestartNotice`): a
-`/pardner restart` typed meanwhile has recorded its own, which stays for the next start. The flow
+`/pardner restart` typed meanwhile has recorded its own, which stays for the next start. With work
+running (`SessionManager.restartHolds`), the flow first asks on a card
+(`src/core/flows/restart-question.ts`): a question of `Approvals` that no agent asked, one at a
+time, posted in the thread of the word's message and not waited for by the word's handler, so that
+the prompt is answered at once. The answer runs the same checks again; `Restart now` asks
+`UpdatesHost.restartNow` (`StopSignals.restartNow`, two signals' worth, so that the drain cuts at
+once). The daemon withdraws an open card when a stop begins, and takes the last one away before
+the chat stops. The flow
 answers a second `/pardner restart` while the first is being asked as it answers one during a
 drain, and records nothing for it. A restart asked from a
 terminal, a `SIGTERM` from the service manager and the instances `UpdatesHost.restartOthers`

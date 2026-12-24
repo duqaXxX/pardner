@@ -110,6 +110,7 @@ export function rig() {
       new Promise<Bytes | undefined>((answer) => fetching.asked.push({ blob, size, answer })),
     uploads,
     images: () => images.limits,
+    devices: () => bot.place.log,
     log: (l: string) => logs.push(l),
   };
   let inbound = new Inbound(options);
@@ -123,7 +124,7 @@ export function rig() {
   };
   /** The panel requests the core was asked for, and what it answers. */
   const panels = {
-    asked: [] as [string, unknown, unknown?][],
+    asked: [] as [string, unknown, unknown?, unknown?][],
     run: (async () => ({ refusal: "no" })) as (...given: unknown[]) => Promise<unknown>,
     /** What each held request (`panel: "agent"`) is dropped by. */
     dropped: [] as AbortSignal[],
@@ -166,8 +167,8 @@ export function rig() {
       panels.asked.push(["usage", undefined]);
       return panels.run();
     },
-    panelUpdate: (expect: unknown) => {
-      panels.asked.push(["update", undefined, expect]);
+    panelUpdate: (expect: unknown, restart: unknown) => {
+      panels.asked.push(["update", undefined, expect, restart]);
       return panels.run(expect);
     },
     panelGithubItem: (about: unknown, item: string, number: number) => {

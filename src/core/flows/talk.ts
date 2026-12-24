@@ -14,6 +14,7 @@ import {
   type ThreadChat,
   type ThreadRef,
   type ThreadSettings,
+  type UpdatesWorkRow,
 } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
 import { getLogger } from "../../log.ts";
@@ -28,7 +29,6 @@ import {
   StartsBlocked,
 } from "../sessions/errors.ts";
 import type { SessionManager } from "../sessions/manager.ts";
-import type { ThreadSession } from "../sessions/session.ts";
 import { Cancelled } from "../sessions/tasks.ts";
 import type { StateStore } from "../state.ts";
 import * as texts from "../texts.ts";
@@ -74,9 +74,26 @@ export interface FlowDeps {
 /** How a failure reaches the owner: the text of one line, delivered where the failed act answers. */
 export type Report = (text: string) => Promise<void>;
 
+/** The rows of `Talk.restartWork`, what it left out, and what every holding thread waits for. */
+export interface RestartWork {
+  readonly rows: readonly UpdatesWorkRow[];
+  readonly more: number;
+  readonly elsewhere: number;
+  readonly holds: readonly string[];
+}
+
 /** Whether a wait was cancelled: a task's signal aborted. */
 export function isCancelled(error: unknown): boolean {
   return error instanceof Cancelled;
+}
+
+/**
+ * The bot's own prompt that takes up what a restart cut (#632), on its way to its session: no
+ * message of the owner's stands behind it, so nothing says one was not sent.
+ */
+export interface Resumption {
+  /** Set by `askOwner` when the owner answers no to a question that holds the prompt. */
+  refused?: true;
 }
 
 export class Talk {
@@ -114,6 +131,11 @@ export class Talk {
   ): Promise<void> {
     if (this.stopped) return;
     await this.thread(ref).tell(text, options);
+  }
+
+  /** Tells `Not sent.` in the thread; nothing for a restart's own prompt. */
+  async notSent(ref: ThreadRef, resumption?: Resumption): Promise<void> {
+    if (resumption === undefined) await this.tell(ref, texts.NOT_SENT);
   }
 
   /**
@@ -221,11 +243,13 @@ export class Talk {
   /** The request's message has done its job: removed from the chat and from what repair reads. */
   async removeRequest(ref: ThreadRef, message: MessageId | null): Promise<void> {
     if (message === null || this.stopped) return;
-    await this.thread(ref).withdraw(message);
+    const gone = await this.thread(ref).withdraw(message);
     try {
       // Spoken for either way, as the session's own removal does. A no-op for a message this
       // thread never recorded.
       this.deps.state.removeRequest(ref.channel, ref.thread, message);
+      // A restart card is recorded apart, and one the chat keeps stays for the next start (#632).
+      if (gone) this.deps.state.clearRestartCard(message);
     } catch (error) {
       logger.warning(
         `could not clear a removed request from state.json in ${ref.channel}: ${errorName(error)}`,
@@ -255,11 +279,44 @@ export class Talk {
    * falls back to a plain label.
    */
   async restartWaits(only: string | null = null): Promise<string> {
-    const { sessions, state, chat } = this.deps;
+    const { sessions, chat } = this.deps;
+    if (!sessions.draining) return "";
+    const work = await this.restartWork(only, RESTART_WAIT_ROWS);
+    if (work.holds.length === 0) return "";
+
+    const row = async (held: UpdatesWorkRow): Promise<string> => {
+      const label = chat.escape(held.title, "notice") || texts.RESTART_WAIT_SESSION;
+      const link = await this.noticeLink({ channel: held.channel, thread: held.thread }, label);
+      return fill(texts.RESTART_WAIT_ROW, {
+        channel: chat.channelName(held.channel, "notice"),
+        link,
+        hold: held.hold,
+      });
+    };
+
+    const lines = await Promise.all(work.rows.map(row));
+    if (work.more > 0) lines.push(texts.moreWords(work.more));
+    if (work.elsewhere > 0) {
+      lines.push(fill(texts.RESTART_WAITS_ELSEWHERE, { count: work.elsewhere }));
+    }
+    if (work.holds.some((hold) => hold !== texts.RESTART_HOLD_REPORT)) {
+      // A thread that only waits for a task's report ends by itself: `/stop` stops nothing
+      // there, so the line is left out when no other thread holds the stop.
+      lines.push(texts.RESTART_WAIT_STOP);
+    }
+    return lines.join("\n");
+  }
+
+  /**
+   * The work a restart would wait for or cut: a row per thread, of the channel `only` when one is
+   * given, at most `limit`. The threads past the limit (`more`) and those of other channels
+   * (`elsewhere`) are only counted. Never throws: a title that cannot be read is empty.
+   */
+  async restartWork(only: string | null, limit = Number.POSITIVE_INFINITY): Promise<RestartWork> {
+    const { sessions, state } = this.deps;
     const every = sessions.restartHolds();
     const named_ = every.filter(([session]) => only === null || session.channelId === only);
-    if (every.length === 0) return "";
-    const shown = named_.slice(0, RESTART_WAIT_ROWS);
+    const shown = named_.slice(0, limit);
     const known = new Map<string, string>();
     for (const directory of new Set(shown.map(([session]) => session.directory))) {
       try {
@@ -272,43 +329,38 @@ export class Talk {
       }
     }
 
-    const row = async (session: ThreadSession, hold: string): Promise<string> => {
+    const rows = shown.map(([session, hold]): UpdatesWorkRow => {
       const stored = state.thread(session.channelId, session.threadId);
       const title = stored === null ? "" : (known.get(String(stored.sessionId)) ?? "");
-      const label =
-        chat.escape(oneLine(title, TITLE_LIMIT), "notice") || texts.RESTART_WAIT_SESSION;
-      const link = await this.noticeLink(
-        { channel: session.channelId, thread: session.threadId },
-        label,
-      );
-      return fill(texts.RESTART_WAIT_ROW, {
-        channel: chat.channelName(session.channelId, "notice"),
-        link,
+      const call = session.runningCall;
+      return {
+        channel: session.channelId,
+        thread: session.threadId,
+        title: oneLine(title, TITLE_LIMIT),
         hold,
-      });
+        ...(call !== null && { call: oneLine(call, TITLE_LIMIT) }),
+      };
+    });
+    return {
+      rows,
+      more: named_.length - shown.length,
+      elsewhere: every.length - named_.length,
+      holds: every.map(([, hold]) => hold),
     };
-
-    const lines = await Promise.all(shown.map(([session, hold]) => row(session, hold)));
-    if (named_.length > shown.length) {
-      lines.push(fill(texts.RESTART_WAITS_MORE, { count: named_.length - shown.length }));
-    }
-    if (every.length > named_.length) {
-      lines.push(fill(texts.RESTART_WAITS_ELSEWHERE, { count: every.length - named_.length }));
-    }
-    if (every.some(([, hold]) => hold !== texts.RESTART_HOLD_REPORT)) {
-      // A thread that only waits for a task's report ends by itself: `/stop` stops nothing
-      // there, so the line is left out when no other thread holds the stop.
-      lines.push(texts.RESTART_WAIT_STOP);
-    }
-    return lines.join("\n");
   }
 
   /**
    * Tell the owner their message was not taken because the daemon is stopping, and which
    * threads the stop waits for: only they can answer or `/stop` those. `answers`: the top-level
    * prompt that has no session thread to hold the line, which gets it as a channel line instead.
+   * Nothing for a restart's own prompt that the stop refuses: its mark waits for the next start.
    */
-  async refuseRestarting(ref: ThreadRef, answers?: MessageId): Promise<void> {
+  async refuseRestarting(
+    ref: ThreadRef,
+    answers?: MessageId,
+    resumption?: Resumption,
+  ): Promise<void> {
+    if (resumption !== undefined && this.deps.sessions.draining) return;
     const waits = await this.restartWaits();
     let text: string = texts.RESTARTING;
     if (waits) text = [text, texts.RESTART_WAITS_FOR, waits].join("\n");

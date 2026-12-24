@@ -73,9 +73,12 @@ const versions = held<Versions | undefined>(undefined);
 export const useVersions = versions.use;
 host.onVersions((next) => versions.put(next));
 
-/** The owner's Update of a bot: the main window asks it, and what comes of it is told back in the versions. */
-export const updateBot = (bot: string): void =>
-  void host.actVersions({ is: "update", bot }).catch(() => {});
+/**
+ * The owner's Update of a bot: the main window asks it, and what comes of it is told back in the versions. With `restart`, the
+ * owner's answer to the question about the running work.
+ */
+export const updateBot = (bot: string, restart?: "now" | "wait" | "cancel"): void =>
+  void host.actVersions({ is: "update", bot, ...(restart && { restart }) }).catch(() => {});
 
 /** The owner's Update of the app itself: the main process downloads, checks and swaps it, and tells the state back in the versions. */
 export const updateApp = (): void => void host.actVersions({ is: "update-app" }).catch(() => {});

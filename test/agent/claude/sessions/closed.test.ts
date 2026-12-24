@@ -67,8 +67,8 @@ test("a closed manager holds no thread for a delete", async (t) => {
 });
 
 test("a close in flight already refuses what comes in while it waits", async (t) => {
-  // The flag is set at the top of `closeAll`, not once it is done: the sessions close one after
-  // another, and a listener can run between two of them.
+  // The flag is set at the top of `closeAll`, not once it is done: the closes take a while, and a
+  // listener can run meanwhile.
   const h = memoryHarnessFor(t)();
   h.session(THREAD);
   const closing = h.manager.closeAll();

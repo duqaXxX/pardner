@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { BotVersion, Versions } from "../../../app/host-interface.ts";
+import { names } from "../form/form-page.ts";
 import { problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -368,4 +369,84 @@ test("Notifications has the Updates kind, off with the whole", async () => {
     all.map(([label]) => label),
     ["Notifications", "Waiting for you", "Work done", "Updates"],
   );
+});
+
+// ---- the question an Update raises with work running (#632)
+
+const FIRST = "a1".repeat(32);
+const SECOND = "b2".repeat(32);
+const QUESTION: NonNullable<BotVersion["question"]> = {
+  rows: [
+    {
+      channel: FIRST,
+      thread: "t-1",
+      title: "Fix the login",
+      hold: "a turn is running",
+      call: "Bash: npm test",
+    },
+    { channel: SECOND, thread: "t-2", title: "", hold: "2 shells running" },
+  ],
+  more: 3,
+  unsent: 2,
+};
+
+/** Each paragraph of the question, a call's line broken off. */
+const paragraphs = () =>
+  page.eval<string[]>(
+    "[...document.querySelectorAll('[data-value=restart-question] p')].map((p) => p.innerText)",
+  );
+const cursors = () =>
+  page.eval<string[]>(
+    "[...document.querySelectorAll('[data-value=restart-question] button')].map((b) => getComputedStyle(b).cursor)",
+  );
+
+test("About names every thread of the running work and asks with three buttons, in place of Update", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  await page.emit("link:devices", devices({ rows: [BOT, THIS] }));
+  await names(page, { [FIRST]: "general", [SECOND]: "deploy" });
+  await tell(bot({ question: QUESTION }));
+  await page.until(
+    "document.querySelector('[data-value=restart-question]')?.textContent.includes('#deploy')",
+  );
+  assert.deepEqual(await paragraphs(), [
+    "Restart now?",
+    "#general, Fix the login: a turn is running\nBash: npm test",
+    "#deploy, Session: 2 shells running",
+    "…and 3 more.",
+    "A command cut in the middle may run twice. Restart now cuts what runs when you press it.",
+    "2 messages not sent yet will have to be sent again.",
+  ]);
+  assert.deepEqual(await buttons(), [
+    [
+      "Restart now",
+      "Restart now: 02020202",
+      false,
+      "Cuts the work and resumes it after the restart",
+    ],
+    ["Wait", "Wait: 02020202", false, "Restarts once the work has finished"],
+    ["Cancel", "Cancel: 02020202", false, "Does not restart"],
+  ]);
+  assert.deepEqual(await cursors(), ["pointer", "pointer", "pointer"]);
+  for (const label of ["Restart now", "Wait", "Cancel"]) await press(page, label);
+  await called(page, "actVersions", 3);
+  assert.deepEqual(
+    await asked(page, "actVersions"),
+    ["now", "wait", "cancel"].map((restart) => ({ is: "update", bot: BOT.id, restart })),
+  );
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a bot gone offline with the question up can only be cancelled", async () => {
+  await open(page, "About");
+  await tell(bot({ question: QUESTION, old: true }));
+  await page.until("document.querySelector('[data-value=restart-question] button')");
+  assert.deepEqual(
+    (await buttons()).map(([text, , disabled]) => [text, disabled]),
+    [
+      ["Restart now", true],
+      ["Wait", true],
+      ["Cancel", false],
+    ],
+  );
+  assert.deepEqual(await cursors(), ["default", "default", "pointer"]);
 });

@@ -146,9 +146,10 @@ export function threadStop(
   talk: Talk,
 ): (ref: ThreadRef, session: ThreadSession, aborted: number, quiet?: boolean) => Promise<boolean> {
   return async (ref, session, aborted, quiet = false) => {
-    const stopped = folded(await session.stop(), aborted);
+    let stopped = folded(await session.stop(), aborted);
     // The answer goes under the ending and turn-end message of the reply the stop cut short.
     if (stopped) await session.stopLanded();
+    stopped = await deps.sessions.giveUp(session, stopped, quiet);
     if (stopped !== null && !quiet) {
       const said = stopped
         ? stoppedText(session.goal, deps, session.takeStopEnds())
@@ -637,7 +638,7 @@ export function wordFlow(
         } else if (command.action === "update") {
           await pardner.update(channel, answers);
         } else {
-          await pardner.restart(channel, answers);
+          await pardner.restart(ref, answers);
         }
         return;
       case "resume":

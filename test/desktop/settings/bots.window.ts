@@ -138,6 +138,36 @@ test("a bot with an update shows Update from and to under its four lines, and th
   assert.deepEqual(await texts(page, ".pd-devices-bot button"), ["Update", "Edit…", "Remove"]);
 });
 
+test("an Update that found work running asks on the bot's card, its Update button gone until it is answered", async () => {
+  await listed(NOTED);
+  await windows();
+  const rows = [{ channel: id(7), thread: "t-1", title: "Fix", hold: "a turn is running" }];
+  await tell(version({ newer: "0.18.0", question: { rows } }));
+  await page.until("document.querySelector('[data-value=restart-question]')");
+  assert.deepEqual(await texts(page, ".pd-devices-bot button"), [
+    "Restart now",
+    "Wait",
+    "Cancel",
+    "Edit…",
+    "Remove",
+  ]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the question names its bot by the card's own name, the pairing label of a bot not seen yet included", async () => {
+  await shown(page, "Bots", devices());
+  await windows();
+  const rows = [{ channel: id(7), thread: "t-1", title: "Fix", hold: "a turn is running" }];
+  await tell(version({ newer: "0.18.0", question: { rows } }));
+  await page.until("document.querySelector('[data-value=restart-question]')");
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('[data-value=restart-question] button')].map((b) => b.ariaLabel)",
+    ),
+    ["Restart now: Helper", "Wait: Helper", "Cancel: Helper"],
+  );
+});
+
 test("a bot whose copy runs a relay says it in one short sentence, with the command as code", async () => {
   await listed(NOTED);
   await windows();

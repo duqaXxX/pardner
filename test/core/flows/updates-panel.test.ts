@@ -1,14 +1,19 @@
 /**
  * The Updates panel's read (`ChatInbound.panelUpdates`): what this daemon runs, the newest version
- * its last check found and where an update stands, answered from memory. It runs no npm, so the
+ * its last check found and where an update stands. It runs no npm, so the
  * host's slow questions are never asked; the answer to the owner's click is `update-panel.test.ts`.
  */
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { UpdatesPanel } from "../../../src/chat/seam.ts";
 import { buildFlows } from "../../../src/core/flows/flows.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { Updates } from "../../../src/core/updates.ts";
+import { AsyncEvent } from "../../support/fake-clock.ts";
+import { OWNER } from "../../support/memory-chat.ts";
+import { call, hold, type PlainAgent, say } from "../../support/plain-agent.ts";
 import { FAKE_BY_HAND, FakeUpdatesHost } from "../../support/updates.ts";
 import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
 
@@ -278,4 +283,79 @@ test("a read while the declaration is being read shows no newer version, and an 
   const after = await read();
   assert.equal(after.newer, "0.3.1");
   assert.deepEqual(after.declaration, { version: "0.3.1", kind: "none" });
+});
+
+// ---- what a restart would cut (#632)
+
+/** A thread of `channel` whose turn has begun and waits in the agent until the world closes. */
+async function atWork(world: MessagesWorld, channel = world.channel) {
+  const owner = world.chat.as(OWNER);
+  const { ref } = await owner.says(channel, "one");
+  await world.settle();
+  (world.agent as PlainAgent).next(say("on it"), hold());
+  await owner.says(channel, "go on", { thread: ref.thread });
+  await world.settle();
+  return ref;
+}
+
+/** A second channel, on a folder of its own. */
+function otherChannel(world: MessagesWorld): string {
+  const channel = world.chat.openChannel("other");
+  const folder = join(world.folder, "other");
+  mkdirSync(folder);
+  world.state.bind(channel, folder);
+  return channel;
+}
+
+test("with work running the read carries a row per thread of every channel, and what is not sent", async (t) => {
+  const { world, read } = await reading(t);
+  const here = await atWork(world);
+  const there = await atWork(world, otherChannel(world));
+  await world.says("and then this", here.thread);
+  await world.settle();
+  assert.deepEqual((await read()).work, {
+    rows: [
+      { channel: here.channel, thread: here.thread, title: "one", hold: texts.RESTART_HOLD_TURN },
+      {
+        channel: there.channel,
+        thread: there.thread,
+        title: "one",
+        hold: texts.RESTART_HOLD_TURN,
+      },
+    ],
+    unsent: 1,
+  });
+});
+
+test("a row carries the call that runs, and `unsent` is left out when nothing is queued", async (t) => {
+  const { world, read } = await reading(t);
+  const ref = await world.opened("one");
+  const runs = new AsyncEvent();
+  (world.agent as PlainAgent).next(
+    call("run", { line: "npm test" }, { permission: true, asksAfter: runs.wait() }),
+  );
+  await world.says("run the tests", ref.thread);
+  await world.settle();
+  try {
+    const work = (await read()).work;
+    assert.equal(work?.rows.length, 1);
+    assert.match(work?.rows[0]?.call ?? "", /npm test/);
+    assert.ok(work !== undefined && !("unsent" in work));
+  } finally {
+    runs.set();
+  }
+});
+
+test("with nothing running, or once a stop waits, the read carries no `work`", async (t) => {
+  const { world, read } = await reading(t);
+  await world.opened("one");
+  assert.ok(!("work" in (await read())));
+  await atWork(world);
+  assert.ok("work" in (await read()));
+  const cut = new AbortController();
+  const drain = world.sessions.drain(cut.signal);
+  await world.settle();
+  assert.ok(!("work" in (await read())), "an update is refused then: there is nothing to ask");
+  cut.abort();
+  await drain;
 });
