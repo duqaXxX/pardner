@@ -5,7 +5,7 @@
 import { type BotsPresence, isAway } from "../presence.ts";
 import type { Hex } from "../reading/ids.ts";
 import { type Message, refOf } from "../reading/message.ts";
-import { botName, botPictures, senderName } from "../reading/naming.ts";
+import { botDescription, botName, botPictures, senderName } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
 import { awaitsBot, type Thread } from "../reading/thread.ts";
 import { isBot } from "./grouping.ts";
@@ -15,6 +15,8 @@ export interface Sender {
   readonly name: string;
   readonly pictures: readonly Uint8Array[];
   readonly bot: boolean;
+  /** A bot's description, if its owner gave it one. */
+  readonly description?: string | undefined;
   /** The `@name` a prompt opens with. */
   readonly mention?: string;
 }
@@ -24,6 +26,7 @@ export const senderOf = (id: Hex, reading: ReadingState): Sender => ({
   name: senderName(id, reading),
   pictures: botPictures(id, reading),
   bot: isBot(id, reading),
+  description: botDescription(id, reading),
 });
 
 /** Whether two readings of a sender draw the same: the pictures are a new list at each call, so its elements are compared. */
@@ -33,6 +36,7 @@ export const sameSender = (a: Sender | undefined, b: Sender | undefined): boolea
     b !== undefined &&
     a.name === b.name &&
     a.bot === b.bot &&
+    a.description === b.description &&
     a.mention === b.mention &&
     a.pictures.length === b.pictures.length &&
     a.pictures.every((picture, at) => picture === b.pictures[at]));

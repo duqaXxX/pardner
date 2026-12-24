@@ -565,11 +565,6 @@
   max-height: 504px;
   margin: 6px 0;
   padding: 12px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
-  box-shadow: 0 6px 20px var(--color-composer-shadow);
-  color: var(--color-text);
   font-size: 14px;
   font-weight: 400;
   line-height: 22px;

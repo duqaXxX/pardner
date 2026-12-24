@@ -338,14 +338,14 @@ test("the detail opens the request's card under it, with the command whole and s
   assert.deepEqual(await opened(), [], "Escape opened nothing");
 });
 
-test("Escape after a selection in the popover's card closes the popover and is taken, so the frame keeps its panel", async () => {
+test("Escape after a selection in the popover's card closes the popover, and the frame keeps its panel", async () => {
   await rows(waiting(bash(LONG)));
   await page.click(`${DETAIL} .pd-board-subject bdi`);
   await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
   await frames(page);
-  // What the frame's listener on the window sees of an Escape: whether it was taken.
+  // What the frame's listener on the window reads at an Escape: an open `auto` popover, whose key it is.
   await page.eval(
-    `(globalThis.__taken = [], window.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.__taken.push(e.defaultPrevented); }))`,
+    `(globalThis.__open = [], window.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.__open.push(document.querySelector('[popover="auto"]:popover-open') !== null); }))`,
   );
   // A drag over the command's words selects them and leaves the keyboard on the body.
   const mono = await box(`${POPOVER} .pd-card-lines`);
@@ -366,7 +366,7 @@ test("Escape after a selection in the popover's card closes the popover and is t
     ),
     false,
   );
-  assert.deepEqual(await page.eval("globalThis.__taken"), [true]);
+  assert.deepEqual(await page.eval("globalThis.__open"), [true]);
 });
 
 test("the popover stands under the detail it was opened from, or over it where there is no room", async () => {

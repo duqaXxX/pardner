@@ -6,6 +6,7 @@
 .pd-msg {
   display: flex;
   gap: 12px;
+  anchor-scope: --pd-who;
 }
 
 .pd-msg-mark {
@@ -59,6 +60,49 @@
   font-weight: 600;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
+}
+
+/* The mark and the name of a bot with a description are buttons that open its card, and look as they do without one. */
+.pd-who {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+.pd-who-mark {
+  display: flex;
+  anchor-name: --pd-who;
+}
+
+/* It opens under the mark, and above it where the window ends; its `display` is the popover's own while it is closed. */
+.pd-who-card {
+  position-anchor: --pd-who;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  width: 280px;
+  margin: 4px 0;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+
+.pd-who-card:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pd-who-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pd-who-card-name {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .pd-msg-time {

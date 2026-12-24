@@ -16,6 +16,7 @@ import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import { botName } from "../../../app/pages/shared/reading/naming.ts";
 import {
   setBotAvatars,
+  setBotCards,
   setBotNames,
   setOwn,
   takeNames,
@@ -182,6 +183,8 @@ test("the same reading gives the same senders, a new name, picture or kind does 
   assert.ok(!sameSenders(before, of(renamed)), "the mention and the summary's bot");
   const drawn = setBotAvatars(talk.state, new Map([[BOT_ID, filled(1, 4)]]));
   assert.ok(!sameSenders(before, of(drawn)), "the bot's picture");
+  const described = setBotCards(talk.state, new Map([[BOT_ID, { description: "Writes docs." }]]));
+  assert.ok(!sameSenders(before, of(described)), "the bot's description");
 });
 
 test("the senders of what stands under a typed word are read too, and only there", () => {

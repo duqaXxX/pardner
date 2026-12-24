@@ -698,6 +698,32 @@ test("the session settings and the task list open above the keyboard", async () 
   await clean();
 });
 
+test("a bot's card opens above its mark while the keyboard is up", async () => {
+  await open();
+  await tap(".phone-tile");
+  await tap(`[data-thread="${RUNNING}"]`);
+  await on("thread");
+  await page.emit("link:reading", {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot: filled(4, 32),
+      profile: { name: "bruno", card: { description: "Writes docs." } },
+    } as unknown as Json,
+  });
+  await until("main:not([inert]) button.pd-msg-name");
+  await keyboard(470);
+  await tap("button.pd-msg-name");
+  await until("main:not([inert]) .pd-who-card:popover-open");
+  const mark = await rect("main:not([inert]) .pd-who-mark");
+  const card = await rect("main:not([inert]) .pd-who-card");
+  assert.ok(
+    card.top >= 0 && card.bottom <= mark.top,
+    `${card.top} to ${card.bottom}, mark ${mark.top}`,
+  );
+  await clean();
+});
+
 /** A paired page with the extra sessions, its history read from a link that answers no page. */
 async function openAll(
   floor: number | null = null,

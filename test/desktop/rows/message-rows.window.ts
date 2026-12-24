@@ -94,6 +94,20 @@ test("a joined message has no mark, name or time, and keeps the text's column", 
   assert.equal(lefts[0], lefts[1]);
 });
 
+test("only a bot with a description, on a message with a head, opens a card", async () => {
+  const description = "Writes docs.";
+  await draw(page, [
+    person("one", { description }),
+    bot(botText("two"), { description }),
+    bot(botText("three"), { description, joins: true }),
+    bot(botText("four")),
+  ]);
+  assert.equal(await count(page, ".pd-who-card"), 1);
+  assert.equal(await count(page, "button.pd-who"), 2, "the mark and the name");
+  assert.equal(await count(page, "bdi.pd-msg-name"), 2);
+  assert.deepEqual(await problems(page), []);
+});
+
 test("a person's mark is a circle and a bot's a rounded square in the agent's colours, a bot with no profile too", async () => {
   // A bot whose profile is not read yet is a bot by the device log (#106).
   const reading = setOwn(emptyReading(), new Set(), new Set([hexOf(BOT, 32)]));

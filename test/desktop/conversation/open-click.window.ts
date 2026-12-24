@@ -9,6 +9,7 @@ import type { Fixtures } from "../fake-host.ts";
 import { fileView } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { profile } from "../thread/page.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { frames } from "../window/shell.ts";
@@ -399,6 +400,60 @@ test("a message with no thread opens nothing and its block shows no pointing han
   assert.deepEqual(await chosen(), []);
   assert.equal(await page.style(block(alone), "cursor"), "auto");
   assert.equal(await page.style(block(said), "cursor"), "pointer");
+});
+
+// MARK: a bot's card
+
+/** A text of the bot's with a reply under it, in a column that has read the bot's profile. */
+async function ofBot(description?: string) {
+  const talk = emptied();
+  const said = talk.said(MORE, BOT);
+  talk.put(1, ALICE, { markdown: "Yes." }, { thread: said });
+  await column(page, talk);
+  const card = description === undefined ? true : { description };
+  await page.emit("link:reading", profile("atlas", undefined, undefined, undefined, card));
+  await page.until(`document.querySelector(".pd-msg-name").textContent === "atlas"`);
+  await frames(page);
+  return said;
+}
+
+test("a click on a described bot's name or mark opens its card under the mark, and no thread", async () => {
+  const said = await ofBot("Writes and checks the docs.");
+  const b = block(said);
+  const open = `${b} .pd-who-card:popover-open`;
+  for (const [what, offset] of [
+    [`${b} .pd-msg-name`, 3],
+    [`${b} .pd-who-mark`, 8],
+  ] as const) {
+    assert.equal(await page.style(what, "cursor"), "pointer", what);
+    await press(page, await inside(page, what, offset));
+    await page.until(has(open));
+    assert.equal(await page.text(`${open} .pd-who-card-name`), "atlas");
+    assert.equal(await page.text(`${open} .pd-who-card-text`), "Writes and checks the docs.");
+    const mark = await rect(page, `${b} .pd-who-mark`);
+    const card = await rect(page, open);
+    assert.ok(card.top >= mark.bottom, "under the mark");
+    assert.ok(Math.abs(card.left - mark.left) < 1, "from the mark's left edge");
+    assert.equal((await rect(page, `${open} .pd-avatar`)).width, 64);
+    // The name, which the card does not cover, closes it again.
+    await press(page, await inside(page, `${b} .pd-msg-name`, 3));
+    await page.until(`!${has(open)}`);
+    assert.equal(await count(page, `${b} .pd-who-card *`), 0, "nothing drawn while closed");
+  }
+  // Escape closes it too.
+  await press(page, await inside(page, `${b} .pd-msg-name`, 3));
+  await page.until(has(open));
+  await page.press("Escape");
+  await page.until(`!${has(open)}`);
+  assert.deepEqual(await chosen(), []);
+  assert.deepEqual(await problems(), []);
+});
+
+test("a bot with no description has no card, and its name and mark keep the arrow", async () => {
+  const b = block(await ofBot());
+  assert.equal(await count(page, ".pd-who, .pd-who-card"), 0);
+  for (const what of [`${b} .pd-msg-name`, `${b} .pd-avatar`])
+    assert.equal(await page.style(what, "cursor"), "auto", what);
 });
 
 // MARK: the hand

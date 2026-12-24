@@ -3,7 +3,7 @@
  * mark, name and time, then its text, read as Markdown whoever wrote it. The holder gives what the reading says of the sender, so that it
  * can keep a row until one of them changes. Every name and text reaches the page as a React child or an attribute value.
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Avatar } from "../avatar.tsx";
 import { showsFiles } from "../files/rules.ts";
 import { Runs } from "../markdown/inline.tsx";
@@ -13,12 +13,15 @@ import { refKey } from "../reading/ids.ts";
 import type { Message } from "../reading/message.ts";
 import { time as clock, dateTime, shownText, unreadableWords, worked } from "../reading/naming.ts";
 import { type AnswerGroup, shownOf } from "../reading/thread.ts";
+import { WhoCard } from "./who-card.tsx";
 import "./message.css";
 
 export interface BlockProps {
   name: string;
   pictures?: readonly Uint8Array[] | undefined;
   bot: boolean;
+  /** The description the owner gave this bot: with one, its mark and its name open its card. */
+  description?: string | undefined;
   /** Milliseconds since the epoch. */
   time: number;
   /** The length of the work this bot's reply ended. */
@@ -34,16 +37,40 @@ export interface BlockProps {
 
 /** A sender's mark beside a column that starts with its name and time. */
 export function Block(props: BlockProps) {
-  const { name, pictures, bot, time, duration, joins, thread, writing, children } = props;
+  const { name, pictures, bot, description, time, duration, joins, thread, writing, children } =
+    props;
+  const id = useId();
+  const card = !joins && bot && description !== undefined ? description : undefined;
+  const mark = <Avatar name={name} pictures={pictures} bot={bot} size={thread ? 32 : 36} />;
   return (
     <div className={thread ? "pd-msg pd-msg-thread" : "pd-msg"}>
       <div className="pd-msg-mark">
-        {!joins && <Avatar name={name} pictures={pictures} bot={bot} size={thread ? 32 : 36} />}
+        {!joins &&
+          (card === undefined ? (
+            mark
+          ) : (
+            // The name beside it is the keyboard's way to the same card.
+            <button
+              type="button"
+              className="pd-who pd-who-mark"
+              popoverTarget={id}
+              tabIndex={-1}
+              aria-hidden="true"
+            >
+              {mark}
+            </button>
+          ))}
       </div>
       <div className="pd-msg-column">
         {!joins && (
           <div className="pd-msg-head">
-            <bdi className="pd-msg-name">{name}</bdi>
+            {card === undefined ? (
+              <bdi className="pd-msg-name">{name}</bdi>
+            ) : (
+              <button type="button" className="pd-who pd-msg-name" popoverTarget={id}>
+                <bdi>{name}</bdi>
+              </button>
+            )}
             {thread && bot && <span className="pd-bot-badge">Bot</span>}
             <span className="pd-msg-time" title={dateTime(time)}>
               {clock(time)}
@@ -54,6 +81,7 @@ export function Block(props: BlockProps) {
         )}
         {children}
       </div>
+      {card !== undefined && <WhoCard id={id} name={name} pictures={pictures} description={card} />}
     </div>
   );
 }

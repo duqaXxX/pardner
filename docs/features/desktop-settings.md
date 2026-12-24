@@ -149,7 +149,7 @@ and when its window takes the focus again, so no line shows before a first notif
 - The picture is chosen or dropped as the profile's is, saved when it is made, and fits your profile picture's
   limit (256 pixels and 65,536 bytes at most) with a bot that stores it; with an older one it is a PNG of 256 pixels at most. `Remove picture` goes back to the bot's icon, else its initial.
 - The bot stores all three on its machine and writes them in its profile, so your other Macs show
-  them too, and your iPhone shows the name and the picture. The fields you changed go to the bot through the hidden channel the panels use, encrypted like any
+  them too, and your iPhone shows the name, the picture and, on [the bot's card](desktop-conversation.md#the-electron-app-opens-a-card-with-a-bots-description-from-its-name-or-picture), the description. The fields you changed go to the bot through the hidden channel the panels use, encrypted like any
   message; with the bot off, the request waits and this Mac shows your edit at once. What you had set on this Mac
   before the bot could store it is sent to the bot, and the first request the bot reads wins.
 - With a bot older than this, the three stay on this Mac, and the picture's hint starts with

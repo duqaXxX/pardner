@@ -101,8 +101,9 @@ export function Answered({
         const message = content.is === "message" ? content.message : content.first;
         if (isRunLine(thread, message))
           return message.sessionText?.is === "run" && <RunLine at={message.sessionText.at} />;
-        const { name, pictures, bot, mention } = senders.by.get(message.key) as Sender;
-        const row = { message, name, pictures, bot, mention, duration };
+        const sender = senders.by.get(message.key) as Sender;
+        const { bot } = sender;
+        const row = { message, ...sender, duration };
         return content.is === "unreadable" ? (
           <UnreadableRow {...row} count={content.count} />
         ) : (

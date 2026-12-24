@@ -185,6 +185,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           name={sender.name}
           pictures={sender.pictures}
           bot={sender.bot}
+          description={sender.description}
           mention={sender.mention}
           joins={joins}
           tinted={selected}
