@@ -8,7 +8,12 @@
  */
 import { randomBytes } from "node:crypto";
 import type { PermissionAnswer, Question, QuestionAnswer } from "../agent/seam.ts";
+import type { MessageId, ThreadChat } from "../chat/seam.ts";
+import { getLogger } from "../log.ts";
+import { errorName } from "../values.ts";
 import { DENY_MESSAGE, SKIP_MESSAGE } from "./texts.ts";
+
+export const logger = getLogger("pardner.core.requests");
 
 /** What the owner chose, before it is turned into the answer the agent takes. */
 export type Outcome =
@@ -62,6 +67,39 @@ export function answerOf(
   if (typed) labels = question.multiSelect ? [...labels, typed] : [typed];
   if (labels.length === 0) return null;
   return question.multiSelect ? labels : (labels[0] as string);
+}
+
+/**
+ * Writes the owner's answers on the request that asked, which then has nothing left to press, and
+ * `forget`s it for the crash repair. A chat that refuses gets it removed (`remove`): it must not
+ * keep controls that no longer work. `where` names the thread in the log.
+ */
+export async function keepAnswersOn(
+  thread: Pick<ThreadChat, "keepAnswers">,
+  message: MessageId,
+  questions: readonly Question[],
+  answers: Readonly<Record<string, string | readonly string[]>>,
+  request: {
+    readonly remove: () => Promise<void>;
+    readonly forget: () => void;
+    readonly where: string;
+  },
+): Promise<void> {
+  try {
+    await thread.keepAnswers(message, questions, answers);
+  } catch (error) {
+    logger.warning(`could not record an answer in ${request.where}: ${errorName(error)}`);
+    await request.remove();
+    return;
+  }
+  // Outside the try above: a failed write here must never remove a message just rewritten.
+  try {
+    request.forget();
+  } catch (error) {
+    logger.warning(
+      `could not clear an answered request from state.json in ${request.where}: ${errorName(error)}`,
+    );
+  }
 }
 
 /** One request waiting for the owner. */

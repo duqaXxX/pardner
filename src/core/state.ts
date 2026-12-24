@@ -1,7 +1,8 @@
 /**
  * The daemon's only written file: per channel, its bound directory (kept, with `unbound`, after `/unbind`); per thread within it, the folder it was opened in, its session id, bypass switch,
- * effort level and advisor, and until its session id is stored the start its first message chose; at its top, the version of the update the owner was last told of and the message
- * a restart asked from the chat leaves to rewrite. A file names the agent and the chat it was
+ * effort level and advisor, and until its session id is stored the start its first message chose; at its top, the version of the update the owner was last told of, the message
+ * a restart asked from the chat leaves to rewrite, the card of the question before a restart while it can be answered, and the id of
+ * the process whose stop waits for the running work. A file names the agent and the chat it was
  * written for (version 3), since a session id and a thread's name mean nothing to others.
  */
 import { randomBytes } from "node:crypto";
@@ -18,6 +19,9 @@ export const logger = getLogger("pardner.core.state");
 // A thread with no session id that was opened longer ago than this never finished its first
 // turn: `prune` drops it. When it was opened is the chat's to say (`ChatProvider.openedAt`).
 export const ONE_DAY = 24 * 60 * 60;
+
+/** The version of `state.json` this daemon writes and reads. */
+const STATE_VERSION = 3;
 
 /** When a thread was opened, in epoch seconds; null when the chat cannot tell. */
 export type OpenedAt = (ref: ThreadRef) => number | null;
@@ -151,6 +155,25 @@ export interface ThreadState {
   // never content; null for any other thread, and in a file without it; removed when the
   // thread's session id is stored.
   readonly start: Choice | null;
+  // What a restart cut of the thread's work, from the stop that wrote it to the prompt that takes it
+  // up, or to what drops it (#632). Ids, counts and words, never content; on disk `restart`, written
+  // only when set; null in a file without it.
+  readonly restart: RestartMark | null;
+}
+
+/** What a restart cut in one thread (`ThreadState.restart`). */
+export interface RestartMark {
+  /** The background work that ended with the process, by kind (`1 shell · 2 agents`); empty with none. */
+  readonly tasks: string;
+  /** The messages whose prompts the cut turn held; none when only background work was cut. */
+  readonly prompts: readonly string[];
+  /** The devices whose prompts made the thread work, as the chat names them (`ChatProvider.origins`). */
+  readonly origins: readonly string[];
+  /**
+   * Set when the session was in plan mode, with the bypass that waited for the plan's approval:
+   * the owner's own, the folder's, or none.
+   */
+  readonly plan: { readonly bypass: "owner" | "folder" | null } | null;
 }
 
 /** A rewind's cut waiting for its prompt: the prompt it is at, and the agent's token for it. */
@@ -193,6 +216,7 @@ export function threadState(
     terminalsAllowed: [],
     titlePublished: false,
     start: null,
+    restart: null,
     ...fields,
   };
 }
@@ -230,6 +254,16 @@ export interface RestartNotice {
   readonly channel: string;
   readonly message: string;
   readonly version: string | null;
+}
+
+/**
+ * The card of the question before a restart while it can still be answered: a request in a thread
+ * that may have no entry, which a start after a crash withdraws.
+ */
+export interface RestartCard {
+  readonly channel: string;
+  readonly thread: string;
+  readonly message: string;
 }
 
 /** A part of the file has the wrong shape; the message becomes the detail of a `StateError`. */
@@ -285,6 +319,22 @@ function parsePendingCut(value: unknown): PendingCut | null {
   return { at, token };
 }
 
+/** A thread's `restart`; one that is not whole is read as none. */
+function parseRestartMark(value: unknown): RestartMark | null {
+  if (!isRaw(value)) return null;
+  const { tasks, prompts, origins, plan } = value;
+  if (typeof tasks !== "string" || !Array.isArray(prompts) || !Array.isArray(origins)) return null;
+  const bypass = isRaw(plan) ? plan.bypass : null;
+  return {
+    tasks,
+    prompts: stringList(prompts),
+    origins: stringList(origins),
+    plan: isRaw(plan)
+      ? { bypass: bypass === "owner" || bypass === "folder" ? bypass : null }
+      : null,
+  };
+}
+
 /** The restart notice a file holds; one that is not whole is read as none, as `update_notice` is. */
 function parseRestartNotice(value: unknown): RestartNotice | null {
   if (!isRaw(value)) return null;
@@ -292,6 +342,19 @@ function parseRestartNotice(value: unknown): RestartNotice | null {
   if (typeof channel !== "string" || typeof message !== "string") return null;
   if (version !== null && typeof version !== "string") return null;
   return { channel, message, version };
+}
+
+/** The restart card a file holds; one that is not whole is read as none. */
+function parseRestartCard(value: unknown): RestartCard | null {
+  if (!isRaw(value)) return null;
+  const { channel, thread, message } = value;
+  if (typeof channel !== "string" || typeof thread !== "string") return null;
+  return typeof message === "string" ? { channel, thread, message } : null;
+}
+
+/** A process id as the file holds it; anything else reads as none. */
+function processId(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 const STATUS_WORDS: ReadonlySet<unknown> = new Set<SessionStatus>([
@@ -365,6 +428,7 @@ export function parseThread(raw: Raw): ThreadState {
     terminalsAllowed: stringList(raw.terminals_allowed),
     titlePublished: raw.title_published === true,
     start: parseDefaults(raw.start),
+    restart: parseRestartMark(raw.restart),
   };
 }
 
@@ -420,6 +484,43 @@ function parseChannels(raw: Raw): Map<string, ChannelRecord> {
   }
   return channels;
 }
+
+/**
+ * What a restart would cut, read by a process other than the daemon from its file: the threads
+ * with work (the root's status is kept while it is working or waiting), `waiting` of them on the
+ * owner, and the id of the process whose stop already waits for the work (`StateStore.waitingPid`).
+ * A missing or unreadable file counts none.
+ */
+export function threadsAtWork(path: string): {
+  readonly atWork: number;
+  readonly waiting: number;
+  readonly waitingPid: number | null;
+} {
+  let threads: ThreadState[] = [];
+  let waitingPid: number | null = null;
+  try {
+    const raw = asRaw(JSON.parse(fs.readFileSync(path, "utf8")), "the file");
+    if (raw.version === STATE_VERSION) {
+      waitingPid = processId(raw.waiting_pid);
+      threads = [...parseChannels(raw).values()].flatMap((channel) => [
+        ...channel.threads.values(),
+      ]);
+    }
+  } catch {
+    // The daemon that owns the file says what is wrong with it; here it only means no question.
+  }
+  // A status kept beside an ended one is owed to the crash repair alone: that thread has ended.
+  const statuses = threads.filter((thread) => thread.ended === null).map((thread) => thread.status);
+  return {
+    atWork: statuses.filter((status) => status !== null).length,
+    waiting: statuses.filter((status) => status === "waiting").length,
+    waitingPid,
+  };
+}
+
+/** Whether the stop of the daemon that runs as `pid` already waits for its work, in what `threadsAtWork` read: one more SIGTERM would cut it. */
+export const stopWaits = (found: { waitingPid: number | null }, pid: number | null): boolean =>
+  pid !== null && found.waitingPid === pid;
 
 /**
  * What the session index (the chat's sessions page) and the channels' line show of `threads`: a write that
@@ -484,13 +585,22 @@ export class StateStore {
   // session one holds, or a root's status: what the session index is built from. It is
   // given the (channelId, threadId) of each thread the write touched. Never while loading.
   onSessionsChange: SessionsChange | null = null;
-  // The version of the update the owner was last told of: a top-level key beside
-  // `channels`, absent until one was told. Additive like `bypass_off`, so the file stays at its
-  // version and code that does not know the key ignores it.
-  private told: string | null = null;
-  // The message the next start rewrites, a second top-level key of the same kind:
-  // absent unless the daemon asked its own stop from the chat.
-  private restarted: RestartNotice | null = null;
+  // The top-level keys beside `channels`, each absent from the file while null. Additive like
+  // `bypass_off`, so the file stays at its version and code that does not know one ignores it.
+  private readonly top: {
+    /** The version of the update the owner was last told of (`update_notice`). */
+    told: string | null;
+    /** The message the next start rewrites (`restart_notice`): only after a stop asked from the chat. */
+    restarted: RestartNotice | null;
+    /** The restart card that can still be answered (`restart_card`). */
+    card: RestartCard | null;
+    /**
+     * The id of the process whose stop waits for the work (`waiting_pid`). Read by `pardner service
+     * restart`, `pardner update` and another instance's update, which compare it with the process
+     * that runs, so one left by a process that ended says nothing.
+     */
+    waitingPid: number | null;
+  } = { told: null, restarted: null, card: null, waitingPid: null };
 
   constructor(path: string, options: StateStoreOptions) {
     this.path = path;
@@ -502,30 +612,22 @@ export class StateStore {
 
   /** The version of the update the owner was last told of; null when none was. */
   get updateNotice(): string | null {
-    return this.told;
+    return this.top.told;
   }
 
   /** Remembers that the owner was told of `version`; no session changes, so the index is not told. */
   setUpdateNotice(version: string): void {
-    if (this.told === version) return;
-    const before = this.told;
-    this.told = version;
-    try {
-      this.save();
-    } catch (error) {
-      this.told = before;
-      throw error;
-    }
+    this.setTop("told", version);
   }
 
   /** The message to rewrite on the next start; null when the last stop was not asked from a chat. */
   get restartNotice(): RestartNotice | null {
-    return this.restarted;
+    return this.top.restarted;
   }
 
   /** Remembers the message the next start rewrites; throws when the file cannot be written. */
   setRestartNotice(notice: RestartNotice): void {
-    this.changeRestartNotice(notice);
+    this.setTop("restarted", notice);
   }
 
   /**
@@ -533,20 +635,45 @@ export class StateStore {
    * its own, which stays. Throws when the file cannot be written.
    */
   clearRestartNotice(notice: RestartNotice): void {
-    const kept = this.restarted;
+    const kept = this.top.restarted;
     if (kept === null || kept.channel !== notice.channel || kept.message !== notice.message) return;
-    this.changeRestartNotice(null);
+    this.setTop("restarted", null);
   }
 
-  /** No session changes, so the index is not told. */
-  private changeRestartNotice(notice: RestartNotice | null): void {
-    if (this.restarted === null && notice === null) return;
-    const before = this.restarted;
-    this.restarted = notice;
+  /** The restart card still open, or left open by a process that ended; null with none. */
+  get restartCard(): RestartCard | null {
+    return this.top.card;
+  }
+
+  /** Remembers the restart card just posted; throws when the file cannot be written. */
+  setRestartCard(card: RestartCard): void {
+    this.setTop("card", card);
+  }
+
+  /** Forgets the card shown by `message`, and only while it is the one kept: a newer card stays. */
+  clearRestartCard(message: string): void {
+    if (this.top.card?.message === message) this.setTop("card", null);
+  }
+
+  /** The id of the process whose stop waits for the running work, as last written. */
+  get waitingPid(): number | null {
+    return this.top.waitingPid;
+  }
+
+  /** Written when a stop's wait begins, and cleared by the next start; throws when the file cannot be written. */
+  setWaitingPid(pid: number | null): void {
+    this.setTop("waitingPid", pid);
+  }
+
+  /** One top-level key: written, or left as it was when the write fails. No session changes, so the index is not told. */
+  private setTop<K extends keyof StateStore["top"]>(key: K, value: StateStore["top"][K]): void {
+    const before = this.top[key];
+    if (before === value) return;
+    this.top[key] = value;
     try {
       this.save();
     } catch (error) {
-      this.restarted = before;
+      this.top[key] = before;
       throw error;
     }
   }
@@ -619,6 +746,7 @@ export class StateStore {
     const channel = this.channelsById.get(channelId);
     if (channel === undefined) return;
     this.channelsById.delete(channelId);
+    if (this.top.card?.channel === channelId) this.top.card = null;
     this.save();
     this.announce(
       [...channel.threads.keys()].map(
@@ -744,6 +872,25 @@ export class StateStore {
     if (current !== null && !current.titlePublished) {
       this.setThread(channelId, threadId, { ...current, titlePublished: true });
     }
+  }
+
+  /**
+   * Keep, or with null drop, what a restart cut in each thread, all in one write: a process killed
+   * meanwhile leaves every mark or none. A thread with no entry is skipped.
+   */
+  setRestartMarks(
+    marks: readonly (readonly [channelId: string, threadId: string, mark: RestartMark | null])[],
+  ): void {
+    let changed = false;
+    for (const [channelId, threadId, restart] of marks) {
+      const channel = this.channelsById.get(channelId);
+      const current = channel?.threads.get(threadId);
+      if (!channel || !current || (current.restart === null && restart === null)) continue;
+      const threads = new Map([...channel.threads, [threadId, { ...current, restart }]]);
+      this.channelsById.set(channelId, { ...channel, threads });
+      changed = true;
+    }
+    if (changed) this.save();
   }
 
   /** Record the cut a rewind left waiting, or that none waits; a no-op for an unknown thread. */
@@ -1010,11 +1157,13 @@ export class StateStore {
       const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
       const raw = asRaw(JSON.parse(text), "the file");
       const version = raw.version;
-      if (version === 3) {
+      if (version === STATE_VERSION) {
         this.checkModules(requiredString(raw, "agent"), requiredString(raw, "chat"));
         channels = parseChannels(raw);
-        this.told = stringOrNull(raw.update_notice);
-        this.restarted = parseRestartNotice(raw.restart_notice);
+        this.top.told = stringOrNull(raw.update_notice);
+        this.top.restarted = parseRestartNotice(raw.restart_notice);
+        this.top.card = parseRestartCard(raw.restart_card);
+        this.top.waitingPid = processId(raw.waiting_pid);
       } else if (version === undefined || version === 1 || version === 2) {
         throw new StateError(
           `${this.path} was written by an older version (${
@@ -1066,20 +1215,27 @@ export class StateStore {
    * with the file already renamed into place.
    */
   private write(channels: ReadonlyMap<string, ChannelRecord>): void {
+    const { told, restarted, card, waitingPid } = this.top;
     const data = {
-      version: 3,
+      version: STATE_VERSION,
       agent: this.modules.agent,
       chat: this.modules.chat,
-      ...(this.told === null ? {} : { update_notice: this.told }),
-      ...(this.restarted === null
+      ...(told === null ? {} : { update_notice: told }),
+      ...(restarted === null
         ? {}
         : {
             restart_notice: {
-              channel: this.restarted.channel,
-              message: this.restarted.message,
-              version: this.restarted.version,
+              channel: restarted.channel,
+              message: restarted.message,
+              version: restarted.version,
             },
           }),
+      ...(card === null
+        ? {}
+        : {
+            restart_card: { channel: card.channel, thread: card.thread, message: card.message },
+          }),
+      ...(waitingPid === null ? {} : { waiting_pid: waitingPid }),
       channels: Object.fromEntries(
         [...channels].map(([channelId, c]) => [
           channelId,
@@ -1118,6 +1274,14 @@ export class StateStore {
                   }),
                   ...(t.titlePublished && { title_published: true }),
                   ...(t.start !== null && { start: dumpChoice(t.start) }),
+                  ...(t.restart !== null && {
+                    restart: {
+                      tasks: t.restart.tasks,
+                      prompts: [...t.restart.prompts],
+                      origins: [...t.restart.origins],
+                      ...(t.restart.plan !== null && { plan: { ...t.restart.plan } }),
+                    },
+                  }),
                 },
               ]),
             ),

@@ -54,6 +54,7 @@ import { CLEAN_EVERY_SECONDS, logger as cleanupLog } from "../src/core/cleanup.t
 import { AlreadyRunning, identityDirectory, singleInstance, updateLock } from "../src/core/lock.ts";
 import { RETRY_LIMIT_SECONDS, RETRY_SECONDS } from "../src/core/model-watch.ts";
 import type { ChatContext, ChatEntry } from "../src/core/port.ts";
+import type { SessionManager } from "../src/core/sessions/manager.ts";
 import { StateError, StateStore } from "../src/core/state.ts";
 import * as texts from "../src/core/texts.ts";
 import { UPDATE_CHECK_SECONDS } from "../src/core/updates.ts";
@@ -79,6 +80,7 @@ import { AsyncEvent, FakeClock } from "./support/fake-clock.ts";
 import { FakeSdk } from "./support/fake-query.ts";
 import { MEMORY_IDENTITY, type MemoryChat, memoryChat, OWNER } from "./support/memory-chat.ts";
 import { NAMES } from "./support/names.ts";
+import { hold, PlainAgent, say } from "./support/plain-agent.ts";
 import { FakeAgentBackend, type Script, sdkMessages } from "./support/scripted-agent.ts";
 import { heldByARunningDaemon, realWorkDone } from "./support/settle.ts";
 import { FakeMachine, FakeService } from "./support/updates.ts";
@@ -184,6 +186,7 @@ class Daemon {
       lookups?: boolean;
       folders?: boolean | { limit: number };
       botState?: boolean;
+      resumes?: boolean;
       agent?: AgentBackend;
     } = {},
   ) {
@@ -200,6 +203,7 @@ class Daemon {
       lookups: options.lookups,
       folders: options.folders,
       botState: options.botState,
+      resumes: options.resumes,
       rootStatus: true,
       index: {
         page: () => ({
@@ -2047,6 +2051,7 @@ test("a failure during the drain ends it as a second signal does", async () => {
   await draining;
   assert.equal((cut as AbortSignal | null)?.aborted, true);
   assert.equal(stop.failed, true);
+  assert.ok(stop.received.includes("SIGINT"), "what keeps a failed stop from marking its threads");
   stop.dispose();
 });
 
@@ -2205,7 +2210,7 @@ test("a drain that ends first leaves no wait behind", async () => {
   stop.dispose();
 });
 
-test("a signal before the drain starts is counted and does not cut it", async () => {
+test("two signals before the drain starts end its wait at once", async () => {
   // A second signal during a long repair must not be lost.
   const source = new EventEmitter();
   const stop = new StopSignals(source as SignalSource);
@@ -2219,10 +2224,149 @@ test("a signal before the drain starts is counted and does not cut it", async ()
     new FakeClock(),
     DRAIN_LIMIT_SECONDS,
   );
-  assert.equal(cut, false);
+  assert.equal(cut, true);
   assert.deepEqual(stop.received, ["SIGTERM", "SIGTERM"]);
   stop.dispose();
 });
+
+test("Restart now asks the stop and ends its wait at once, before the drain and during it", async () => {
+  for (const before of [true, false]) {
+    const source = new EventEmitter();
+    const stop = new StopSignals(source as SignalSource);
+    if (before) stop.restartNow();
+    else stop.request();
+    await stop.requested;
+    let cut: AbortSignal | null = null;
+    const draining = stop.drain(
+      (signal) =>
+        new Promise<void>((resolve) => {
+          cut = signal;
+          if (signal.aborted) resolve();
+          else signal.addEventListener("abort", () => resolve());
+        }),
+      new FakeClock(),
+      DRAIN_LIMIT_SECONDS,
+    );
+    if (!before) {
+      await tick();
+      assert.equal((cut as AbortSignal | null)?.aborted, false);
+      stop.restartNow();
+    }
+    await draining;
+    assert.equal((cut as AbortSignal | null)?.aborted, true, String(before));
+    assert.deepEqual(stop.received, ["SIGTERM", "SIGTERM"]);
+    stop.dispose();
+  }
+});
+
+/** The restart marks `state.json` holds, of every thread of every channel. */
+function marks(d: Daemon): unknown[] {
+  const file = JSON.parse(fs.readFileSync(d.path, "utf8")) as {
+    channels: Record<string, { threads: Record<string, { restart?: unknown }> }>;
+  };
+  return Object.values(file.channels).flatMap((channel) =>
+    Object.values(channel.threads).flatMap((thread) => (thread.restart ? [thread.restart] : [])),
+  );
+}
+
+test("a stop that cuts a turn marks its thread; one a SIGINT ended does not", async (t) => {
+  for (const cut of ["SIGTERM", "limit", "SIGINT"] as const) {
+    const agent = new PlainAgent();
+    agent.next(say("Working."), hold());
+    const d = new Daemon(t, { agent, resumes: true });
+    new StateStore(d.path, { modules: MODULES }).bind(d.channel, d.dir);
+    d.start();
+    await d.booted();
+    await d.chat.as(OWNER).says(d.channel, "publish");
+    await d.until(() => agent.sessions[0]?.holding === true);
+    d.signals.emit("SIGTERM");
+    await d.until(
+      () => (d.context?.core().sessions as SessionManager | undefined)?.draining === true,
+    );
+    if (cut === "limit") await d.clock.advance(DRAIN_LIMIT_SECONDS);
+    else d.signals.emit(cut);
+    await d.running;
+    assert.equal(marks(d).length, cut === "SIGINT" ? 0 : 1, cut);
+  }
+});
+
+test("a stop that waits writes its process id, which the next start clears", async (t) => {
+  const waiting = (d: Daemon): unknown =>
+    (JSON.parse(fs.readFileSync(d.path, "utf8")) as { waiting_pid?: unknown }).waiting_pid;
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    const agent = new PlainAgent();
+    agent.next(say("Working."), hold());
+    const d = new Daemon(t, { agent, resumes: true });
+    new StateStore(d.path, { modules: MODULES }).bind(d.channel, d.dir);
+    d.start();
+    await d.booted();
+    await d.chat.as(OWNER).says(d.channel, "publish");
+    await d.until(() => agent.sessions[0]?.holding === true);
+    assert.equal(waiting(d), undefined);
+    d.signals.emit(signal);
+    if (signal === "SIGTERM") {
+      await d.until(() => waiting(d) === process.pid);
+      agent.sessions[0]?.release();
+    }
+    let ended = false;
+    void d.running?.then(() => {
+      ended = true;
+    });
+    // The drain reads its threads on the daemon's clock.
+    await d.until(() => ended);
+    // Left on disk: a reader compares it with the process that runs.
+    assert.equal(waiting(d), signal === "SIGTERM" ? process.pid : undefined);
+    if (signal === "SIGINT") continue;
+    d.start();
+    await d.until(() => waiting(d) === undefined);
+    d.signals.emit("SIGINT");
+    await d.running;
+  }
+});
+
+/** The cards of the question before a restart that can still be answered. */
+function restartCards(d: Daemon) {
+  return d.chat.requests().filter((open) => open.title === texts.RESTART_CARD);
+}
+
+for (const ending of ["Restart now", "the work's end"] as const) {
+  test(`the restart card goes at a stop's start, and one put during the wait ends with ${ending}`, async (t) => {
+    const agent = new PlainAgent();
+    agent.next(say("Working."), hold());
+    const d = new Daemon(t, { agent, resumes: true });
+    d.supervise();
+    new StateStore(d.path, { modules: MODULES }).bind(d.channel, d.dir);
+    d.start();
+    await d.booted();
+    await d.chat.as(OWNER).says(d.channel, "publish");
+    await d.until(() => agent.sessions[0]?.holding === true);
+    await d.chat.as(OWNER).says(d.channel, "/pardner restart");
+    await d.until(() => restartCards(d).length === 1);
+    d.signals.emit("SIGTERM");
+    await d.until(() => restartCards(d).length === 0);
+    await d.chat.as(OWNER).says(d.channel, "/pardner restart");
+    await d.until(() => restartCards(d).length === 1);
+    const [card] = restartCards(d);
+    assert.ok(card?.request.type === "question");
+    const text = card.request.questions[0]?.text ?? "";
+    if (ending === "Restart now") {
+      await d.chat.as(OWNER).answers(card.requestId, {
+        type: "question",
+        answers: { [text]: texts.RESTART_NOW },
+        notes: {},
+      });
+    } else agent.sessions[0]?.release();
+    let code: number | null = null;
+    void d.running?.then((ended) => {
+      code = ended;
+    });
+    // The drain reads its threads on the daemon's clock.
+    await d.until(() => code !== null);
+    assert.equal(code, 0);
+    assert.equal(marks(d).length, ending === "Restart now" ? 1 : 0, "the cut turn is marked");
+    assert.equal(restartCards(d).length, 0, "no card is left in the chat");
+  });
+}
 
 // F1: a listener still in flight when the stop ends. The owner's message is held on the channel
 // check (`conversations.members`), the stop arrives, `run` returns, and the check is let go: the

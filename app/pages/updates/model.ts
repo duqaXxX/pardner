@@ -2,8 +2,9 @@
  * The versions the main window reads from its bots and tells the main process (versions and updates design, unit 2). It asks each
  * bot's `updates` panel through the exchange, as the other panels are asked, and keeps for each bot the last state read. A bot whose
  * profile does not name `updates` is never asked. An ask goes out when the bot turns online, when its profile comes with another
- * version and while an update is followed: about every 60 seconds, up to about 35 minutes, until the bot reports `failed` or runs the
- * version asked for. What the owner presses is `update`, which carries the newer version the owner was shown.
+ * version, while an update is followed (about every 60 seconds, up to about 35 minutes, until the bot reports `failed` or runs the
+ * version asked for) and when the owner presses Update. That press reads the bot again first: with work running the owner is asked
+ * what to do with it (#632), and `update`, which carries the newer version the owner was shown, goes with the answer.
  */
 import type { BotVersion, DevicesState, Events, Versions } from "../../host-interface.ts";
 import {
@@ -21,8 +22,10 @@ import {
   type UpdateState,
   type UpdatesPhase,
   type UpdatesState,
+  type Work,
 } from "./answer.ts";
 import { verdictOf, wordsOf } from "./compat.ts";
+import { installable } from "./view.ts";
 
 /** The longest sentence the host contract takes. */
 const MOST_SENTENCE = 2000;
@@ -68,8 +71,11 @@ export interface UpdatesModel {
   subscribe(listener: () => void): () => void;
   /** The app's own version and, for a development app, its commit, which the main process reads from its manifest. */
   setApp(version: string | undefined, build?: string): void;
-  /** The owner's Update of a bot: asked only for the newer version the last answer showed. */
-  update(bot: Hex): void;
+  /**
+   * The owner's Update of a bot: asked only for the newer version the last answer showed. With `restart`, the answer to the
+   * question it found running work to ask about; `cancel` asks nothing.
+   */
+  update(bot: Hex, restart?: "now" | "wait" | "cancel"): void;
   stop(): void;
 }
 
@@ -81,6 +87,7 @@ interface Following {
 }
 
 interface Track {
+  readonly bot: Hex;
   readonly read: Panel<UpdatesState>;
   readonly act: Panel<UpdateState>;
   answer: UpdatesState | undefined;
@@ -92,6 +99,10 @@ interface Track {
   refusal: string | undefined;
   /** The version the owner was shown when it pressed Update. */
   expect: string | undefined;
+  /** That version while the read made for the press is on its way. */
+  pressed: string | undefined;
+  /** The question about the running work, with the version the press was for. */
+  question: { readonly expect: string; readonly work: Work } | undefined;
   online: boolean;
   /** Whether the last `updates` ask was queued on the relay: its end after that is not "nothing was sent". */
   queued: boolean;
@@ -100,6 +111,12 @@ interface Track {
   looked: boolean;
   following: Following | undefined;
 }
+
+/** The work as the host contract takes it, in lists of its own. */
+const copyOf = (work: Work): NonNullable<BotVersion["question"]> => ({
+  ...work,
+  rows: work.rows.map((row) => ({ ...row })),
+});
 
 const phaseOf = (phase: UpdatesPhase): BotVersion["phase"] =>
   phase.kind === "restarting"
@@ -178,7 +195,9 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
         relays: answer ? answer.relays.map((relay) => ({ ...relay })) : [],
         old: answer !== undefined && lightOf(bot) !== "online",
         ...(track?.refusal !== undefined && { refusal: track.refusal }),
-        asking: track !== undefined && isWaiting(track.act.snapshot()),
+        asking:
+          track !== undefined && (track.pressed !== undefined || isWaiting(track.act.snapshot())),
+        ...(track?.question && { question: copyOf(track.question.work) }),
       };
     });
     return {
@@ -232,11 +251,27 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
     track.following.timer = timers.set(() => tick(track), FOLLOW_EVERY_MS);
   }
 
+  /** An update to the newer version `state` names can be asked: nothing keeps it off and none is under way. */
+  const askable = (bot: Hex, state: UpdatesState) =>
+    installable({
+      blocked: state.blocked?.text,
+      build: buildOf(bot, state),
+      compat: compatOf(state),
+      phase: phaseOf(state.phase),
+    });
+
+  /** The question about `expect` still stands for `state`. */
+  const standing = (track: Track, state: UpdatesState, expect: string) =>
+    state.newer === expect && askable(track.bot, state);
+
   /** A state the bot gave, from either panel: kept, and the follow judged by its phase. */
   function take(track: Track, state: UpdatesState): void {
     track.answer = state;
     const { phase } = state;
     const { following } = track;
+    // A question about an update that can no longer be asked goes.
+    if (track.question && !standing(track, state, track.question.expect))
+      track.question = undefined;
     if (phase.kind === "failed") stopFollowing(track);
     else if (phase.kind !== "idle") {
       track.refusal = undefined;
@@ -248,12 +283,35 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       stopFollowing(track);
   }
 
+  function send(track: Track, expect: string, restart?: "now" | "wait"): void {
+    track.expect = expect;
+    track.act.refresh({ expect, ...(restart !== undefined && { restart }) });
+  }
+
+  /**
+   * The read made for a press came back. A newer version since goes as it was pressed, and the bot says it is stale. What now keeps
+   * the update off is shown, and nothing is sent. With work running the owner is asked; else `update` goes.
+   */
+  function pressed(track: Track, state: UpdatesState, expect: string): void {
+    track.pressed = undefined;
+    if (state.newer !== expect) send(track, expect);
+    else if (!askable(track.bot, state)) return;
+    else if (state.work) track.question = { expect, work: state.work };
+    else send(track, expect);
+  }
+
   function heard(track: Track): void {
     if (track.read.snapshot().step === "waiting") track.queued = true;
     const read = track.read.snapshot().value;
     if (read && read !== track.readSeen) {
       track.readSeen = read;
       take(track, read);
+      if (track.pressed !== undefined) pressed(track, read, track.pressed);
+    }
+    const unread = track.read.snapshot();
+    if (track.pressed !== undefined && unread.step === "failed") {
+      track.pressed = undefined;
+      track.refusal = unread.sentence?.slice(0, MOST_SENTENCE);
     }
     const act = track.act.snapshot().value;
     if (act && act !== track.actSeen) {
@@ -281,6 +339,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
     read.use(place);
     act.use(place);
     const track: Track = {
+      bot,
       read,
       act,
       answer: undefined,
@@ -289,6 +348,8 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       failedSeen: undefined,
       refusal: undefined,
       expect: undefined,
+      pressed: undefined,
+      question: undefined,
       online: false,
       queued: false,
       version: undefined,
@@ -345,19 +406,31 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       appBuild = build;
       tell();
     },
-    update(bot) {
+    update(bot, restart) {
       const track = tracks.get(bot);
+      if (restart !== undefined) {
+        const question = track?.question;
+        if (stopped || !track || !question) return;
+        track.question = undefined;
+        // Judged again: the app's or the relay's version may have changed since the question.
+        const now = track.answer;
+        if (restart !== "cancel" && now && standing(track, now, question.expect))
+          send(track, question.expect, restart);
+        tell();
+        return;
+      }
       const state = track?.answer;
-      // A dev pack is updated by hand: the pages draw no button for it, and a press that reached here asks nothing.
-      if (stopped || !track || !state?.newer || state.blocked || buildOf(bot, state)) return;
-      // The button is off for a part that must be updated first; a press that reached here (a page drawn before the app's version came) asks nothing.
-      if (compatOf(state)?.kind === "too-old") return;
-      if (state.phase.kind === "installing" || state.phase.kind === "restarting") return;
-      if (isWaiting(track.act.snapshot())) return;
+      // The pages draw no button, or an off one, for what is not askable: a press that reached here (a page drawn before the
+      // app's version came) asks nothing.
+      if (stopped || !track || !state?.newer || !askable(bot, state)) return;
+      if (track.pressed !== undefined || track.question || isWaiting(track.act.snapshot())) return;
+      // A bot that no longer serves the panel is asked nothing, so its press must not wait for a read.
+      if (profileOf(bot)?.panels?.includes("updates") !== true) return;
       track.refusal = undefined;
-      track.expect = state.newer;
-      track.act.refresh({ expect: state.newer });
-      tell();
+      // Read again: the work asked about is what runs now, not what ran at the last read.
+      ask(track);
+      track.pressed = state.newer;
+      heard(track);
     },
     stop() {
       stopped = true;

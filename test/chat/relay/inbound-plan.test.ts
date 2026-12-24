@@ -68,6 +68,22 @@ test("a thread whose newest settings read back say plan is told at the first res
   assert.deepEqual(told, [[ref(), settings({ advisor: "small" })]]);
 });
 
+test("the core takes up what a restart cut only after it was told the lost plan modes", async () => {
+  const r = rig();
+  const calls: string[] = [];
+  Object.assign(r.target, {
+    planLost: async () => {
+      calls.push("planLost");
+    },
+    caughtUp: async () => {
+      calls.push("caughtUp");
+    },
+  });
+  await wrote(r, settings());
+  await rest(r);
+  assert.deepEqual(calls, ["planLost", "caughtUp"]);
+});
+
 test("a work's end that says plan counts as a line does", async () => {
   const r = rig();
   const told = listening(r);

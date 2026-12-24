@@ -261,7 +261,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   }, [paired, host, panels]);
   // An Update pressed in Settings is asked here, where the Panels channel is.
   useEffect(
-    () => host.onVersionsAsk(({ bot }) => panels.updates.update(bot)),
+    () => host.onVersionsAsk(({ bot, restart }) => panels.updates.update(bot, restart)),
     [host, panels.updates],
   );
   useEffect(

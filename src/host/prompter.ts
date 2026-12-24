@@ -74,7 +74,9 @@ class Screen {
   }
 }
 
-const isAbort = (error: unknown): boolean => error instanceof Error && error.name === "AbortError";
+/** Whether `error` says the owner ended the input: Ctrl-C, Ctrl-D, or its end. */
+export const isAbort = (error: unknown): boolean =>
+  error instanceof Error && error.name === "AbortError";
 
 /**
  * Runs `use` with one readline interface on `io`, closed when it ends. `ask` rejects with an

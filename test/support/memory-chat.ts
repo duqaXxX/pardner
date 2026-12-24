@@ -101,6 +101,8 @@ export interface MemoryChatOptions {
   readonly folders?: boolean | { readonly limit: number };
   /** The provider takes the bot's state (`botState`) and records the calls of its sink in `MemoryChat.botStates`. */
   readonly botState?: boolean;
+  /** The provider names a thread's origins (`MemoryChat.devices`) and takes cut work up again. */
+  readonly resumes?: boolean;
   /** The provider has a session index that records its refreshes (`Recorded.index`). */
   readonly index?: { readonly page?: () => unknown };
   /**
@@ -228,6 +230,7 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
       index: options.index,
       folders: options.folders,
       botState: options.botState,
+      resumes: options.resumes,
     },
   );
   chat.noUnshare = options.unshare === false;

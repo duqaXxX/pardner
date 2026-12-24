@@ -43,7 +43,7 @@ const answers = (r: Awaited<ReturnType<typeof asked>>) =>
 
 test("an update request hands expect to the core, takes no about, and answers update.json", async () => {
   const r = await asked({ text: "/update", panel: "update", expect: "0.3.1" });
-  assert.deepEqual(r.panels.asked, [["update", undefined, "0.3.1"]]);
+  assert.deepEqual(r.panels.asked, [["update", undefined, "0.3.1", "wait"]]);
   assert.equal(r.messages.length, 0, "no session or turn");
   const [a] = answers(r);
   assert.ok(a);
@@ -61,7 +61,7 @@ test("an update request hands expect to the core, takes no about, and answers up
 test("a request with no expect, or one that is no text, is asked as none: no field names a version", async () => {
   for (const expect of [undefined, null, 5, true, {}, ["0.3.1"]]) {
     const r = await asked({ text: "/update", panel: "update", expect });
-    assert.deepEqual(r.panels.asked, [["update", undefined, null]], JSON.stringify(expect));
+    assert.deepEqual(r.panels.asked, [["update", undefined, null, "wait"]], JSON.stringify(expect));
   }
   // Any other field is not read: only `expect` reaches the core.
   const r = await asked({
@@ -71,13 +71,26 @@ test("a request with no expect, or one that is no text, is asked as none: no fie
     install: "9.9.9",
     about: { channel: "zz" },
   });
-  assert.deepEqual(r.panels.asked, [["update", undefined, null]]);
+  assert.deepEqual(r.panels.asked, [["update", undefined, null, "wait"]]);
+});
+
+test("`restart` is `now` only when the request says so: an older app, or any other value, waits", async () => {
+  for (const [restart, taken] of [
+    ["now", "now"],
+    ["wait", "wait"],
+    [undefined, "wait"],
+    ["NOW", "wait"],
+    [true, "wait"],
+  ]) {
+    const r = await asked({ text: "/update", panel: "update", expect: "0.3.1", restart });
+    assert.deepEqual(r.panels.asked, [["update", undefined, "0.3.1", taken]], String(restart));
+  }
 });
 
 test("a text expect goes as it is: the core compares it, the relay does not judge it", async () => {
   for (const expect of ["", "latest", "0.3.1 --global"]) {
     const r = await asked({ text: "/update", panel: "update", expect });
-    assert.deepEqual(r.panels.asked, [["update", undefined, expect]]);
+    assert.deepEqual(r.panels.asked, [["update", undefined, expect, "wait"]]);
   }
 });
 

@@ -20,7 +20,12 @@ export const logger = getLogger("pardner.core.flows.repair");
 /** What the repair reads and clears of the daemon's state. */
 export type RepairState = Pick<
   ThreadsState,
-  "repairsPending" | "replaceOpenReply" | "removeRequest" | "setStatusPending"
+  | "repairsPending"
+  | "replaceOpenReply"
+  | "removeRequest"
+  | "setStatusPending"
+  | "restartCard"
+  | "clearRestartCard"
 >;
 
 /**
@@ -44,7 +49,8 @@ export type RepairState = Pick<
  * the chat has `rootStatus`; one the chat did not show keeps its word for the next start beside the error one as `ended`, which is
  * what a list of the sessions reads first. `ThreadChat.withdraw` and `endReply` answer whether
  * the chat did it; `rewrite` rejects when it did not. A failed `state.json` write is logged and
- * swallowed, never left to break startup.
+ * swallowed, never left to break startup. The card of the question before a restart is withdrawn
+ * too (`StateStore.restartCard`): its thread may have no entry to list it in.
  */
 export async function repair(chat: ChatProvider, state: RepairState): Promise<void> {
   for (const [channelId, threadId, thread] of state.repairsPending()) {
@@ -93,6 +99,21 @@ export async function repair(chat: ChatProvider, state: RepairState): Promise<vo
         `could not repair a crashed thread's state in ${channelId}/${threadId}: ${errorName(error)}`,
       );
     }
+  }
+  await withdrawRestartCard(chat, state);
+}
+
+/** The restart card a process that ended left open, kept for the next start when the chat refuses. */
+async function withdrawRestartCard(chat: ChatProvider, state: RepairState): Promise<void> {
+  const card = state.restartCard;
+  if (card === null) return;
+  const { channel, thread, message } = card;
+  try {
+    if (await chat.thread({ channel, thread }).withdraw(message)) {
+      safe(() => state.clearRestartCard(message));
+    } else left(channel, thread, "the restart card");
+  } catch (error) {
+    logger.error(`could not remove the restart card in ${channel}/${thread}: ${errorName(error)}`);
   }
 }
 

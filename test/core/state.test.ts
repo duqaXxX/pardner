@@ -1515,6 +1515,49 @@ test("a waiting cut round trips, is written only when set, and a broken one read
   assert.equal(mustThread(new StateStore(broken, { modules: MODULES })).pendingCut, null);
 });
 
+test("restart marks are written in one go, round trip, and a broken one reads as none", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  let writes = 0;
+  const store = new StateStore(path, {
+    modules: MODULES,
+    sync: () => {
+      writes += 1;
+    },
+  });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD);
+  store.openThread(CHANNEL, OTHER_THREAD);
+  assert.equal("restart" in written(path), false);
+  const running = { tasks: "1 shell", prompts: ["msg-1"], origins: ["device-1"], plan: null };
+  const planned = { tasks: "", prompts: [], origins: [], plan: { bypass: "owner" as const } };
+  const before = writes;
+  store.setRestartMarks([
+    [CHANNEL, THREAD, running],
+    [CHANNEL, OTHER_THREAD, planned],
+    [CHANNEL, "thread-unknown", running],
+  ]);
+  // One write of the file, and its folder: a kill between two threads cannot keep one of them.
+  assert.equal(writes - before, 2);
+  const reread = new StateStore(path, { modules: MODULES });
+  assert.deepEqual(reread.thread(CHANNEL, THREAD)?.restart, running);
+  assert.deepEqual(reread.thread(CHANNEL, OTHER_THREAD)?.restart, planned);
+  assert.equal(reread.thread(CHANNEL, "thread-unknown"), null);
+
+  const unchanged = writes;
+  store.setRestartMarks([]);
+  assert.equal(writes, unchanged, "nothing to mark, nothing written");
+  store.setRestartMarks([[CHANNEL, THREAD, null]]);
+  assert.equal(store.thread(CHANNEL, THREAD)?.restart, null);
+  const cleared = writes;
+  store.setRestartMarks([[CHANNEL, THREAD, null]]);
+  assert.equal(writes, cleared, "no mark to drop, nothing written");
+
+  const broken = join(dir, "broken.json");
+  writeThreadFile(broken, dir, { directory: dir, session_id: SESSION, restart: { prompts: "x" } });
+  assert.equal(mustThread(new StateStore(broken, { modules: MODULES })).restart, null);
+});
+
 test("the terminals the owner allowed round trip, are written only when set, and old files load", () => {
   const dir = scratch();
   const path = join(dir, "state.json");
@@ -1819,3 +1862,52 @@ test("setting the defaults announces no change of the session index", () => {
   store.setDefaults(CHANNEL, PLAN_DEFAULTS);
   assert.equal(announced, 0);
 });
+
+// The card of the question before a restart and the process whose stop waits (#632): two more
+// top-level keys, additive like `update_notice`.
+test("the restart card and the waiting process id are kept across a start, and leave no key once cleared", () => {
+  const path = join(scratch(), "state.json");
+  const first = new StateStore(path, { modules: MODULES });
+  const card = { channel: CHANNEL, thread: "t-1", message: "msg-1" };
+  first.bind(CHANNEL, "/work/app");
+  first.setRestartCard(card);
+  first.setWaitingPid(41);
+  const second = new StateStore(path, { modules: MODULES });
+  assert.deepEqual(second.restartCard, card);
+  assert.equal(second.waitingPid, 41);
+  second.clearRestartCard("another");
+  assert.deepEqual(second.restartCard, card, "a newer card is not the one forgotten");
+  second.clearRestartCard("msg-1");
+  second.setWaitingPid(null);
+  const file = read(path);
+  assert.ok(!("restart_card" in file) && !("waiting_pid" in file));
+});
+
+test("a restart card goes with its channel", () => {
+  const path = join(scratch(), "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, "/work/app");
+  store.bind(OTHER_CHANNEL, "/work/other");
+  const card = { channel: CHANNEL, thread: "t-1", message: "msg-1" };
+  store.setRestartCard(card);
+  store.removeChannel(OTHER_CHANNEL);
+  assert.deepEqual(store.restartCard, card);
+  store.removeChannel(CHANNEL);
+  assert.equal(new StateStore(path, { modules: MODULES }).restartCard, null);
+});
+
+for (const [name, extra] of [
+  [
+    "a card with no message and a process id that is text",
+    { restart_card: { channel: CHANNEL, thread: "t" }, waiting_pid: "41" },
+  ],
+  ["a card that is text and a process id of zero", { restart_card: "msg-1", waiting_pid: 0 }],
+] as const) {
+  test(`${name} are read as none`, () => {
+    const path = join(scratch(), "state.json");
+    writeFileSync(path, JSON.stringify({ version: 3, ...MODULES, ...extra, channels: {} }));
+    const store = new StateStore(path, { modules: MODULES });
+    assert.equal(store.restartCard, null);
+    assert.equal(store.waitingPid, null);
+  });
+}

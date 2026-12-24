@@ -216,6 +216,19 @@ export const GOOD: Record<string, unknown[]> = {
           old: true,
           refusal: "An update is under way.",
           asking: false,
+          question: {
+            rows: [
+              {
+                channel: ID,
+                thread: "t-1",
+                title: "",
+                hold: "a turn is running",
+                call: "Bash: ls",
+              },
+            ],
+            more: 2,
+            unsent: 1,
+          },
         },
       ],
     },
@@ -233,7 +246,13 @@ export const GOOD: Record<string, unknown[]> = {
       bots: [],
     },
   ],
-  "versions:act": [{ is: "update", bot: ID }, { is: "update-app" }],
+  "versions:act": [
+    { is: "update", bot: ID },
+    { is: "update", bot: ID, restart: "now" },
+    { is: "update", bot: ID, restart: "wait" },
+    { is: "update", bot: ID, restart: "cancel" },
+    { is: "update-app" },
+  ],
   "versions:banner": [{ bot: ID }],
   "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
   "notify:show": [
@@ -452,6 +471,7 @@ export const PANEL_FIELDS = {
   by: "Ana",
   template: { file: "bug.yml", oid: "ab".repeat(20) },
   expect: "0.18.0",
+  restart: "now",
   answers: { "1": "x", "2": ["a", "b"], "3": [true, false] },
   run: "toolu_1",
   have: "opaque",

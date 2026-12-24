@@ -145,6 +145,11 @@ test("an Update pressed in Settings goes to the main window, which asks the bot"
   const h = harness();
   h.versions.act({ is: "update", bot: BOT });
   assert.deepEqual(h.delivered, [["versions:ask", { is: "update", bot: BOT }]]);
+  h.versions.act({ is: "update", bot: BOT, restart: "now" });
+  assert.deepEqual(h.delivered.at(-1), [
+    "versions:ask",
+    { is: "update", bot: BOT, restart: "now" },
+  ]);
 });
 
 test("a newer version is notified once: the same set again, or a smaller one, says nothing more", async () => {
@@ -409,4 +414,16 @@ test("the app's build is the commit its manifest carries, as seven to forty hex 
   for (const build of ["abcdef", "a".repeat(41), "ABCDEF1", "abcdef1 ", "", 7, null, undefined])
     assert.equal(appBuild({ build }), undefined, JSON.stringify(build));
   assert.equal(appBuild({}), undefined, "a release's manifest has none");
+});
+
+test("with the main window gone the question about the running work goes too: nothing could answer it (#632)", () => {
+  const h = harness();
+  const question = {
+    rows: [{ channel: "a1".repeat(32), thread: "t-1", title: "", hold: "a turn is running" }],
+  };
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0", question })));
+  h.delivered.length = 0;
+  h.end("main");
+  const [, told] = h.delivered.at(-1) as unknown as [string, Versions];
+  assert.equal("question" in (told.bots[0] as object), false);
 });

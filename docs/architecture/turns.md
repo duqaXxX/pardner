@@ -30,7 +30,8 @@ The sections of this page:
   reader: when that comes before the reply was closed out, `ThreadSession.finish` leaves the turn
   active and unsettled (`ThreadSession.cutBeforeClose`), so that `ThreadSession.abandon` ends the
   reply. The turn's result had arrived, so its answer is whole: the reply's stream stops without
-  the line of a reply cut short, and the turn-end message follows as at any forced end.
+  the line of a reply cut short, and the turn-end message follows as at any forced end, unless the
+  next start takes the thread's work up again.
   The prompts that result released get the note of a normal end, once (`turn.takenNote`); an
   owner's prompt whose turn a report's result ended is named among the prompts not sent. The root's
   status is the one of a turn that ended when no prompt was dropped, no error already stood and no
@@ -270,7 +271,9 @@ The order of replays, the cases above and what is released when are in the doc c
 - Shutting down, once the drain has ended, closes every session (`SessionManager.closeAll`). A
   thread's own session also closes on its own: from the idle close, or at once when its stored
   session id can no longer be resumed (`SessionGone`). Either way, every reply still waiting in it
-  (running, sent or queued) ends with `This reply ended before an answer:` and the reason. A closing
+  (running, sent or queued) ends with `This reply ended before an answer:` and the reason, or, in a
+  thread whose work the next start takes up again, the cut one with `pardner restarted: the work goes
+  on below.` A closing
   session denies its open requests and takes them back, and denies without showing it a request
   the agent makes from then on (`ThreadSession.askOwner`). A closing
   session waits for an agent session that a daemon word (`/help`, `/bypass-permissions`, `/status`) is still

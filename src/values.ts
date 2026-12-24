@@ -1,6 +1,6 @@
 /**
  * Values nobody typed: what a parser returned and what a `catch` caught. Read by what they are
- * at run time, never by a cast. Any layer imports this.
+ * at run time, never by a cast. And a list put in words. Any layer imports this.
  */
 
 /** Whether `value` is a JSON object: not null, not an array. */
@@ -31,4 +31,10 @@ export function errorCode(error: unknown): string | undefined {
  */
 export function errorName(error: unknown): string {
   return error instanceof Error ? (errorCode(error) ?? error.name) : typeof error;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+export function joined(items: readonly string[]): string {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }

@@ -200,7 +200,7 @@ export function untrustedLines(
     .slice(0, UNTRUSTED_ROWS)
     .map((root) => code(texts.fill(template, { directory: shellQuote(root) })));
   if (roots.length > UNTRUSTED_ROWS) {
-    lines.push(texts.fill(texts.UNTRUSTED_MORE, { count: roots.length - UNTRUSTED_ROWS }));
+    lines.push(texts.moreWords(roots.length - UNTRUSTED_ROWS));
   }
   return [texts.named(texts.UNTRUSTED_REPOSITORIES, names), ...lines];
 }

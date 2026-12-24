@@ -514,8 +514,9 @@ pardner service uninstall
 (see [Part 6](setup/second-instance.md#part-6-a-second-instance)).
 
 `restart` sends `SIGTERM` to the running daemon (`launchctl kill TERM gui/$(id -u)/local.pardner`):
-running turns finish first, then launchd starts it again. `status` reads `launchctl list`.
-`stop` and `uninstall` refuse with status 1 during an update, see [A stop during an update](setup/updating.md#a-stop-during-an-update).
+running turns finish first, then launchd starts it again. In a terminal with work running it
+[asks first](setup/updating.md#a-restart-from-a-terminal-with-work-running) whether to cut it, also while a restart already waits. `status` reads `launchctl list`.
+`stop` and `uninstall` refuse with status 1 during an update, and `restart` waits for it, see [A stop during an update](setup/updating.md#a-stop-during-an-update).
 `stop` keeps the service installed and unloads it (`launchctl disable`, then `launchctl bootout`):
 run it with no turn running, since launchd ends a turn still running within 60 seconds, its reply
 with it, and a session that runs `stop` itself is such a turn. The command returns at once, while the

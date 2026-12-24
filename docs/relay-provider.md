@@ -107,7 +107,15 @@ The answer to a word that set a channel's defaults (`ChannelChat.notice`'s fourt
 At a stop the daemon waits on `flushed`, which resolves once everything queued so far was taken by the relay or its
 signal aborts. At the run's first rest the inbound tells the core each thread left in plan mode
 (`ChatInbound.planLost`, [read back](architecture/field-messages.md#a-threads-field-messages)), ahead of any prompt's hand-on;
-nothing of it is stored.
+nothing of it is stored. Then, once in the process whatever incarnation follows, it calls
+`ChatInbound.caughtUp`, on which the core takes up what a restart cut.
+
+`ChatProvider.origins(ref)` is the devices whose prompts reached the thread in this process.
+`ChatProvider.resume(ref, prompts, origins)` takes the cut prompts up again. It refuses when a
+deletion covers one of them, when there is no origin, and when an origin is not active in the owner's
+device log as read then. Otherwise it puts the prompts and the origins where a hand-on puts them, so a
+later removal or deletion stops the work, and returns `handled(answer)`: with `true` each prompt gets
+the empty answer (kind 5) that closes it, with `false` none.
 
 ## A removed device
 
@@ -125,7 +133,8 @@ incarnation, and the bot acts only on a device it had not already seen removed.
   `ChatInbound.stop(ref, { quiet: true, close: true })`. The provider then writes one line,
   `Stopped: the device that started it was removed.`, in each thread where a session was stopped. A `reset` that
   removes several devices stops a thread once. A prompt of a device that stays, sent while the thread closes, waits
-  for the close and then resumes the thread's session.
+  for the close and then resumes the thread's session. The removed device leaves the thread's origins once that stop
+  returned, so a restart that cuts the removal still marks the thread as its work.
 
 The notice of a prompt not run (kind 7) and of a run cut (kind 6) carries `{"why":"removed"}` as its content when a
 removal caused it, and `{}` in every other case, as before. A reader takes the field only when it is the string

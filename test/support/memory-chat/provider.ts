@@ -105,6 +105,11 @@ export interface Recorded {
   readonly folders?: boolean | { readonly limit: number };
   /** The provider takes the bot's state (`ChatProvider.botState`) and records each call of the sink in `Room.botStates`. */
   readonly botState?: boolean;
+  /**
+   * The provider names `Room.devices` as a thread's origins and takes cut work up again, recording
+   * `resume` and each call of the `handled` it gives; `Room.refusesResume` makes it refuse.
+   */
+  readonly resumes?: boolean;
 }
 
 /** The turn-end message as one line of words. */
@@ -856,6 +861,9 @@ export class MemoryProvider implements ChatProvider {
   readonly agentFolderRules?: { readonly limit: number };
   /** Present with `rootStatus`: the call is recorded. */
   readonly statusMark?: (status: SessionStatus) => string;
+  /** Present with `Recorded.resumes`. */
+  readonly origins?: (ref: ThreadRef) => readonly string[];
+  readonly resume?: NonNullable<ChatProvider["resume"]>;
   readonly #room: Room;
   readonly #lists: boolean;
   readonly #files: boolean;
@@ -920,6 +928,14 @@ export class MemoryProvider implements ChatProvider {
         source: (source) => room.botStates.push({ of: "source", source }),
         usageChanged: () => room.botStates.push({ of: "usage" }),
         channelChanged: (channel, check) => room.botStates.push({ of: "channel", channel, check }),
+      };
+    }
+    if (recorded.resumes === true) {
+      this.origins = (ref) => room.devices.get(ref.thread) ?? ["device-1"];
+      this.resume = (ref, prompts, origins) => {
+        room.record(ref, "resume", [prompts, origins]);
+        if (room.refusesResume !== null) return { refused: room.refusesResume };
+        return { handled: (answer) => room.record(ref, "handled", [prompts, answer]) };
       };
     }
     if (recorded.index !== undefined) {

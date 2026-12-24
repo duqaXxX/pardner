@@ -6,6 +6,19 @@ import { isNewer, isVersion } from "../../../src/semver.ts";
 import type { AppUpdate, BotVersion, Versions } from "../../host-interface.ts";
 import { checkUpdate, type Verdict, wordsOf } from "./compat.ts";
 
+/**
+ * Whether nothing keeps a bot that has a newer version from installing it: nothing blocks it, it runs no dev pack (that one is updated
+ * by hand), the app's check finds no part too old for it, and no update of it is on its way. The main window asks the bot by it, and
+ * the main process notifies by it.
+ */
+export const installable = (
+  bot: Pick<BotVersion, "blocked" | "build" | "compat" | "phase">,
+): boolean =>
+  bot.blocked === undefined &&
+  bot.build === undefined &&
+  bot.compat?.kind !== "too-old" &&
+  (bot.phase.kind === "idle" || bot.phase.kind === "failed");
+
 /** What a bot that does not name `updates` is told: the sentence the bot itself gives. */
 export const TERMINAL_SENTENCE =
   "`pardner update` runs in a terminal on the bot's machine; this bot cannot be updated from here.";
@@ -117,13 +130,14 @@ const offered = (bot: BotVersion): boolean =>
 
 /**
  * The Update button of a bot, or none: a bot that does not name `updates`, has no newer version, updates outside the chat or runs a dev pack
- * (updated by hand, from its repository) has none. It is off while an update runs or is asked, while the bot is not connected, and while `block` has a reason.
+ * (updated by hand, from its repository) has none, and neither has one whose question about the running work is up, which has its own.
+ * It is off while an update runs or is asked, while the bot is not connected, and while `block` has a reason.
  */
 export function updateCall(
   bot: BotVersion,
   block: (part: Part) => string | null = updateBlock,
 ): UpdateCall | undefined {
-  if (!offered(bot)) return undefined;
+  if (!offered(bot) || bot.question) return undefined;
   if (bot.asking || bot.phase.kind === "installing" || bot.phase.kind === "restarting")
     return { label: "Updating…", disabled: true };
   if (bot.old) return { label: "Update", disabled: true, reason: "This bot is not connected now." };

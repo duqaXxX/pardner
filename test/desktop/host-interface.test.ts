@@ -956,6 +956,8 @@ test("a panel's fields are channels:send's alone, each of its shape: composer:se
     { expect: "" },
     { expect: "1".repeat(65) },
     { expect: 18 },
+    { restart: "cancel" },
+    { restart: true },
     { answers: { "1": 1 } },
     { answers: { "1": ["a", true] } },
     { answers: { "1": [1] } },
@@ -1327,6 +1329,7 @@ test("the versions' state has limits: a version is 1 to 64 units, a list of bots
   assert.equal(tell.is(told(...Array.from({ length: 257 }, () => bot({})))), false);
   const relays = (count: number) =>
     Array.from({ length: count }, () => ({ name: "r", version: "0.1.0" }));
+  const row = { channel: "a1".repeat(32), thread: "t-1", title: "", hold: "a turn is running" };
   for (const kind of ["too-old", "unknown"])
     assert.equal(tell.is(told(bot({ compat: { kind, text: "a".repeat(2000) } }))), true, kind);
   for (const blockedKind of ["outside", "not-a-service", "by-hand", "by-hand-unlisted"])
@@ -1352,8 +1355,15 @@ test("the versions' state has limits: a version is 1 to 64 units, a list of bots
     { unread: "yes" },
     // A relay is `{ name, version }`: the bot's own `stale` is gone from the contract.
     { relays: [{ name: "r", version: "0.1.0", stale: false }] },
+    { question: { rows: [{ ...row, title: "a".repeat(501) }] } },
+    { question: { rows: [{ ...row, hold: "" }] } },
+    { question: { rows: [{ ...row, channel: "general" }] } },
+    { question: { rows: Array.from({ length: 257 }, () => row) } },
+    { question: { rows: [row], unsent: 0 } },
   ])
     assert.equal(tell.is(told(bot(over))), false, JSON.stringify(over));
+  const full = Array.from({ length: 256 }, () => row);
+  assert.equal(tell.is(told(bot({ question: { rows: full, more: 1, unsent: 1 } }))), true);
 });
 
 test("a page may not write the main process's own string of the last update notification", () => {

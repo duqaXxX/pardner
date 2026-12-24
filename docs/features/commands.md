@@ -51,7 +51,7 @@ The functions of this page:
 - Test suite: `test/core/flows/plan-lost.test.ts`, `test/chat/relay/inbound-plan.test.ts`, `test/daemon.test.ts`, `test/desktop/thread/session-facts.test.ts`, `test/desktop/thread/head.window.ts`
 - Probe: n/a: what a new process starts in is measured in the limits page
 - Rests on: `Query.setPermissionMode`
-- By hand: Not run yet. In a thread send `/plan on`, then restart the bot: before it goes off the thread gets `Plan mode is off in this session: it ended with Claude Code's process. ...`, and the mode picker and the thread's head stop showing Plan. With `/bypass-permissions on` chosen before the `/plan on`, the line says bypass is off too. Kill the bot's process instead of restarting it: the same line comes when the bot is back.
+- By hand: Not run yet. In a thread send `/plan on`, then restart the bot with nothing running there: before it goes off the thread gets `Plan mode is off in this session: it ended with Claude Code's process. ...`, and the mode picker and the thread's head stop showing Plan. With `/bypass-permissions on` chosen before the `/plan on`, the line says bypass is off too. Kill the bot's process instead of restarting it: the same line comes when the bot is back.
 
 ## Plan and bypass are two switches: `/bypass-permissions` during plan mode keeps the plan and says what follows its approval, the approval names the mode the session goes on in, and a plan lost before it takes the waiting bypass with it
 

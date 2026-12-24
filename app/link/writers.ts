@@ -72,6 +72,7 @@ function prompt(platform: Pick<Platform, "sha256">, message: Extract<Outgoing, {
     by: message.by,
     template: message.template,
     expect: message.expect,
+    restart: message.restart,
     answers: message.answers,
     run: message.run,
     have: message.have,

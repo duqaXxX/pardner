@@ -200,6 +200,7 @@ const panelFields = {
   by: maybe(text(256, 1)),
   template: maybe(object({ file: text(255, 1), oid: text(64, 1) })),
   expect: maybe(text(64, 1)), // `update`: the newer version the owner was shown, which the bot installs only when it is still its newest
+  restart: maybe(word("now", "wait")), // `update`: what its restart does with the work running (#632)
   // By the index of a form's elements (`IssueAnswers`). A template is at most 64 KiB, so no list is longer.
   answers: maybe(
     record(union(text(MAX_TEXT), list(text(MAX_TEXT), 65_536), list(flag, 65_536)), 256),
@@ -385,6 +386,25 @@ const versionsBot = object({
   refusal: maybe(text(2000)),
   /** An ask to update is on its way. */
   asking: flag,
+  /** The question a press of Update waits on: the work it found running, as the bot told it (#632). */
+  question: maybe(
+    object({
+      rows: list(
+        object({
+          channel: id,
+          thread: text(200, 1),
+          title: text(500),
+          hold: text(500, 1),
+          call: maybe(text(500)),
+        }),
+        256,
+      ),
+      /** The rows past the list's limit. */
+      more: maybe(int(1, Number.MAX_SAFE_INTEGER)),
+      /** The messages in a queue, which the restart drops. */
+      unsent: maybe(int(1, Number.MAX_SAFE_INTEGER)),
+    }),
+  ),
 });
 /**
  * The app's own update as the main process holds it (self-update design, section 7): the first 8 hex digits of each carried key id, the
@@ -414,7 +434,12 @@ const versions = object({
 export type Versions = Of<typeof versions>;
 export type BotVersion = Of<typeof versionsBot>;
 // The owner's press on an Update of a bot, which the main window asks of the bot, or on the app's own, which the main process runs.
-const versionsAsk = object({ is: word("update"), bot: id });
+// With `restart` it is the answer to the bot's `question`.
+const versionsAsk = object({
+  is: word("update"),
+  bot: id,
+  restart: maybe(word("now", "wait", "cancel")),
+});
 const versionsAct = union(versionsAsk, object({ is: word("update-app") }));
 
 /**

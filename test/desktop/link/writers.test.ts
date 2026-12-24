@@ -168,6 +168,24 @@ test("an agent's request is written with its run and, after the first answer, wh
   );
 });
 
+test("an update's `restart` is written beside its `expect`, for the bot to cut the running work or wait", () => {
+  const { content } = written({
+    is: "prompt",
+    channel,
+    bot,
+    text: "/update",
+    files: [],
+    open: true,
+    panel: "update",
+    expect: "0.18.0",
+    restart: "now",
+  });
+  assert.equal(
+    content,
+    '{"expect":"0.18.0","open":true,"panel":"update","restart":"now","text":"/update"}',
+  );
+});
+
 test("a new issue's text past what one message holds is refused as too long", () => {
   const made = writeDraft(platform, {
     is: "prompt",

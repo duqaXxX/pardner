@@ -1540,9 +1540,32 @@ export interface UpdatesJob {
   readonly version: string;
 }
 
+/** What the owner picks for the work a restart finds running: cut it now, or wait for it. */
+export type RestartChoice = "now" | "wait";
+
+/** A thread whose work a restart would cut or wait for, as the card and the Updates panel list it. */
+export interface UpdatesWorkRow {
+  readonly channel: string;
+  readonly thread: string;
+  /** The session's title; empty before it has one. */
+  readonly title: string;
+  /** What holds the restart there, as a clause (`a turn is running`). */
+  readonly hold: string;
+  /** The title of the call that runs; absent with none. */
+  readonly call?: string;
+}
+
+/** What is running in this bot: a row per thread of every channel, and the messages in a queue. */
+export interface UpdatesWork {
+  readonly rows: readonly UpdatesWorkRow[];
+  /** The owner's messages not sent yet, which a restart drops; absent with none. */
+  readonly unsent?: number;
+}
+
 /**
- * What the Updates panel reads (`ChatInbound.panelUpdates`), from the daemon's memory alone: no
- * npm runs for it, so `newer` and `checkedAt` are those of the last check (null before one).
+ * What the Updates panel reads (`ChatInbound.panelUpdates`). No npm runs for it, so `newer` and
+ * `checkedAt` are those of the last check (null before one). With work running, the titles of
+ * `work` are read from the agent's list of sessions.
  */
 export interface UpdatesPanel {
   /** The version this process runs. */
@@ -1573,6 +1596,11 @@ export interface UpdatesPanel {
    * app that does not know the field skips it.
    */
   readonly declaration?: Declaration & { readonly version: string };
+  /**
+   * The work running now, for the app to ask what to do with it before an update (#632); absent
+   * with none, and once a stop is under way. An app that does not know the field skips it.
+   */
+  readonly work?: UpdatesWork;
 }
 
 /**
@@ -1624,6 +1652,11 @@ export interface StopOptions {
  * should read: the core tells them in the chat.
  */
 export interface ChatInbound {
+  /**
+   * The chat has read all that was written while the daemon was away, and takes nothing newer
+   * until this resolves: called once in a process. Resolves without waiting for a prompt it starts.
+   */
+  caughtUp?(): Promise<void>;
   /**
    * The owner wrote `message`. Order: a provider calls `message` and `stop` for the messages and
    * stops of one channel, whatever thread they are in, in the order the owner sent them; a
@@ -1774,8 +1807,8 @@ export interface ChatInbound {
   ): Promise<GithubItemDetail | { readonly refusal: string }>;
   /**
    * The owner opened the Updates panel: what this daemon runs, the newest version its last check
-   * found and where an update stands, read from memory with no npm run. It is about the bot, not
-   * a channel, so it takes no `about`.
+   * found and where an update stands, with no npm run, and the work a restart would wait for. It
+   * is about the bot, not a channel, so it takes no `about`.
    */
   panelUpdates?(): Promise<UpdatesPanel | { readonly refusal: string }>;
   /**
@@ -1789,9 +1822,13 @@ export interface ChatInbound {
    * The owner asked to install the update the Updates panel showed: `expect` is the newer version
    * it showed, `null` when the request named none. The core installs the newer version it knows
    * and only when it is `expect`; no request names a version to install. The answer comes once
-   * the decision is made and the install goes on after it. It takes no `about`.
+   * the decision is made and the install goes on after it. It takes no `about`. `restart` says
+   * what the restart after the install does with the work running: `wait` when absent.
    */
-  panelUpdate?(expect: string | null): Promise<UpdateAnswer | { readonly refusal: string }>;
+  panelUpdate?(
+    expect: string | null,
+    restart?: RestartChoice,
+  ): Promise<UpdateAnswer | { readonly refusal: string }>;
 }
 
 /**
@@ -1805,6 +1842,16 @@ export interface SessionIndex {
   /** The sessions of `changed` are no longer as shown; with none given, any may be. Never waits. */
   refresh(changed?: Iterable<ThreadRef>): void;
 }
+
+/**
+ * What `ChatProvider.resume` answers. With `handled` the chat holds the prompts as open again, and
+ * the core calls it once: with `answer` true once the work that goes on for them ended, false when
+ * they get no answer from it. With `refused` the work is not to go on: the owner deleted a prompt,
+ * or a device that wrote there was removed, or none is known.
+ */
+export type TakenUp =
+  | { readonly handled: (answer: boolean) => void }
+  | { readonly refused: "deleted" | "removed-device" | "no-device" };
 
 /**
  * A chat, as the daemon drives it. `start`, `stop` and `close` are called once each, in that
@@ -1986,6 +2033,17 @@ export interface ChatProvider {
    * `commandSuggestions`; without it the word goes to the agent as before.
    */
   suggestCommands?(ref: ThreadRef, suggestion: CommandSuggestion): Promise<void>;
+  /**
+   * The devices of the owner's whose messages made `ref` work since this process started, as the
+   * chat names them: a restart that cuts the work keeps them and gives them back to `resume`.
+   * Absent for a chat whose messages come from no device.
+   */
+  origins?(ref: ThreadRef): readonly string[];
+  /**
+   * Takes up again the work a restart cut in `ref`, whose cut turn held `prompts` and which
+   * `origins` made work; waits for nothing. Absent for a chat that holds no prompt open.
+   */
+  resume?(ref: ThreadRef, prompts: readonly MessageId[], origins: readonly string[]): TakenUp;
   /** Opens the connection: from here what the owner does reaches `inbound`. */
   start(inbound: ChatInbound): Promise<void>;
   /**

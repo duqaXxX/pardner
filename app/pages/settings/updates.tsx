@@ -2,10 +2,23 @@
  * What About, Bots and Relay draw of the versions in common (versions and updates design, unit 2): a bot's Update button with the
  * reason it is off, the line of an update that runs, and the relays a bot lists. What is offered, and when, is `updates/view.ts`'s.
  */
+import {
+  moreWords,
+  notSentWords,
+  RESTART_CANCEL,
+  RESTART_CANCEL_SAYS,
+  RESTART_CARD,
+  RESTART_CARD_WARNING,
+  RESTART_NOW,
+  RESTART_NOW_SAYS,
+  RESTART_WAIT,
+  RESTART_WAIT_SAYS,
+  RESTART_WAIT_SESSION,
+} from "../../../src/restart-words.ts";
 import type { BotVersion } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
-import { botName } from "../shared/reading/naming.ts";
+import { botName, channelName } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import {
   botNotes,
@@ -31,6 +44,55 @@ export function WithCommand({ sentence }: { sentence: string }) {
 
 /** The words of a bot that cannot be updated here, with the command as code. */
 export const TerminalSentence = () => <WithCommand sentence={TERMINAL_SENTENCE} />;
+
+/**
+ * The question a press of Update found to ask (#632), with the running work: a row per thread of every channel, and the three
+ * answers. Nothing while there is none. The two that restart are off while the bot is not connected.
+ */
+export function RestartQuestion(props: { bot: BotVersion; name: string; known: ReadingState }) {
+  const { bot, known } = props;
+  const { question } = bot;
+  if (question === undefined) return null;
+  const name = shownInProse(props.name);
+  const unsent = notSentWords(question.unsent ?? 0);
+  const answer = (restart: "now" | "wait" | "cancel", label: string, says: string) => (
+    <Button
+      aria-label={`${label}: ${name}`}
+      title={says}
+      disabled={restart !== "cancel" && bot.old}
+      onClick={() => updateBot(bot.bot, restart)}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <div data-value="restart-question">
+      <p className="pd-devices-title">{RESTART_CARD}</p>
+      {question.rows.map((row) => (
+        <p key={`${row.channel} ${row.thread}`} className="pd-devices-muted">
+          {channelName(row.channel, known)}, {shownInProse(row.title || RESTART_WAIT_SESSION)}:{" "}
+          {row.hold}
+          {row.call !== undefined && (
+            <>
+              <br />
+              <code className="pd-devices-command">{shownInProse(row.call)}</code>
+            </>
+          )}
+        </p>
+      ))}
+      {question.more !== undefined && (
+        <p className="pd-devices-muted">{moreWords(question.more)}</p>
+      )}
+      <p className="pd-devices-muted">{RESTART_CARD_WARNING}</p>
+      {unsent !== null && <p className="pd-devices-muted">{unsent}</p>}
+      <div className="pd-settings-actions">
+        {answer("now", RESTART_NOW, RESTART_NOW_SAYS)}
+        {answer("wait", RESTART_WAIT, RESTART_WAIT_SAYS)}
+        {answer("cancel", RESTART_CANCEL, RESTART_CANCEL_SAYS)}
+      </div>
+    </div>
+  );
+}
 
 /** The Update button of `bot`, off with its reason while something keeps it off; nothing for a bot that has none. */
 export function UpdateButton({ bot, name }: { bot: BotVersion; name: string }) {

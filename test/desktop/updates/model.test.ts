@@ -329,16 +329,32 @@ async function readied(t: TestContext, more: Record<string, unknown> = {}) {
   return m;
 }
 
-test("Update sends `update` with the newer version it showed, and a started install is followed", async (t) => {
+/** The owner presses Update and the read made for it answers with `more`: request `at` is that read, the next the `update`. */
+async function press(m: ReturnType<typeof rig>, at: number, more: Record<string, unknown> = {}) {
+  m.model.update(BOT);
+  await m.r.requests(at + 1);
+  assert.equal(m.r.sent[at]?.panel, "updates");
+  await m.answer(at, state(more));
+  await m.r.requests(at + 2);
+}
+
+test("Update reads again, then sends `update` with the newer version it showed, and a started install is followed", async (t) => {
   const m = await readied(t);
   m.model.update(BOT);
+  assert.equal(m.bot().asking, true, "on its way from the press on");
   await m.r.requests(2);
-  assert.equal(m.r.sent[1]?.panel, "update");
-  assert.equal(m.r.sent[1]?.expect, "0.18.0");
-  assert.equal("about" in (m.r.sent[1] as object), false);
+  assert.equal(m.r.sent[1]?.panel, "updates", "what runs now is read first (#632)");
+  // A bot older than the field: its answer carries no `work`, and nothing is asked of the owner.
+  await m.answer(1, state());
+  await m.r.requests(3);
+  assert.equal(m.r.sent[2]?.panel, "update");
+  assert.equal(m.r.sent[2]?.expect, "0.18.0");
+  assert.equal("restart" in (m.r.sent[2] as object), false);
+  assert.equal("about" in (m.r.sent[2] as object), false);
   assert.equal(m.bot().asking, true);
+  assert.equal(m.bot().question, undefined);
   await m.answer(
-    1,
+    2,
     state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
     "update.json",
   );
@@ -349,40 +365,38 @@ test("Update sends `update` with the newer version it showed, and a started inst
 
 test("a follow asks about every 60 seconds and stops when the new version runs", async (t) => {
   const m = await readied(t);
-  m.model.update(BOT);
-  await m.r.requests(2);
+  await press(m, 1);
   await m.answer(
-    1,
+    2,
     state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
     "update.json",
   );
   await until(() => m.bot().phase.kind === "installing", "following");
   m.advance(FOLLOW_EVERY_MS);
-  await m.r.requests(3);
-  await m.answer(2, state({ phase: { kind: "restarting", version: "0.18.0", note: null } }));
+  await m.r.requests(4);
+  await m.answer(3, state({ phase: { kind: "restarting", version: "0.18.0", note: null } }));
   await until(() => m.bot().phase.kind === "restarting", "restarting");
   assert.equal(m.timers(), 1);
   m.advance(FOLLOW_EVERY_MS);
-  await m.r.requests(4);
-  await m.answer(3, state({ installed: "0.18.0", newer: null }));
+  await m.r.requests(5);
+  await m.answer(4, state({ installed: "0.18.0", newer: null }));
   await until(() => m.bot().version === "0.18.0", "the new version runs");
   assert.equal(m.timers(), 0, "idle on the version asked for ends the follow");
 });
 
 test("a follow stops at `failed`, and after about 35 minutes", async (t) => {
   const failed = await readied(t);
-  failed.model.update(BOT);
-  await failed.r.requests(2);
+  await press(failed, 1);
   await failed.answer(
-    1,
+    2,
     state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
     "update.json",
   );
   await until(() => failed.bot().phase.kind === "installing", "following");
   failed.advance(FOLLOW_EVERY_MS);
-  await failed.r.requests(3);
+  await failed.r.requests(4);
   await failed.answer(
-    2,
+    3,
     state({ phase: { kind: "failed", version: "0.18.0", text: "npm failed" } }),
   );
   await until(() => failed.bot().phase.kind === "failed", "failed");
@@ -391,16 +405,15 @@ test("a follow stops at `failed`, and after about 35 minutes", async (t) => {
 
 test("a follow that gets no news ends at its limit", async (t) => {
   const m = await readied(t);
-  m.model.update(BOT);
-  await m.r.requests(2);
+  await press(m, 1);
   await m.answer(
-    1,
+    2,
     state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
     "update.json",
   );
   await until(() => m.bot().phase.kind === "installing", "following");
   // The bot never answers again: each minute asks, and the limit ends it.
-  let asks = 2;
+  let asks = 3;
   for (let spent = 0; spent + FOLLOW_EVERY_MS <= FOLLOW_MS; spent += FOLLOW_EVERY_MS) {
     m.advance(FOLLOW_EVERY_MS);
     asks += 1;
@@ -422,24 +435,22 @@ test("an update another app or a terminal started is followed as well", async (t
 
 test("a bot that is no longer there after an update comes back: its light turns green and it is asked at once", async (t) => {
   const m = await readied(t);
-  m.model.update(BOT);
-  await m.r.requests(2);
+  await press(m, 1);
   await m.answer(
-    1,
+    2,
     state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
     "update.json",
   );
   await until(() => m.bot().phase.kind === "installing", "following");
   m.setPresent([]);
   m.setPresent([BOT]);
-  await m.r.requests(3);
+  await m.r.requests(4);
 });
 
 test("an update that is stale or refused says why, and starts no follow", async (t) => {
   const stale = await readied(t);
-  stale.model.update(BOT);
-  await stale.r.requests(2);
-  await stale.answer(1, state({ newer: "0.19.0", outcome: { kind: "stale" } }), "update.json");
+  await press(stale, 1);
+  await stale.answer(2, state({ newer: "0.19.0", outcome: { kind: "stale" } }), "update.json");
   await until(() => stale.bot().refusal !== undefined, "the sentence");
   assert.equal(stale.bot().refusal, STALE_SENTENCE);
   assert.equal(stale.bot().newer, "0.19.0");
@@ -448,10 +459,9 @@ test("an update that is stale or refused says why, and starts no follow", async 
 
 test("a refusal of the bot is its own sentence", async (t) => {
   const m = await readied(t);
-  m.model.update(BOT);
-  await m.r.requests(2);
+  await press(m, 1);
   await m.answer(
-    1,
+    2,
     state({ outcome: { kind: "refused", why: "under-way", text: "An update is under way." } }),
     "update.json",
   );
@@ -465,38 +475,35 @@ test("a refusal of the bot is its own sentence", async (t) => {
 
 test("the bot's own refusal of `update` (it did not run the prompt) reaches the owner, cut to the contract's limit", async (t) => {
   const m = await readied(t);
-  m.model.update(BOT);
-  await m.r.requests(2);
-  await m.r.echo(1);
-  m.r.reply(1, { content: { markdown: "The bot did not run this prompt.", session: false } });
+  await press(m, 1);
+  await m.r.echo(2);
+  m.r.reply(2, { content: { markdown: "The bot did not run this prompt.", session: false } });
   await until(() => m.bot().refusal !== undefined, "the sentence");
   assert.equal(m.bot().refusal, "The bot did not run this prompt.");
   assert.equal(m.bot().asking, false);
   const long = await readied(t);
-  long.model.update(BOT);
-  await long.r.requests(2);
-  await long.r.echo(1);
-  long.r.reply(1, { content: { markdown: "x".repeat(5000), session: false } });
+  await press(long, 1);
+  await long.r.echo(2);
+  long.r.reply(2, { content: { markdown: "x".repeat(5000), session: false } });
   await until(() => long.bot().refusal !== undefined, "the long sentence");
   assert.equal(long.bot().refusal?.length, 2000);
 });
 
 test("a failure sentence is taken once: the state of an update that runs, read later, does not bring it back", async (t) => {
   const m = await readied(t);
-  m.model.update(BOT);
-  await m.r.requests(2);
-  await m.answer(1, "not json", "update.json");
+  await press(m, 1);
+  await m.answer(2, "not json", "update.json");
   await until(() => m.bot().refusal !== undefined, "the sentence");
   // A terminal starts an update: the next read shows it, which clears the sentence of the press that failed.
   m.profile(SERVED, "0.17.1");
-  await m.r.requests(3);
-  await m.answer(2, state({ phase: { kind: "installing", version: "0.18.0" } }));
+  await m.r.requests(4);
+  await m.answer(3, state({ phase: { kind: "installing", version: "0.18.0" } }));
   await until(() => m.bot().phase.kind === "installing", "installing");
   assert.equal(m.bot().refusal, undefined);
   // And the follow's next read, with the failed press still the act panel's last word, does not set it again.
   m.advance(FOLLOW_EVERY_MS);
-  await m.r.requests(4);
-  await m.answer(3, state({ phase: { kind: "installing", version: "0.18.0" } }));
+  await m.r.requests(5);
+  await m.answer(4, state({ phase: { kind: "installing", version: "0.18.0" } }));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(m.bot().refusal, undefined);
 });
@@ -540,7 +547,12 @@ test("a second press while the first is on its way sends nothing more", async (t
   m.model.update(BOT);
   await m.r.requests(2);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(m.r.sent.length, 2);
+  assert.equal(m.r.sent.length, 2, "one read");
+  await m.answer(1, state());
+  await m.r.requests(3);
+  m.model.update(BOT);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 3, "and one update");
 });
 
 test("a bot that is not listed, or has no answer yet, is not updated", async (t) => {
@@ -588,9 +600,8 @@ test("an update that needs a newer app is blocked with the sentence that says so
   // The app updated: the same answer is no longer in the way, and the press is sent.
   m.model.setApp("0.17.0");
   assert.equal(m.bot().compat, undefined);
-  m.model.update(BOT);
-  await m.r.requests(2);
-  assert.equal(m.r.sent[1]?.panel, "update");
+  await press(m, 1, needs({ bot: { app: "0.17.0" } }));
+  assert.equal(m.r.sent[2]?.panel, "update");
 });
 
 test("the app's version read after the answer decides, and an app whose version is not known is a warning", async (t) => {
@@ -600,9 +611,8 @@ test("the app's version read after the answer decides, and an app whose version 
     m.bot().compat?.text ?? "",
     /with the app: its version is not known here\. The update is not blocked\./,
   );
-  m.model.update(BOT);
-  await m.r.requests(2);
-  assert.equal(m.r.sent[1]?.panel, "update", "a warning keeps the button");
+  await press(m, 1, needs({ bot: { app: "0.17.0" } }));
+  assert.equal(m.r.sent[2]?.panel, "update", "a warning keeps the button");
 });
 
 test("a relay is not known yet: a minimum for it is a warning that keeps the button, and none is nothing", async (t) => {
@@ -631,9 +641,8 @@ test("a relay at a version below the minimum blocks the button with the sentence
   // The relay was updated by hand: it reports the new version at its next connection, and the press goes.
   m.setRelay({ version: "0.18.0" });
   assert.equal(m.bot().compat, undefined);
-  m.model.update(BOT);
-  await m.r.requests(2);
-  assert.equal(m.r.sent[1]?.panel, "update");
+  await press(m, 1, needs({ bot: { app: "0.17.0", relay: "0.18.0" } }));
+  assert.equal(m.r.sent[2]?.panel, "update");
 });
 
 test("a relay that reports no version, or has not yet, is a warning that keeps the button", async (t) => {
@@ -644,9 +653,8 @@ test("a relay that reports no version, or has not yet, is a warning that keeps t
     assert.equal(m.bot().compat?.kind, "unknown", JSON.stringify(relay));
     assert.match(m.bot().compat?.text ?? "", /with the relay: its version is not known here/);
   }
-  m.model.update(BOT);
-  await m.r.requests(2);
-  assert.equal(m.r.sent[1]?.panel, "update", "a warning keeps the button");
+  await press(m, 1, needs({ bot: { app: "0.17.0", relay: "0.18.0" } }));
+  assert.equal(m.r.sent[2]?.panel, "update", "a warning keeps the button");
 });
 
 test("a relay at or above the minimum passes, and one that reports no version needs no check when nothing asks of it", async (t) => {
@@ -695,4 +703,149 @@ test("an app version that is no version is a warning, never a pass", async (t) =
   const m = await readied(t, needs({ bot: { app: "0.17.0" } }));
   m.model.setApp("dev");
   assert.equal(m.bot().compat?.kind, "unknown");
+});
+
+// ---- the question before an update restarts a bot at work (#632)
+
+const WORK = {
+  rows: [
+    {
+      channel: "a1".repeat(32),
+      thread: "t-1",
+      title: "Fix the login",
+      hold: "a turn is running",
+      call: "Bash: npm test",
+    },
+    { channel: "b2".repeat(32), thread: "t-2", title: "", hold: "2 shells running" },
+  ],
+  unsent: 2,
+};
+
+/** A bot whose Update found work running: the question is up, and nothing was asked to install. */
+async function questioned(t: TestContext) {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(1, state({ work: WORK }));
+  await until(() => m.bot().question !== undefined, "the question");
+  return m;
+}
+
+test("with work running Update asks the owner: the rows and what is queued, and no `update` yet", async (t) => {
+  const m = await questioned(t);
+  assert.deepEqual(m.bot().question, WORK);
+  assert.equal(m.bot().asking, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 2, "nothing but the two reads");
+});
+
+for (const restart of ["now", "wait"] as const) {
+  test(`the answer \`${restart}\` sends \`update\` with it beside \`expect\``, async (t) => {
+    const m = await questioned(t);
+    m.model.update(BOT, restart);
+    assert.equal(m.bot().question, undefined);
+    assert.equal(m.bot().asking, true);
+    await m.r.requests(3);
+    assert.equal(m.r.sent[2]?.panel, "update");
+    assert.equal(m.r.sent[2]?.expect, "0.18.0");
+    assert.equal(m.r.sent[2]?.restart, restart);
+  });
+}
+
+test("`cancel` takes the question away and sends nothing; Update asks again", async (t) => {
+  const m = await questioned(t);
+  m.model.update(BOT, "cancel");
+  assert.equal(m.bot().question, undefined);
+  assert.equal(m.bot().asking, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 2);
+  m.model.update(BOT);
+  await m.r.requests(3);
+  assert.equal(m.r.sent[2]?.panel, "updates");
+});
+
+test("an answer with no question up sends nothing", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT, "now");
+  m.model.update(BOT, "wait");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1);
+});
+
+test("a press while the question is up asks nothing more", async (t) => {
+  const m = await questioned(t);
+  m.model.update(BOT);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 2);
+});
+
+for (const [what, more] of [
+  ["a newer version than the one asked about", { newer: "0.19.0" }],
+  ["an update under way", { phase: { kind: "installing", version: "0.18.0" } }],
+  ["a block", { blocked: { kind: "outside", text: "This copy updates outside the chat." } }],
+] as const) {
+  test(`${what} takes the question away`, async (t) => {
+    const m = await questioned(t);
+    m.profile(SERVED, "0.17.1");
+    await m.r.requests(3);
+    await m.answer(2, state(more));
+    await until(() => m.bot().question === undefined, "the question goes");
+  });
+}
+
+test("a read for the press that fails says why, and no `update` goes", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.r.echo(1);
+  m.r.reply(1, { content: { markdown: "The bot did not run this prompt.", session: false } });
+  await until(() => m.bot().refusal !== undefined, "the sentence");
+  assert.equal(m.bot().refusal, "The bot did not run this prompt.");
+  assert.equal(m.bot().asking, false);
+  assert.equal(m.r.sent.length, 2);
+});
+
+test("a newer version that came between the display and the press asks about nothing: the bot says it is stale", async (t) => {
+  const m = await readied(t);
+  await press(m, 1, { newer: "0.19.0", work: WORK });
+  assert.equal(m.r.sent[2]?.panel, "update");
+  assert.equal(m.r.sent[2]?.expect, "0.18.0");
+  assert.equal(m.bot().question, undefined);
+});
+
+test("a press for a bot whose profile no longer lists `updates` asks nothing, and the button does not stay off", async (t) => {
+  const m = await readied(t);
+  m.profile(["files"], "0.17.0");
+  m.model.update(BOT);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1, "nothing but the read");
+  assert.equal(m.bot().asking, false);
+});
+
+test("the read for the press that finds a part to update first sends no `update`, as a press on an off button", async (t) => {
+  const m = await readied(t);
+  m.model.setApp("0.17.0");
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(1, state({ ...needs({ bot: { app: "0.18.0" } }), work: WORK }));
+  await until(() => m.bot().compat?.kind === "too-old", "the newer declaration");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 2);
+  assert.equal(m.bot().asking, false);
+  assert.equal(m.bot().question, undefined);
+});
+
+test("an answer given once a part has to be updated first sends nothing", async (t) => {
+  const m = await readied(t);
+  m.model.setApp("0.17.0");
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(1, state({ ...needs({ bot: { relay: "0.18.0" } }), work: WORK }));
+  await until(() => m.bot().question !== undefined, "the question");
+  m.setRelay({ version: "0.17.0" });
+  assert.equal(m.bot().compat?.kind, "too-old");
+  m.model.update(BOT, "now");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 2);
+  assert.equal(m.bot().question, undefined);
 });

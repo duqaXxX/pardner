@@ -694,6 +694,8 @@ test("a later reply that ended shows the list under it, the status says nothing"
   await h.until(() => activityKinds(h).at(-1) === "");
   await h.until(() => (replies(h)[1]?.text ?? "").includes("still running"));
   assert.equal(session.runningKinds, "1 shell");
+  // What `pardner service restart` counts as work from state.json alone (#632).
+  assert.equal(thread(h).status, "working");
   assert.ok(replies(h)[1]?.text.includes(`${session.runningKinds} still running`));
   assert.ok(!(replies(h)[0]?.text ?? "").includes("still running"));
   await h.sleep(0.05);

@@ -11,7 +11,14 @@ import { useReading } from "../shared/reading/use-reading.ts";
 import { appUpdateView, appVersionWord } from "../updates/view.ts";
 import { Pane } from "./pane.tsx";
 import { reading, updateApp, useLink, useVersions } from "./source.ts";
-import { BotNotes, RelayRow, relaysOf, UpdateButton, versionWord } from "./updates.tsx";
+import {
+  BotNotes,
+  RelayRow,
+  RestartQuestion,
+  relaysOf,
+  UpdateButton,
+  versionWord,
+} from "./updates.tsx";
 
 const NO_RELAY =
   "No bot reports a relay that runs from its copy, so the version of the relay is not known here.";
@@ -71,6 +78,7 @@ export function AboutPane() {
                 {bot.newer !== undefined && `, ${bot.newer} is out`}
               </p>
               <BotNotes bot={bot} />
+              <RestartQuestion bot={bot} name={botName(bot.bot, known)} known={known} />
             </div>
             <UpdateButton bot={bot} name={botName(bot.bot, known)} />
           </div>

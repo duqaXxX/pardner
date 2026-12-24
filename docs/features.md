@@ -41,7 +41,7 @@ Facts about a feature that neither `setup.md` nor `architecture.md` states, kept
 
 ## Pages
 
-- [Threads and sessions](features/threads-and-sessions.md): the owner check, how a thread opens and keeps its session (folder, defaults, hold, idle close and resume, effort, title, Chrome), the login, and what a restart or a failed save does (16 functions)
+- [Threads and sessions](features/threads-and-sessions.md): the owner check, how a thread opens and keeps its session (folder, defaults, hold, idle close and resume, effort, title, Chrome), the login, and what a restart or a failed save does (17 functions)
 - [Commands](features/commands.md): the words typed in a thread or a channel (`/bypass-permissions`, `/plan`, `/model`, `/stop`, `/goal`, `/status`, `/resume`, `/fork`, `/diff`, `/rewind`, `/next`, `/help`, `!<command>` and the rest), what each does, and the commands passed through to Claude Code (27 functions)
 - [Replies](features/replies.md): what a reply shows: its text as it grows, tool calls, their cards, the summary lines of finished steps and what a call's row opens, edits, approvals and questions, status marks and the turn-end message, compaction, refusals and API errors (20 functions)
 - [Files, images and background work](features/files-images-and-background.md): files and images going into the agent and coming out of it, the suggested next prompt, background tasks and subagent messages, and scheduled runs (12 functions)

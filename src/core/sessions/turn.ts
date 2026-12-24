@@ -32,6 +32,23 @@ export class Turn {
   inDoubt = false;
 
   /**
+   * Set for the prompt the core sends to take up what a restart cut (#632): the messages whose
+   * prompts it answers, and, once sent, what its end calls. `loggedOut`: the login failed it with
+   * nothing done, so its end gives the mark back instead. Null for any other turn.
+   */
+  restart: {
+    readonly prompts: readonly MessageId[];
+    answer: (() => void) | null;
+    loggedOut?: true;
+  } | null = null;
+
+  /** The turn is over: a resume prompt's messages are answered first, ahead of any end of work. */
+  end(): void {
+    this.restart?.answer?.();
+    this.done.set();
+  }
+
+  /**
    * What the owner typed, in the chat's plain text, for a prompt that may name a bare `/fork`
    * copy; null for a command, a `!command` or a message with no typed text.
    */
@@ -117,6 +134,8 @@ export interface ActiveTurn {
    * that names an account clears the signed-out mark just set (`LoginState.usageRead`).
    */
   authFailed: boolean;
+  /** The agent said a word of its own or made a call in the turn. */
+  acted: boolean;
   /** A scheduled run: its words go to the loop card and it touches neither status nor turn-end message. */
   readonly run: boolean;
   /** When the turn began, epoch milliseconds: a run is dated and timed from it. */
@@ -133,6 +152,11 @@ export function asked(prompt: PromptContent): string {
           .map((part) => part.text)
           .join(" ");
   return blank(text) ? texts.PROMPT_IMAGE : oneLine(text, ASKED_LIMIT);
+}
+
+/** The turns a note of unsent or taken prompts may name: a prompt of the bot's own is in none. */
+export function owners(turns: readonly Turn[]): Turn[] {
+  return turns.filter((turn) => turn.restart === null);
 }
 
 /**

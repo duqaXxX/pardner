@@ -9,7 +9,15 @@
  * once the new version is in place does the daemon ask for the stop it makes on a SIGTERM, so a
  * failed install has no drain to cancel. A click that finds a reason to refuse changes nothing.
  */
-import type { InboundMessage, ListPick, UpdatesPanel } from "../../chat/seam.ts";
+import type {
+  InboundMessage,
+  ListPick,
+  MessageId,
+  RestartChoice,
+  ThreadRef,
+  UpdatesPanel,
+  UpdatesWork,
+} from "../../chat/seam.ts";
 import { isNewer, isVersion } from "../../semver.ts";
 import { errorName } from "../../values.ts";
 import { parseCommand } from "../commands.ts";
@@ -25,6 +33,7 @@ import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import { type Outside, type Updates, whyUnknown } from "../updates.ts";
 import type { PardnerFlow, UpdateDecision, UpdateRefusal } from "./contract.ts";
+import type { RestartQuestion } from "./restart-question.ts";
 import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
 
 /** Wall-clock seconds as `HH:MM` on the daemon's clock, for "checked 14:05". */
@@ -65,7 +74,12 @@ const refused = (
   on,
 });
 
-export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerFlow {
+export function updating(
+  deps: FlowDeps,
+  updates: Updates,
+  talk: Talk,
+  question: RestartQuestion,
+): PardnerFlow {
   const { chat, sessions, state, names } = deps;
   const { host } = updates;
 
@@ -171,8 +185,9 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
     }
   };
 
-  /** A `/pardner restart` is being answered or has asked the stop. */
-  let restartAsked = false;
+  /** A restart was asked of the daemon from the chat, which its drain follows. */
+  let stopAsked = false;
+  const stopping = (): boolean => sessions.draining || stopAsked;
 
   /** `install` that never throws: a host that fails to run npm at all is an install that failed. */
   const install = async (copy: string, version: string): Promise<InstallOutcome> => {
@@ -191,7 +206,7 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
    * sentence of a failure); the lock and the block on starts are taken here and let go by the
    * install, or here when the decision is a refusal or throws.
    */
-  async function decide(version: string): Promise<Decided> {
+  async function decide(version: string, restart: RestartChoice = "wait"): Promise<Decided> {
     const running = updates.phase;
     if (running.kind === "installing" || running.kind === "restarting") {
       return refused(
@@ -301,7 +316,8 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
               // start's rewrite would replace it with `Updated to…`.
               if (note === null) remember({ channel: offer.channel, message: offer.list, version });
             }
-            host.restart();
+            if (restart === "now") host.restartNow();
+            else host.restart();
           } finally {
             await end();
           }
@@ -332,7 +348,7 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
     else if (!talk.stopped) await chat.channel(offer.channel).tell(decided.outcome.text);
   }
 
-  /** The Updates panel's state, read from memory: no npm, and the service manager only for its cached answers. */
+  /** The Updates panel's state: no npm, the service manager only for its cached answers, the agent only for the titles of work running. */
   const panelState = (): UpdatesPanel => {
     const failure = updates.checkFailure;
     const outsideChat = updates.refusal;
@@ -369,11 +385,11 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
   };
 
   /** The update to `version` with no offer to write on: the decision as soon as it is made, the install after it, tracked as a click is. */
-  const start = (version: string): Promise<UpdateDecision> =>
+  const start = (version: string, restart?: RestartChoice): Promise<UpdateDecision> =>
     new Promise((resolve, reject) => {
       void updates
         .track(async () => {
-          const decided = await decide(version);
+          const decided = await decide(version, restart);
           resolve(decided.outcome);
           if ("install" in decided) await decided.install(null);
         })
@@ -382,6 +398,85 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
           reject(error);
         });
     });
+
+  /** Work a restart would wait for or cut. */
+  const working = (): boolean => sessions.restartHolds().length > 0;
+
+  /**
+   * A restart asked from the chat: typed (`choice` null), or the card's answer. With work running
+   * the typed word asks first (#632), and the answer comes back here, where everything that
+   * refuses a restart is checked again: it may have waited for hours.
+   */
+  async function restart(
+    ref: ThreadRef,
+    answers: MessageId | undefined,
+    choice: RestartChoice | null,
+  ): Promise<void> {
+    const { channel } = ref;
+    const say = (text: string): Promise<void> => talk.inChannel(channel, text, answers);
+    const ask = (): Promise<boolean> =>
+      question.ask(
+        ref,
+        () => stopAsked,
+        (chosen) => restart(ref, undefined, chosen),
+      );
+    // `Restart now` once the stop is asked: all that is left is to cut its wait.
+    const cuts = choice === "now" && stopping();
+    const running = updates.phase;
+    // Once installed, the wait for the running work is a wait like any other; while npm replaces
+    // the copy, nothing restarts.
+    const waiting = running.kind === "restarting" && sessions.draining && (cuts || working());
+    if (running.kind !== "idle" && running.kind !== "failed" && !waiting) {
+      await say(fill(texts.UPDATE_UNDER_WAY, { version: running.version }));
+      return;
+    }
+    if (cuts) {
+      if (await host.updateHeld()) await say(texts.UPDATE_ELSEWHERE);
+      else host.restartNow();
+      return;
+    }
+    if (stopping()) {
+      if (choice === null && host.supervised() && working() && (await ask())) return;
+      await say(texts.RESTARTING);
+      return;
+    }
+    if (await host.updateHeld()) {
+      // Another process is replacing the copy: a restart now would start from half of it.
+      await say(texts.UPDATE_ELSEWHERE);
+    } else if (!host.supervised()) {
+      await say(notAService());
+    } else if (stopping()) {
+      // Another word or an answer asked it during the look above.
+      await restart(ref, answers, choice);
+    } else if (choice === null && working()) {
+      if (!(await ask())) await say(texts.RESTARTING);
+    } else {
+      // (sync) Claimed with the check above, before anything is awaited: a second word finds it,
+      // so the stop is asked and recorded once.
+      stopAsked = true;
+      let asked = false;
+      try {
+        const line = choice === "now" ? texts.RESTART_NOW_LINE : texts.UPDATE_RESTART;
+        const message = await talk.postInChannel(channel, line, answers);
+        if (message !== null) remember({ channel, message, version: null });
+        if (choice === "now") host.restartNow();
+        else host.restart();
+        asked = true;
+      } finally {
+        // A line the chat would not take leaves the next restart free.
+        if (!asked) stopAsked = false;
+      }
+    }
+  }
+
+  /** The work running, for the panel to ask about; none once a stop waits, which refuses an update. */
+  const panelWork = async (): Promise<UpdatesWork | undefined> => {
+    if (sessions.draining || !working()) return undefined;
+    const { rows } = await talk.restartWork(null);
+    if (rows.length === 0) return undefined;
+    const unsent = sessions.unsentCount();
+    return { rows, ...(unsent > 0 && { unsent }) };
+  };
 
   return {
     async show() {
@@ -487,48 +582,17 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
       }
     },
 
-    async restart(channel, answers) {
-      const running = updates.phase;
-      if (running.kind === "installing" || running.kind === "restarting") {
-        await talk.inChannel(
-          channel,
-          fill(texts.UPDATE_UNDER_WAY, { version: running.version }),
-          answers,
-        );
-        return;
-      }
-      if (sessions.draining || restartAsked) {
-        await talk.inChannel(channel, texts.RESTARTING, answers);
-        return;
-      }
-      // (sync) Claimed before the first await: a second `/pardner restart` (a double send, an
-      // event delivered twice) finds it, so the stop is asked and recorded once.
-      restartAsked = true;
-      let asked = false;
-      try {
-        if (await host.updateHeld()) {
-          // Another process is replacing the copy: a restart now would start from half of it.
-          await talk.inChannel(channel, texts.UPDATE_ELSEWHERE, answers);
-        } else if (!host.supervised()) {
-          await talk.inChannel(channel, notAService(), answers);
-        } else {
-          const message = await talk.postInChannel(channel, texts.UPDATE_RESTART, answers);
-          if (message !== null) remember({ channel, message, version: null });
-          host.restart();
-          asked = true;
-        }
-      } finally {
-        // A restart that was refused leaves the next one free; one that asked the stop is the last.
-        if (!asked) restartAsked = false;
-      }
-    },
+    restart: (ref, answers) => restart(ref, answers, null),
 
     // The drain waits for a click, and a stop with no drain ends its install (`Updates.track`).
     picked: (pick) => updates.track(() => click(pick)),
 
-    panelUpdates: async () => panelState(),
+    async panelUpdates() {
+      const work = await panelWork();
+      return { ...panelState(), ...(work !== undefined && { work }) };
+    },
 
-    async panelUpdate(expect) {
+    async panelUpdate(expect, restart) {
       // Only the newer version this bot knows, and only the one the owner was shown: a prompt that
       // waited while the bot was down, or a `latest` that moved, installs nothing. No request
       // names a version to install.
@@ -536,7 +600,7 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
       if (expect === null || newer === null || expect !== newer) {
         return { ...panelState(), outcome: { kind: "stale" } };
       }
-      const decision = await start(newer);
+      const decision = await start(newer, restart);
       const outcome =
         decision.kind === "started"
           ? ({ kind: "started" } as const)

@@ -38,9 +38,11 @@ and then:
    daemon while `pardner update` runs in a terminal.
 2. pardner reads the copy's `package.json` again. When it holds the version asked, the offer
    reads `Installed pardner <latest>. Restarting once running turns finish.`
-3. The other loaded instances on the same copy get the restart (see below), then this daemon
+3. The other loaded instances on the same copy get the restart (see below), except one whose restart
+   already waits, then this daemon
    stops starting turns and lets the running ones finish, up to 29 minutes, as
-   [Restarts and shutdown](reference.md#restarts-and-shutdown) describes. The service starts the new copy.
+   [Restarts and shutdown](reference.md#restarts-and-shutdown) describes. The service starts the new copy,
+   which takes up again the work still running at that limit.
    From the start of the install to its exit this daemon starts no Claude Code process, and the
    instances restarted with it are draining, so a session does not run the new package under the
    old code. An instance whose restart did not go through keeps running the old code over the new
@@ -56,7 +58,10 @@ Once the new daemon is connected it rewrites the offer in place when the chat ca
 restarted on <installed>, not on <asked>: the update did not take.` when it is not.
 
 `/pardner restart` restarts the same way without installing, and its `Restarting pardner once
-running turns finish.` becomes `pardner restarted at <HH:MM>.` when the daemon is back. A restart
+running turns finish.` becomes `pardner restarted at <HH:MM>.` when the daemon is back. When work
+is running it first asks, on a card under your message, whether to cut it (`Restart now`), wait for
+it (`Wait`) or not restart (`Cancel`); `Restart now` posts `Restarting pardner now.`, and the work
+is taken up again after the restart ([what the card shows](../features/threads-and-sessions.md#with-work-running-pardner-restart-asks-first-restart-now-cuts-the-work-and-resumes-it-wait-restarts-once-it-has-finished-cancel-does-not-restart)). A restart
 asked from a terminal, a `SIGTERM` from the service manager and the other instances an update
 restarts leave nothing to rewrite. `/pardner update` and `/pardner restart` typed inside a
 thread are refused (`/pardner update works in the channel, not inside a thread.`); `/pardner`
@@ -66,7 +71,7 @@ alone answers there.
 
 The bot serves the panel `updates` to an app, in the channel the app asks panels through and never
 elsewhere. It is about the bot and not a channel, so its requests carry no `about`. The read, `updates`,
-answers `updates.json` from what the daemon holds in memory, and asks npm for nothing:
+answers `updates.json` and asks npm for nothing (with work running, it reads the titles of the sessions from Claude Code):
 
 | Field | What it holds |
 |---|---|
@@ -78,6 +83,7 @@ answers `updates.json` from what the daemon holds in memory, and asks npm for no
 | `blocked` | `{kind, text}`: `outside` when the copy updates outside the chat, `not-a-service` when no service runs this daemon, `by-hand` when a relay runs from the copy, `by-hand-unlisted` when the relay services could not be listed (sentences below); `null` otherwise |
 | `build` | The commit at HEAD of a pack made from a git checkout (`npm pack` in a clone), uncommitted edits not shown; `null` for a release |
 | `relays` | The relay services whose entry file is in the same copy as this bot's, running or not, each `{name, version}`; `[]` when none is, and absent from the answer of a bot that predates it |
+| `work` | The work running now: `rows`, one per thread of every channel that a restart would wait for, each `{channel, thread, title, hold, call?}`, and `unsent`, the messages not sent yet; absent with none, once a stop is under way, and from the answer of a bot that predates it |
 | `declaration` | What `newer` declares it needs of the other parts, with the `version` it was read for: `{version, kind: "declared", requires}`, `{version, kind: "none"}` (the release declares nothing) or `{version, kind: "unknown"}` (it could not be read); absent when no version is newer or none was read yet, and from the answer of a bot that predates it (see [What a release declares](#what-a-release-declares)) |
 
 The check is the one at start and every 6 hours, so `newer` can be hours old. The same check reads `declaration`
@@ -100,7 +106,11 @@ Run `pardner update` on this machine.`` (`by-hand`) or ``The relay services coul
 (`by-hand-unlisted`). While the bot's own install runs (`phase` `installing` or `restarting`) `blocked` shows neither, and a
 refused press returns `phase` to `idle` (a `failed` phase left by an earlier install goes with it): nothing was started, and `blocked` carries the sentence.
 
-The word `update` installs. It carries `expect`, the `newer` the app showed, and the bot installs the newer
+The word `update` installs. It carries `expect`, the `newer` the app showed, and `restart`: `now` cuts the work
+still running once the install is done and takes it up again after the restart, `wait`, or a request with none,
+waits for it to finish. The other instances on the copy get one restart either way, and wait for their own work;
+one whose restart already waits gets none, since it starts the new version when its work ends.
+The bot installs the newer
 version it knows only when that is `expect`; with no `expect`, a different one or no newer version known it
 installs nothing and answers the state with `outcome` `stale`. No field of the request names a version, so a
 request that waited while the bot was down cannot install a version the owner did not see. Otherwise it makes
@@ -117,6 +127,14 @@ The Electron app asks the panel of each bot whose profile names `updates` (a bot
 shows its profile's `version`, else `unknown`). It asks once the bot's light turns green, when a new profile with
 another `version` arrives and when the owner presses `Update` in Settings, About; after an `update` it asks
 again every minute for up to 35 minutes, and stops at `failed` or when the bot is idle on the version it was sent.
+A press of `Update` reads the bot again before anything is installed. With `work` in that answer the app asks first,
+under the bot in About or Bots: `Restart now?`, a row for every thread at work with its channel, its session's title,
+what holds it and the call that runs, ``A command cut in the middle may run twice. Restart now cuts what runs when you press it.``,
+the number of messages not sent yet when there are some, and the buttons `Restart now`, `Wait` and `Cancel`, in the
+place of `Update`. `Restart now` and `Wait` send `update` with `restart` as `now` or `wait`; `Cancel` sends nothing.
+The work may have changed by the time of the answer: `Restart now` cuts what runs then. The app shows 256 rows and
+counts the rest. A bot older than `work` sends none, and the press goes to `update` with no question; a bot that reads
+no `restart` from an older app waits.
 `update` carries the `newer` the app showed as `expect`. A bot that is not connected keeps its last answer in the
 app, marked as old, with no `Update`. An ask that was never queued (the Panels channel or this Mac's device were not read
 yet) is made again as the reading changes; one that was queued and ended (the bot's refusal, an answer that does not
@@ -254,7 +272,8 @@ pardner update --yes
 the running copy is the one `npm install -g` replaces, prints what changes and which instances
 restart, asks `Update? [y/N]` (without a terminal it refuses unless `--yes`), installs, reads the
 copy's `package.json` again, and sends the restart to every running service of that copy, each
-after its running turns finish. The relay services whose entry is in that copy get a `SIGTERM` too,
+after its running turns finish, or cuts them when you say so (see
+[below](#a-restart-from-a-terminal-with-work-running)). The relay services whose entry is in that copy get a `SIGTERM` too,
 at once, and `launchd` starts them again; the "It restarts:" line names them ("the default relay",
 "relay `mini`"), and each failure line on stderr starts with the name of the service it is about. It needs no service: with none running the copy, it ends with
 `No service runs this copy, so nothing was restarted.` once installed. It takes no `--instance`,
@@ -263,6 +282,42 @@ failed or could not tell.
 
 To update by hand, `npm install -g pardner@latest` then `pardner service restart` for each
 instance on the copy works as before.
+
+#### A restart from a terminal with work running
+
+`pardner service restart` and `pardner update` ask one line when work runs in an instance they restart:
+`3 threads are at work, 1 of them waits for you. Restart now and resume them [r], wait [w], cancel [c]?`
+The counts come from each instance's `state.json`, without titles; `/pardner restart` and the app name the threads.
+`update` asks once, after `Update? [y/N]` and before the install, and the answer holds for every instance it restarts.
+Without a terminal, with `update --yes`, with no daemon running or with nothing at work nothing more is asked.
+
+- `r` sends the daemon `SIGTERM`, waits a second and sends it again to the same process id, so a daemon that was
+  started meanwhile is never signalled twice. The running work is cut and
+  [taken up again](../features/threads-and-sessions.md#a-restart-that-stops-waiting-for-running-work-takes-it-up-again-at-the-next-start-the-session-gets-one-prompt-and-goes-on) at the next start.
+- `w` is the restart as without the question: running turns finish first.
+- `c`, any other answer, Ctrl-C or Ctrl-D restarts nothing; `update` then installs nothing either.
+
+A thread left with a background task that a restart does not wait for, such as a monitor meant to run for good, is
+counted as at work, so the line can be asked where `/pardner restart` would not ask. An answer of `w` then restarts at once.
+
+While a restart already waits for the work of an instance (after a `w`, or a `SIGTERM` that came another way), one more
+`SIGTERM` would cut it, so the line is another:
+`A restart is already waiting for 3 threads. Restart now and resume them [r], keep waiting [k]?`
+
+- `r` cuts, as above.
+- Any other answer sends the waiting daemon no signal, and `service restart` says `The restart still waits.`
+- In `update`, `k` installs: the waiting restart then starts the new version, which the command says. An instance
+  that does not wait gets its restart as with `w`. Any other answer but `r` installs nothing.
+
+The counts are those of all the instances restarted. With work in one that does not wait yet, the line reads
+`A restart is already waiting, and 3 threads are at work.` before the same two answers, and with no thread counted
+`A restart is already waiting. Restart now [r], keep waiting [k]?`. The daemon says that it waits by writing its
+process id in `state.json` (`waiting_pid`) when a `SIGTERM` starts its wait, and the command compares it with the id
+the service manager gives.
+
+While an update holds the machine's lock, `service restart` asks nothing: it sends the one `SIGTERM` that
+[waits for the install](#a-stop-during-an-update), and none to a daemon that already waits. When the update
+begins while the line is up, `r` sends nothing and says that an update is under way.
 
 ## Uninstalling
 

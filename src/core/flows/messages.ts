@@ -33,6 +33,7 @@ import { Mutex } from "../sessions/tasks.ts";
 import type { Turn } from "../sessions/turn.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
+import { afterRestart } from "./after-restart.ts";
 import { askOwner } from "./ask-owner.ts";
 import type { MessagesFlow, OtherFlows } from "./contract.ts";
 import { defaultsWord } from "./defaults.ts";
@@ -40,7 +41,7 @@ import { forkFlow } from "./fork.ts";
 import type { InFlight, Ticket } from "./in-flight.ts";
 import { nextFlow } from "./next.ts";
 import { startSession } from "./start.ts";
-import { type FlowDeps, logger, type Report, type Talk } from "./talk.ts";
+import { type FlowDeps, logger, type Report, type Resumption, type Talk } from "./talk.ts";
 import { unservedWords, wordFlow } from "./words.ts";
 
 /**
@@ -49,6 +50,8 @@ import { unservedWords, wordFlow } from "./words.ts";
  */
 type Submission = Pick<InboundMessage, "ref" | "text" | "plain" | "content" | "beside"> & {
   readonly id?: InboundMessage["id"];
+  /** As `ThreadSession.submit`'s `own`: set for a prompt `sendPrompt` sends. */
+  readonly own?: { readonly restart?: readonly MessageId[] };
 };
 
 /**
@@ -107,6 +110,8 @@ export function messages(
   const turns = new WeakMap<Ticket, Turn>();
   // Each message's ticket, for `handled`.
   const ticketOf = new WeakMap<InboundMessage, Ticket | null>();
+  // The tickets of restart prompts: a stop of one says nothing was "not sent" of the owner's.
+  const ofRestart = new WeakMap<Ticket, Resumption>();
 
   /**
    * Tells `Not sent.` under a prompt its ticket says the owner stopped, before it holds anything
@@ -115,7 +120,7 @@ export function messages(
   async function dropped(ticket: Ticket, answers?: MessageId): Promise<boolean> {
     if (!ticket.signal.aborted) return false;
     if (talk.stopped) return true;
-    if (answers === undefined) await talk.tell(ticket.ref, texts.NOT_SENT);
+    if (answers === undefined) await talk.notSent(ticket.ref, ofRestart.get(ticket));
     else await talk.inChannel(ticket.ref.channel, texts.NOT_SENT, answers);
     return true;
   }
@@ -238,17 +243,28 @@ export function messages(
    * A prompt the daemon sends on the owner's word (`/fork`'s), in a thread that holds a session:
    * it takes the path of a message they wrote there, the same-folder hold and the terminal's
    * check included, and a failure is told in that thread. Its id is the thread's root, which
-   * nothing reads for a message that is no command.
+   * nothing reads for a message that is no command. `restart`: set for the prompt that takes up
+   * work a restart cut, the messages it answers.
    */
-  async function sendPrompt(ref: ThreadRef, prompt: string, ticket: Ticket): Promise<void> {
+  async function sendPrompt(
+    ref: ThreadRef,
+    prompt: string,
+    ticket: Ticket,
+    restart?: readonly MessageId[],
+  ): Promise<void> {
     const session = sessions.get(ref.channel, ref.thread);
     if (session === null) throw new SessionGone(names);
     const message: Submission = {
       ref,
       text: prompt,
-      plain: prompt,
+      // A restart's prompt names no session: no words of the owner's are in it.
+      plain: restart === undefined ? prompt : "",
       content: async () => prompt,
+      own: restart === undefined ? {} : { restart },
+      // Its session was at work beside the others already: the owner is not asked again.
+      ...(restart !== undefined && { beside: true as const }),
     };
+    if (restart !== undefined) ofRestart.set(ticket, {});
     // `ticket` is the copy's, taken by the fork as soon as the copy's thread existed and released
     // by it: a stop of the copy's thread or of the channel drops this prompt.
     await talk.replyOnFailure(ref, () =>
@@ -318,6 +334,7 @@ export function messages(
     };
     if (forgotten()) return;
     const message = outgoing.kind === "message" ? outgoing : null;
+    const resumption = ofRestart.get(ticket);
     const command = message?.command ?? null;
     // A `!command` is only ever typed in a session's thread.
     const inThread = message?.inThread ?? true;
@@ -363,7 +380,7 @@ export function messages(
       // that arrives once draining has begun must never open a new one (it would wait
       // forever).
       if (refusing(session)) {
-        await talk.refuseRestarting(ref);
+        await talk.refuseRestarting(ref, undefined, resumption);
         return;
       }
       // A word the session does not list is suggested for before the start and the hold run
@@ -392,7 +409,7 @@ export function messages(
         // The connect may have outlasted a drain or an install.
         ticket.signal.throwIfAborted();
         if (refusing(session)) {
-          await talk.refuseRestarting(ref);
+          await talk.refuseRestarting(ref, undefined, resumption);
           return;
         }
       }
@@ -437,12 +454,21 @@ export function messages(
           // Continue does, and a stop that lands before the call returns must still restore it
           // (`reactAfterHold` recomputes the mark, harmless on an exit that left none).
           held = session;
-          if (!(await others.terminal.beforeSending(ref, session, ticket.signal))) return false;
+          if (!(await others.terminal.beforeSending(ref, session, ticket.signal, resumption))) {
+            return false;
+          }
           ticket.signal.throwIfAborted();
         }
         return true;
       };
-      if (!(await besideOthers())) return;
+      if (!(await besideOthers())) {
+        // Only the owner's no to writing beside a terminal refuses a restart's prompt for good: a
+        // stop, or a question that could not be asked, leaves the mark.
+        if (resumption?.refused && (await session.dropMark())) {
+          await talk.tell(ref, texts.NOT_RESUMED, { stays: true });
+        }
+        return;
+      }
       // A `!command` is confirmed once nothing else stands between it and the session: Run
       // leaves the waiting mark for the submit to replace (`holdEnd`), and any other way out puts
       // back the mark the thread had, in the finally.
@@ -494,7 +520,7 @@ export function messages(
           if (talk.stopped) return;
           ticket.signal.throwIfAborted();
           if (refusing(session)) {
-            await talk.refuseRestarting(ref);
+            await talk.refuseRestarting(ref, undefined, resumption);
             return;
           }
           if (outgoing.kind === "shell") {
@@ -511,7 +537,15 @@ export function messages(
             sessions.suggestions.clear(ref);
             turns.set(
               ticket,
-              await session.submit(prompt, null, ticket.signal, title, outgoing.message.id ?? null),
+              await session.submit(
+                prompt,
+                null,
+                ticket.signal,
+                title,
+                outgoing.message.id ?? null,
+                undefined,
+                outgoing.message.own ?? null,
+              ),
             );
           }
           submitted = true;
@@ -868,6 +902,7 @@ export function messages(
   }
 
   return {
+    caughtUp: afterRestart(deps, talk, sendPrompt, inFlight),
     // A failure of a prompt itself (or of the session it starts) lands in that session's
     // thread: it is the turn's one push. A word answers where it was typed instead.
     // `handled` follows the failure's reply, so that it lands in the thread before the prompt is closed.

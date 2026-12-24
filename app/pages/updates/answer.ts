@@ -3,9 +3,10 @@
  * `src/chat/seam.ts`, `docs/setup/updating.md`, "The Updates panel"). A field that does not read refuses the whole answer (but `declaration`, which reads as `unknown`), a sentence
  * longer than the host contract takes is cut, and a relay that does not read is left out of the list.
  */
-import { isRecord } from "../shared/reading/ids.ts";
+import { type Hex, isRecord, readHex } from "../shared/reading/ids.ts";
 
 const MOST_RELAYS = 64;
+const MOST_ROWS = 256;
 const MOST_SENTENCE = 2000;
 const MOST_CLAUSE = 500;
 
@@ -52,6 +53,25 @@ export interface UpdatesState {
   readonly relays: readonly { name: string; version: string }[];
   /** None for a bot older than the field. */
   readonly declaration?: Declared;
+  /** What runs in the bot now; none with nothing running, and for a bot older than the field. */
+  readonly work?: Work;
+}
+
+/** A thread whose work an update's restart would cut or wait for. */
+export interface WorkRow {
+  readonly channel: Hex;
+  readonly thread: string;
+  readonly title: string;
+  readonly hold: string;
+  readonly call?: string;
+}
+
+export interface Work {
+  readonly rows: readonly WorkRow[];
+  /** The rows past the limit, which are only counted. */
+  readonly more?: number;
+  /** The messages in a queue, which the restart drops. */
+  readonly unsent?: number;
 }
 
 export type UpdateOutcome =
@@ -133,6 +153,28 @@ function relaysOf(value: unknown): UpdatesState["relays"] {
     .slice(0, MOST_RELAYS);
 }
 
+function rowOf(value: unknown): WorkRow[] {
+  if (!isRecord(value)) return [];
+  const channel = readHex(value.channel, 32);
+  const [thread, title] = [sentence(value.thread, 200), sentence(value.title, MOST_CLAUSE)];
+  const [hold, call] = [sentence(value.hold, MOST_CLAUSE), sentence(value.call, MOST_CLAUSE)];
+  if (channel === undefined || !thread || title === undefined || !hold) return [];
+  return [{ channel, thread, title, hold, ...(call !== undefined && { call }) }];
+}
+
+/** The running work, or none: a row that does not read is left out, and it never refuses the state. */
+function workOf(value: unknown): Work | undefined {
+  if (!isRecord(value) || !Array.isArray(value.rows)) return undefined;
+  const rows = value.rows.flatMap(rowOf);
+  if (rows.length === 0) return undefined;
+  const { unsent } = value;
+  return {
+    rows: rows.slice(0, MOST_ROWS),
+    ...(rows.length > MOST_ROWS && { more: rows.length - MOST_ROWS }),
+    ...(typeof unsent === "number" && Number.isSafeInteger(unsent) && unsent > 0 && { unsent }),
+  };
+}
+
 function blockedOf(value: unknown): UpdatesState["blocked"] | undefined {
   if (value === null) return null;
   if (!isRecord(value) || !BLOCKED_KINDS.includes(value.kind)) return undefined;
@@ -161,6 +203,7 @@ function stateOf(value: unknown): UpdatesState | undefined {
     (build !== null && !(typeof build === "string" && /^[0-9a-f]{7,40}$/.test(build)))
   )
     return undefined;
+  const work = workOf(value.work);
   return {
     installed,
     newer,
@@ -171,6 +214,7 @@ function stateOf(value: unknown): UpdatesState | undefined {
     build,
     relays: relaysOf(value.relays),
     ...(value.declaration !== undefined && { declaration: declarationOf(value.declaration) }),
+    ...(work !== undefined && { work }),
   };
 }
 

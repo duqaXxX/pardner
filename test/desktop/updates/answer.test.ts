@@ -215,3 +215,57 @@ test("a part the app has no name for is not read, and one that is the app's own 
     requires: { bot: { app: "0.17.0" } },
   });
 });
+
+// ---- `work`, what runs in the bot (#632)
+
+const ROW = {
+  channel: "a1".repeat(32),
+  thread: "t-1",
+  title: "Fix the login",
+  hold: "a turn is running",
+  call: "Bash: npm test",
+};
+const workOf = (work: unknown) => readUpdates(bytes({ ...STATE, work }))?.work;
+
+test("the running work is read with its rows and what is queued; a bot with none has no `work`", () => {
+  const bare = { channel: ROW.channel, thread: "t-2", title: "", hold: "2 shells running" };
+  assert.deepEqual(workOf({ rows: [ROW, bare], unsent: 2 }), { rows: [ROW, bare], unsent: 2 });
+  assert.equal("work" in (readUpdates(bytes(STATE)) as object), false);
+  assert.deepEqual(
+    readUpdate(bytes({ ...STATE, work: { rows: [ROW] }, outcome: { kind: "stale" } }))?.work,
+    {
+      rows: [ROW],
+    },
+  );
+});
+
+test("a row that does not read is left out; with no row left there is no work, and the state still reads", () => {
+  for (const bad of [
+    null,
+    "row",
+    { ...ROW, channel: "general" },
+    { ...ROW, channel: undefined },
+    { ...ROW, thread: "" },
+    { ...ROW, title: 3 },
+    { ...ROW, hold: "" },
+  ]) {
+    assert.deepEqual(workOf({ rows: [bad, ROW] })?.rows, [ROW], JSON.stringify(bad));
+    assert.equal(workOf({ rows: [bad] }), undefined, JSON.stringify(bad));
+  }
+  for (const work of [null, 5, "x", {}, { rows: {} }, { rows: [] }])
+    assert.equal(workOf(work), undefined, JSON.stringify(work));
+  assert.equal(readUpdates(bytes({ ...STATE, work: 5 }))?.newer, "0.18.0");
+  for (const unsent of [0, -1, 1.5, "2"])
+    assert.equal("unsent" in (workOf({ rows: [ROW], unsent }) as object), false, String(unsent));
+  const uncalled = workOf({ rows: [{ ...ROW, call: 4 }] })?.rows[0] ?? ROW;
+  assert.equal("call" in uncalled, false);
+});
+
+test("a long title or call is cut to the host contract's limit, and rows past 256 are counted", () => {
+  const long = "x".repeat(600);
+  const [row] = workOf({ rows: [{ ...ROW, title: long, call: long, hold: long }] })?.rows ?? [];
+  assert.deepEqual([row?.title.length, row?.call?.length, row?.hold.length], [500, 500, 500]);
+  const many = (count: number) => workOf({ rows: Array.from({ length: count }, () => ROW) });
+  assert.deepEqual([many(256)?.rows.length, many(256)?.more], [256, undefined]);
+  assert.deepEqual([many(257)?.rows.length, many(257)?.more], [256, 1]);
+});

@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { restartQuestion } from "../../../src/core/flows/restart-question.ts";
 import { Talk } from "../../../src/core/flows/talk.ts";
 import { updating } from "../../../src/core/flows/update.ts";
 import * as texts from "../../../src/core/texts.ts";
@@ -18,7 +19,8 @@ const VERSION = "0.3.1";
 async function started(t: Parameters<typeof MessagesWorld.make>[0], host = new FakeUpdatesHost()) {
   const world = await MessagesWorld.make(t, { host });
   const updates = world.updates as NonNullable<typeof world.updates>;
-  const flow = updating(world.deps, updates, new Talk(world.deps));
+  const talk = new Talk(world.deps);
+  const flow = updating(world.deps, updates, talk, restartQuestion(world.deps, talk));
   return { world, host, updates, flow };
 }
 

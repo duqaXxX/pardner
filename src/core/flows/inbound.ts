@@ -10,6 +10,7 @@ import type {
   MessageId,
   OwnerAnswer,
   PanelAbout,
+  RestartChoice,
   StopOptions,
   ThreadRef,
   ThreadSettings,
@@ -29,6 +30,7 @@ export interface Flows {
   readonly rootGone?: (ref: ThreadRef) => Promise<void>;
   readonly deleted?: (gone: Gone) => Promise<void>;
   readonly planLost?: NonNullable<ChatInbound["planLost"]>;
+  readonly caughtUp?: NonNullable<ChatInbound["caughtUp"]>;
   readonly stop?: (ref: ThreadRef, options?: StopOptions) => Promise<boolean>;
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
   readonly panelFiles?: NonNullable<ChatInbound["panelFiles"]>;
@@ -82,6 +84,10 @@ export class Inbound implements ChatInbound {
 
   planLost(ref: ThreadRef, settings: ThreadSettings): Promise<void> {
     return this.#flow("planLost")(ref, settings);
+  }
+
+  caughtUp(): Promise<void> {
+    return this.#flow("caughtUp")();
   }
 
   stop(ref: ThreadRef, options?: StopOptions): Promise<boolean> {
@@ -139,8 +145,11 @@ export class Inbound implements ChatInbound {
     return this.#flow("panelUpdates")();
   }
 
-  panelUpdate(expect: string | null): ReturnType<NonNullable<ChatInbound["panelUpdate"]>> {
-    return this.#flow("panelUpdate")(expect);
+  panelUpdate(
+    expect: string | null,
+    restart?: RestartChoice,
+  ): ReturnType<NonNullable<ChatInbound["panelUpdate"]>> {
+    return this.#flow("panelUpdate")(expect, restart);
   }
 
   panelUsage(): ReturnType<NonNullable<ChatInbound["panelUsage"]>> {

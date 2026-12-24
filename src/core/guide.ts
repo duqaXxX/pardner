@@ -1,4 +1,6 @@
 /** `/guide`: the guide assembled from the parts of `texts.ts` that the agent and the chat can serve. */
+
+import { joined } from "../values.ts";
 import { COMMAND_PREFIX, WORD } from "./commands.ts";
 import * as texts from "./texts.ts";
 import { fill, type Named, type Names, named } from "./texts.ts";
@@ -53,12 +55,6 @@ export interface GuideOffer {
   readonly shell: boolean;
   /** pardner can update itself: the host gave the daemon a way to (`/pardner`). */
   readonly updates: boolean;
-}
-
-/** `a`, `a and b`, `a, b and c`. */
-function joined(items: readonly string[]): string {
-  if (items.length < 2) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** The guide for these names, with only the parts `offered` says the pair can serve. */

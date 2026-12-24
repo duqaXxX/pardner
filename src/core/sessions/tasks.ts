@@ -260,6 +260,11 @@ export class Queue<T> {
     return this.items.length === 0;
   }
 
+  /** What waits, oldest first, left where it is. */
+  get waiting(): readonly T[] {
+    return this.items;
+  }
+
   putNowait(item: T): void {
     this.items.push(item);
     this.filled.set();
