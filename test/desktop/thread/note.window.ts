@@ -938,6 +938,16 @@ test("the field has the composer's formatting row under it, inside the popover, 
   assert.deepEqual(await problems(page), []);
 });
 
+test("the formatting row's drawings are lines, as the composer's: no shape of one is filled", async () => {
+  await shown(new Talk());
+  await openField();
+  const fills = await page.eval<string[]>(
+    "[...document.querySelectorAll('.pd-note-popover svg :is(path, circle, rect)')].map((shape) => getComputedStyle(shape).fill)",
+  );
+  assert.ok(fills.length > 0, "the row has drawings");
+  assert.deepEqual([...new Set(fills)], ["none"]);
+});
+
 test("in a window too narrow for the row it wraps inside the popover", async () => {
   const talk = new Talk();
   await shown(talk);

@@ -8,13 +8,13 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { holdsOnlyPanelMessages } from "../../../app/pages/panels/exchange/panels-channel.ts";
 import { type Channel, readChannel } from "../../../app/pages/shared/reading/channel.ts";
 import {
   answersOf,
   apiBots,
   channelNames,
   entries,
-  holdsOnlyPanelMessages,
   messageAt,
   openLines,
   ownerRequest,
@@ -595,7 +595,8 @@ test("the thread a message belongs to is found by its reference, once read", () 
 test("a channel holds only panel messages when every message is a panel request or an answer to one", () => {
   const w = world();
   const about = { channel: "ab".repeat(32) };
-  const none = (c: Channel, late?: ReadonlySet<string>) => holdsOnlyPanelMessages(c, late);
+  const none = (c: Channel, late: ReadonlySet<string> = new Set()) =>
+    holdsOnlyPanelMessages(c, late);
   assert.equal(
     none(readChannel(CHANNEL_HEX, [], { own: new Set(), ownBots: new Set(), goneBots: new Set() })),
     true,

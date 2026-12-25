@@ -64,7 +64,7 @@ test("a thread held by a delete under way keeps its hold: that delete frees it",
   const world = await MessagesWorld.make(t);
   const ref = await world.opened();
   const session = world.sessions.get(ref.channel, ref.thread);
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
   await world.inbound.deleted?.({ stop: [ref], threads: [], channels: [] });
   assert.equal(session?.closed, false, "not closed by this call");
   assert.equal(world.sessions.held(ref.channel, ref.thread), true, "and not freed by it");
@@ -103,7 +103,7 @@ test("a close that fails frees its own hold and keeps its thread, and the others
 test("a thread a delete under way holds is not forgotten by this call [unit 3 row 12]", async (t) => {
   const world = await MessagesWorld.make(t);
   const ref = await world.opened();
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
   await world.inbound.deleted?.({ stop: [], threads: [ref], channels: [] });
   assert.notEqual(world.state.thread(ref.channel, ref.thread), null);
   world.sessions.free(ref.channel, ref.thread);

@@ -107,9 +107,9 @@ const STATE = {
   working: [],
 };
 
-function started(options = { messages: true, pages: true }) {
+function started({ messages = true, pages = true } = {}) {
   const link = fakeLink();
-  const store = startReading(link.host, options);
+  const store = startReading(link.host, { messages, ...(pages && { pages: link.host }) });
   let told = 0;
   store.subscribe(() => told++);
   return { link, store, told: () => told };
@@ -284,7 +284,7 @@ test("the bots of the device list set the state read and outlive a reset", () =>
 
 test("the store listens before startReading returns, so a list sent at the page's load is not missed", () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: false });
+  const store = startReading(link.host, { messages: true });
   assert.equal(link.listening(), 2);
   // As main does at `did-finish-load`: the list first, then what the link reads.
   link.devices(devices({ rows: [row(BOT, "bot")] }));
@@ -296,7 +296,7 @@ test("the store listens before startReading returns, so a list sent at the page'
 
 test("snapshot and subscribe work detached from the store, as useSyncExternalStore takes them", () => {
   const link = fakeLink();
-  const { snapshot, subscribe } = startReading(link.host, { messages: true, pages: true });
+  const { snapshot, subscribe } = startReading(link.host, { messages: true, pages: link.host });
   let told = 0;
   const stop = subscribe(() => told++);
   link.reading(delivered(view(ALICE, 0)));
@@ -384,7 +384,7 @@ test("stop() while a batch waits for its names: nothing is folded or told afterw
 test("stop() tells each listener once, with the empty snapshot and the history stopped", () => {
   const history = recording();
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true }, history.make);
+  const store = startReading(link.host, { messages: true, pages: link.host }, history.make);
   link.reading(delivered(view(ALICE, 0)));
   const heard: [number, string | undefined][] = [];
   store.subscribe(() => heard.push([store.snapshot().reading.channels.size, history.calls.at(-1)]));
@@ -398,7 +398,7 @@ test("stop() tells each listener once, with the empty snapshot and the history s
 
 test("stop() leaves nothing of what was read reachable from the store, and drops its listeners", async () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   /** Weak references alone to what the store holds, made in a call of its own so that the test holds none. */
   const read = () => {
     const listener = () => {};
@@ -428,7 +428,7 @@ test("stop() leaves nothing of what was read reachable from the store, and drops
 
 test("a listener that stops the store ends the event there", () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   const heard: number[] = [];
   let values = 0;
   store.subscribe(() => store.stop());
@@ -441,7 +441,7 @@ test("a listener that stops the store ends the event there", () => {
   let later = 0;
 
   const other = fakeLink();
-  const second = startReading(other.host, { messages: true, pages: true });
+  const second = startReading(other.host, { messages: true, pages: other.host });
   second.onValue(() => second.stop());
   second.onValue(() => later++);
   other.reading(delivered(view(ALICE, 0)));
@@ -450,7 +450,7 @@ test("a listener that stops the store ends the event there", () => {
 
 test("an event told while a listener runs is taken after the one being told", () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   const heard: string[] = [];
   store.onValue((event) => heard.push(event.is));
   const stop = store.subscribe(() => {
@@ -463,7 +463,7 @@ test("an event told while a listener runs is taken after the one being told", ()
 
 test("a listener that throws does not stall the queue", () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   const stop = store.subscribe(() => {
     stop();
     throw new Error("a broken listener");
@@ -512,7 +512,7 @@ test("a listener that throws after a batch waited for its names: the queue is ta
 
 test("every subscriber is told when one before it throws, of a change and of stop(), and the first error is thrown", () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   const heard: number[] = [];
   store.subscribe(() => {
     throw new Error("the first broken listener");
@@ -589,7 +589,7 @@ test("onValue gets every event in order, each after it is folded", () => {
 
 test("two stores fed the same events hold the same", async () => {
   const link = fakeLink();
-  const stores = [1, 2].map(() => startReading(link.host, { messages: true, pages: true }));
+  const stores = [1, 2].map(() => startReading(link.host, { messages: true, pages: link.host }));
   const [a, b] = stores as [ReadingStore, ReadingStore];
   const last = profileOf("mini");
   const done = new Promise<void>((resolve) => b.onValue((e) => e === last && resolve()));
@@ -618,7 +618,7 @@ test("a late window that hears the replay holds what a window that heard everyth
   const state = view(BOT, 2, { kind: 8, content: STATE });
   const old = view(ALICE, 3);
   const live = fakeLink();
-  const heard = startReading(live.host, { messages: true, pages: true });
+  const heard = startReading(live.host, { messages: true, pages: live.host });
   live.devices(list);
   live.reading({ is: "reset" });
   live.reading(delivered(prompt(0), start, state, old, view(ALICE, 4, { channel: 4 })));
@@ -634,7 +634,7 @@ test("a late window that hears the replay holds what a window that heard everyth
   await taken(live, heard, changed);
 
   const replay = fakeLink();
-  const late = startReading(replay.host, { messages: true, pages: true });
+  const late = startReading(replay.host, { messages: true, pages: replay.host });
   replay.devices(list);
   replay.reading({ is: "reset" });
   // (a) the deletion of the channel, (c) the kind 8 through the dropped list.
@@ -717,6 +717,34 @@ test("the pending card edits of the list reach the model, unchanged ones keeping
   store.stop();
 });
 
+test("the pairing labels of the list's bots reach the model, a removed one's too, and are kept across a reset", () => {
+  const { link, store } = started();
+  const rows = [
+    { ...row(ALICE, "app"), label: "MacBook" },
+    { ...row(BOT, "bot"), label: "studio" },
+    { ...row(7, "bot", false), label: "old" },
+    row(8, "bot"),
+  ];
+  link.devices(devices({ rows }));
+  const held = () => store.snapshot().reading.botLabels;
+  const first = held();
+  assert.deepEqual(
+    [...first],
+    [
+      [hexOf(BOT, 32), "studio"],
+      [hexOf(7, 32), "old"],
+    ],
+    "a label names a bot: an app's is left out, and a row with none",
+  );
+  link.devices(devices({ rows: structuredClone(rows) }));
+  assert.equal(held(), first, "equal labels keep the map");
+  link.reading({ is: "reset" });
+  assert.equal(held(), first);
+  link.devices(devices());
+  assert.equal(held().size, 0);
+  store.stop();
+});
+
 // MARK: the door
 
 test("a value of an unexpected shape is skipped, never thrown at", () => {
@@ -730,7 +758,11 @@ test("a value of an unexpected shape is skipped, never thrown at", () => {
   for (const value of [null, 7, {}, { rows: "x" }]) link.devices(value as unknown as DevicesState);
   assert.equal(store.snapshot(), held);
   link.devices({
-    rows: [null, { id: "zz", kind: "bot" }, { id: hexOf(BOT, 32).toUpperCase(), kind: "bot" }],
+    rows: [
+      null,
+      { id: "zz", kind: "bot" },
+      { id: hexOf(BOT, 32).toUpperCase(), kind: "bot", label: 7 },
+    ],
     notes: { short: { name: "x" }, [hexOf(BOT, 32)]: null },
     avatars: { [hexOf(BOT, 32)]: "x" },
     cards: { [hexOf(BOT, 32)]: "x", short: { name: "x" } },
@@ -740,6 +772,7 @@ test("a value of an unexpected shape is skipped, never thrown at", () => {
   assert.equal(reading.botNames.size, 0);
   assert.equal(reading.botAvatars.size, 0);
   assert.equal(reading.botCards.size, 0);
+  assert.equal(reading.botLabels.size, 0);
 });
 
 // MARK: the history's state
@@ -828,7 +861,6 @@ function recording() {
       views: (views) => calls.push(`views ${views.length} over ${held()}`),
       loaded: () => calls.push(`loaded ${door?.snapshot().history.loaded}`),
       page: (effect) => calls.push(`page ${JSON.stringify(effect)} over ${held()}`),
-      unreached: () => calls.push("unreached"),
       reset: () => calls.push(`reset over ${held()}`),
       stop: () => calls.push("stop"),
     };
@@ -843,11 +875,11 @@ function recording() {
   };
 }
 
-test("the history is told the views, loaded, page, unreached, reset and stop, in the queue's order", async (t) => {
+test("the history is told the views, loaded, page, reset and stop, in the queue's order", async (t) => {
   const release = holdDigests(t);
   const history = recording();
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true }, history.make);
+  const store = startReading(link.host, { messages: true, pages: link.host }, history.make);
   link.reading(delivered(prompt(0)));
   link.reading({ is: "loaded" });
   link.reading({ is: "page", value: { done: true } });
@@ -859,18 +891,17 @@ test("the history is told the views, loaded, page, unreached, reset and stop, in
     "views 1 over 0",
     "loaded true",
     'page {"done":true} over 1',
-    "unreached",
     "reset over 0",
   ]);
   store.stop();
   store.stop();
-  assert.deepEqual(history.calls.slice(5), ["stop"]);
+  assert.deepEqual(history.calls.slice(4), ["stop"]);
 });
 
 test("what the history writes reaches the snapshot: with its event as one notification, alone as its own", () => {
   const history = recording();
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true }, (door) => ({
+  const store = startReading(link.host, { messages: true, pages: link.host }, (door) => ({
     ...history.make(door),
     // Written while a batch is taken, before the store folds it: one notification holds both.
     views: () => door.write({ boardAsking: !door.snapshot().history.boardAsking }),
@@ -907,7 +938,7 @@ test("what the history writes reaches the snapshot: with its event as one notifi
 test("the start waits for the threads on their way, not for a channel that still lacks one", () => {
   const history = recording();
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true }, (door) => ({
+  const store = startReading(link.host, { messages: true, pages: link.host }, (door) => ({
     ...history.make(door),
     get shown() {
       return CHANNEL;
@@ -927,7 +958,7 @@ test("the start waits for the threads on their way, not for a channel that still
 test("a reset empties the whole of the history's state, whatever its pages left in it", () => {
   const history = recording();
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true }, history.make);
+  const store = startReading(link.host, { messages: true, pages: link.host }, history.make);
   link.reading({ is: "loaded" });
   link.reading({ is: "unreached" });
   history.door().write({
@@ -961,7 +992,7 @@ test("a reset empties the whole of the history's state, whatever its pages left 
 test("a window that asks no page has no history to tell", () => {
   const history = recording();
   const link = fakeLink();
-  startReading(link.host, { messages: true, pages: false }, history.make);
+  startReading(link.host, { messages: true }, history.make);
   link.reading({ is: "loaded" });
   assert.deepEqual(history.calls, []);
 });

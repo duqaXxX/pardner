@@ -6,7 +6,9 @@
  * is parsed (`yaml-subset.ts`), never logged and never executed.
  */
 import type { IssueTemplate, IssueTemplateField, IssueTemplates } from "../../chat/seam.ts";
+import { isRecord } from "../../values.ts";
 import { oneLine } from "./issue-body.ts";
+import { text } from "./read.ts";
 import { readFrontMatter, readYaml, YAML_MAX_BYTES, type Yaml, YamlNumber } from "./yaml-subset.ts";
 
 /** The longest file name taken, the most files offered and the most elements of a form. */
@@ -51,10 +53,7 @@ export interface Folder {
 
 type Fields = { [key: string]: Yaml };
 const isMap = (value: unknown): value is Fields =>
-  typeof value === "object" &&
-  value !== null &&
-  !Array.isArray(value) &&
-  !(value instanceof YamlNumber);
+  isRecord(value) && !(value instanceof YamlNumber);
 const asMap = (value: unknown): Fields => (isMap(value) ? value : {});
 
 /** A text GitHub refuses: the template that holds it is not offered. */
@@ -228,12 +227,11 @@ function blobsOf(entries: unknown[]): Blob[] {
     const blob = asMap(item.object);
     if (item.type !== "blob" || typeof item.name !== "string" || typeof blob.oid !== "string")
       continue;
-    const text = typeof blob.text === "string" ? blob.text : "";
     const big =
       blob.isTruncated === true ||
       typeof blob.byteSize !== "number" ||
       blob.byteSize > YAML_MAX_BYTES;
-    blobs.push({ name: item.name, oid: blob.oid, text, big });
+    blobs.push({ name: item.name, oid: blob.oid, text: text(blob.text), big });
   }
   return blobs;
 }

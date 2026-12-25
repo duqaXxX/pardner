@@ -175,6 +175,7 @@ test("a file's window shows the bytes it was opened with, taken once", () => {
         bytes: [104, 105, 10],
         name: "a b.txt",
         sender: "Mini",
+        markName: "Mini",
         isBot: true,
         avatar: [1, 2],
         line: "/srv/a b.txt",
@@ -241,7 +242,7 @@ test("a single window opened again with other content is told, and pulls the new
   assert.deepEqual(live.announcedToMain, [], "another window of another kind is told nothing");
 });
 
-test("show-main raises the main window, which pulls the thread to show, from the page or from another window", () => {
+test("show-main raises the main window, which pulls the thread to show, from the menu panel or another window's open", () => {
   assert.deepEqual(live.showMain.shown, {}, "the answer is nothing");
   assert.equal(live.showMain.viaOpen.error, undefined);
   assert.equal(live.showMain.mainRaised, 2, "raised by each");
@@ -335,15 +336,18 @@ test("the end of the pairing closes the windows that hold a copy of their own, N
   assert.deepEqual(outcome.result, {
     kept: { windows: all, preview: true, unpreviewed: 0 },
     // A failed fault ends Settings alone, and none opens until the pairing is read again.
-    faulted: { windows: all.filter((kind) => kind !== "settings"), steps: [] },
+    faulted: {
+      windows: all.filter((kind) => kind !== "settings"),
+      draft: { text: "", held: true },
+    },
     asked: [0, 0, 1],
-    // The panel is closed while its window is still there, and the set-up's end is told.
+    // The panel is closed while its window is still there, and nothing of the held message is left.
     removed: {
       windows: stayed,
       held: null,
       preview: false,
       unpreviewed: [true],
-      steps: ["closed"],
+      draft: { text: "", held: false },
     },
     late: { file: 0, table: 0, reply: 0, issue: 0, settings: 0, form: 0, thread: 0 },
     again: { file: 1, table: 1, reply: 1, issue: 1, settings: 1, form: 1, thread: 1 },

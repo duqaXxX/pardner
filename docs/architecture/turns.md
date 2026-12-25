@@ -145,7 +145,8 @@ The sections of this page:
 - What is still running is counted by each task's `kind`, which the back end sets from the type
   Claude Code names (`constants.TASK_WORDS`; the kind `other` counts as a task) and said once, as a
   list: a title (`2 agents · 1 shell still running`) and a line per task, in the order they started
-  (`ThreadSession.runningList`, handed over by `ThreadChat.showRunning`). The chat draws it under
+  (`ThreadSession.runningList`, handed over by `ThreadChat.showRunning`, which is optional: with no
+  such member the core builds no list). The chat draws it under
   the thread's last reply once it rests, above the turn-end message if that reply has one; a newer reply takes it off at its first message and shows it once it rests, and
   goes when nothing runs. The thread's status line never says it.
 - When the Claude Code process goes away (shutdown, an idle close, a process that exits), its tasks

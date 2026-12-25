@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, type SyntheticEvent, useContext, useState } from "react";
 import { createPortal } from "react-dom";
+import type { HostApi } from "../../../host-interface.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { openAddress } from "./host.ts";
 import { hostOf } from "./links.ts";
@@ -21,7 +22,13 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
  * It is drawn in the page's body, and its React events stop at it, so that what holds the message (a thread's row
  * with its own click and key handlers) never hears the owner answer the question.
  */
-export function LinkQuestion({ children }: { children: ReactNode }) {
+export function LinkQuestion({
+  host,
+  children,
+}: {
+  host: Pick<HostApi, "openLink">;
+  children: ReactNode;
+}) {
   const [asked, setAsked] = useState<string>();
   return (
     <Ask value={setAsked}>
@@ -36,12 +43,12 @@ export function LinkQuestion({ children }: { children: ReactNode }) {
               title="Open this link?"
               confirmLabel="Open"
               onConfirm={() => {
-                openAddress(asked);
+                openAddress(host, asked);
                 setAsked(undefined);
               }}
               onCancel={() => setAsked(undefined)}
             >
-              <div className="pd-link-address scroll">{shown(asked)}</div>
+              <div className="pd-link-question-address scroll">{shown(asked)}</div>
               <div>Host: {hostOf(asked)}</div>
             </Dialog>
           </div>,

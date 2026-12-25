@@ -3,7 +3,13 @@
  * and answered by its `result`, and the link's events handed to the router. A link that ends is forked again. An argument or a payload
  * may hold message text or a secret (design 3.4): nothing of either is kept after it went on, and nothing is printed.
  */
-import { type LinkChannel, type Phase, REQUESTS, type Results } from "../host-interface.ts";
+import {
+  failedPhase,
+  type LinkChannel,
+  type Phase,
+  REQUESTS,
+  type Results,
+} from "../host-interface.ts";
 import { isToMain, type ToLink, type ToMain } from "../link-wire.ts";
 import type { MainHost } from "./host.ts";
 import { type LinkInterface, Refusal, type Router, type Sender } from "./router.ts";
@@ -214,7 +220,7 @@ export function createLinkClient(deps: {
     exits = [...exits.filter((at) => now - at <= WINDOW), now];
     if (exits.length === 1) delay = FIRST_DELAY;
     if (exits.length >= MOST_EXITS) {
-      router.publishPhase({ is: "fault", kind: "failed", advice: STOPPED_ADVICE });
+      router.publishPhase(failedPhase(STOPPED_ADVICE));
       return;
     }
     restart = deps.timer(delay, fork);

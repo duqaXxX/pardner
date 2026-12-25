@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { profileFolders } from "../../../src/chat/relay/profile.ts";
-import { KIND_PROFILE } from "../../../src/protocol/messages.ts";
+import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { encodeProfile, readProfile } from "../../../src/protocol/profile.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";

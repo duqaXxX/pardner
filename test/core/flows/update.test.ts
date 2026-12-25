@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ListPick } from "../../../src/chat/seam.ts";
+import { REFUSED_IN_THREAD, WORD } from "../../../src/core/commands.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { OWNER, SOMEONE } from "../../support/memory-chat.ts";
@@ -172,6 +173,18 @@ test("`/pardner` inside a session's thread answers there, for the owner alone", 
   assert.equal(world.inChannel().length, before, "nothing in the channel");
 });
 
+// A mistyped word's suggestions in a thread leave these out: each must be one the thread refuses.
+test("every word the suggestions of a thread leave out is refused in a thread", async (t) => {
+  const { world } = await updating(t);
+  const ref = await world.opened();
+  for (const word of REFUSED_IN_THREAD) {
+    // `/pardner` alone says the version, in a thread too: what the thread refuses is what makes an offer.
+    const sent = word === WORD.pardner ? `${word} update` : word;
+    await world.says(`/${sent}`, ref.thread);
+    assert.equal(world.shown(ref).at(-1), fill(texts.WORD_IN_THREAD, { word: sent }), word);
+  }
+});
+
 for (const action of ["update", "restart"] as const) {
   test(`\`/pardner ${action}\` inside a thread is refused: the offer lives in the channel`, async (t) => {
     const { world, host } = await updating(t);
@@ -287,11 +300,11 @@ test("the click installs, restarts the others, then asks this daemon to stop", a
     world.inChannel().at(-1),
     "Installed pardner 0.3.1. Restarting once running turns finish.",
   );
-  assert.equal(updates.line()?.phase, "restarting");
+  assert.equal(updates.phase.kind, "restarting");
   assert.equal(world.sessions.startsBlocked, true, "no agent starts between the swap and the exit");
 });
 
-test("an instance that did not restart is told on the offer and on the page, with the command to run", async (t) => {
+test("an instance that did not restart is told on the offer and kept as a note, with the command to run", async (t) => {
   const host = new FakeUpdatesHost();
   host.others = ["work2", null];
   host.restartFailures = [
@@ -309,16 +322,19 @@ test("an instance that did not restart is told on the offer and on the page, wit
     world.inChannel().at(-1),
     ["Installed pardner 0.3.1. Restarting once running turns finish.", ...lines].join("\n"),
   );
-  assert.equal(updates.line()?.phase, "restarting");
-  assert.equal(updates.line()?.note, lines.join("\n"));
+  assert.deepEqual(updates.phase, {
+    kind: "restarting",
+    version: VERSION,
+    note: lines.join("\n"),
+  });
   assert.ok(host.calls.includes("restart"), "this daemon still restarts");
 });
 
-test("an update whose other instances all restarted adds nothing to the line", async (t) => {
+test("an update whose other instances all restarted keeps no note", async (t) => {
   const { world, updates } = await updating(t);
   const list = await offered(world);
   await world.chat.as(OWNER).picks(list.message, VERSION);
-  assert.equal(updates.line()?.note, null);
+  assert.deepEqual(updates.phase, { kind: "restarting", version: VERSION, note: null });
 });
 
 test("the offer shows the install under way while npm runs", async (t) => {
@@ -331,7 +347,7 @@ test("the offer shows the install under way while npm runs", async (t) => {
   const clicking = world.chat.as(OWNER).picks(list.message, VERSION);
   await world.settle();
   assert.equal(world.inChannel().at(-1), "Installing pardner 0.3.1…");
-  assert.equal(world.updates?.line()?.phase, "installing");
+  assert.equal(world.updates?.phase.kind, "installing");
   assert.equal(world.sessions.startsBlocked, true);
   release();
   await clicking;
@@ -471,7 +487,7 @@ test("a click when the copy stopped being the updatable one says why, with no co
     "This copy updates outside Memory chat: it is a link, not an install.",
   );
   assert.deepEqual(host.installs, []);
-  assert.equal(world.updates?.line(), null, "the page draws no line for it");
+  assert.equal(world.updates?.canUpdate, false, "the refusal is kept");
 });
 
 test("`/pardner update` while another process replaces the copy makes no offer and says so", async (t) => {
@@ -591,7 +607,7 @@ test("a click when the copy already holds the version tells to restart instead",
     "The copy already holds 0.3.1; pardner runs 0.3.0 until it restarts: `/pardner restart`.",
   );
   assert.deepEqual(host.installs, []);
-  assert.equal(world.updates?.line()?.failure !== null, true, "the page says it too");
+  assert.equal(world.updates?.phase.kind, "failed", "the state keeps it too");
 });
 
 test("a click on an offer older than what the copy holds installs nothing and names what it holds", async (t) => {
@@ -673,10 +689,9 @@ for (const [name, outcome, sentence] of FAILURES) {
     );
     assert.equal(host.heldLocks, 0);
     assert.equal(world.chat.lists().length, 0);
-    // nothing to undo: the daemon goes on, starts are allowed again, the page keeps the sentence
+    // nothing to undo: the daemon goes on, starts are allowed again, the state keeps the sentence
     assert.equal(world.sessions.startsBlocked, false);
-    assert.equal(updates.phase.kind, "failed");
-    assert.equal(updates.line()?.failure, sentence);
+    assert.deepEqual(updates.phase, { kind: "failed", version: VERSION, text: sentence });
   });
 }
 
@@ -734,59 +749,6 @@ test("a click from somebody else never reaches the daemon", async (t) => {
   const { world, host } = await updating(t);
   const list = await offered(world);
   assert.equal(await world.chat.as(SOMEONE).picks(list.message, VERSION), false);
-  assert.deepEqual(host.installs, []);
-});
-
-// ---- the chat's own page
-
-test("a click on the chat's own page installs, and the page follows through the state", async (t) => {
-  const { world, host, updates } = await updating(t);
-  await updates.check();
-  const phases: Array<string | undefined> = [];
-  updates.onChange = () => phases.push(updates.line()?.phase);
-  assert.equal(await world.chat.as(OWNER).picksOnPage(VERSION), true);
-  assert.deepEqual(host.installs, [{ copy: COPY, version: VERSION }]);
-  assert.deepEqual(
-    phases.filter((phase, at) => phase !== phases[at - 1]),
-    ["installing", "restarting"],
-  );
-  assert.equal(world.inChannel().length, 0, "nothing was written in a channel");
-  assert.ok(host.calls.includes("restart"));
-});
-
-test("a failed click on the page leaves the sentence on the line and writes nowhere", async (t) => {
-  const { world, host, updates } = await updating(t);
-  await updates.check();
-  host.outcome = { kind: "failed", failure: { kind: "network" } };
-  await world.chat.as(OWNER).picksOnPage(VERSION);
-  assert.equal(updates.line()?.phase, "failed");
-  assert.equal(
-    updates.line()?.failure,
-    "The update failed: npm could not reach the registry. pardner keeps running 0.3.0; try the update again.",
-  );
-  assert.equal(world.inChannel().length, 0);
-});
-
-test("a second click on the page while one installs does nothing", async (t) => {
-  const { world, host, updates } = await updating(t);
-  await updates.check();
-  let release: () => void = () => {};
-  host.hold = new Promise((resolve) => {
-    release = resolve;
-  });
-  const first = world.chat.as(OWNER).picksOnPage(VERSION);
-  await world.settle();
-  await world.chat.as(OWNER).picksOnPage(VERSION);
-  assert.equal(host.installs.length, 1);
-  release();
-  await first;
-  assert.equal(world.inChannel().length, 0);
-});
-
-test("a click on the page from somebody else never reaches the daemon", async (t) => {
-  const { world, host, updates } = await updating(t);
-  await updates.check();
-  assert.equal(await world.chat.as(SOMEONE).picksOnPage(VERSION), false);
   assert.deepEqual(host.installs, []);
 });
 
@@ -1182,15 +1144,6 @@ test("an offer that tells of an instance that did not restart is kept as it is: 
   const seen = recordedAtRestart(world, host);
   const list = await offered(world);
   await world.chat.as(OWNER).picks(list.message, VERSION);
-  assert.deepEqual(seen, [null], "the stop was asked, with nothing recorded");
-  assert.equal(world.state.restartNotice, null);
-});
-
-test("a click on the chat's own page has no message and records nothing", async (t) => {
-  const { world, host, updates } = await updating(t);
-  const seen = recordedAtRestart(world, host);
-  await updates.check();
-  assert.equal(await world.chat.as(OWNER).picksOnPage(VERSION), true);
   assert.deepEqual(seen, [null], "the stop was asked, with nothing recorded");
   assert.equal(world.state.restartNotice, null);
 });

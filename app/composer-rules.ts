@@ -5,15 +5,19 @@
  * data and functions: no DOM, no Electron, no Node, only the contract's shapes.
  */
 
-import { PY_SPACE } from "../src/text.ts";
+import { SEAL_OVERHEAD } from "../src/protocol/files.ts";
+import { PY_SPACE, prefix } from "../src/text.ts";
 import {
   type ArgOf,
+  MAX_FILE,
+  MAX_FILES,
   type PlaceRef,
   REQUESTS,
   type TickedItem,
   type TickedSource,
 } from "./host-interface.ts";
 import { showHidden } from "./pages/shared/markdown/marks.ts";
+import { LINE_END } from "./pages/shared/text.ts";
 
 const MIB = 1024 * 1024;
 
@@ -23,24 +27,20 @@ export const LIMITS = {
   picturesBytes: 15 * MIB,
   pictureBytes: 7_500_000,
   pictureSide: 8000,
-  file: 100 * MIB,
+  file: MAX_FILE + SEAL_OVERHEAD,
   message: 256 * MIB,
 } as const;
 
-/** The seal's tag added to each file, so that a file is judged sealed (`SEAL_OVERHEAD` of `src/protocol/files.ts`). */
-export const SEAL = 16;
-
-/** The relay's frame holds 1,048,576 bytes with its header, its seal and the files' list: a content past this is not sent (`MAX_CONTENT` of the link's writers). */
-export const MAX_BODY = 1_000_000;
-
 export const TOO_LONG = "This message is too long to send.";
+/** Why a message cannot go now: a place holds one message at a time, the one its set-up will send. */
+export const HELD_FIRST =
+  "Another message is waiting for a set-up. Send this one when the set-up is done.";
 const TOO_MANY_PICTURES = "A message can hold 10 images at most.";
 const PICTURES_TOO_BIG = "The images of a message can add up to 15 MiB at most.";
 export const FILES_TOO_BIG = "The files of a message can add up to 256 MiB at most.";
-const TOO_MANY_FILES = "A message can hold 256 files at most.";
+export const TOO_MANY_FILES = `A message can hold ${MAX_FILES} files at most.`;
 
-/** The contract's own bounds of a message's files (`list(file, 256)`, `text(255, 1)` for a name), in the units of its check. */
-const MAX_FILES = 256;
+/** The contract's own bound of a file's name (`text(255, 1)`), in the units of its check. */
 const MAX_NAME = 255;
 
 /** The type of a file whose own is empty. */
@@ -72,7 +72,7 @@ export const startsThread = (text: string, files: boolean): boolean => files || 
 // app's buttons send) and the settings words. Some are its own only with nothing after them: followed by text they go to the agent.
 const WORDS = (
   "help guide bind unbind bypass-permissions bypass plan status stop memory skills terminal fork diff rewind next resume open tag untag " +
-  "pin unpin delete-thread clean-channel pardner model effort advisor"
+  "pin unpin pardner model effort advisor"
 ).split(" ");
 const BARE_ONLY: ReadonlySet<string> = new Set(
   "guide status stop memory skills terminal".split(" "),
@@ -131,7 +131,8 @@ const PICTURE_TYPES: ReadonlySet<string> = new Set([
  * reads as a picture (any `image/*`, a TIFF or a HEIC too, which the page may only send as a file).
  */
 export const isPicture = (piece: Pick<Piece, "type">) => PICTURE_TYPES.has(piece.type);
-const sealed = (piece: Piece) => piece.size + SEAL;
+// Each file is judged sealed: its bytes and the seal's tag.
+const sealed = (piece: Piece) => piece.size + SEAL_OVERHEAD;
 const total = (pieces: readonly Piece[], size: (piece: Piece) => number) =>
   pieces.reduce((sum, piece) => sum + size(piece), 0);
 
@@ -156,17 +157,6 @@ export function refusal(adding: Piece, held: readonly Piece[]): string | undefin
 export const fitsAsPicture = (bytes: number, side: number) =>
   bytes <= LIMITS.pictureBytes && side <= LIMITS.pictureSide;
 
-/** `text` cut to at most `units` UTF-16 units, on a whole code point. */
-function trimmed(text: string, units: number): string {
-  if (text.length <= units) return text;
-  let cut = "";
-  for (const char of text) {
-    if (cut.length + char.length > units) break;
-    cut += char;
-  }
-  return cut;
-}
-
 /**
  * `names` with each one that an earlier one already has given another, ` 2`, ` 3` before its extension, skipping any name the others
  * hold or were given: `a.png`, `a.png`, `a 2.png` come out as `a.png`, `a 3.png`, `a 2.png`. A message's files are told apart by name
@@ -185,7 +175,7 @@ export function uniqueNames(names: readonly string[]): string[] {
         dot > 0 && dot < name.length - 1 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
       for (let n = 2; ; n += 1) {
         const room = MAX_NAME - ` ${n}${kind}`.length;
-        unique = `${trimmed(base, room)} ${n}${kind}`;
+        unique = `${prefix(base, room)} ${n}${kind}`;
         if (!given.has(unique) && !later.has(unique)) break;
       }
     }
@@ -260,11 +250,7 @@ export function referenceName(item: TickedItem): string {
 }
 
 /** `text` on one line: each run of line terminators becomes a space, so that nothing in an item adds a line to the message. */
-const flat = (text: string) =>
-  text
-    .split(/[\n\v\f\r\u0085\u2028\u2029]+/u)
-    .filter(Boolean)
-    .join(" ");
+const flat = (text: string) => text.split(LINE_END).filter(Boolean).join(" ");
 
 // Claude Code turns `@path` and `@server:resource` in a prompt into the file's content or the resource, before the model reads it. Its
 // docs (code.claude.com/docs/en/common-workflows, "Reference files and directories", read 2026-12-21) name the syntax and not where an `@`

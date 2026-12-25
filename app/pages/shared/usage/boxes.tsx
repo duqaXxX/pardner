@@ -3,13 +3,16 @@
  * and in the menu bar panel, where they are always open. The account and the plan are a bot's text: they reach the
  * page as React children.
  */
-import { useEffect, useReducer, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { DevicesState } from "../../../host-interface.ts";
+import { RefreshSmall, SmallFold } from "../icons.tsx";
+import { useNow } from "../now.ts";
 import { apiBots, windows } from "../reading/derived.ts";
 import type { Hex } from "../reading/ids.ts";
 import { daysWord } from "../reading/session-text.ts";
 import type { ReadingStore } from "../reading/store.ts";
 import { type UsageBox, type UsageRow, usageBoxes, usageRows } from "../reading/usage-box.ts";
+import { useReadingState } from "../reading/use-reading.ts";
 import { Cut } from "../rows/call.tsx";
 import { usageBots } from "./bots.ts";
 import type { UsageRefresh } from "./refresh.ts";
@@ -67,9 +70,7 @@ const Refresh = ({ box, refresh }: { box: UsageBox; refresh: UsageRefresh }) => 
       title={title}
       onClick={able ? () => refresh.ask(box.bots) : undefined}
     >
-      <svg viewBox="0 0 12 12" aria-hidden="true">
-        <path d="M10 6a4 4 0 1 1-1.2-2.85M10 1.25v2.3H7.7" />
-      </svg>
+      <RefreshSmall />
     </button>
   );
 };
@@ -100,22 +101,10 @@ const Head = ({
       aria-label={`Usage details for ${named(box.title)}`}
       onClick={onToggle}
     >
-      <svg viewBox="0 0 10 10" aria-hidden="true">
-        <path d={open ? "M1.5 3.5L5 7L8.5 3.5" : "M3.5 1.5L7 5L3.5 8.5"} />
-      </svg>
+      <SmallFold open={open} />
     </button>
   </div>
 );
-
-/** Draws again each minute while `ticking`, so that a reset counts down. */
-function useMinutes(ticking: boolean): void {
-  const [, tick] = useReducer((beat: number) => beat + 1, 0);
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = setInterval(tick, 60_000);
-    return () => clearInterval(timer);
-  }, [ticking]);
-}
 
 const unheard = () => () => {};
 const unchanged = () => unheard;
@@ -135,12 +124,13 @@ export function UsageBoxes({
   /** Without it, no box has a refresh button. It stands in a title row, so a box with no chevron has none either. */
   refresh?: UsageRefresh;
 }) {
-  const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
+  const reading = useReadingState(store);
   useSyncExternalStore(refresh?.subscribe ?? unheard, refresh?.snapshot ?? unchanged);
   const usages = refresh ? refresh.usages(reading.usages) : reading.usages;
   const now = Date.now();
   const boxes = usageBoxes(usageBots(reading, devices), windows(usages), apiBots(usages), now);
-  useMinutes(boxes.length > 0);
+  // Drawn again each minute while there is a box, so that a reset counts down.
+  useNow(boxes.length > 0 ? 60_000 : undefined);
   return boxes.map((box) => {
     const rows = usageRows(box, now);
     // An API box has nothing to open onto.
@@ -160,7 +150,7 @@ export function UsageBoxes({
           ) : (
             <Cut className="pd-usage-title" text={box.title} keep={KEPT} />
           )}
-          {open && <bdi className="pd-usage-plan">{box.plan}</bdi>}
+          {open && <bdi className="pd-usage-plan pd-one-line">{box.plan}</bdi>}
         </div>
         {!open && rows.length > 0 && <Donuts rows={rows} />}
         {!folds && <Warnings box={box} />}

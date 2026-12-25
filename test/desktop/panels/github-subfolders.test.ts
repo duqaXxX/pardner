@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { referenceLines, sameItem } from "../../../app/composer-rules.ts";
 import { REQUESTS } from "../../../app/host-interface.ts";
+import { MAX_CONTENT } from "../../../app/message-content.ts";
 import {
   type PanelPlace,
   type PanelWord,
@@ -434,6 +435,17 @@ test("the form's requests name the repository, and Create measures the text with
   };
   const name = "n".repeat(200);
   assert.equal(room(PLACE) - room(on(name)), `,"repository":"${name}"`.length);
+  // What the link writes for it, with the `beside` the main process may add.
+  const around = {
+    about: { channel: PLACE.channel },
+    beside: true,
+    body: "",
+    open: true,
+    panel: "issue",
+    text: "/issue",
+    title: "Idea",
+  };
+  assert.equal(room(PLACE), MAX_CONTENT - JSON.stringify(around).length);
 });
 
 // MARK: the header's menu

@@ -21,6 +21,7 @@ import {
   query as sdkQuery,
 } from "@anthropic-ai/claude-agent-sdk";
 import { getLogger } from "../../log.ts";
+import { serial } from "../../serial.ts";
 import { errorName, isRecord } from "../../values.ts";
 import {
   type AgentInfo,
@@ -408,7 +409,7 @@ export class ClaudeSession implements AgentSession {
   // then its own events (`#handle`). A hook joins the same line when it runs, so its events come
   // after every record that came before it: the SDK runs a hook from the loop that queues the
   // records (`readMessages`, `sdk.mjs` 0.3.312) and does not wait for the stream to be read.
-  #work: Promise<void> = Promise.resolve();
+  readonly #inTurn = serial();
   // The last read of the transcript failed: the next failure is not logged again.
   #transcriptFailed = false;
   // What a close that awaits the exit decides on, kept from the stream: the last state
@@ -585,10 +586,12 @@ export class ClaudeSession implements AgentSession {
 
   /**
    * Puts `work` in line after all the work before it. A failure of it is logged by `what` and
-   * stops nothing behind it: the line never rejects, so the stream's end always gets through.
+   * stops nothing behind it, so the stream's end always gets through.
    */
   #inLine(work: () => Promise<void> | void, what: string): void {
-    this.#work = this.#work.then(work).catch((error: unknown) => {
+    this.#inTurn(async () => {
+      await work();
+    }).catch((error: unknown) => {
       logger.error(`could not read ${what}: ${errorName(error)}`);
     });
   }
@@ -810,7 +813,7 @@ export class ClaudeSession implements AgentSession {
     this.#ended = true;
     this.#actionsEnd.abort();
     this.#command?.settle(new SessionClosedError());
-    await this.#work;
+    await this.#inChain();
     if (!this.#closing) {
       logger.error(`session stopped: ${reason}`);
       this.#queue.push({ type: "process_lost", reason });

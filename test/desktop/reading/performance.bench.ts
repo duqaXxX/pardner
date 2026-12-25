@@ -18,7 +18,12 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
-import type { ReadingStore } from "../../../app/pages/shared/reading/store.ts";
+import {
+  type ReadingSnapshot,
+  type ReadingStore,
+  startReading,
+} from "../../../app/pages/shared/reading/store.ts";
+import { fakeLink } from "./fake-link.ts";
 import { hexOf } from "./fixtures.ts";
 import { answerNamesOf } from "./parity/reading-fold.ts";
 import {
@@ -53,10 +58,12 @@ test("1,000 channels of 10 messages, the start set in batches of 256, fold in un
 
 test("the sidebar's snapshot of that start set is made in under 5 ms", (t) => {
   const views = startSet();
+  // The history a store starts with: a whole one, taken from a real store so that no field is ever missing.
+  const { history } = startReading(fakeLink().host, { messages: true }).snapshot();
   // A model of its own for each run: the counts of a channel are remembered on its object.
   const times = Array.from({ length: 5 }, () => {
     const reading = fold(views);
-    const snapshot = { reading, history: { startEnded: false } };
+    const snapshot: ReadingSnapshot = { reading, history };
     const store = { snapshot: () => snapshot, subscribe: () => () => {} };
     const source = sidebarSource(store as unknown as ReadingStore);
     const [ms, made] = timed(() => source.get());

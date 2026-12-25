@@ -43,7 +43,7 @@ test("/status in the channel lists the folder and the live sessions, and in a th
   await world.owner.says(world.channel, "/status");
   const row = fill(texts.STATUS_CHANNEL_ROW, {
     link: fill(texts.STATUS_CHANNEL_LINK_FALLBACK, { thread_ts: thread }),
-    activity: texts.STATUS_CHANNEL_IDLE,
+    activity: texts.DOING_IDLE,
   });
   // The clock is the daemon's: the session answered a moment ago.
   const since = fill(texts.STATUS_CHANNEL_SINCE, { ago: "just now" });
@@ -70,7 +70,7 @@ test("/status in the channel lists the folder and the live sessions, and in a th
         fill(named(texts.STATUS_STATE, NAMES), {
           mode: "standard",
           version: "plain-1.0",
-          activity: texts.ACTIVITY_IDLE,
+          activity: texts.DOING_IDLE,
         }),
         "Effort: `full`",
       ].join("\n"),
@@ -136,8 +136,6 @@ const OFFERED_WORDS = texts.HELP_WORDS_ANY.map((line) => named(line, NAMES)).fil
       "`/untag",
       "`/pin",
       "`/unpin",
-      "`/delete-thread",
-      "`/clean-channel",
       "`!",
     ].some((word) => line.startsWith(word)),
 );
@@ -334,14 +332,11 @@ test("/guide describes only what this agent and this chat can serve", async (t) 
       loadedContext: false,
       forks: true,
       fileUpload: false,
-      filePicker: false,
       diff: false,
       rewind: false,
       next: false,
       threadTags: false,
       threadPins: false,
-      threadDelete: false,
-      channelClean: false,
       shell: false,
       // The daemon always gives the core a way to update itself.
       updates: true,

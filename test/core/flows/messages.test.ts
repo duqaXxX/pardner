@@ -518,7 +518,8 @@ test("a reply in a thread whose session is being deleted starts nothing, and a f
   const ref = await world.opened("first");
   // The thread keeps its entry while its messages are deleted: a reply sent then must not
   // rebuild a session from it.
-  assert.equal(await world.sessions.release(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
+  await world.sessions.closeHeld(ref.channel, ref.thread);
   await world.says("one more thing", ref.thread);
   await world.settle();
   assert.equal(world.shown(ref).at(-1), texts.NOT_A_SESSION);

@@ -1,19 +1,18 @@
 /**
  * The message a draft makes (#585): the text as it is, the images of the message in the order of the row (each named by its file, the
- * bot numbers them), the files the message carries under names that tell them apart, and the size of the body the link will write from it.
+ * bot numbers them), the files the message carries under names that tell them apart, and the size of the content the link will write from it.
  */
 
 import {
   isPicture,
-  MAX_BODY,
   type Piece,
   refusal,
   TOO_LONG,
   UNTYPED,
   uniqueNames,
 } from "../../../composer-rules.ts";
-import type { TickedItem } from "../../../host-interface.ts";
-import { utf8Length } from "../../../utf8.ts";
+import type { StartChoice, TickedItem } from "../../../host-interface.ts";
+import { fitsFrame, promptContent, textContent } from "../../../message-content.ts";
 
 /** A file the draft holds: an image when `isPicture` holds, which the row shows as a thumbnail with its number. */
 export interface DraftPiece extends Piece {
@@ -55,21 +54,26 @@ export const imagesKey = (images: readonly Image[]) =>
 /** The digest the link adds to each image's entry: 64 hex digits, here only to count the bytes it takes. */
 const DIGEST = "0".repeat(64);
 
-/** The bytes of the content the link writes for a message (`writers.ts`: JSON, a prompt's `text` or a text's `markdown`, and the `images` of either). */
-export function bodySize(prompt: boolean, text: string, images: readonly Image[]): number {
-  const listed = images.length > 0 && { images: images.map((i) => ({ ...i, sha256: DIGEST })) };
-  const content = prompt ? { text, ...listed } : { markdown: text, ...listed };
-  return utf8Length(JSON.stringify(content));
+/**
+ * The content the link will write for a message, as long as it can come out: a prompt may get `beside` (`app/main/beside.ts`) and a
+ * new thread's `start` after the page.
+ */
+function measured(prompt: boolean, text: string, images: readonly Image[], start?: StartChoice) {
+  const digested = images.map((image) => ({ ...image, sha256: DIGEST }));
+  return prompt
+    ? promptContent({ text, start, beside: true }, digested)
+    : textContent(text, digested);
 }
 
 /**
  * The message `composed` makes: its text untouched and every file the draft holds, the images among them listed in the order of the
- * row. The limits are checked on the files it carries, and the frame on the final content.
+ * row, with the `start` it will be sent with. The limits are checked on the files it carries, and the frame on the final content.
  */
 export function assemble(
   composed: string,
   pieces: readonly DraftPiece[],
   prompt: boolean,
+  start?: StartChoice,
 ): Assembled {
   const held: DraftPiece[] = [];
   for (const piece of pieces) {
@@ -84,6 +88,7 @@ export function assemble(
     type: p.type === "" ? UNTYPED : p.type,
   }));
   const images = files.filter(isPicture).map(({ name }) => ({ name }));
-  if (bodySize(prompt, composed, images) > MAX_BODY) return { is: "refused", line: TOO_LONG };
+  if (!fitsFrame(measured(prompt, composed, images, start)))
+    return { is: "refused", line: TOO_LONG };
   return { is: "made", text: composed, images, files };
 }

@@ -8,8 +8,6 @@
   --space-answer-width: 680px;
   --space-header-height: 56px;
   --space-channel-header-height: 54px;
-  --space-channel-title-row: 44px;
-  --space-channel-title-inset: 10px;
   --space-thread-title-row: 44px;
   --space-thread-data-row: 28px;
   --space-margin: 20px;
@@ -62,7 +60,6 @@
   --color-composer-shadow: rgba(31,37,48,.14);
   --color-text: #1F2530;
   --color-muted: #454E5E;
-  --color-rail: #34507F;
   --color-brand: #2A56A6;
   --color-brand-ink: #FFFFFF;
   --color-brand-soft: #C2CFE6;
@@ -119,7 +116,6 @@
   --color-composer-shadow: rgba(0,0,0,0);
   --color-text: #E4E4E4;
   --color-muted: #A6A6A6;
-  --color-rail: #3D5C9A;
   --color-brand: #7FA9F0;
   --color-brand-ink: #0D1A30;
   --color-brand-soft: rgba(127,169,240,.18);
@@ -177,7 +173,6 @@
   --color-composer-shadow: rgba(0,0,0,0);
   --color-text: #E4E4E4;
   --color-muted: #A6A6A6;
-  --color-rail: #3D5C9A;
   --color-brand: #7FA9F0;
   --color-brand-ink: #0D1A30;
   --color-brand-soft: rgba(127,169,240,.18);

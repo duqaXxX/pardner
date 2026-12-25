@@ -51,7 +51,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
       "kind": "agent",
       "message": false,
@@ -77,7 +76,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
       "kind": "agent",
       "message": false,
@@ -146,7 +144,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
       "kind": "agent",
       "message": false,
@@ -204,7 +201,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
       "kind": "shell",
       "message": false,
@@ -229,7 +225,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
       "kind": "agent",
       "message": false,
@@ -256,7 +251,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
       "kind": "agent",
       "message": false,
@@ -284,7 +278,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
       "kind": "shell",
       "message": false,
@@ -311,7 +304,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
       "kind": "shell",
       "message": false,
@@ -483,7 +475,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,
@@ -509,7 +500,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,
@@ -578,7 +568,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,
@@ -636,7 +625,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
      "kind": "shell",
      "message": false,
@@ -661,7 +649,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,
@@ -688,7 +675,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,
@@ -716,7 +702,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
      "kind": "shell",
      "message": false,
@@ -743,7 +728,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01QpTjiHn9CtQiYmXdMKovV8",
      "kind": "shell",
      "message": false,
@@ -804,7 +788,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,
@@ -831,7 +814,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01GnFbhWKZz1fvAwE1B5xJx8",
      "kind": "agent",
      "message": false,

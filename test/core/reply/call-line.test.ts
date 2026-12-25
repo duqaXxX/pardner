@@ -62,7 +62,7 @@ test("a finished call reads as its line in the thread", () => {
       null,
     ],
   );
-  assert.ok(!("id" in line) && !("name" in line) && !("folded" in line));
+  assert.ok(!("id" in line) && !("name" in line));
 });
 
 test("a failed command says its exit line and its last one, and keeps its result", () => {

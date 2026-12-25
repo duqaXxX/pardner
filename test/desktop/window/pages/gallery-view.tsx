@@ -1,18 +1,10 @@
 import { Fragment, useState } from "react";
 import { Button } from "../../../../app/pages/shared/components/button.tsx";
 import { Dialog } from "../../../../app/pages/shared/components/dialog.tsx";
-import { Menu, type MenuItem } from "../../../../app/pages/shared/components/menu.tsx";
 import { Badge, Pill } from "../../../../app/pages/shared/components/pill.tsx";
 import { Row } from "../../../../app/pages/shared/components/row.tsx";
 import { Tooltip } from "../../../../app/pages/shared/components/tooltip.tsx";
 import "./gallery-view.css";
-
-/** The entries every menu of the gallery has: one that chooses, one that cannot, one that destroys. */
-const ITEMS = (say: (event: string) => () => void): MenuItem[] => [
-  { label: "Rename", onSelect: say("rename") },
-  { label: "Archive", onSelect: say("archive"), disabled: true },
-  { label: "Delete", onSelect: say("delete"), destructive: true },
-];
 
 /**
  * One screen that shows every shared component in every state, for the page tests: the app's own
@@ -78,7 +70,11 @@ export function Gallery({ hostile = [] }: { hostile?: readonly string[] }) {
           name="support"
           waiting={12}
           onChoose={say("row-action")}
-          action={<Menu id="row-menu" label="Channel actions" items={ITEMS(say)} />}
+          action={
+            <Button kind="icon" aria-label="Channel actions" onClick={say("row-more")}>
+              …
+            </Button>
+          }
         />
         <Row
           id="row-long"
@@ -102,13 +98,6 @@ export function Gallery({ hostile = [] }: { hostile?: readonly string[] }) {
             ⚙
           </Button>
         </Tooltip>
-      </section>
-      <section className="end">
-        <Menu id="menu-main" label="More actions" items={ITEMS(say)} />
-        <Menu id="menu-empty" label="Nothing here" items={[]} />
-        <Button id="after-menu" onClick={say("after-menu")}>
-          After the menu
-        </Button>
       </section>
       <section>
         <Button id="dlg-open" onClick={() => setShown("form")}>
@@ -152,12 +141,7 @@ export function Gallery({ hostile = [] }: { hostile?: readonly string[] }) {
       >
         Its messages are removed from every device.
       </Dialog>
-      <section className="end">
-        <Menu
-          id="hostile-menu"
-          label={hostile[0] ?? "Actions"}
-          items={hostile.map((text) => ({ label: text, onSelect: say(text) }))}
-        />
+      <section>
         <Button id="hostile-open" onClick={() => setShown("hostile")}>
           Hostile dialog
         </Button>

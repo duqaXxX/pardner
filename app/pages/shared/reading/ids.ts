@@ -4,6 +4,10 @@
  * compares strings by value and the requests take hex (`host-interface.ts`); a picture stays bytes.
  */
 
+import { fromHex, toHex } from "../../../../src/protocol/bytes.ts";
+
+export { fromHex, toHex };
+
 /** Lowercase hex digits, two for each byte. */
 export type Hex = string;
 
@@ -21,7 +25,7 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
   !ArrayBuffer.isView(value);
 
 /** U+FEFF, which a JSON text may start with: the codec's `JSON.parse` refuses it and the system's reader skips it. */
-export const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
 
 /** The deepest a non-empty list or object may sit in a body: the system's JSON reader refuses a body that nests further, and so does this one. */
 const MOST_LEVELS = 512;
@@ -54,16 +58,6 @@ export function parseObject(text: unknown): Record<string, unknown> | undefined 
 /** A JSON number: finite, and no boolean. */
 export const jsonNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
-
-/** The hex of `bytes`. */
-export const toHex = (bytes: Uint8Array): Hex =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-/** The bytes of hex that is already valid (`readHex` or `toHex` made it). */
-export const fromHex = (hex: Hex): Uint8Array =>
-  Uint8Array.from({ length: hex.length / 2 }, (_, i) =>
-    Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16),
-  );
 
 /** Hex text of an even number of digits, in either case written in lowercase; `bytes` is the length it must have. */
 export function readHex(value: unknown, bytes?: number): Hex | undefined {

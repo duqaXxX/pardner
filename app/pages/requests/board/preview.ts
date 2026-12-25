@@ -3,17 +3,17 @@
  * with a word, read as Markdown, its block and inline marks dropped. It is linear in the text, which a bot wrote, and what is parsed of a
  * paragraph is bounded by `PARAGRAPH_BYTES`.
  */
+import { trimEnds } from "../../../../src/text.ts";
 import { parseBlocks } from "../../shared/markdown/block-parser.ts";
 import type { Block } from "../../shared/markdown/blocks.ts";
 import { inlineWords } from "../../shared/markdown/inline-parser.ts";
+import { LINE_END, SPACES } from "../../shared/text.ts";
 
 /** The UTF-8 bytes a paragraph keeps. */
 export const PARAGRAPH_BYTES = 2_000;
 
-const LINE_END = /\r\n|[\n\v\f\r\x85\u2028\u2029]/g;
 const SOLID = /\P{White_Space}/u;
 const WORD = /[\p{L}\p{N}]/u;
-const BLANK = /[\p{Zs}\t]/u;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const UTF8 = new TextEncoder();
 
@@ -33,7 +33,7 @@ function fitting(line: string, room: number): string {
 }
 
 function* lines(text: string): Generator<string> {
-  const ends = new RegExp(LINE_END);
+  const ends = new RegExp(LINE_END, "g");
   let from = 0;
   for (let end = ends.exec(text); end; end = ends.exec(text)) {
     yield text.slice(from, end.index);
@@ -81,15 +81,6 @@ function wordsOf(block: Block, definitions: ReadonlyMap<string, string>): readon
   }
 }
 
-/** `line` without the spaces and tabs at its ends, by hand: a regex that trims a long run of them backtracks. */
-function trimmed(line: string): string {
-  let from = 0;
-  let to = line.length;
-  while (from < to && BLANK.test(line.charAt(from))) from++;
-  while (to > from && BLANK.test(line.charAt(to - 1))) to--;
-  return line.slice(from, to);
-}
-
 /**
  * The first paragraph of `markdown` with a letter or a digit in it, as one line, its blocks (the items of a list) joined by a space; none when
  * no paragraph has a word. Nothing is marked: the caller cuts it first.
@@ -101,7 +92,7 @@ export function preview(markdown: string): string | undefined {
       .flatMap((block) => wordsOf(block, definitions))
       .join("\n")
       .split(LINE_END)
-      .map(trimmed)
+      .map((line) => trimEnds(line, SPACES))
       .filter(Boolean)
       .join(" ");
     if (WORD.test(said)) return said;

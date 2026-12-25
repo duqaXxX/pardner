@@ -3,6 +3,7 @@
  * mention starts a thread.
  */
 import { useMemo, useState, useSyncExternalStore } from "react";
+import type { ComposerTool } from "../composer/view/card.tsx";
 import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
 import { Conversation } from "../conversation/conversation.tsx";
 import { shownStates } from "../conversation/state-filter.ts";
@@ -10,12 +11,14 @@ import { StatusFilter } from "../conversation/status-filter.tsx";
 import { unreadThreads } from "../requests/board/board.ts";
 import { channelFacts } from "../settings/channel-model.ts";
 import type { Menus } from "../shared/column/context-menu.ts";
+import { Settings } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { channelName } from "../shared/reading/naming.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
 import type { Reply } from "../shared/rows/line.ts";
 import { FactsLine } from "../shared/usage/fact-values.tsx";
 import { usePresence } from "../shared/use-presence.ts";
-import { Glyph, NavBar, ReplySheet } from "./parts.tsx";
+import { NavBar, ReplySheet } from "./parts.tsx";
 import type { Phone } from "./state.ts";
 
 /** What a list's rows are offered on a phone: no menu, so nothing to delete either. */
@@ -25,13 +28,22 @@ export const menusOf = (phone: Phone): Menus => ({
   onDelete: () => {},
 });
 
+/** The phone's composer draws one tool: a channel's mention, which starts a thread, and a thread's settings. */
+const CHANNEL_TOOLS: ReadonlySet<ComposerTool> = new Set(["mention"]);
+const THREAD_TOOLS: ReadonlySet<ComposerTool> = new Set(["settings"]);
+
 /** The composer of a place, under the screen's list. */
 export function Writing({ phone, channel, thread }: PlaceOf) {
   const stores = useMemo(() => ({ reading: phone.reading, link: phone.link }), [phone]);
   const place = { channel, ...(thread !== undefined && { thread }) };
   return (
-    <div className="phone-composer" data-thread={thread === undefined ? undefined : ""}>
-      <PlaceComposer composers={phone.composers} stores={stores} place={place} />
+    <div className="phone-composer">
+      <PlaceComposer
+        composers={phone.composers}
+        stores={stores}
+        place={place}
+        tools={thread === undefined ? CHANNEL_TOOLS : THREAD_TOOLS}
+      />
     </div>
   );
 }
@@ -51,10 +63,7 @@ export function Sending({ phone, channel, thread }: PlaceOf) {
 
 /** A channel: its conversation with the composer, under a bar with its status filter and settings. */
 export function ChannelScreen({ phone, channel }: { phone: Phone; channel: Hex }) {
-  const reading = useSyncExternalStore(
-    phone.reading.subscribe,
-    () => phone.reading.snapshot().reading,
-  );
+  const reading = useReadingState(phone.reading);
   const facts = channelFacts(reading, channel);
   const faulted = useSyncExternalStore(
     phone.link.subscribe,
@@ -105,7 +114,7 @@ export function ChannelScreen({ phone, channel }: { phone: Phone; channel: Hex }
           aria-label="Channel Settings"
           onClick={() => phone.open({ is: "settings", channel })}
         >
-          <Glyph d="M2 5h6M12 5h2M2 11h2M8 11h6M10 3v4M6 9v4" />
+          <Settings className="phone-glyph" size={16} />
         </button>
       </NavBar>
       <Conversation

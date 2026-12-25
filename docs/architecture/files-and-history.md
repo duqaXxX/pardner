@@ -4,19 +4,20 @@ Back to [Architecture](../architecture.md).
 
 The sections of this page:
 
-- [Files offered by `/open`](#files-offered-by-open)
+- [The files of a folder](#the-files-of-a-folder)
 - [Claude sharing a file, `DaemonActions`](#claude-sharing-a-file-daemonactions)
 - [Changed files of `/diff`](#changed-files-of-diff)
 - [Going back with `/rewind`](#going-back-with-rewind)
 - [The suggested next prompt with `/next`](#the-suggested-next-prompt-with-next)
 
-## Files offered by `/open`
+## The files of a folder
 
-What `/open` offers, which of it changed since a thread started and which paths are safe to read
-are the core's, in `src/core/files/` (`listing`, `changed`, `read`, `paths`, `waiting`), written
-for any chat. A provider reaches them through `core/port.ts`.
+Which files a folder holds, which of them changed since a thread started and which paths are safe
+to read are the core's, in `src/core/files/` (`listing`, `changed`, `read`, `paths`, `waiting`), written
+for any chat. The flows use them, and a chat asks for them through `ChatInbound`.
 
-The search reads the folder from disk, and the changed files come from git:
+The Files panel's list (`flows/files-panel.ts`) reads the folder from disk, and the changed files
+come from git:
 
 - **Repositories.** `listing.repositoriesOf` takes the one holding the folder when
   `SessionManager.repository` finds it usable, else the usable ones at most two levels below it
@@ -24,29 +25,25 @@ The search reads the folder from disk, and the changed files come from git:
   so its files are walked like any folder.
 - **The listing.** Inside a repository the files are `ls-files --cached --others
   --exclude-standard`, as the terminal's `@` picker does under `respectGitignore`; elsewhere
-  `listing.walkFiles` reads the disk (regular files, no symlinked folder, no `.git`). `Listings`
-  joins the two within 2 seconds (what is found by then is the answer), keeps the result for 30
-  seconds (3 when it ran out of time or a repository's list failed), and at most 16 folders. The
-  repositories of a folder are kept for 5 seconds, and git runs in at most 4 at once.
-- **No match.** A kept listing is never the reason for "no match": `Listings.search` lists the
-  folder again first. A search over an incomplete listing says so (`Found.complete`): `/open
-  <words>` answers texts.OPEN_NO_MATCH_PARTIAL and the search message adds the same line under its buttons.
-  Every file that matches is checked on disk, outside the listing's budget.
-- **Changed files.** The union over the same repositories (`changed.changedIn`): `status` under
+  `listing.walkFiles` reads the disk (regular files, no symlinked folder, no `.git`).
+  `listing.folderFiles` joins the two within `LISTING_BUDGET` (2 seconds: what is found by then
+  is the answer, marked as not complete), and git runs in at most 4 repositories at once. The
+  list is made again at each request.
+- **Changed files.** The union over the same repositories (`changed.changedAcross`): `status` under
   `--no-optional-locks` plus `diff-tree` from the repository's start commit to `HEAD`. No command
   writes the index, so none can leave an `index.lock` that stops the owner's own `git`.
 - **The start commit.** `changed.startCommit` is where `HEAD` was when the thread started, read
   from HEAD's reflog at the thread's start (the provider passes the root's `thread_ts` as epoch
-  seconds). It is computed when `/open` builds the list and kept nowhere, so a restart gives the
+  seconds). It is computed when the list is built and kept nowhere, so a restart gives the
   same answer. A reflog that does not go back that far gives its oldest entry, unless the
   repository was made or cloned since the thread began: then every file counts. With no reflog
   or no commit yet, the list is the uncommitted and untracked files.
 
 A file is opened by `openPath` (`src/core/files/openable.ts`): the file is inside the
 session's folder, or `AgentBackend.touched` says a call of the session named it and ended with no error (an
-agent without `touched` opens the files inside the folder alone). Two paths use it with `touched`; the model's
-`share_file` calls it with the folder alone. No chat has a picker of its own today; one would read through
-`readOpenable` (`src/core/files/read.ts`, reached through `core/port.ts`), as `/diff` does:
+agent without `touched` opens the files inside the folder alone). Three paths use it with `touched`: a click on a call's line, the Files panel's open and a typed `/open`; the model's
+`share_file` calls it with the folder alone. `/diff` reads what it shows through `readOpenable`
+(`src/core/files/read.ts`):
 
 - **A click on a call's line.** The chat sends `ChatInbound.openFile(ref, path)` with the `TaskUpdate.path`
   of the line. `flows/open.ts` answers from the thread's entry in `state.json` (its folder and session id),
@@ -137,12 +134,11 @@ agent without `touched` opens the files inside the folder alone). Two paths use 
   the body as GitHub does. The template's labels the repository has (`gh label list --repo <target> --limit 1000
   --json name`, only when the template names labels; a failing run is `ISSUE_LABELS_FAILED`, with nothing created)
   and its assignees follow `--title` as `--label <name>` and `--assignee <login>`, each its own argument.
-- **Typed `/open <path>`.** A chat with `fileUpload` and no `ChatProvider.openFile` has the core share the file
-  through `ThreadChat.share` by `openPath` (`flows/words.ts`); `/open` alone answers `OPEN_NEEDS_PATH`, and
-  a path `openPath` refuses `OPEN_NOT_OPENABLE`. The guide's Files section offers the picker text when the
-  chat has `openFile` (`GuideOffer.filePicker`) and `GUIDE_FILES_TYPED` otherwise.
+- **Typed `/open <path>`.** In a chat with `fileUpload` the core shares the file through `ThreadChat.share`
+  by `openPath` (`flows/words.ts`); `/open` alone answers `OPEN_NEEDS_PATH`, and a path `openPath` refuses
+  `OPEN_NOT_OPENABLE`.
 
-The commands of the search and of the changed files, their measurements (git 2.54.0, 2026-10-05 and
+The commands of the listing and of the changed files, their measurements (git 2.54.0, 2026-10-05 and
 2026-10-06) and each rule of both are in the doc comments of `src/core/files/listing.ts` and
 `src/core/files/changed.ts`; the rule of `openPath` is in `src/core/files/openable.ts`.
 

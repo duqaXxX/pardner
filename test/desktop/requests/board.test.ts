@@ -159,7 +159,6 @@ test("the listed channels are the reading's by id, without the Panels one", () =
     history: { done: new Set([ONE_ID, TWO_ID]), floors: new Map() },
   });
   assert.deepEqual(titles(board.waiting), ["in-two", "in-one"]);
-  assert.equal(board.waitingTotal, 2);
   assert.equal(waitingTotal(reading), 2);
 });
 
@@ -528,7 +527,7 @@ test("the chip and the detail of each kind of request", () => {
     text: "\u201cWhich name do you prefer?\u201d",
     monospaced: false,
   });
-  assert.equal(chip("setup"), "Needs setup");
+  assert.equal(chip("setup"), "Waiting for you", "an older bot's setup cannot be read");
   assert.equal(chip("hold"), "Asks to send");
   assert.equal(chip("terminal"), "Asks to take over");
   for (const name of ["setup", "hold", "terminal", "unknown", "no-questions"])
@@ -784,7 +783,6 @@ function floored() {
 test("the horizon is the newest floor time, which an open root below it does not lower", () => {
   const { deck, floors } = floored();
   const board = built(deck, { done: [], floors });
-  assert.equal(board.horizon, at(200));
   assert.equal(board.horizonChannel, TWO_ID);
   assert.deepEqual(titles(board.done), ["two-250", "one-210"]);
   assert.deepEqual(titles(board.waiting), ["old open root"]);
@@ -793,11 +791,9 @@ test("the horizon is the newest floor time, which an open root below it does not
 test("a row hidden below the horizon shows once its channel is done", () => {
   const { deck, floors } = floored();
   const afterTwo = built(deck, { done: [TWO_ID], floors });
-  assert.equal(afterTwo.horizon, at(100));
   assert.equal(afterTwo.horizonChannel, ONE_ID);
   assert.deepEqual(titles(afterTwo.done), ["two-250", "one-210", "one-150"]);
   const every = built(deck, { done: [ONE_ID, TWO_ID], floors });
-  assert.equal(every.horizon, undefined);
   assert.equal(every.horizonChannel, undefined);
   assert.equal(every.done.length, 3);
 });
@@ -817,7 +813,6 @@ test("a listed channel with no floor yet leaves no done row", () => {
   const board = built(deck, { done: [], floors: one });
   assert.deepEqual(board.done, []);
   assert.equal(board.horizonChannel, undefined);
-  assert.equal(board.horizon, undefined);
   assert.equal(board.waiting.length, 1);
   const two = floors.slice(1);
   assert.deepEqual(built(deck, { done: [TWO_ID], floors: two }).done, []);
@@ -856,7 +851,6 @@ test("a listed channel with nothing read lacks its floor unless it is done", () 
   const lacking = built(deck, { channels: [none, ONE_ID], done: [ONE_ID] });
   assert.deepEqual(lacking.done, []);
   assert.equal(lacking.horizonChannel, undefined);
-  assert.equal(lacking.horizon, undefined);
 });
 
 test("the horizon cuts no row of the other groups", () => {
@@ -879,8 +873,8 @@ test("the waiting total is the sum of the channels' badges", () => {
   deck.ended("done", TWO, 6, 7);
   const badges = [...deck.reading.channels.values()].map(waiting);
   assert.deepEqual(badges, [2, 1]);
-  assert.equal(built(deck).waitingTotal, 3);
-  assert.equal(built(new Deck()).waitingTotal, 0);
+  assert.equal(waitingTotal(deck.reading), 3);
+  assert.equal(waitingTotal(new Deck().reading), 0);
 });
 
 // MARK: the header's words
@@ -915,7 +909,6 @@ test("only the states that add information are a pill", () => {
     "Interrupted",
     "Not run",
     "Queued",
-    "Needs setup",
     "Asks to send",
     "Asks to take over",
   ];

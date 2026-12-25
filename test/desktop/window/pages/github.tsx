@@ -11,6 +11,7 @@ import { webField } from "../../../../app/pages/composer/view/web-field.ts";
 import { mainExchange } from "../../../../app/pages/panels/exchange/exchange.ts";
 import { createGithubModel } from "../../../../app/pages/panels/github/model.ts";
 import { GithubPanel } from "../../../../app/pages/panels/github/panel.tsx";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import { showAppearance } from "../../../../app/pages/shared/theme.ts";
 import { startShell } from "../../../../app/pages/shell/state.ts";
 
@@ -44,35 +45,38 @@ const composers = createComposers({
 });
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+const texts = withTables(window.host);
 globalThis.__show = (channel) =>
   root.render(
-    <GithubPanel
-      at={{
-        channel,
-        thread: undefined,
-        selector: undefined,
-        onClose: () => {},
-        exchange,
-        openFile: () => {},
-      }}
-      openCommit={(commit, list, place) =>
-        globalThis.__githubAsked.push(["commit", commit.sha, list.repository, place])
-      }
-      openItem={(item, list, place, filter) =>
-        globalThis.__githubAsked.push([
-          "item",
-          item,
-          list.repository,
-          place,
-          ...(filter ? [filter] : []),
-        ])
-      }
-      model={model}
-      reading={reading}
-      composers={composers}
-      stores={stores}
-      host={host}
-      picks={layout.picks}
-      newIssue={(place, repository) => globalThis.__githubAsked.push(["new", place, repository])}
-    />,
+    <TextHost value={texts}>
+      <GithubPanel
+        at={{
+          channel,
+          thread: undefined,
+          selector: undefined,
+          onClose: () => {},
+          exchange,
+          openFile: () => {},
+        }}
+        openCommit={(commit, list, place) =>
+          globalThis.__githubAsked.push(["commit", commit.sha, list.repository, place])
+        }
+        openItem={(item, list, place, filter) =>
+          globalThis.__githubAsked.push([
+            "item",
+            item,
+            list.repository,
+            place,
+            ...(filter ? [filter] : []),
+          ])
+        }
+        model={model}
+        reading={reading}
+        composers={composers}
+        stores={stores}
+        host={host}
+        picks={layout.picks}
+        newIssue={(place, repository) => globalThis.__githubAsked.push(["new", place, repository])}
+      />
+    </TextHost>,
   );

@@ -26,6 +26,7 @@ import {
   appLink,
   type MessageView,
 } from "../../src/protocol/index.ts";
+import { KIND_PROFILE, KIND_STATE, KIND_USAGE } from "../../src/protocol/kinds.ts";
 import {
   checkMemberEntry,
   decodeMemberEntry,
@@ -36,9 +37,6 @@ import {
   decodeHeader,
   decodeMessage,
   encodeHeader,
-  KIND_PROFILE,
-  KIND_STATE,
-  KIND_USAGE,
   type MessageHeader,
   type Reference,
   sealMessage,
@@ -5885,6 +5883,30 @@ test("paged-history design 4.8: a rewind's pass that reads an older usage before
     [...usages(first), ...usages(second)],
     [30],
     "the older values are not told on the way, the value the pass ends on is, once",
+  );
+});
+
+test("design 4.2: after a rewind whose pass can no longer open a shown profile or usage, each is told as none at the rest", () => {
+  const s = scene({ space: true });
+  const late = lateEpoch(s);
+  const held = s.epochs.at(-1);
+  assert.ok(held);
+  s.epoch();
+  s.wire.put(4, botItem(s, s.channel, late.epoch, KIND_USAGE, usageAt(10), 1));
+  const profile = encodeProfile({ name: "mini" });
+  s.wire.put(4, botItem(s, s.channel, late.epoch, KIND_PROFILE, profile, 2));
+  s.wire.seals = [historySeal(held, s.bot, s.alice.first, late.epoch.key)];
+  const r = rig(s, {}, s.alice.first);
+  const told = r.connect();
+  assert.deepEqual(usages(told), [10]);
+  assert.equal(told.filter((e) => e.do === "profile").length, 1);
+  s.wire.seals = []; // the new incarnation lacks the seal: the key is gone
+  s.wire.incarnation = fill(9, 16);
+  const after = r.give([s.wire.served(), ...s.wire.read(0)], 30);
+  assert.deepEqual(usages(after), [null]);
+  assert.deepEqual(
+    after.flatMap((e) => (e.do === "profile" ? [e.profile] : [])),
+    [null],
   );
 });
 

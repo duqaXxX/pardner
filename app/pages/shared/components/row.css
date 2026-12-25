@@ -7,6 +7,7 @@
   height: var(--space-row-height);
   border-radius: var(--radius-control);
   color: var(--color-side-text);
+  --focus-ring: var(--color-side-brand);
 }
 
 .pd-row:hover {
@@ -37,7 +38,6 @@
 }
 
 .pd-row-main:focus-visible {
-  outline: 2px solid var(--color-side-brand);
   outline-offset: -2px;
 }
 
@@ -58,9 +58,6 @@
 .pd-row-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The action is in the tab order at rest, so that the keyboard reaches it; it shows when it is reached. */
@@ -68,7 +65,6 @@
   --button-icon-size: var(--channel-action-size);
   --button-icon-color: var(--color-side-muted);
   --button-icon-hover: var(--color-side-raised);
-  --focus-ring: var(--color-side-brand);
   position: absolute;
   right: 4px;
   opacity: 0;
@@ -76,8 +72,7 @@
 }
 
 .pd-row:hover .pd-row-action,
-.pd-row:has(:focus-visible) .pd-row-action,
-.pd-row-action:has([aria-expanded="true"]) {
+.pd-row:has(:focus-visible) .pd-row-action {
   opacity: 1;
   pointer-events: auto;
 }

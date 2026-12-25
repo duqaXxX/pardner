@@ -3,6 +3,7 @@
  * lists, the two cards opened from them, one at a time, and the tab, the issues' filter and the pick of `Send to`. One for a pairing, outside the React tree. The lists are the channel's: the open thread is no
  * part of their place, only where the pick starts.
  */
+import { heldValue } from "../../shared/store.ts";
 import { type Exchange, type Panel, type PanelPlace, samePlace } from "../exchange/exchange.ts";
 import { type CommitCard, createCommitCard } from "./commit.ts";
 import { createItemCard, type ItemCard } from "./item.ts";
@@ -90,7 +91,6 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
   });
   const commit = createCommitCard(exchange);
   const item = createItemCard(exchange, () => list.snapshot().value);
-  const listeners = new Set<() => void>();
   const listed = new Map<string, Repositories>();
   const listedKey = ({ channel, bot }: PanelPlace): string => `${channel}/${bot}`;
   // Read off the answer held, before another place drops it: a subscription would count as a view that waits.
@@ -102,11 +102,9 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
       listed.set(listedKey(place), { selected, repositories });
     else listed.delete(listedKey(place));
   };
-  let kept = keptAt({ tab: "pulls", filter: "open" }, undefined, undefined);
+  const kept = heldValue(keptAt({ tab: "pulls", filter: "open" }, undefined, undefined));
   const put = (next: GithubKept): void => {
-    if (next === kept) return;
-    kept = next;
-    for (const listener of [...listeners]) listener();
+    if (next !== kept.get()) kept.put(next);
   };
 
   return {
@@ -125,30 +123,27 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
       item.panelRefreshed();
       list.refresh();
     },
-    get: () => kept,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    get: kept.get,
+    subscribe: kept.subscribe,
     follow(place, thread, options) {
       // A card is of the lists it was opened from: another channel or bot closes it.
       if (!samePlace(list.snapshot().place, place)) {
         commit.close();
         item.close();
       }
-      const next = keptAt(kept, place, thread);
+      const next = keptAt(kept.get(), place, thread);
       put(options?.reload && next.filter !== "open" ? { ...next, filter: "open" } : next);
       note();
       list.follow(place, options);
     },
     setTab(tab) {
-      put({ ...kept, tab });
+      put({ ...kept.get(), tab });
     },
     setFilter(filter) {
-      put({ ...kept, filter });
+      put({ ...kept.get(), filter });
     },
     pick(target) {
-      put({ ...kept, target });
+      put({ ...kept.get(), target });
     },
     repositories(place) {
       note();
@@ -165,7 +160,7 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
       )
         return;
       // The new issue is an open one: under another filter it would look as if it was not created.
-      if (kept.filter !== "open") put({ ...kept, filter: "open" });
+      if (kept.get().filter !== "open") put({ ...kept.get(), filter: "open" });
       list.refresh();
     },
   };

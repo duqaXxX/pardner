@@ -18,8 +18,6 @@ const CLICKABLE = [
   "#row-chosen .pd-row-main",
   "#row-action .pd-row-main",
   "#tip-target",
-  "#menu-main",
-  "#after-menu",
 ];
 /** What opens a dialog: a click on it covers the page, so that it is read at rest and with the focus only. */
 const OPENERS = ["#dlg-open", "#alert-open"];
@@ -62,20 +60,6 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`${theme}: the pointing hand over the entries of an open menu, the arrow over a disabled one, while the pointer is on it`, async () => {
-    await showGallery(page, theme);
-    await page.click("#menu-main");
-    await page.until("document.querySelector('#menu-main + [role=menu]') !== null");
-    const item = (n: number) => `#menu-main + [role=menu] [role=menuitem]:nth-child(${n})`;
-    assert.equal(await page.style(item(1), "cursor"), "pointer");
-    assert.equal(await page.style(item(3), "cursor"), "pointer");
-    assert.equal(await page.style(item(2), "cursor"), "default");
-    await hover(page, item(2));
-    assert.equal(await page.style(item(2), "cursor"), "default");
-  });
-}
-
-for (const theme of ["light", "dark"] as const) {
   test(`${theme}: in an open dialog the buttons have the hand, a disabled one the arrow, and the text field the text cursor`, async () => {
     await showGallery(page, theme);
     await page.click("#dlg-open");
@@ -105,7 +89,16 @@ for (const theme of ["light", "dark"] as const) {
 
 /** The other things a page may make clickable: an input of a button's kind, and an ARIA role that is clicked. */
 const INPUT_TYPES = ["button", "submit", "reset", "file", "range"];
-const ROLES = ["tab", "link", "switch", "checkbox", "option", "menuitemcheckbox", "menuitemradio"];
+const ROLES = [
+  "tab",
+  "link",
+  "switch",
+  "checkbox",
+  "option",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+];
 
 for (const theme of ["light", "dark"] as const) {
   test(`${theme}: the hand over an input of a button's kind and over a clicked role, the arrow when it is disabled`, async () => {

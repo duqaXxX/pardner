@@ -6,6 +6,7 @@
 import { type HostApi, MAX_MARKS, type Prefs } from "../../../host-interface.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Thread } from "../../shared/reading/thread.ts";
+import { heldValue } from "../../shared/store.ts";
 
 /** How long a mark is kept before the newest one. */
 const KEEP = 30 * 86_400_000;
@@ -38,12 +39,11 @@ export function startReadMarks(
   now: () => number = Date.now,
 ): ReadMarks {
   const marks = new Map<string, number>();
-  const listeners = new Set<() => void>();
   // Replies seen before the settings were read.
   const early = new Map<string, number>();
   let floor: number | undefined;
   let loaded = false;
-  let snapshot: object = {};
+  const changes = heldValue<object>({});
 
   const write = (floor: number) => {
     const read: Read = { floor, marks: Object.fromEntries(marks) };
@@ -91,10 +91,7 @@ export function startReadMarks(
     return rose;
   };
 
-  const changed = () => {
-    snapshot = {};
-    for (const listener of listeners) listener();
-  };
+  const changed = () => changes.put({});
 
   /** Takes the stored marks over those held, the later floor and the later times winning; answers whether one rose. */
   const take = (read: Read | undefined): boolean => {
@@ -125,11 +122,8 @@ export function startReadMarks(
     .catch(() => {});
 
   return {
-    get: () => snapshot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    get: changes.get,
+    subscribe: changes.subscribe,
     isUnread(channel, { key, lastReply }) {
       if (!loaded || lastReply === undefined) return false;
       const reply = held(lastReply);

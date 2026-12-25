@@ -2,7 +2,6 @@
 // in the main process steers. Built to CommonJS by `fakePreload()` of `page-driver.ts`, as the
 // product's preload is.
 import { contextBridge, ipcRenderer } from "electron";
-import { EVENT_METHODS, REQUESTS, WINDOWS } from "../../../app/host-interface.ts";
 import { type Emitted, type Fixtures, fakeHost, type PageWindow } from "../fake-host.ts";
 
 const setup = ipcRenderer.sendSync("driver:fixtures") as { fixtures: Fixtures; window: PageWindow };
@@ -66,14 +65,5 @@ for (const type of [
     (event) => event.isTrusted && ipcRenderer.send("driver:input", type),
     { capture: true, passive: true },
   );
-
-// The phone's bridge makes only the methods of its kind (`app/pages/phone/host.ts`): a page that calls another fails here as there.
-if (setup.window.kind === "phone") {
-  const made = new Set<string>([
-    ...WINDOWS.phone.may.map((channel) => REQUESTS[channel].as),
-    ...WINDOWS.phone.hears.map((event) => EVENT_METHODS[event]),
-  ]);
-  for (const name of Object.keys(methods)) if (!made.has(name)) delete methods[name];
-}
 
 contextBridge.exposeInMainWorld("host", fake.host);

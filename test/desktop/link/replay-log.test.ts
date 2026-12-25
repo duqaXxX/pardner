@@ -191,7 +191,7 @@ const SESSION: Reading[] = [
 /** What a window holds once it took `events`: the reading but for the count of resets it heard, and where the link stands. */
 async function windowOf(events: readonly Reading[]) {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   link.devices(DEVICES);
   for (const event of events) link.reading(event);
   await taken(link, store, { is: "found", value: { do: "found", run: 1, done: true } });

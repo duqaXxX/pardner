@@ -3,8 +3,7 @@
  * `version` of the package's own `package.json`, which sits one level above this file both in the
  * sources (`src/`) and in the installed package (`dist/`), so a run from a checkout reads the
  * checkout's and an installed copy its own. Any layer may import this file: a text that sends the
- * owner to the guide names the page of the version that runs, since the package no longer carries
- * `docs/`.
+ * owner to the guide names the page on GitHub of the version that runs.
  */
 import { readFileSync } from "node:fs";
 

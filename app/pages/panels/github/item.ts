@@ -8,8 +8,9 @@ import { flag, list as listOf, maybe, type Of, type Shape } from "../../../shape
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
 import { dateTime, elapsed, type Region } from "../../shared/reading/naming.ts";
-import type { Exchange, PanelPlace, PanelWords } from "../exchange/exchange.ts";
-import { type CardNote, createCardReader } from "./card-reader.ts";
+import { listenerSet } from "../../shared/store.ts";
+import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
+import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";
 import {
   address,
   filteredIssues,
@@ -433,13 +434,6 @@ export const ITEM_WORDS = {
   commentsLeftOut: "The comments are too large to show",
 };
 
-const REQUEST_WORDS: PanelWords = {
-  unreadable: "The card could not be read.",
-  notSent: "The request could not be sent. Read again.",
-  restarted: (bot) => `${bot} restarted before it answered. Read again.`,
-  notRead: (bot) => `${bot} could not read the request. Read again.`,
-};
-
 /** The wait before the card asks again for a pull request with a pending check. */
 export const CHECKS_MS = 15_000;
 
@@ -492,7 +486,7 @@ export function createItemCard(
   exchange: Pick<Exchange, "panel">,
   latest: () => GithubList | undefined,
 ): ItemCard {
-  const listeners = new Set<() => void>();
+  const { subscribe, tell: round } = listenerSet();
   let opened: Opened | undefined;
   let shot: ItemShot | undefined;
   /** The wait before the recheck: set only while the item shown has a pending check. */
@@ -534,12 +528,12 @@ export function createItemCard(
   function publish(): void {
     shot = opened && drawn(opened);
     tend();
-    for (const listener of [...listeners]) listener();
+    round();
   }
 
   const reader = createCardReader<ItemDetail>(exchange, {
     word: "github-item",
-    words: REQUEST_WORDS,
+    words: requestWords("The card could not be read."),
     read: readItem,
     waitsForProfile: true,
     fields: (key) => {
@@ -576,10 +570,7 @@ export function createItemCard(
 
   return {
     get: () => shot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     open,
     openReference(item) {
       if (!opened) return;

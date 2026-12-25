@@ -83,6 +83,18 @@ function given(target: ViewerTarget, shown: ViewerView = view(target)) {
   return made;
 }
 
+test("a bot known by its pairing label goes to the window in quotes and bare, for its mark", () => {
+  const labelled = {
+    ...reading(),
+    ownBots: new Set([BOT]),
+    profiles: new Map(),
+    botLabels: new Map([[BOT, "studio"]]),
+  };
+  const shown = viewOf(SENT, done(OPENED), labelled, REGION);
+  const held = fileWindowOf(SENT, shown)?.held;
+  assert.deepEqual([held?.sender, held?.markName], ["\u201cstudio\u201d", "studio"]);
+});
+
 test("a sent file's window is given its message's file and the header's strings", () => {
   const { content, held } = given(SENT);
   assert.deepEqual(content, {
@@ -104,6 +116,7 @@ test("a sent file's window is given its message's file and the header's strings"
     bytes: BYTES,
     name: "report.txt",
     sender: header.sender,
+    markName: header.markName,
     isBot: true,
     line: header.line,
   });

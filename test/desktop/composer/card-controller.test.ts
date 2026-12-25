@@ -69,7 +69,6 @@ interface Rig {
     send: Answer<Results["channels:send"]>;
     askSetup: Answer<Results["composer:setup"]>;
     askStart: Answer<Results["composer:start"]>;
-    versionsBanner: Answer<Results["versions:banner"]>;
     removeFile: Answer<boolean>;
     settled: Answer<undefined>;
     showEmoji: Answer<undefined>;
@@ -96,7 +95,6 @@ function rig(options: { settings?: boolean } = {}): Rig {
     send: { is: "queued", name: "ab".repeat(16) },
     askSetup: { is: "opened" },
     askStart: { is: "opened" },
-    versionsBanner: undefined,
     removeFile: true,
     settled: undefined,
     showEmoji: undefined,
@@ -126,9 +124,9 @@ function rig(options: { settings?: boolean } = {}): Rig {
     send: record("send"),
     askSetup: record("askSetup"),
     askStart: record("askStart"),
-    versionsBanner: record("versionsBanner"),
     removeFile: record("removeFile"),
     dismiss: quiet("dismiss"),
+    closeUpdate: quiet("closeUpdate"),
     settled: record("settled"),
     acknowledgeUndelivered: quiet("acknowledgeUndelivered"),
     showEmoji: record("showEmoji"),
@@ -189,10 +187,9 @@ function rig(options: { settings?: boolean } = {}): Rig {
 /** Lets the promises that are ready run. */
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
-/** What the field announces for a draft: the thunk the controller reads in its frame, and whether the field is blank. */
+/** What the field announces for a draft: the thunk the controller reads in its frame. */
 const say = (text: string, label?: string) => ({
   read: () => shows({ text, ...(label && { label }) }),
-  empty: text === "",
 });
 
 // MARK: the draft is loaded, and set once for each frame
@@ -401,41 +398,37 @@ test("a draft with nothing to send, or refused by the checks, sends nothing and 
   assert.equal(r.called("sendDraft").length, 1);
 });
 
-test("a message sent to a bot asks main for the notice of its first message, and shows it after the send", async () => {
+test("the update's words are main's: kept apart from the page's own notice, a key leaves them, and their close tells main", async () => {
   const r = rig();
   const controller = await r.of();
+  const words = { bot: id(MINI), words: "runs pardner 0.17.0, and 0.18.0 is out." };
+  r.changed(CHANNEL_PLACE, state({ generation: 1, update: words }));
+  assert.deepEqual([controller.get().update, controller.get().notice], [words, undefined]);
+  controller.notify("This file is too big.");
   controller.edit(say("hello", id(MINI)));
-  r.answers.versionsBanner = "This bot runs pardner 0.17.0, and 0.18.0 is out.";
-  await controller.send();
-  await settle();
-  assert.deepEqual(r.called("versionsBanner"), [{ bot: id(MINI) }]);
-  assert.equal(r.called("sendDraft").length, 1, "the send was not held for it");
-  assert.equal(controller.get().notice?.text, "This bot runs pardner 0.17.0, and 0.18.0 is out.");
+  assert.deepEqual([controller.get().update, controller.get().notice], [words, undefined]);
+  controller.closeNotice();
+  assert.equal(r.called("closeUpdate").length, 0, "the page's own notice is nobody else's");
+  controller.closeUpdate();
+  assert.deepEqual(r.called("closeUpdate"), [{ place: CHANNEL_PLACE }]);
+  r.changed(CHANNEL_PLACE, state({ generation: 1 }));
+  assert.equal(controller.get().update, undefined);
 });
 
-test("no notice, a notice that cannot be asked, and a message that went nowhere leave the send as it is", async () => {
+test("the update's words arrive while a send is in flight", async () => {
   const r = rig();
+  const sent = later<Results["composer:send"]>();
+  r.answers.sendDraft = sent.promise;
   const controller = await r.of();
   controller.edit(say("hello", id(MINI)));
-  await controller.send();
+  const sending = controller.send();
   await settle();
-  assert.equal(controller.get().notice, undefined, "main had none");
-  r.answers.versionsBanner = () => {
-    throw new Error("host gone");
-  };
-  controller.edit(say("again", id(MINI)));
-  await controller.send();
-  await settle();
-  assert.equal(controller.get().notice, undefined, "a failed ask says nothing");
-  assert.equal(r.called("sendDraft").length, 2);
-  // A refused send is not a first message: main is not asked, and the notice stays for the one that goes.
-  r.answers.versionsBanner = "notice";
-  r.answers.sendDraft = { is: "refused", line: "This message cannot be sent." };
-  controller.edit(say("third", id(MINI)));
-  await controller.send();
-  await settle();
-  assert.equal(r.called("versionsBanner").length, 2);
-  assert.equal(controller.get().notice?.text, "This message cannot be sent.");
+  assert.equal(controller.get().sending, true);
+  const words = { bot: id(MINI), words: "has a newer version out" };
+  r.changed(CHANNEL_PLACE, state({ generation: 2, update: words }));
+  assert.deepEqual(controller.get().update, words);
+  sent.resolve({ is: "sent", entry: "e1", generation: 2 });
+  await sending;
 });
 
 test("the stale answer takes main's draft, says nothing and frees the gate", async () => {
@@ -1073,7 +1066,6 @@ function counted(text: string) {
         reads.count += 1;
         return shows({ text });
       },
-      empty: text === "",
     },
   };
 }
@@ -1178,7 +1170,6 @@ function lineField(controller: Controller, text = "") {
         first: line,
         caret: composing ? null : { block: 0, line, offset },
       }),
-      empty: line === "",
     });
   const field = {
     cuts: [] as { from: Pos; to: Pos }[],

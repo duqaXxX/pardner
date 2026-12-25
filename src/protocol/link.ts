@@ -4,10 +4,11 @@
  * the give-back on a connection of its own. Sans-I/O: the driver owns the socket, the timer and the
  * store, hands in each event with the time, and performs the returned effects in order.
  */
-import { bytesEqual, isBytes, toHex } from "./bytes.ts";
+import { bytesEqual, isBytes, sized, toHex } from "./bytes.ts";
 import type { DeviceKeys } from "./device-log.ts";
 import type { HistorySeal } from "./epochs.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "./frames.ts";
+import type { SubmitKind } from "./kinds.ts";
 import type { Effect, LinkState, Persist } from "./link-types.ts";
 import type { Bytes } from "./platform.ts";
 import { type Proof, sessionOf, signProof } from "./proofs.ts";
@@ -254,7 +255,7 @@ export class Link {
    * own `result`), or `busy` when the reading is not at rest; a frame past the limit throws before the request is added, for the driver to pass on.
    */
   submit(
-    kind: 1 | 2 | 3 | 4 | 6,
+    kind: SubmitKind,
     signed: Bytes,
     sig: Bytes,
     now: number,
@@ -318,7 +319,7 @@ export class Link {
     now: number,
   ): { request: number; effects: Effect[] } | "busy" | "bad-input" {
     const fx = this.#fx();
-    if (!isBytes(blob) || blob.length !== 32 || !isBytes(bytes)) return "bad-input"; // a frame that cannot be cut would throw at each rest
+    if (!sized(blob, 32) || !isBytes(bytes)) return "bad-input"; // a frame that cannot be cut would throw at each rest
     if (this.#final()) return "busy";
     const request = this.#reqs.reserve();
     this.#puts.push({ handle: request, blob, bytes, at: 0, written: 0 });
@@ -337,8 +338,7 @@ export class Link {
     now: number,
   ): { request: number; effects: Effect[] } | "busy" | "bad-input" {
     const fx = this.#fx();
-    if (!isBytes(blob) || blob.length !== 32 || !Number.isSafeInteger(size) || size < 0)
-      return "bad-input";
+    if (!sized(blob, 32) || !Number.isSafeInteger(size) || size < 0) return "bad-input";
     if (this.#final()) return "busy";
     const request = this.#reqs.reserve();
     this.#gets.push({ handle: request, blob, at: 0, size });

@@ -101,7 +101,6 @@ body {
 
 /* Inside the button: the line clips what is drawn around it. */
 .pd-panel .pd-board-channel:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
 
@@ -144,9 +143,6 @@ body {
 }
 
 .pd-panel-footer button {
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--color-brand-text);
   font-size: 13px;
   font-weight: 600;

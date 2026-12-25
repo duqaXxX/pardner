@@ -72,10 +72,6 @@ class Faulty implements ChatProvider {
     return this.#inner.capabilities;
   }
 
-  get cleanupControl(): string | undefined {
-    return this.#inner.cleanupControl;
-  }
-
   thread(ref: ThreadRef): ThreadChat {
     const thread = this.#inner.thread(ref);
     const sayFails = (): boolean => this.sayFails;
@@ -224,9 +220,7 @@ export class ListsWorld {
       scratchDir: join(root, "scratch"),
       clock,
       steady: clock,
-      core: () => {
-        throw new Error("the memory chat never reads the core");
-      },
+      images: undefined,
     });
     const provider = marked ? marking(built) : built;
     const faulty = new Faulty(provider);

@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  formatUntil,
   hasWindow,
   loginNote,
   readSessionUsage,
@@ -10,6 +9,7 @@ import {
   type SessionUsage,
   usageLine,
 } from "../../../app/pages/shared/reading/session-text.ts";
+import { formatUntil } from "../../../src/text.ts";
 import { fixture } from "./fixtures.ts";
 
 interface Window {

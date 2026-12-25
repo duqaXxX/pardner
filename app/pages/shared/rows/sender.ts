@@ -5,14 +5,22 @@
 import { type BotsPresence, isAway } from "../presence.ts";
 import type { Hex } from "../reading/ids.ts";
 import { type Message, refOf } from "../reading/message.ts";
-import { botDescription, botName, botPictures, senderName } from "../reading/naming.ts";
+import {
+  bareSenderName,
+  botDescription,
+  botPictures,
+  isBot,
+  senderName,
+  shownBot,
+} from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
 import { awaitsBot, type Thread } from "../reading/thread.ts";
-import { isBot } from "./grouping.ts";
 
 /** What a block draws of a message's sender, which is the reading's and not the message's. */
 export interface Sender {
   readonly name: string;
+  /** The name bare, which the mark takes its initial from. */
+  readonly markName: string;
   readonly pictures: readonly Uint8Array[];
   readonly bot: boolean;
   /** A bot's description, if its owner gave it one. */
@@ -24,6 +32,7 @@ export interface Sender {
 /** The device `id` as a row draws its sender. */
 export const senderOf = (id: Hex, reading: ReadingState): Sender => ({
   name: senderName(id, reading),
+  markName: bareSenderName(id, reading),
   pictures: botPictures(id, reading),
   bot: isBot(id, reading),
   description: botDescription(id, reading),
@@ -35,6 +44,7 @@ export const sameSender = (a: Sender | undefined, b: Sender | undefined): boolea
   (a !== undefined &&
     b !== undefined &&
     a.name === b.name &&
+    a.markName === b.markName &&
     a.bot === b.bot &&
     a.description === b.description &&
     a.mention === b.mention &&
@@ -57,5 +67,5 @@ export function offlineBot(
   const bot = prompt.to;
   if (!thread || bot === undefined || !awaitsBot(thread, refOf(prompt))) return undefined;
   if (!isAway(bot, presence)) return undefined;
-  return botName(bot, reading);
+  return shownBot(bot, reading);
 }

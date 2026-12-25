@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { delivered, type Talk } from "../conversation/data.ts";
 import { ALICE, BOT, type Ref } from "../rows/session.ts";
+import { computed } from "../window/components.ts";
 import { drawnInOrder } from "../window/glyphs.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { calls, devices, frames, tell } from "../window/shell.ts";
@@ -67,7 +68,7 @@ const verdict = (talk: Talk, to: Ref, markdown = "") =>
 
 const disabled = () =>
   page.eval<boolean[]>(
-    `[...document.querySelectorAll(".pd-card button, .pd-card input, .pd-card select")].map((e) => e.matches(":disabled"))`,
+    `[...document.querySelectorAll(".pd-card button, .pd-card input")].map((e) => e.matches(":disabled"))`,
   );
 
 // MARK: what each type draws
@@ -80,7 +81,6 @@ const TYPES: [string, unknown, string, string[]][] = [
   ["a held message", fixture("hold send"), "Send anyway?", ["Send anyway", "Don’t send"]],
   ["a terminal's session", fixture("terminal go"), "Allow Bash?", ["Go", "Cancel"]],
   ["a busy terminal", fixture("terminal cancel"), "Allow Bash?", ["Cancel"]],
-  ["a setup", fixture("setup untouched"), "Set up this session", ["Start"]],
   ["a request this device cannot read", { type: "something new" }, "Allow Bash?", []],
 ];
 
@@ -220,6 +220,28 @@ test("a question: radios and boxes, Other, and Answer once every question has an
   ]);
 });
 
+test("a chosen radio's dot is filled with the agent's colour in both themes, and an unchosen radio has none", async () => {
+  await card(fixture("question single"));
+  await page.click(option(2));
+  await page.until(`document.querySelector('.pd-card-option[aria-checked="true"]') !== null`);
+  const first = question(1, ".pd-card-option:nth-of-type(1)");
+  const second = question(1, ".pd-card-option:nth-of-type(2)");
+  const dot = `${second} svg circle:nth-of-type(2)`;
+  for (const theme of ["light", "dark"]) {
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    const agent = await computed(page, "color", "var(--color-agent-text)");
+    assert.equal(await page.style(dot, "fill"), agent, theme);
+    assert.equal(await page.style(dot, "stroke"), "none", theme);
+    assert.equal(await page.style(`${second} svg`, "stroke"), agent, theme);
+    assert.equal(
+      await page.eval(`document.querySelectorAll(${literal(`${first} svg circle`)}).length`),
+      1,
+      theme,
+    );
+  }
+  await page.eval(`void delete document.documentElement.dataset.theme`);
+});
+
 test("a single choice's pick clears Other, a box's second click unticks, and Skip skips", async () => {
   await card(fixture("question single"));
   assert.deepEqual(await texts(page, `${CARD} .pd-card-label`), ["a", "b", "x"]);
@@ -267,53 +289,6 @@ test("an unpairing forgets what was chosen on the cards", async () => {
   await page.until(has(`.pd-block .pd-summary`));
   if (!(await page.eval(has(CARD)))) await openPanel(page, talk);
   assert.deepEqual(await checked(), ["false", "false", "false"]);
-});
-
-const choose = (selector: string, value: string) =>
-  page.eval(
-    `void ((s) => { s.value = ${literal(value)}; s.dispatchEvent(new Event("change", { bubbles: true })); })(document.querySelector(${literal(selector)}))`,
-  );
-
-test("a setup's controls: the model's efforts, the bypass switch, and Start sends what they hold", async () => {
-  const request = fixture("setup chosen");
-  await card(request);
-  const options = (name: string) => texts(page, `${CARD} .pd-card-${name} option`);
-  assert.deepEqual(await options("model"), ["Sonnet", "Haiku", "Opus"]);
-  assert.deepEqual(await options("effort"), ["Default", "low", "high"]);
-  // The picker's popup is the system's: the choice is made as it reports it.
-  await choose(".pd-card-model", "haiku");
-  await page.until(gone(`${CARD} .pd-card-effort`));
-  await choose(".pd-card-model", "opus");
-  await page.until(has(`${CARD} .pd-card-effort`));
-  assert.deepEqual(await options("effort"), ["Default", "high"]);
-  await choose(".pd-card-effort", "high");
-  await page.click(`${CARD} [role="switch"]`);
-  await page.until(`document.querySelector('.pd-card [role="switch"]').checked`);
-  await page.click(PRIMARY);
-  await page.until(has(LINE));
-  assert.deepEqual(await sent(page), [
-    { type: "setup", selection: { model: "opus", effort: "high", bypass: true } },
-  ]);
-});
-
-test("a setup with no model list shows the efforts alone, and no switch the bot does not offer", async () => {
-  await card(fixture("setup with no model list"));
-  assert.equal(await page.eval(has(`${CARD} .pd-card-model`)), false);
-  assert.deepEqual(await texts(page, `${CARD} .pd-card-effort option`), ["Default", "medium"]);
-  assert.equal(await page.eval(has(`${CARD} [role="switch"]`)), false);
-});
-
-test("the pickers and the switch show the hand, and Return on a picker is the picker's", async () => {
-  await card(fixture("setup untouched"));
-  for (const control of [".pd-card-model", ".pd-card-effort", '[role="switch"]'])
-    assert.equal(await page.style(`${CARD} ${control}`, "cursor"), "pointer", control);
-  // The picker's popup is the system's, which a test cannot close: the key is made as the page gets it.
-  const left = await page.eval<boolean>(
-    `document.querySelector(".pd-card-model").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`,
-  );
-  assert.equal(left, true, "the card leaves the key to the picker");
-  assert.deepEqual(await sent(page), []);
 });
 
 test("an answer the host cannot take says it was not sent, and Skip still works", async () => {

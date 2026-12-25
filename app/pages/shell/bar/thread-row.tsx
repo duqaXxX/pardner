@@ -3,6 +3,7 @@
  * search. The field's state is `search/field.ts`'s, the row's being there `search/thread-search.ts`'s.
  */
 import { Button } from "../../shared/components/button.tsx";
+import { Cross } from "../../shared/icons.tsx";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import type { MainSearch } from "../search/main.ts";
 import { CLOSE_SEARCH } from "../search/words.ts";
@@ -30,9 +31,7 @@ export function ThreadSearchRow({
         title={CLOSE_SEARCH}
         onClick={search.thread.close}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-          <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-        </svg>
+        <Cross size={13} stroke={1.8} />
       </Button>
     </div>
   );

@@ -6,13 +6,12 @@
  */
 import type { ListedSession } from "../../agent/seam.ts";
 import type { MessageId, SessionStatus } from "../../chat/seam.ts";
-import { errorName } from "../../values.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import type { ThreadState } from "../state.ts";
 import * as texts from "../texts.ts";
 import { fill } from "../texts.ts";
-import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
+import type { FlowDeps, Talk } from "./talk.ts";
 
 /**
  * The rows one answer shows, newest first; the older ones are counted. A notice is one line of
@@ -63,13 +62,12 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     let activity: string;
     // How long the session has rested: said of one at rest alone.
     let since = "";
-    if (live?.waitingForOwner) {
+    if (live?.doing === "waiting") {
       status = "waiting";
-      activity = texts.STATUS_CHANNEL_WAITING;
-    } else if (live?.busy || live?.runningKinds) {
-      // A session with only a background task running is not at rest either.
+      activity = texts.DOING_WAITING;
+    } else if (live?.doing === "working") {
       status = "working";
-      activity = texts.STATUS_CHANNEL_BUSY;
+      activity = texts.DOING_WORKING;
     } else {
       // At rest, live or closed, the row says how its last turn ended, as the root's mark does.
       status = outcome(stored.status) ?? outcome(stored.ended) ?? "done";
@@ -79,7 +77,7 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
           ago: ago(deps.now() - info.lastModified / 1000),
         });
       }
-      activity = texts.STATUS_CHANNEL_IDLE + since;
+      activity = texts.DOING_IDLE + since;
     }
     const mark = chat.capabilities.rootStatus ? chat.statusMark?.(status) : undefined;
     let line =
@@ -101,40 +99,6 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     return line;
   }
 
-  /**
-   * The title and the time of the last message of each session `threads` hold, by session id.
-   * Dated by the session's last message, not by its file: Claude Code writes entries with no
-   * timestamp to a transcript when it connects the session again, so a session idle for 16
-   * minutes read `just now` (seen 2026-10-07). A folder that cannot be listed is logged and its
-   * sessions shown untitled.
-   */
-  async function listed(
-    threads: readonly (readonly [string, ThreadState])[],
-  ): Promise<Map<string, ListedSession>> {
-    const known = new Map<string, ListedSession>();
-    const byDirectory = new Map<string, Set<string>>();
-    for (const [, stored] of threads) {
-      if (stored.sessionId === null) continue;
-      const ids = byDirectory.get(stored.directory) ?? new Set<string>();
-      ids.add(stored.sessionId);
-      byDirectory.set(stored.directory, ids);
-    }
-    for (const [directory, ids] of byDirectory) {
-      try {
-        const found = await sessions.sessionsIn(directory);
-        const dated = await sessions.dated(
-          directory,
-          found.filter((session) => ids.has(session.id)),
-        );
-        for (const session of dated) known.set(session.id, session);
-      } catch (error) {
-        if (isCancelled(error)) throw error;
-        logger.warning(`could not list a folder's sessions: ${errorName(error)}`);
-      }
-    }
-    return known;
-  }
-
   return async (channel, answers) => {
     const record = state.channel(channel);
     if (record === null) {
@@ -149,7 +113,7 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     const live = new Map(
       sessions.sessionsOf(channel).map((session) => [session.threadId, session]),
     );
-    // Every thread that holds a session, as the session index lists them, and a live one whose
+    // Every thread that holds a session, and a live one whose
     // session has no id yet (its start is still under way): a restart closes every session, and an
     // answer of live ones alone was empty right after one (the owner, 2026-10-19).
     const threads = state
@@ -161,7 +125,13 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     if (threads.length === 0) {
       lines.push(texts.STATUS_CHANNEL_EMPTY);
     } else {
-      const known = await listed(threads);
+      // Dated by the session's last message, not by its file: Claude Code writes entries with no
+      // timestamp to a transcript when it connects the session again, so a session idle for 16
+      // minutes read `just now` (seen 2026-10-07). One that cannot be listed is shown untitled.
+      const known = await sessions.listed(
+        threads.map(([, stored]) => stored),
+        { dated: true },
+      );
       const all: Shown[] = threads.map(([thread, stored]) => {
         const info = stored.sessionId === null ? undefined : known.get(stored.sessionId);
         const opened = chat.openedAt({ channel, thread }) ?? 0;

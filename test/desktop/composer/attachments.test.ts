@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMITS, type Piece, SEAL, tooLarge } from "../../../app/composer-rules.ts";
+import { LIMITS, type Piece, tooLarge } from "../../../app/composer-rules.ts";
 import { renamed } from "../../../app/pages/composer/attachments/kinds.ts";
 import {
   type Attachment,
@@ -16,6 +16,7 @@ import {
   THUMBNAIL_SIDE,
 } from "../../../app/pages/composer/attachments/read.ts";
 import { assemble } from "../../../app/pages/composer/model/outgoing.ts";
+import { SEAL_OVERHEAD } from "../../../src/protocol/files.ts";
 
 const MIB = 1024 * 1024;
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
@@ -138,7 +139,6 @@ test("a pasted PNG stays the PNG it was, named for its type, with a thumbnail fo
     128,
     "48 points high on a screen of two pixels a point is 96 pixels, and the design takes 128",
   );
-  assert.equal(made?.icon, undefined);
   assert.deepEqual(
     r.encodes.map((e) => e.side),
     [THUMBNAIL_SIDE],
@@ -212,7 +212,6 @@ test("a TIFF or a HEIC, which Chromium cannot decode, goes as the file it is, by
   assert.deepEqual(types(r), ["image/tiff", "image/heic", "image/tiff"]);
   for (const made of r.attached) {
     assert.equal(made.thumbnail, undefined, "no thumbnail");
-    assert.equal(made.icon, "image", "an icon in its place");
   }
   assert.deepEqual(r.encodes, [], "nothing is re-encoded");
 });
@@ -222,7 +221,7 @@ test("an undecodable TIFF over the picture limits is still a file: only 100 MiB 
   const big = new Uint8Array(LIMITS.pictureBytes + 1).fill(7);
   assert.deepEqual(await attachFiles([dropped(fake("scan.tif", big))], r.ports), []);
   assert.deepEqual(names(r), ["scan.tif"]);
-  const over = fake("huge.heic", opaque(), "", LIMITS.file - SEAL + 1);
+  const over = fake("huge.heic", opaque(), "", LIMITS.file - SEAL_OVERHEAD + 1);
   const notices = await attachFiles([dropped(over)], r.ports);
   assert.deepEqual(notices, [tooLarge("huge.heic")]);
   assert.deepEqual(names(r), ["scan.tif"]);
@@ -243,7 +242,6 @@ test("a pasted picture of a type the page has no extension for goes as a file, n
   assert.deepEqual(types(r), ["image/jxl", "image/x-icon", "image/vnd.long-subtype"]);
   for (const made of r.attached) {
     assert.equal(made.thumbnail, undefined);
-    assert.equal(made.icon, "image");
   }
 });
 
@@ -354,12 +352,12 @@ test("a picture that no side down to 256 pixels makes fit is refused, and a fail
   assert.equal(failing.encodes[0]?.side, 4000);
 });
 
-test("a picture that fits has a thumbnail for the row, and one whose thumbnail fails keeps an icon in its place", async () => {
+test("a picture that fits has a thumbnail for the row, and one whose thumbnail fails goes without one", async () => {
   const r = rig();
   r.ports.encode = async () => undefined;
   await attachFiles([dropped(fake("a.png", picture("png", 10, 10)))], r.ports);
   assert.equal(r.attached[0]?.thumbnail, undefined);
-  assert.equal(r.attached[0]?.icon, "image");
+  assert.equal(r.attached[0]?.type, "image/png");
 });
 
 // MARK: other files
@@ -386,7 +384,6 @@ test("a file goes as it is, typed by its extension and else as octet-stream, wha
   ]);
   assert.deepEqual(names(r), ["notes.txt", "Report.PDF", "data.zzz", "README", ".png"]);
   assert.equal(r.attached[0]?.bytes, text);
-  assert.equal(r.attached[0]?.icon, "file");
   assert.equal(r.attached[0]?.thumbnail, undefined);
   assert.equal(r.attached[0]?.size, 5);
 });
@@ -424,11 +421,11 @@ test("the pasted pictures are counted in the order they come, a PDF taking no nu
 test("a file over 100 MiB is refused before its bytes are read, and the largest size is taken", async () => {
   const r = rig();
   const claimed = (size: number) => fake("big.bin", new Uint8Array(1), "", size);
-  const notices = await attachFiles([dropped(claimed(LIMITS.file - SEAL + 1))], r.ports);
+  const notices = await attachFiles([dropped(claimed(LIMITS.file - SEAL_OVERHEAD + 1))], r.ports);
   assert.deepEqual(notices, ["“big.bin” is over 100 MiB, the most one file can be."]);
   assert.deepEqual(r.reads, [], "the file was never read");
   assert.deepEqual(r.attached, []);
-  const data = new Uint8Array(LIMITS.file - SEAL);
+  const data = new Uint8Array(LIMITS.file - SEAL_OVERHEAD);
   assert.deepEqual(await attachFiles([dropped(fake("fits", data))], r.ports), []);
   assert.deepEqual(r.reads, ["fits"]);
   assert.deepEqual(names(r), ["fits"]);
@@ -480,7 +477,7 @@ test("files past 256 MiB sealed are refused: bytes plus 16 a file", async () => 
     size: 100 * MIB,
   }));
   // Two held at 100 MiB + 16 leave 56 MiB - 32 of the 256 MiB.
-  const last = 56 * MIB - 32 - SEAL;
+  const last = 56 * MIB - 32 - SEAL_OVERHEAD;
   const r = rig({ held });
   const notices = await attachFiles([dropped(fake("c.bin", new Uint8Array(last + 1)))], r.ports);
   assert.deepEqual(notices, ["The files of a message can add up to 256 MiB at most."]);
@@ -686,8 +683,8 @@ test("the row's data is the file's name, size and type, and the thumbnail's byte
   await attachFiles([dropped(fake("a.png", picture("png", 8, 8, 200)))], r.ports);
   const [made] = r.attached;
   assert.deepEqual(
-    { name: made?.name, type: made?.type, size: made?.size, icon: made?.icon },
-    { name: "a.png", type: "image/png", size: 200, icon: undefined },
+    { name: made?.name, type: made?.type, size: made?.size },
+    { name: "a.png", type: "image/png", size: 200 },
   );
   assert.ok(made?.thumbnail instanceof Uint8Array);
   assert.equal(made?.thumbnail?.length, 300);

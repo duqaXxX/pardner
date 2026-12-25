@@ -55,15 +55,11 @@ test("the thread's field offers its own scope alone and no scope row to pick", (
   thread.open(IN_THREAD);
   assert.equal(thread.snapshot().isOpen, true);
   assert.deepEqual(thread.field.snapshot().chip, IN_THREAD, "the chip is the thread");
-  assert.deepEqual(thread.field.snapshot().scopes, [IN_THREAD], "no everywhere, no channel");
+  assert.deepEqual(thread.field.snapshot().shownScope, IN_THREAD, "no everywhere, no channel");
   top.setPlace([IN_A, IN_THREAD]);
   thread.field.setPlace([IN_A, IN_THREAD]);
-  assert.deepEqual(
-    thread.field.snapshot().scopes,
-    [IN_THREAD],
-    "where the window stands adds nothing",
-  );
-  assert.deepEqual(thread.field.snapshot().rows, [], "so there is no scope row");
+  assert.deepEqual(thread.field.snapshot().shownScope, IN_THREAD);
+  assert.deepEqual(thread.field.snapshot().rows, [], "where the window stands adds no scope row");
 });
 
 test("opening the row asks for the keyboard each time the magnifier is pressed", () => {

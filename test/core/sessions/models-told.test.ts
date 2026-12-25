@@ -13,7 +13,6 @@ const SMALL: ModelInfo = {
   isDefault: false,
   resolvedModel: null,
   displayName: "Small 1",
-  description: null,
   supportsEffort: false,
   supportedEffortLevels: [],
 };

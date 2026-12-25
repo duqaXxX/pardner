@@ -11,6 +11,7 @@ import {
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { electronSystem, menuPoint as placedMenu } from "../../../../desktop/main/system.ts";
+import { anyChannel } from "../any-channel.ts";
 import { pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
@@ -26,6 +27,7 @@ const thread = (key: string): Content => ({ kind: "thread", channel: ID, thread:
  */
 export default async function (running: Running) {
   await pairWindows(running);
+  await anyChannel();
   const { windows, system } = running;
   const main = running.window;
   const panel = windows.panel();
@@ -331,10 +333,10 @@ export default async function (running: Running) {
     refusals[name] = await strip(a.host, call);
   const fromThread: Record<string, string> = {};
   for (const [name, call] of Object.entries({
-    select: `host.selectTab({ id: ${a.id} })`,
-    close: `host.closeTab({ id: ${a.id} })`,
-    reorder: `host.reorderTab({ id: ${a.id}, index: 0 })`,
-    tear: `host.tearTab({ id: ${a.id}, x: 9000, y: 9000 })`,
+    select: `anyChannel.invoke("tabs:select", { id: ${a.id} })`,
+    close: `anyChannel.invoke("tabs:close", { id: ${a.id} })`,
+    reorder: `anyChannel.invoke("tabs:reorder", { id: ${a.id}, index: 0 })`,
+    tear: `anyChannel.invoke("tabs:tear", { id: ${a.id}, x: 9000, y: 9000 })`,
   }))
     fromThread[name] = await ask(contentsOf(a.id), call);
   const unchanged = {

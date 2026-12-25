@@ -5,8 +5,9 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import type { CommandInfo, LoadedContext } from "../agent/seam.ts";
-import { oneLine } from "./commands.ts";
+import { DESCRIPTION_LIMIT } from "./commands.ts";
 import { relativeTo } from "./files/paths.ts";
+import { oneLine } from "./reply/words.ts";
 import * as texts from "./texts.ts";
 
 const count = (n: number): string => n.toLocaleString("en-US");
@@ -54,7 +55,7 @@ export function skillsText(
   return [
     texts.fill(texts.SKILLS_TITLE, { count: String(skills.length) }),
     ...skills.map((skill) => {
-      const description = oneLine(described.get(skill.name) ?? "");
+      const description = oneLine(described.get(skill.name) ?? "", DESCRIPTION_LIMIT);
       return texts.fill(texts.SKILLS_LINE, {
         name: shown(skill.name),
         about: shown(description || skill.source),

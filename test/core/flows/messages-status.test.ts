@@ -12,7 +12,8 @@ import { fill } from "../../../src/core/texts.ts";
 import { shellQuote } from "../../../src/text.ts";
 import { assertMarked, ticked } from "../../support/memory-chat/marking.ts";
 import { OWNER } from "../../support/memory-chat.ts";
-import { call, die, hold, PlainAgent } from "../../support/plain-agent.ts";
+import { call, die, hold, PLAIN_CAPABILITIES, PlainAgent, say } from "../../support/plain-agent.ts";
+import { HoldWorld } from "./hold-world.ts";
 import {
   linksOn,
   MessagesWorld,
@@ -22,6 +23,11 @@ import {
   WithFolderTrust,
   WithPlan,
 } from "./messages-world.ts";
+
+/** A plain agent that runs background tasks. */
+class Background extends PlainAgent {
+  override readonly capabilities = { ...PLAIN_CAPABILITIES, backgroundTasks: true };
+}
 
 const header = (directory: string): string =>
   fill(texts.STATUS_CHANNEL_HEADER, { directory: ticked(directory) });
@@ -73,7 +79,7 @@ test("an idle session is named by its title and the time of its last message", a
   await world.says("/status");
   const row = fill(texts.STATUS_CHANNEL_ROW, {
     link: linkTo(ref.thread),
-    activity: `${texts.STATUS_CHANNEL_IDLE}${fill(texts.STATUS_CHANNEL_SINCE, { ago: "2h ago" })}`,
+    activity: `${texts.DOING_IDLE}${fill(texts.STATUS_CHANNEL_SINCE, { ago: "2h ago" })}`,
   });
   assert.equal(world.inChannel().at(-1), [header(world.folder), row].join("\n"));
 });
@@ -97,7 +103,7 @@ test("a chat that marks roots leads each row with the mark in place of the word"
     rowOf(failed.thread),
   );
   assert.equal(rowOf(busy.thread), `<working> ${linkTo(busy.thread)}`);
-  for (const row of rows) assert.ok(!row.includes(texts.STATUS_CHANNEL_IDLE), row);
+  for (const row of rows) assert.ok(!row.includes(texts.DOING_IDLE), row);
 });
 
 test("a busy session and one that waits for the owner are told apart", async (t) => {
@@ -122,11 +128,11 @@ test("a busy session and one that waits for the owner are told apart", async (t)
     [
       fill(texts.STATUS_CHANNEL_ROW, {
         link: linkTo(busy.thread),
-        activity: texts.STATUS_CHANNEL_BUSY,
+        activity: texts.DOING_WORKING,
       }),
       fill(texts.STATUS_CHANNEL_ROW, {
         link: linkTo(waiting.thread),
-        activity: texts.STATUS_CHANNEL_WAITING,
+        activity: texts.DOING_WAITING,
       }),
     ].toSorted(),
   );
@@ -142,7 +148,7 @@ test("a row says bypass, and the folder of a thread the channel left behind", as
   await world.says("/status");
   const lines = world.inChannel().at(-1)?.split("\n") ?? [];
   assert.equal(lines[0], header(docs));
-  const idle = `${texts.STATUS_CHANNEL_IDLE}${fill(texts.STATUS_CHANNEL_SINCE, { ago: "just now" })}`;
+  const idle = `${texts.DOING_IDLE}${fill(texts.STATUS_CHANNEL_SINCE, { ago: "just now" })}`;
   assert.equal(
     lines[1],
     fill(texts.STATUS_CHANNEL_ROW, { link: linkTo(ref.thread), activity: idle }) +
@@ -195,7 +201,7 @@ test("a title the agent cannot list leaves the row with no time", async (t) => {
       header(world.folder),
       fill(texts.STATUS_CHANNEL_ROW, {
         link: linkTo(ref.thread),
-        activity: texts.STATUS_CHANNEL_IDLE,
+        activity: texts.DOING_IDLE,
       }),
     ].join("\n"),
   );
@@ -456,7 +462,7 @@ test("an idle session is dated by its last message, not by its file, and only th
   agent.lastMessage = (world.now - 16 * 60) * 1000;
   agent.dated.length = 0;
   await world.says("/status");
-  const idle = `${texts.STATUS_CHANNEL_IDLE}${fill(texts.STATUS_CHANNEL_SINCE, { ago: "16m ago" })}`;
+  const idle = `${texts.DOING_IDLE}${fill(texts.STATUS_CHANNEL_SINCE, { ago: "16m ago" })}`;
   assert.deepEqual(world.inChannel().at(-1)?.split("\n"), [
     header(world.folder),
     fill(texts.STATUS_CHANNEL_ROW, {
@@ -497,7 +503,7 @@ test("a session whose titles cannot be listed is linked as a session, with no ti
     world.inChannel().at(-1)?.split("\n")[1],
     fill(texts.STATUS_CHANNEL_ROW, {
       link: `<https://chat.test/${ref.thread}|${texts.STATUS_CHANNEL_SESSION}>`,
-      activity: texts.STATUS_CHANNEL_IDLE,
+      activity: texts.DOING_IDLE,
     }),
   );
 });
@@ -514,8 +520,51 @@ test("a session with only a background task running is working, not idle", async
   await world.says("/status");
   const row = world.inChannel().at(-1)?.split("\n")[1] ?? "";
   assert.ok(row.startsWith(linkTo(ref.thread)), row);
-  assert.ok(row.includes(texts.STATUS_CHANNEL_BUSY), row);
-  assert.ok(!row.includes(texts.STATUS_CHANNEL_IDLE), row);
+  assert.ok(row.includes(texts.DOING_WORKING), row);
+  assert.ok(!row.includes(texts.DOING_IDLE), row);
+});
+
+test("a session where a background task alone runs is working in its thread's status and the channel's", async (t) => {
+  const agent = new Background();
+  const world = await HoldWorld.make(t, { agent });
+  agent.next(say("launching it"), hold());
+  const ref = await world.opened("launch it");
+  const process = world.process();
+  process.emit({
+    type: "task_started",
+    taskId: "task-1",
+    kind: "command",
+    taskType: null,
+    description: "watch",
+    callId: null,
+    agentType: null,
+    effort: null,
+    background: true,
+    parentTaskId: null,
+  });
+  process.release();
+  await world.settle();
+  const session = world.session(ref);
+  assert.equal(session.busy, false, "the turn is over");
+  const thread = await session.status();
+  assert.ok(thread.includes(`Now: ${texts.DOING_WORKING}\n`), thread);
+  await world.says("/status");
+  await world.settle();
+  const row = world.chat.texts(world.channel).at(-1)?.split("\n")[1] ?? "";
+  assert.ok(row.includes(texts.DOING_WORKING), row);
+});
+
+test("a thread's status says it waits for the owner while an approval is open", async (t) => {
+  const world = await MessagesWorld.make(t);
+  const ref = await world.opened("one");
+  (world.agent as PlainAgent).next(call("Bash", { command: "ls" }, { permission: true }));
+  const sending = world.says("run it", ref.thread);
+  await world.asked("permission", ref);
+  const session = world.sessions.get(ref.channel, ref.thread);
+  assert.ok(session !== null);
+  const status = await session.status();
+  assert.ok(status.includes(`Now: ${fill(texts.ACTIVITY_WAITING, { queued: 0 })}\n`), status);
+  await sending;
 });
 
 test("a channel status with no stop under way says nothing of a restart", async (t) => {

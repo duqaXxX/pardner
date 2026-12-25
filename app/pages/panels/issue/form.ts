@@ -3,7 +3,8 @@
  * Panels channel, and the answer that says the issue's number and address or why not. One for a window, over the window's own exchange: its
  * requests and what they read live in memory alone, so a page that reloads starts with nothing sent.
  */
-import { MAX_BODY } from "../../../composer-rules.ts";
+import { fitsFrame, promptContent } from "../../../message-content.ts";
+import { listenerSet } from "../../shared/store.ts";
 import {
   type Exchange,
   isWaiting,
@@ -123,7 +124,7 @@ export function createIssueForm({
     words: ISSUE_PANEL_WORDS,
     read: readTemplates,
   });
-  const listeners = new Set<() => void>();
+  const { subscribe, tell: round } = listenerSet();
   let draft: Draft = { title: "", text: "", answers: NO_ANSWERS, started: false };
   let view: IssueView;
 
@@ -185,7 +186,7 @@ export function createIssueForm({
 
   const tell = () => {
     view = make();
-    for (const listener of [...listeners]) listener();
+    round();
   };
   const put = (change: Partial<Draft>) => {
     draft = { ...draft, ...change };
@@ -225,10 +226,7 @@ export function createIssueForm({
 
   return {
     get: () => view,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     setTitle: (title) => put({ title }),
     setText: (text) => put({ text }),
     setAnswers: (answers) => put({ answers }),
@@ -254,16 +252,18 @@ export function createIssueForm({
       if (draft.selection?.is === "template" && templates.snapshot().served !== true)
         return put({ notice: ISSUE_WORDS.templatesGone });
       const own = fields();
-      // The content the link writes (`writers.ts`), measured as the frame takes it.
+      // The content the link writes (`message-content.ts`), measured as the frame takes it, with `beside`, which the main process may add.
       const { channel, thread, repository } = place;
       const about = {
         channel,
         ...(thread !== undefined && { thread }),
         ...(repository !== undefined && { repository }),
       };
-      const content = { ...own, about, open: true, panel: "issue", text: "/issue" };
-      if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_BODY)
-        return put({ notice: ISSUE_WORDS.tooLong });
+      const content = promptContent(
+        { ...own, about, open: true, panel: "issue", text: "/issue", beside: true },
+        [],
+      );
+      if (!fitsFrame(content)) return put({ notice: ISSUE_WORDS.tooLong });
       draft = { ...draft, notice: undefined };
       issue.refresh(own);
       if (!isWaiting(issue.snapshot())) {

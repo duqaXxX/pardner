@@ -11,7 +11,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { blank } from "../../text.ts";
-import { isRecord, records } from "../../values.ts";
+import { errorCode, isRecord, records } from "../../values.ts";
 import type { AgentRecord, FileChange, RecordEntry } from "../seam.ts";
 import { projectFolder } from "./listing.ts";
 import { mcpVerb } from "./mcp.ts";
@@ -309,7 +309,7 @@ export async function agentRecord(
   try {
     for await (const entry of entriesOf(recordOf(agent))) reading.take(entry);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
   for (const [call, id] of reading.launched) {

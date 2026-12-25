@@ -15,7 +15,6 @@ import {
   encodeFrame,
   type Frame,
   frameLength,
-  fromRelay,
   GET_MAX,
   namesOf,
 } from "../../src/protocol/frames.ts";
@@ -232,7 +231,6 @@ for (const [name, code, frame, body] of TYPES) {
     const proven = !BEFORE.includes(name);
     assert.deepEqual(encodeFrame(frame, proven), bytes);
     assert.deepEqual(readFrame(bytes, proven), { ok: true, value: frame });
-    assert.equal(fromRelay(frame), code >= 0x40);
   });
 }
 
@@ -478,11 +476,6 @@ test("each side decodes only the other's types: below 0x40 from a device, from 0
   }
 });
 
-test("a type that is not in the table is no relay frame", () => {
-  assert.equal(fromRelay({ type: "nothing" } as unknown as Frame), false);
-  assert.equal(fromRelay({ type: "constructor" } as unknown as Frame), false);
-});
-
 test("a retired or unknown code is refused: refused 4, results 6 and 10, and types no table names", () => {
   assert.equal(
     readFrame(framed(0x48, Uint8Array.of(4)), true).ok,
@@ -633,7 +626,6 @@ test("deletion design 4: an item of kind 5 is position, 5 and a tombstone, with 
   const bytes = framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes));
   assert.deepEqual(encodeFrame(frame, true), bytes);
   assert.deepEqual(readFrame(bytes, true), { ok: true, value: frame });
-  assert.equal(fromRelay(frame), true);
   assert.equal(decodeFrame(bytes, true, "relay").ok, false, "a relay never reads an item");
   assert.equal(readFrame(cat(bytes, Uint8Array.of(0)), true).ok, false);
   assert.equal(

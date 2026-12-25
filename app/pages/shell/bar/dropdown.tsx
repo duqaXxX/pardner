@@ -3,6 +3,7 @@
  * when there is no match. Our own component: no listbox of the page serves it. The focus stays in the input, which names the selected row (`aria-activedescendant`).
  */
 import { type ReactNode, useSyncExternalStore } from "react";
+import { Search } from "../../shared/icons.tsx";
 import { highlights } from "../../shared/match.ts";
 import { dateTime, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
@@ -35,18 +36,6 @@ export function marked(text: string, ranges: readonly [number, number][]): React
   if (at < text.length) out.push(text.slice(at));
   return out;
 }
-
-const Magnifier = () => (
-  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-    <path
-      d="M2.3 7a4.7 4.7 0 1 0 9.4 0 4.7 4.7 0 1 0-9.4 0M10.4 10.4 14 14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    />
-  </svg>
-);
 
 const Return = () => (
   <span className="pd-search-key" aria-hidden="true">
@@ -92,15 +81,15 @@ export function Dropdown({ id, search, field, snap, reading }: DropdownProps) {
   return (
     // The press keeps the keyboard in the input, where the keys of the list are heard; the rows take the click.
     // biome-ignore lint/a11y/noStaticElementInteractions: it only keeps the input's focus under a press
-    <div className="pd-search-drop" onMouseDown={(event) => event.preventDefault()}>
+    <div className="pd-search-drop pd-surface" onMouseDown={(event) => event.preventDefault()}>
       <div role="listbox" id={listId(id)} aria-label="Search" className="pd-search-list">
         {scopes.map(({ row, index }) =>
           option(
             row,
             index,
             <>
-              <Magnifier />
-              <span className="pd-search-line">
+              <Search size={13} stroke={1.5} />
+              <span className="pd-search-line pd-one-line">
                 {row.is === "scope" && scopeRowWords(row.scope, query, name)}
               </span>
               {row.is === "scope" && sameScope(row.scope, snap.shownScope) && <Return />}
@@ -120,14 +109,14 @@ export function Dropdown({ id, search, field, snap, reading }: DropdownProps) {
                 row,
                 index,
                 <>
-                  <span className="pd-search-meta">
+                  <span className="pd-search-meta pd-one-line">
                     {[
                       senderName(result.sender, reading),
                       placeWords(result, name(result.channel)),
                       dateTime(result.time),
                     ].join(" · ")}
                   </span>
-                  <span className="pd-search-line">
+                  <span className="pd-search-line pd-one-line">
                     {marked(result.snippet, highlights(result.snippet, run.query))}
                   </span>
                 </>,
@@ -141,7 +130,7 @@ export function Dropdown({ id, search, field, snap, reading }: DropdownProps) {
             row,
             index,
             <>
-              <span className="pd-search-line">
+              <span className="pd-search-line pd-one-line">
                 {row.is === "all" && showAllWords(row.count, row.scope, name)}
               </span>
               <Return />

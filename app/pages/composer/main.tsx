@@ -3,10 +3,10 @@
  * reads and sets the draft of the main process as the small composer's does. A window with no place to draw closes. Return is a new line here and
  * Command-Return sends.
  */
-import { createRoot } from "react-dom/client";
-import type { HostApi } from "../../host-interface.ts";
+import { closeWindow, hostOf } from "../shared/host.ts";
+import { pageRoot } from "../shared/page.ts";
 import { startReading } from "../shared/reading/store.ts";
-import { showAppearance } from "../shared/theme.ts";
+import { followPrefs } from "../shared/theme.ts";
 import "../shared/tokens.css";
 import "../shared/fonts.css";
 import "../shared/base.css";
@@ -18,18 +18,15 @@ import { linkStore } from "./view/hooks.ts";
 import { webField } from "./view/web-field.ts";
 import { ComposerWindowPage } from "./view/window-page.tsx";
 
-declare const window: { host: HostApi };
-const { host } = window;
+const host = hostOf<"composer">();
 
 // The app's appearance. The answer and the events come in the order the main process sends them.
-host.onPrefs(showAppearance);
-void host.prefs().then(showAppearance);
+followPrefs(host);
 followEditMenu(host);
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("the page has no #root element");
+const root = pageRoot();
 // The stores listen before anything is drawn: the host's state events come once, and `link:sync` asks for the ones this page missed.
-const reading = startReading(host, { messages: true, pages: false });
+const reading = startReading(host, { messages: true });
 const link = linkStore(host);
 void host.sync().catch(() => {});
 const composers = createComposers({
@@ -42,8 +39,8 @@ const composers = createComposers({
 });
 void host.windowContent().then((content) => {
   const place = composerPlace(content ?? undefined);
-  if (place === undefined) return void host.closeWindow().catch(() => {});
-  createRoot(root).render(
+  if (place === undefined) return closeWindow(host);
+  root.render(
     <ComposerWindowPage composers={composers} stores={{ reading, link }} place={place} />,
   );
 });

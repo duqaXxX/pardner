@@ -1,6 +1,7 @@
 /** The sessions board with no session to draw: whether it stands so, and what stands. */
 import type { ReactNode } from "react";
 import { useFirstGo } from "../../shared/column/first-go.ts";
+import { Sessions } from "../../shared/icons.tsx";
 import type { History } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { type HistoryState, isComing, isFilling } from "../../shared/reading/store.ts";
@@ -53,9 +54,7 @@ export function BoardBlank({
         <span className="pd-spinner" role="img" aria-label="Loading sessions" />
       ) : (
         <div className="pd-board-none">
-          <svg viewBox="0 0 16 16" width="30" height="30" aria-hidden="true">
-            <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1" />
-          </svg>
+          <Sessions size={30} />
           <h2>No sessions yet</h2>
           {children}
         </div>

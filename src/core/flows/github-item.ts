@@ -14,7 +14,8 @@ import type {
   GithubPullDetail,
   GithubReference,
 } from "../../chat/seam.ts";
-import { FAILED, newestRuns, PASSED, rawState } from "./github-panel.ts";
+import { FAILED, newestRuns, PASSED, rawState } from "../github/checks.ts";
+import { list, object, text } from "../github/read.ts";
 
 /** The most bytes of an issue's body and of each comment's, and of all the comments an answer holds. */
 export const BODY_BYTES = 64 * 1024;
@@ -37,10 +38,6 @@ def bounded: map(select(.state != "PENDING")) | sort_by(.createdAt // .submitted
   else $one | {createdAt, submittedAt, state, body: (.body // "" | mark), left: true} end)] | reverse;
 .comments |= ((. // []) | bounded) | if has("reviews") then .reviews |= ((. // []) | bounded) else . end`;
 
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const object = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const count = (value: unknown): number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 /** A date as ISO text; gh prints the zero time of Go for one that is not set. */

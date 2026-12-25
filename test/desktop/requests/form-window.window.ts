@@ -59,12 +59,20 @@ test("a change of a set-up, or another form, is only busy to a set-up", () => {
   assert.deepEqual(live.busy, BUSY);
 });
 
-test("the main and composer windows hear each step with the set-up's channel and bot, and its closing", () => {
-  const steps = ["started", "done"].map((step) => ({ ...setUp, step }));
-  assert.deepEqual(live.steps, [steps, steps]);
-  const closed = { ...setUp, step: "closed" };
-  assert.deepEqual(live.closed, [closed, closed], "a window that was destroyed");
-  assert.deepEqual(live.closedByPage, closed, "a window its page closed");
+test("a set-up's `done` sends the message it held, and what was typed meanwhile stays", () => {
+  assert.deepEqual(live.held, { text: "", held: true, sent: [] });
+  assert.deepEqual(live.done, { text: "more", held: false, sent: ["do it"] });
+});
+
+test("a first set-up that closes before `done` gives its message back to the draft", () => {
+  for (const [closing, text] of [
+    [live.closed, "do it again"],
+    [live.closedByPage, "and once more"],
+  ] as const)
+    assert.deepEqual(closing, [
+      { text: "", held: true, sent: ["do it"] },
+      { text, held: false, sent: ["do it"] },
+    ]);
 });
 
 test("only the settings form of the channel is replaced by its set-up", () => {
@@ -79,8 +87,6 @@ test("only the settings form of the channel is replaced by its set-up", () => {
     value: { kind: "form", form: { is: "setup", ...setUp, mode: "change" } },
   });
   assert.deepEqual(live.tracked, [BUSY, 1], "the set-up is the one form window now");
-  // The four of the first set-up and the change, and the closing of the one opened from the settings; the settings form's own closing adds none.
-  assert.equal(live.silent, 5, "a settings form that closes tells nothing");
   assert.deepEqual(live.answer, OPENED, "a composer's ask replaces them too");
 });
 

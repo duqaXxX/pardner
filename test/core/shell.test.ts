@@ -196,3 +196,18 @@ test("a long output shows its last lines and says how many are left out", () => 
   assert.ok(head.endsWith("line 100\n```"));
   assert.ok(!head.includes("line 60\n"));
 });
+
+test("a command with any number of runs of backticks is still fenced", () => {
+  const command = "` ".repeat(200_000).concat("````");
+  const shown = shellHead({
+    command,
+    stdout: "",
+    stderr: "",
+    lines: 0,
+    exitCode: 0,
+    signal: null,
+    end: "exited",
+    seconds: 0,
+  });
+  assert.ok(shown.endsWith(`\n\`\`\`\`\`\n$ ${command}\n\`\`\`\`\``));
+});

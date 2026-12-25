@@ -19,8 +19,8 @@ const LOADED: LoadedContext = {
     { path: ELSEWHERE, tokens: 170 },
   ],
   skills: [
-    { name: "pdf", source: "plugin", tokens: 90 },
-    { name: "loop", source: "built-in", tokens: 86 },
+    { name: "pdf", source: "plugin" },
+    { name: "loop", source: "built-in" },
   ],
 };
 

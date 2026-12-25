@@ -9,6 +9,7 @@ import { SessionClosed } from "../../../src/core/sessions/errors.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { hold, PlainAgent, type PlainSession, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
+import { taskStarted } from "../../support/task-events.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
 
 async function until(what: string, test: () => boolean): Promise<void> {
@@ -745,7 +746,6 @@ const refusal = {
   type: "model_refused",
   text: "refused",
   originalModel: "model-a",
-  fallbackModel: null,
   category: null,
   retracted: false,
 } as const;
@@ -1096,31 +1096,9 @@ async function endedBehindARejectedSend(
   plain.playGate = null;
   // A turn of the agent's own after the cut starts a background task.
   plain.emit({ type: "text", text: "On my own." });
-  plain.emit({
-    type: "task_started",
-    taskId: "task-2",
-    kind: "command",
-    taskType: null,
-    description: "watch2",
-    callId: null,
-    agentType: null,
-    effort: null,
-    background: true,
-    parentTaskId: null,
-  });
+  plain.emit(taskStarted("task-2", { kind: "command", description: "watch2" }));
   if (alsoRunning) {
-    plain.emit({
-      type: "task_started",
-      taskId: "task-3",
-      kind: "command",
-      taskType: null,
-      description: "watch3",
-      callId: null,
-      agentType: null,
-      effort: null,
-      background: true,
-      parentTaskId: null,
-    });
+    plain.emit(taskStarted("task-3", { kind: "command", description: "watch3" }));
   }
   plain.emit({
     type: "turn_ended",

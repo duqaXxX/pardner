@@ -2,6 +2,7 @@
 
 import type { Device, Sent } from "../../../host-interface.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
+import { NOT_CONNECTED } from "../../shared/sentences.ts";
 
 /** The words of a call that threw: the host's own error is not for a person's eyes. */
 export const SEND_FAILED = "Pardner could not send the message: an unexpected error. Try again.";
@@ -16,7 +17,7 @@ const REFUSED: Record<string, string> = {
 /** The line for a `channels:send` that queued nothing, which names `device` as the one it stands on. */
 export function notSentWords(sent: Exclude<Sent, { is: "queued" }>, device?: Device): string {
   if (sent.is === "not-saved") return NOT_SAVED;
-  if (sent.is === "ended") return "Pardner is not connected. Try again in a moment.";
+  if (sent.is === "ended") return NOT_CONNECTED;
   if (sent.why === "not-member") return `This ${device ?? "Mac"} is not a member of this channel.`;
   return Object.hasOwn(REFUSED, sent.why)
     ? (REFUSED[sent.why] as string)

@@ -4,6 +4,13 @@
  * same object when the event changes nothing, and shares every part it did not change (plan 4); nothing it is given is written. A value of an
  * unexpected shape is skipped, never thrown at (plan 2.1).
  */
+import {
+  KIND_CHANNEL_NAME,
+  KIND_DEVICE_NAME,
+  KIND_PERSON_NAME,
+  KIND_PROMPT,
+  KIND_STATE,
+} from "../../../../src/protocol/kinds.ts";
 import type { ProfileCard } from "../../../../src/protocol/profile.ts";
 import type { PendingCard } from "../../../host-interface.ts";
 import { type Channel, ChannelDraft, newChannel, readChannel } from "./channel.ts";
@@ -77,6 +84,8 @@ export interface ReadingState {
   readonly usages: ReadonlyMap<Hex, SessionUsage>;
   /** The display names the owner gave bots, by device id. */
   readonly botNames: ReadonlyMap<Hex, string>;
+  /** The labels the pairing strings gave bots, as the Devices list names each, by device id: a claim, drawn in quotes. */
+  readonly botLabels: ReadonlyMap<Hex, string>;
   /** The avatars the owner set for bots (PNG bytes), by device id. */
   readonly botAvatars: ReadonlyMap<Hex, Uint8Array>;
   /** This Mac's edits of bots that take a card, not stored by the bot yet (bot card design 4), by device id. */
@@ -113,6 +122,7 @@ export const emptyReading = (): ReadingState => ({
   profiles: noMap(),
   usages: noMap(),
   botNames: noMap(),
+  botLabels: noMap(),
   botAvatars: noMap(),
   botCards: noMap(),
   erased: noSet(),
@@ -129,7 +139,8 @@ const hexOf = (value: unknown): Hex | undefined => {
   const bytes = bytesOf(value);
   return bytes && toHex(bytes);
 };
-const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+/** `value` when it is a list, else an empty one. */
+export const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
@@ -202,7 +213,7 @@ class Fold {
 
   /** The channel read again without `gone`; untouched when it holds none of them. A drop keeps the states of the bots (kind 8). */
   remove(gone: ReadonlySet<string>, id: Hex, keepingStates = false): void {
-    const goes = (m: Message) => gone.has(m.key) && !(keepingStates && m.kind === 8);
+    const goes = (m: Message) => gone.has(m.key) && !(keepingStates && m.kind === KIND_STATE);
     const old = this.#channel(id);
     if (old?.messages.some(goes))
       this.#read(
@@ -276,7 +287,7 @@ export function takeViews(
     }
     const read = readMessage(view);
     if (!read) continue;
-    const name = read.kind === 2 ? answerNames.get(read.key) : undefined;
+    const name = read.kind === KIND_PROMPT ? answerNames.get(read.key) : undefined;
     fold.place(name === undefined ? read : { ...read, answerName: name }, pending);
   }
   fold.rebuild(pending);
@@ -352,14 +363,14 @@ export function takeNames(state: ReadingState, effect: unknown): ReadingState {
     const target = isRecord(entry) ? hexOf(entry.target) : undefined;
     if (!isRecord(entry) || kind === undefined || target === undefined) continue;
     switch (Math.trunc(kind)) {
-      case 14:
+      case KIND_CHANNEL_NAME:
         set("channels", target, text(entry.name));
         break;
-      case 15:
+      case KIND_PERSON_NAME:
         set("persons", target, text(entry.name));
         set("personIcons", target, bytesOf(entry.icon));
         break;
-      case 16:
+      case KIND_DEVICE_NAME:
         set("devices", target, text(entry.name));
         break;
     }
@@ -498,6 +509,15 @@ export function takeUsage(state: ReadingState, effect: unknown): ReadingState {
 export function setBotNames(state: ReadingState, botNames: ReadonlyMap<Hex, string>): ReadingState {
   const names = reuse(state.botNames, new Map(botNames));
   return names === state.botNames ? state : { ...state, botNames: names };
+}
+
+/** The bots' labels of the device list changed: the state holds a copy of the map. */
+export function setBotLabels(
+  state: ReadingState,
+  botLabels: ReadonlyMap<Hex, string>,
+): ReadingState {
+  const labels = reuse(state.botLabels, new Map(botLabels));
+  return labels === state.botLabels ? state : { ...state, botLabels: labels };
 }
 
 /** The avatars the pairing store holds changed: the state holds a copy of the map, never the caller's own, and keeps the object of every avatar whose bytes did not change. */

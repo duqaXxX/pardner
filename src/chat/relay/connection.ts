@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { TLSSocket } from "node:tls";
 import type { HistorySeal } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
+import type { SubmitKind } from "../../protocol/kinds.ts";
 import { type Effect, Link, type Persist } from "../../protocol/link.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
@@ -109,7 +110,7 @@ export class Connection {
    * Sends one item and gives the relay's result code, or `undefined` when nothing was sent (the
    * reading is not at rest) or the connection ended before the answer: the item is then sent again.
    */
-  submit(kind: 1 | 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes): Promise<number | undefined> {
+  submit(kind: SubmitKind, signed: Bytes, sig: Bytes): Promise<number | undefined> {
     return this.#ask((now) => this.#link.submit(kind, signed, sig, now));
   }
 

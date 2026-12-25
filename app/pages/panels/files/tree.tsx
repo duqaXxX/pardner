@@ -5,6 +5,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Pill } from "../../shared/components/pill.tsx";
 import { byteSize } from "../../shared/files/rules.ts";
+import { File, Folder, TreeFold } from "../../shared/icons.tsx";
 import { shown } from "../../shared/markdown/marks.ts";
 import { Cut } from "../../shared/rows/call.tsx";
 import type { TreeRow } from "./list.ts";
@@ -23,14 +24,8 @@ export interface RowActions {
   open(row: TreeRow): void;
 }
 
-const Icon = ({ d }: { d: string }) => (
-  <svg className="pd-files-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
-const FOLDER = "M1.5 4.5v8h13v-7H8L6.5 3.5h-5z";
-const FILE = "M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3";
+/** The size and class of a row's drawings; `files.css` paints them. */
+const MARK = { className: "pd-files-icon", size: 14 };
 
 function Row({ row, actions }: { row: TreeRow; actions: RowActions }) {
   const name = shown(row.name);
@@ -46,8 +41,8 @@ function Row({ row, actions }: { row: TreeRow; actions: RowActions }) {
         aria-expanded={row.open}
         onClick={() => actions.toggle(row.path)}
       >
-        <Icon d={row.open ? "M4 6l4 4 4-4" : "M6 4l4 4-4 4"} />
-        <Icon d={FOLDER} />
+        <TreeFold open={row.open} {...MARK} />
+        <Folder {...MARK} />
         <Cut text={name} className="pd-files-label" />
       </button>
     );
@@ -65,7 +60,7 @@ function Row({ row, actions }: { row: TreeRow; actions: RowActions }) {
         checked={ticked}
         onChange={(event) => actions.tick(row, event.target.checked)}
       />
-      <Icon d={FILE} />
+      <File {...MARK} />
       <button
         type="button"
         className="pd-files-name"

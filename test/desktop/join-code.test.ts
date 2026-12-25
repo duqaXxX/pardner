@@ -9,8 +9,9 @@ import { createECDH } from "node:crypto";
 import { test } from "node:test";
 import { MAX_JOIN_CODE, REQUESTS } from "../../app/host-interface.ts";
 import { type ReadValues, readJoinCode, writeJoinCode } from "../../app/join-code.ts";
-import { readJoinValues, relayAddress } from "../../app/link/relay-address.ts";
+import { readJoinValues } from "../../app/link/relay-address.ts";
 import { nodePrimitives } from "../../src/platform-node/primitives.ts";
+import { relayAddress } from "../../src/relay-address.ts";
 
 const values: ReadValues = (read) => readJoinValues(nodePrimitives, read);
 const point = createECDH("prime256v1").generateKeys("hex", "uncompressed");

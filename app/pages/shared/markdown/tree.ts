@@ -4,6 +4,9 @@
  * address a page could navigate (design 4.1, layer 6).
  */
 
+import { trimEnds } from "../../../../src/text.ts";
+import { SPACES } from "../text.ts";
+
 /** A run of text with the one style it carries; a style that is off is absent, not `false`. */
 export interface Inline {
   text: string;
@@ -95,17 +98,6 @@ export function textOf(inlines: readonly Inline[]): string {
   return inlines.map((inline) => inline.text).join("");
 }
 
-const BLANK = /[\p{Zs}\t]/u;
-
-function trimmed(text: string): string {
-  let start = 0;
-  let end = text.length;
-  // By hand: a regex that trims a long run of spaces backtracks quadratically.
-  while (start < end && BLANK.test(text.charAt(start))) start++;
-  while (end > start && BLANK.test(text.charAt(end - 1))) end--;
-  return text.slice(start, end);
-}
-
 const NUMBER = /^[+\-−]?[$€£]?\p{Nd}[\p{Nd},._]*\s?[%A-Za-z]{0,3}$/u;
 
 /**
@@ -114,7 +106,7 @@ const NUMBER = /^[+\-−]?[$€£]?\p{Nd}[\p{Nd},._]*\s?[%A-Za-z]{0,3}$/u;
  * by what it holds, not by its header's word.
  */
 export function isNumeric(table: Table, column: number): boolean {
-  const cells = table.rows.slice(1).map((row) => trimmed(textOf(row[column] ?? [])));
+  const cells = table.rows.slice(1).map((row) => trimEnds(textOf(row[column] ?? []), SPACES));
   const filled = cells.filter((cell) => cell !== "" && !/^[-–—]+$/.test(cell));
   return filled.length > 0 && filled.every((cell) => NUMBER.test(cell));
 }

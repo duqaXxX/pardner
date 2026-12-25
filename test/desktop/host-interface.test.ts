@@ -10,8 +10,10 @@ import { test } from "node:test";
 import { inspect } from "node:util";
 import {
   bindingOf,
+  type Channel,
   EVENT_METHODS,
   EVENT_STATE,
+  FIT,
   type Found,
   MAX_BOT_AVATAR,
   MAX_DRAFT,
@@ -20,7 +22,6 @@ import {
   MAX_PICTURE,
   MAX_PICTURE_SOURCE,
   MAX_THUMBNAIL,
-  opensTables,
   type Phase,
   REQUESTS,
   senderMayCall,
@@ -159,8 +160,12 @@ test("a limit is a limit: one past it is refused, and the limit itself is not", 
   assert.equal(REQUESTS["dialog:save"].arg.is({ name: "", bytes: new Uint8Array(0) }), false);
   assert.equal(REQUESTS["link:open"].arg.is({ url: "" }), false);
   assert.equal(REQUESTS["link:open"].arg.is({ url: `https://a/${"x".repeat(2048)}` }), false);
-  assert.equal(REQUESTS["window:fit"].arg.is({ height: 99 }), false);
-  assert.equal(REQUESTS["window:fit"].arg.is({ height: 4001 }), false);
+  // `FIT` is what a page keeps its window's height within, so that none it sends is refused.
+  assert.deepEqual(FIT, { least: 100, most: 4000 });
+  for (const height of [FIT.least, FIT.most])
+    assert.equal(REQUESTS["window:fit"].arg.is({ height }), true, `${height}`);
+  for (const height of [FIT.least - 1, FIT.most + 1])
+    assert.equal(REQUESTS["window:fit"].arg.is({ height }), false, `${height}`);
   // A search's run is the page's `Date.now()` and up: the largest integer a number holds exactly, and no more.
   for (const run of [0, Date.now(), Number.MAX_SAFE_INTEGER]) {
     assert.equal(REQUESTS["search:open"].arg.is({ run, positions: [] }), true, `${run}`);
@@ -437,10 +442,10 @@ test("a menu may hold one level of submenu: each level has its own limit, a subm
   // A submenu in a submenu is refused, however it is written.
   assert.equal(menu.is({ items: [sub([sub([item(0)])])] }), false);
   assert.equal(menu.is({ items: [sub([item(0), sub([item(1)])])] }), false);
-  // An item carries no `items`, and a submenu no `id` or `danger`: a submenu is its label and its entries.
+  // An item carries no `items`, and a submenu no `id` or unknown key: a submenu is its label and its entries.
   assert.equal(menu.is({ items: [{ ...item(0), items: [item(1)] }] }), false);
   assert.equal(menu.is({ items: [{ ...sub([item(0)]), id: "x" }] }), false);
-  assert.equal(menu.is({ items: [{ ...sub([item(0)]), danger: true }] }), false);
+  assert.equal(menu.is({ items: [{ ...sub([item(0)]), unknown: true }] }), false);
   // The label rules hold inside: 1 to 80 code points (a label holds a channel name of up to 80 or a
   // section name of up to 64 code points), in the submenu's own title and in an entry.
   assert.equal(menu.is({ items: [sub([{ ...item(0), label: "" }])] }), false);
@@ -536,7 +541,7 @@ test("the events that carry state are marked, the reading, the channels and the 
 
 test("a window is told its content changed only when its kind takes what it is opened again with, and the thread to show rides in the main window's content", () => {
   // The kinds with a single window, a file's, which takes the new copy, and a thread's, which takes the row a search result names.
-  const told = ["main", "settings", "menu-panel", "file", "thread"];
+  const told = ["main", "settings", "file", "thread"];
   const event = "window:content-changed";
   for (const kind of Object.keys(WINDOWS) as WindowKind[])
     assert.equal(
@@ -628,7 +633,7 @@ test("a bot's card: an edit is the form window's and its settling the main windo
 
 test("a kind that shows only a value it was given cannot ask the link for anything", () => {
   for (const kind of ["reply", "table"] as const) {
-    for (const channel of WINDOWS[kind].may) {
+    for (const channel of WINDOWS[kind].may as readonly Channel[]) {
       assert.equal(REQUESTS[channel].to === "link", false, `${kind}: ${channel}`);
     }
   }
@@ -846,11 +851,9 @@ test("an issue window may fetch and delete what it asked in its own channel, and
     "channels:alone",
     "channels:delete-messages",
     "channels:send",
-    "clipboard:write",
     "files:fetch",
     "link:open",
     "link:sync",
-    "menu:pop",
     "prefs:get",
     "window:close",
     "window:content",
@@ -878,7 +881,6 @@ test("a file window is handed its bytes: it takes them, saves them and asks the 
     "file:preview",
     "file:preview-close",
     "link:open",
-    "menu:pop",
     "prefs:get",
     "window:close",
     "window:content",
@@ -1333,7 +1335,7 @@ test("the QR code of a join code is drawn by the main process, for Settings alon
   assert.equal(REQUESTS["devices:qr"].to, "main");
 });
 
-test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the main window hears them for the app's own update, the form window hears them for the Edit bot form's version, the composer asks the notice", () => {
+test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the main window hears them for the app's own update, the form window hears them for the Edit bot form's version, a composer closes the update's notice", () => {
   const kinds = Object.keys(WINDOWS) as (keyof typeof WINDOWS)[];
   const may = (channel: string) =>
     kinds.filter((kind) => (WINDOWS[kind].may as readonly string[]).includes(channel));
@@ -1341,7 +1343,7 @@ test("the versions have their own windows: the main window tells them, Settings 
     kinds.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes(event));
   assert.deepEqual(may("versions:tell"), ["main"]);
   assert.deepEqual(may("versions:act"), ["settings"]);
-  assert.deepEqual(may("versions:banner"), ["composer", "thread"]);
+  assert.deepEqual(may("composer:close-update"), ["main", "composer", "thread"]);
   // The main window hears them to know the app's own update, which only the main process holds, for the sidebar's dot.
   assert.deepEqual(hears("versions:changed"), ["main", "settings", "form"]);
   assert.deepEqual(hears("versions:ask"), ["main"]);
@@ -1532,14 +1534,6 @@ test("the devices kept on a recovery's list are as many as the list showed: the 
   assert.equal(answer.is(kept(300)), true, "more than 256 ticked rows");
   assert.equal(answer.is(kept(65_536)), true);
   assert.equal(answer.is(kept(65_537)), false, "the shape's own bound");
-});
-
-test("a table's own window is offered only where the page may open it", () => {
-  const offered = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
-    opensTables(WINDOWS[kind].origin),
-  );
-  // The phone's page opens a set-up's screen alone, and a form's window a set-up of its channel alone.
-  assert.deepEqual(offered, ["main", "settings", "menu-panel", "thread"]);
 });
 
 // A thread's agent is read in place (#617), in the thread's own window too, which names the Panels channel and checks it is private.

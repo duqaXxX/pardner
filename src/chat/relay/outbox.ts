@@ -7,21 +7,22 @@
  */
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
-import { bytesEqual } from "../../protocol/bytes.ts";
+import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
 import { buildDeletion, decodeDeletion, type Held } from "../../protocol/deletion.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
 import { makeSeal, sealKey, seals, startOf } from "../../protocol/keeper.ts";
-import { encodeMemberEntry, spaceNonce } from "../../protocol/member-log.ts";
 import {
+  ITEM,
   KIND_PROFILE,
   KIND_START,
   KIND_STATE,
   KIND_USAGE,
-  messageChecker,
-  type Reference,
-} from "../../protocol/messages.ts";
+  type SubmitKind,
+} from "../../protocol/kinds.ts";
+import { encodeMemberEntry, spaceNonce } from "../../protocol/member-log.ts";
+import { messageChecker, type Reference } from "../../protocol/messages.ts";
 import {
   append,
   build,
@@ -47,11 +48,7 @@ import { codeSpan } from "./markup.ts";
 import { type Pairing, SIGN } from "./pairing.ts";
 import type { Store } from "./store.ts";
 
-const MEMBER = 2; // the item kinds of a `submit` frame
-const MESSAGE = 4;
-const DELETION = 6;
 const DELETED = 12; // the relay's result for a message or a deletion a deletion covers
-const EPOCH = 3;
 const BUILT = "relay: a message could not be built, nothing is sent until the next read";
 const MISSING = 7; // the relay's result for a message that names a blob it lacks
 const EMPTY = new Uint8Array(0); // the `blob` of a file in the outbox: its bytes are a blob file
@@ -135,12 +132,8 @@ type Without =
  * why (`why`); for a panel's list or result it speaks of that, as `#finish` does, never of `files.json`.
  */
 function withoutFile(item: OutboxItem, why: Without): OutboxItem | undefined {
-  let body: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(item.content);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
-      body = parsed as Record<string, unknown>;
-  } catch {} // a body that is no JSON object is replaced by the text alone
+  // A body that is no JSON object is replaced by the text alone.
+  const body = jsonObject(item.content) ?? {};
   if (body.say === "image") return undefined;
   const { panel, ...rest } = body;
   const text =
@@ -174,7 +167,11 @@ export interface OutboxOptions {
   store: Store;
   reading: Reading;
   /** `Connection.submit`: the relay's result code, or `undefined` when none came. */
-  submit: (kind: 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
+  submit: (
+    kind: Exclude<SubmitKind, typeof ITEM.device>,
+    signed: Bytes,
+    sig: Bytes,
+  ) => Promise<number | undefined>;
   /** `Connection.giveSeal`: the relay's result code, or `undefined` when none came. */
   giveSeal: (seal: HistorySeal, sig: Bytes) => Promise<number | undefined>;
   /** `Connection.putBlob`: the relay's result code, or `undefined` when none came. */
@@ -643,7 +640,7 @@ export class Outbox {
     });
     const sig = platform.sign(SIGN, signed);
     if (!sig.ok) return;
-    void submit(MEMBER, signed, sig.value).then((code) => {
+    void submit(ITEM.member, signed, sig.value).then((code) => {
       if (code === undefined) return;
       this.#spaceAsked = true;
       if (code !== 0 && code !== 2) log(`relay: the person's space was answered with ${code}`);
@@ -827,7 +824,7 @@ export class Outbox {
     let code: number | undefined;
     try {
       code = await submit(
-        item.kind === KIND_DELETION ? DELETION : MESSAGE,
+        item.kind === KIND_DELETION ? ITEM.deletion : ITEM.message,
         built.signed,
         built.signature,
       );
@@ -961,7 +958,7 @@ export class Outbox {
       return false;
     }
     this.#unbuildable.delete(key);
-    const code = await submit(EPOCH, built.value.signed, built.value.sig);
+    const code = await submit(ITEM.epoch, built.value.signed, built.value.sig);
     if (code === 0) {
       this.#waiting.set(key, view.epochs.length);
       log(`relay: an epoch was started (${why})`);

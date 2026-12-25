@@ -1,10 +1,10 @@
 /** `ChatInbound.openFile`, answered from the thread's entry in `state.json`: never a live session or a turn. */
 import { posix } from "node:path";
 import type { ChatInbound, OpenedFile } from "../../chat/seam.ts";
+import { sizeText } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { openPath, titleIn } from "../files/openable.ts";
 import { NotAFile, TooLarge } from "../files/read.ts";
-import { sizeText } from "../guide.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import { type FlowDeps, logger } from "./talk.ts";

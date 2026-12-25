@@ -1,26 +1,19 @@
-// A form drawn as a screen (`app/pages/form/frame.ts`) on the fake host: leaving it is the screen's, which the body records.
+// A form in a frame that is no window (`app/pages/form/frame.ts`), as a screen of the phone is, on the fake host: leaving it is the
+// frame's, which the body records, and a frame with no `fitWindow` takes no window's height.
 import "./problems.ts";
 import { createRoot } from "react-dom/client";
-import { FormScreen } from "../../../../app/pages/form/frame.ts";
-import { host } from "../../../../app/pages/form/host.ts";
+import { FormFrame } from "../../../../app/pages/form/frame.ts";
 import { Rename } from "../../../../app/pages/form/rename.tsx";
 
-const screen: FormScreen = {
-  host: {
-    ...host,
-    async closeWindow() {
-      document.body.dataset.left = "screen";
-      return undefined;
-    },
-  },
-  device: "iPhone",
-  openWorld() {
-    throw new Error("no form of this page reads the world");
+const frame: FormFrame = {
+  async closeWindow() {
+    document.body.dataset.left = "screen";
+    return undefined;
   },
 };
 
 createRoot(document.getElementById("root") as HTMLElement).render(
-  <FormScreen.Provider value={screen}>
+  <FormFrame value={frame}>
     <Rename form={{ is: "rename", what: "device", current: "Mac one" }} />
-  </FormScreen.Provider>,
+  </FormFrame>,
 );

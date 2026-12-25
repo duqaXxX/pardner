@@ -61,7 +61,9 @@ function Input({ block, pairing }: { block: Extract<Block, { is: "field" }>; pai
       <input
         id={id}
         type={block.secret ? "password" : "text"}
-        className={block.mono ? "pd-field-input pd-pairing-mono" : "pd-field-input"}
+        className={
+          block.mono ? "pd-input pd-field-input pd-pairing-mono" : "pd-input pd-field-input"
+        }
         aria-label={block.title === undefined ? block.label : undefined}
         aria-invalid={block.error === undefined ? undefined : true}
         aria-describedby={line === undefined ? undefined : `${id}-line`}
@@ -139,14 +141,14 @@ function Part({ block, pairing }: { block: Block; pairing: Pairing }) {
       );
     case "card":
       return (
-        <div className="pd-pairing-card">
+        <div className="pd-pairing-card pd-surface">
           <Parts blocks={block.blocks} pairing={pairing} />
         </div>
       );
     case "string":
       return (
         <textarea
-          className="pd-pairing-string"
+          className="pd-pairing-string pd-surface"
           aria-label={block.label}
           readOnly
           rows={5}

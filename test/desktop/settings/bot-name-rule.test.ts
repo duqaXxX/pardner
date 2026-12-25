@@ -11,7 +11,6 @@ import {
   NAME_RULE,
   nameProblem,
 } from "../../../app/bot-name-rule.ts";
-import { hiddenInName } from "../../../src/protocol/name-rule.ts";
 import { within } from "../../support/linear-time.ts";
 
 const BRAND_LINE = "A bot's name may not hold “Claude Code”.";
@@ -69,14 +68,14 @@ test("a description is one line of up to 120 code points", () => {
     assert.equal(descriptionProblem(bad), DESCRIPTION_RULE, JSON.stringify(bad));
 });
 
-test("the code points a name may not hold are the protocol's, with the format and separator categories", () => {
-  const category = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+test("the code points a name may not hold are the controls, formats, separators and surrogates, and what renders as nothing", () => {
+  const unseen = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
   const wrong: string[] = [];
   for (let c = 0; c <= 0x10ffff; c++) {
     const character = String.fromCodePoint(c);
     // Between two letters, so that a space is one in the middle and no end of the text.
     const text = `a${character}b`;
-    const refused = text.normalize("NFC") !== text || category.test(character) || hiddenInName(c);
+    const refused = text.normalize("NFC") !== text || unseen.test(character);
     if ((descriptionProblem(text) !== undefined) !== refused) wrong.push(c.toString(16));
   }
   assert.deepEqual(wrong.slice(0, 20), []);

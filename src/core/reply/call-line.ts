@@ -43,7 +43,6 @@ export function line(
     agent: null,
     calls: 0,
     preview: null,
-    folded: null,
     startedAt: null,
     ...fields,
   };
@@ -218,7 +217,7 @@ export function agentHead(agent: {
 }
 
 /** A line's content as a chat carries it, with no clock: a record's step has none. */
-export type RecordedLine = Omit<TaskUpdate, "id" | "name" | "folded">;
+export type RecordedLine = Omit<TaskUpdate, "id" | "name">;
 
 /**
  * The line of a call of a subagent's record, as the thread would have drawn it at its end. `over`:
@@ -260,6 +259,6 @@ export function recordedLine(
     // A launch's answer names a path of the bot's machine: no words of the work.
     if (background && !result.isError) entry = { ...entry, output: null };
   } else if (at.over) entry = { ...entry, status: "error", output: STOPPED };
-  const { id: _id, name: _name, folded: _folded, ...content } = worded(previews, entry);
+  const { id: _id, name: _name, ...content } = worded(previews, entry);
   return content;
 }

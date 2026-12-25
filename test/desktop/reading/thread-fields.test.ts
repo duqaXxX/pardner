@@ -5,7 +5,6 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFieldContent } from "../../../app/pages/shared/reading/field-content.ts";
 import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import { replies, threadTitle } from "../../../app/pages/shared/reading/naming.ts";
 import {
@@ -15,6 +14,7 @@ import {
 } from "../../../app/pages/shared/reading/reading.ts";
 import { threadState } from "../../../app/pages/shared/reading/thread.ts";
 import { searchable } from "../../../app/pages/shell/search/entry.ts";
+import { readField } from "../../../src/protocol/fields.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
 import { ALICE, BOB, BOT, keyOf, type Ref, Session } from "../rows/session.ts";
 import { CHANNEL, fixture, hexOf, messageView } from "./fixtures.ts";
@@ -101,7 +101,7 @@ test("a view's field tag is read with its slot, its sender's kind and, for a con
   assert.equal(read({ title: "x" }, undefined), undefined);
 });
 
-test("each content of thread-field-content.json reads in the page as the protocol's reader reads it", () => {
+test("each content of thread-field-content.json reads in the page's reading as its case says", () => {
   const cases = fixture<{
     name: string;
     slot: Slot;
@@ -111,20 +111,16 @@ test("each content of thread-field-content.json reads in the page as the protoco
   }>("content-vectors", "thread-field-content");
   assert.ok(cases.length > 0);
   for (const c of cases) {
-    const value = readFieldContent(c.slot, c.raw ?? JSON.stringify(c.content));
-    if (c.read === null) assert.equal(value, undefined, c.name);
+    const read = readField(c.slot, c.raw ?? JSON.stringify(c.content));
+    if (c.read === null) assert.equal(read.ok, false, c.name);
     else {
-      assert.ok(value, c.name);
-      const { slot, ...held } = value;
+      assert.ok(read.ok, c.name);
+      const { slot, ...held } = read.value;
       assert.equal(slot, c.slot, c.name);
       assert.deepEqual(held, c.read, c.name);
     }
   }
-  assert.equal(
-    readFieldContent("title", '\uFEFF{"title":"x"}'),
-    undefined,
-    "as the codec: no mark",
-  );
+  assert.equal(readField("title", '\uFEFF{"title":"x"}').ok, false, "no mark");
 });
 
 // MARK: the bot's three slots
@@ -182,7 +178,7 @@ test("the settings slot carries the name of the mode in force, and a name that i
   });
   for (const runs of ["", "x".repeat(65), 1, null]) {
     const content = JSON.stringify({ settings: { ...settingsOf("haiku"), runs } });
-    assert.equal(readFieldContent("settings", content), undefined, JSON.stringify(runs));
+    assert.equal(readField("settings", content).ok, false, JSON.stringify(runs));
   }
   field(talk, "settings", { settings: settingsOf("opus") });
   assert.equal(threadNow(talk).settings?.runs, undefined, "a slot is whole: no name is none");

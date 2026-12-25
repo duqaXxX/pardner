@@ -1,5 +1,6 @@
 /** How the relay chat writes a name or a text of someone else's into the Markdown the app draws. */
 
+import { longestBackticks } from "../../text.ts";
 import type { Markup } from "../seam.ts";
 
 const CONTROLS = /[\p{Cc}\u2028\u2029]/gu;
@@ -60,10 +61,7 @@ export function codeSpan(text: string): string {
     (char) => VISIBLE[char] ?? `\\u{${(char.codePointAt(0) as number).toString(16)}}`,
   );
   if (visible === "") return "` `";
-  // A loop, not a spread: a text with some 120,000 runs would overflow the stack of `Math.max(...runs)`.
-  let longest = 0;
-  for (const run of visible.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
-  const fence = "`".repeat(longest + 1);
+  const fence = "`".repeat(longestBackticks(visible) + 1);
   // CommonMark strips one blank from each end of a span that has one at both ends and is not all U+0020.
   const edge = visible.startsWith("`") || visible.endsWith("`");
   const blanked = visible.startsWith(" ") && visible.endsWith(" ") && /[^ ]/.test(visible);

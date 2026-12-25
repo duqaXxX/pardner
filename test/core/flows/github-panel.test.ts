@@ -394,7 +394,7 @@ test("a page that fails leaves the issues of the others beside its error, with G
       { code: 1, stderr: "HTTP 502: bad gateway\nmore\n" },
       fill(texts.GITHUB_RUN_FAILED, { code: 1, line: "HTTP 502: bad gateway" }),
     ],
-    [{ flood: "stdout" }, fill(texts.GITHUB_RUN_TOO_LARGE, { size: 16 })],
+    [{ flood: "stdout" }, "gh printed more than 16 MB and was stopped."],
     [{ stdout: "not json" }, texts.GITHUB_RUN_UNREADABLE],
   ];
   for (const [failed, message] of failures) {
@@ -692,7 +692,7 @@ test("output that is no list, and output past the cap, are errors of their run",
   gh.behave({ pr: { stdout: PULLS }, api: { flood: "stdout" } });
   const flooded = await listed();
   assert.equal(flooded.prs.length, 2);
-  const tooLarge = fill(texts.GITHUB_RUN_TOO_LARGE, { size: 16 });
+  const tooLarge = "gh printed more than 16 MB and was stopped.";
   assert.deepEqual(flooded.errors, [
     { source: "issues", message: tooLarge },
     { source: "closed", message: tooLarge },

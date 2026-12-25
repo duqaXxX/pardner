@@ -4,13 +4,14 @@
  * to send the held message with them: main closes the window when it went.
  */
 import type { HostApi } from "../../../host-interface.ts";
-import { FAILED } from "../../form/sentences.ts";
 import {
   type SessionChoice,
   type Switches,
-  settleChoice,
   withSwitches,
 } from "../../shared/reading/session-settings.ts";
+import { FAILED } from "../../shared/sentences.ts";
+import { held } from "../../shared/store.ts";
+import { chosen } from "../setup/choice.ts";
 import type { SetupDoor } from "../setup/run.ts";
 import {
   defaultsOf,
@@ -29,27 +30,26 @@ export interface StartDoor {
   readonly world: SetupDoor["world"];
 }
 
-/** The line of an answer that sent nothing. */
-const refused = (is: "no-mention" | "now-command" | "no-message", name: string) =>
-  is === "no-mention" ? noMention(name) : is === "now-command" ? NOW_COMMAND : NO_MESSAGE;
+/** The line of an answer that sent nothing and brings none of its own. */
+const LINES = {
+  "no-mention": noMention,
+  "now-command": () => NOW_COMMAND,
+  "no-message": () => NO_MESSAGE,
+};
 
 /** One window's start: its state, what the person does to it and the run of its Send. */
 export function startRun(target: StartTarget, door: StartDoor) {
   const { host, world } = door;
-  const listeners = new Set<() => void>();
-  let state: StartState = NEW_START;
+  const state = held<StartState>(NEW_START);
   let stopped = false;
 
-  const put = (change: Partial<StartState>) => {
-    state = { ...state, ...change };
-    for (const listener of [...listeners]) listener();
-  };
-  const view = () => startView(target, world.get(), state);
+  const { put } = state;
+  const view = () => startView(target, world.get(), state.get());
   // The reading may still be arriving when the window opens: the defaults are kept the first time they are read, and what changes them
   // after that is not this thread's, so the run stops listening to the world once it has them.
   let unlatch = () => {};
   const latch = () => {
-    if (state.initial !== undefined) return;
+    if (state.get().initial !== undefined) return;
     const known = defaultsOf(world.get().reading, target);
     if (known === undefined) return;
     put({ initial: known });
@@ -59,19 +59,13 @@ export function startRun(target: StartTarget, door: StartDoor) {
   latch();
 
   return {
-    snapshot: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    snapshot: state.get,
+    subscribe: state.subscribe,
     choose(change: Partial<SessionChoice>) {
       const { pickersOff, choice, sending } = view();
       if (sending || pickersOff !== undefined) return;
-      // An advisor turned off is no key: the choice is sent as the channel's defaults are written.
-      const { advisor, ...rest } = { ...choice, ...change };
-      const next = advisor === undefined ? rest : { ...rest, advisor };
       const models = world.get().reading.profiles.get(target.bot)?.models ?? [];
-      put({ draft: change.model === undefined ? next : settleChoice(models, next) });
+      put({ draft: chosen(models, choice, change) });
     },
     /** A pick of Mode or of Bypass: the other switch stays as it is. */
     flip(change: Partial<Switches>) {
@@ -88,7 +82,8 @@ export function startRun(target: StartTarget, door: StartDoor) {
         const answer = await host.sendStart(sends === undefined ? {} : { choice: sends });
         // `sent`: the main process closes the window, as it closes it for a send.
         if (answer.is === "sent") return;
-        put({ progress: "editing", problem: refused(answer.is, name) });
+        const problem = answer.is === "refused" ? answer.line : LINES[answer.is](name);
+        put({ progress: "editing", problem });
       } catch {
         put({ progress: "editing", problem: FAILED });
       }

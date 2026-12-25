@@ -6,8 +6,9 @@
 import { flag, list as listOf, type Of } from "../../../shape.ts";
 import { shown } from "../../shared/markdown/marks.ts";
 import { type DiffLine, gitLine } from "../../shared/rows/diff.ts";
-import type { Exchange, PanelPlace, PanelWords } from "../exchange/exchange.ts";
-import { type CardNote, createCardReader } from "./card-reader.ts";
+import { listenerSet } from "../../shared/store.ts";
+import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
+import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";
 import {
   type GithubCommit,
   type GithubList,
@@ -61,13 +62,6 @@ export const COMMIT_WORDS = {
   firstParent: "Changes against the first parent.",
   messageCut: "This message is cut.",
   fileCut: "This file's diff is cut.",
-};
-
-const REQUEST_WORDS: PanelWords = {
-  unreadable: "The commit could not be read.",
-  notSent: "The request could not be sent. Read again.",
-  restarted: (bot) => `${bot} restarted before it answered. Read again.`,
-  notRead: (bot) => `${bot} could not read the request. Read again.`,
 };
 
 /**
@@ -155,7 +149,7 @@ export interface CommitCard {
 
 /** The card of one pairing, over its exchange. */
 export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard {
-  const listeners = new Set<() => void>();
+  const { subscribe, tell: round } = listenerSet();
   let opened:
     | { commits: readonly GithubCommit[]; repository: string | undefined; place: PanelPlace }
     | undefined;
@@ -176,12 +170,12 @@ export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard 
             page: commitAddress(opened.repository, entry.sha),
           }
         : undefined;
-    for (const listener of [...listeners]) listener();
+    round();
   }
 
   const reader = createCardReader<GithubCommitDetail>(exchange, {
     word: "commit",
-    words: REQUEST_WORDS,
+    words: requestWords("The commit could not be read."),
     read: readCommit,
     fields: (sha) => ({ sha }),
     // Any commit of the card's list is kept under its own hash, the one shown or not; another is never shown.
@@ -206,10 +200,7 @@ export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard 
 
   return {
     get: () => shot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     open(commit, { commits, repository }, place) {
       const at = commits.indexOf(commit);
       if (at < 0) return;

@@ -18,13 +18,14 @@ import {
 } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { Result } from "../../src/protocol/result.ts";
+import { relayAddress } from "../../src/relay-address.ts";
 import type { ArgOf, Phase, Results } from "../host-interface.ts";
 import { JOIN_UNMADE, RETRY } from "./advice.ts";
 import type { RelayOptions } from "./connection.ts";
 import type { PairingCore } from "./pairing.ts";
 import type { PairingState } from "./pairing-store.ts";
 import { EntryRefused, RecoveryRefused, reason, sentence } from "./problem.ts";
-import { readHex, readJoinValues, readRelay, relayAddress } from "./relay-address.ts";
+import { readHex, readJoinValues, readRelay } from "./relay-address.ts";
 
 /** The platform's name of the recovery key made at setup. */
 const RECOVERY = "recovery";
@@ -40,8 +41,6 @@ export interface Forms {
 
 /** The maps a new pairing starts with, its own: they are written in place. */
 export const none = () => ({ labels: {}, seen: {}, bots: {} });
-const failed = (core: PairingCore, advice: string) =>
-  core.setPhase({ is: "fault", kind: "failed", advice });
 
 /** The two device keys, made. */
 export function makeKeys(core: PairingCore) {
@@ -79,7 +78,7 @@ async function abandon(core: PairingCore): Promise<void> {
     await core.eraseAll();
     core.setPhase({ is: "unpaired" });
   } catch (error) {
-    failed(core, sentence(core.env.host, "Pardner could not erase the pairing", error, RETRY));
+    core.failed(sentence(core.env.host, "Pardner could not erase the pairing", error, RETRY));
   }
 }
 
@@ -126,7 +125,7 @@ export async function setUp(
     } catch (error) {
       // `enrolling` is on disk: the next launch resumes.
       const next = "Retry: the setup goes on where it stopped.";
-      failed(core, sentence(core.env.host, "Pardner could not connect to the relay", error, next));
+      core.failed(sentence(core.env.host, "Pardner could not connect to the relay", error, next));
       throw error;
     }
     core.setPhase({ is: "enrolling", asksSecret: false });
@@ -169,7 +168,7 @@ export async function join(
       core.startConnection(state);
     } catch (error) {
       const next = "Retry: joining goes on where it stopped.";
-      failed(core, sentence(core.env.host, "Pardner could not connect to the relay", error, next));
+      core.failed(sentence(core.env.host, "Pardner could not connect to the relay", error, next));
       throw error;
     }
     core.setPhase(screen);

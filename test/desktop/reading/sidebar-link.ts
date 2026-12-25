@@ -151,7 +151,7 @@ export function linkEvents(): (change: Change) => Reading | undefined {
 /** A store over a fake link, its sidebar source, and the changes of the contract told as the link would tell them. */
 export function linkHarness(): Harness & { readonly source: SidebarSource } {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: link.host });
   const eventOf = linkEvents();
   // The contract's channels are read: nothing of them is on its way, after a reset too.
   const read: Reading = { is: "coming", value: { do: "coming", all: false, channels: [] } };

@@ -3,11 +3,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isBot } from "../../../app/pages/shared/reading/naming.ts";
 import { setOwn } from "../../../app/pages/shared/reading/reading.ts";
 import { showsSummary, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import {
   channelJoins,
-  isBot,
   isSystemEvent,
   joined,
   joins,

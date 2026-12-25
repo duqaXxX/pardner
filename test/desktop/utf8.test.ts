@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { utf8Decode, utf8Encode, utf8Length } from "../../app/utf8.ts";
+import { utf8Decode, utf8Encode } from "../../app/utf8.ts";
+import { utf8Length } from "../../src/protocol/bytes.ts";
 
 const TEXTS = [
   "",

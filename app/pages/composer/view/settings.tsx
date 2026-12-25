@@ -4,12 +4,12 @@
  * The bot's names are drawn as text.
  */
 import { Fragment, useId } from "react";
+import { Sparkles } from "../../shared/icons.tsx";
 import type { Switches } from "../../shared/reading/session-settings.ts";
 import type { Where } from "../model/availability.ts";
 import { chooseEffort, chooseModel, pressSwitch } from "../model/control.ts";
 import { type SettingsView, settingsView } from "../model/settings.ts";
 import type { Controller } from "./controller.ts";
-import { Sparkles } from "./icons.tsx";
 import { Tool } from "./tool.tsx";
 
 function Pickers({

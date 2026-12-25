@@ -1,7 +1,6 @@
 /**
  * The types and names of a composer's files, with no DOM: a type is told by the name's extension as `UTType(filenameExtension:)`
- * does, the kind of a picture by its first bytes (Chromium's own sniff is not reachable from a page), and a picture's name takes the
- * extension of the type it ends as.
+ * does, and a picture's name takes the extension of the type it ends as.
  */
 import { UNTYPED } from "../../../composer-rules.ts";
 
@@ -66,21 +65,6 @@ export const extensionOfType = (type: string): string | undefined =>
  * one of the four types of `isPicture`, or as a file when the page cannot read it. A file already held is judged by `isPicture`.
  */
 export const isPictureType = (type: string) => type.startsWith("image/");
-
-const startsWith = (bytes: Uint8Array, at: number, signature: readonly number[]) =>
-  signature.every((byte, i) => bytes[at + i] === byte);
-const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
-
-/** The kept type that `bytes` begin as (PNG, JPEG, GIF, WebP), or none: the type a bot is told is the bytes', never a name's. */
-export function sniff(bytes: Uint8Array): string | undefined {
-  if (startsWith(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
-  if (startsWith(bytes, 0, [0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (startsWith(bytes, 0, ascii("GIF87a")) || startsWith(bytes, 0, ascii("GIF89a")))
-    return "image/gif";
-  if (startsWith(bytes, 0, ascii("RIFF")) && startsWith(bytes, 8, ascii("WEBP")))
-    return "image/webp";
-  return undefined;
-}
 
 /** The extension a file of `type` is named with: the page's own, else the type's subtype when it is a short plain token (`image/jxl`), else none. */
 function extensionFor(type: string): string | undefined {

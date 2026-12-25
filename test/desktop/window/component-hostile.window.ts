@@ -1,6 +1,6 @@
 /**
  * Hostile text through every shared component (design 4.1, layer 1, for B4a): a label, a name, a
- * tooltip, a menu entry, a dialog's title and message that read `<img src=x onerror=...>`, `javascript:`
+ * tooltip, a dialog's title and message that read `<img src=x onerror=...>`, `javascript:`
  * and the rest of the design's suite are drawn as text, make no element, run no script, and cause no
  * request or console error.
  */
@@ -64,19 +64,8 @@ test("buttons, pills, rows and the tooltip's text show every text as written, an
   assert.deepEqual(await problems(page), [], "no request, no console error");
 });
 
-test("a menu's entries and a tooltip shown are the texts, and nothing else", async () => {
+test("a tooltip shown is its text, and nothing else", async () => {
   await showGallery(page);
-  await page.click("#hostile-menu");
-  await page.until("document.querySelector('#hostile-menu + [role=menu]') !== null");
-  assert.deepEqual(
-    await page.eval(
-      "[...document.querySelectorAll('#hostile-menu + [role=menu] [role=menuitem]')].map((e) => e.textContent)",
-    ),
-    [...GALLERY_HOSTILE],
-  );
-  assert.deepEqual(await stranger("#hostile"), []);
-  await page.press("Escape");
-  await page.until("document.querySelector('#hostile-menu + [role=menu]') === null");
   const target = "#hostile .pd-tooltip-anchor";
   await page.click(`${target} button`);
   await page.until(`!document.querySelector("${target} [role=tooltip]").hidden`);

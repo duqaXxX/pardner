@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KIND_PROFILE } from "../../../src/protocol/messages.ts";
+import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 

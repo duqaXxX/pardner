@@ -4,11 +4,11 @@
  * the page's must, field for field.
  */
 
+import { holdsOnlyPanelMessages } from "../../../../app/pages/panels/exchange/panels-channel.ts";
 import type { Channel, OpenRequest } from "../../../../app/pages/shared/reading/channel.ts";
 import {
   apiBots,
   channelNames,
-  holdsOnlyPanelMessages,
   sessions,
   waiting,
   windows,
@@ -166,7 +166,7 @@ export function channelJson(channel: Channel): Json {
     bound: object(channel.bound, (b) => b),
     defaults: object(channel.defaults, (d) => d),
     github: object(channel.github, (g) => g),
-    holdsOnlyPanelMessages: holdsOnlyPanelMessages(channel),
+    holdsOnlyPanelMessages: holdsOnlyPanelMessages(channel, new Set()),
   };
 }
 

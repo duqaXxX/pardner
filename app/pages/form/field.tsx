@@ -32,7 +32,7 @@ export function Field({ title, hint, error, opens = true, ...input }: FieldProps
         ref={field}
         id={id}
         type="text"
-        className="pd-field-input"
+        className="pd-input pd-field-input"
         aria-describedby={`${id}-hint`}
         aria-invalid={error === undefined ? undefined : true}
         autoComplete="off"

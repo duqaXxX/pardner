@@ -125,7 +125,7 @@ uses.
 
 A worktree is covered by its main checkout while git registers it there: after moving a
 worktree's folder by hand, run `git worktree repair` in it. The turn-end message and `/status` show the
-branch and the uncommitted lines, `/open` lists the changed files and `/diff` their diffs, only where git may run: in
+branch and the uncommitted lines, and `/diff` lists the changed files and their diffs, only where git may run: in
 a repository you trusted in Claude Code. A trusted folder does not stand for a repository inside
 it. A bound folder that is not a repository itself and holds one a level or two below it shows
 them for that repository once you open `claude` in it and accept the trust dialog. Without that
@@ -134,8 +134,8 @@ trust the turn-end message says `git: not trusted` in place of the branch and th
 in the thread for it. This also covers a folder that becomes a repository mid-session (after `git init`) when
 Claude Code trusted it only through a parent folder: a folder trusted at its own path becomes a trusted
 repository and shows its branch at once. Once you open `claude` in the folder and accept the trust dialog,
-the next turn-end message shows the branch again with no restart. `/open` lists no changed files there, `/diff` is refused, and
-its search reads that repository from disk, the files its `.gitignore` names included.
+the next turn-end message shows the branch again with no restart. Without the trust `/diff` is refused
+there, and the app's Files panel reads that repository from disk, the files its `.gitignore` names included.
 
 The answer to `/bind`, and `/status` inside a thread, name the repositories one or two levels
 below the folder that have no trust of their own yet, at most ten, each with the line to run in

@@ -55,6 +55,8 @@ test("the version shown is the newer one: the install starts, the answer says so
   assert.equal(updates.phase.kind, "restarting");
   assert.deepEqual(host.calls.slice(-3), ["restartOthers", "restart", "unlock"]);
   assert.equal(world.sessions.startsBlocked, true);
+  assert.equal(world.inChannel().length, 0, "nothing was written in a channel");
+  assert.equal(world.state.restartNotice, null, "no message for the next start to rewrite");
   assert.doesNotThrow(() => JSON.stringify(answer), "it goes out as JSON");
 });
 
@@ -201,8 +203,12 @@ test("an install that fails leaves the failed phase for the next read, and the d
   host.outcome = { kind: "failed", failure: { kind: "network" } };
   assert.deepEqual((await ask(NEWER)).outcome, { kind: "started" });
   await settled();
-  const failed = updates.phase;
-  assert.equal(failed.kind, "failed");
+  assert.deepEqual(updates.phase, {
+    kind: "failed",
+    version: NEWER,
+    text: "The update failed: npm could not reach the registry. pardner keeps running 0.3.0; try the update again.",
+  });
+  assert.equal(world.inChannel().length, 0, "nothing was written in a channel");
   assert.equal(world.sessions.startsBlocked, false);
   assert.ok(!host.calls.includes("restart"));
   const read = (await world.inbound.panelUpdates?.()) as { phase: { kind: string } };

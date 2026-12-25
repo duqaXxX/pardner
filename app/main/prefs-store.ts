@@ -1,4 +1,6 @@
 /** This machine's settings as the pages see them, and as a change merges into them. */
+import { serial } from "../../src/serial.ts";
+import { isRecord } from "../../src/values.ts";
 import { type ArgOf, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
 import { defined } from "../same-value.ts";
 import { text } from "../shape.ts";
@@ -68,15 +70,14 @@ export interface PrefsFile {
  */
 export function createPrefsStore(file: PrefsFile): PrefsStore {
   let loaded: Promise<Prefs> | undefined;
-  let queue: Promise<unknown> = Promise.resolve();
+  const inOrder = serial();
   const read = async (): Promise<Prefs> => {
     try {
       const stored: unknown = JSON.parse(await file.read());
-      if (typeof stored !== "object" || stored === null || Array.isArray(stored))
-        return DEFAULT_PREFS;
+      if (!isRecord(stored)) return DEFAULT_PREFS;
       // The page's fields are judged by the contract, the main process's own one by its own. An older app kept the folded sections
       // here (`folded`): no section's fold is a setting now.
-      const { updateNotified, folded: _, ...page } = stored as Record<string, unknown>;
+      const { updateNotified, folded: _, ...page } = stored;
       if (
         !REQUESTS["prefs:set"].arg.is(page) ||
         (updateNotified !== undefined && !notified.is(updateNotified))
@@ -96,18 +97,15 @@ export function createPrefsStore(file: PrefsFile): PrefsStore {
   };
   return {
     get,
-    set(change) {
-      const run = queue.then(async () => {
+    set: (change) =>
+      inOrder(async () => {
         const next = merge(await get(), change);
         // The channels' state filters are one launch's own: held for the windows, never written.
         const { stateFilters: _, ...kept } = next;
         await file.write(`${JSON.stringify(kept)}\n`);
         loaded = Promise.resolve(next);
         return next;
-      });
-      queue = run.catch(() => {});
-      return run;
-    },
+      }),
   };
 }
 

@@ -34,7 +34,7 @@ test("1,000 channels of 10 messages, the start set in batches of 256, give 1,000
 /** A store and its sidebar source, told batches of the link as they are. */
 function sidebar() {
   const link = fakeLink();
-  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: link.host }));
   const deliver = (views: MessageView[]) =>
     link.reading({ is: "delivered", views: views as unknown as Json[] });
   return { source, deliver };

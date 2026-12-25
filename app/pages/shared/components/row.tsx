@@ -54,7 +54,7 @@ export function Row({
         <span className="pd-row-hash" aria-hidden="true">
           #
         </span>
-        <bdi className="pd-row-name">{name}</bdi>
+        <bdi className="pd-row-name pd-one-line">{name}</bdi>
         {unread && <Dot label="Unread reply" />}
         {counting ? (
           <Counting />

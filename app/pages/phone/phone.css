@@ -290,19 +290,6 @@ h2.phone-section {
   min-width: 0;
 }
 
-/* One line, cut at its end. */
-.phone-nav h1,
-.phone-channel bdi,
-.phone-under-title,
-.phone-under-state,
-.phone-session-title,
-.phone-session-where,
-.phone-session-detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .phone-under-title {
   font-size: 14px;
   line-height: 19px;
@@ -334,9 +321,6 @@ h2.phone-section {
 .phone-cards {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
 }
 
 .phone-cards:empty {
@@ -613,9 +597,7 @@ h2.phone-section {
   height: 36px;
 }
 
-.phone-composer .pd-tool:not([aria-label="Mention a bot"], [aria-label="Session settings"]),
-.phone-composer[data-thread] .pd-tool[aria-label="Mention a bot"],
-.phone-composer .pd-commands,
+/* The hint names a key of a keyboard. */
 .phone-composer .pd-composer-hint {
   display: none;
 }
@@ -756,7 +738,7 @@ h2.phone-section {
   font-size: 16px;
 }
 
-.phone-screen :is(.pd-card-more, .pd-card-option, .pd-card-pick, .pd-card-other) {
+.phone-screen :is(.pd-card-more, .pd-card-option, .pd-card-other) {
   min-height: 44px;
   font-size: 15px;
 }
@@ -765,14 +747,8 @@ h2.phone-section {
   align-items: center;
 }
 
-.phone-screen :is(.pd-card-other, .pd-card-pick select) {
-  min-height: 44px;
+.phone-screen .pd-card-other {
   font-size: 16px;
-}
-
-.phone-screen .pd-card-pick input {
-  width: 22px;
-  height: 22px;
 }
 
 /*

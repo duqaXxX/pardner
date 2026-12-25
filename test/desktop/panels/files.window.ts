@@ -26,6 +26,7 @@ import {
   tell,
 } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
+import { refresh } from "./page.ts";
 
 let page: Page;
 before(async () => {
@@ -374,6 +375,45 @@ test("an empty folder, a list that cannot be read and a refresh that fails over 
   await answers(undefined, { name: 0xac });
   await says(`${CELL} .pd-files-filter p + p`, "The list of files could not be read.");
   await says(NOTE, "This folder has no files.");
+});
+
+test("over a held list the words go in their order: an old bot, a wait, what the last request came to", async () => {
+  const STATUS = `${CELL} .pd-files-filter p + p`;
+  const UNREADABLE = "The list of files could not be read.";
+  const OLD = "Update the bot to see its files here.";
+  const asks = async (n: number, name: number) => {
+    await refresh(page, REFRESH, name);
+    await requests(n);
+  };
+  const old = () => tell(page, profile([]));
+  const current = () => tell(page, profile(["files"]));
+  await listed();
+
+  await page.set(blob({ not: "a list" }));
+  await asks(2, 0xac);
+  await answers(undefined, { name: 0xac });
+  await says(STATUS, UNREADABLE);
+  await old();
+  await says(STATUS, OLD);
+  await current();
+  await says(STATUS, UNREADABLE);
+
+  await asks(3, 0xad);
+  await answers({ markdown: "Send `/files` first." }, { name: 0xad });
+  await says(STATUS, "Send /files first.");
+  assert.equal(await count(page, `${STATUS} code`), 1);
+  await old();
+  await says(STATUS, OLD);
+  await current();
+  await says(STATUS, "Send /files first.");
+
+  await asks(4, 0xae);
+  await says(STATUS, "Waiting for Mini…");
+  await old();
+  await says(STATUS, OLD);
+  await current();
+  await says(STATUS, "Waiting for Mini…");
+  assert.equal((await sends()).length, 4, "a bot that changes asks nothing over a held list");
 });
 
 test("the filter narrows the tree, says when nothing matches, and Escape in it closes the panel", async () => {

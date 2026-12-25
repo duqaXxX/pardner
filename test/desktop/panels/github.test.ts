@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { ageWords } from "../../../app/pages/panels/files/words.ts";
+import { ageWords, NO_BOT_HERE } from "../../../app/pages/panels/column/words.ts";
 import {
   address,
   commitLine,
@@ -30,7 +30,6 @@ import {
 import { createGithubModel, keptAt } from "../../../app/pages/panels/github/model.ts";
 import {
   GITHUB_WORDS,
-  NO_BOT_HERE,
   NO_FILTERED,
   named,
   showingWords,

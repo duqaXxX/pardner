@@ -35,7 +35,6 @@ The functions of this page:
 | A shell command | `Run this command?` | The whole command and `in <folder>` | `Run`, `Don’t run` |
 | A held message | `Send anyway?` | `Another session is working in this folder`, with that session's title when it is known | `Send anyway`, `Don’t send` |
 | A terminal's session | The bot's title | | `Go`, `Cancel`; `Cancel` alone while the terminal is busy |
-| A setup, from an older bot | `Set up this session` | `Model`, `Effort` and, when the bot offers it, `Bypass permissions` | `Start` |
 
 - The words of a request are drawn as text, never as Markdown. A command, an input, a plan, a tool's name and a
   folder write hidden and direction-changing characters as `[U+XXXX]`; the other words (a title, a description, a
@@ -56,7 +55,9 @@ The functions of this page:
 - The command and the input can be selected and copied.
 - `Answer` is enabled once every question has an answer. In a single choice a pick clears `Other`, and text typed
   in `Other` replaces the pick; in a multiple choice it is one more answer.
-- A request this device cannot read, and one whose bot was removed, say `Waiting for you` and have no button.
+- A request this device cannot read, and one whose bot was removed, say `Waiting for you` and have no button. A
+  request of a type the app does not know is one it cannot read: its card shows the request's title. A bot older than
+  v0.18.0 asks such a request when a thread starts, and that bot needs an update.
 
 ## A card of the Electron app shows where its answer stands
 
@@ -76,7 +77,7 @@ The functions of this page:
   ended card keeps its heading with what was answered, `Withdrawn`, `Answered` or the words the bot wrote over it.
 - The card of a held message leaves the thread once the bot has taken `Send anyway`. After `Don’t send` it stays with
   `Not sent`.
-- Picks, `Other` text, the setup's choices and `Show all` stay while the window is open, also with the thread
+- Picks, `Other` text and `Show all` stay while the window is open, also with the thread
   closed. Quitting the app, closing the window or unpairing forgets them.
 
 ## A focused card of the Electron app answers with Return and Escape
@@ -91,14 +92,14 @@ The functions of this page:
 - A card takes the keyboard only when you click it or move to it with Tab, and shows a ring while it has it. A
   right click, a Control-click, and a drag, double click or triple click that selects text do not give it the
   keyboard; a card that already had it keeps it.
-- A right click in `Other`, on a picker or on the `Bypass permissions` switch opens no menu.
+- A right click in `Other` opens no menu.
 - Return presses the first button and Escape the second. A focused button acts on its own; Return on a focused
   option of a question presses `Answer` and leaves the option as it is (Space picks it).
 - On a busy terminal's card Return does nothing, also on `Cancel`, and Escape cancels.
 - A held Return presses nothing after the first.
 - In `Other`, Return does nothing and Escape leaves the field.
-- Escape closes the thread from a card with no second button (a setup) and from one whose answer is on its way; a
-  thread's own window stays open.
+- Escape closes the thread from a card with no button (a request the app cannot read, or one whose bot was removed) and from one whose answer
+  is on its way; a thread's own window stays open.
 - A press on `Allow` or `Deny` that is dragged away answers nothing and gives no button the keyboard, so the Return
   that follows does nothing, unless a button already had it from Tab: Return presses a button reached with Tab. The
   card in the board's popover is the same card.

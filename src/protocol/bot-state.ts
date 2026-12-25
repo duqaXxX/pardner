@@ -1,14 +1,13 @@
 /**
  * What a bot says of its own state (paged-history design 4.8): its account's usage, kind 18, in
  * the person's space; and one channel's setup, defaults and threads at work, kind 8, in the channel.
- * The codecs of their contents and the rule of which usage a device shows. A field a codec does not
+ * The codecs of their contents (which usage a device shows: `usages.ts`). A field a codec does not
  * know is ignored, so that a later version's item still reads; a known field that does not read
  * refuses the whole item (crypto.md 9).
  */
 
-import { Latest } from "./latest.ts";
-import { KIND_USAGE } from "./messages.ts";
-import { folderText, text } from "./profile.ts";
+import { isRecord, jsonObject } from "./bytes.ts";
+import { folderText, text } from "./name-rule.ts";
 import { fail, ok, type Result } from "./result.ts";
 
 /** One limit of the account: how much of it is used, and when it resets (milliseconds since the epoch), `null` when the agent does not say. */
@@ -105,28 +104,18 @@ export interface ChannelState {
 
 /** The most roots a state names; a bot with more at work names the first of the sorted list. */
 export const MAX_WORKING = 64;
-const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
+export const MODES = ["normal", "plan", "bypass"] as const;
 const SENDER = /^[0-9a-f]{64}$/;
 const NAME = /^[0-9a-f]{32}$/;
 const MAX_PERCENT = 1_000;
-const MAX_COST = 1_000_000_000;
+export const MAX_COST = 1_000_000_000;
 
-const record = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const parse = (content: string): Record<string, unknown> | undefined => {
-  try {
-    const json: unknown = JSON.parse(content);
-    return record(json) ? json : undefined;
-  } catch {
-    return undefined;
-  }
-};
 const instant = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
 /** A limit as `readUsage` takes it: `undefined` when it does not read, `null` for none. */
 function readWindow(v: unknown): UsageWindow | null | undefined {
   if (v === null || v === undefined) return null;
-  if (!record(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const { percent, resetsAt } = v;
   if (typeof percent !== "number" || !(percent >= 0 && percent <= MAX_PERCENT)) return undefined;
   if (resetsAt !== null && resetsAt !== undefined && !instant(resetsAt)) return undefined;
@@ -135,7 +124,7 @@ function readWindow(v: unknown): UsageWindow | null | undefined {
 
 /** The usage of a message's content (4.8 item 1), or `bad-input`. */
 export function readUsage(content: string): Result<Usage> {
-  const json = parse(content);
+  const json = jsonObject(content);
   if (!json || !instant(json.at)) return fail("bad-input");
   const session = readWindow(json.session);
   const week = readWindow(json.week);
@@ -162,25 +151,15 @@ export function encodeUsage(u: Usage): string {
   return content;
 }
 
-/** Which usage a device shows for each bot: its newest kind 18 that reads (`Latest`). */
-export class Usages extends Latest<Usage> {
-  constructor() {
-    super(KIND_USAGE, (content) => {
-      const read = readUsage(content);
-      return read.ok ? read.value : undefined;
-    });
-  }
-}
-
 /**
  * The defaults of a kind 8 or the start of a prompt (one shape): `plan` is true beside bypass or absent; an optional text: absent is
  * off, a key of another type or length refuses the whole value (crypto.md 9); `undefined` when it does not read.
  */
 export const defaultsOf = (v: unknown): StateDefaults | undefined =>
-  record(v) &&
+  isRecord(v) &&
   text(v.model, 1, 128) &&
   text(v.effort, 1, 32) &&
-  MODES.includes(v.mode) &&
+  (MODES as readonly unknown[]).includes(v.mode) &&
   (v.plan === undefined || (v.plan === true && v.mode === "bypass")) &&
   (v.advisor === undefined || text(v.advisor, 1, 128))
     ? {
@@ -193,7 +172,7 @@ export const defaultsOf = (v: unknown): StateDefaults | undefined =>
     : undefined;
 
 const readRoot = (v: unknown): WorkingRoot | undefined =>
-  record(v) && typeof v.sender === "string" && typeof v.name === "string"
+  isRecord(v) && typeof v.sender === "string" && typeof v.name === "string"
     ? SENDER.test(v.sender) && NAME.test(v.name)
       ? { sender: v.sender, name: v.name }
       : undefined
@@ -213,7 +192,7 @@ export function readableWorking(working: readonly WorkingRoot[]): WorkingRoot[] 
 
 /** A channel's state from a message's content (4.8 item 2), or `bad-input`. */
 export function readState(content: string): Result<ChannelState> {
-  const json = parse(content);
+  const json = jsonObject(content);
   if (!json || !folderText(json.folder)) return fail("bad-input");
   const defaults = defaultsOf(json.defaults);
   const word = BIND_STATES.find((s) => s === json.state);

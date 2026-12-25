@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import type { DevicesState, HostApi, Results } from "../../../app/host-interface.ts";
-import { FAILED } from "../../../app/pages/form/sentences.ts";
 import type { SetupWorld } from "../../../app/pages/requests/setup/model.ts";
 import { type StartTarget, startView } from "../../../app/pages/requests/start/model.ts";
 import { startRun } from "../../../app/pages/requests/start/run.ts";
@@ -18,7 +17,8 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { INITIAL_CHOICE } from "../../../app/pages/shared/reading/session-settings.ts";
-import { filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { FAILED } from "../../../app/pages/shared/sentences.ts";
+import { filled, hexOf, labelled, messageView } from "../reading/fixtures.ts";
 import { ALICE, CHANNEL_ID, devices, KNOWN, MINI, MINI_ID, MODELS, PICO_ID } from "./setup-rig.ts";
 
 const TARGET: StartTarget = { channel: CHANNEL_ID, bot: MINI_ID };
@@ -117,6 +117,8 @@ function rig(
     },
     set(change: { devices?: DevicesState | null; faulted?: string[]; presence?: Presence }) {
       if (change.devices !== undefined) list = change.devices ?? undefined;
+      // The page's store takes the labels from the same list.
+      reading = labelled(reading, list);
       faulted = change.faulted ?? faulted;
       presence = change.presence ?? presence;
       tell();
@@ -222,6 +224,13 @@ test("an offline bot has its line, and Send stays on: the outbox delivers", () =
   assert.equal(w.view.offline, undefined, "an unknown light says nothing");
 });
 
+test("a bot known only by its pairing label is named in quotes, its initial taken bare", () => {
+  const w = rig({ late: true });
+  w.set({ devices: devices("mini-dev") });
+  assert.equal(w.view.title, "Send to \u201cmini-dev\u201d");
+  assert.equal(w.view.markName, "mini-dev");
+});
+
 test("Send is off before the devices are read, in a faulted channel and for a bot that is no active device", () => {
   const w = rig();
   w.set({ devices: null });
@@ -245,7 +254,7 @@ test("a bot with no models reported keeps the pickers on with Default and what t
   );
 });
 
-test("Send says what main answered: sent is silent, a label gone and an empty draft are worded, and the window stays", async () => {
+test("Send says what main answered: sent is silent, a label gone, an empty draft and a long one are worded, and the window stays", async () => {
   const w = rig();
   w.answers({ is: "no-mention" });
   await w.run.send();
@@ -258,6 +267,9 @@ test("Send says what main answered: sent is silent, a label gone and an empty dr
   await w.run.send();
   assert.equal(w.view.problem, "The message is now a command: send it from the composer.");
   assert.equal(w.view.sending, false);
+  w.answers({ is: "refused", line: "This message is too long to send." });
+  await w.run.send();
+  assert.equal(w.view.problem, "This message is too long to send.");
   w.answers(new Error("host gone"));
   await w.run.send();
   assert.equal(w.view.problem, FAILED);

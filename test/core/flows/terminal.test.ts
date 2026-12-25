@@ -373,7 +373,7 @@ test("the turns a terminal wrote come first, one message each", async (t) => {
 /** Background work runs here (`running`) beside what a terminal wrote; stops are counted. */
 function besideWork(session: ThreadSession, running: string): { stops: number } {
   const seen = { stops: 0 };
-  Object.defineProperty(session, "stillRunning", { get: () => (seen.stops === 0 ? running : "") });
+  Object.defineProperty(session, "runningKinds", { get: () => (seen.stops === 0 ? running : "") });
   Object.assign(session, {
     writtenBesideWork: async () => (seen.stops === 0 ? running : ""),
     stopForTerminal: async () => {

@@ -6,7 +6,6 @@ import { after, beforeEach, test } from "node:test";
 import type { Presence, ThreadRef } from "../../src/chat/seam.ts";
 import {
   type ChannelLookup,
-  Cleanups,
   clean,
   forgetGoneChannels,
   forgetGoneThreads,
@@ -14,7 +13,6 @@ import {
 } from "../../src/core/cleanup.ts";
 import { StateStore } from "../../src/core/state.ts";
 import type { Logger } from "../../src/log.ts";
-import { AsyncEvent } from "../support/fake-clock.ts";
 import { STATE_MODULES } from "../support/state-modules.ts";
 
 const CHANNEL = "chan-1";
@@ -64,10 +62,7 @@ let log: Logged;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "pardner-test-cleanup-"));
   made.push(directory);
-  state = new StateStore(join(directory, "state.json"), {
-    modules: STATE_MODULES,
-    warn: () => undefined,
-  });
+  state = new StateStore(join(directory, "state.json"), { modules: STATE_MODULES });
   state.bind(CHANNEL, join(directory, "project"));
   state.bind(GONE_CHANNEL, join(directory, "old"));
   state.openThread(CHANNEL, THREAD, SESSION);
@@ -236,7 +231,7 @@ test("a chat that cannot be asked is not asked, and the pass still prunes", asyn
   assert.equal(state.thread(CHANNEL, GONE_THREAD), null, "pruned all the same");
 });
 
-// #148: the thread's messages remain in the chat, and the Home lists it from the state.
+// #148: the thread's messages remain in the chat.
 test("a pass keeps a thread whose session the agent no longer lists", async () => {
   await clean(channelsInChat({}), state, {
     threadLookup: threadsInChat({}),
@@ -454,146 +449,73 @@ test("clean asks about no thread when no channel was found", async () => {
   assert.notEqual(state.thread(CHANNEL, THREAD), null);
 });
 
-/** A pass a test holds open: each call waits for the next `release`. */
-function heldPasses(): { run: () => Promise<void>; started: () => number; release: () => void } {
-  let started = 0;
-  let gate = new AsyncEvent();
-  return {
-    run: async () => {
-      started += 1;
-      await gate.wait();
-    },
-    started: () => started,
-    release: () => {
-      const open = gate;
-      gate = new AsyncEvent();
-      open.set();
-    },
+test("each call of clean is a pass of its own, over when it answers", async () => {
+  const asked: string[] = [];
+  const lookup: ChannelLookup = async (channelId) => {
+    asked.push(channelId);
+    return "there";
   };
-}
+  const pass = (): Promise<void> =>
+    clean(lookup, state, {
+      threadLookup: threadsInChat({}),
+      live: nothingLive,
+      chat: "Memory chat",
+      openedAt: () => null,
+      logger: log,
+    });
+  await pass();
+  assert.deepEqual(asked, [CHANNEL, GONE_CHANNEL]);
+  await pass();
+  assert.deepEqual(asked, [CHANNEL, GONE_CHANNEL, CHANNEL, GONE_CHANNEL]);
+});
 
-/** Lets the promise callbacks queued so far run. */
-const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-
-test("Cleanups runs a pass for a request and answers when it ended", async () => {
-  let passes = 0;
-  const cleanups = new Cleanups(
-    async () => {
-      passes += 1;
+test("clean does nothing once a stop has begun: the chat is asked nothing and nothing is pruned", async () => {
+  const asked: ThreadRef[] = [];
+  const channels: string[] = [];
+  state.openThread(CHANNEL, GONE_THREAD); // no session, and a day past: a pass would prune it
+  await clean(
+    async (channelId) => {
+      channels.push(channelId);
+      return "gone";
     },
-    () => false,
-  );
-  await cleanups.request();
-  assert.equal(passes, 1);
-  await cleanups.request();
-  assert.equal(passes, 2);
-});
-
-test("Cleanups never runs two passes at once, and requests during one share one more", async () => {
-  const held = heldPasses();
-  const cleanups = new Cleanups(held.run, () => false);
-  const first = cleanups.request();
-  await settle();
-  assert.equal(held.started(), 1);
-  // Three more requests while the first runs: one pass follows, not three.
-  const later = [cleanups.request(), cleanups.request(), cleanups.request()];
-  await settle();
-  assert.equal(held.started(), 1, "the second pass waits for the first");
-  held.release();
-  await first;
-  await settle();
-  assert.equal(held.started(), 2);
-  held.release();
-  await Promise.all(later);
-  assert.equal(held.started(), 2);
-  // The queue is empty again: the next request is a pass of its own.
-  const next = cleanups.request();
-  await settle();
-  assert.equal(held.started(), 3);
-  held.release();
-  await next;
-});
-
-test("Cleanups runs no pass once a stop has begun, and not the one queued behind a pass", async () => {
-  const held = heldPasses();
-  let stopping = false;
-  const cleanups = new Cleanups(held.run, () => stopping);
-  const first = cleanups.request();
-  const queued = cleanups.request();
-  await settle();
-  stopping = true;
-  held.release();
-  await Promise.all([first, queued]);
-  assert.equal(held.started(), 1);
-  await cleanups.request();
-  assert.equal(held.started(), 1);
-});
-
-test("Cleanups survives a pass that throws", async () => {
-  let passes = 0;
-  const cleanups = new Cleanups(
-    async () => {
-      passes += 1;
-      throw new Error("boom");
+    state,
+    {
+      threadLookup: threadsInChat({ [THREAD]: "gone" }, asked),
+      now: () => (OPENED_AT[GONE_THREAD] as number) + 2 * 24 * 60 * 60,
+      live: nothingLive,
+      chat: "Memory chat",
+      openedAt: opened,
+      stopping: () => true,
+      logger: log,
     },
-    () => false,
-    log,
   );
-  await cleanups.request();
-  await cleanups.request();
-  assert.equal(passes, 2);
+  assert.deepEqual(channels, []);
+  assert.deepEqual(asked, []);
+  assert.notEqual(state.thread(CHANNEL, GONE_THREAD), null);
+  assert.deepEqual(log.lines, []);
 });
 
-test("Cleanups never overlaps two passes, even when a caller asks again as its pass ends", async () => {
-  let running = 0;
-  let most = 0;
-  const gates: Array<() => void> = [];
-  const cleanups = new Cleanups(
-    async () => {
-      running += 1;
-      most = Math.max(most, running);
-      await new Promise<void>((resolve) => gates.push(resolve));
-      running -= 1;
-    },
-    () => false,
-  );
-  const first = cleanups.request();
-  // The first caller asks again from the continuation of its own pass; another joins the queue.
-  const chained = first.then(() => cleanups.request());
-  const queued = cleanups.request();
-  await settle();
-  gates.shift()?.();
-  await settle();
-  await settle();
-  const overlapped = most;
-  while (gates.length > 0) {
-    gates.shift()?.();
-    await settle();
-  }
-  await Promise.all([chained, queued]);
-  assert.equal(overlapped, 1);
-  assert.equal(most, 1);
-});
-
-test("Cleanups.settled waits for the running pass and the one queued behind it", async () => {
-  const held = heldPasses();
-  const cleanups = new Cleanups(held.run, () => false);
-  await cleanups.settled(); // nothing runs: at once
-  void cleanups.request();
-  void cleanups.request();
-  await settle();
-  let done = false;
-  void cleanups.settled().then(() => {
-    done = true;
+test("clean never rejects: a pass whose parts fail is logged, and the next one runs", async () => {
+  state.openThread(CHANNEL, GONE_THREAD);
+  const pass = (live: () => readonly ThreadRef[]): Promise<void> =>
+    clean(channelsInChat({ [GONE_CHANNEL]: "gone" }), state, {
+      threadLookup: threadsInChat({}),
+      now: () => (OPENED_AT[GONE_THREAD] as number) + 2 * 24 * 60 * 60,
+      live,
+      chat: "Memory chat",
+      openedAt: opened,
+      logger: log,
+    });
+  await pass(() => {
+    throw new Error("boom");
   });
-  held.release();
-  await settle();
-  assert.equal(done, false, "the queued pass has not ended");
-  held.release();
-  await settle();
-  await settle();
-  assert.equal(done, true);
-  assert.equal(held.started(), 2);
+  const lines = log.lines.join("\n");
+  assert.ok(lines.includes("could not check the bound channels"));
+  assert.ok(lines.includes("could not prune stale threads"));
+  assert.notEqual(state.thread(CHANNEL, GONE_THREAD), null);
+  await pass(nothingLive);
+  assert.equal(state.channel(GONE_CHANNEL), null);
+  assert.equal(state.thread(CHANNEL, GONE_THREAD), null);
 });
 
 test("a pass caught by a stop asks about no further channel, forgets none and prunes nothing", async () => {

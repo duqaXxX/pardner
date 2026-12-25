@@ -1,7 +1,9 @@
 import { BrowserWindow } from "electron";
-import type { Content, DraftState } from "../../../../app/host-interface.ts";
+import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { anyChannel } from "../any-channel.ts";
 import { appWindows } from "../app-windows.ts";
+import { ask, draftOf, typed } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
 
 const ID = "ab".repeat(32);
@@ -10,30 +12,12 @@ const OTHER = "ef".repeat(32);
 const CHANNEL = { channel: ID };
 const CHOICE = { model: "opus", effort: "high", mode: "bypass", plan: true };
 
-/** A page's call, answered as `{ value }` or `{ error }`. */
-const ask = (window: BrowserWindow, call: string) =>
-  window.webContents.executeJavaScript(
-    `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-  );
 const opening = (content: Content) => `host.openWindow(${JSON.stringify({ content })})`;
 const urls = (url: string) =>
   BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL() === url);
 const forms = () => urls("app://form/");
 const asking = (place: object = CHANNEL, bot = BOT) =>
   `host.askStart(${JSON.stringify({ place, bot })})`;
-const draftOf = async (window: BrowserWindow) =>
-  (
-    (await ask(window, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {
-      value: DraftState;
-    }
-  ).value;
-const typed = (window: BrowserWindow, text: string, label?: string) =>
-  ask(
-    window,
-    `host.draft({ place: ${JSON.stringify(CHANNEL)} }).then((state) =>
-      host.setDraft({ place: ${JSON.stringify(CHANNEL)}, generation: state.generation, text: ${JSON.stringify(text)},
-        ${label === undefined ? "" : `label: "${label}"`} }))`,
-  );
 
 /**
  * The message window as the main process follows it (`desktop/main/windows.ts`, `composer-start.ts`): the composer's ask opens it, a
@@ -42,6 +26,7 @@ const typed = (window: BrowserWindow, text: string, label?: string) =>
  */
 export default async function (running: Running) {
   const main = running.window;
+  await anyChannel();
   await ask(main, opening({ kind: "composer", channel: ID, panel: false }));
   const composer = appWindows(running).find((w) => w !== main) as BrowserWindow;
   await waitFor("the composer to load", () => !composer.webContents.isLoading());
@@ -77,7 +62,10 @@ export default async function (running: Running) {
   await waitFor("the window to load", () => !window.webContents.isLoading());
 
   // A Send from a page that is not the followed window is refused by the router, and from a form that is not this one, by the flow.
-  const outsider = await ask(composer, `host.sendStart({ choice: ${JSON.stringify(CHOICE)} })`);
+  const outsider = await ask(
+    composer,
+    `anyChannel.invoke("start:send", { choice: ${JSON.stringify(CHOICE)} })`,
+  );
   const nothingSent = (await draftOf(main)).text;
 
   // Cancel (the window closed, by its page or the traffic lights) changes no draft, and the window is not followed after.

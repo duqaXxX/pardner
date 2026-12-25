@@ -17,8 +17,9 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
-import { bytesEqual } from "../protocol/bytes.ts";
+import { bytesEqual, toHex } from "../protocol/bytes.ts";
 import { idKey } from "../protocol/device-log.ts";
+import { MAX_BLOB } from "../protocol/files.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import type { Rounds, Seam } from "./round.ts";
 import { Code, type Conn, type Sequence } from "./sequence.ts";
@@ -37,7 +38,7 @@ export interface Limits {
   expiry: number;
 }
 const DEFAULTS: Limits = {
-  maxBlob: 100 * MIB,
+  maxBlob: MAX_BLOB,
   unnamedAll: GIB,
   unnamedDevice: 256 * MIB,
   floor: 2 * GIB,
@@ -101,7 +102,7 @@ export class Blobs {
 
   /** The `held` hook of the sequence: whether the blob's bytes are on disk under its id. */
   held = (blob: Bytes): boolean => {
-    const kept = this.#held.get(hex(blob));
+    const kept = this.#held.get(toHex(blob));
     return kept !== undefined && kept.naming === undefined;
   };
 
@@ -118,7 +119,7 @@ export class Blobs {
       const path = join(this.#dir, name);
       if (name.startsWith("tmp-")) {
         const id = hashFile(path);
-        const key = hex(id);
+        const key = toHex(id);
         if (seq.wanted(id) === true && !this.#held.has(key)) {
           this.#rounds.guard("blobs", () => renameSync(path, join(this.#dir, key)));
           this.#remember(id, statSync(join(this.#dir, key)).size, []);
@@ -146,7 +147,7 @@ export class Blobs {
   /** A chunk of a put: the model's `putBlob`, with the answers of design 6.2. */
   put(conn: Conn, s: PutSession, blob: Bytes, size: number, offset: number, chunk: Bytes): Put {
     const answer = (code: number) => ({ code, ticket: this.#rounds.written });
-    const key = hex(blob);
+    const key = toHex(blob);
     if (!this.#seq.active(conn)) return answer(Code.removed);
     if (![size, offset].every((n) => Number.isSafeInteger(n) && n >= 0))
       return answer(Code.refused);
@@ -168,7 +169,7 @@ export class Blobs {
         return answer(Code.accepted);
       }
       if (this.#refusedBySize(conn, size)) return answer(Code.tooLarge);
-      const tmp = join(this.#dir, `tmp-${hex(this.#platform.random(16))}`);
+      const tmp = join(this.#dir, `tmp-${toHex(this.#platform.random(16))}`);
       let fd: number;
       try {
         fd = openSync(tmp, "wx");
@@ -206,14 +207,14 @@ export class Blobs {
   /** Design 6.2, `getBlob`: a chunk from `offset`, only for a blob held that a message names and wants. */
   get(conn: Conn, blob: Bytes, offset: number): Got {
     if (!this.#seq.active(conn)) return { code: Code.removed };
-    const held = this.#held.get(hex(blob));
+    const held = this.#held.get(toHex(blob));
     if (!held || this.#seq.wanted(blob) !== true) return { code: Code.gone };
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > held.size)
       return { code: Code.refused };
     const chunk = Buffer.alloc(Math.min(CHUNK, held.size - offset));
     let fd: number | undefined;
     try {
-      fd = openSync(join(this.#dir, hex(blob)), constants.O_RDONLY);
+      fd = openSync(join(this.#dir, toHex(blob)), constants.O_RDONLY);
       // A file the folder lost or cut short is a blob the relay no longer has.
       if (readSync(fd, chunk, 0, chunk.length, offset) !== chunk.length) return { code: Code.gone };
     } catch {
@@ -265,7 +266,7 @@ export class Blobs {
 
   #remember(id: Bytes, size: number, by: string[]): Held {
     const kept = { id, size, at: this.#seam.now(), by: new Set(by) };
-    this.#held.set(hex(id), kept);
+    this.#held.set(toHex(id), kept);
     return kept;
   }
 
@@ -374,5 +375,3 @@ function hashFile(path: string): Bytes {
   }
   return hash.digest();
 }
-
-const hex = (b: Bytes) => Buffer.from(b).toString("hex");

@@ -56,17 +56,6 @@ export function recoverySymbols(secret: Uint8Array): Uint8Array {
   return symbols;
 }
 
-/** The grouped text of a 32-byte secret: 13 groups of four and the check symbol, 66 characters. No page calls it. */
-export function formatRecoveryKey(secret: Uint8Array): string {
-  const symbols = recoverySymbols(secret);
-  const text = Array.from(
-    symbols,
-    (value, i) => `${i % 4 === 0 && i > 0 ? "-" : ""}${RECOVERY_SYMBOLS.charAt(value)}`,
-  ).join("");
-  symbols.fill(0);
-  return text;
-}
-
 /**
  * The secret that typed symbol values hold, in an array of its own, or what is wrong with them. No
  * string is made, `values` is left as it is, and the caller wipes the secret.

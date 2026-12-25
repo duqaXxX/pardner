@@ -19,6 +19,6 @@ relay chat, has a page of its own, [relay-provider.md](relay-provider.md).
 - [Architecture: sessions](architecture/sessions.md)
 - [Architecture: turns, the title and bypass](architecture/turns.md): Turns and background tasks; A prompt taken into a running turn; Idle close; Scheduled runs and the loop card; Bypass; The title on the root
 - [Architecture: a thread's field messages](architecture/field-messages.md)
-- [Architecture: files and history](architecture/files-and-history.md): Files offered by `/open`; Claude sharing a file, `DaemonActions`; Changed files of `/diff`; Going back with `/rewind`; The suggested next prompt with `/next`
+- [Architecture: files and history](architecture/files-and-history.md): The files of a folder; Claude sharing a file, `DaemonActions`; Changed files of `/diff`; Going back with `/rewind`; The suggested next prompt with `/next`
 - [Architecture: updating pardner](architecture/updating.md)
 - [Architecture: measured platform behaviour](architecture/measured.md)

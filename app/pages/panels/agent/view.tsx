@@ -10,6 +10,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -22,18 +23,23 @@ import { holdSelection } from "../../shared/column/selection.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { Dot } from "../../shared/components/dot.tsx";
+import { Back } from "../../shared/icons.tsx";
 import { useOpened } from "../../shared/markdown/fold.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
+import { useNow } from "../../shared/now.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
-import { botName, threadTitle } from "../../shared/reading/naming.ts";
+import { shownBot, threadTitle } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { type LineState, lineState, type Thread } from "../../shared/reading/thread.ts";
-import { Chevron, LineRow, StepRow, useNow } from "../../shared/rows/call.tsx";
+import { useReadingValue } from "../../shared/reading/use-reading.ts";
+import { Chevron, LineRow, StepRow } from "../../shared/rows/call.tsx";
 import { Prose } from "../../shared/rows/detail.tsx";
 import { callKeys } from "../../shared/rows/line.ts";
 import { AnswerSegment } from "../../shared/rows/message.tsx";
 import { buildRows, isStepOpen, stepElementId, toggleStep } from "../../shared/rows/thread-rows.ts";
+import { NOT_SAVED_FILE } from "../../shared/sentences.ts";
+import { joined } from "../../shared/store.ts";
 import { createExchange, type ExchangeDeps, waitingWords } from "../exchange/exchange.ts";
 import type { PanelsGate } from "../exchange/panels-channel.ts";
 import { type AgentContent, agentViewOf, type OpenAgent } from "./content.ts";
@@ -166,15 +172,7 @@ function useAttention(
   marks: Agents["marks"],
   { channel, thread }: AgentContent["about"],
 ): Attention | undefined {
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      const off = [reading.subscribe(listener), marks.subscribe(listener)];
-      return () => {
-        for (const unsubscribe of off) unsubscribe();
-      };
-    },
-    [reading, marks],
-  );
+  const subscribe = useMemo(() => joined(reading, marks), [reading, marks]);
   return useSyncExternalStore(subscribe, () => {
     const { reading: state } = reading.snapshot();
     const held = state.channels.get(channel)?.threads.get(thread);
@@ -228,19 +226,10 @@ export function AgentTitle({
     // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
     <div className="pd-agent-title" tabIndex={-1} onKeyDown={onKeyDown}>
       <Button kind="icon" ref={back} aria-label="Back" title="Back" onClick={onBack}>
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path
-            d="M10 3 5 8l5 5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <Back size={16} stroke={1.5} />
         {unread && <Dot />}
       </Button>
-      <h2 className="pd-thread-title" title={`${name} \u00b7 ${task}`}>
+      <h2 className="pd-thread-title pd-one-line" title={`${name} \u00b7 ${task}`}>
         <AgentName content={content} />
       </h2>
     </div>
@@ -259,7 +248,7 @@ export function AgentData({
   onKeyDown?: KeyboardEventHandler;
 }) {
   const { facts, following } = useSyncExternalStore(model.subscribe, model.snapshot);
-  const now = useNow(following && facts !== undefined && !facts.ended);
+  const now = useNow(following && facts !== undefined && !facts.ended ? 1000 : undefined);
   const [open, setOpen] = useState(false);
   const rows = detailsOf(content, facts, now, {}, following);
   const line = ON_THE_LINE.flatMap((label) => rows.filter((row) => row.label === label));
@@ -392,9 +381,7 @@ export function AgentBody({
     model.subscribe,
     model.snapshot,
   );
-  const bot = useSyncExternalStore(reading.subscribe, () =>
-    shownInProse(botName(content.bot, reading.snapshot().reading)),
-  );
+  const bot = useReadingValue(reading, (state) => shownInProse(shownBot(content.bot, state)));
   const waits = useAttention(reading, marks, content.about) === "waiting";
   const [alert, setAlert] = useState<string>();
   const column = useRef<HTMLDivElement>(null);
@@ -426,7 +413,7 @@ export function AgentBody({
         bytes: new TextEncoder().encode(markdown),
       });
     } catch {
-      setAlert("The file could not be saved.");
+      setAlert(NOT_SAVED_FILE);
     }
   };
 

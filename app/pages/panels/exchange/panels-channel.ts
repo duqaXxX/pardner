@@ -5,8 +5,9 @@
  * (#115) holds an exchange too, and makes no channel: its files and calls' paths are asked in their own channel, and what an agent's view
  * asks (#617) in the Panels channel already made (`namedChannel`), as the phone's page asks it.
  */
+import { KIND_CHANNEL_NAME } from "../../../../src/protocol/kinds.ts";
 import { type HostApi, PANELS_NAME, type Results } from "../../../host-interface.ts";
-import type { Channel } from "../../shared/reading/channel.ts";
+import { type Channel, isAnswerKind } from "../../shared/reading/channel.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
@@ -61,13 +62,14 @@ export const namedChannel = (
 
 /**
  * Whether what the reading holds of `channel` is panel traffic alone: its name (a light start delivers a channel not shown nothing else),
- * panel requests, and the answers to those held or in `late`, the ones this window deleted.
+ * panel requests, and the answers to those held or in `late`, the ones this window deleted: a bot's late reply to one is panel traffic
+ * still. What is not known to be panel traffic counts as an ordinary message, and a channel with none read is panel traffic alone.
  */
 export const holdsOnlyPanelMessages = (channel: Channel, late: ReadonlySet<string>): boolean =>
   channel.messages.every((m) => {
-    if (m.kind === 14) return true;
+    if (m.kind === KIND_CHANNEL_NAME) return true;
     if (m.panel !== undefined && m.body.is === "prompt") return true;
-    if (!m.re || m.kind < 3 || m.kind > 7) return false;
+    if (!m.re || !isAnswerKind(m.kind)) return false;
     const re = refKey(m.re);
     return channel.panelPrompts.has(re) || late.has(re);
   });

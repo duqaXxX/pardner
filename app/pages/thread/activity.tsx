@@ -3,30 +3,27 @@
  * the list of the tasks that run behind those words, and Stop, which the composer's part sends (`StopButton`). The names are the bot's text: they
  * reach the page as React children.
  */
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState } from "react";
 import type { Stopper } from "../composer/view/composers.ts";
 import { StopButton } from "../composer/view/stop-button.tsx";
 import { Avatar } from "../shared/avatar.tsx";
+import { useNow } from "../shared/now.ts";
 import { type BotsPresence, runsAway } from "../shared/presence.ts";
 import { openLines } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import {
   activityWords,
+  bareSenderName,
   botPictures,
   OFFLINE_STATE,
   runningWords,
   senderName,
   taskName,
 } from "../shared/reading/naming.ts";
-import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { threadState, type WorkLine } from "../shared/reading/thread.ts";
-import { useNow } from "../shared/rows/call.tsx";
+import { useReadingValue } from "../shared/reading/use-reading.ts";
 import "./activity.css";
-
-/** One value of the reading, drawn again only when that value is another object: another thread's change draws nothing here. */
-const useHeld = <T,>(store: ReadingStore, pick: (reading: ReadingState) => T): T =>
-  useSyncExternalStore(store.subscribe, () => pick(store.snapshot().reading));
 
 /** The words, and the list of the tasks behind them: the platform's popover, whose clock runs while it is open. */
 function Tasks({
@@ -41,7 +38,7 @@ function Tasks({
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const now = useNow(open);
+  const now = useNow(open ? 1000 : undefined);
   return (
     <>
       <button type="button" className="pd-activity-open" popoverTarget={id}>
@@ -95,14 +92,21 @@ export function ThreadActivity({
   /** A task of the list is chosen: its line is to be brought into view. */
   onTask(line: WorkLine): void;
 }) {
-  const thread = useHeld(store, (reading) => reading.channels.get(channel)?.threads.get(key));
+  const thread = useReadingValue(store, (reading) =>
+    reading.channels.get(channel)?.threads.get(key),
+  );
   const bot = thread?.bot;
-  const name = useHeld(store, (reading) => (bot === undefined ? "" : senderName(bot, reading)));
+  const name = useReadingValue(store, (reading) =>
+    bot === undefined ? "" : senderName(bot, reading),
+  );
+  const markName = useReadingValue(store, (reading) =>
+    bot === undefined ? "" : bareSenderName(bot, reading),
+  );
   // The first two of the bot's pictures, each a value of its own: `botPictures` makes its list anew at each call.
-  const first = useHeld(store, (reading) =>
+  const first = useReadingValue(store, (reading) =>
     bot === undefined ? undefined : botPictures(bot, reading)[0],
   );
-  const second = useHeld(store, (reading) =>
+  const second = useReadingValue(store, (reading) =>
     bot === undefined ? undefined : botPictures(bot, reading)[1],
   );
   if (!thread || bot === undefined) return null;
@@ -113,12 +117,12 @@ export function ThreadActivity({
   return (
     <div className="pd-activity" data-away={away || undefined}>
       <Avatar
-        name={name}
+        name={markName}
         pictures={[first, second].filter((picture) => picture !== undefined)}
         bot
         size={20}
       />
-      <bdi className="pd-activity-name">{name}</bdi>
+      <bdi className="pd-activity-name pd-one-line">{name}</bdi>
       {/* The list goes with the last task, and with it whether it was open. */}
       {away || tasks.length === 0 ? (
         <span className="pd-activity-words">{away ? OFFLINE_STATE : words}</span>

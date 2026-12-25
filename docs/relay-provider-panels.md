@@ -7,7 +7,7 @@ A part of [the relay chat provider](relay-provider.md)'s page, for someone chang
 A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"`, `"card"` or `"agent"`, with `about: {channel, thread?, repository?}`, ids in hex, except where a word below takes none) is
 routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
 click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
-`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
+`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent` or `panelIssue` beside the inbound's queue, for the channel and thread `about` names:
 the core serves it from its own record of them, never from the channel the request came in. The relay
 answers a panel request only when the channel it came in has the owner alone as a member, as the module read
 the channel's member log (`ownerAlone`, the check of the usage in a work's end, a read of memory with no

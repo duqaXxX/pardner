@@ -7,8 +7,10 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import type { HostApi } from "../../../host-interface.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
+import { Sidebar } from "../../shared/icons.tsx";
 import { shown } from "../../shared/markdown/marks.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { useReadingState } from "../../shared/reading/use-reading.ts";
 import { CardArrows, useCardKeys } from "./card-keys.tsx";
 import {
   neighbourOf,
@@ -91,7 +93,7 @@ export function ViewerCard({
   /** Whether the bar offers to hide or show the thread: the card holds one. */
   toggles: boolean;
 }) {
-  const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
+  const reading = useReadingState(store);
   const card = useRef<HTMLElement>(null);
   const previous = neighbourOf(reading, target, -1);
   const next = neighbourOf(reading, target, 1);
@@ -128,9 +130,7 @@ export function ViewerCard({
                   title={toggle}
                   onClick={() => viewer.toggleThread()}
                 >
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                    <path d="M1.5 2.5h13v11h-13z M10 2.5v11" fill="none" stroke="currentColor" />
-                  </svg>
+                  <Sidebar size={16} />
                 </Button>
               )}
               <OpenInWindow viewer={viewer} host={host} target={target} view={view} />

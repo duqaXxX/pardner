@@ -207,7 +207,7 @@ export interface PardnerFlow {
    * first, on a card in that message's thread.
    */
   restart(ref: ThreadRef, answers?: MessageId): Promise<void>;
-  /** The owner pressed the control that installs a version, on an offer or on the chat's own page. */
+  /** The owner pressed the control that installs a version, on an offer. */
   picked(pick: Extract<ListPick, { type: "update" }>): Promise<void>;
   /**
    * The update to `version`, asked for with no offer to write on: resolves with the decision, as

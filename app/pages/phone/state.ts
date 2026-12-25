@@ -5,7 +5,7 @@
  * no window around them.
  */
 import type { WorkState } from "../../../src/protocol/fields.ts";
-import type { HostApi, Prefs } from "../../host-interface.ts";
+import type { HostOf, Prefs } from "../../host-interface.ts";
 import { inFrame } from "../composer/view/animation-frame.ts";
 import { composerSources, createComposers } from "../composer/view/composers.ts";
 import { webField } from "../composer/view/web-field.ts";
@@ -18,12 +18,14 @@ import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createAnswers } from "../requests/cards/store.ts";
 import { worldOver } from "../requests/setup/world.ts";
 import { createFileStore } from "../shared/files/files.tsx";
+import { closeWindow } from "../shared/host.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
-import { showAppearance } from "../shared/theme.ts";
+import { held } from "../shared/store.ts";
+import { followPrefs } from "../shared/theme.ts";
 import { createOpenSent } from "../shell/open-sent.ts";
-import { followAppLink, held, type LinkState } from "../shell/state.ts";
+import { followAppLink, type LinkState } from "../shell/state.ts";
 import { FIRST_LIGHT } from "../sidebar/model/light.ts";
 import {
   composing,
@@ -39,8 +41,8 @@ import {
 } from "./nav.ts";
 import { phoneHost } from "./phone-host.ts";
 
-/** The phone's stores, its composers and its screens, over `raw`, the host of the page. */
-export function startPhone(raw: HostApi) {
+/** The phone's stores, its composers and its screens, over `pageHost`, the host of the page. */
+export function startPhone(pageHost: HostOf<"phone">) {
   const nav = held<Nav>(NAV);
   const hasForm = ({ stack }: Nav) => stack.some((view) => view.is === "form");
   /** Takes the stack to what `next` makes of it: a form that leaves it tells the main half. */
@@ -49,23 +51,26 @@ export function startPhone(raw: HostApi) {
     const now = next(was);
     if (now === was) return;
     nav.put(now);
-    if (hasForm(was) && !hasForm(now)) void raw.closeWindow().catch(() => {});
+    if (hasForm(was) && !hasForm(now)) closeWindow(pageHost);
   };
-  const host = phoneHost(raw, () => {
-    void raw.windowContent().then(
+  const host = phoneHost(pageHost, () => {
+    void pageHost.windowContent().then(
       (content) => {
         // None once it was taken: a later open was asked first, and was given the form now followed.
         const form = content?.kind === "form" ? content.form : undefined;
         if (form?.is !== "setup" && form?.is !== "start") return;
         // A form that opens as the pairing ends has no screen to stand on.
         if (nav.get().paired) go((now) => pushed(now, { is: "form", form }));
-        else void raw.closeWindow().catch(() => {});
+        else closeWindow(pageHost);
       },
       () => {},
     );
   });
 
-  const reading = startReading(host, { messages: true, pages: true });
+  const reading = startReading(host, {
+    messages: true,
+    pages: { page: host.page, floor: host.floor, drop: host.drop },
+  });
   const link = held<LinkState>({ phase: { is: "starting" }, light: FIRST_LIGHT, reachable: false });
   followAppLink(host, link.put);
   const marks = startReadMarks(host);
@@ -109,8 +114,7 @@ export function startPhone(raw: HostApi) {
       answers.drop();
     }
   });
-  host.onPrefs(showAppearance);
-  void host.prefs().then(showAppearance, () => {});
+  followPrefs(host);
 
   // A channel deleted takes its screens with it; a thread deleted is its own screen's to see.
   reading.subscribe(() => {

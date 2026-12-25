@@ -116,7 +116,10 @@ export function rig() {
     fetch: (blob: Bytes, size: number) =>
       new Promise<Bytes | undefined>((answer) => fetching.asked.push({ blob, size, answer })),
     uploads,
-    images: () => images.limits,
+    // Read at each message, so that a test may set another agent's.
+    get images() {
+      return images.limits;
+    },
     devices: () => bot.place.log,
     log: (l: string) => logs.push(l),
   };

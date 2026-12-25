@@ -106,7 +106,6 @@ test("a subagent's message is a message step, closed, with the raw text as its o
       agent: null,
       calls: 0,
       preview: null,
-      folded: null,
       startedAt: null,
       step: true,
       kind: "message",

@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import { BrowserWindow } from "electron";
-import type { Content, DraftState, Events } from "../../../../app/host-interface.ts";
+import type { Content, Events } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { pairWindows } from "../app-windows.ts";
+import { ask, draftOf, typed } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
 
 const ID = "ab".repeat(32);
@@ -17,11 +18,6 @@ const composer = (place: { channel: string; thread?: string }): Content => ({
   panel: false,
 });
 
-/** A page's call, answered as `{ value }` or `{ error }`. */
-const ask = (window: BrowserWindow, call: string) =>
-  window.webContents.executeJavaScript(
-    `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-  );
 const opening = (content: Content) => `host.openWindow(${JSON.stringify({ content })})`;
 const urls = (url: string) =>
   BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL() === url);
@@ -55,13 +51,11 @@ export default async function (running: Running, params: unknown) {
   await pairWindows(running); // the Settings window below needs a pairing
   await listen(main);
   // The main page shows the channel's composer: it asks for its draft, which says no window is open.
-  const before = (await ask(main, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {
-    value: DraftState;
-  };
+  const before = await draftOf(main);
 
   await ask(main, opening(composer(CHANNEL)));
   const [first] = composers();
-  if (first === undefined) return { before: before.value.window, opened: 0 };
+  if (first === undefined) return { before: before.window, opened: 0 };
   const placed = (({ x, y }, { x: mx, y: my }) => ({ dx: x - mx, dy: y - my }))(
     centre(first),
     centre(main),
@@ -88,15 +82,8 @@ export default async function (running: Running, params: unknown) {
   main.destroy();
   await waitFor("the main window to close", () => main.isDestroyed());
   main = (await running.windows.showMain()) as BrowserWindow;
-  const reopened = (await ask(main, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {
-    value: DraftState;
-  };
-  const otherPlace = (await ask(
-    main,
-    `host.draft({ place: ${JSON.stringify({ channel: BOT })} })`,
-  )) as {
-    value: DraftState;
-  };
+  const reopened = await draftOf(main);
+  const otherPlace = await draftOf(main, { channel: BOT });
   await listen(main);
 
   // The stub ends when the window is destroyed, however it ends.
@@ -105,15 +92,13 @@ export default async function (running: Running, params: unknown) {
 
   // A send closes the window of its place at the call, and the answer reaches the page that sent (the main page, not the closing window).
   const [second] = composers();
-  if (second === undefined) return { before: before.value.window, opened: 1 };
-  const draft = (await ask(main, `host.draft({ place: ${JSON.stringify(THREAD)} })`)) as {
-    value: DraftState;
-  };
+  if (second === undefined) return { before: before.window, opened: 1 };
+  const draft = await draftOf(main, THREAD);
   const sent = await ask(
     main,
     `host.sendDraft(${JSON.stringify({
       place: THREAD,
-      generation: draft.value.generation,
+      generation: draft.generation,
       message: {
         is: "text",
         channel: ID,
@@ -129,16 +114,7 @@ export default async function (running: Running, params: unknown) {
   await ask(main, opening(composer(CHANNEL)));
   const [third] = composers();
   const holder = third as BrowserWindow;
-  const typed = await ask(
-    holder,
-    `host.draft({ place: ${JSON.stringify(CHANNEL)} }).then((state) =>
-      host.setDraft({
-        place: ${JSON.stringify(CHANNEL)},
-        generation: state.generation,
-        text: "to the new bot",
-        label: "${BOT}",
-      }))`,
-  );
+  const set = await typed(holder, "to the new bot", BOT);
   const asked = await ask(
     holder,
     `host.askSetup({ place: ${JSON.stringify(CHANNEL)}, bot: "${BOT}" })`,
@@ -146,19 +122,13 @@ export default async function (running: Running, params: unknown) {
   const [setup] = forms();
   await waitFor("the set-up to load", () => setup !== undefined && !setup.webContents.isLoading());
   await ask(setup as BrowserWindow, 'host.setupStep({ step: "started" })');
-  const held = (await ask(main, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {
-    value: DraftState;
-  };
+  const held = await draftOf(main);
   setup?.destroy();
-  await waitFor("the message to come back", async () => {
-    const state = (await ask(main, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {
-      value: DraftState;
-    };
-    return state.value.text === "to the new bot";
-  });
-  const back = (await ask(main, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {
-    value: DraftState;
-  };
+  await waitFor(
+    "the message to come back",
+    async () => (await draftOf(main)).text === "to the new bot",
+  );
+  const back = await draftOf(main);
 
   // A pick with a place: the files go to that place's draft, and a refusal names each file that fails. A settings window is refused it.
   const { writeFileSync, mkdirSync } = await import("node:fs");
@@ -178,21 +148,21 @@ export default async function (running: Running, params: unknown) {
   );
 
   return {
-    before: before.value.window,
+    before: before.window,
     placed,
     size,
     told: { place: told?.place, window: told?.state.window },
     taken,
     again,
     places,
-    reopened: reopened.value.window,
-    otherPlace: otherPlace.value.window,
+    reopened: reopened.window,
+    otherPlace: otherPlace.window,
     ended: { place: ended?.place, window: ended?.state.window },
     sent: (sent as { value?: { is: string } }).value?.is,
-    set: typed,
+    set,
     asked,
-    held: { text: held.value.text, held: held.value.held },
-    back: { text: back.value.text, label: back.value.label, held: back.value.held },
+    held: { text: held.text, held: held.held },
+    back: { text: back.text, label: back.label, held: back.held },
     picked: picked.value.picked.map((one) => [one.is, one.name ?? one.file?.name]),
     refused,
   };

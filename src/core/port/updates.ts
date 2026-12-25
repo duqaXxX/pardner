@@ -1,11 +1,8 @@
 /**
- * The port of the update, in both directions. `UpdatesHost` is what the core asks of
- * the machine pardner is installed on: the daemon implements it over the host layer (`src/host/`),
- * which the core never imports. `UpdatesPage` is what a chat provider reads to draw the update
- * line of its own page.
+ * What the update asks of the machine pardner is installed on (`UpdatesHost`): the daemon
+ * implements it over the host layer (`src/host/`), which the core never imports.
  */
 import type { Declaration } from "../../requires.ts";
-import type { Updates } from "../updates.ts";
 
 /**
  * Why an npm command failed, from its own words (`NpmFailure` of the host layer, which this is
@@ -145,6 +142,3 @@ export interface UpdatesHost {
   /** The address of what `version` changed. */
   changelog(version: string): string;
 }
-
-/** What a chat provider reads of the update: the line of its own page. */
-export type UpdatesPage = Pick<Updates, "line">;

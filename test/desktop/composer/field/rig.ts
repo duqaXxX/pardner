@@ -19,6 +19,7 @@ import {
   pos,
   type Run,
   run,
+  sameBlock,
   sel,
   textOf,
 } from "../../../../app/pages/composer/field/model.ts";
@@ -79,16 +80,6 @@ export function endOf(st: FieldState): FieldState {
   return { ...st, sel: sel(pos(last, lengthOf(st.doc.blocks[last] as Block))), pending: null };
 }
 
-/** The generator of the writer oracle: 64-bit, taking the bits above the 33rd. */
-export function lcg(start: bigint): (count: number) => number {
-  let seed = start;
-  const MASK = (1n << 64n) - 1n;
-  return (count) => {
-    seed = (seed * 6364136223846793005n + 1442695040888963407n) & MASK;
-    return Number((seed >> 33n) % BigInt(count));
-  };
-}
-
 /**
  * What every model of the field is, after any step: at least one block, a known type, runs with text, no line end in a run, neighbouring runs with other marks, marks with no false value and a link that is not
  * empty, and a selection on grapheme boundaries inside the document. The list is empty when it holds.
@@ -133,3 +124,15 @@ export const unmarked = (text: string): string =>
   text.replace(/\[U\+([0-9A-F]{4,6})\]/g, (_, hex) =>
     String.fromCodePoint(Number.parseInt(hex, 16)),
   );
+
+/** Whether two models hold the same blocks, runs and marks. */
+export const sameDoc = (x: Doc, y: Doc): boolean =>
+  x.blocks.length === y.blocks.length &&
+  x.blocks.every((b, i) => sameBlock(b, y.blocks[i] as Block));
+
+/** The whole text selected and the typing marks dropped, as Command-A leaves the field. */
+export function selectAll(st: FieldState): FieldState {
+  const last = st.doc.blocks.length - 1;
+  const end = pos(last, lengthOf(st.doc.blocks[last] as Block));
+  return { ...st, sel: sel(pos(0, 0), end), pending: null };
+}

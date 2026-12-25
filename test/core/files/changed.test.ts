@@ -14,15 +14,8 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Repository } from "../../../src/agent/seam.ts";
-import {
-  changedAcross,
-  changedIn,
-  type changedParts,
-  changedSince,
-  startCommit,
-} from "../../../src/core/files/changed.ts";
+import { changedAcross, changedParts, startCommit } from "../../../src/core/files/changed.ts";
 import { projectFiles } from "../../../src/core/files/listing.ts";
-import { newestFirst } from "../../../src/core/files/read.ts";
 import { GIT_TIMEOUT } from "../../../src/core/turn-end.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import {
@@ -88,14 +81,15 @@ test("a repository made after the thread began counts every file", async () => {
   const start = await startCommit(found, started(T0 + 10));
   assert.equal(start, emptyTree(repo));
   assert.notEqual(start, commitOf(repo, 2));
-  assert.deepEqual(((await changedSince(found, repo, start)) ?? []).toSorted(), [
+  assert.deepEqual((await changedParts(found, repo, start))?.committed.toSorted(), [
     "c1.py",
     "c2.py",
     "c3.py",
   ]);
   // A thread that began once the first commit was made counts from it, as before.
   assert.equal(await startCommit(found, started(T0 + 100)), commitOf(repo, 2));
-  assert.deepEqual(await changedIn(repo, [found], started(T0 + 10)), ["c1.py", "c2.py", "c3.py"]);
+  const across = await changedAcross(repo, [found], started(T0 + 10));
+  assert.deepEqual(across.paths, ["c1.py", "c2.py", "c3.py"]);
 });
 
 test("a clone made after the thread began counts every file", async () => {
@@ -132,7 +126,7 @@ test("a linked worktree made after the thread began counts from the commit it wa
   write(folder, "new.txt", "work");
   assert.equal(await startCommit(found, started(T0 + 100)), commitOf(main, 0));
   assert.notEqual(await startCommit(found, started(T0 + 100)), emptyTree(main));
-  assert.deepEqual(await changedIn(folder, [found], started(T0 + 100)), ["new.txt"]);
+  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 100))).paths, ["new.txt"]);
 });
 
 test("a linked worktree made before the thread began counts from where its head was", async () => {
@@ -140,7 +134,7 @@ test("a linked worktree made before the thread began counts from where its head 
   write(folder, "d.txt");
   gitAt(folder, T0 + 150, "add", "-A");
   gitAt(folder, T0 + 150, "commit", "-q", "-m", "d");
-  assert.deepEqual(await changedIn(folder, [found], started(T0 + 100)), ["d.txt"]);
+  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 100))).paths, ["d.txt"]);
 });
 
 test("a repository that is no linked worktree keeps the empty tree for a thread that began first", async () => {
@@ -168,7 +162,8 @@ test("without a reflog there is no start", async () => {
   write(repo, "b.py");
   commitAt(repo, "c.py", T0 + 200);
   write(repo, "d.py");
-  assert.deepEqual(await changedIn(repo, [await repository(repo)], started(T0 + 150)), ["d.py"]);
+  const across = await changedAcross(repo, [await repository(repo)], started(T0 + 150));
+  assert.deepEqual(across.paths, ["d.py"]);
 });
 
 test("a repository with no commit has no start and lists what is staged", async () => {
@@ -177,8 +172,8 @@ test("a repository with no commit has no start and lists what is staged", async 
   git(fresh, "add", "staged.py");
   write(fresh, "untracked.py");
   assert.equal(await startCommit(await repository(fresh), started(T0)), null);
-  const found = await changedIn(fresh, [await repository(fresh)], started(T0));
-  assert.deepEqual(found.toSorted(), ["staged.py", "untracked.py"]);
+  const found = await changedAcross(fresh, [await repository(fresh)], started(T0));
+  assert.deepEqual(found.paths.toSorted(), ["staged.py", "untracked.py"]);
 });
 
 test("a thread that started before a branch switch counts from where it began", async () => {
@@ -190,12 +185,18 @@ test("a thread that started before a branch switch counts from where it began", 
   // Begun on main, now on feature: what feature holds beyond main's tip is what changed.
   const start = await startCommit(await repository(repo), started(T0 + 250));
   assert.equal(start, mainTip);
-  assert.deepEqual(await changedSince(await repository(repo), repo, start), ["on_feature.py"]);
+  assert.deepEqual(await changedParts(await repository(repo), repo, start), {
+    uncommitted: [],
+    committed: ["on_feature.py"],
+  });
   // Begun on feature, now back on main: the files of feature are not there to be opened.
   gitAt(repo, T0 + 500, "switch", "-q", "main");
   const begunOnFeature = await startCommit(await repository(repo), started(T0 + 450));
   assert.equal(begunOnFeature, git(repo, "rev-parse", "feature"));
-  assert.deepEqual(await changedSince(await repository(repo), repo, begunOnFeature), []);
+  assert.deepEqual(await changedParts(await repository(repo), repo, begunOnFeature), {
+    uncommitted: [],
+    committed: [],
+  });
 });
 
 test("a start that git cannot read is none", async () => {
@@ -227,23 +228,13 @@ test("the changed files are those added or modified since the start", async () =
   rmSync(join(folder, "gone.py"));
   write(folder, ".gitignore", "ignored.py\n");
   write(folder, "ignored.py");
-  const found = await changedSince(await repository(folder), folder, start);
-  assert.notEqual(found, null);
+  const found = await changedParts(await repository(folder), folder, start);
   // `reverted.py` was committed changed and committed back: no net change since the start.
-  assert.deepEqual((found ?? []).toSorted(), [
+  assert.deepEqual(found?.committed.toSorted(), ["committed_new.py", "kept.py"]);
+  assert.deepEqual(found?.uncommitted.toSorted(), [
     ".gitignore",
     "README",
-    "committed_new.py",
-    "gone.py", // named, though gone: dropped when the list is made, below
-    "kept.py",
-    "staged.py",
-    "untracked.py",
-  ]);
-  assert.deepEqual((await newestFirst(folder, found ?? [])).toSorted(), [
-    ".gitignore",
-    "README",
-    "committed_new.py",
-    "kept.py",
+    "gone.py", // named, though gone: a deletion is a change
     "staged.py",
     "untracked.py",
   ]);
@@ -253,8 +244,9 @@ test("without a start commit only the uncommitted files count", async () => {
   const folder = app();
   write(folder, "untracked.py");
   write(folder, "README", "edited\n");
-  const found = await changedSince(await repository(folder), folder, null);
-  assert.deepEqual((found ?? []).toSorted(), ["README", "untracked.py"]);
+  const found = await changedParts(await repository(folder), folder, null);
+  assert.deepEqual(found?.uncommitted.toSorted(), ["README", "untracked.py"]);
+  assert.deepEqual(found?.committed, []);
 });
 
 test("the changed files of a subfolder are relative to it", async () => {
@@ -267,8 +259,8 @@ test("the changed files of a subfolder are relative to it", async () => {
   commitAll(folder);
   write(folder, "sub/c.py");
   write(folder, "elsewhere2.py");
-  const found = await changedSince(await repository(folder), join(folder, "sub"), start);
-  assert.deepEqual((found ?? []).toSorted(), ["b.py", "c.py"]);
+  const found = await changedParts(await repository(folder), join(folder, "sub"), start);
+  assert.deepEqual(found, { uncommitted: ["c.py"], committed: ["b.py"] });
 });
 
 // --- git never writes the index here (measured on git 2.54.0, 2026-10-05) ---
@@ -302,7 +294,7 @@ function settled(repo: string): void {
 
 // Only a touched file makes git want to refresh the index: a clean, an edited or an untracked
 // one cannot tell a command that writes it from one that does not.
-test("no command of open writes the index or leaves a lock", async () => {
+test("no command of the file lists writes the index or leaves a lock", async () => {
   const folder = app();
   write(folder, "sub/more.py");
   commitAll(folder);
@@ -324,8 +316,8 @@ test("no command of open writes the index or leaves a lock", async () => {
   );
   await projectFiles(found, folder);
   await projectFiles(found, join(folder, "sub"));
-  await changedSince(found, folder, start);
-  await changedSince(found, join(folder, "sub"), start);
+  await changedParts(found, folder, start);
+  await changedParts(found, join(folder, "sub"), start);
   assert.deepEqual(indexState(folder), before);
   assert.ok(!existsSync(join(folder, ".git", "index.lock")));
 });
@@ -334,12 +326,12 @@ test("a file that was only touched is not reported as changed", async () => {
   const folder = app();
   settled(folder);
   touched(folder);
-  const found = await changedSince(
+  const found = await changedParts(
     await repository(folder),
     folder,
     git(folder, "rev-parse", "HEAD"),
   );
-  assert.deepEqual(found, []);
+  assert.deepEqual(found, { uncommitted: [], committed: [] });
   // The commands the turn-end message uses report it, which is why they are not used here.
   assert.equal(git(folder, "diff-files", "--name-only"), "README");
 });
@@ -376,7 +368,7 @@ test("git runs in at most a few repositories at once", async () => {
   const repositories = Array.from({ length: 12 }, (_, i) =>
     fakeRepository(join(folder, `r${String(i).padStart(2, "0")}`)),
   );
-  const found = await changedIn(folder, repositories, started(T0), {
+  const { paths: found } = await changedAcross(folder, repositories, started(T0), {
     chains: 3,
     start,
     parts,
@@ -394,7 +386,7 @@ test("the changes of nested repositories are relative to the folder", async () =
   write(one, "a.py");
   commitAt(two, "b.py", T0 + 400);
   write(two, "c.py");
-  const found = await changedIn(
+  const { paths: found } = await changedAcross(
     folder,
     [await repository(one), await repository(two)],
     started(T0 + 300),
@@ -410,7 +402,7 @@ test("each repository is counted from where its own head was", async () => {
   commitAt(two, "also_before.py", T0 + 250);
   commitAt(one, "during_one.py", T0 + 400);
   commitAt(two, "during_two.py", T0 + 500);
-  const found = await changedIn(
+  const { paths: found } = await changedAcross(
     folder,
     [await repository(one), await repository(two)],
     started(T0 + 300),
@@ -424,12 +416,24 @@ test("a repository whose git fails adds no changes", async () => {
   write(one, "a.py");
   const found = await repository(one);
   const broken = { ...found, gitDir: join(folder, "no-such-git-dir") };
-  assert.deepEqual(await changedIn(folder, [broken], started(T0 + 150)), []);
-  assert.deepEqual(await changedIn(folder, [found], started(T0 + 150)), ["one/a.py"]);
+  assert.deepEqual((await changedAcross(folder, [broken], started(T0 + 150))).paths, []);
+  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 150))).paths, ["one/a.py"]);
 });
 
-test("no repository has no changes", async () => {
-  assert.deepEqual(await changedIn(work(), [], started(T0)), []);
+test("a repository with nothing made since the thread began has no changes", async () => {
+  const folder = work();
+  const repo = datedRepo(join(folder, "one"));
+  const found = await changedAcross(folder, [await repository(repo)], started(T0 + 400));
+  assert.deepEqual(found, { paths: [], committed: [], complete: true });
+});
+
+test("the changes of a repository inside the folder are listed, the folder s own files are not", async () => {
+  const folder = work();
+  const nested = datedRepo(join(folder, "workspace"));
+  write(nested, "docs/new.md");
+  write(folder, "notes.txt"); // outside any repository: not a change
+  const found = await changedAcross(folder, [await repository(nested)], started(T0 + 400));
+  assert.deepEqual(found.paths, ["workspace/docs/new.md"]);
 });
 
 // --- whether every repository answered, and what was committed since the start ---
@@ -443,10 +447,6 @@ test("every repository answering makes the changes complete, told apart by what 
   assert.equal(found.complete, true);
   assert.deepEqual(found.paths.toSorted(), ["one/dirty.py", "one/during.py"]);
   assert.deepEqual(found.committed, ["one/during.py"]);
-  assert.deepEqual(
-    await changedIn(folder, [await repository(one)], started(T0 + 300)),
-    found.paths,
-  );
 });
 
 test("a repository whose git fails makes the changes incomplete, the others still answer", async () => {

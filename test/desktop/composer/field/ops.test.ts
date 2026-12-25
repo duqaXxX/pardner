@@ -5,13 +5,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type Block,
+  type BlockType,
+  block,
+  boundaries,
   collapsed,
+  type Doc,
+  doc,
   type FieldState,
+  lengthOf,
+  type MarkName,
+  type Marks,
+  mapMarks,
   marksOf,
+  ordered,
+  type Pos,
   pos,
+  run,
   sel,
+  slice,
+  textOf,
+  withoutLink,
 } from "../../../../app/pages/composer/field/model.ts";
 import * as ops from "../../../../app/pages/composer/field/ops.ts";
+import { lcg } from "../../../support/lcg.ts";
+import { linear } from "../../../support/linear-time.ts";
 import {
   both,
   emptyState,
@@ -21,6 +39,7 @@ import {
   md,
   range,
   STRONG,
+  selectAll,
   selecting,
   state,
   string,
@@ -275,6 +294,104 @@ test("a block tool leaves the paragraphs it does not touch the same objects", ()
   assert.notEqual(st.doc.blocks[1], start.doc.blocks[1]);
 });
 
+// ---- a tool over many lines
+
+const TYPES: readonly BlockType[] = ["p", "h1", "h2", "h3", "bullet", "number", "quote", "code"];
+const PIECES = ["a", "b c", " ", "\u{1f468}\u200d\u{1f469}", "e\u0301", "\u00e9", "x-y."];
+const MARKINGS: readonly Marks[] = [{}, STRONG, { em: true }, both(STRONG, { code: true })];
+const URL_A = "https://a.example/";
+
+/** A document of up to 7 blocks of every type, empty ones among them, and a selection on grapheme boundaries, in either direction. */
+function random(pick: (count: number) => number): FieldState {
+  const of = <T>(list: readonly T[]): T => list[pick(list.length)] as T;
+  const d = doc(
+    Array.from({ length: 1 + pick(7) }, () =>
+      block(
+        of(TYPES),
+        Array.from({ length: pick(4) }, () =>
+          run(of(PIECES), pick(4) === 0 ? link(URL_A) : of(MARKINGS)),
+        ),
+      ),
+    ),
+  );
+  const point = (): Pos => {
+    const b = pick(d.blocks.length);
+    return pos(b, of(boundaries(textOf(d.blocks[b] as Block))));
+  };
+  const a = point();
+  return { doc: d, sel: sel(a, pick(5) === 0 ? a : point()), pending: null };
+}
+
+/** The oracle of a mark tool: `f` over each block's part of the selection, one block at a time. */
+function markedOneByOne(d: Doc, S: Pos, E: Pos, f: (m: Marks) => Marks): Block[] {
+  const blocks = [...d.blocks];
+  for (let i = S.b; i <= E.b; i++) {
+    const b = blocks[i] as Block;
+    blocks[i] = mapMarks(b, i === S.b ? S.o : 0, i === E.b ? E.o : lengthOf(b), f);
+  }
+  return blocks;
+}
+
+/** What `out` is against the blocks the oracle made: the same values, and the same blocks left as the objects they were. */
+function same(out: FieldState, from: FieldState, blocks: readonly Block[], what: string): void {
+  const kept = (list: readonly Block[]) => list.map((b, i) => b === from.doc.blocks[i]);
+  assert.deepEqual(out.doc.blocks, blocks, what);
+  assert.deepEqual(kept(out.doc.blocks), kept(blocks), what);
+  assert.equal(out.sel, from.sel, what);
+}
+
+test("a tool over generated documents and selections gives what one block at a time gives", () => {
+  const pick = lcg(701n);
+  for (let round = 0; round < 500; round++) {
+    const st = random(pick);
+    const what = `round ${round}: ${JSON.stringify(st)}`;
+    const type = TYPES[pick(TYPES.length)] as BlockType;
+    const list = ops.touched(st.doc, st.sel);
+    const target = list.every((i) => st.doc.blocks[i]?.type === type) ? "p" : type;
+    same(
+      ops.setBlock(st, type),
+      st,
+      st.doc.blocks.map((b, i) => (list.includes(i) ? block(target, b.runs) : b)),
+      what,
+    );
+    if (collapsed(st.sel)) continue;
+    const [S, E] = ordered(st.sel);
+    const name = (["strong", "em", "strike", "code"] as const)[pick(4)] as MarkName;
+    const runs = st.doc.blocks.flatMap((b, i) =>
+      i < S.b || i > E.b ? [] : slice(b, i === S.b ? S.o : 0, i === E.b ? E.o : lengthOf(b)),
+    );
+    const all = runs.length > 0 && runs.every((r) => r.marks[name]);
+    same(
+      ops.toggleMark(st, name),
+      st,
+      markedOneByOne(st.doc, S, E, (m) => marksOf({ ...m, [name]: !all })),
+      what,
+    );
+    same(
+      ops.setLink(st, URL_A),
+      st,
+      markedOneByOne(st.doc, S, E, (m) => marksOf({ ...m, link: URL_A })),
+      what,
+    );
+    same(ops.setLink(st, null), st, markedOneByOne(st.doc, S, E, withoutLink), what);
+  }
+});
+
+for (const [tool, apply] of [
+  ["a block tool", (st: FieldState) => ops.setBlock(st, "bullet")],
+  ["a mark", (st: FieldState) => ops.toggleMark(st, "strong")],
+  ["a link", (st: FieldState) => ops.setLink(st, URL_A)],
+] as const)
+  test(`${tool} over every line costs in proportion to the lines`, () => {
+    const out = linear(
+      (lines) =>
+        selectAll(state(doc(Array.from({ length: lines }, () => block("p", [run("line")]))))),
+      apply,
+      4_000,
+    );
+    assert.equal(out.doc.blocks.length, 4_000);
+  });
+
 // ---- links
 
 test("a link address is a web address: http or https with a host, a bare host takes https", () => {
@@ -376,7 +493,7 @@ test("unlink takes only the link that is at the caret, not the next link with an
 // ---- select all, state
 
 test("select all spans the document, and takes a pending mark away", () => {
-  const st = ops.selectAll(
+  const st = selectAll(
     ops.toggleMark(
       state(
         field([
@@ -394,7 +511,7 @@ test("every operation leaves a well formed state", () => {
   let st = emptyState();
   for (const step of [
     (s: FieldState) => ops.insertText(s, "a😀 b"),
-    (s: FieldState) => ops.toggleMark(ops.selectAll(s), "code"),
+    (s: FieldState) => ops.toggleMark(selectAll(s), "code"),
     (s: FieldState) => ops.newline(endOf(s)),
     (s: FieldState) => ops.setBlock(s, "code"),
     (s: FieldState) => ops.deleteBackward(s, "word"),
@@ -425,7 +542,7 @@ test("the row shows Link only when a run of the selection carries one: a line en
     1,
   );
   assert.equal(ops.active(lineEnd).has("link"), false);
-  const empty = ops.selectAll(
+  const empty = selectAll(
     state(
       field([
         [null, []],

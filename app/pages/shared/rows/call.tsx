@@ -3,17 +3,12 @@
  * the head on one line, what stands under it and, once a click opens the row, its detail (`detail.tsx`), the summary of a stretch of finished steps and a row of a preview's body. What each says is `line.ts`'s;
  * the words of a tool, a path or a diff reach the page as React children and attribute values.
  */
-import {
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-  useEffect,
-  useReducer,
-  useRef,
-} from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useRef } from "react";
 import "../components/spinner.css";
+import { Failed, Background as Layers, RowChevron, Stopped } from "../icons.tsx";
 import { openBlocks, toggle, useOpen } from "../markdown/fold.ts";
 import { characters } from "../markdown/marks.ts";
+import { useNow } from "../now.ts";
 import type { LineKind } from "../reading/message.ts";
 import { runLine } from "../reading/naming.ts";
 import type { LineState, WorkLine } from "../reading/thread.ts";
@@ -93,41 +88,19 @@ export function Cut({
 }
 
 /** The mark before a head: a failed call's triangle, a stopped one's square, else the icon of the step's kind. */
-export const Mark = ({ mark, kind }: { mark: LineMark; kind?: LineKind | undefined }) =>
-  mark === "call" ? (
-    <KindIcon kind={kind} />
-  ) : (
-    <svg
+export const Mark = ({ mark, kind }: { mark: LineMark; kind?: LineKind | undefined }) => {
+  if (mark === "call") return <KindIcon kind={kind} />;
+  const Shape = mark === "failed" ? Failed : Stopped;
+  return (
+    <Shape
       className={`pd-call-mark pd-call-mark-${mark}`}
-      viewBox="0 0 16 16"
-      role="img"
-      aria-label={mark === "failed" ? "Failed" : "Stopped"}
-    >
-      {mark === "failed" ? (
-        <path d="M8 2.5 14.5 13.5h-13zM8 6.5v3.2M8 11.6v.1" />
-      ) : (
-        <rect x="4" y="4" width="8" height="8" rx="1" />
-      )}
-    </svg>
+      label={mark === "failed" ? "Failed" : "Stopped"}
+    />
   );
-
-/** The time now, read again each second while `ticking`: a running call's clock, and the task list's. */
-export function useNow(ticking: boolean): number {
-  const [, tick] = useReducer((beat: number) => beat + 1, 0);
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [ticking]);
-  return Date.now();
-}
+};
 
 /** The mark of what a click opens: it turns down under `[aria-expanded="true"]`. */
-export const Chevron = () => (
-  <svg className="pd-call-chevron" viewBox="0 0 16 16" aria-hidden="true">
-    <path d="m6 3.5 4.5 4.5L6 12.5" />
-  </svg>
-);
+export const Chevron = () => <RowChevron className="pd-call-chevron" />;
 
 /** How a line stands, after its words: each part behind a dot, the word alone in its colour. */
 const Standing = ({ time, word }: Stands) => (
@@ -142,9 +115,7 @@ const Standing = ({ time, word }: Stands) => (
 /** The icon of a line that runs or ran in the background: `words` are its tooltip and its name. */
 const Background = ({ words }: { words: string }) => (
   <span className="pd-call-background" role="img" aria-label={words} title={words}>
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 2 14.5 5.5 8 9 1.5 5.5zM1.5 9 8 12.5 14.5 9" />
-    </svg>
+    <Layers />
   </span>
 );
 
@@ -177,7 +148,7 @@ function CallHead({
   const { fields } = line;
   const { verb, subject } = shownTitle(fields, form, folder);
   const words = rowWords(fields, form);
-  const now = useNow(state.is === "running" && state.since !== undefined);
+  const now = useNow(state.is === "running" && state.since !== undefined ? 1000 : undefined);
   const stands = lineStateWords(line, state, now);
   const calls = callCount(fields);
   const background = backgroundWords(line);
@@ -194,7 +165,7 @@ function CallHead({
       )}
     </span>
   );
-  const after = words !== undefined && <bdi className="pd-call-words">{words}</bdi>;
+  const after = words !== undefined && <bdi className="pd-call-words pd-one-line">{words}</bdi>;
   const stood = (
     <>
       {stands && <Standing {...stands} />}
@@ -282,7 +253,7 @@ function HookRowView({
       <span className="pd-hook-mark" aria-hidden="true">
         ✗
       </span>
-      <bdi className="pd-hook-words">{row.words}</bdi>
+      <bdi className="pd-hook-words pd-one-line">{row.words}</bdi>
     </>
   );
   if (reply === undefined) return <div className="pd-call-hook">{said}</div>;
@@ -294,9 +265,7 @@ function HookRowView({
       onClick={onOpenReply && (() => onOpenReply(reply))}
     >
       {said}
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="m6 3.5 4.5 4.5L6 12.5" />
-      </svg>
+      <RowChevron />
     </button>
   );
 }
@@ -436,9 +405,7 @@ export function FoldRow({
             <span className="pd-fold-failed">{` \u00b7 ${hooks} ${hooks === 1 ? "hook failure" : "hook failures"}`}</span>
           )}
         </span>
-        <svg className="pd-fold-chevron" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="m6 3.5 4.5 4.5L6 12.5" />
-        </svg>
+        <RowChevron className="pd-fold-chevron" />
       </button>
     </div>
   );

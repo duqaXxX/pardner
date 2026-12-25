@@ -7,11 +7,11 @@
 import { useEffect } from "react";
 import { sameItem } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
+import { ChevronDown } from "../../shared/icons.tsx";
 import type { Place } from "../model/place.ts";
 import { chosenTarget, panelTargets, type Target } from "../model/targets.ts";
 import type { Composers } from "./composers.ts";
 import { type Stores, useComposer, useWorld } from "./hooks.ts";
-import { ChevronDown } from "./icons.tsx";
 import { PendingRows } from "./pending.tsx";
 import { PlaceComposer } from "./place.tsx";
 import "./composer.css";
@@ -94,7 +94,7 @@ export function PanelComposer({
       <div className="pd-send-to">
         <span>Send to</span>
         <span className="pd-send-to-pick">
-          <bdi aria-hidden="true">
+          <bdi className="pd-one-line" aria-hidden="true">
             {targets.find((target) => target.key === thread)?.title ?? NEW_THREAD}
           </bdi>
           <ChevronDown />

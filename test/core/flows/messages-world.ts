@@ -254,25 +254,16 @@ export function linksOn(
 }
 
 /**
- * What the memory chat is made into: a chat that can share a file, tag a thread, delete a thread,
- * or has reactions.
+ * What the memory chat is made into: a chat that can title a thread, or has reactions.
  */
 interface Variant {
-  readonly files: boolean;
   readonly reactions: boolean;
   /** Where a member of a thread the memory chat lacks records its call (`Room.stray`). */
   readonly stray: (call: string) => void;
-  readonly openFails: boolean;
-  readonly tags: boolean;
-  readonly tagFails: boolean;
-  readonly pins: boolean;
-  readonly pinFails: boolean;
   readonly titles: boolean;
   readonly titleAttempts: { count: number };
   readonly root: FakeRoot;
   readonly titleFails: boolean | "permanent";
-  readonly deletes: boolean;
-  readonly cleans: boolean;
   readonly gates: Gates;
   readonly faults: Faults;
 }
@@ -308,23 +299,13 @@ export interface FakeRoot {
 function variant(
   inner: ChatProvider,
   how: Variant,
-  opened: Array<readonly [ThreadRef, string, string]>,
-  tagged: Array<readonly [ThreadRef, string | null]>,
-  pinned: Array<readonly [ThreadRef, boolean]>,
   titled: Array<readonly [ThreadRef, string]>,
-  deleted: ThreadRef[],
-  cleaned: string[],
 ): ChatProvider {
   const capabilities: ChatCapabilities = {
     ...inner.capabilities,
-    fileUpload: how.files || inner.capabilities.fileUpload,
     rootStatus: how.reactions,
     acknowledgement: how.reactions,
-    threadTags: how.tags,
-    threadPins: how.pins,
     threadTitles: how.titles,
-    threadDelete: how.deletes,
-    channelClean: how.cleans,
   };
   return new Proxy(inner, {
     get(target, property) {
@@ -393,24 +374,6 @@ function variant(
       }
       // A chat with reactions marks a line about a session as its root is marked.
       if (property === "statusMark" && how.reactions) return (status: string) => `<${status}>`;
-      if (property === "openFile" && how.files) {
-        return async (ref: ThreadRef, folder: string, words: string) => {
-          if (how.openFails) throw new Error("the file viewer is down");
-          opened.push([ref, folder, words]);
-        };
-      }
-      if (property === "tagThread" && how.tags) {
-        return async (ref: ThreadRef, tag: string | null) => {
-          if (how.tagFails) throw new ChatError("message_not_found");
-          tagged.push([ref, tag]);
-        };
-      }
-      if (property === "pinThread" && how.pins) {
-        return async (ref: ThreadRef, pin: boolean) => {
-          if (how.pinFails) throw new ChatError("message_not_found");
-          pinned.push([ref, pin]);
-        };
-      }
       if (property === "titleThread" && how.titles) {
         return async (
           ref: ThreadRef,
@@ -440,16 +403,6 @@ function variant(
           titled.push([ref, title]);
         };
       }
-      if (property === "cleanChannel" && how.cleans) {
-        return async (channel: string) => {
-          cleaned.push(channel);
-        };
-      }
-      if (property === "deleteThread" && how.deletes) {
-        return async (ref: ThreadRef) => {
-          deleted.push(ref);
-        };
-      }
       const member = Reflect.get(target, property, target);
       return typeof member === "function" ? member.bind(target) : member;
     },
@@ -465,15 +418,13 @@ export interface WorldOptions {
   readonly botState?: boolean;
   /** The chat names a thread's origins and takes cut work up again. */
   readonly resumes?: boolean;
-  /** The chat can share a file; `openFile` records its calls in `World.fileCalls`. */
+  /** The chat can share a file: the memory chat's own `files`. */
   readonly files?: boolean;
-  /** `openFile` rejects. */
-  readonly openFails?: boolean;
-  /** The chat can tag a thread; `tagThread` records its calls in `World.tagCalls`. */
+  /** The chat can tag a thread: the memory chat's own `tags`; its calls are in `World.tagCalls`. */
   readonly tags?: boolean;
   /** `tagThread` rejects with a `ChatError`. */
   readonly tagFails?: boolean;
-  /** The chat can pin a thread; `pinThread` records its calls in `World.pinCalls`. */
+  /** The chat can pin a thread: the memory chat's own `pins`; its calls are in `World.pinCalls`. */
   readonly pins?: boolean;
   /** `pinThread` rejects with a `ChatError`. */
   readonly pinFails?: boolean;
@@ -483,10 +434,6 @@ export interface WorldOptions {
   readonly rootText?: string;
   /** `titleThread` rejects with a `ChatError`; `"permanent"` marks it as one that cannot change. */
   readonly titleFails?: boolean | "permanent";
-  /** The chat can delete a thread; `deleteThread` records its calls in `World.deleteCalls`. */
-  readonly deletes?: boolean;
-  /** The chat can clean a channel; `cleanChannel` records its calls in `World.cleanCalls`. */
-  readonly cleans?: boolean;
   /** The chat suggests commands for a `/word` that is none (`suggestCommands`). */
   readonly suggests?: boolean;
   /** The chat posts lists in a thread and shares files into it (`threadLists`, `ThreadChat.share`). */
@@ -502,9 +449,9 @@ export interface WorldOptions {
   readonly hints?: boolean;
   /** The chat shows a call's images with its line (`lineImages`): the reply's `image` is recorded. */
   readonly images?: boolean;
-  /** The chat posts lists in a thread and folds a message into its title (`threadLists`, `messageFold`). */
+  /** The chat posts lists in a thread (`threadLists`) and folds a message into its title (`ThreadChat.fold`). */
   readonly rewind?: boolean;
-  /** With `rewind`: the chat folds no message (`messageFold` false). */
+  /** With `rewind`: the chat folds no message (no `ThreadChat.fold`). */
   readonly noFold?: boolean;
   /** With `diff`: the most bytes the chat takes as one shared file. */
   readonly fileLimit?: number;
@@ -558,26 +505,29 @@ export class MessagesWorld {
   readonly stopping = new AbortController();
   readonly clock = new FakeClock();
   readonly provider: ChatProvider;
-  /** Every `openFile` the chat was asked for: the thread, the folder, the words. */
-  readonly fileCalls: Array<readonly [ThreadRef, string, string]> = [];
-  /** Every `tagThread` the chat was asked for: the thread and the tag. */
-  readonly tagCalls: Array<readonly [ThreadRef, string | null]> = [];
-  /** Every `pinThread` the chat was asked for: the thread and whether to pin. */
-  readonly pinCalls: Array<readonly [ThreadRef, boolean]> = [];
   /** Every `titleThread` the chat was asked for: the thread and the title. */
   readonly titleCalls: Array<readonly [ThreadRef, string]> = [];
   /** The thread's root as the chat holds it. */
   readonly root: FakeRoot;
   /** What the chat refuses from now on. */
   readonly faults: Faults;
+  /** Every `tagThread` the chat took: the thread and the tag. */
+  get tagCalls(): ReadonlyArray<readonly [ThreadRef, string | null]> {
+    return this.chat
+      .calls("tagThread")
+      .map((call) => [call.ref as ThreadRef, call.args[0] as string | null]);
+  }
+  /** Every `pinThread` the chat took: the thread and whether to pin. */
+  get pinCalls(): ReadonlyArray<readonly [ThreadRef, boolean]> {
+    return this.chat
+      .calls("pinThread")
+      .map((call) => [call.ref as ThreadRef, call.args[0] as boolean]);
+  }
   /** How many `titleThread` calls were refused. */
   get titleRefusals(): number {
     return this.#titleAttempts.count;
   }
   readonly #titleAttempts: { count: number };
-  /** Every `deleteThread` the chat was asked for. */
-  readonly deleteCalls: ThreadRef[] = [];
-  readonly cleanCalls: string[] = [];
   /** Wall-clock seconds as the flows read them. */
   now = 1_780_000_000;
   /** The usage cache of the world's login state; the sessions are given none. */
@@ -626,16 +576,7 @@ export class MessagesWorld {
     const names = namesOf(agent, provider);
     const approvals = new Approvals();
     const holds = new Holds();
-    this.provider = variant(
-      provider,
-      how,
-      this.fileCalls,
-      this.tagCalls,
-      this.pinCalls,
-      this.titleCalls,
-      this.deleteCalls,
-      this.cleanCalls,
-    );
+    this.provider = variant(provider, how, this.titleCalls);
     this.sessions = new SessionManager({
       chat: this.provider,
       agent,
@@ -686,7 +627,7 @@ export class MessagesWorld {
       memoryChat({
         suggestions: options.suggests ?? false,
         lists: (options.diff ?? false) || (options.rewind ?? false) || (options.lists ?? false),
-        files: options.diff ?? false,
+        files: (options.diff ?? false) || (options.files ?? false),
         folds: (options.rewind ?? false) && options.noFold !== true,
         ...(options.fileLimit !== undefined && { fileLimit: options.fileLimit }),
         ...(options.fits !== undefined && { fits: options.fits }),
@@ -702,16 +643,18 @@ export class MessagesWorld {
         ...(options.images === true && { lineImages: true }),
         ...(options.botState === true && { botState: true }),
         ...(options.resumes === true && { resumes: true }),
+        ...(options.tags === true && { tags: true }),
+        ...(options.pins === true && { pins: true }),
       });
+    if (options.tagFails === true) chat.markRefusals.add("tagThread");
+    if (options.pinFails === true) chat.markRefusals.add("pinThread");
     const built = await chat.build({
       variables: {},
       allowedRoot: folder,
       scratchDir: join(folder, "scratch"),
       clock: { sleep: async () => {}, time: () => 1_780_000_000 },
       steady: { sleep: async () => {}, time: () => 1_780_000_000 },
-      core: () => {
-        throw new Error("the memory chat never reads the core");
-      },
+      images: undefined,
     });
     const provider = options.marked === true ? marking(built) : built;
     const attempts = { count: 0 };
@@ -721,14 +664,8 @@ export class MessagesWorld {
       provider,
       options.agent ?? new PlainAgent(),
       {
-        files: options.files ?? false,
         reactions: options.reactions ?? false,
         stray: (call) => chat.stray(call),
-        openFails: options.openFails ?? false,
-        tags: options.tags ?? false,
-        tagFails: options.tagFails ?? false,
-        pins: options.pins ?? false,
-        pinFails: options.pinFails ?? false,
         titles: options.titles ?? false,
         titleAttempts: attempts,
         root: {
@@ -739,8 +676,6 @@ export class MessagesWorld {
           log: [],
         },
         titleFails: options.titleFails ?? false,
-        deletes: options.deletes ?? false,
-        cleans: options.cleans ?? false,
         gates: options.gates ?? {},
         faults: { channelNotice: false },
       },

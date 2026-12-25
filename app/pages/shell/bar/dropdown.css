@@ -9,9 +9,6 @@
   top: calc(100% + 4px);
   right: 0;
   left: 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
   box-shadow: 0 8px 14px var(--color-composer-shadow);
   color: var(--color-text);
   font-size: 13px;
@@ -59,17 +56,11 @@
 .pd-search-line {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-search-meta {
-  overflow: hidden;
   color: var(--color-muted);
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-search-key {

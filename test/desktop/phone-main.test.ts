@@ -92,7 +92,6 @@ test("the phone may send the requests its screens use, and hears their events", 
       "link:devices",
       "link:channels",
       "link:reading",
-      "setup:changed",
       "composer:changed",
       "prefs:changed",
     ].sort(),
@@ -255,7 +254,6 @@ test("a request is answered to the main frame of the phone's origin alone", asyn
   assert.deepEqual(await phone.request("app:info"), {
     is: "ok",
     value: {
-      name: "Pardner Dev",
       version: "1.2.3",
       build: "7",
       computerName: "iPhone",
@@ -353,10 +351,6 @@ test("a first mention waits for its set-up's screen, and goes when the set-up is
   await tick();
   assert.equal(phone.calls("channels:send").length, 1);
   assert.equal((await state()).text, "");
-  assert.deepEqual(phone.heard("setup:changed"), [
-    { channel: ID, bot: BOT, step: "started" },
-    { channel: ID, bot: BOT, step: "done" },
-  ]);
 });
 
 for (const [how, leave] of [
@@ -375,13 +369,8 @@ for (const [how, leave] of [
     const { phone, state } = await typed();
     await phone.request("composer:setup", { place: PLACE, bot: BOT });
     await phone.request("setup:step", { step: "started" });
+    assert.equal((await state()).held, true);
     await leave(phone);
-    if (how !== "is gone")
-      assert.deepEqual(phone.heard("setup:changed").at(-1), {
-        channel: ID,
-        bot: BOT,
-        step: "closed",
-      });
     assert.equal(phone.calls("channels:send").length, 0);
     // A step of a screen that is over is no one's.
     await phone.request("setup:step", { step: "done" });

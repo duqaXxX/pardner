@@ -12,11 +12,14 @@ import { type Message, readMessage } from "../../../app/pages/shared/reading/mes
 import {
   activityWords,
   bareChannelName,
+  bareSenderName,
   bareTime,
   botDescription,
   botName,
   botPictures,
   busy,
+  byName,
+  calendar,
   channelName,
   dateTime,
   day,
@@ -30,12 +33,14 @@ import {
   lastTime,
   mention,
   namedBot,
+  orderedBots,
   ownPicture,
   repliesWords,
   runLine,
   runningWords,
   senderName,
   shortId,
+  shownBot,
   shownText,
   shownTitle,
   statePill,
@@ -52,6 +57,7 @@ import {
   type ReadingState,
   setBotAvatars,
   setBotCards,
+  setBotLabels,
   setBotNames,
   setOwn,
   takeNames,
@@ -60,6 +66,8 @@ import {
 } from "../../../app/pages/shared/reading/reading.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { newThread, type Thread } from "../../../app/pages/shared/reading/thread.ts";
+import { senderOf } from "../../../app/pages/shared/rows/sender.ts";
+import { lcg } from "../../support/lcg.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { CHANNEL, filled, hexOf, messageView, type ViewOptions } from "./fixtures.ts";
 
@@ -116,13 +124,30 @@ test("a channel is its name where one shows, else its short id", () => {
 test("a bot is named by its display name, then its handle, then its label, then its short id", () => {
   let model = emptyReading();
   assert.equal(botName(id(2), model), shortId(id(2)));
-  assert.equal(botName(id(2), model, "studio-dev"), "studio-dev");
+  model = setBotLabels(model, new Map([[id(2), "studio-dev"]]));
+  assert.equal(botName(id(2), model), "studio-dev");
   model = withProfile(model, 2, "mini");
-  assert.equal(botName(id(2), model, "studio-dev"), "mini", "the handle beats the pairing label");
+  assert.equal(botName(id(2), model), "mini", "the handle beats the pairing label");
   model = setBotNames(model, new Map([[id(2), "Study"]]));
-  assert.equal(botName(id(2), model, "studio-dev"), "Study");
+  assert.equal(botName(id(2), model), "Study");
   model = setBotNames(model, new Map());
   assert.equal(botName(id(2), model), "mini", "a display name that went leaves the handle");
+});
+
+test("two bots go by name, numbers as numbers, and by id when the names tie", () => {
+  const sorted = (...names: string[]) =>
+    names
+      .map((name, at) => ({ id: id(9 - at), name }))
+      .sort(byName)
+      .map((bot) => [bot.name, bot.id]);
+  assert.deepEqual(sorted("mac10", "mac2"), [
+    ["mac2", id(8)],
+    ["mac10", id(9)],
+  ]);
+  assert.deepEqual(sorted("mac2", "mac02"), [
+    ["mac02", id(8)],
+    ["mac2", id(9)],
+  ]);
 });
 
 test("a sender that is a bot is named as a bot", () => {
@@ -157,18 +182,75 @@ test("only a name that fell through to the pairing label is the label's", () => 
   let model = withProfile(emptyReading(), 3, "mini");
   model = setBotNames(model, new Map([[id(4), "Study"]]));
   model = withName(model, { kind: 16, target: filled(5, 32), name: "Shelf" });
+  model = setBotLabels(model, new Map([2, 3, 4, 5].map((byte) => [id(byte), "paired"])));
   assert.deepEqual(
-    [2, 3, 4, 5].map((byte) => isLabel(id(byte), model, "paired")),
+    [2, 3, 4, 5].map((byte) => isLabel(id(byte), model)),
     [true, false, false, false],
     "the label alone, then the handle, the display name, the device's shown name",
   );
   assert.equal(isLabel(id(6), model), false, "no label to fall back on");
-  assert.equal(
-    namedBot(id(5), model, "paired"),
-    "Shelf",
-    "a shown device name is ahead of the label",
-  );
+  assert.equal(namedBot(id(5), model), "Shelf", "a shown device name is ahead of the label");
+  assert.equal(namedBot(id(2), model), "paired");
   assert.equal(namedBot(id(6), model), undefined, "nothing but the id names it");
+});
+
+test("a bot with neither name nor profile is drawn by its pairing label in quotes, everywhere a bot is drawn", () => {
+  const bots = new Set([id(2), id(3), id(9)]);
+  let model = setBotLabels(
+    setOwn(emptyReading(), new Set(), bots),
+    new Map([
+      [id(2), "studio"],
+      [id(3), "mini-dev"],
+    ]),
+  );
+  model = withProfile(model, 3, "mini");
+  assert.deepEqual(
+    [2, 3, 9].map((byte) => shownBot(id(byte), model)),
+    ["\u201cstudio\u201d", "mini", shortId(id(9))],
+    "the label alone is quoted, a profile's name and a short id are not",
+  );
+  assert.equal(botName(id(2), model), "studio", "bare, to match and to sort");
+  assert.equal(senderName(id(2), model), "\u201cstudio\u201d", "a bot of the device log is a bot");
+  assert.equal(senderName(id(9), model), shortId(id(9)));
+  const prompted = readMessage(
+    messageView({ kind: 2, sender: 1, to: 2, text: { text: "go" } }),
+  ) as Message;
+  assert.equal(mention(prompted, model), "@\u201cstudio\u201d");
+});
+
+test("a sender's mark takes the bare name, a label with no quotes and a quoted chosen name with its own", () => {
+  let model = setBotLabels(
+    setOwn(emptyReading(), new Set(), new Set([id(2), id(3)])),
+    new Map([[id(2), "studio"]]),
+  );
+  model = setBotNames(model, new Map([[id(3), "\u201cZed\u201d"]]));
+  assert.deepEqual(
+    [2, 3, 9].map((byte) => bareSenderName(id(byte), model)),
+    ["studio", "\u201cZed\u201d", shortId(id(9))],
+  );
+  assert.equal(senderOf(id(2), model).markName, "studio");
+  assert.equal(senderOf(id(2), model).name, "\u201cstudio\u201d");
+});
+
+test("the bots of a list go by the bare name, each with the name drawn", () => {
+  const model = setBotLabels(
+    withProfile(emptyReading(), 3, "nas"),
+    new Map([
+      [id(2), "zed"],
+      [id(4), "mac10"],
+      [id(5), "mac2"],
+    ]),
+  );
+  assert.deepEqual(
+    orderedBots([2, 3, 4, 5].map(id), model).map(({ name, shown }) => [name, shown]),
+    [
+      ["mac2", "\u201cmac2\u201d"],
+      ["mac10", "\u201cmac10\u201d"],
+      ["nas", "nas"],
+      ["zed", "\u201czed\u201d"],
+    ],
+  );
+  assert.deepEqual(orderedBots([], model), []);
 });
 
 test("an app of the person's is named by the person, any other device by its own name", () => {
@@ -362,7 +444,7 @@ const devices = (avatars: DevicesState["avatars"]): DevicesState => ({
 
 test("the store learns the avatars from the devices list and keeps them across a reset", async () => {
   const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: false });
+  const store = startReading(link.host, { messages: true });
   link.devices(devices({ [id(2)]: AVATAR }));
   const pictures = () => botPictures(id(2), store.snapshot().reading);
   assert.deepEqual(pictures(), [AVATAR]);
@@ -487,6 +569,96 @@ test("a day is the time zone's own, also when it is 23 hours long", () => {
   const kiritimati = { locale: "en-GB", timeZone: "Pacific/Kiritimati" };
   assert.equal(day(at(20, 23, 11, 2026, 30), at(21, 1), kiritimati), "Today");
   assert.equal(day(at(20, 23, 11, 2026, 30), at(21, 1), BRITISH), "Yesterday");
+});
+
+test("in the machine's own zone the day separators ask `Intl` for no part, however many the rows", (t) => {
+  const parts = t.mock.method(Intl.DateTimeFormat.prototype, "formatToParts");
+  const times = Array.from({ length: 100 }, (_, i) => at(1) + i * 3_600_000);
+  assert.equal(dayLabels(times, at(22)).filter((label) => label !== undefined).length >= 4, true);
+  assert.equal(parts.mock.callCount(), 0);
+});
+
+/** Runs `read` with the machine's time zone set to `zone`, and puts the process's own back. */
+function inZone<T>(zone: string, read: () => T): T {
+  const held = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return read();
+  } finally {
+    if (held === undefined) Reflect.deleteProperty(process.env, "TZ");
+    else process.env.TZ = held;
+  }
+}
+
+/** The machine's zone against the same zone by name, which `Intl` reads: each day, and the separators seen from several days. */
+function sameDays(zone: string, times: readonly (number | undefined)[]): void {
+  const dates = times.filter((ms) => ms !== undefined);
+  const named = calendar({ timeZone: zone });
+  inZone(zone, () => {
+    const own = calendar({});
+    for (const ms of dates) assert.deepEqual(own(ms), named(ms), `${zone} ${ms}`);
+    for (const now of [dates[0], dates[dates.length >> 1], dates.at(-1)] as number[])
+      assert.deepEqual(
+        dayLabels(times, now),
+        dayLabels(times, now, { timeZone: zone }),
+        `${zone}, seen at ${now}`,
+      );
+  });
+}
+
+/** The zones whose day is hardest to tell, each with the UTC dates its clocks or its year change at. */
+const ZONES: readonly (readonly [zone: string, ...changes: number[]])[] = [
+  ["Europe/Rome", at(29, 0, 3), at(25, 0, 10), at(1, 0, 1, 2027)],
+  ["America/Havana", at(8, 0, 3), at(1, 0, 11)],
+  ["America/Santiago", at(5, 0, 4), at(6, 0, 9)],
+  ["America/Goose_Bay", at(7, 0, 11, 2010), at(14, 0, 3, 2010)],
+  ["Pacific/Apia", at(30, 0, 12, 2011)],
+  ["Australia/Lord_Howe", at(5, 0, 4), at(4, 0, 10)],
+  ["Asia/Kathmandu", at(31, 0, 12)],
+  ["Pacific/Kiritimati", at(31, 0, 12)],
+  ["UTC", at(31, 0, 12)],
+];
+
+test("the machine's zone gives the days its name gives, around every change of clock and of year", () => {
+  for (const [zone, ...changes] of ZONES)
+    for (const change of changes) {
+      // Every quarter hour of three days around the change, and the millisecond before each.
+      const times = Array.from({ length: 288 }, (_, i) => change + (i - 144) * 900_000);
+      sameDays(
+        zone,
+        times.flatMap((ms) => [ms - 1, ms]),
+      );
+    }
+});
+
+test("the machine's zone gives the days its name gives for times nobody chose, unsorted and missing ones included", () => {
+  const next = lcg(701n);
+  const past = 193_000; // days from the epoch to the year 2500: a header's time is unsigned
+  const times = Array.from({ length: 2_000 }, () =>
+    next(10) === 0 ? undefined : next(past) * 86_400_000 + next(86_400_000),
+  );
+  // The ends of what a header can name, and a time past what a date holds.
+  times.push(0, 8.64e15, Number.MAX_SAFE_INTEGER);
+  for (const [zone] of ZONES) sameDays(zone, times);
+});
+
+test("a clock set back across midnight separates the days again, and a day the zone skipped is not Yesterday", () => {
+  // Goose Bay, 7 November 2010: a minute after midnight the clocks went back to the 6th.
+  const rows = [
+    Date.UTC(2010, 10, 7, 2, 30),
+    Date.UTC(2010, 10, 7, 3, 0, 30),
+    Date.UTC(2010, 10, 7, 3, 30),
+    Date.UTC(2010, 10, 7, 4, 30),
+  ];
+  inZone("America/Goose_Bay", () => {
+    assert.equal(dayLabels(rows, at(22)).filter((label) => label !== undefined).length, 4);
+  });
+  // Apia went from 29 to 31 December 2011.
+  inZone("Pacific/Apia", () => {
+    const [before, now] = [Date.UTC(2011, 11, 29, 22), Date.UTC(2011, 11, 30, 22)];
+    assert.notEqual(day(before, now), "Yesterday");
+    assert.equal(calendar({})(now).day - calendar({})(before).day, 2);
+  });
 });
 
 test("the hour has two digits where the locale counts in 24 hours", () => {

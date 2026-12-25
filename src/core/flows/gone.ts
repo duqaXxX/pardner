@@ -26,13 +26,13 @@ export function rootGone(deps: FlowDeps, talk: Talk): RootGone {
 
   return async (ref) => {
     const { channel, thread } = ref;
-    // Held by a delete already under way (`/delete-thread`, or a delete the chat's index offers): that delete
+    // Held by a delete already under way (a delete the chat's index offers): that delete
     // removes the entry itself, and the event is its own deletion coming back. The hold is its
     // to free, never this call's.
     if (sessions.held(channel, thread)) return;
     // (sync) The thread is held before anything is awaited: a message sent in it meanwhile finds
-    // no session and none is rebuilt from the entry (`SessionManager.hold`, as a delete does). A
-    // refusal took no hold, so nothing is freed for it.
+    // no session and none is rebuilt from the entry (`SessionManager.holdGone`, as a delete
+    // does). A refusal took no hold, so nothing is freed for it.
     if (!sessions.holdGone(channel, thread)) {
       // A turn is running, or the daemon is stopping. The cleanup forgets the thread at its next
       // pass, since a tombstoned root is gone for it too.

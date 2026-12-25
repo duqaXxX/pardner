@@ -6,9 +6,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
+import { Person } from "../shared/icons.tsx";
 import type { ReadingSnapshot } from "../shared/reading/store.ts";
 import { useReading } from "../shared/reading/use-reading.ts";
-import { Person } from "../sidebar/icons.tsx";
 import { host } from "./host.ts";
 import { Pane } from "./pane.tsx";
 import { personPicture } from "./picture.ts";
@@ -42,7 +42,7 @@ function Identity({ person }: { person: string }) {
   return (
     <div className="pd-settings-field">
       <h3>Your id</h3>
-      <div className="pd-settings-card">
+      <div className="pd-settings-card pd-surface">
         <span className="pd-settings-value" data-value="person">
           {person}
         </span>
@@ -94,7 +94,7 @@ export function ProfilePane() {
         <h3>Name</h3>
         <input
           type="text"
-          className="pd-profile-name"
+          className="pd-input pd-profile-name"
           aria-label="Your name"
           placeholder="Set your name"
           autoComplete="off"

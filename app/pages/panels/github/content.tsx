@@ -4,7 +4,9 @@
  */
 
 import { Button } from "../../shared/components/button.tsx";
+import { Alert as AlertMark } from "../../shared/icons.tsx";
 import { showHidden, shown } from "../../shared/markdown/marks.ts";
+import { Selector } from "../column/selector.tsx";
 import { Sentence } from "../column/sentence.tsx";
 import type { PanelPlace } from "../exchange/exchange.ts";
 import {
@@ -47,9 +49,7 @@ export interface GithubOpeners {
 export function Alert({ words, bot }: { words: string; bot: string }) {
   return (
     <div className="pd-github-alert">
-      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-        <path d="M8 2 1.5 13.5h13ZM8 6.5v3.2M8 11.6v.2" />
-      </svg>
+      <AlertMark size={13} />
       <p>
         <Sentence words={named(words, bot)} />
       </p>
@@ -124,19 +124,12 @@ export function Listed({
       <p className="pd-github-hint">{HINT}</p>
       {tab === "issues" && (
         <div className="pd-github-new">
-          {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a form's fields */}
-          <div className="pd-selector" role="group" aria-label="Issues listed">
-            {filters.map((is) => (
-              <button
-                type="button"
-                key={is}
-                aria-pressed={is === filter}
-                onClick={() => onFilter(is)}
-              >
-                {FILTERS[is]}
-              </button>
-            ))}
-          </div>
+          <Selector
+            label="Issues listed"
+            options={filters.map((value) => ({ value, title: FILTERS[value] }))}
+            value={filter}
+            onChange={onFilter}
+          />
           <Button disabled={onNewIssue === undefined} onClick={onNewIssue}>
             New issue
           </Button>

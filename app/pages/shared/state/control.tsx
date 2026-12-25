@@ -7,12 +7,14 @@
  * The entry is off while the thread's newest state does not read here. The bot has no part in it.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { WORK_STATES } from "../../../../src/protocol/fields.ts";
 import type { ChannelsState, HostApi, MenuItem } from "../../../host-interface.ts";
 import type { ReadMarks } from "../../requests/board/read-marks.ts";
-import { WORK_STATES } from "../reading/field-content.ts";
 import type { Hex } from "../reading/ids.ts";
 import type { ReadingStore } from "../reading/store.ts";
 import { isSession } from "../reading/thread.ts";
+import { heldValue } from "../store.ts";
+import { useHeld } from "../use-held.ts";
 import {
   pendingPicks,
   refusedStates,
@@ -36,13 +38,12 @@ export interface StateSources {
 
 /** What the window knows of one thread's picks, whether or not one of its tags is drawn. */
 interface Said {
-  /** `Not saved.` is said. */
-  failed: boolean;
+  /** Whether `Not saved.` is said, which the thread's tags draw. */
+  readonly failed: ReturnType<typeof heldValue<boolean>>;
   /** The refusals dealt with; unset until the thread's first tag has looked. */
   refused?: Set<string>;
   /** The picks seen on their way. */
   readonly seen: Set<string>;
-  readonly listeners: Set<() => void>;
 }
 
 const saidOf = new WeakMap<ReadingStore, Map<string, Said>>();
@@ -51,14 +52,9 @@ const saidOf = new WeakMap<ReadingStore, Map<string, Said>>();
 function said(store: ReadingStore, id: string): Said {
   const threads = saidOf.get(store) ?? new Map<string, Said>();
   saidOf.set(store, threads);
-  const record = threads.get(id) ?? { failed: false, seen: new Set(), listeners: new Set() };
+  const record = threads.get(id) ?? { failed: heldValue(false), seen: new Set() };
   threads.set(id, record);
   return record;
-}
-
-function say(record: Said, failed: boolean): void {
-  record.failed = failed;
-  for (const listener of record.listeners) listener();
 }
 
 /** A thread's status as a menu offers it and writes it. */
@@ -84,12 +80,12 @@ export function threadStatus(store: ReadingStore, sources: StateSources): Thread
     const shown = now(channel, key);
     if (!shown || shown.locked) return;
     const record = said(store, `${channel} ${key}`);
-    say(record, false);
+    record.failed.put(false);
     const message = picked !== shown.state && stateMessage(channel, key, picked);
     if (!message) return;
     const sent = await host.send({ message }).catch(() => undefined);
     if (sent?.is !== "queued") {
-      say(record, true);
+      record.failed.put(true);
       return;
     }
     const done = picked === "done" ? held(channel, key) : undefined;
@@ -140,13 +136,7 @@ export function StateTag({
     () => link.get().channels?.undelivered[channel],
   );
   const record = said(store, `${channel} ${key}`);
-  const failed = useSyncExternalStore(
-    (listener) => {
-      record.listeners.add(listener);
-      return () => record.listeners.delete(listener);
-    },
-    () => record.failed,
-  );
+  const failed = useHeld(record.failed);
 
   // `Not saved.` is about the last pick and ends with a later one: this tag's thread, picked from any of its menus, seen as
   // a name the outbox has not held before. A state read meanwhile, or a pick told again after a reconnection, is none. This stands before
@@ -158,7 +148,7 @@ export function StateTag({
     const later = picks.split(" ").filter((name) => name !== "" && !record.seen.has(name));
     for (const name of later) record.seen.add(name);
     // Nothing is set while nothing is said: a state set to what it is can still draw the message's block again.
-    if (record.failed && later.length > 0) say(record, false);
+    if (record.failed.get() && later.length > 0) record.failed.put(false);
   }, [picks, record]);
 
   useEffect(() => {
@@ -169,7 +159,7 @@ export function StateTag({
     const names = refusedStates(undelivered, key).filter((name) => !known.has(name));
     if (names.length === 0) return;
     for (const name of names) known.add(name);
-    if (!first) say(record, true);
+    if (!first) record.failed.put(true);
     void host.acknowledgeUndelivered({ channel, names }).catch(() => {});
   }, [undelivered, host, channel, key, record]);
 

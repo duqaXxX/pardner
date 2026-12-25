@@ -19,7 +19,7 @@ reaches an agent or a chat.
    name it does not hold fails before anything else.
 2. It takes the single-instance lock of the instance's configuration folder
    (`lock.singleInstance`), so a second daemon of the same instance fails before the chat connects
-   (`ChatProvider.start`, step 9).
+   (`ChatProvider.start`, step 8).
 3. It reads `state.json` (`StateStore`, given the names of the agent and the chat selected) and
    builds the selected agent from the registry (for Claude, the `ClaudeBackend`).
 4. It builds the selected chat from the registry (`ChatEntry.build`, which reads the core only once
@@ -34,8 +34,7 @@ reaches an agent or a chat.
 5. It builds the `UsageCache` over `AgentBackend.usageLimits` when the back end has one (for Claude,
    `UsageProbe` is the back end's own and `AgentBackend.close` ends it), then `Approvals`, `Holds`
    and the `SessionManager`, and the flows over them (`flows.buildFlows`), whose `Inbound` the
-   chat is given at its start. `SessionManager`, `StateStore`, `Approvals`, `Holds` and the agent
-   together are the core the provider reaches through `CorePort`, which is set last.
+   chat is given at its start.
 6. It installs the `SIGTERM` and `SIGINT` listeners (`daemon.StopSignals`), so a signal that arrives
    during a long repair is caught and not left to the default disposition, which would end the
    process at once.
@@ -43,11 +42,8 @@ reaches an agent or a chat.
    (`repair.repair`, see "State and the single-instance lock") and then cleans `state.json`
    (`cleanup.clean`, see "Cleaning `state.json`"). Cleaning runs only after repair, so a thread
    it prunes has its leftovers repaired first, and it runs again every
-   `cleanup.CLEAN_EVERY_SECONDS` until a stop begins (`daemon.cleanEvery`). Every pass is requested
-   through `cleanup.Cleanups`, which the chat reaches as `CorePort.cleanup` (see "Cleaning `state.json`").
-8. It sets `StateStore.onSessionsChange` and, for a chat that has a session index
-   (`ChatProvider.index`), asks for the first one.
-9. It starts the chat (`ChatProvider.start`, given the `Inbound`), which opens the chat's connection. Once
+   `cleanup.CLEAN_EVERY_SECONDS` until a stop begins (`daemon.cleanEvery`).
+8. It starts the chat (`ChatProvider.start`, given the `Inbound`), which opens the chat's connection. Once
    connected, the daemon rewrites the message a restart left (`notices.rewriteRestartNotice`), if one was kept.
    For a chat that holds a thread's title apart from its messages (`ChatProvider.publishTitle`), it also
    gives it the titles not given yet (`title.publishTitles`), beside the run.
@@ -65,7 +61,7 @@ working credential and a restart.
 
 Logs are lines on standard error (`log.getLogger`), which the LaunchAgent writes to
 `~/Library/Logs/pardner/pardner.log` (`~/Library/Logs/pardner/<name>.log` for a named instance). A line reads `<time> <LEVEL> <name>: <message>`, the time
-local, the name that of the module (`pardner.core.state`); lines below `INFO` are not written, and
+local, the name that of the module (`pardner.core.cleanup`); lines below `INFO` are not written, and
 nothing in `src` calls `log.setLevel`, the only way to lower the threshold. A line carries ids, counts and error names, never the
 text of a prompt or of a reply. A chat's libraries are given loggers that never write their own
 text, since it can quote a message; the daemon logs the states of the connection itself.
@@ -153,8 +149,7 @@ close, would wait in the outbox until the next start. A daemon that died instead
 start, from the settings its own messages carry (`ChatInbound.planLost`). After that the daemon
 stops the chat (`ChatProvider.stop`: the provider closes its connection and tells its listeners it
 is stopping), closes
-every session, all together (`SessionManager.closeAll`), closes the chat (`ChatProvider.close`: a provider with a
-session index publishes it a last time), closes the agent
+every session, all together (`SessionManager.closeAll`), closes the chat (`ChatProvider.close`), closes the agent
 (`AgentBackend.close`: Claude ends its usage probe) and releases the lock. A step that fails is
 logged and the rest still runs.
 
@@ -189,7 +184,7 @@ flows end silently (`Talk.stopped`), the provider's listeners refuse, and nothin
 prompt or deletes a request. From the
 first line of `SessionManager.closeAll` the manager hands out no session (`get` answers null),
 and `open`, `resume`, `bind` and `unbind` throw `SessionClosed` before they read or write `state.json`;
-`release` answers false. A session started then would never be closed, and with the real back end
+`holdGone` and `holdDeleted` answer false. A session started then would never be closed, and with the real back end
 its Claude Code process would keep Node alive after the lock was released. Once `daemon.run` has
 returned, `daemon.main` ends the process with the code `run` gave. Node would otherwise stay alive
 while anything holds its event loop, and a chat's connection can do that after a stop, with the lock already free. A shutdown that completes

@@ -5,12 +5,10 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FormWindow } from "../../form/form-window.tsx";
-import { useDoor } from "../../form/frame.ts";
+import { useFormScreen } from "../../form/frame.ts";
 import type { Form } from "../../form/types.ts";
-import { Avatar } from "../../shared/avatar.tsx";
-import { botPictures } from "../../shared/reading/naming.ts";
+import { BotTitle } from "../setup/bot-title.tsx";
 import { StartPickers } from "../setup/pickers.tsx";
-import { useOpenWorld } from "../setup/world.ts";
 import { startView } from "./model.ts";
 import { startRun } from "./run.ts";
 import "../setup/setup.css";
@@ -20,11 +18,10 @@ const NOTE = "The channel's defaults stay.";
 
 /** The window's content for `form`, with a run of its own for as long as it is open. */
 export function NewThread({ form }: { form: Extract<Form, { is: "start" }> }) {
-  const door = useDoor();
-  const openScreenWorld = useOpenWorld();
+  const screen = useFormScreen();
   const [{ world, run }] = useState(() => {
-    const world = openScreenWorld();
-    return { world, run: startRun(form, { host: door, world }) };
+    const world = screen.openWorld();
+    return { world, run: startRun(form, { host: screen.host, world }) };
   });
   useEffect(() => run.stop, [run]);
   const state = useSyncExternalStore(run.subscribe, run.snapshot);
@@ -48,17 +45,7 @@ export function NewThread({ form }: { form: Extract<Form, { is: "start" }> }) {
     <FormWindow
       className="pd-setup"
       windowTitle="Send Message"
-      title={
-        <>
-          <Avatar
-            name={view.markName}
-            pictures={botPictures(form.bot, seen.reading)}
-            bot
-            size={24}
-          />
-          <span>{view.title}</span>
-        </>
-      }
+      title={<BotTitle view={view} bot={form.bot} reading={seen.reading} title={view.title} />}
       button="Send"
       buttonLabel="Send"
       cancel

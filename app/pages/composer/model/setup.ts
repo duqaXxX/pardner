@@ -4,7 +4,7 @@
  * of the answers. The hold, put back and send of the held message are the main process's (plan 5.6).
  */
 import { startsThread } from "../../../composer-rules.ts";
-import type { ChannelsState, DevicesState } from "../../../host-interface.ts";
+import type { DevicesState } from "../../../host-interface.ts";
 import { shownInProse, startsWithAlone } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
@@ -29,7 +29,7 @@ export const needsSetup = (reading: ReadingState, channel: Hex, bot: Hex): boole
  */
 export const canBind = (
   devices: DevicesState | undefined,
-  channels: Pick<ChannelsState, "faulted"> | undefined,
+  channels: { readonly faulted: readonly string[] } | undefined,
   channel: Hex,
 ): boolean => (devices?.rows.length ?? 0) > 0 && !channels?.faulted.includes(channel);
 

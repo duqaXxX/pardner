@@ -2,8 +2,10 @@
  * The sidebar's usage boxes (visual pass, #174): the listed bots grouped by the login they run under, one box per account, each with its
  * 5-hour and 7-day windows. The words are the app's own; the numbers are the newest `usage` the bots of the account wrote.
  */
+
+import { formatUntil } from "../../../../src/text.ts";
 import type { Hex } from "./ids.ts";
-import { formatUntil, loginEnd, type SessionUsage } from "./session-text.ts";
+import { loginEnd, type SessionUsage } from "./session-text.ts";
 
 /** One box of the sidebar: an account, or a bot that has no login to share. */
 export interface UsageBox {

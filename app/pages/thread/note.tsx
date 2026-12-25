@@ -16,16 +16,17 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type ChannelsState, type HostApi, MAX_NOTE, type Sent } from "../../host-interface.ts";
+import { MAX_NOTE } from "../../../src/protocol/fields.ts";
+import type { ChannelsState, HostApi, Sent } from "../../host-interface.ts";
 import { createField, type Field } from "../composer/field/field.ts";
 import type { Doc } from "../composer/field/model.ts";
 import type { FieldView } from "../composer/view/field-part.ts";
 import { FormattingRow } from "../composer/view/formatting-row.tsx";
 import { Button } from "../shared/components/button.tsx";
+import { Info } from "../shared/icons.tsx";
 import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
-import { Info } from "../sidebar/icons.tsx";
 import {
   commitOf,
   type NoteOpen,
@@ -323,7 +324,7 @@ function useNoteField(
       editable: () => !latest.current.locked,
     });
     const box = element.querySelector(".pd-field");
-    box?.classList.add("pd-note-field", "scroll");
+    box?.classList.add("pd-input", "pd-note-field", "scroll");
     box?.setAttribute("aria-label", "Note text");
     field.current = made;
     held.current = undefined;

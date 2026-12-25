@@ -89,7 +89,7 @@ test("a pasted picture with no name is named for its own bytes, and bytes of no 
 
 interface Read {
   notices: string[];
-  attached: { name: string; type: string; thumbnail: number; icon?: string; sniff: number[] }[];
+  attached: { name: string; type: string; thumbnail: number; sniff: number[] }[];
 }
 const readFile = (name: string, bytes: number[], type = "") =>
   page.eval<Read>(`readFile(${literal(name)}, ${literal(bytes)}, ${literal(type)}, false)`);
@@ -131,7 +131,7 @@ const BMP = [
   ...Array.from({ length: 16 }, (_, i) => (i % 8 < 6 ? 200 : 0)),
 ];
 
-test("a TIFF and a HEIC that Chromium cannot decode go as files with an image icon, by their extension", async () => {
+test("a TIFF and a HEIC that Chromium cannot decode go as files of their type with no thumbnail, by their extension", async () => {
   for (const [name, bytes, type] of [
     ["scan.tiff", TIFF, "image/tiff"],
     ["IMG_0001.HEIC", HEIC, "image/heic"],
@@ -139,19 +139,19 @@ test("a TIFF and a HEIC that Chromium cannot decode go as files with an image ic
     const out = await readFile(name, bytes);
     assert.deepEqual(out.notices, [], name);
     assert.deepEqual(
-      out.attached.map(({ name: n, type: t, thumbnail, icon }) => ({ n, t, thumbnail, icon })),
-      [{ n: name, t: type, thumbnail: 0, icon: "image" }],
+      out.attached.map(({ name: n, type: t, thumbnail }) => ({ n, t, thumbnail })),
+      [{ n: name, t: type, thumbnail: 0 }],
       name,
     );
   }
 });
 
-test("an SVG, which has no size of its own for a bitmap, goes as a file with an image icon", async () => {
+test("an SVG, which has no size of its own for a bitmap, goes as a file of its type with no thumbnail", async () => {
   const out = await readFile("logo.svg", SVG);
   assert.deepEqual(out.notices, []);
   assert.deepEqual(
-    out.attached.map(({ name, type, thumbnail, icon }) => ({ name, type, thumbnail, icon })),
-    [{ name: "logo.svg", type: "image/svg+xml", thumbnail: 0, icon: "image" }],
+    out.attached.map(({ name, type, thumbnail }) => ({ name, type, thumbnail })),
+    [{ name: "logo.svg", type: "image/svg+xml", thumbnail: 0 }],
   );
 });
 

@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { changedSince } from "../../../src/core/files/changed.ts";
+import { changedParts } from "../../../src/core/files/changed.ts";
 import { projectFiles } from "../../../src/core/files/listing.ts";
 import { git, gitInit } from "../../support/git-layouts.ts";
 import { repositoryAt } from "../../support/repositories.ts";
@@ -58,6 +58,7 @@ test("without a start only what is not committed is changed", async () => {
   writeFileSync(join(folder, "kept.py"), "changed\n");
   write(folder, "new.py");
   const repository = await repositoryAt(folder);
-  const found = await changedSince(repository as NonNullable<typeof repository>, folder, null);
-  assert.deepEqual(found?.toSorted(), ["kept.py", "new.py"]);
+  const found = await changedParts(repository as NonNullable<typeof repository>, folder, null);
+  assert.deepEqual(found?.uncommitted.toSorted(), ["kept.py", "new.py"]);
+  assert.deepEqual(found?.committed, []);
 });

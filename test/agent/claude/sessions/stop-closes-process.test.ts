@@ -84,7 +84,7 @@ async function running(
   )({ turns: [first] }, { turns: [resumed(lost, recordedSession(first))] });
   const session = h.session();
   await (await session.submit("launch it")).done.wait();
-  await h.until(() => session.stillRunning !== "");
+  await h.until(() => session.runningKinds !== "");
   const client = h.clients[0];
   assert.ok(client !== undefined);
   return { h, session, first: client };
@@ -495,15 +495,14 @@ test("a move to the terminal during a turn ends the background work of the repli
   const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [first, second] });
   const session = h.session();
   await (await session.submit("launch it")).done.wait();
-  await h.until(() => session.stillRunning !== "");
+  await h.until(() => session.runningKinds !== "");
   const agent = cardLines(h).find((line) => line.includes("Agent"));
   assert.ok(agent?.startsWith("[in_progress]"), `the agent runs: ${agent}`);
   await session.submit("go on");
   await h.until(() => session.busy && h.clients[0] !== undefined);
   assert.equal(await session.moveToTerminal(), "cut");
   await h.idle();
-  assert.equal(session.stillRunning, "", "no task is left running");
-  assert.equal(session.runningKinds, "");
+  assert.equal(session.runningKinds, "", "no task is left running");
   // Closed `Stopped`, not ended on its own: `complete` alone holds for both.
   const closed = h.room
     .calls("task")

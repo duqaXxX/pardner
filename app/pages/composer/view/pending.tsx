@@ -5,13 +5,13 @@
  */
 import { useEffect, useMemo } from "react";
 import { Avatar } from "../../shared/avatar.tsx";
+import { Close } from "../../shared/icons.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { senderName } from "../../shared/reading/naming.ts";
 import { heldNames, pendingRows, type Row, statusWords } from "../model/rows.ts";
 import type { Controller } from "./controller.ts";
 import { type Stores, useComposer, useWorld } from "./hooks.ts";
-import { Close } from "./icons.tsx";
 import "../../shared/rows/message.css";
 import "./composer.css";
 

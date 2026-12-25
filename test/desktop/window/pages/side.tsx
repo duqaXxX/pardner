@@ -8,6 +8,7 @@ import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import type { PanelAt, SideSlots } from "../../../../app/pages/panels/column/column.tsx";
 import { PanelHead } from "../../../../app/pages/panels/column/head.tsx";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import { showAppearance } from "../../../../app/pages/shared/theme.ts";
 import { App } from "../../../../app/pages/shell/app.tsx";
 import { startShell } from "../../../../app/pages/shell/state.ts";
@@ -39,6 +40,7 @@ const slots: SideSlots = { files: standIn("files"), github: standIn("github") };
 const covered: SideSlots = { ...slots, card: <div className="stand-card">a card</div> };
 
 const shell = startShell(window.host, showAppearance);
+const texts = withTables(window.host);
 
 function Page() {
   const [card, setCard] = useState(false);
@@ -47,7 +49,11 @@ function Page() {
     addEventListener("stand-card", heard);
     return () => removeEventListener("stand-card", heard);
   }, []);
-  return <App shell={shell} slots={card ? covered : slots} />;
+  return (
+    <TextHost value={texts}>
+      <App shell={shell} slots={card ? covered : slots} />
+    </TextHost>
+  );
 }
 
 createRoot(document.getElementById("root") as HTMLElement).render(<Page />);

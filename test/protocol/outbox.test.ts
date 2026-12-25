@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
-import * as messages from "../../src/protocol/messages.ts";
+import * as kinds from "../../src/protocol/kinds.ts";
 import {
   decodeMessage,
   MAX_COUNTER,
@@ -287,12 +287,12 @@ test("a missing signing key is a result, and takes no counter", () => {
 });
 
 test("a named kind for a start sits beside the table", () => {
-  assert.equal((messages as Record<string, unknown>).KIND_START, 3);
+  assert.equal((kinds as Record<string, unknown>).KIND_START, 3);
   assert.equal(typeof (outbox as Record<string, unknown>).queue, "function");
 });
 
 test("a named kind for a build sits beside the start's", () => {
-  assert.equal((messages as Record<string, unknown>).KIND_BUILD, 12);
+  assert.equal((kinds as Record<string, unknown>).KIND_BUILD, 12);
 });
 
 test("R9: an answer the bot had not sent yet survives its restart [model]", () => {

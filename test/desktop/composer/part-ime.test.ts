@@ -68,7 +68,6 @@ class FakeField implements PartField {
   announce() {
     this.port.change({
       read: () => shows({ text: this.text, label: this.port.label()?.id }),
-      empty: this.text === "",
     });
   }
   type(text: string) {
@@ -184,7 +183,6 @@ class RealField implements PartField {
       changed: (c: any) =>
         port.change({
           read: () => ({ ...c.read(), label: port.label()?.id, caret: this.editor.caret() }),
-          empty: c.empty,
         }),
       composing: (on: boolean) => port.composing?.(on),
     } as never);

@@ -173,7 +173,7 @@ test("the question names its bot by the card's own name, the pairing label of a 
     await page.eval(
       "[...document.querySelectorAll('[data-value=restart-question] button')].map((b) => b.ariaLabel)",
     ),
-    ["Restart now: Helper", "Wait: Helper", "Cancel: Helper"],
+    ["Restart now: “Helper”", "Wait: “Helper”", "Cancel: “Helper”"],
   );
 });
 
@@ -354,17 +354,17 @@ test("Edit… opens the bot's form", async () => {
 
 test("Remove opens the same confirmation as Devices, with the bot ticked", async () => {
   await listed();
-  await button(page, "Remove “mini”");
+  await button(page, "Remove mini");
   await shows(page, "Remove devices");
   assert.deepEqual(
     await page.eval(
       "[...document.querySelectorAll('.pd-devices-choice input:checked')].map((i) => i.ariaLabel)",
     ),
-    ["Remove “mini”"],
+    ["Remove mini"],
   );
   await button(page, "Back to the bots");
   await shows(page, "Bots");
-  await button(page, "Remove “mini”");
+  await button(page, "Remove mini");
   await key(page, "Enter");
   await shows(page, "Bots");
   assert.deepEqual(await asked(page, "confirmRemoval"), [{ chosen: [id(2)], clicked: id(2) }]);

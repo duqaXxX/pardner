@@ -3,6 +3,7 @@
  * list, and the filter, the folders open and the pick of `Send to`. One for a pairing, outside the React tree: the panel unmounts when the
  * column goes back to the thread.
  */
+import { heldValue } from "../../shared/store.ts";
 import { type Exchange, type Panel, type PanelPlace, samePlace } from "../exchange/exchange.ts";
 import { type FilesRead, readFiles } from "./list.ts";
 import { FILES_WORDS } from "./words.ts";
@@ -37,35 +38,29 @@ export interface FilesModel {
 
 export function createFilesModel(exchange: Pick<Exchange, "panel">): FilesModel {
   const list = exchange.panel<FilesRead>({ word: "files", words: FILES_WORDS, read: readFiles });
-  const listeners = new Set<() => void>();
-  let kept = keptAt({ filter: "", expanded: new Set() }, undefined);
+  const kept = heldValue(keptAt({ filter: "", expanded: new Set() }, undefined));
   const put = (next: FilesKept): void => {
-    if (next === kept) return;
-    kept = next;
-    for (const listener of [...listeners]) listener();
+    if (next !== kept.get()) kept.put(next);
   };
 
   return {
     list,
-    get: () => kept,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    get: kept.get,
+    subscribe: kept.subscribe,
     follow(place, options) {
-      put(keptAt(kept, place));
+      put(keptAt(kept.get(), place));
       list.follow(place, options);
     },
     setFilter(filter) {
-      put({ ...kept, filter });
+      put({ ...kept.get(), filter });
     },
     toggle(path) {
-      const expanded = new Set(kept.expanded);
+      const expanded = new Set(kept.get().expanded);
       if (!expanded.delete(path)) expanded.add(path);
-      put({ ...kept, expanded });
+      put({ ...kept.get(), expanded });
     },
     pick(target) {
-      put({ ...kept, target });
+      put({ ...kept.get(), target });
     },
   };
 }

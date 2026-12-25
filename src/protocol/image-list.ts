@@ -1,9 +1,11 @@
 /**
  * The one reader of a message content's `images` (#585), for the bot and for the app, which add their own rules after it (the bot matches an
  * entry to a file by its digest, the app by its name). Written once so that the agent's `[Image N]` and the thumbnails' order never read the
- * same list two ways. The app's reading model takes it as the one value it may import from `src/` (`test/desktop/reading/sources.test.ts`), so it stays a
- * pure function of its arguments: no state, no console, no storage.
+ * same list two ways. The app's reading model loads it (`test/desktop/reading/sources.test.ts` lists what it may), so it stays a pure function
+ * of its arguments: no state, no console, no storage.
  */
+
+import { isRecord } from "./bytes.ts";
 
 /** An entry the list holds: `at` in the first form only, `name` when the entry has one that is a string. */
 export interface ImageEntry {
@@ -28,8 +30,8 @@ export function readImageList(value: unknown, text: string | undefined): ImageEn
   let before = -1;
   let withAt: boolean | undefined;
   for (const entry of value as unknown[]) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return undefined;
-    const { at, sha256, name } = entry as Record<string, unknown>;
+    if (!isRecord(entry)) return undefined;
+    const { at, sha256, name } = entry;
     const has = Object.hasOwn(entry, "at");
     if (withAt !== undefined && withAt !== has) return undefined;
     withAt = has;

@@ -4,6 +4,7 @@
  * component would miss it. No thread's data is here: the titles and marks are the main process's.
  */
 import type { HostApi, TabList } from "../../host-interface.ts";
+import { heldValue } from "../shared/store.ts";
 
 export interface StripStore {
   get(): TabList;
@@ -12,17 +13,7 @@ export interface StripStore {
 
 /** Starts the store on `host`; call it once, before anything is drawn. */
 export function startStrip(host: Pick<HostApi, "onTabs">): StripStore {
-  let list: TabList = { tabs: [], shown: null };
-  const listeners = new Set<() => void>();
-  host.onTabs((next) => {
-    list = next;
-    for (const listener of [...listeners]) listener();
-  });
-  return {
-    get: () => list,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
+  const list = heldValue<TabList>({ tabs: [], shown: null });
+  host.onTabs(list.put);
+  return { get: list.get, subscribe: list.subscribe };
 }

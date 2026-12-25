@@ -138,7 +138,7 @@ async function countOf(
 }
 
 /** Git's own test for binary content: a NUL byte in the first 8000 bytes. */
-export function looksBinary(content: Buffer): boolean {
+function looksBinary(content: Buffer): boolean {
   return content.subarray(0, BINARY_PROBE).includes(0);
 }
 

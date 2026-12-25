@@ -1,10 +1,12 @@
 /** A channel's name or this Mac's: one field, filled with the name now shown, and Save. */
 import { useState } from "react";
+import { codePoints } from "../../shape.ts";
+import { NAME_RULE } from "../shared/sentences.ts";
 import { ChannelName } from "./channel-name.tsx";
 import { Field } from "./field.tsx";
 import { FormWindow, useAct } from "./form-window.tsx";
 import { host } from "./host.ts";
-import { DEVICE_NAME_RULE, nameProblem } from "./sentences.ts";
+import { nameProblem } from "./sentences.ts";
 import { useReady } from "./source.ts";
 import type { Form } from "./types.ts";
 
@@ -23,7 +25,7 @@ export function Rename({ form }: { form: Extract<Form, { is: "rename" }> }) {
 
   function save() {
     // The host takes no longer name than the protocol does, and would refuse the request whole.
-    if (what === "device" && [...text].length > 64) return act.say(DEVICE_NAME_RULE);
+    if (what === "device" && !codePoints(64).is(text)) return act.say(NAME_RULE);
     act.run(async () => nameProblem(await host.setName({ what, target, text }), what));
   }
 

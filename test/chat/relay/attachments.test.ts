@@ -22,7 +22,6 @@ import { type TestContext, test } from "node:test";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
 import {
   attach as attachWith,
-  FILE_LIMIT,
   imagePositions,
   imageSize,
   imagesRefusal as imagesRefusalWith,
@@ -37,6 +36,7 @@ import {
   savedName,
   sweepEvery,
 } from "../../../src/chat/relay/attachments.ts";
+import { MAX_BLOB } from "../../../src/protocol/files.ts";
 import type { MessageFile } from "../../../src/protocol/messages.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import { IMAGE_LIMITS } from "../../support/image-limits.ts";
@@ -229,7 +229,7 @@ const IMAGE_REFUSALS: [string, string, () => Uint8Array, RegExp][] = [
     "size that reads larger in megabytes",
     "image/png",
     () => new Uint8Array(8_000_000),
-    /^is 7\.6MB, over the 7\.2MB the bot accepts for an image$/,
+    /^is 7\.6 MB, over the 7\.2 MB the bot accepts for an image$/,
   ],
   [
     "side",
@@ -324,12 +324,12 @@ test("a declared type outside image/* is a file in the refusal, the total and th
 
 test("a file past the limit is refused", () => {
   assert.equal(
-    refusal("text/plain", new Uint8Array(FILE_LIMIT + 1)),
+    refusal("text/plain", new Uint8Array(MAX_BLOB + 1)),
     "is 104,857,601 bytes, over the 104,857,600 bytes limit for a file",
   );
   assert.equal(
-    refusal("text/plain", new Uint8Array(FILE_LIMIT + 1024 * 1024)),
-    "is 101.0MB, over the 100.0MB limit for a file",
+    refusal("text/plain", new Uint8Array(MAX_BLOB + 1024 * 1024)),
+    "is 101 MB, over the 100 MB limit for a file",
   );
 });
 
@@ -400,14 +400,14 @@ test("a message takes at most ten images and fifteen megabytes", () => {
   const big = { type: "image/png", bytes: new Uint8Array(IMAGE_LIMIT) };
   assert.equal(
     imagesRefusal([big, big, big]),
-    `Nothing was sent to the bot: its images total 21.5MB, over the ${(IMAGES_LIMIT / 1024 / 1024).toFixed(1)}MB one message takes.`,
+    "Nothing was sent to the bot: its images total 21.5 MB, over the 15 MB one message takes.",
   );
   const edge = { type: "image/png", bytes: new Uint8Array(IMAGES_LIMIT / 2 + 1) };
   assert.equal(
     imagesRefusal([edge, { ...edge, bytes: new Uint8Array(IMAGES_LIMIT / 2) }]),
     "Nothing was sent to the bot: its images total 15,728,641 bytes, over the 15,728,640 bytes one message takes.",
   );
-  const pdf = { type: "application/pdf", bytes: new Uint8Array(FILE_LIMIT) };
+  const pdf = { type: "application/pdf", bytes: new Uint8Array(MAX_BLOB) };
   assert.equal(imagesRefusal(Array(9).fill(pdf)), null, "files are paths");
 });
 

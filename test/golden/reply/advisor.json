@@ -13,7 +13,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
       "message": false,
       "name": "advisor",
@@ -35,7 +34,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
       "message": false,
       "name": "advisor",
@@ -60,7 +58,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
       "kind": "shell",
       "message": false,
@@ -87,7 +84,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
       "kind": "shell",
       "message": false,
@@ -178,7 +174,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
      "message": false,
      "name": "advisor",
@@ -200,7 +195,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "srvtoolu_01DhDTEACdzTetM9t8fazrgD",
      "message": false,
      "name": "advisor",
@@ -225,7 +219,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
      "kind": "shell",
      "message": false,
@@ -252,7 +245,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01GT1QMUSYfaGoxm46PCLWVP",
      "kind": "shell",
      "message": false,

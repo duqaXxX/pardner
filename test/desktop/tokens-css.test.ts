@@ -71,6 +71,8 @@ test("the generator refuses what would write a wrong or an unsafe stylesheet", (
   refuses(null, /an object/);
   refuses({ ...SAMPLE, fonts: {} }, /unknown group "fonts"/);
   refuses({ colors: {}, radii: {} }, /no "spacing" group/);
+  refuses(only({ colors: [] }), /no "colors" group/);
+  refuses(only({ radii: [] }), /no "radii" group/);
   refuses(only({ colors: { "a b": COLOR } }), /key "a b"/);
   refuses(only({ colors: { "a}b": COLOR } }), /key "a}b"/);
   refuses(only({ colors: { Bg: COLOR } }), /key "Bg"/);

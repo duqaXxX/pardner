@@ -9,16 +9,17 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { WindowKind } from "../../../app/host-interface.ts";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { tempDirSync } from "../../support/temp.ts";
-import { HOST_METHODS } from "../fake-host.ts";
+import { hostNames } from "../fake-host.ts";
 import { testPages } from "./pages.ts";
 import { quietData } from "./quiet.ts";
 import { finish, launch, runScenario, startScenario } from "./run.ts";
 
 const DESKTOP = join(import.meta.dirname, "..", "..", "..", "desktop");
 
-test("the app's own window: the built page, a locked-down engine, the contract's methods", async () => {
+test("the app's own window: the built page, a locked-down engine, the main window's methods", async () => {
   const outcome = await runScenario({ name: "live-state" });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   const live = outcome.result as {
@@ -56,9 +57,8 @@ test("the app's own window: the built page, a locked-down engine, the contract's
     [live.page.require, live.page.process, live.page.Buffer],
     ["undefined", "undefined", "undefined"],
   );
-  // `window.host` is the contract's methods and nothing else: no generic call, no Electron.
-  assert.deepEqual(live.page.host.sort(), [...HOST_METHODS].sort());
-  assert.equal(typeof live.info.name, "string");
+  // `window.host` is the main window's messages and nothing else: no generic call, no Electron.
+  assert.deepEqual(live.page.host.sort(), hostNames("main").sort());
   assert.equal(typeof live.info.version, "string");
   // The real main process answers the computer's name through the real router and preload.
   assert.equal(typeof live.info.computerName, "string");
@@ -75,11 +75,39 @@ test("the app's own window: the built page, a locked-down engine, the contract's
   );
 });
 
+// How many names `window.host` holds in each window, its methods and its events (#696). Every window of the Mac held the whole
+// contract before, 121 names; a number that grows is a right a window gained.
+const NAMES: Record<WindowKind, number> = {
+  main: 79,
+  thread: 44,
+  phone: 42,
+  settings: 30,
+  composer: 26,
+  form: 22,
+  "menu-panel": 19,
+  issue: 14,
+  file: 11,
+  table: 7,
+  "thread-frame": 7,
+  reply: 6,
+};
+
+test("each window's page holds its own kind's messages and no other", async () => {
+  const outcome = await runScenario({ name: "window-hosts" });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  const live = outcome.result as Record<WindowKind, string[]>;
+  assert.deepEqual(Object.keys(live).sort(), Object.keys(NAMES).sort());
+  for (const [kind, names] of Object.entries(live) as [WindowKind, string[]][]) {
+    assert.deepEqual(names.sort(), hostNames(kind).sort(), kind);
+    assert.equal(names.length, NAMES[kind], kind);
+  }
+});
+
 test("a message from a page that is not the app's is refused by the main process", async () => {
   const outcome = await runScenario({ name: "ipc-refusal" });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   const { answer, hasHost } = outcome.result as { answer: Record<string, string>; hasHost: string };
-  assert.equal(hasHost, "object", "the page had the method to call");
+  assert.equal(hasHost, "undefined", "the preload exposes nothing to an origin of no kind");
   assert.match(answer.refused ?? JSON.stringify(answer), /refused: app:info/);
   assert.equal(answer.ok, undefined);
 });

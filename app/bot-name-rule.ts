@@ -6,6 +6,9 @@
  * no brand check: it is no name.
  */
 
+import { hiddenInName } from "../src/protocol/name-rule.ts";
+import { trimEnds } from "../src/text.ts";
+
 /** The agent's brand words, which no bot's name may hold (`test/agent/claude/brand.test.ts` compares the two lists). */
 export const BRAND = ["Claude Code"];
 const NAME_LIMIT = 32;
@@ -15,29 +18,9 @@ export const NAME_RULE =
   "Use 1 to 32 characters, with no @, no hidden character and no space at either end.";
 export const DESCRIPTION_RULE = "Use one line of up to 120 characters, with no hidden character.";
 
-// The control, format and line or paragraph separator categories, and a lone surrogate.
+// The control, format and line or paragraph separator categories, and a lone surrogate: stricter than the protocol's `hiddenInName`,
+// which adds the other code points that render as nothing.
 const REFUSED = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
-// The code points that render as nothing, as the protocol lists them (`hiddenInName` of
-// `src/protocol/name-rule.ts`): written, not asked of the engine's tables.
-const INVISIBLE: readonly (readonly [number, number])[] = [
-  [0x00ad, 0x00ad],
-  [0x034f, 0x034f],
-  [0x061c, 0x061c],
-  [0x115f, 0x1160],
-  [0x17b4, 0x17b5],
-  [0x180b, 0x180f],
-  [0x200b, 0x200f],
-  [0x202a, 0x202e],
-  [0x2060, 0x206f],
-  [0x3164, 0x3164],
-  [0xfe00, 0xfe0f],
-  [0xfeff, 0xfeff],
-  [0xffa0, 0xffa0],
-  [0xfff0, 0xfffb],
-  [0x1bca0, 0x1bca3],
-  [0x1d173, 0x1d17a],
-  [0xe0000, 0xe0fff],
-];
 const SPACE = /\p{White_Space}/u;
 
 /**
@@ -45,13 +28,7 @@ const SPACE = /\p{White_Space}/u;
  * the name it looks like, then trimmed of white space.
  */
 export function composed(text: string): string {
-  const whole = text.normalize("NFC");
-  // Walked from each end: a pattern anchored at the end costs the square of a long run of spaces.
-  let start = 0;
-  let end = whole.length;
-  while (start < end && SPACE.test(whole.charAt(start))) start++;
-  while (end > start && SPACE.test(whole.charAt(end - 1))) end--;
-  return whole.slice(start, end);
+  return trimEnds(text.normalize("NFC"), SPACE);
 }
 
 function fits(text: string, most: number): boolean {
@@ -59,8 +36,7 @@ function fits(text: string, most: number): boolean {
   let count = 0;
   for (const character of text) {
     const point = character.codePointAt(0) as number;
-    if (++count > most || REFUSED.test(character)) return false;
-    if (INVISIBLE.some(([from, to]) => point >= from && point <= to)) return false;
+    if (++count > most || REFUSED.test(character) || hiddenInName(point)) return false;
   }
   return true;
 }

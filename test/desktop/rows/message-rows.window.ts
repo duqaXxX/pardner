@@ -6,9 +6,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { type Message, readMessage } from "../../../app/pages/shared/reading/message.ts";
-import { mention } from "../../../app/pages/shared/reading/naming.ts";
+import { isBot, mention } from "../../../app/pages/shared/reading/naming.ts";
 import { emptyReading, setOwn } from "../../../app/pages/shared/reading/reading.ts";
-import { isBot } from "../../../app/pages/shared/rows/grouping.ts";
 import { fileView, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import { computed, problems } from "../window/components.ts";
 import { literal, type Page } from "../window/page-driver.ts";
@@ -35,11 +34,18 @@ const botText = (markdown: string, more: Partial<ViewOptions> = {}) =>
 /** A row's data, with a person's defaults. */
 const person = (text: string, row: object = {}) => ({
   is: "message",
-  row: { message: prompt(text), name: "alice", bot: false, mention: "@mini", ...row },
+  row: {
+    message: prompt(text),
+    name: "alice",
+    markName: "alice",
+    bot: false,
+    mention: "@mini",
+    ...row,
+  },
 });
 const bot = (read: Message, row: object = {}) => ({
   is: "message",
-  row: { message: read, name: "mini", bot: true, ...row },
+  row: { message: read, name: "mini", markName: "mini", bot: true, ...row },
 });
 
 /** The left of each line of text in the first element of `selector`, top to bottom. */
@@ -106,6 +112,16 @@ test("only a bot with a description, on a message with a head, opens a card", as
   assert.equal(await count(page, "button.pd-who"), 2, "the mark and the name");
   assert.equal(await count(page, "bdi.pd-msg-name"), 2);
   assert.deepEqual(await problems(page), []);
+});
+
+test("a mark takes its initial from the bare name beside the drawn one, on the card under it too", async () => {
+  const description = "Writes docs.";
+  const named = { name: "\u201cstudio\u201d", markName: "studio", description };
+  await draw(page, [bot(botText("hi"), named)]);
+  assert.equal(await page.text(".pd-avatar"), "S");
+  await page.click("button.pd-msg-name");
+  await page.until(`document.querySelector(".pd-who-card .pd-avatar") !== null`);
+  assert.equal(await page.text(".pd-who-card .pd-avatar"), "S");
 });
 
 test("a person's mark is a circle and a bot's a rounded square in the agent's colours, a bot with no profile too", async () => {

@@ -763,6 +763,23 @@ test("service list shows every pardner plist: instance, state, copy and version"
   );
 });
 
+test("service list orders the instances with their numbers as numbers, a tie by the name itself", (t) => {
+  const path = home(t);
+  const release = copyIn(path, "0.1.1");
+  agents(path, ["local.pardner.mac10.plist", "local.pardner.mac02.plist"]);
+  // `mac2` has no plist left, so it is read before the two that have one.
+  const run = listingRun("PID\tStatus\tLabel\n7\t0\tlocal.pardner.mac2\n", {
+    "local.pardner.mac10.plist": { stdout: converted(release.main, ["--instance", "mac10"]) },
+    "local.pardner.mac02.plist": { stdout: converted(release.main, ["--instance", "mac02"]) },
+  });
+  const report = manager(path, run).list();
+  assert.equal(report.code, 0);
+  assert.deepEqual(
+    cells(report.out).map((row) => row[0]),
+    ["INSTANCE", "mac02", "mac2", "mac10"],
+  );
+});
+
 /** The cells of the table `service list` prints: two spaces or more between columns. */
 function cells(lines: readonly string[]): string[][] {
   return lines.map((line) => line.split(/ {2,}/));

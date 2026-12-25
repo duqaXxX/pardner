@@ -4,10 +4,10 @@
  */
 import type { DevicesState } from "../../../host-interface.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
+import { isActiveBot } from "../../shared/presence.ts";
 import { sessions } from "../../shared/reading/derived.ts";
 import { threadTitle } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import { isActiveBot } from "./send.ts";
 
 export interface Target {
   /** The thread's key. */
@@ -23,7 +23,7 @@ export function panelTargets(
   bot: string,
 ): Target[] {
   const read = reading.channels.get(channel);
-  if (!read || !isActiveBot({ devices }, bot)) return [];
+  if (!read || !isActiveBot(devices, bot)) return [];
   return sessions(read)
     .filter((thread) => thread.bot === bot)
     .map((thread) => ({ key: thread.key, title: shownInProse(threadTitle(thread)) || "Thread" }));

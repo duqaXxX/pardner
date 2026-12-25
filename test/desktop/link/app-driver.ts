@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { tempDirSync } from "../../support/temp.ts";
+import { literal } from "../window/page-driver.ts";
 import { startScenario } from "../window/run.ts";
 import { decode, encode } from "../window/wire.ts";
 import { pageSide, RECORD } from "./page-side.ts";
@@ -82,11 +83,21 @@ export function openApp(t: TestContext, userData?: string) {
       child.stdin?.write(`${encode({ id: last, op, args })}\n`);
     });
 
+  const page = pageSide(<T>(expression: string) => send<T>("eval", expression));
   return {
-    ...pageSide(<T>(expression: string) => send<T>("eval", expression)),
+    ...page,
     userData: run.userData,
     /** Runs `expression` in the Settings window, which the main window's page asked for. */
     inSettings: <T>(expression: string) => send<T>("settings", expression),
+    /**
+     * Calls `host.<method>` in the Settings window, asked for first: the devices and a paired Mac's relay address are its to
+     * change, and the main window may not.
+     */
+    async callSettings<T = unknown>(method: string, argument?: unknown): Promise<T> {
+      await page.call("openWindow", { content: { kind: "settings" } });
+      const given = argument === undefined ? "" : literal(argument);
+      return send<T>("settings", `host.${method}(${given})`);
+    },
     /** The app's notifications, as its fake maker holds them (`link-drive.ts`). */
     notices: () => send<Notices>("notices"),
     /** The text of the menu bar's hidden panel, empty until its page has loaded. */

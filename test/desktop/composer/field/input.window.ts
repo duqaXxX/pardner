@@ -21,7 +21,7 @@ after(() => page.close());
 type Config = Record<string, unknown>;
 interface Seen {
   keys: { key: string; shift: boolean; meta: boolean; repeat: boolean; empty: boolean }[];
-  changes: { text: string; label?: string; empty: boolean }[];
+  changes: { text: string; label?: string }[];
   files: string[];
   moves: number;
   composing: boolean[];
@@ -203,12 +203,12 @@ test("Command-B at a caret tells the card the tools changed, and Command-Shift-B
   assert.deepEqual(await page.eval("cf.field().state().active"), ["strong", "block:p"]);
 });
 
-test("an edit tells the card whether the field is blank, and what it reads is the draft", async () => {
+test("an edit tells the card, and what it reads is the draft", async () => {
   await mount();
   await page.type("a");
-  assert.equal((await seen()).changes.at(-1)?.empty, false);
+  assert.equal((await seen()).changes.at(-1)?.text, "a");
   await page.press("Backspace");
-  assert.equal((await seen()).changes.at(-1)?.empty, true);
+  assert.equal((await seen()).changes.at(-1)?.text, "");
 });
 
 test("Command-B on a selection makes it bold in the Markdown", async () => {
@@ -555,7 +555,10 @@ test("a draft is given as the card holds it: restored reads Markdown, typed does
   await page.eval("cf.field().setDraft({ text: '**b**!' }, true); true");
   assert.equal(await page.eval("document.querySelectorAll('.pd-field strong').length"), 0);
   assert.equal(await text(), "**b**!");
-  assert.equal((await page.eval<{ canUndo: boolean }>("cf.field().state()")).canUndo, false);
+  // A draft given is no edit of the person's: there is no step for an undo to take back.
+  await page.eval("cf.field().focus(); true");
+  await page.press("z", ["meta"]);
+  assert.equal(await text(), "**b**!");
 });
 
 test("an empty field says its words by a class and an attribute, never as text, and the bot's guess takes their place", async () => {

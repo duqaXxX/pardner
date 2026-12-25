@@ -8,30 +8,21 @@ import type { HostApi } from "../../host-interface.ts";
 import type { Offered, Panel, Side } from "../panels/column/side.ts";
 import { type ChannelFacts, channelFacts } from "../settings/channel-model.ts";
 import { Button } from "../shared/components/button.tsx";
+import { Ellipsis, FilesPanel, GithubPanel } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { FactsLine } from "../shared/usage/fact-values.tsx";
 import { RESULTS_BACK } from "../shell/search/words.ts";
-import { Ellipsis } from "../sidebar/icons.tsx";
 import { headerMenu } from "../sidebar/model/menus.ts";
 import { type Filter, StatusFilter } from "./status-filter.tsx";
 import "./header.css";
 
-const PANELS: readonly { panel: Panel; label: string; glyph: string }[] = [
-  {
-    panel: "files",
-    label: "Files on the bot machine",
-    glyph: "M1.8 12.6V3.8h4.4l1.5 1.7h6.5v7.1Z",
-  },
-  {
-    panel: "github",
-    label: "GitHub pull requests, issues and commits",
-    glyph:
-      "M4 5.4v5.2M12 10.6V6a2 2 0 0 0-2-2H8.6M10 2 8 4l2 2M2.5 3.9a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M2.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
-  },
-];
+const PANELS = [
+  { panel: "files", label: "Files on the bot machine", Glyph: FilesPanel },
+  { panel: "github", label: "GitHub pull requests, issues and commits", Glyph: GithubPanel },
+] as const;
 
 export function ChannelHeader({
   channel,
@@ -101,14 +92,14 @@ export function ChannelHeader({
           {RESULTS_BACK}
         </button>
       )}
-      <h1>
+      <h1 className="pd-one-line">
         #<bdi>{name}</bdi>
       </h1>
-      <span className="pd-channel-facts" title={title}>
+      <span className="pd-channel-facts pd-one-line" title={title}>
         <FactsLine text={text} lead={lead} values={values} />
       </span>
       <StatusFilter channel={channel} reading={reading} filter={filter} />
-      {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, glyph }) => (
+      {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, Glyph }) => (
         <Button
           key={panel}
           kind="icon"
@@ -117,16 +108,7 @@ export function ChannelHeader({
           aria-pressed={shown === panel}
           onClick={() => onPanel(panel)}
         >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <path
-              d={glyph}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <Glyph size={16} stroke={1.5} />
         </Button>
       ))}
       <Button
@@ -135,7 +117,7 @@ export function ChannelHeader({
         aria-haspopup="menu"
         onClick={() => void actions()}
       >
-        <Ellipsis side={16} />
+        <Ellipsis size={16} />
       </Button>
     </div>
   );

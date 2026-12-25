@@ -16,7 +16,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01P24zAVmj8jzZshmnA3vd6n",
       "message": false,
       "name": "AskUserQuestion",
@@ -403,7 +402,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01P24zAVmj8jzZshmnA3vd6n",
      "message": false,
      "name": "AskUserQuestion",

@@ -86,9 +86,6 @@ export const TOOLS: ToolVocabulary = Object.freeze({
   previews: Object.freeze({ Edit: "Update", Write: "Write" }),
   askers: Object.freeze(["AskUserQuestion"]),
   launchers: Object.freeze(["Agent"]),
-  // A command that exits with an error was seen counted in `ran 4 shell commands` (captured on
-  // Claude Code 2.1.296, 2026-10-13). No other tool's failure was captured.
-  failsCounted: Object.freeze(["Bash"]),
   // A command's running line reads its description (`Sleeping 20 seconds then printing
   // marker`), with the command itself under it.
   described: Object.freeze({ Bash: "description" }),

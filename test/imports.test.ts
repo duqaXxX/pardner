@@ -156,10 +156,10 @@ export function refusal(file: string, specifier: string): string | null {
 
 // What the link may import of the repository, beside its own files (P1 design 2.1): the contract with
 // the pages and the main process, the pure helpers of `app/`, the folders of `src/` the app shares with
-// the bot and runs on any JavaScript host, and `src/values.ts`, which imports nothing and which any
-// layer may use.
+// the bot and runs on any JavaScript host, and `src/values.ts`, `src/serial.ts` and
+// `src/relay-address.ts`, which import nothing and which any layer may use.
 const LINK_MAY =
-  /^(app\/link\/|app\/(codec|host-interface|ipv6|join-code|link-wire|recovery-text|same-value|utf8)\.ts$|src\/(protocol|platform-js)\/|src\/values\.ts$)/;
+  /^(app\/link\/|app\/(codec|host-interface|join-code|link-wire|message-content|recovery-text|same-value|utf8)\.ts$|src\/(protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
 
 /** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -168,7 +168,7 @@ export function linkRefusal(file: string, specifier: string): string | null {
   const target = posix.normalize(posix.join(posix.dirname(file), specifier));
   return LINK_MAY.test(target)
     ? null
-    : "the link imports its own files, the contract, the pure helpers, the shared folders of src and src/values.ts alone";
+    : "the link imports its own files, the contract, the pure helpers, the shared folders of src, src/relay-address.ts, src/serial.ts and src/values.ts alone";
 }
 
 // The link's process on the Mac (`desktop/link-node/`) is Node under the link and nothing of
@@ -341,7 +341,7 @@ test("the agent module, the seams and a chat provider keep to what they may impo
   assert.ok(refusal("agent/codex/session.ts", "../../chat/seam.ts"));
   assert.ok(refusal("chat/relay/app.ts", "../../core/state.ts"));
   assert.ok(refusal("chat/discord/thread.ts", "../../core/state.ts"));
-  assert.ok(refusal("chat/relay/home.ts", "../../core/port/home.ts"));
+  assert.ok(refusal("chat/relay/home.ts", "../../core/port/updates.ts"));
   assert.ok(refusal("chat/seam.ts", "../core/port.ts"));
 });
 
@@ -446,9 +446,12 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../join-code.ts",
     "../codec.ts",
     "../utf8.ts",
+    "../message-content.ts",
     "../../src/protocol/index.ts",
     "../../src/platform-js/key-store.ts",
     "../../src/values.ts",
+    "../../src/serial.ts",
+    "../../src/relay-address.ts",
   ])
     assert.equal(link(allowed), null, allowed);
   for (const refused of [
@@ -623,4 +626,9 @@ test("a relative import names its file with the .ts extension", () => {
     }
   }
   assert.deepEqual(bare, []);
+});
+
+test("the item's card imports nothing of the panel, which imports it", () => {
+  const source = readFileSync(join(SRC, "core/flows/github-item.ts"), "utf8");
+  assert.ok(!imported(source).includes("./github-panel.ts"));
 });

@@ -9,6 +9,7 @@
  */
 import { ChatError } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
+import { serial } from "../../serial.ts";
 import { errorName } from "../../values.ts";
 import type { SessionDeps } from "./deps.ts";
 
@@ -27,7 +28,7 @@ export class ThreadTitle {
   #shown: string | null = null;
   #settled = false;
   // Reads of one thread run one after another, so a slow one cannot land after a newer one.
-  #tail: Promise<void> = Promise.resolve();
+  readonly #inTurn = serial();
 
   constructor(
     deps: Pick<SessionDeps, "agent" | "chat" | "state">,
@@ -56,15 +57,12 @@ export class ThreadTitle {
    * never rejects; a turn does not await it, so a title neither delays a turn nor fails it.
    */
   refresh(): Promise<void> {
-    // Caught here as well as in `#show`: a rejected link would skip every later refresh.
-    this.#tail = this.#tail
-      .then(() => this.#show())
-      .catch((error: unknown) => {
-        logger.warning(
-          `could not show the session's title of ${this.#channel}/${this.#thread}: ${errorName(error)}`,
-        );
-      });
-    return this.#tail;
+    // Caught here as well as in `#show`: the promise never rejects.
+    return this.#inTurn(() => this.#show()).catch((error: unknown) => {
+      logger.warning(
+        `could not show the session's title of ${this.#channel}/${this.#thread}: ${errorName(error)}`,
+      );
+    });
   }
 
   /**

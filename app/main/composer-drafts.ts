@@ -6,7 +6,8 @@
  * keys stay in the link. A panel place's draft also holds the items its panel ticked, which are written into the message it sends or
  * holds.
  *
- * A place has the draft, the sends in flight or failed (its entries) and the windows that asked for it. The draft has a generation:
+ * A place has the draft, the sends in flight or failed (its entries), the windows that asked for it and, after a bot's first message
+ * of a launch has left from it, the words of that bot's update, until they are closed or no longer true. The draft has a generation:
  * the page sets its text with the one it was told last, and a set that carries an older one is dropped, so that a late set of a
  * frame or of `pagehide` never refills a draft that a send emptied. Bytes never go back to a page: it gets names, sizes and
  * thumbnails. A file's bytes are held by one record (the draft's, then its entry's while the call is open): the release of a
@@ -16,11 +17,13 @@
  * order of arrival, and the page shows its pictures apart from the text.
  */
 
+import { SEAL_OVERHEAD } from "../../src/protocol/files.ts";
 import {
   blank,
   composedWith,
   type Entry,
   FILES_TOO_BIG,
+  HELD_FIRST,
   isCommand,
   isPicture,
   isSendable,
@@ -32,9 +35,9 @@ import {
   putBack,
   refusal,
   restoreAfterFailure,
-  SEAL,
   sameItem,
   sameSource,
+  TOO_MANY_FILES,
   UNTYPED,
   uniqueNames,
 } from "../composer-rules.ts";
@@ -61,8 +64,6 @@ import { Refusal, type Router, type Sender } from "./router.ts";
 const PLACE_GONE = "This composer is gone. Open it again to add the file.";
 const DRAFT_MOVED = "The message changed while this file was read. Add it again.";
 const refused = (name: string, line: string) => ({ is: "refused" as const, name, line });
-
-const TOO_MANY_FILES = `A message can hold ${MAX_FILES} files at most.`;
 
 /** A file of a draft or of a call in flight, with its bytes. */
 interface Held extends Piece {
@@ -103,10 +104,15 @@ interface Withheld {
   files: Held[];
 }
 
+/** A bot's update as a place holds it: what the page is told, and whether the versions known now still say it. */
+export type HeldUpdate = NonNullable<DraftState["update"]> & { stands(): boolean };
+
 interface Where {
   readonly ref: PlaceRef;
   draft: Slot;
   held?: Withheld;
+  /** The update of the bot a message from here went to (`DraftState.update`), in memory alone. */
+  update?: HeldUpdate;
   /**
    * Counts the moves of the draft's files other than the page's own `attach` and `remove`: a send, a hold, a held message given back, a
    * drop. A pick stores its files only when none happened during its reads, since a hold and its ending can both land in one read.
@@ -168,6 +174,8 @@ export interface Drafts {
    * in it) and whether it carries files; none when the draft could not be sent.
    */
   messageOf(place: PlaceRef): { text: string; files: boolean } | undefined;
+  /** Why the place's draft cannot go as a prompt with `start`, in the words the owner reads: `hold` and `sendHeld` refuse it without saying so. None for an empty one. */
+  refusalOf(place: PlaceRef, start?: StartChoice): string | undefined;
   /** The held message returns to the draft, as it was into an empty one, else in front of it; none held, no change. */
   putBack(place: PlaceRef): void;
   /** The label of the place's draft: the bot a message there is for; none for a place no call made and for a draft with no label. */
@@ -200,6 +208,10 @@ export interface Drafts {
   tick(from: Sender, arg: ArgOf<"composer:tick">): Results["composer:tick"];
   /** The panel place is about `source`: items of another bot or folder go, and `label` becomes the draft's. */
   address(from: Sender, arg: ArgOf<"composer:address">): Results["composer:address"];
+  /** The owner closed the update's words of a place. */
+  closeUpdate(from: Sender, arg: ArgOf<"composer:close-update">): Results["composer:close-update"];
+  /** The versions were told anew: the update's words that no longer stand go. */
+  judgeUpdates(): void;
   /** Drops one place, with its entries and its bytes. */
   forget(place: PlaceRef): void;
   /** Drops every place of a channel. */
@@ -274,6 +286,8 @@ export interface DraftsDeps {
   changed?(): void;
   /** The device a refusal's line names; the Mac where none. */
   device?: Device;
+  /** The update of `bot` to say, asked when a message to it has gone; none where the app updates no bot. */
+  update?(bot: string): HeldUpdate | undefined;
 }
 
 /** The store of drafts. */
@@ -325,7 +339,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     size,
     ...(thumbnail !== undefined && { thumbnail }),
   });
-  const stateOf = ({ draft, entries, held, ref }: Where): DraftState => ({
+  const stateOf = ({ draft, entries, held, ref, update }: Where): DraftState => ({
     text: draft.text,
     ...(draft.label !== undefined && { label: draft.label }),
     files: draft.files.map(fileOf),
@@ -339,6 +353,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     })),
     window: deps.windowOpen?.(ref) ?? false,
     ...(held !== undefined && { held: true as const }),
+    ...(update && { update: { bot: update.bot, words: update.words } }),
   });
   const tell = (where: Where) => {
     for (const id of where.windows)
@@ -362,6 +377,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     where.entries.length = 0;
     // A message held for a set-up goes with its place; the windows are told a draft that holds nothing.
     delete where.held;
+    delete where.update;
     tell(where);
   };
 
@@ -389,6 +405,10 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     const line = sent === undefined ? SENT_THREW : failureLine(sent, deps.device);
     if (line === undefined && sent?.is === "queued") {
       kept.entry = { ...kept.entry, phase: "queued", name: sent.name };
+      // Asked here, where every message to a bot is known to have gone, and only then: a message that went nowhere keeps the
+      // bot's notice for the next one.
+      const update = kept.entry.label === undefined ? undefined : deps.update?.(kept.entry.label);
+      if (update) where.update = update;
     } else {
       kept.entry = { ...kept.entry, phase: "failed", line: line ?? SENT_THREW };
       restore(where, kept);
@@ -404,6 +424,9 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     const seen = [...draft.files, ...more];
     return seen.length >= MAX_FILES ? TOO_MANY_FILES : refusal(piece, seen);
   };
+
+  /** The draft's text with the ticked items' lines, as the field has it. */
+  const composedOf = (draft: Slot) => composedWith(draft.text, draft.refs?.items ?? []);
 
   /** The place's call is made: its row stands for it until the link answers. The caller has already moved the files and the text into `files` and `message`. */
   function launch(
@@ -422,6 +445,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       files,
     };
     where.entries.push(kept);
+    delete where.update;
     tell(where);
     (async () => deps.send(from, message))().then(
       (sent) => answered(where, kept, sent),
@@ -429,8 +453,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     );
     // A message that goes ends the composer's own window, whichever path sent it, unless the field already holds the next one:
     // a held message goes later than its Return, and the window must not close under what is being written.
-    const { text, refs, files: waiting } = where.draft;
-    if (blank(composedWith(text, refs?.items ?? [])) && waiting.length === 0)
+    if (blank(composedOf(where.draft)) && where.draft.files.length === 0)
       deps.closeWindow?.(where.ref);
     return kept;
   }
@@ -442,7 +465,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
    */
   function readable(draft: Slot | undefined) {
     if (draft === undefined) return undefined;
-    const text = composedWith(draft.text, draft.refs?.items ?? []);
+    const text = composedOf(draft);
     const made = assemble(text, draft.files, true);
     if (made.is !== "made" || (made.files.length === 0 && blank(text))) return undefined;
     return { composed: text, text: made.text, files: made.files.length > 0 };
@@ -639,6 +662,14 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       return read && { text: read.text, files: read.files };
     },
 
+    refusalOf(place, start) {
+      const where = places.get(keyOf(place));
+      if (where === undefined) return undefined;
+      const made = assemble(composedOf(where.draft), where.draft.files, true, start);
+      if (made.is === "refused") return made.line;
+      return where.held !== undefined && readable(where.draft) ? HELD_FIRST : undefined;
+    },
+
     putBack(place) {
       const where = places.get(keyOf(place));
       if (where?.held !== undefined) giveBack(where, where.held);
@@ -652,7 +683,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const where = places.get(keyOf(place));
       const { held } = where ?? {};
       if (where === undefined || held === undefined) return false;
-      const made = assemble(held.text, held.files, true);
+      const made = assemble(held.text, held.files, true, options?.start);
       // The held message was checked when it was taken out: a refusal here is a state that moved since, and the message is not lost.
       const files =
         made.is === "made"
@@ -694,12 +725,12 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const answer: (PickedFile | Waiting)[] = [];
       const waiting = () => answer.filter((one): one is Waiting => !("is" in one));
       const sealed = (files: readonly { bytes: Uint8Array }[]) =>
-        files.reduce((sum, file) => sum + file.bytes.byteLength + SEAL, 0);
+        files.reduce((sum, file) => sum + file.bytes.byteLength + SEAL_OVERHEAD, 0);
       // The pictures answered stay whole in main and cross the IPC together, so they share the message's sealed total with the files the
       // draft holds and those the pick read, each counted as its bytes and the seal's tag, though `attach` judges the copy the page writes again.
       let answered = 0;
       const crosses = (size: number, pictures = answered, more = waiting()) =>
-        pictures + sealed(where.draft.files) + sealed(more) + size + SEAL > LIMITS.message;
+        pictures + sealed(where.draft.files) + sealed(more) + size + SEAL_OVERHEAD > LIMITS.message;
       const pieces = () => [
         ...taken,
         ...waiting().map(({ name, type, bytes }) => ({ name, type, size: bytes.byteLength })),
@@ -755,7 +786,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         }
         if (isPictureType(type)) {
           taken.push({ name, type, size: 0 });
-          answered += bytes.byteLength + SEAL;
+          answered += bytes.byteLength + SEAL_OVERHEAD;
           answer.push({ is: "picture", name, type, bytes });
           continue;
         }
@@ -844,6 +875,21 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (stale) delete draft.refs;
       if (named) draft.label = label;
       tell(where);
+    },
+
+    closeUpdate(from, { place }) {
+      const where = known(from, place);
+      if (where?.update === undefined) return;
+      delete where.update;
+      tell(where);
+    },
+
+    judgeUpdates() {
+      for (const where of places.values()) {
+        if (where.update === undefined || where.update.stands()) continue;
+        delete where.update;
+        tell(where);
+      }
     },
 
     forget: (place) => {

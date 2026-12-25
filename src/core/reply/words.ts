@@ -1,5 +1,5 @@
 /** The words a reply's lines share, whoever writes them: the renderer, the fold, a chat provider. */
-import { escaped, PY_SPACE } from "../../text.ts";
+import { escaped, longestBackticks, PY_SPACE } from "../../text.ts";
 
 export const BACKGROUND = "Running in background";
 export const STOPPED = "Stopped";
@@ -39,10 +39,7 @@ export function quoted(text: string): string {
 
 /** `value` on one line, its runs of whitespace as one space, cut with `…` past `limit` characters. */
 export function oneLine(value: string, limit: number): string {
-  const text = spaced(value);
-  // Counted in code points: an emoji is one character.
-  const chars = Array.from(text);
-  return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join("")}…`;
+  return cutAt(spaced(value), limit);
 }
 
 /** `value` cut with `…` past `limit` characters, counted in code points, its line ends kept. */
@@ -59,7 +56,7 @@ export function cutStart(value: string, limit: number): string {
 
 /** `text` as a code block whose fence is longer than any run of backticks inside, so that nothing it holds can close it. */
 export function fenced(text: string, language = ""): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const longest = longestBackticks(text);
   const fence = "`".repeat(Math.max(3, longest + 1));
   return `${fence}${language}\n${text}\n${fence}`;
 }

@@ -5,12 +5,13 @@
  *   header = L("blind-relay/1 seals") ‖ relay: B32
  *   entry  = length: u32 ‖ var(signed seal) ‖ SIG ‖ check: B32
  *
- * `length` counts the bytes after it; `check` is SHA-256 of every byte of the entry before it. A
+ * `length` and `check` are `checked.ts`'s frame. A
  * start reads the file once and drops from the first entry that is not whole, as the journal's does.
  */
 import { fstatSync, ftruncateSync } from "node:fs";
-import { bytesEqual, decode, Writer } from "../protocol/bytes.ts";
+import { decode, Writer } from "../protocol/bytes.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
+import { checked, isChecked } from "./checked.ts";
 import { fileHeader, NotWhole, readAt, replaceFile } from "./journal.ts";
 import type { Rounds } from "./round.ts";
 
@@ -23,20 +24,16 @@ export interface SealRecord {
 function parse(platform: Platform, entry: Buffer): SealRecord | null {
   const read = decode(entry, (r) => {
     r.u32();
-    return { signed: r.var(), sig: r.sig(), check: r.b32() };
+    const record = { signed: r.var(), sig: r.sig() };
+    r.b32();
+    return record;
   });
-  const whole = read.ok && bytesEqual(read.value.check, platform.sha256(entry.subarray(0, -32)));
-  return whole ? { signed: read.value.signed, sig: read.value.sig } : null;
+  return read.ok && isChecked(platform, entry) ? read.value : null;
 }
 
 /** The bytes of an entry. */
 function entry(platform: Platform, record: SealRecord): Uint8Array {
-  const body = new Writer().var(record.signed).sig(record.sig).bytes();
-  const head = new Writer()
-    .u32(body.length + 32)
-    .raw(body)
-    .bytes();
-  return Buffer.concat([head, platform.sha256(head)]);
+  return checked(platform, new Writer().var(record.signed).sig(record.sig).bytes());
 }
 
 export class SealsFile {

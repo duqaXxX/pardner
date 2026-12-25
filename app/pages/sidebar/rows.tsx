@@ -9,8 +9,8 @@ import { Counting } from "../shared/components/counting.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Badge } from "../shared/components/pill.tsx";
 import { Row } from "../shared/components/row.tsx";
+import { Ellipsis, SideChevron } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
-import { Chevron, Ellipsis } from "./icons.tsx";
 import { type MenuPoint, menuPoint } from "./keys.ts";
 
 const INDENT = 12; // per level of nested sections (`Sidebar.indent`)
@@ -130,8 +130,8 @@ export const SectionItem = memo(function SectionItem({
           aria-label={`${folded ? "Unfold" : "Fold"} ${name}`}
           onClick={() => actions.fold(id)}
         >
-          <Chevron folded={folded} />
-          <bdi className="pd-side-name">{name.toUpperCase()}</bdi>
+          <SideChevron folded={folded} />
+          <bdi className="pd-side-name pd-one-line">{name.toUpperCase()}</bdi>
         </button>
         <span className="pd-side-more">
           <Button

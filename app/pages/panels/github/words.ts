@@ -1,5 +1,5 @@
 /**
- * The words the GitHub panel says (the header's too). A bot's name is another device's text:
+ * The words the GitHub panel says. A bot's name is another device's text:
  * the caller marks it for its hidden code points.
  */
 import type { PanelWords } from "../exchange/exchange.ts";
@@ -22,11 +22,8 @@ export const GITHUB_WORDS: PanelWords = {
   unreadable: "The GitHub lists could not be read.",
   notSent: FILES_WORDS.notSent,
   restarted: (bot) => `${bot} restarted before sending the GitHub lists. Refresh to ask again.`,
-  notRead: (bot) => `${bot} could not read the request. Refresh to ask again.`,
+  notRead: FILES_WORDS.notRead,
 };
-
-/** The header's fact where there is no bot to read the lists. */
-export const NO_BOT_HERE = "No bot is set up here";
 
 /** The line that ends the issues when GitHub holds more open ones than the bot sent. */
 export const showingWords = (count: number, total: number): string =>

@@ -155,7 +155,6 @@ test("what a desktop alone has is answered without a call of the phone's host", 
   const { host, calls } = fake();
   const own = phoneHost(host, () => assert.fail("no form"));
   assert.equal(await own.popMenu({ items: [] }), null);
-  await own.versionsBanner({ bot: "c".repeat(64) });
   assert.deepEqual(await own.attach({ place: { channel: CHANNEL } } as never), {
     is: "refused",
     line: "Attachments are not available yet",

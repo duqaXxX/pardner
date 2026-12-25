@@ -10,7 +10,8 @@ import { test } from "node:test";
 import { block, doc, type Marks, run } from "../../../../app/pages/composer/field/model.ts";
 import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 import { parse } from "../../../../app/pages/shared/markdown/parse.ts";
-import { lcg, unmarked } from "./rig.ts";
+import { lcg } from "../../../support/lcg.ts";
+import { unmarked } from "./rig.ts";
 
 const PIECES = [
   "a",

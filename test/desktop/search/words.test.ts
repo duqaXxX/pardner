@@ -1,6 +1,12 @@
 /** The words of the field and its dropdown (design 2.2 to 2.4, which fixes them) and the scopes of where the window stands. Synthetic content. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+  emptyReading,
+  setBotLabels,
+  setBotNames,
+  setOwn,
+} from "../../../app/pages/shared/reading/reading.ts";
 import type { Scope, SearchState } from "../../../app/pages/shell/search/model.ts";
 import { placeOf, sameScope } from "../../../app/pages/shell/search/scope.ts";
 import {
@@ -18,6 +24,7 @@ import {
   STOPPED,
   scopeRowWords,
   searchedWords,
+  senderBots,
   senderChoices,
   showAllWords,
   statusWords,
@@ -140,6 +147,49 @@ test("the From menu's entries are told apart by their senders: bots that share a
   assert.equal(fromWords([you], own, bots), "You");
   assert.equal(fromWords([anyone], own, bots), "Anyone");
   assert.equal(fromWords([ALICE], own, bots), "You");
+});
+
+test("the From menu lists the person's bots by name, numbers as numbers, the id breaking a tie", () => {
+  const ids = [1, 2, 3, 4].map((byte) => `0${byte}`.repeat(32));
+  const [ten, two, later, earlier] = ids as [string, string, string, string];
+  const reading = setBotNames(
+    setOwn(emptyReading(), new Set(), new Set([ten, later, two, earlier])),
+    new Map([
+      [ten, "mac10"],
+      [two, "mac2"],
+      [later, "mac02"],
+      [earlier, "Mac10"],
+    ]),
+  );
+  assert.deepEqual(
+    senderBots(reading).map((bot) => [bot.name, bot.id]),
+    // `mac02` and `mac2` are one name to the order, so their ids settle it.
+    [
+      ["mac2", two],
+      ["mac02", later],
+      ["mac10", ten],
+      ["Mac10", earlier],
+    ],
+  );
+});
+
+test("the From menu names a bot known only by its pairing label in quotes, in the place its bare name has", () => {
+  const ids = [1, 2, 3].map((byte) => `0${byte}`.repeat(32));
+  const [first, second, third] = ids as [string, string, string];
+  const reading = setBotLabels(
+    setBotNames(
+      setOwn(emptyReading(), new Set(), new Set(ids)),
+      new Map([
+        [first, "a"],
+        [third, "c"],
+      ]),
+    ),
+    new Map([[second, "b-label"]]),
+  );
+  assert.deepEqual(
+    senderBots(reading).map((bot) => bot.name),
+    ["a", "\u201cb-label\u201d", "c"],
+  );
 });
 
 test("the From chip says Anyone, You or the bot's name, and the Date chip its choice", () => {

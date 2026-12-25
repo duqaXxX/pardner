@@ -1,13 +1,17 @@
 /** Values nobody typed: a parsed value and a caught error, read by what they are. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isRecord as protocolIsRecord } from "../src/protocol/bytes.ts";
 import { errorCode, errorName, isRecord, records } from "../src/values.ts";
 
 test("a record is an object that is no list and not null", () => {
-  assert.equal(isRecord({}), true);
-  assert.equal(isRecord({ type: "user" }), true);
-  for (const value of [null, undefined, [], [{}], "text", 7, true]) {
-    assert.equal(isRecord(value), false, JSON.stringify(value));
+  // The protocol imports its own files alone, and holds the same rule.
+  for (const is of [isRecord, protocolIsRecord]) {
+    assert.equal(is({}), true);
+    assert.equal(is({ type: "user" }), true);
+    for (const value of [null, undefined, [], [{}], "text", 7, true]) {
+      assert.equal(is(value), false, JSON.stringify(value));
+    }
   }
 });
 

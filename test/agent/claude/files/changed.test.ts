@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { changedSince, startCommit } from "../../../../src/core/files/changed.ts";
+import { changedParts, startCommit } from "../../../../src/core/files/changed.ts";
 import { commitAt, gitAt, gitInit } from "../../../support/git-layouts.ts";
 import { repository, scratch, started, T0 } from "./support.ts";
 
@@ -25,5 +25,8 @@ test("a linked worktree has its own start", async () => {
   assert.equal(await startCommit(found, started(T0 + 450)), third);
   // The main checkout's own log is another one: it never saw the worktree's commit.
   assert.equal(await startCommit(await repository(main), started(T0 + 450)), second);
-  assert.deepEqual(await changedSince(found, wt, second), ["c.py"]);
+  assert.deepEqual(await changedParts(found, wt, second), {
+    uncommitted: [],
+    committed: ["c.py"],
+  });
 });

@@ -5,7 +5,7 @@
  *   header  = L("blind-relay/1 journal") ‖ relay: B32
  *   record  = length: u32 ‖ position: u64 ‖ item-kind: u8 ‖ var(signed) ‖ SIG ‖ chain: B32 ‖ check: B32
  *
- * `length` counts the bytes after it; `check` is SHA-256 of every byte of the record before it. A
+ * `length` and `check` are `checked.ts`'s frame. A
  * start places each record through `place`, the function an append uses, so a start and a run
  * build the same index. An erased item's record (item-kind 5) holds its tombstone in place of
  * `var(signed) ‖ SIG`, and the `chain` it had (deletion design 3.5).
@@ -25,8 +25,10 @@ import { join } from "node:path";
 import { bytesEqual, decode, Writer } from "../protocol/bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "../protocol/deletion.ts";
 import { signedId } from "../protocol/ids.ts";
+import { ITEM } from "../protocol/kinds.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { chainLink } from "../protocol/proofs.ts";
+import { checked, isChecked } from "./checked.ts";
 import type { Rounds } from "./round.ts";
 
 export interface Item {
@@ -56,7 +58,6 @@ export class DirectoryChanged extends Error {}
 const TAIL = 64;
 /** The most one read or one write of a scan or a rewrite covers (bar one record): no call depends on the size of the file. */
 const PIECE = 4 * 1024 * 1024;
-const TOMBSTONE = 5;
 const ZERO = new Uint8Array(32);
 const NONE = new Uint8Array(0);
 
@@ -84,7 +85,7 @@ function fields(record: Bytes) {
     const position = r.u64();
     const kind = r.u8();
     const item: Item =
-      kind === TOMBSTONE
+      kind === ITEM.tombstone
         ? { kind, signed: NONE, sig: NONE, tombstone: readTombstone(r) }
         : { kind, signed: r.var(), sig: r.sig() };
     const chain = r.b32();
@@ -96,11 +97,7 @@ function fields(record: Bytes) {
 /** The bytes of a record: `content` is what follows the kind, `chain` the running hash up to it. */
 function encode(platform: Platform, position: number, kind: number, content: Writer, chain: Bytes) {
   const body = new Writer().u64(position).u8(kind).raw(content.bytes()).b32(chain).bytes();
-  const head = new Writer()
-    .u32(body.length + 32)
-    .raw(body)
-    .bytes();
-  return Buffer.concat([head, platform.sha256(head)]);
+  return checked(platform, body);
 }
 
 /**
@@ -157,7 +154,7 @@ function place(
   const whole =
     f.length === record.length - 4 &&
     f.position === position &&
-    bytesEqual(record.subarray(-32), platform.sha256(record.subarray(0, -32))) &&
+    isChecked(platform, record) &&
     bytesEqual(f.chain, chainLink(platform, previous, id));
   if (!whole) return null;
   const placed: Placed = {
@@ -398,7 +395,7 @@ export class Journal {
     this.#pending = [];
     this.#rewrites += 1;
     this.placed.forEach((p, i) => {
-      Object.assign(p, made.moved[i], tombstones.has(p.position) ? { kind: TOMBSTONE } : {});
+      Object.assign(p, made.moved[i], tombstones.has(p.position) ? { kind: ITEM.tombstone } : {});
     });
   }
 
@@ -454,7 +451,7 @@ export class Journal {
       const bytes = encode(
         this.#platform,
         p.position,
-        TOMBSTONE,
+        ITEM.tombstone,
         writeTombstone(new Writer(), tombstone),
         p.chain,
       );

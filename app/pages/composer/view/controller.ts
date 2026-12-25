@@ -16,8 +16,10 @@ import type {
   TickedItem,
   TickedSource,
 } from "../../../host-interface.ts";
+import { isActiveBot } from "../../shared/presence.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
+import { held } from "../../shared/store.ts";
 import type { Caret } from "../field/model.ts";
 import {
   type Anchor,
@@ -38,7 +40,7 @@ import { IDLE, press, released } from "../model/gate.ts";
 import type { Draft } from "../model/outgoing.ts";
 import type { Place } from "../model/place.ts";
 import { type Claims, noteSeen, type Row } from "../model/rows.ts";
-import { isActiveBot, plan } from "../model/send.ts";
+import { plan } from "../model/send.ts";
 import { canBind, firstMention, setupNotice } from "../model/setup.ts";
 import type { PartDraft, PartField } from "./field-part.ts";
 
@@ -56,7 +58,7 @@ export type ComposerHost = Pick<
   | "settled"
   | "askSetup"
   | "askStart"
-  | "versionsBanner"
+  | "closeUpdate"
   | "acknowledgeUndelivered"
   | "showEmoji"
 >;
@@ -91,7 +93,6 @@ export type FieldHandle = Pick<PartField, "cut" | "insert">;
 /** The field's change as it tells it: the draft is read by the controller's frame, not on each key (serializing a long text costs milliseconds). */
 export interface Change {
   readonly read: () => Edit;
-  readonly empty: boolean;
 }
 
 export interface ComposerState {
@@ -129,6 +130,8 @@ export interface ComposerState {
   /** A first mention is held while its set-up works. */
   readonly held: boolean;
   readonly notice: { readonly text: string; readonly count: number } | undefined;
+  /** A bot's update, as main holds it for the place (`DraftState.update`): never copied into `notice`, this page's own. */
+  readonly update: DraftState["update"];
   readonly sending: boolean;
   /** The names an outbox listing held, and the refused items the owner closed. */
   readonly seen: ReadonlySet<string>;
@@ -147,7 +150,10 @@ export interface Controller {
   /** Sets what is pending now: a pagehide, a blur, a document turned hidden. */
   flush(): void;
   notify(text: string): void;
+  /** Closes this page's own notice: no one else is told. */
   closeNotice(): void;
+  /** Closes the update's words, which main holds: they go in every window that shows the place. */
+  closeUpdate(): void;
   /** One press of Send; a repeat of a held key and a press during a send do nothing. */
   send(key?: { repeat?: boolean }): Promise<void>;
   dismiss(row: NonNullable<Row["dismiss"]>): void;
@@ -209,8 +215,7 @@ const sameCaret = (a: Caret | null, b: Caret | null): boolean =>
 /** The controller of one place's draft, over the host's calls; it holds the state the card, the rows and the field read. */
 export function createController(deps: ControllerDeps): Controller {
   const { host, place } = deps;
-  const listeners = new Set<() => void>();
-  let state: ComposerState = {
+  const state = held<ComposerState>({
     loaded: false,
     text: "",
     label: undefined,
@@ -228,10 +233,11 @@ export function createController(deps: ControllerDeps): Controller {
     window: false,
     held: false,
     notice: undefined,
+    update: undefined,
     sending: false,
     seen: new Set(),
     dismissed: new Set(),
-  };
+  });
   let gate = IDLE;
   let closed = false;
   let cancelFrame: (() => void) | undefined;
@@ -250,10 +256,7 @@ export function createController(deps: ControllerDeps): Controller {
   // What the panel's view last addressed this composer to: a send addresses it again, as the label may be gone.
   let about: TickedSource | undefined;
 
-  const put = (change: Partial<ComposerState>) => {
-    state = { ...state, ...change };
-    for (const listener of [...listeners]) listener();
-  };
+  const { put } = state;
   const world = () => deps.world();
 
   /** The text and label the controller sets itself: the field draws them. */
@@ -264,11 +267,11 @@ export function createController(deps: ControllerDeps): Controller {
       typed,
       caret: null,
       // The Escape of an `@` other than the start's is of the text that went; the part reports the caret of the new one in the same call.
-      picker: { ...state.picker, closedAt: undefined },
-      revision: state.revision + 1,
+      picker: { ...state.get().picker, closedAt: undefined },
+      revision: state.get().revision + 1,
     });
 
-  const typing = (): Typing => typingOf(state);
+  const typing = (): Typing => typingOf(state.get());
   const env = () => envOf({ place, ...world() });
 
   /**
@@ -285,6 +288,7 @@ export function createController(deps: ControllerDeps): Controller {
     refs: next.refs,
     window: next.window,
     held: next.held === true,
+    update: next.update,
     ...heardLabel(next),
   });
 
@@ -292,10 +296,13 @@ export function createController(deps: ControllerDeps): Controller {
     if (closed || !about) return;
     const source = about;
     const label =
-      place.thread === undefined && state.label !== source.bot && isActiveBot(world(), source.bot)
+      place.thread === undefined &&
+      state.get().label !== source.bot &&
+      isActiveBot(world().devices, source.bot)
         ? source.bot
         : undefined;
-    const stale = state.refs !== undefined && otherSource(state.refs.source, source);
+    const { refs } = state.get();
+    const stale = refs !== undefined && otherSource(refs.source, source);
     if (label === undefined && !stale) return;
     if (label !== undefined) put({ label });
     // As main drops them: a send right after writes none of them.
@@ -334,7 +341,7 @@ export function createController(deps: ControllerDeps): Controller {
     // leaves no label beside an `@name` still in the text, and the put of `chosen` is the later one, over the text after the cut.
     put({
       text: next.text,
-      label: next.cut ? state.label : next.label,
+      label: next.cut ? state.get().label : next.label,
       caret: next.at,
       typed: false,
       picker: { closed: next.closed, closedAt: next.closedAt, index: next.index },
@@ -346,7 +353,7 @@ export function createController(deps: ControllerDeps): Controller {
   function chosen(bot: string, cut: Cut): boolean {
     if (!field?.cut(cut.from, cut.to)) return false;
     // `closed` is the start's Escape: it ends with the `@` that is picked, and a later `@`'s pick leaves it (`pick`).
-    put({ label: bot, picker: { closed: state.picker.closed, index: 0 } });
+    put({ label: bot, picker: { closed: state.get().picker.closed, index: 0 } });
     take();
     return true;
   }
@@ -366,10 +373,10 @@ export function createController(deps: ControllerDeps): Controller {
     cancelFrame?.();
     cancelFrame = undefined;
     take();
-    if (!state.loaded || !dirty || serial === sentSerial) return;
+    if (!state.get().loaded || !dirty || serial === sentSerial) return;
     const mine = serial;
     sentSerial = mine;
-    const { generation, text, label } = state;
+    const { generation, text, label } = state.get();
     host
       .setDraft({ place, generation, text, ...(label !== undefined && { label }) })
       .then((answer) => {
@@ -386,7 +393,7 @@ export function createController(deps: ControllerDeps): Controller {
 
   /** A set was not kept: main moved the draft to `generation` since the page last heard. */
   async function moved(generation: number) {
-    if (state.generation < generation) {
+    if (state.get().generation < generation) {
       // The event that tells the move may be on its way: main's own state is read, which is the truth either way.
       const next = await host.draft({ place }).catch(() => undefined);
       if (closed) return;
@@ -409,7 +416,8 @@ export function createController(deps: ControllerDeps): Controller {
     });
   };
 
-  const notify = (text: string) => put({ notice: { text, count: (state.notice?.count ?? 0) + 1 } });
+  const notify = (text: string) =>
+    put({ notice: { text, count: (state.get().notice?.count ?? 0) + 1 } });
 
   async function submit() {
     // A panel's items are main's: a tick the page made, or another window's, may not have reached it, and the message is written
@@ -426,7 +434,7 @@ export function createController(deps: ControllerDeps): Controller {
     const { reading, devices, channels } = world();
     // The open bot list takes Return; a press of Send or Command-Return meanwhile sends nothing.
     const picking = isPicking(typing(), env());
-    const draft = draftOf(state);
+    const draft = draftOf(state.get());
     const planned = plan(
       {
         place,
@@ -476,7 +484,7 @@ export function createController(deps: ControllerDeps): Controller {
     // In a panel's place main may answer `stale` for the items alone, the draft not moved: it is given the text as it stands before
     // the call, so that the answer brings it back.
     if (place.panel) flush();
-    const { text, label, generation, typed } = state;
+    const { text, label, generation, typed } = state.get();
     // The page's copy is empty and no frame is left before the call: a late set can never refill what the send emptied.
     cancelFrame?.();
     cancelFrame = undefined;
@@ -488,9 +496,9 @@ export function createController(deps: ControllerDeps): Controller {
     // overwritten. A panel's own label, which `address` writes again at once, is no later choice.
     const restore = (words: string) => {
       const free =
-        state.label === undefined ||
-        (place.panel === true && place.thread === undefined && state.label === label);
-      if (state.text === "" && free && !dirty) {
+        state.get().label === undefined ||
+        (place.panel === true && place.thread === undefined && state.get().label === label);
+      if (state.get().text === "" && free && !dirty) {
         given(text, label, typed);
         dirty = true;
         serial += 1;
@@ -524,22 +532,13 @@ export function createController(deps: ControllerDeps): Controller {
     const sentFiles = new Set(planned.pieces.map((piece) => piece.id));
     put({
       generation: answer.generation,
-      files: state.files.filter((file) => !sentFiles.has(file.id)),
+      files: state.get().files.filter((file) => !sentFiles.has(file.id)),
     });
-    // The first message to a bot in this launch carries the notice of an update, when it has one. It is asked once the message is out, never
-    // awaited by the send, and never a message on the relay.
-    if (message.is === "prompt")
-      void host
-        .versionsBanner({ bot: message.bot })
-        .then((banner) => {
-          if (banner !== undefined && !closed) notify(banner);
-        })
-        .catch(() => {});
   }
 
   /** Reads the main process's draft once; a read in flight is shared and one that failed is made again by the next call. */
   function load(): Promise<void> {
-    if (state.loaded || closed) return Promise.resolve();
+    if (state.get().loaded || closed) return Promise.resolve();
     loading ??= host
       .draft({ place })
       .catch(() => undefined)
@@ -547,7 +546,7 @@ export function createController(deps: ControllerDeps): Controller {
         loading = undefined;
         if (closed || next === undefined) return;
         // An event that came before the answer may be newer than it.
-        if (next.generation >= state.generation) adopt(next, true);
+        if (next.generation >= state.get().generation) adopt(next, true);
         put({ loaded: true });
       });
     return loading;
@@ -555,41 +554,38 @@ export function createController(deps: ControllerDeps): Controller {
 
   const unwatch = deps.changes(() => {
     if (closed) return;
-    const next = noteSeen(state.seen, world().channels?.outboxes[place.channel] ?? []);
-    if (next !== state.seen) put({ seen: next });
+    const next = noteSeen(state.get().seen, world().channels?.outboxes[place.channel] ?? []);
+    if (next !== state.get().seen) put({ seen: next });
   });
 
   return {
     place,
-    get: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    get: state.get,
+    subscribe: state.subscribe,
     load,
     changed(next) {
       if (closed) return;
       // A send in flight moves the draft by itself: its answer says where, and what is typed meanwhile is the next message's. The files are
       // main's, as they stand: a file attached to the next draft is not the send's.
-      if (state.sending) {
+      if (state.get().sending) {
         put(mains(next));
         return;
       }
       // A window that had the draft has closed: its text, set under the generation both pages hold, is main's now.
       const main =
-        next.generation > state.generation ||
-        (state.window && !next.window && next.generation === state.generation);
-      adopt(main ? next : { ...next, generation: state.generation }, main);
+        next.generation > state.get().generation ||
+        (state.get().window && !next.window && next.generation === state.get().generation);
+      adopt(main ? next : { ...next, generation: state.get().generation }, main);
       // The first read failed: this event is a second chance.
       void load();
     },
     edit(change) {
-      if (closed || !state.loaded) return;
+      if (closed || !state.get().loaded) return;
       serial += 1;
       dirty = true;
       reader = change.read;
       // The text is read in the frame; only what a key changes at once is put now.
-      if (state.notice !== undefined) put({ notice: undefined });
+      if (state.get().notice !== undefined) put({ notice: undefined });
       schedule();
     },
     flush,
@@ -604,9 +600,9 @@ export function createController(deps: ControllerDeps): Controller {
       if (closed || reader) return;
       const next = movedTo(typing(), at);
       const same =
-        next.closedAt === state.picker.closedAt &&
-        next.index === state.picker.index &&
-        sameCaret(next.at, state.caret);
+        next.closedAt === state.get().picker.closedAt &&
+        next.index === state.get().picker.index &&
+        sameCaret(next.at, state.get().caret);
       if (!same)
         put({
           caret: next.at,
@@ -631,7 +627,7 @@ export function createController(deps: ControllerDeps): Controller {
     backspaceAtStart() {
       take();
       const result = unlabel(typing(), env());
-      if (result.removed) own(state.text, undefined);
+      if (result.removed) own(state.get().text, undefined);
       return result.removed;
     },
     startMention() {
@@ -643,9 +639,9 @@ export function createController(deps: ControllerDeps): Controller {
       return true;
     },
     give(text) {
-      own(text, state.label, true);
+      own(text, state.get().label, true);
     },
-    toggleFormatting: () => put({ formatting: !state.formatting }),
+    toggleFormatting: () => put({ formatting: !state.get().formatting }),
     tick(source, item, on) {
       if (!closed && place.panel) void host.tickDraft({ place, source, item, on }).catch(() => {});
     },
@@ -656,11 +652,14 @@ export function createController(deps: ControllerDeps): Controller {
     },
     claim: (claims) => put({ claims }),
     took(file) {
-      if (!closed && !state.files.some((one) => one.id === file.id))
-        put({ files: [...state.files, file] });
+      if (!closed && !state.get().files.some((one) => one.id === file.id))
+        put({ files: [...state.get().files, file] });
     },
     notify,
     closeNotice: () => put({ notice: undefined }),
+    closeUpdate() {
+      if (!closed) void host.closeUpdate({ place }).catch(() => {});
+    },
     async send(key = {}) {
       const pressed = press(gate, key);
       if (!pressed.go || closed) return;
@@ -677,12 +676,12 @@ export function createController(deps: ControllerDeps): Controller {
     },
     dismiss(row) {
       if (row.entry !== undefined) {
-        const mine = state.local.find((entry) => entry.id === row.entry);
-        if (mine) put({ local: state.local.filter((entry) => entry !== mine) });
+        const mine = state.get().local.find((entry) => entry.id === row.entry);
+        if (mine) put({ local: state.get().local.filter((entry) => entry !== mine) });
         else void host.dismiss({ place, entry: row.entry }).catch(() => {});
       }
       if (row.acknowledge !== undefined) {
-        put({ dismissed: new Set([...state.dismissed, row.acknowledge]) });
+        put({ dismissed: new Set([...state.get().dismissed, row.acknowledge]) });
         void host
           .acknowledgeUndelivered({ channel: place.channel, names: [row.acknowledge] })
           .catch(() => {});
@@ -700,7 +699,7 @@ export function createController(deps: ControllerDeps): Controller {
       const gone = await host.removeFile({ place, file }).catch(() => false);
       if (closed) return;
       if (gone) {
-        put({ files: state.files.filter((one) => one.id !== file) });
+        put({ files: state.get().files.filter((one) => one.id !== file) });
         return;
       }
       // Main did not drop it, or the answer is lost: its draft says which files are left.
@@ -726,7 +725,7 @@ export function createController(deps: ControllerDeps): Controller {
           line,
           control: true,
         };
-        put({ local: [...state.local, failed] });
+        put({ local: [...state.get().local, failed] });
         // The words after one that was not queued stay: each counts on the one before it.
         return;
       }
@@ -740,7 +739,7 @@ export function createController(deps: ControllerDeps): Controller {
       dirty = false;
       cancelFrame?.();
       unwatch();
-      listeners.clear();
+      state.clear();
     },
   };
 }

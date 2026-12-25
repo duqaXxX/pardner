@@ -9,6 +9,9 @@ const NONCE = new Uint8Array(12);
 /** What sealing adds to a file: the GCM tag, so a blob is its file's size and this. */
 export const SEAL_OVERHEAD = 16;
 
+/** The most bytes of a file: of the blob the relay takes, so a sealed file holds `SEAL_OVERHEAD` less. */
+export const MAX_BLOB = 100 * 1024 * 1024;
+
 /** A sealed file (design 6.5): its fresh key, the blob, and the blob's id, the SHA-256 of the blob. */
 export interface SealedBlob {
   key: Bytes;

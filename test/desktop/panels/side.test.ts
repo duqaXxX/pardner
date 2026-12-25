@@ -18,6 +18,8 @@ import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
+  setBotLabels,
+  setBotNames,
   setOwn,
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
@@ -196,6 +198,20 @@ test("a panel asks the open thread's bot, else the channel's first set-up bot by
   );
   assert.equal(panelBot(state, "ff".repeat(32), undefined), undefined, "no such channel");
   assert.equal(panelBot(reading({}), CHANNEL_ID, undefined), undefined, "no bot set up");
+  const numbered = setBotNames(
+    state,
+    new Map([
+      [id(ZED), "mac10"],
+      [id(ADA), "mac2"],
+    ]),
+  );
+  assert.equal(panelBot(numbered, CHANNEL_ID, undefined), id(ADA), "mac2 before mac10");
+  // A label sorts by its bare words: the quotes it is drawn in would put it ahead of every name.
+  const claimed = setBotLabels(
+    setBotNames(state, new Map([[id(ADA), "a"]])),
+    new Map([[id(ZED), "b"]]),
+  );
+  assert.equal(panelBot(claimed, CHANNEL_ID, undefined), id(ADA), "a before the label b");
 });
 
 test("GitHub is offered while the setting is on and the panel's bot says its folder has a remote", () => {

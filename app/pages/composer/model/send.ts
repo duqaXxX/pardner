@@ -2,8 +2,11 @@
  * What a send does (composer design 2): which of the five cases a draft is in and the kind each gives, the checks
  * in their order, and the message the page hands to `composer:send` (without its files: the main process adds them).
  */
+import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
 import { blank, composedWith, isCommand, type Outgoing } from "../../../composer-rules.ts";
+import { isActiveBot } from "../../shared/presence.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
+import { REMOVED_BOT } from "../../shared/sentences.ts";
 import { availabilityOf, sessionBot, type Where } from "./availability.ts";
 import { assemble, type Draft, type DraftPiece, imagesKey } from "./outgoing.ts";
 
@@ -38,8 +41,8 @@ export type Plan =
   | { readonly is: "settings"; readonly channel: string }
   | {
       readonly is: "send";
-      /** The wire's kind: 1 a text, 2 a prompt. */
-      readonly kind: 1 | 2;
+      /** The wire's kind: a text or a prompt. */
+      readonly kind: typeof KIND_TEXT | typeof KIND_PROMPT;
       readonly message: Without<Written, "files">;
       /** The text as sent: what a row shows and a failure gives back. */
       readonly text: string;
@@ -48,7 +51,7 @@ export type Plan =
     };
 
 const REFUSED_NOTICES = {
-  removed: "This bot was removed from your devices.",
+  removed: REMOVED_BOT,
   channelCommand:
     "Mention a bot to send it a command. To send people text that starts with / or !, begin it with a space.",
   threadCommand: "Commands go to a bot: use a session's thread.",
@@ -62,10 +65,6 @@ const REFUSED_NOTICES = {
 // The bot reads the word in any case, after blanks, and the argument as empty when only blanks or empty code marks follow it.
 const BIND = /^\p{White_Space}*\/bind(?=\p{White_Space}|$)/iu;
 const BARE_BIND = /^\p{White_Space}*\/bind(?:\p{White_Space}[\p{White_Space}`]*)?$/iu;
-
-/** Whether the bot is one of the person's own that is still a device. */
-export const isActiveBot = ({ devices }: Pick<Where, "devices">, bot: string): boolean =>
-  devices?.rows.some((row) => row.id === bot && row.kind === "bot" && row.active) ?? false;
 
 /** The five cases: a channel's label sends a prompt, with none a text; a thread of an own active bot a prompt to it, of a removed one nothing, any other a text. */
 export function sendCase(context: Context, draft: Pick<Draft, "label">): SendCase {
@@ -91,7 +90,7 @@ export function plan(context: Context, draft: Draft): Plan {
   // The panel's own composer never sends text to the channel's people: it goes to the bot it was addressed to.
   let { label } = draft;
   if (place.panel && place.thread === undefined) {
-    if (context.addressed !== undefined && isActiveBot(context, context.addressed))
+    if (context.addressed !== undefined && isActiveBot(context.devices, context.addressed))
       label = context.addressed;
     if (label === undefined)
       return refuse(
@@ -99,7 +98,7 @@ export function plan(context: Context, draft: Draft): Plan {
       );
   }
   const where = sendCase(context, { label });
-  if (place.thread === undefined && label !== undefined && !isActiveBot(context, label))
+  if (place.thread === undefined && label !== undefined && !isActiveBot(context.devices, label))
     return refuse(REFUSED_NOTICES.removed);
   if (where.is !== "prompt" && /^[/!]/.test(draft.text))
     return refuse(
@@ -139,7 +138,7 @@ export function plan(context: Context, draft: Draft): Plan {
       : { is: "text" as const, ...base, ...images };
   return {
     is: "send",
-    kind: where.is === "prompt" ? 2 : 1,
+    kind: where.is === "prompt" ? KIND_PROMPT : KIND_TEXT,
     message,
     text: made.text,
     pieces: made.files,

@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { formatRecoveryKey } from "../../../app/recovery-text.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { calls, open, PREFS } from "../window/shell.ts";

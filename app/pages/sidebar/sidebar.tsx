@@ -19,11 +19,11 @@ import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { Dialog } from "../shared/components/dialog.tsx";
 import { Tooltip } from "../shared/components/tooltip.tsx";
+import { Gear, Person, PlusBold } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import { sidebarCommands } from "./commands.ts";
 import { useRowDrag } from "./drag.ts";
-import { Gear, Person, Plus } from "./icons.tsx";
 import { menuPoint, useListKeys } from "./keys.ts";
 import { actQueue } from "./model/acts.ts";
 import { afterDone, keptEdit, liveEdit, type SectionEdit } from "./model/menus.ts";
@@ -369,7 +369,7 @@ export function Sidebar(props: SidebarProps) {
                   )
                 }
               >
-                <Plus />
+                <PlusBold />
               </Button>
             </Tooltip>
           </div>
@@ -395,7 +395,9 @@ export function Sidebar(props: SidebarProps) {
             />
             <bdi
               className={
-                personName === undefined ? "pd-side-person pd-side-unnamed" : "pd-side-person"
+                personName === undefined
+                  ? "pd-side-person pd-side-unnamed pd-one-line"
+                  : "pd-side-person pd-one-line"
               }
             >
               {personName ?? "Set your name"}
@@ -428,7 +430,9 @@ export function Sidebar(props: SidebarProps) {
                 Update
               </button>
             )}
-            <span data-value="app-version">{version.app ?? ""}</span>
+            <span className="pd-one-line" data-value="app-version">
+              {version.app ?? ""}
+            </span>
           </div>
         )}
       </div>

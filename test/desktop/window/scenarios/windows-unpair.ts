@@ -3,6 +3,7 @@ import type { Held, Phase } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
+import { draftOf, typed } from "../drafts.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
@@ -10,6 +11,7 @@ const HELD: Held = {
   bytes: new Uint8Array([104, 105]),
   name: "a b.txt",
   sender: "Mini",
+  markName: "Mini",
   isBot: true,
   line: "/srv/a b.txt",
   read: "2 bytes",
@@ -56,11 +58,10 @@ export default async function (running: Running) {
   const fileId = file.webContents.id;
   for (const kind of ["table", "reply", "issue", "composer", "settings", "thread"] as const)
     await ask(kind);
-  // The one form window is a bot's first set-up, whose end the composing windows are told.
+  // The one form window is a bot's first set-up.
   const SETUP = { kind: "form", form: { is: "setup", channel: ID, bot: ID, mode: "first" } };
   const askSetupForm = () => open(`host.openWindow(${JSON.stringify({ content: SETUP })})`);
-  await page("window.steps = []; host.onSetupChanged(({ step }) => window.steps.push(step)); true");
-  await askSetupForm();
+  const [form] = await askSetupForm();
   await file.webContents.executeJavaScript(
     'host.previewFile({ name: "b.pdf", bytes: new Uint8Array([104]) }).then(() => true)',
   );
@@ -71,10 +72,18 @@ export default async function (running: Running) {
   says({ is: "paired" });
   const kept = { windows: kinds(), preview: existsSync(preview), unpreviewed: unpreviewed.length };
 
+  // The composer's message is held by the set-up that has started, after the link's start, which drops the drafts.
+  const drafted = async () => {
+    const { text, held = false } = await draftOf(main);
+    return { text, held };
+  };
+  await typed(main, "do it", ID);
+  await form?.webContents.executeJavaScript('host.setupStep({ step: "started" }).then(() => true)');
+
   // A fault that Retry answers ends none either, but Settings goes.
   says({ is: "fault", kind: "failed", advice: "Retry." });
   await waitFor("Settings to close", () => !kinds().includes("settings"));
-  const faulted = { windows: kinds(), steps: await page("window.steps") };
+  const faulted = { windows: kinds(), draft: await drafted() };
   const asked = [(await ask("settings")).length];
   says({ is: "starting" });
   asked.push((await ask("settings")).length);
@@ -84,15 +93,13 @@ export default async function (running: Running) {
   says({ is: "removed" });
   await waitFor("the file window to end", () => file.isDestroyed());
   // The form's page ends on a turn after its window.
-  await waitFor("the set-up's end to be told", async () =>
-    ((await page("window.steps")) as string[]).includes("closed"),
-  );
+  await waitFor("the form to end", () => !kinds().includes("form"));
   const removed = {
     windows: kinds(),
     held: running.windows.takeHeld(fileId),
     preview: existsSync(preview),
     unpreviewed: [...unpreviewed],
-    steps: await page("window.steps"),
+    draft: await drafted(),
   };
 
   // An ask that a page sent before it heard of the end.

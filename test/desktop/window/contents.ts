@@ -20,7 +20,7 @@ export const CONTENT: Record<string, Content> = {
 };
 
 /** What a file's window is opened with beside its content, as a page writes it: bytes do not go through JSON. */
-export const HELD = `{ bytes: new Uint8Array([104, 105, 10]), name: "a b.txt", sender: "Mini", isBot: true,
+export const HELD = `{ bytes: new Uint8Array([104, 105, 10]), name: "a b.txt", sender: "Mini", markName: "Mini", isBot: true,
   avatar: new Uint8Array([1, 2]), line: "/srv/a b.txt", read: "3 bytes", note: "Changed after this call" }`;
 
 /** The main page's `window:open` of a content, with the bytes a file's takes. */

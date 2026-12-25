@@ -303,7 +303,6 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     }),
     {
       appInfo: async () => ({
-        name: app.getName(),
         version: app.getVersion(),
         ...(build !== undefined && { build }),
         computerName: await ownName(),

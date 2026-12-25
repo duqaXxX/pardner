@@ -68,12 +68,9 @@
 }
 
 .pd-github-card-read {
-  overflow: hidden;
   min-width: 0;
   color: var(--color-muted);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-github-card-position {

@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { constants, mkdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   NotAFile,
-  newestFirst,
   type Opened,
   readOnce,
   readOpenable,
   realpathLoose,
-  regularFiles,
   scanOpenable,
   TooLarge,
   titleOf,
@@ -65,6 +72,43 @@ test("a symlink that leaves the folder is refused after it is resolved", POSIX, 
   }
   // A link that stays inside the folder is a file.
   assert.deepEqual(await readOpenable(folder, "alias.txt", CAP), Buffer.from("inside\n"));
+});
+
+test("a file the daemon may not read is no file, and the cause carries the code and never the path", {
+  skip: process.platform === "win32" || process.getuid?.() === 0 ? "no closed file" : false,
+}, async (t) => {
+  const folder = app();
+  const file = write(folder, "closed.md");
+  chmodSync(file, 0o000);
+  t.after(() => existsSync(file) && chmodSync(file, 0o600));
+  const refused = await readOpenable(folder, "closed.md", CAP).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  assert.ok(refused instanceof NotAFile);
+  assert.equal((refused.cause as NodeJS.ErrnoException).code, "EACCES");
+  assert.ok(!String(refused.message).includes("closed.md"));
+});
+
+test("a value that leaves the folder is no file, and has no cause to log", POSIX, async () => {
+  const folder = app();
+  write(tmp.dir, "outside.txt");
+  mkdirSync(join(folder, "docs"));
+  symlinkSync(join(tmp.dir, "outside.txt"), join(folder, "leak.txt"));
+  for (const value of ["../outside.txt", "leak.txt", "/etc/hosts", "docs"]) {
+    const refused = await readOpenable(folder, value, CAP).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    assert.ok(refused instanceof NotAFile, value);
+    assert.equal(refused.cause, undefined, value);
+  }
+});
+
+test("an empty file reads as no bytes", async () => {
+  const folder = app();
+  write(folder, "empty.txt", "");
+  assert.equal((await readOpenable(folder, "empty.txt", CAP)).length, 0);
 });
 
 /** Every chunk `scanOpenable` hands over, joined; `stopAfter` chunks then stop. */
@@ -179,46 +223,6 @@ test("a file that grows past its fstat but under the limit is read whole", async
   const sizes: number[] = [];
   const grow = (target: string) => writeFileSync(target, Buffer.alloc(100, "y"));
   assert.deepEqual(await readOnce(path, CAP, recording(sizes, grow)), Buffer.alloc(100, "y"));
-});
-
-test("regular files keeps what exists in order and stops at the limit", async () => {
-  const folder = app();
-  for (const name of ["a.py", "b.py", "c.py"]) write(folder, name);
-  const names = ["a.py", "gone.py", "docs", "b.py", "c.py"];
-  mkdirSync(join(folder, "docs"));
-  assert.deepEqual(await regularFiles(folder, names), ["a.py", "b.py", "c.py"]);
-  assert.deepEqual(await regularFiles(folder, names, 2), ["a.py", "b.py"]);
-});
-
-// --- the changed files, newest first ---
-
-test("the changed files come newest first and only the existing ones", async () => {
-  const folder = app();
-  const stamps: Record<string, number> = { "old.py": 0, "new.py": 200, "middle.py": 100 };
-  for (const [name, offset] of Object.entries(stamps)) {
-    const path = write(folder, name);
-    utimesSync(path, 1_780_000_000 + offset, 1_780_000_000 + offset);
-  }
-  mkdirSync(join(folder, "dir"));
-  assert.deepEqual(
-    await newestFirst(folder, ["old.py", "dir", "new.py", "missing.py", "middle.py", "new.py"]),
-    ["new.py", "middle.py", "old.py"],
-  );
-});
-
-test("a changed file that leaves the folder through a link is not listed", POSIX, async () => {
-  const folder = app();
-  symlinkSync(write(tmp.dir, "outside.txt"), join(folder, "leak.txt"));
-  assert.deepEqual(await newestFirst(folder, ["leak.txt"]), []);
-});
-
-test("files modified at the same time come in the order of their paths", async () => {
-  // The tie-break of `newestFirst`, in code point order.
-  const folder = app();
-  for (const name of ["b.py", "B.py", "a.py"]) {
-    utimesSync(write(folder, name), 1_780_000_000, 1_780_000_000);
-  }
-  assert.deepEqual(await newestFirst(folder, ["b.py", "a.py", "B.py"]), ["B.py", "a.py", "b.py"]);
 });
 
 // --- the path and the upload ---

@@ -68,7 +68,6 @@
 
 /* The file's box clips: the ring is drawn inside the button. */
 .pd-commit-file > button:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--color-brand));
   outline-offset: -2px;
 }
 

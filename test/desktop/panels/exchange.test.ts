@@ -10,7 +10,10 @@ import {
   isWaiting,
   type OpenedFile,
   type Panel,
+  type PanelState,
   type PanelWord,
+  panelStatus,
+  stateAt,
   waitingWords,
 } from "../../../app/pages/panels/exchange/exchange.ts";
 import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
@@ -65,6 +68,57 @@ async function answered(r: ExchangeRig, files: Panel<List>, n: number): Promise<
 const turns = async (count = 20) => {
   for (let i = 0; i < count; i++) await new Promise((resolve) => setImmediate(resolve));
 };
+
+test("a panel says an old bot first, then a wait, then what the last request came to", () => {
+  const OLD = "Update the bot.";
+  const say = (state: Partial<PanelState<unknown>>) =>
+    panelStatus({ step: "idle", refused: false, place: PLACE, ...state }, "Mini", OLD);
+  const waiting = { words: waitingWords("Mini"), refused: false };
+  for (const step of ["idle", "done", "failed"] as const) assert.equal(say({ step }), undefined);
+  for (const step of ["resolving", "sending", "waiting", "fetching"] as const) {
+    assert.deepEqual(say({ step }), waiting);
+    assert.deepEqual(say({ step, sentence: "Said meanwhile." }), waiting);
+  }
+  for (const refused of [false, true])
+    assert.deepEqual(say({ step: "failed", sentence: "No.", refused }), { words: "No.", refused });
+  // The old bot's line is nobody's refusal, whatever is held.
+  for (const state of [
+    {},
+    { step: "waiting" },
+    { step: "failed", sentence: "No." },
+    { step: "failed", sentence: "No.", refused: true },
+  ] as const)
+    assert.deepEqual(say({ served: false, ...state }), { words: OLD, refused: false });
+  assert.equal(say({ served: true }), undefined);
+  // With no place there is no bot to call old.
+  const nowhere: PanelState<unknown> = { step: "idle", refused: false, served: false };
+  assert.equal(panelStatus(nowhere, "Mini", OLD), undefined);
+});
+
+test("what is held of one place reads as not asked in another", () => {
+  const held: PanelState<string> = {
+    step: "failed",
+    place: PLACE,
+    served: true,
+    value: "list",
+    readAt: 1,
+    sentence: "No.",
+    refused: true,
+  };
+  const unread = { step: "idle", refused: false };
+  assert.equal(stateAt(held, { ...PLACE }), held);
+  for (const place of [
+    { ...PLACE, channel: hexOf(8, 32) },
+    { ...PLACE, bot: hexOf(8, 32) },
+    { ...PLACE, thread: refKey({ device: MAC, name: hexOf(4, 16) }) },
+    { ...PLACE, repository: "apps/web" },
+    undefined,
+  ])
+    assert.deepEqual(stateAt(held, place), unread);
+  const none: PanelState<string> = { step: "idle", refused: false };
+  assert.equal(stateAt(none, undefined), none);
+  assert.deepEqual(stateAt(none, PLACE), unread);
+});
 
 test("a request goes to the Panels channel as the panel writes it, about the place", async (t) => {
   const { r, files } = await asked(t);

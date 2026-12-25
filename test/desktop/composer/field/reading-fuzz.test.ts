@@ -21,7 +21,8 @@ import { parse, restored } from "../../../../app/pages/composer/field/parse.ts";
 import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 import { parse as readMessage } from "../../../../app/pages/shared/markdown/parse.ts";
 import { textOf as inlineText } from "../../../../app/pages/shared/markdown/tree.ts";
-import { emptyState, lcg, unmarked, wellFormed } from "./rig.ts";
+import { lcg } from "../../../support/lcg.ts";
+import { emptyState, selectAll, unmarked, wellFormed } from "./rig.ts";
 
 const PIECES = [
   "a",
@@ -89,7 +90,7 @@ function act(next: (n: number) => number, st: FieldState): FieldState {
     case 9:
       return ops.insertText(st, piece());
     case 10:
-      return ops.selectAll(st);
+      return selectAll(st);
     default: {
       const [a, f] = [randomPos(next, st.doc), randomPos(next, st.doc)];
       return { ...st, sel: sel(clamp(st.doc, a), clamp(st.doc, f)), pending: null };

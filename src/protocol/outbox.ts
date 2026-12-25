@@ -2,18 +2,12 @@
  * The outbox of a device (security design 5.6, 5.12). The 30-day age of an epoch (SD 5.7) is the
  * caller's: it measures it from the device's first read of the epoch entry, which carries no time.
  */
-import { bytesEqual, isBytes } from "./bytes.ts";
+import { bytesEqual, sized } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
 import { idKey } from "./device-log.ts";
 import { type SealedBlob, sealBlob } from "./files.ts";
-import {
-  fits,
-  KIND_START,
-  MAX_COUNTER,
-  type MessageHeader,
-  type Reference,
-  sealMessage,
-} from "./messages.ts";
+import { KIND_START } from "./kinds.ts";
+import { fits, MAX_COUNTER, type MessageHeader, type Reference, sealMessage } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
 
@@ -100,7 +94,6 @@ export function queue(
   outbox: readonly OutboxItem[],
   d: Draft,
 ): Result<OutboxItem[]> {
-  const sized = (b: unknown, n: number) => isBytes(b) && b.length === n;
   const fields =
     (d.to === undefined || sized(d.to, 32)) &&
     (d.re === undefined || (sized(d.re.device, 32) && sized(d.re.name, 16))) &&

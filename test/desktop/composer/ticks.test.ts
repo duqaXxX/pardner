@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   composedWith,
-  MAX_BODY,
   type Outgoing,
   referenceLines,
   referenceName,
@@ -26,6 +25,7 @@ import type {
 } from "../../../app/host-interface.ts";
 import { createDrafts } from "../../../app/main/composer-drafts.ts";
 import { Refusal, type Sender } from "../../../app/main/router.ts";
+import { MAX_CONTENT } from "../../../app/message-content.ts";
 import { SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
 import { chosenTarget, panelTargets } from "../../../app/pages/composer/model/targets.ts";
 import { createComposers } from "../../../app/pages/composer/view/composers.ts";
@@ -144,6 +144,7 @@ function rig({ late = false } = {}) {
   const linked = new Set<() => void>();
   const composers = createComposers({
     host,
+    move: host.moveDraft,
     world: () => world,
     changes: (listener) => {
       linked.add(listener);
@@ -185,7 +186,6 @@ function rig({ late = false } = {}) {
     type(controller: Controller, text: string, label = controller.get().label) {
       controller.edit({
         read: () => shows({ text, ...(label !== undefined && { label }) }),
-        empty: text === "",
       });
       made.frame();
     },
@@ -417,7 +417,7 @@ test("the channel's composer and a thread's are not addressed", async () => {
 test("the text typed before the address is heard is kept with the label", async () => {
   const r = rig();
   const c = await r.of(PANEL);
-  c.edit({ read: () => shows({ text: "Review" }), empty: false });
+  c.edit({ read: () => shows({ text: "Review" }) });
   c.address(mini);
   r.frame();
   await turn();
@@ -460,7 +460,7 @@ test("an image goes in the list beside the text, and the lines come after the te
   c.address(mini);
   attach(r, PANEL, "a.png", true);
   await turn();
-  c.edit({ read: () => shows({ text: "see", label: mini }), empty: false });
+  c.edit({ read: () => shows({ text: "see", label: mini }) });
   r.frame();
   await r.tick(c, path("/w/a.ts"));
   await r.send(c);
@@ -473,7 +473,7 @@ test("a message too long with its lines is not sent and keeps its items", async 
   const r = rig();
   const c = await r.of(PANEL);
   c.address(mini);
-  await r.tick(c, path(`/w/${"a".repeat(MAX_BODY)}`));
+  await r.tick(c, path(`/w/${"a".repeat(MAX_CONTENT)}`));
   await r.send(c);
   assert.equal(r.calls.length, 0);
   assert.equal(c.get().notice?.text, "This message is too long to send.");
@@ -608,7 +608,7 @@ test("a first mention from the panel is held, with its lines", async () => {
   c.address(mini);
   await r.tick(c, path("/w/a.ts"));
   // Typed and sent before the next frame: the held message is what was typed.
-  c.edit({ read: () => shows({ text: "Review", label: mini }), empty: false });
+  c.edit({ read: () => shows({ text: "Review", label: mini }) });
   await r.send(c);
   assert.deepEqual(r.asked, [{ place: PANEL, bot: mini }]);
   assert.equal(r.state(PANEL).held, true, "main holds the message");
@@ -698,7 +698,7 @@ test("the items, the text and the files follow the picker into a draft that hold
   await turn();
   await r.tick(a, path("/w/a.ts"));
   // Typed and moved before the next frame: the text is set first.
-  a.edit({ read: () => shows({ text: "Look at this", label: mini }), empty: false });
+  a.edit({ read: () => shows({ text: "Look at this", label: mini }) });
   r.composers.hand(PANEL, THREAD_PANEL);
   await turn();
   assert.equal(b.get().text, "Look at this");
@@ -916,7 +916,7 @@ test("another window's tick between the page's read and its send leaves the text
   await turn();
   await r.tick(c, path("/w/a.ts"));
   // Typed and not yet set: the frame has not run.
-  c.edit({ read: () => shows({ text: "Review", label: mini }), empty: false });
+  c.edit({ read: () => shows({ text: "Review", label: mini }) });
   const draft = r.host.draft;
   let other = false;
   r.host.draft = async (arg) => {

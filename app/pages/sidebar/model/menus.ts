@@ -5,6 +5,7 @@
  * `new-section`, `channels`) or, under Move to Section, the section's own id.
  */
 import type { MenuItem } from "../../../host-interface.ts";
+import { cutLabel } from "../../shared/menu-label.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { type End, moveStep } from "./acts.ts";
 import { type Group, homeOf, type Tree } from "./tree.ts";
@@ -20,14 +21,6 @@ const item = (id: string, label: string, enabled?: boolean): Entry => ({
 
 /** The words of the entries of a channel's menu that put the channel in another place, beside a section's own id under Move to Section. */
 export const MOVE_WORDS = { up: "move-up", down: "move-down", channels: "channels" } as const;
-
-const MOST_LABEL = 80; // code points, as `menu:pop` counts a label
-
-/** A label of at most 80 code points, cut with `…`: the router refuses the whole menu for one longer. */
-export function cutLabel(label: string): string {
-  const points = [...label];
-  return points.length <= MOST_LABEL ? label : `${points.slice(0, MOST_LABEL - 1).join("")}…`;
-}
 
 /** A channel's entries: the row's context menu and its `…` button alike. */
 export function channelMenu({

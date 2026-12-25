@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { listenerSet } from "../store.ts";
 
 /**
  * Which long blocks the owner has opened, in memory for the page's life (long block rule 2026-11-27):
@@ -8,12 +9,7 @@ import { useSyncExternalStore } from "react";
  */
 // The keys of the open blocks; each reader takes from it what it draws.
 let opened: ReadonlySet<string> = new Set();
-const listeners = new Set<() => void>();
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
+const { subscribe, tell } = listenerSet();
 
 /** Whether the block named `key` is open; a block with no key is never folded. */
 export const useOpen = (key: string | undefined): boolean =>
@@ -34,7 +30,7 @@ export function useOpened(keys: readonly string[]): ReadonlySet<string> {
 export function openBlocks(keys: readonly string[]): void {
   if (keys.every((key) => opened.has(key))) return;
   opened = new Set([...opened, ...keys]);
-  for (const listener of listeners) listener();
+  tell();
 }
 
 /** Opens the block named `key`, or closes it. */
@@ -42,5 +38,5 @@ export function toggle(key: string): void {
   const next = new Set(opened);
   if (!next.delete(key)) next.add(key);
   opened = next;
-  for (const listener of listeners) listener();
+  tell();
 }

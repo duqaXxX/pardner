@@ -13,11 +13,10 @@ import {
   REQUESTS,
   senderMayCall,
   WINDOWS,
-  type WindowKind,
 } from "../../app/host-interface.ts";
+import { KINDS } from "./fake-host.ts";
 import { FILE_OPEN, GOOD, ID, NOTE, OTHER, PANEL_FIELDS, REF } from "./good-arguments.ts";
 
-const KINDS = Object.keys(WINDOWS) as WindowKind[];
 const KEY = `${"cd".repeat(32)}${"ef".repeat(16)}`;
 const THREAD: Content = { kind: "thread", channel: ID, thread: KEY };
 const may = (request: Channel, argument: unknown) =>
@@ -65,11 +64,12 @@ test("a thread's window may send this list and no other request", () => {
     [
       ...["channels:acknowledge", "channels:alone", "channels:delete-messages", "channels:send"],
       "clipboard:write",
-      ...["composer:attach", "composer:dismiss", "composer:draft", "composer:remove"],
+      ...["composer:attach", "composer:close-update", "composer:dismiss", "composer:draft"],
+      "composer:remove",
       ...["composer:send", "composer:set", "composer:settled", "dialog:open", "dialog:save"],
       ...["emoji:show", "file:preview", "file:preview-close", "files:fetch", "history:floor"],
       ...["history:page", "link:open", "link:sync", "menu:pop", "prefs:get", "prefs:set"],
-      ...["tabs:join", "tabs:report", "versions:banner", "window:attach", "window:close"],
+      ...["tabs:join", "tabs:report", "window:attach", "window:close"],
       "window:content",
       "window:open",
     ].sort(),
@@ -78,12 +78,12 @@ test("a thread's window may send this list and no other request", () => {
   assert.equal(may("history:drop", GOOD["history:drop"]?.[0]), false);
 });
 
-test("a thread's window hears its content, its composer, a set-up, the Edit menu, whether it is seen and the live events", () => {
+test("a thread's window hears its content, its composer, the Edit menu, whether it is seen and the live events", () => {
   assert.deepEqual(
     [...WINDOWS.thread.hears].sort(),
     [
       ...["composer:changed", "link:channels", "link:devices", "link:light", "link:present"],
-      ...["link:reading", "link:relay", "prefs:changed", "setup:changed", "window:content-changed"],
+      ...["link:reading", "prefs:changed", "window:content-changed"],
       ...["window:edit", "window:seen", "window:tabbed", "window:view"],
     ].sort(),
   );

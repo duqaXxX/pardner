@@ -1,6 +1,6 @@
 /**
  * Which messages the app asks of the relay, chosen from the headers of the stubs (paged-history design 4.3 point 4, 5.2, 5.3),
- * the same code for any driver. Pure: it reads headers and answers positions.
+ * the same code for any driver. It reads headers and answers positions, and `threadsOf` keeps what it found for a list.
  */
 
 import { bytesEqual } from "./bytes.ts";
@@ -8,21 +8,19 @@ import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import type { FieldSlot } from "./fields.ts";
 import {
+  KIND_ANSWER,
   KIND_CHANNEL_NAME,
+  KIND_CUT,
+  KIND_EDIT,
   KIND_PROFILE,
+  KIND_PROMPT,
+  KIND_REQUEST,
   KIND_STATE,
+  KIND_UNREAD,
   KIND_USAGE,
-  type Reference,
-} from "./messages.ts";
+} from "./kinds.ts";
+import type { Reference } from "./messages.ts";
 import type { Stub } from "./reading.ts";
-
-// The conversation kinds of 6.4's table the rules below read.
-const KIND_PROMPT = 2;
-const KIND_ANSWER = 5;
-const KIND_CUT = 6;
-const KIND_UNREAD = 7;
-const KIND_REQUEST = 9;
-const KIND_EDIT = 11;
 
 /** The newest messages a page asks: its size is a proposal for the first measurements (design 5.2). */
 export const PAGE = 100;
@@ -46,15 +44,21 @@ export const membersOf = (heads: readonly Stub[], root: Reference): Stub[] => {
 /** A thread of a channel: its root, and the messages of its thread as `membersOf` has them (the root among them). */
 export interface Thread {
   root: Stub;
-  members: Stub[];
+  members: readonly Stub[];
 }
+
+/** The threads found in a list of headers, and how many headers it held then. */
+const kept = new WeakMap<readonly Stub[], { read: number; threads: ReadonlyMap<string, Thread> }>();
 
 /**
  * Every root of a channel (a header with a `to` and no `thread`) by its `refKey`, with the messages of its thread as `membersOf` has them,
  * found in one pass over `heads`. Of several roots of one key the first is the root; every caller takes it from here but the search, which wants the oldest kind 2 root of the key among the members.
+ * Kept for this list while it holds as many headers: a list of headers only grows, and a rewind gives another (`Reading.headers`).
  */
-export function threadsOf(heads: readonly Stub[]): Map<string, Thread> {
-  const threads = new Map<string, Thread>();
+export function threadsOf(heads: readonly Stub[]): ReadonlyMap<string, Thread> {
+  const found = kept.get(heads);
+  if (found?.read === heads.length) return found.threads;
+  const threads = new Map<string, { root: Stub; members: Stub[] }>();
   for (const s of heads) {
     const key = rootKey(s);
     if (isRoot(s) && !threads.has(key)) threads.set(key, { root: s, members: [] });
@@ -64,6 +68,7 @@ export function threadsOf(heads: readonly Stub[]): Map<string, Thread> {
     for (const key of new Set([rootKey(s), thread && refKey(thread), re && refKey(re)]))
       if (key) threads.get(key)?.members.push(s);
   }
+  kept.set(heads, { read: heads.length, threads });
   return threads;
 }
 
@@ -72,7 +77,7 @@ export function threadsOf(heads: readonly Stub[]): Map<string, Thread> {
  * and the thread holds a prompt no answer, cut or not-read notice of that bot names, or a request of that bot no edit of that bot names.
  * Wider than the fold on purpose: a reply closes nothing, and the fold alone decides a thread's state over the messages it is given.
  */
-export function openThreads(heads: readonly Stub[]): Map<string, Stub[]> {
+export function openThreads(heads: readonly Stub[]): Map<string, readonly Stub[]> {
   const threads = threadsOf(heads);
   const [ended, edited] = [new Set<string>(), new Set<string>()];
   for (const { h } of heads) {
@@ -80,7 +85,7 @@ export function openThreads(heads: readonly Stub[]): Map<string, Stub[]> {
       ended.add(idKey(h.sender) + refKey(h.re));
     if (h.re && h.kind === KIND_EDIT) edited.add(idKey(h.sender) + refKey(h.re));
   }
-  const open = new Map<string, Stub[]>();
+  const open = new Map<string, readonly Stub[]>();
   for (const [key, { root, members }] of threads) {
     const bot = root.h.to as Uint8Array;
     const waits = members.some(

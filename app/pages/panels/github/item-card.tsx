@@ -4,19 +4,17 @@
  * is `item.ts`'s. A bot's name and everything GitHub holds are another device's text: React children and attribute values, marked.
  */
 import { memo, useMemo, useSyncExternalStore } from "react";
-import { Button } from "../../shared/components/button.tsx";
 import { Pill } from "../../shared/components/pill.tsx";
 import { useAskToOpen } from "../../shared/markdown/link-question.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { dateTime, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { useReadingValue } from "../../shared/reading/use-reading.ts";
 import { Cut } from "../../shared/rows/call.tsx";
-import { waitingWords } from "../exchange/exchange.ts";
-import { useHeard } from "../files/panel.tsx";
-import { textChunks } from "../viewer/content.ts";
+import { TextPieces } from "../viewer/text-pieces.tsx";
 import { CardFrame } from "./card-frame.tsx";
-import type { CardNote } from "./card-reader.ts";
+import { CardNote } from "./card-note.tsx";
 import {
   type ItemCard as Card,
   checkRow,
@@ -39,36 +37,12 @@ import "./item-card.css";
 
 const Muted = ({ children }: { children: string }) => <p className="pd-item-muted">{children}</p>;
 
-/** What the card says of its own request while the answer is not there; an old bot is told nothing, the list's copy stays. */
-function Note({ note, bot, onAgain }: { note: CardNote; bot: string; onAgain(): void }) {
-  if (note.is === "update") return null;
-  return (
-    <div className="pd-item-note">
-      <p className="pd-item-muted">
-        {note.is === "sentence"
-          ? shownInProse(note.words)
-          : note.is === "waiting"
-            ? waitingWords(bot)
-            : ITEM_WORDS.off}
-      </p>
-      {note.is === "sentence" && note.again && <Button onClick={onAgain}>Read again</Button>}
-    </div>
-  );
-}
-
-/** A text past the Markdown bound, laid out a piece at a time in a box it scrolls in; `fills`: the box is the card's body. */
+/** A text past the Markdown bound, in the viewer's pieces; `fills`: the box is the card's body. */
 function Plain({ text, fills }: { text: string; fills: boolean }) {
-  const chunks = useMemo(() => textChunks(shownInProse(text)), [text]);
+  const marked = useMemo(() => shownInProse(text), [text]);
   return (
     <div className="pd-item-plain" data-fills={fills || undefined}>
-      <div className="pd-viewer-text scroll">
-        {chunks.map((chunk, at) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a text's pieces keep their places
-          <div key={at} className="pd-viewer-piece">
-            {chunk}
-          </div>
-        ))}
-      </div>
+      <TextPieces text={marked} />
     </div>
   );
 }
@@ -246,7 +220,7 @@ export function ItemCard({
   on: boolean;
 }) {
   const shot = useSyncExternalStore(card.subscribe, card.get);
-  const bot = useHeard(reading, (state) =>
+  const bot = useReadingValue(reading, (state) =>
     shot ? shownInProse(senderName(shot.place.bot, state)) : "",
   );
   if (!shot) return null;
@@ -287,7 +261,17 @@ export function ItemCard({
               ))}
             </div>
           )}
-          {note && <Note note={note} bot={bot} onAgain={card.readAgain} />}
+          {/* `ITEM_WORDS` has no line for an old bot, which is told nothing: the list's copy stays. */}
+          {note && (
+            <CardNote
+              note={note}
+              words={ITEM_WORDS}
+              bot={bot}
+              className="pd-item-muted"
+              row="pd-item-note"
+              onAgain={card.readAgain}
+            />
+          )}
         </>
       }
       entry={`${item.is}/${item.number}`}

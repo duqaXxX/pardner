@@ -86,18 +86,27 @@ async function memoryRig(
     nextPromptHint?: true;
     lineImages?: true;
     folders?: true;
+    running?: false;
+    tags?: false;
+    pins?: false;
   } = {},
 ): Promise<ChatRig> {
-  const chat = memoryChat({ suggestions: true, threadIds, lists: true, folds: true, ...without });
+  const chat = memoryChat({
+    suggestions: true,
+    threadIds,
+    lists: true,
+    folds: true,
+    tags: true,
+    pins: true,
+    ...without,
+  });
   const provider = await chat.build({
     variables: {},
     allowedRoot: "/work",
     scratchDir: "/scratch",
     clock: STEADY,
     steady: STEADY,
-    core: () => {
-      throw new Error("the memory chat never reads the core");
-    },
+    images: undefined,
   });
   const channel = chat.openChannel("work");
   const sends = ordering();
@@ -119,6 +128,7 @@ async function memoryRig(
         pressable: m.pressable,
         ownerOnly: false,
       })),
+    marks: (thread) => chat.marks(thread),
     settle: async () => {},
     refuseWrites: () => chat.removeChannel(channel),
     removeChannel: (gone) => chat.removeChannel(gone),
@@ -132,9 +142,16 @@ chatConformance("the memory chat", () => memoryRig());
 chatConformance("the memory chat, threads named by their opening message", () =>
   memoryRig("opening"),
 );
-// The relay's shape: no list in a channel and no lookup. What those capabilities serve is skipped by name.
+// The relay's shape: no list in a channel, no lookup, no list of what still runs, no tag and no
+// pin. What those serve is skipped by name.
 chatConformance("the memory chat without channel lists and lookups", () =>
-  memoryRig("own", { channelLists: false, lookups: false }),
+  memoryRig("own", {
+    channelLists: false,
+    lookups: false,
+    running: false,
+    tags: false,
+    pins: false,
+  }),
 );
 // The relay's lines of a scheduled run and of a guess at the next prompt (the memory chat keeps its loop card).
 chatConformance("the memory chat with a run line and a next prompt hint", () =>

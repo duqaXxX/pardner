@@ -1,9 +1,9 @@
-import { rmSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Refusal } from "../../app/main/router.ts";
 import { isQuickLookName, viewerName } from "../../app/viewer-name.ts";
 import type { System } from "./handlers.ts";
+import { createScratch } from "./scratch.ts";
 
 /**
  * The files of Quick Look (P8 design, "Quick Look"): the system's panel reads a file, so the bytes a
@@ -23,18 +23,12 @@ interface Slot {
   folder?: string;
 }
 
-// A removal can meet the file a write is creating under it (ENOTEMPTY): it never fails its caller, the
-// `show` that is writing removes the folder when the write ends, and the sweep takes what is left.
-const remove = (folder: string) => {
-  try {
-    rmSync(folder, { recursive: true, force: true });
-  } catch {}
-};
-
 export function createPreviews(
   root: string,
   system: Pick<System, "previewFile" | "closePreview">,
 ): Previews {
+  // A removal that meets a write leaves the folder to the `show` that is writing, which removes it when the write ends.
+  const scratch = createScratch(root, "p-");
   const slots = new Map<number, Slot>();
   // The window whose preview the app's one panel was last given.
   let panel: number | undefined;
@@ -47,7 +41,7 @@ export function createPreviews(
     const slot = slots.get(id);
     if (slot === undefined) return;
     slots.delete(id);
-    if (slot.folder !== undefined) remove(slot.folder);
+    if (slot.folder !== undefined) scratch.remove(slot.folder);
     if (panel === id) closePanel();
   };
 
@@ -62,21 +56,19 @@ export function createPreviews(
       const gone = () => slots.get(id) !== slot;
       let path: string;
       try {
-        await mkdir(root, { recursive: true, mode: 0o700 });
-        await chmod(root, 0o700);
-        slot.folder = await mkdtemp(join(root, "p-"));
+        slot.folder = await scratch.make();
         path = join(slot.folder, name);
         if (!gone()) await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
       } catch {
         // A close may have removed the folder under the write: that is no failure of this preview.
         const superseded = gone();
-        if (slot.folder !== undefined) remove(slot.folder);
+        if (slot.folder !== undefined) scratch.remove(slot.folder);
         if (superseded) return;
         slots.delete(id);
         throw new Refusal("file:preview", "not shown");
       }
       if (gone()) {
-        remove(slot.folder);
+        scratch.remove(slot.folder);
         return;
       }
       // Electron 45.6.1 loads no new item into an open panel (no `reloadData`, probe 2026-12-10): it is
@@ -89,7 +81,7 @@ export function createPreviews(
     sweep() {
       slots.clear();
       panel = undefined;
-      remove(root);
+      scratch.sweep();
     },
   };
 }

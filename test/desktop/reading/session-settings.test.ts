@@ -15,7 +15,6 @@ import {
   SessionWord,
   type Switches,
   settleChoice,
-  switchesTitle,
   type ThreadSettings,
   threadSwitches,
   withSwitches,
@@ -330,12 +329,6 @@ test("each pair of switches has its help line and its name", () => {
     modeHelp(PB),
     "The bot proposes a plan first. Once you approve it, it works without asking.",
   );
-  assert.deepEqual([N, B, P, PB].map(switchesTitle), [
-    "Default",
-    "Bypass permissions",
-    "Plan",
-    "Plan, then bypass permissions",
-  ]);
 });
 
 test("a set-up's words from any defaults to any other: /plan first for Plan with On, /bypass first for the rest", () => {
@@ -369,7 +362,7 @@ test("a set-up's words from any defaults to any other: /plan first for Plan with
     assert.deepEqual(
       SessionWord.defaults(to, from),
       words,
-      `${from ? switchesTitle(from) : "unknown"} to ${switchesTitle(to)}`,
+      `${JSON.stringify(from) ?? "unknown"} to ${JSON.stringify(to)}`,
     );
 });
 
@@ -393,7 +386,7 @@ test("the defaults are never bypass without plan between two words, unless the o
             : { ...now, bypass: word === "/bypass on" };
           assert.ok(
             !alone(now),
-            `${switchesTitle(from)} to ${switchesTitle(to)}${known ? "" : ", unknown"}: ${word}`,
+            `${JSON.stringify(from)} to ${JSON.stringify(to)}${known ? "" : ", unknown"}: ${word}`,
           );
         }
         assert.deepEqual(now, to);

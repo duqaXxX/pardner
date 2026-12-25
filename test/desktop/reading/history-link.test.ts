@@ -637,8 +637,8 @@ test("a thread key that is no reference asks nothing", async () => {
 
 test("a window that asks pages has the history, and one that does not has none", () => {
   const link = fakeLink();
-  assert.equal(startReading(link.host, { messages: true, pages: false }).pages, undefined);
-  assert.ok(startReading(link.host, { messages: true, pages: true }).pages);
+  assert.equal(startReading(link.host, { messages: true }).pages, undefined);
+  assert.ok(startReading(link.host, { messages: true, pages: link.host }).pages);
 });
 
 // The replay is written as plan 2.7 (d) says the link's log should be (decision 3): no `loaded` after a changed incarnation that followed it.

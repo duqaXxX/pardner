@@ -1,8 +1,9 @@
 /**
- * The GitHub panel's tabs: `Pull requests`, `Issues` and `Commits`, each with its count, in the look
- * of the panel's selector. Where the row with the counts does not fit between the panel's margins, every count is left out.
+ * The GitHub panel's tabs: `Pull requests`, `Issues` and `Commits`, each with its count, in the panel's
+ * selector. Where the row with the counts does not fit between the panel's margins, every count is left out.
  */
 import { useLayoutEffect, useRef } from "react";
+import { Selector } from "../column/selector.tsx";
 import type { GithubTab } from "./list.ts";
 
 const TABS: readonly (readonly [GithubTab, string])[] = [
@@ -39,15 +40,13 @@ export function Tabs({
   }, []);
   return (
     <div ref={box} className="pd-github-tabs">
-      {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a form's fields */}
-      <div ref={row} className="pd-selector" role="group" aria-label="List">
-        {TABS.map(([is, title]) => (
-          <button type="button" key={is} aria-pressed={is === tab} onClick={() => onChange(is)}>
-            {title}
-            {counts[is] > 0 && <span className="pd-github-count">{counts[is]}</span>}
-          </button>
-        ))}
-      </div>
+      <Selector
+        ref={row}
+        label="List"
+        options={TABS.map(([value, title]) => ({ value, title, count: counts[value] }))}
+        value={tab}
+        onChange={onChange}
+      />
     </div>
   );
 }

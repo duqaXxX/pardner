@@ -1,3 +1,4 @@
+import { toHex } from "../../src/protocol/bytes.ts";
 import {
   type ArgOf,
   type Binding,
@@ -7,12 +8,12 @@ import {
   type Content,
   EVENT_STATE,
   type Events,
+  kindOf,
   type Phase,
   REQUESTS,
   type Reading,
   type Results,
   senderMayCall,
-  setupOf,
   WINDOWS,
   type WindowKind,
 } from "../host-interface.ts";
@@ -94,11 +95,6 @@ function frozen<T>(value: T): T {
   return Object.freeze(copy) as T;
 }
 
-/** The origin of each kind: a frame's origin is looked up whole, never parsed. */
-const KIND_OF = new Map(
-  Object.entries(WINDOWS).map(([kind, window]) => [window.origin as string, kind as WindowKind]),
-);
-
 /** What the menu panel needs of a phase (design 3.5): the panel follows the main window's gate. */
 export function gateOf(phase: Phase): Events["link:gate"] {
   return phase.is === "paired" || phase.is === "starting" ? phase.is : "not-ready";
@@ -134,10 +130,7 @@ function seenByIssue(
 ): unknown {
   const bound = (value: unknown): boolean => {
     const of = (value as { channel?: unknown } | null)?.channel;
-    // Not Node's `Buffer`: the page tests' fake host runs this router in a sandboxed preload, which has none.
-    const hex =
-      of instanceof Uint8Array ? Array.from(of, (b) => b.toString(16).padStart(2, "0")) : [];
-    return of instanceof Uint8Array && hex.join("") === channel;
+    return of instanceof Uint8Array && toHex(of) === channel;
   };
   if (event === "link:channels") {
     // Each field by name, the channel-naming ones cut to the bound channel: a field added to `ChannelsState` is told to no issue window until it is listed here.
@@ -174,8 +167,7 @@ export interface Router {
    * last state it hears of (`EVENT_STATE`) reaches it when the page has loaded; a window added after
    * its load is told nothing. The binding of a window is computed from its content here and kept
    * with it, the content itself is not (the page takes it with `window:content`, once); an `issue`
-   * window added with no content has no binding and may send nothing. A set-up's window
-   * that ends is told to the windows that hear `setup:changed`, as `closed`.
+   * window added with no content has no binding and may send nothing.
    */
   add(target: Target, kind: WindowKind, content?: Content): void;
   /** Checks and answers one message; throws a `Refusal` for each that fails a check. */
@@ -217,7 +209,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     const channel = name as Channel;
     const request = REQUESTS[channel];
     const window = windows.get(from.id);
-    const kind = from.origin === undefined ? undefined : KIND_OF.get(from.origin);
+    const kind = from.origin === undefined ? undefined : kindOf(from.origin);
     if (window === undefined || kind !== window.kind) throw new Refusal(channel, "wrong sender");
     const [argument] = args;
     const fits = request.arg === null ? argument === undefined : request.arg.is(argument);
@@ -264,8 +256,6 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
       windows.set(target.id, window);
       target.once("destroyed", () => {
         windows.delete(target.id);
-        const setup = setupOf(kind, binding);
-        if (setup) send("setup:changed", { ...setup, step: "closed" });
         for (const listener of endings) listener(kind);
       });
       target.on("did-finish-load", () => {

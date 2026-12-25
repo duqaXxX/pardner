@@ -10,7 +10,7 @@ import { highlights } from "../../shared/match.ts";
 import { dateTime, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { marked } from "../bar/dropdown.tsx";
-import { channelWords, useReadingState } from "../bar/names.ts";
+import { channelWords } from "../bar/names.ts";
 import type { SearchResult, SearchStore } from "../search/model.ts";
 import type { ResultsStore } from "../search/results.ts";
 import {
@@ -24,6 +24,7 @@ import {
   unsearchedWords,
 } from "../search/words.ts";
 import "./results.css";
+import { useReadingState } from "../../shared/reading/use-reading.ts";
 
 export interface ResultsListProps {
   search: SearchStore;
@@ -46,7 +47,7 @@ const Card = memo(function Card({ result, sender, place, query, onOpen }: CardPr
   return (
     <button
       type="button"
-      className="pd-result"
+      className="pd-result pd-surface"
       data-position={result.position}
       onClick={() => onOpen(result)}
     >

@@ -1888,11 +1888,8 @@ test("a deletion after a found removes it, in the order the link tells them, thr
         return () => {};
       },
       onDevices: () => () => {},
-      page: async () => ({ is: "ended" }),
-      floor: async () => null,
-      drop: async () => undefined,
     },
-    { messages: true, pages: false },
+    { messages: true },
   );
   const search = createSearch({ host, reading: store, clock: new ManualClock(), now: () => NOW });
   search.start("needle", EVERYWHERE);

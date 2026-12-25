@@ -10,6 +10,7 @@
 import { bytesEqual } from "../protocol/bytes.ts";
 import { decodeHistorySeal, encodeHistorySeal } from "../protocol/epochs.ts";
 import { encodeFrame, type Frame } from "../protocol/frames.ts";
+import { ITEM, type SubmitKind } from "../protocol/kinds.ts";
 import { decodeMessage, encodeHeader } from "../protocol/messages.ts";
 import type { Bytes } from "../protocol/platform.ts";
 import { erase } from "./erase.ts";
@@ -192,8 +193,8 @@ export class Requests {
       for (const { position, kind, signed, sig, tombstone } of page.items()) {
         out.send(
           tombstone
-            ? { type: "got", request, position, kind: 5, tombstone }
-            : { type: "got", request, position, kind: kind as 1, signed, sig },
+            ? { type: "got", request, position, kind: ITEM.tombstone, tombstone }
+            : { type: "got", request, position, kind: kind as SubmitKind, signed, sig },
         );
         yield;
       }
@@ -211,7 +212,7 @@ export class Requests {
     const evaluate = (f: Frame): boolean => {
       // A chunk of a put is no answer: rule 11 looks at the directory before the one it ends with (3.7).
       if (f.type !== "put-blob" && !this.#d.unchanged()) return false;
-      if (f.type === "submit" && (kind === "active" || (!submitted && f.kind === 1))) {
+      if (f.type === "submit" && (kind === "active" || (!submitted && f.kind === ITEM.device))) {
         submitted = true;
         const placed =
           itemFits(f) || removed()
@@ -221,7 +222,7 @@ export class Requests {
           this.#removals.push({ ticket: placed.ticket, devices: placed.removed });
         if (kind === "recovery" && placed.code === Code.accepted) resetPlaced = true;
         // Inside this handler, so that no record is appended between the copy and the rename (deletion design 3.5).
-        if (f.kind === 6 && placed.code === Code.accepted) erase(s);
+        if (f.kind === ITEM.deletion && placed.code === Code.accepted) erase(s);
         const result: Frame = {
           type: "result",
           request: f.request,
@@ -410,10 +411,10 @@ export class Requests {
           f.cursor = position + 1;
           f.out.send(
             tombstone
-              ? { type: "item", position, kind: 5, tombstone }
-              : f.light && kind === 4
+              ? { type: "item", position, kind: ITEM.tombstone, tombstone }
+              : f.light && kind === ITEM.message
                 ? stubOf(position, (journal.placed[position] as Placed).id, signed)
-                : { type: "item", position, kind: kind as 1, signed, sig },
+                : { type: "item", position, kind: kind as SubmitKind, signed, sig },
           );
           yield;
           if (!f.live) return;

@@ -9,7 +9,7 @@ import { names } from "../form/form-page.ts";
 import { problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import { BOT, devices, STUDIO, shown, THIS } from "./devices-page.ts";
+import { BOT, devices, id, row, STUDIO, shown, THIS } from "./devices-page.ts";
 import { asked, called, choices, open, press, shows, texts } from "./settings-page.ts";
 
 let page: Page;
@@ -57,6 +57,11 @@ test("About lists the app, each bot and each relay with its version, and the Upd
   await tell(bot());
   await page.until("document.querySelector('[data-value=app-version]').textContent === '0.9.0'");
   assert.deepEqual(await lines("[data-value=bot-version]"), ["Version 0.17.0, 0.18.0 is out"]);
+  // A bot with neither name nor profile: its pairing label, in quotes.
+  assert.deepEqual(await lines(".pd-settings-card .pd-devices-title"), [
+    "“Helper”",
+    "relay-a (on “Helper”)",
+  ]);
   assert.match((await lines(".pd-pane-body"))[0] ?? "", /relay-a/);
   const updates = (await buttons()).filter(([text]) => text === "Update");
   assert.equal(updates.length, 1, "the bot's button, and none for the relay");
@@ -75,6 +80,40 @@ test("About lists the app, each bot and each relay with its version, and the Upd
   await called(page, "actVersions");
   assert.deepEqual(await asked(page, "actVersions"), [{ is: "update", bot: BOT.id }]);
   assert.deepEqual(await problems(page), []);
+});
+
+test("About and Relay list the bots and their relays by name, numbers as numbers, the quotes of a label aside", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  const of = (byte: number, label: string) => row(byte, { kind: "bot", label });
+  // Newest first, as the device list comes: the third has a display name, drawn with no quotes.
+  const rows = [of(7, "mac10"), of(6, "mac2"), of(5, "paired"), THIS];
+  await page.emit("link:devices", devices({ rows, notes: { [id(5)]: { name: "nas" } } }));
+  await tell(
+    ...[7, 6, 5].map((byte) =>
+      bot({ bot: id(byte), relays: [{ name: `relay-${byte}`, version: "0.17.0" }] }),
+    ),
+  );
+  await page.until("document.querySelector('[data-value=bot-version]')");
+  assert.deepEqual(await lines(".pd-settings-card .pd-devices-title"), [
+    "“mac2”",
+    "“mac10”",
+    "nas",
+    "relay-6 (on “mac2”)",
+    "relay-7 (on “mac10”)",
+    "relay-5 (on nas)",
+  ]);
+  await open(page, "Relay");
+  await page.emit("link:devices", devices({ rows, notes: { [id(5)]: { name: "nas" } } }));
+  await tell(
+    ...[7, 6, 5].map((byte) =>
+      bot({ bot: id(byte), relays: [{ name: `relay-${byte}`, version: "0.17.0" }] }),
+    ),
+  );
+  await page.until("document.querySelector('.pd-pane .pd-devices-title')");
+  assert.deepEqual(
+    (await lines(".pd-pane .pd-devices-title")).filter((title) => title.startsWith("relay-")),
+    ["relay-6 (on “mac2”)", "relay-7 (on “mac10”)", "relay-5 (on nas)"],
+  );
 });
 
 test("a development build is marked with its commit, an unknown version says so, and one that updates outside the chat has no button and its reason", async () => {
@@ -419,12 +458,12 @@ test("About names every thread of the running work and asks with three buttons, 
   assert.deepEqual(await buttons(), [
     [
       "Restart now",
-      "Restart now: 02020202",
+      "Restart now: “Helper”",
       false,
       "Cuts the work and resumes it after the restart",
     ],
-    ["Wait", "Wait: 02020202", false, "Restarts once the work has finished"],
-    ["Cancel", "Cancel: 02020202", false, "Does not restart"],
+    ["Wait", "Wait: “Helper”", false, "Restarts once the work has finished"],
+    ["Cancel", "Cancel: “Helper”", false, "Does not restart"],
   ]);
   assert.deepEqual(await cursors(), ["pointer", "pointer", "pointer"]);
   for (const label of ["Restart now", "Wait", "Cancel"]) await press(page, label);

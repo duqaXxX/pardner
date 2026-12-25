@@ -13,7 +13,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "task-ac1ab5ef6df9df287",
       "kind": "agent",
       "message": false,
@@ -36,7 +35,6 @@
        "Finished {n} agent",
        "Finished {n} agents"
       ],
-      "folded": null,
       "id": "task-ac1ab5ef6df9df287",
       "kind": "agent",
       "message": false,
@@ -79,7 +77,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "task-ac1ab5ef6df9df287",
      "kind": "agent",
      "message": false,
@@ -102,7 +99,6 @@
       "Finished {n} agent",
       "Finished {n} agents"
      ],
-     "folded": null,
      "id": "task-ac1ab5ef6df9df287",
      "kind": "agent",
      "message": false,

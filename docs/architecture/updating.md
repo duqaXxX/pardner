@@ -32,7 +32,7 @@ owner's view is in [Updating pardner](../setup/updating.md); This section is the
 | `host/program.startedAfterReplaced` | whether a process certainly started after the copy was replaced: the change time of the copy's `package.json` against now less `ps -o etime= -p <pid>` (`processStart`, `elapsedSeconds`). False when either cannot be told |
 | `core/updates.npmReason` | why npm failed, as the clause both the chat and the terminal put in their own sentence, for reading a version or for installing one |
 | `core/updates.checkEvery` | the check at start and every `UPDATE_CHECK_SECONDS` (6 hours), or after `UPDATE_RETRY_SECONDS` (30) when a check could not finish, on the signal that ends the cleanup, and none once a drain has begun |
-| `core/flows/update.updating` | the `PardnerFlow`: `show` (`/pardner`), `update` (the offer), `restart`, `picked` (the click, from the offer or from the page), `start` (the same update with no offer) and `notice` |
+| `core/flows/update.updating` | the `PardnerFlow`: `show` (`/pardner`), `update` (the offer), `restart`, `picked` (the click on an offer), `start` (the same update with no offer) and `notice` |
 | `core/sessions/manager.SessionManager.blockStarts` | blocks every start of an agent process until the function it returns is called |
 | `core/sessions/deps.SessionDeps.updating` | whether any process of the machine holds the update lock (`UpdatesHost.updateHeld`): `ThreadSession.ensureConnected` and the usage probe wait on it as on `blockStarts`, and so do a message that opens a thread (`SessionManager.refusesStarts`) and `/pardner restart` |
 
@@ -51,7 +51,7 @@ whether the update lock is held now, asked without holding it. macOS: a shared l
 
 #### `core/updates.Updates`
 
-the state in memory: the latest version and when it was checked, why a check failed, whether the copy updates, and the phase of an update (`idle`, `installing`, `restarting`, `failed`). `check` runs one at a time, never rejects, and resolves false when the copy was being replaced by another process (the previous answer about the copy stands); `noticeDue` and `line` give the notice and the line of the chat's page (`UpdateLine`, none for a copy that does not update or a daemon no service runs); `onChange` redraws the page. `track` runs a click so that a stop can wait for it (`settled`) or end its install (`cancelInstall`); `endChecks` ends the questions to the registry
+the state in memory: the latest version and when it was checked, why a check failed, whether the copy updates, and the phase of an update (`idle`, `installing`, `restarting`, `failed`). `check` runs one at a time, never rejects, and resolves false when the copy was being replaced by another process (the previous answer about the copy stands); `noticeDue` gives the version the owner is still to be told of (none for a copy that does not update or a daemon no service runs). `track` runs a click so that a stop can wait for it (`settled`) or end its install (`cancelInstall`); `endChecks` ends the questions to the registry
 ### A stop during an update
 
 `service stop` and `service uninstall` refuse while the instance's daemon runs and the update lock

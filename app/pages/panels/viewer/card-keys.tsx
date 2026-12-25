@@ -3,6 +3,8 @@
  * closes, Left and Right move, and two round buttons at the middle of the edges, each drawn only where there is a neighbour.
  */
 import { useEffect, useRef } from "react";
+import { takesKey } from "../../shared/escape.ts";
+import { ArrowLeft, ArrowRight } from "../../shared/icons.tsx";
 
 /** The move to the neighbour, none past an end. */
 type Move = (() => void) | undefined;
@@ -16,8 +18,7 @@ export function useCardKeys(close: () => void, neighbour: (step: -1 | 1) => Move
   latest.current = { close, neighbour };
   useEffect(() => {
     const keyed = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (document.querySelector("dialog[open], [popover]:popover-open") !== null) return;
+      if (!takesKey(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         latest.current.close();
@@ -39,27 +40,26 @@ export function useCardKeys(close: () => void, neighbour: (step: -1 | 1) => Move
 const Arrow = ({
   side,
   label,
-  d,
   move,
 }: {
   side: "left" | "right";
   label: string;
-  d: string;
   move: () => void;
-}) => (
-  <button
-    type="button"
-    className="pd-viewer-arrow"
-    data-side={side}
-    aria-label={label}
-    title={label}
-    onClick={move}
-  >
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  </button>
-);
+}) => {
+  const Mark = side === "left" ? ArrowLeft : ArrowRight;
+  return (
+    <button
+      type="button"
+      className="pd-viewer-arrow"
+      data-side={side}
+      aria-label={label}
+      title={label}
+      onClick={move}
+    >
+      <Mark size={14} stroke={2} />
+    </button>
+  );
+};
 
 /** `Previous <noun>` and `Next <noun>`, in a card styled by `viewer.css`. */
 export const CardArrows = ({
@@ -72,7 +72,7 @@ export const CardArrows = ({
   next: Move;
 }) => (
   <>
-    {previous && <Arrow side="left" label={`Previous ${noun}`} d="M10 3 5 8l5 5" move={previous} />}
-    {next && <Arrow side="right" label={`Next ${noun}`} d="m6 3 5 5-5 5" move={next} />}
+    {previous && <Arrow side="left" label={`Previous ${noun}`} move={previous} />}
+    {next && <Arrow side="right" label={`Next ${noun}`} move={next} />}
   </>
 );

@@ -18,8 +18,3 @@
   padding: var(--space-gap);
   background: var(--color-side);
 }
-
-/* A menu opens leftwards from its button's right edge, so its button sits at the right. */
-.pd-gallery .end {
-  justify-content: flex-end;
-}

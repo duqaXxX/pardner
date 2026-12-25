@@ -1,12 +1,13 @@
 /**
  * A fake `window.host` (design 3.4 and 6): what a page's tests answer its calls with, as
- * `test/support/memory-chat.ts` stands in for a chat. It is the product's own router
- * (`app/main/router.ts`) on fixture handlers, with one window of a given kind and content, so
- * that it refuses what the real host refuses, with the router's own error text: a request the kind
- * may not send, a wrong shape, a bound window's other channel; an event the kind does not hear never
- * reaches it. Every method of the contract answers with a fixture, so that a page test needs no
- * main process and no link, and a page that reaches for anything of Electron or Node finds nothing
- * there. A call is recorded in order, refused or not.
+ * `test/support/memory-chat.ts` stands in for a chat. It is the product's own builder of
+ * `window.host` (`app/window-host.ts`) over its own router (`app/main/router.ts`) on fixture
+ * handlers, with one window of a given kind and content, so that it holds what the real host
+ * holds and refuses what the real host refuses, with the router's own error text: a wrong shape,
+ * a bound window's other channel; an event the kind does not hear never reaches it. Every method
+ * of the kind answers with a fixture, so that a page test needs no main process and no link, and a
+ * page that reaches for anything of Electron or Node finds nothing there. A call is recorded in
+ * order, refused or not.
  */
 import {
   type Channel,
@@ -21,12 +22,16 @@ import {
   type WindowKind,
 } from "../../app/host-interface.ts";
 import { createRouter, type LinkInterface, type MainHandlers } from "../../app/main/router.ts";
+import { windowHost } from "../../app/window-host.ts";
 
-/** The name of every method of `window.host`: each request's and each event's. */
-export const HOST_METHODS: string[] = [
-  ...Object.values(REQUESTS).map((request) => request.as),
-  ...Object.values(EVENT_METHODS),
+/** The names `window.host` holds in a window of `kind`: a method for each request it may send and each event it hears. */
+export const hostNames = (kind: WindowKind): string[] => [
+  ...(WINDOWS[kind].may as readonly Channel[]).map((channel) => REQUESTS[channel].as),
+  ...(WINDOWS[kind].hears as readonly (keyof Events)[]).map((event) => EVENT_METHODS[event]),
 ];
+
+/** Every window kind of the contract. */
+export const KINDS = Object.keys(WINDOWS) as WindowKind[];
 
 /** The answer of each request, by its method name, as data (a fixture crosses into the page's process). */
 export type Fixtures = { [C in Channel as (typeof REQUESTS)[C]["as"]]?: Results[C] };
@@ -51,7 +56,7 @@ export interface Call {
 export type Emitted = Exclude<keyof Events, "link:gate">;
 
 export interface FakeHost {
-  /** What the page sees as `window.host`. */
+  /** What the page sees as `window.host`: the methods of its kind alone, typed whole for the tests that drive any kind. */
   host: HostApi;
   /** The calls made so far, oldest first. */
   calls: Call[];
@@ -69,7 +74,7 @@ export interface FakeHost {
 export function fakeHost(fixtures: Fixtures = {}, window: PageWindow = {}): FakeHost {
   const kind = window.kind ?? "main";
   const answers = new Map<string, unknown>(Object.entries(fixtures));
-  const listeners = new Map<string, Set<(payload: never) => void>>();
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const calls: Call[] = [];
   const handlers = (to: "main" | "link") =>
     Object.fromEntries(
@@ -91,8 +96,7 @@ export function fakeHost(fixtures: Fixtures = {}, window: PageWindow = {}): Fake
     {
       id: 1,
       send: (channel, payload) => {
-        for (const listener of listeners.get(EVENT_METHODS[channel as keyof Events]) ?? [])
-          listener(payload as never);
+        for (const listener of listeners.get(channel) ?? []) listener(payload);
       },
       once: () => {},
       on: () => {},
@@ -102,20 +106,18 @@ export function fakeHost(fixtures: Fixtures = {}, window: PageWindow = {}): Fake
   );
   const from = { id: 1, origin: WINDOWS[kind].origin as string };
 
-  const host: Record<string, unknown> = {};
-  for (const [channel, { as }] of Object.entries(REQUESTS)) {
-    host[as] = (...args: unknown[]) => {
-      calls.push({ method: as, argument: args[0] });
-      return router.route(from, channel, args);
-    };
-  }
-  for (const method of Object.values(EVENT_METHODS)) {
-    host[method] = (listener: (payload: never) => void) => {
-      const set = listeners.get(method) ?? new Set();
-      listeners.set(method, set.add(listener));
-      return () => void set.delete(listener);
-    };
-  }
+  const host = windowHost(kind, {
+    request: (channel, args) => {
+      calls.push({ method: REQUESTS[channel].as, argument: args[0] });
+      return router.route(from, channel, [...args]);
+    },
+    listen: (event, heard) => {
+      const set = listeners.get(event) ?? new Set();
+      listeners.set(event, set);
+      set.add(heard);
+      return () => void set.delete(heard);
+    },
+  });
   return {
     host: host as unknown as HostApi,
     calls,

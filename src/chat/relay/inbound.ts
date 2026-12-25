@@ -9,11 +9,20 @@ import type { ImageLimits, PromptContent } from "../../agent/seam.ts";
 import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { defaultsOf, startOf } from "../../protocol/bot-state.ts";
-import { bytesEqual } from "../../protocol/bytes.ts";
+import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
 import { activeDevices, idKey, type LoggedEntry } from "../../protocol/device-log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { type FieldSlot, fieldSlot, isRuns, readField } from "../../protocol/fields.ts";
+import { type FieldSlot, fieldSlot, readField, settingsOf } from "../../protocol/fields.ts";
 import { SEAL_OVERHEAD } from "../../protocol/files.ts";
+import {
+  KIND_ANSWER,
+  KIND_EDIT,
+  KIND_PROMPT,
+  KIND_REPLY,
+  KIND_REQUEST,
+  KIND_START,
+  KIND_TEXT,
+} from "../../protocol/kinds.ts";
 import {
   answerName,
   type Message,
@@ -25,6 +34,8 @@ import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { ProfileCard } from "../../protocol/profile.ts";
 import type { Out } from "../../protocol/reading.ts";
+import { serial } from "../../serial.ts";
+import { isRecord } from "../../values.ts";
 import type {
   AgentPanel,
   ChatInbound,
@@ -87,8 +98,8 @@ export interface InboundOptions {
   fetch: (blob: Bytes, size: number) => Promise<Bytes | undefined>;
   /** Where the files that are not images are saved: `ChatContext.scratchDir`. */
   uploads: string;
-  /** What the agent reads as images (`Capabilities.images`), asked per message: the agent is known once the daemon runs. */
-  images: () => ImageLimits | undefined;
+  /** What the agent reads as images (`Capabilities.images`), undefined for one that reads none. */
+  images: ImageLimits | undefined;
   log: (line: string) => void;
   /** The owner and what the module read of the channels: a panel is served in a channel of the owner's alone. */
   owner?: Owner;
@@ -138,10 +149,11 @@ const REPOSITORY_LIMIT = 255;
 /** What the app reads on a line the bot closed after its own restart. */
 const STOPPED = "Stopped: the bot restarted";
 
+/** What the app reads for a prompt the bot could not hand on. */
+const NOT_RUN = "The bot did not run this prompt.";
+
 const record = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  isRecord(value) ? value : undefined;
 
 /** The `template` of an `issue` request: a file name and an object id, both text. */
 const templateOf = (value: unknown): { file: string; oid: string } | undefined => {
@@ -206,36 +218,6 @@ function itemOf(
   return Number.isSafeInteger(number) && number > 0 ? { kind: item, number } : undefined;
 }
 
-/** The `settings` of a text of the bot's, or `undefined` for a value the app would not read either. */
-function settingsOf(value: unknown): ThreadSettings | undefined {
-  const given = record(value);
-  if (given === undefined) return undefined;
-  const { model, effort, mode, bypass, advisor, planStays, runs } = given;
-  if (typeof model !== "string" || model === "" || typeof effort !== "string" || effort === "")
-    return undefined;
-  if (mode !== "normal" && mode !== "plan" && mode !== "bypass") return undefined;
-  if (typeof bypass !== "boolean") return undefined;
-  if (advisor !== undefined && (typeof advisor !== "string" || advisor === "")) return undefined;
-  if (runs !== undefined && !isRuns(runs)) return undefined;
-  return {
-    model,
-    effort,
-    mode,
-    bypass,
-    ...(advisor !== undefined && { advisor }),
-    ...(planStays === true && { planStays }),
-    ...(runs !== undefined && { runs }),
-  };
-}
-
-const parse = (text: string) => {
-  try {
-    return record(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
-};
-
 /** Every type of an answer: a record, so that a type added to the seam's union stops the build here. */
 const TYPES: Record<OwnerAnswer["type"], true> = {
   permission: true,
@@ -292,7 +274,7 @@ export class Inbound {
   #o: InboundOptions;
   #reader: BotReader;
   #target: ChatInbound | undefined;
-  #chain: Promise<void> = Promise.resolve();
+  #inOrder = serial(); // what reaches the core one step after another: deletions, hand-ons, lost plan modes
   #wait: Wait | undefined; // the message whose blob is fetched: the Outs behind it wait in `#behind`, taken in the Reading's order once it is read
   #behind: Out[] = [];
   #latest = new Map<string, Reference>(); // the latest prompt handed on in each channel's thread, for a request to name
@@ -406,9 +388,9 @@ export class Inbound {
       this.#reader.forgetIf(
         (prompt) => bytesEqual(prompt.channel, out.channel) && this.#covers(prompt, out.channel),
       );
-      this.#chain = this.#chain
-        .then(() => this.#deleted(out))
-        .catch(() => this.#o.log("relay: a deletion was not taken"));
+      this.#inOrder(async () => this.#deleted(out)).catch(() =>
+        this.#o.log("relay: a deletion was not taken"),
+      );
     } else if (out.do === "removed") {
       this.#removed(out);
     } else if (out.do === "rest") {
@@ -424,14 +406,14 @@ export class Inbound {
       const h = message.header;
       // A field message of the bot's own is no request's end and no line: only its settings are read.
       const slot =
-        bytesEqual(h.sender, this.#o.self) && h.kind === 11
+        bytesEqual(h.sender, this.#o.self) && h.kind === KIND_EDIT
           ? fieldSlot(this.#o.platform, h)
           : undefined;
       if (slot !== undefined) this.#ownField(message, slot, place.key, position);
       else {
-        if (bytesEqual(h.sender, this.#o.self) && (h.kind === 9 || h.kind === 11))
+        if (bytesEqual(h.sender, this.#o.self) && (h.kind === KIND_REQUEST || h.kind === KIND_EDIT))
           this.#ownRequest(message, place.key);
-        if (bytesEqual(h.sender, this.#o.self) && (h.kind === 1 || h.kind === 11))
+        if (bytesEqual(h.sender, this.#o.self) && (h.kind === KIND_TEXT || h.kind === KIND_EDIT))
           this.#ownLine(message, place.key, position);
       }
       this.#read(out, new Map());
@@ -457,17 +439,16 @@ export class Inbound {
       this.#fetch({ out, held }, lacking);
       return;
     }
-    if (h.kind === 2 || h.kind === 10)
+    if (h.kind === KIND_PROMPT || h.kind === KIND_REPLY)
       this.#channels.set(refKey({ device: h.sender, name: h.name }), h.channel);
     this.#queue(h.channel, step.notices);
     if (!step.run) return;
     const run = step.run;
     // Stored before it is handed on: a crash after the hand-on is then read as a cut, never run again (5.8, condition 5).
     // A write that fails hands nothing on: the prompt is said cut after a restart (SD 5.8).
-    this.#chain = this.#chain
-      .then(() => this.#persist())
-      .then(() => this.#handOn(run, h.channel), this.#stored)
-      .catch(() => this.#o.log("relay: a hand-on failed"));
+    this.#inOrder(() =>
+      this.#persist().then(() => this.#handOn(run, h.channel), this.#stored),
+    ).catch(() => this.#o.log("relay: a hand-on failed"));
   }
 
   /** Fetches the one blob `wait` lacks; its end reads the message again unless a changed incarnation dropped the wait. */
@@ -508,18 +489,18 @@ export class Inbound {
    */
   #ownRequest(message: Message, key: Bytes | undefined): void {
     const h = message.header;
-    if (h.kind === 11) {
+    if (h.kind === KIND_EDIT) {
       if (!h.re) return;
       // A line's edit names a line's text, never a request: it keeps no key in `#ended` (turn work design, T2).
       const edit = key ? openMessage(this.#o.platform, key, message) : undefined;
-      if (edit?.ok && parse(edit.value.content)?.task !== undefined) return;
+      if (edit?.ok && jsonObject(edit.value.content)?.task !== undefined) return;
       this.end(h.re.name);
       return;
     }
     const at = refKey({ device: this.#o.self, name: h.name });
     if (this.waiting.has(at) || this.#ended.has(at)) return;
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
-    const body = opened?.ok ? parse(opened.value.content) : undefined;
+    const body = opened?.ok ? jsonObject(opened.value.content) : undefined;
     const type = record(body?.request)?.type;
     if (!body || !h.thread || typeof type !== "string" || !Object.hasOwn(TYPES, type)) return;
     const base = {
@@ -541,13 +522,13 @@ export class Inbound {
    */
   #ownLine(message: Message, key: Bytes | undefined, position: number): void {
     const h = message.header;
-    const name = h.kind === 11 ? h.re?.name : h.name;
+    const name = h.kind === KIND_EDIT ? h.re?.name : h.name;
     if (!name || this.mine.has(toHex(name))) return;
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
-    const body = opened?.ok ? parse(opened.value.content) : undefined;
-    if (h.kind === 1) this.#ownSettings(h, body, position);
+    const body = opened?.ok ? jsonObject(opened.value.content) : undefined;
+    if (h.kind === KIND_TEXT) this.#ownSettings(h, body, position);
     const line = record(body?.task);
-    if (!body || !line || (h.kind === 1 ? body.say !== "task" : false)) return;
+    if (!body || !line || (h.kind === KIND_TEXT ? body.say !== "task" : false)) return;
     if (line.status === "pending" || line.status === "in_progress")
       this.#lines.set(toHex(name), { channel: h.channel, name, thread: h.thread, body });
     else this.#lines.delete(toHex(name));
@@ -584,7 +565,7 @@ export class Inbound {
   /**
    * At the run's first rest: the core is told each thread whose newest settings field, newest settings text after
    * that field, or newest settings with no field, say a plan mode that ended with an earlier run's process. On the
-   * chain of the hand-ons, which come after it, so that the line is ahead of them.
+   * queue of the hand-ons, which come after it, so that the line is ahead of them.
    */
   #tellPlans(): void {
     const plans = this.#plans;
@@ -601,22 +582,22 @@ export class Inbound {
         text.settings.mode === "plan";
       const settings = (unfielded ? text : (field ?? text))?.settings;
       if (settings?.mode !== "plan" || settings.planStays) continue;
-      this.#chain = this.#chain
-        .then(() => this.#target?.planLost?.(ref, settings))
-        .catch(() => this.#o.log("relay: the core did not take a lost plan mode"));
+      this.#inOrder(async () => this.#target?.planLost?.(ref, settings)).catch(() =>
+        this.#o.log("relay: the core did not take a lost plan mode"),
+      );
     }
   }
 
   /**
-   * Once in a run, on the chain of the hand-ons: after the lines of the lost plan modes, and ahead of
+   * Once in a run, in the queue of the hand-ons: after the lines of the lost plan modes, and ahead of
    * every prompt read later. The core takes up what a restart cut (#632) and waits for no prompt.
    */
   #tellCaughtUp(): void {
     if (this.#caughtUp) return;
     this.#caughtUp = true;
-    this.#chain = this.#chain
-      .then(() => this.#target?.caughtUp?.())
-      .catch(() => this.#o.log("relay: the core did not take up what a restart cut"));
+    this.#inOrder(async () => this.#target?.caughtUp?.()).catch(() =>
+      this.#o.log("relay: the core did not take up what a restart cut"),
+    );
   }
 
   /** The devices whose prompts made `ref`'s thread work in this run, by hex id (`ChatProvider.origins`). */
@@ -687,7 +668,7 @@ export class Inbound {
       if (content === undefined) continue;
       this.#lines.delete(at); // not queued twice by a rest that comes before the write is answered
       void this.#put(channel, {
-        kind: 11,
+        kind: KIND_EDIT,
         re: { device: this.#o.self, name },
         thread,
         content,
@@ -718,13 +699,13 @@ export class Inbound {
         });
       else this.#o.log("relay: a notice had no channel");
     }
-    if (notices.some((n) => n.kind !== 3)) this.#persist().catch(this.#stored); // a start is stored when it is read back
+    if (notices.some((n) => n.kind !== KIND_START)) this.#persist().catch(this.#stored); // a start is stored when it is read back
   }
 
   /**
    * A deletion read (design 3.7): the sessions whose turn it covers (the prompt, its answer or an open request, or
    * the thread's root), and the threads and channels it deletes, are told to the core, which closes them silently
-   * and forgets what it keeps. The chain keeps this step behind the hand-ons already queued; it holds only the part
+   * and forgets what it keeps. The queue keeps this step behind the hand-ons already queued; it holds only the part
    * that must be in order (what the deletion touches, what the bot forgets), and the close runs beside it, so that
    * no prompt of another thread waits on a session that is slow to close. A prompt of a thread that stays and whose
    * turn the close cuts is said cut, as a restart's would be, and never answered: its answer would quote what the
@@ -780,8 +761,8 @@ export class Inbound {
   /**
    * The log removed devices (a `remove` or a `reset`), read at its place: what they sent and the bot has not handed
    * on is said not read (`BotReader.removed`), and what they handed on is stopped (SD 5.8 condition 3, design of
-   * 2026-12-22, M2). Not in the chain, as `#deleted`'s close is not: no channel's hand-ons wait behind an interrupt.
-   * `#gone`, set here before any hand-on of the chain runs, makes `#handOn` refuse what is still waiting there.
+   * 2026-12-22, M2). Not in the queue, as `#deleted`'s close is not: no channel's hand-ons wait behind an interrupt.
+   * `#gone`, set here before any hand-on of the queue runs, makes `#handOn` refuse what is still waiting there.
    * Each thread the devices touched is stopped and closed once, whatever the number of devices that shared it, and
    * is registered in `#closing`, so that a prompt of an active device that arrives meanwhile waits and goes to the
    * next session. A removal read again (a new incarnation rewinds the reading) stops nothing: `removed` returns no
@@ -887,7 +868,7 @@ export class Inbound {
     return this.#o.outbox.covers(channel, { sender: device, name }, run.thread ?? run.ref);
   }
 
-  /** Starts the hand-on and returns at once: the chain keeps the order of the calls, and a turn never holds the reading (C7). */
+  /** Starts the hand-on and returns at once: the queue keeps the order of the calls, and a turn never holds the reading (C7). */
   #handOn(run: Prompt, channel: Bytes): void {
     // The sender's removal was read since the hand-on was queued, or while it waited for a close: judged again at the last
     // moment before the agent gets it (SD 5.8 condition 3). Said not read, never run.
@@ -897,7 +878,7 @@ export class Inbound {
       this.#queue(channel, refused);
       return;
     }
-    const body = parse(run.body.content);
+    const body = jsonObject(run.body.content);
     const { device, name } = run.ref;
     const id = toHex(device) + toHex(name);
     const thread = run.thread && idOf(run.thread);
@@ -925,14 +906,7 @@ export class Inbound {
     const target = this.#target;
     if (!target || typeof body?.text !== "string") {
       this.#o.log("relay: a prompt was not handed on");
-      void this.#finish(
-        run,
-        channel,
-        thread ?? id,
-        "The bot did not run this prompt.",
-        undefined,
-        !!thread,
-      );
+      void this.#finish(run, channel, thread ?? id, NOT_RUN, undefined, !!thread);
       return;
     }
     const text = body.text;
@@ -942,7 +916,7 @@ export class Inbound {
       return;
     }
     if (body.open === true) {
-      // Beside the chain and never awaited in it: a 30 MB read and put holds no later prompt or `/stop` (G 3.3).
+      // Beside the queue and never awaited in it: a 30 MB read and put holds no later prompt or `/stop` (G 3.3).
       void this.#openFile(run, channel, text, thread);
       return;
     }
@@ -953,8 +927,7 @@ export class Inbound {
     const badBeside = body.beside !== undefined && body.beside !== true;
     if (badBeside || (thread === undefined && body.start !== undefined && !wire)) {
       this.#o.log("relay: a prompt was not handed on");
-      const why = "The bot did not run this prompt.";
-      void this.#finish(run, channel, thread ?? id, why, undefined, !!thread);
+      void this.#finish(run, channel, thread ?? id, NOT_RUN, undefined, !!thread);
       return;
     }
     // Past the panel and `/open` branches: what reaches the core's `message` is what a removal stops (`#byDevice`) and cuts (`core`).
@@ -1011,7 +984,7 @@ export class Inbound {
       run.body.files,
       opened,
       this.#o.uploads,
-      this.#o.images(),
+      this.#o.images,
       positions,
     );
     if (typeof got !== "object" || !("refusal" in got)) return got;
@@ -1041,7 +1014,7 @@ export class Inbound {
       }
     }
     if (opened === undefined) {
-      await this.#finish(run, channel, thread, "The bot did not run this prompt.");
+      await this.#finish(run, channel, thread, NOT_RUN);
     } else if ("refusal" in opened) {
       await this.#finish(run, channel, thread, opened.refusal);
     } else {
@@ -1165,14 +1138,7 @@ export class Inbound {
       this.#o.log("relay: the core did not serve a panel");
     }
     if (answer === undefined) {
-      await this.#finish(
-        run,
-        channel,
-        thread,
-        "The bot did not run this prompt.",
-        undefined,
-        false,
-      );
+      await this.#finish(run, channel, thread, NOT_RUN, undefined, false);
     } else if ("refusal" in answer) {
       await this.#finish(run, channel, thread, answer.refusal, undefined, false);
     } else {
@@ -1246,7 +1212,7 @@ export class Inbound {
     this.#answered.add(key);
     this.#turns.delete(key);
     // An answer with text and no part is drawn as a row of the thread (the click's and a request reply's are not): it is named, so the tracker finds it read back.
-    const request = parse(run.body.content);
+    const request = jsonObject(run.body.content);
     const row =
       !file &&
       !name &&
@@ -1269,7 +1235,7 @@ export class Inbound {
       files?: Draft["files"],
       withSession = session,
     ): Draft => ({
-      kind: 5,
+      kind: KIND_ANSWER,
       re: run.ref,
       name: name ?? row,
       thread: referenceOf(thread),

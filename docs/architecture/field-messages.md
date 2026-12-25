@@ -19,8 +19,8 @@ label, the root's sender and name and the slot's number (`src/protocol/fields.ts
 that name. The content is encrypted as any message's and holds the slot's whole value, so the
 newest field message of a slot is its value and no write depends on an earlier one. A reader skips
 a key it does not know, and refuses the whole value when a known key does not read, except the
-settings' `planStays`: anything but `true` there reads as absent. The vectors are
-`test/protocol/vectors/field.json` and
+settings' `planStays`: anything but `true` there reads as absent. The bot and the app read a field
+with the same `readField`. The vectors are `test/protocol/vectors/field.json` and
 `test/protocol/content-vectors/thread-field-content.json`.
 
 | Slot | Writer | Content | Written |

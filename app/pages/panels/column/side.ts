@@ -4,7 +4,7 @@
  * saved (`shell/state.ts` holds it).
  */
 import type { Hex } from "../../shared/reading/ids.ts";
-import { senderName } from "../../shared/reading/naming.ts";
+import { botName, byName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 
 /** A panel of a channel's own, beside the open thread's. */
@@ -59,11 +59,8 @@ export function panelBot(
   if (!held) return undefined;
   const own = thread === undefined ? undefined : held.threads.get(thread)?.bot;
   if (own !== undefined) return own;
-  const named = [...held.bound.keys()].map(
-    (id) => [senderName(id, reading).toLowerCase(), id] as const,
-  );
-  named.sort(([a, one], [b, other]) => (a === b ? (one < other ? -1 : 1) : a < b ? -1 : 1));
-  return named[0]?.[1];
+  const named = [...held.bound.keys()].map((id) => ({ id, name: botName(id, reading) }));
+  return named.sort(byName)[0]?.id;
 }
 
 /** Whether the GitHub panel is offered: its setting is on and the bot it would ask says its folder, or a direct subfolder of it, has a GitHub remote. */

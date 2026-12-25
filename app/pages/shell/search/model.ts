@@ -5,13 +5,15 @@
  * A thread's title counts only under the thread's verdict, which three verified sources give: a found root's signed `to`, a root the screens were delivered and the reading's
  * thread when it holds its root; never a stub's `to` (search by title design 2026-12-22, stub headers design R5).
  */
+import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, Candidate, Found, HostApi, Results } from "../../../host-interface.ts";
 import { fold, matches, snippetAround } from "../../shared/match.ts";
 import { type Hex, isRecord, readBytesId, readRef, refKey } from "../../shared/reading/ids.ts";
 import { readMessage } from "../../shared/reading/message.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { listenerSet } from "../../shared/store.ts";
 import { type Clock, realClock } from "./clock.ts";
-import { type Entry, entryFrom, entryOf } from "./entry.ts";
+import { type Entry, entryFrom, entryOf, SEARCHED_KINDS } from "./entry.ts";
 import { EVERYWHERE } from "./scope.ts";
 
 /** Where a search looks, as the link's `search:candidates` takes it. */
@@ -184,11 +186,11 @@ export function createSearch(options: SearchOptions): SearchStore {
   let stopTimer: (() => void) | undefined;
   let disposed = false;
   let snap: SearchSnapshot | undefined;
-  const listeners = new Set<() => void>();
+  const { subscribe, tell, clear } = listenerSet();
 
   const changed = (): void => {
     snap = undefined;
-    for (const listener of [...listeners]) listener();
+    tell();
   };
 
   function snapshot(): SearchSnapshot {
@@ -361,7 +363,7 @@ export function createSearch(options: SearchOptions): SearchStore {
   /** The roots a batch asks, whether as candidates (a prompt with no thread names its own key) or as extras, that no verdict decided yet. */
   function rootsOf(batch: Batch): Root[] {
     const own = batch.cands
-      .filter((c) => c.kind === 2 && !c.thread)
+      .filter((c) => c.kind === KIND_PROMPT && !c.thread)
       .map((c): Root => ({ position: c.position, channel: c.channel, thread: c.sender + c.name }));
     return [...own, ...batch.extras].filter((r) => !verdicts.has(threadKey(r.channel, r.thread)));
   }
@@ -403,7 +405,7 @@ export function createSearch(options: SearchOptions): SearchStore {
 
   /** The root a kind 1 candidate of a thread owes: none when its thread has a verdict or its root is owed or out already, or the link named none. */
   function rootOwedBy(c: Candidate): Root | undefined {
-    if (c.kind !== 1 || !c.thread || c.root === undefined) return undefined;
+    if (c.kind !== KIND_TEXT || !c.thread || c.root === undefined) return undefined;
     const thread = refKey(c.thread);
     const key = threadKey(c.channel, thread);
     if (verdictOf(c.channel, thread) || rootOut.has(key) || owed.has(key)) return undefined;
@@ -512,7 +514,7 @@ export function createSearch(options: SearchOptions): SearchStore {
         const c = inFlight.get(value.position);
         if (!c) return;
         inFlight.delete(value.position);
-        if (bot && c.kind === 2 && !c.thread)
+        if (bot && c.kind === KIND_PROMPT && !c.thread)
           learn({ position: c.position, channel: c.channel, thread: c.sender + c.name }, bot);
         if ("unread" in value) unsearch([c]);
         else {
@@ -600,9 +602,9 @@ export function createSearch(options: SearchOptions): SearchStore {
     if (!isOpen && stopTimer === undefined) return;
     const m = readMessage(view);
     // A root the screens were delivered names its thread's bot, signed and checked: the verdict's second source.
-    if (m?.kind === 2 && m.thread === undefined && m.to !== undefined)
+    if (m?.kind === KIND_PROMPT && m.thread === undefined && m.to !== undefined)
       bots.set(threadKey(m.channel, m.key), m.to);
-    if (!m || ![1, 2, 4, 5, 9].includes(m.kind) || m.body.is === "unreadable") return;
+    if (!m || !SEARCHED_KINDS.has(m.kind) || m.body.is === "unreadable") return;
     if (channels.has(m.channel)) cache.set(m.position, entryOf(m));
   }
 
@@ -766,7 +768,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     state = "idle";
     results = [];
     handed = undefined;
-    listeners.clear();
+    clear();
     snap = undefined;
   }
 
@@ -781,10 +783,7 @@ export function createSearch(options: SearchOptions): SearchStore {
 
   return {
     snapshot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     start,
     close,
     dispose,

@@ -1,6 +1,7 @@
 /*
  * The base of every page: the stacks of the three fonts, a small reset, the root colours from the tokens, the constants the
- * pages' views share, and the pointing hand. `cursor` is set here and nowhere else (a source test of
+ * pages' views share, the rules they share (a bare button, the focus ring, a cut line, a surface, a field), and the
+ * pointing hand. `cursor` is set here and nowhere else (a source test of
  * `test/desktop/sources.test.ts` fails on it), and no colour is written here: they come from `tokens.css`.
  */
 
@@ -74,26 +75,67 @@ hr[aria-orientation="vertical"] {
   cursor: grab;
 }
 
-/* A control starts from the page's type, not the system's. */
-button,
-input,
-select,
-textarea {
+/*
+ * What follows is shared by every page. Each rule in `:where()` has specificity 0, so that a class rule wins wherever the
+ * bundle puts its sheet; among themselves they apply in the order they are written here.
+ */
+
+/* A control starts from the page's type, not the system's. `font` sets the line height too: a field's own comes after. */
+:where(button, input, select, textarea) {
   font: inherit;
   color: inherit;
 }
 
-/* The frame of what floats over a page: every popover, and the menu that is none. Of no specificity, so that a part's own rule wins
-   wherever it stands. */
-:where([popover], .pd-menu) {
+/* A button starts bare: what it looks like is its own class's. */
+:where(button) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* The one focus ring. A ground that needs another colour sets `--focus-ring` on what holds its controls. */
+:where(:focus-visible:not(html, body)) {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: 0;
+}
+
+/* A text of one line, cut with an ellipsis where its box ends. */
+:where(.pd-one-line) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The frame of a surface: every popover, the menu that is none, and a card that is neither. */
+:where([popover], .pd-menu, .pd-surface) {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-container);
   background: var(--color-surface);
+}
+
+/* What floats over a page. */
+:where([popover], .pd-menu) {
   box-shadow: 0 6px 20px var(--color-composer-shadow);
 }
 
+/* A popover stands by its anchor, a gap above and below it, and takes another side where it does not fit: a rule with other needs
+   says its own. */
 :where([popover]) {
+  inset: auto;
+  margin: 6px 0;
   color: var(--color-text);
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+}
+
+/* A text field: the caret says where the focus is. It stands after the ring, which it turns off. */
+:where(.pd-input) {
+  min-width: 0;
+  padding: 7px calc(var(--space-gap) * 1.25);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--color-surface);
+  line-height: 18px;
 }
 
 /*

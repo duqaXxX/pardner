@@ -126,6 +126,7 @@ The functions of this page:
 ### Details
 
 - In a thread, `Title:` follows the `Session:` lines when the agent has one, and the text the thread's first message had before the title ends the message: `Prompt:` (only for a chat that replaced the root) and the text as the owner wrote it, in the form the agent receives a message, each line quoted with `> `. A line with no value is left out.
+- A channel's row says `waiting for you`, `working` or `idle`, and a thread's `Now:` line says the same. `working` covers a session whose turn runs and one where only a background task runs. A thread's line says `running a turn, 2 queued` while a turn runs, and `waiting for you, 2 queued` while a request waits for an answer. A chat that marks roots shows the mark in place of the word.
 
 ## `/resume`: the session list, and resuming one in a new thread by choice or by name; a session already open in a thread has no row and is refused with a link to it
 

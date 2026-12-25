@@ -18,11 +18,8 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: 13px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-thread-buttons {
@@ -42,10 +39,6 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-.pd-thread-buttons svg {
-  fill: currentColor;
 }
 
 /* Under the right column's selector the title and the data are the head's two muted lines. */

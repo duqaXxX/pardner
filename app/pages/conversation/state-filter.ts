@@ -3,10 +3,10 @@
  * its button. A thread that runs or waits for the owner is never hidden, so that no request is, and neither is what is no session.
  */
 import type { WorkState } from "../../../src/protocol/fields.ts";
+import { WORK_STATES } from "../../../src/protocol/fields.ts";
 import type { OutboxItem, Prefs } from "../../host-interface.ts";
 import { isAtRest, sessionOf } from "../requests/board/rows.ts";
 import type { Channel } from "../shared/reading/channel.ts";
-import { WORK_STATES } from "../shared/reading/field-content.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { isSession, type Thread } from "../shared/reading/thread.ts";
 import { STATE_WORDS, stateView } from "../shared/state/state.ts";

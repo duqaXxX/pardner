@@ -6,10 +6,10 @@
 import { basename } from "node:path";
 import { ChatError, type ThreadChat } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
+import { sizeText } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { type OpenedPath, openPath, titleIn } from "../files/openable.ts";
 import { NotAFile, TooLarge } from "../files/read.ts";
-import { sizeText } from "../guide.ts";
 import {
   fill,
   SHARE_DONE,

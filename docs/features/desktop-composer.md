@@ -157,9 +157,11 @@ The functions of this page:
   defaults yet: the message is sent with them.`, and `Send` sends no start. A bot that is offline shows `mini is offline:
   the message is sent when it is back.` and `Send` stays on. If the draft no longer mentions the bot, or holds nothing to
   send, when `Send` is pressed, the window stays and says `The message no longer mentions mini.` or `There is no message to send.`
-  The second line also follows a message that the send's own checks refuse: it goes back to the draft. If the
-  draft was edited into a word or a shell command while the window was open, nothing is sent and the window says `The
-  message is now a command: send it from the composer.`, since a word would change the channel and not this thread.
+  A message that cannot go stays in the draft, and the window says why: `This message is too long to send.`, also when
+  only the start chosen in the window makes it so, the composer's own line for too many images or files or too large ones, or `Another message is waiting for a set-up.
+  Send this one when the set-up is done.` while the same composer holds a message for a bot being set up.
+  If the draft was edited into a word or a shell command while the window was open, nothing is sent and the window says
+  `The message is now a command: send it from the composer.`, since a word would change the channel and not this thread.
 - The thread a mention opens comes up beside the conversation by itself, once your message is sent and read back, and
   takes the place of the thread that was open. The caret stays where it was. It also comes up after the bot's first
   set-up, and with the bot offline it shows your message waiting. A command of the agent's own, a skill and a
@@ -262,8 +264,14 @@ The functions of this page:
   see the deletion's link to it. The text and the label of a failed message come back into an empty field, and never
   over what you typed meanwhile.
 - A press on `Send` or Return sends once, also when the key is held or the button is pressed twice.
-- The first message sent to a bot in a launch, when that bot can be updated, shows a notice over the field once the send is
-  out: `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.` It never delays or stops the send.
+- The first message sent to a bot in a launch, when that bot can be updated, shows a notice over the field once the message
+  has left: `<bot> runs pardner <version>, and <newer> is out. Update it in Settings, About.`, with the name the app shows for
+  the bot. A message that opens a thread and one held while the bot is set up show it too. Typing leaves the notice in place.
+  It goes with its `Close` button, which closes it in every window that shows that composer, or at your next message from
+  there. It also goes once what it says is no longer true: the bot runs another version, a later version is out, the bot can
+  no longer be updated from the app, or it has left your devices. An update under way leaves it, and so does closing the main
+  window. The bot is not told of again in that launch. While the composer has to say why an action did not go, that notice
+  covers it. It never delays or stops the send.
 - A message from a typed word, a reply and a command do not come back to the field when they fail: a failed command
   is a row with `Dismiss`.
 

@@ -7,13 +7,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isSendable, MAX_BODY, restoreAfterFailure } from "../../../app/composer-rules.ts";
+import { isSendable, restoreAfterFailure } from "../../../app/composer-rules.ts";
+import type { StartChoice } from "../../../app/host-interface.ts";
+import { writeDraft } from "../../../app/link/writers.ts";
+import { MAX_CONTENT } from "../../../app/message-content.ts";
 import { availabilityOf, disabledLine } from "../../../app/pages/composer/model/availability.ts";
 import { failureLine, SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
 import { IDLE, press, released } from "../../../app/pages/composer/model/gate.ts";
 import {
   assemble,
-  bodySize,
   type Draft,
   type DraftPiece,
 } from "../../../app/pages/composer/model/outgoing.ts";
@@ -297,14 +299,14 @@ test("a send that is off is exactly one that plans nothing", () => {
 // The body, its size
 
 test("the body counts its encoded bytes: a text at the limit goes and one byte more does not", () => {
-  // `{"markdown":"` and `"}` are 15 bytes, `{"text":"` and `"}` 11.
+  // `{"markdown":"` and `"}` are 15 bytes, `{"beside":true,"text":"` and `"}` 25.
   const ctx = context();
   const bot = context(CHANNEL_PLACE);
   const one = (n: number, label?: string) => draft("a".repeat(n), { ...(label && { label }) });
-  assert.equal(sent(ctx, one(MAX_BODY - 15)).kind, 1);
-  assert.equal(refused(ctx, one(MAX_BODY - 14)), "This message is too long to send.");
-  assert.equal(sent(bot, one(MAX_BODY - 11, id(MINI))).kind, 2);
-  assert.equal(refused(bot, one(MAX_BODY - 10, id(MINI))), "This message is too long to send.");
+  assert.equal(sent(ctx, one(MAX_CONTENT - 15)).kind, 1);
+  assert.equal(refused(ctx, one(MAX_CONTENT - 14)), "This message is too long to send.");
+  assert.equal(sent(bot, one(MAX_CONTENT - 25, id(MINI))).kind, 2);
+  assert.equal(refused(bot, one(MAX_CONTENT - 24, id(MINI))), "This message is too long to send.");
 });
 
 test("an escaped character counts what it takes once written, the multi-byte ones their bytes", () => {
@@ -321,26 +323,46 @@ test("an escaped character counts what it takes once written, the multi-byte one
   assert.equal(refused(ctx, quote(499_993)), "This message is too long to send.");
 });
 
-test("bodySize is the length of the content the link writes, the image digests included", () => {
-  const images = [{ name: "a.png" }];
-  const content = `{"images":[{"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"a"}`;
-  assert.equal(bodySize(true, "a", images), Buffer.byteLength(content));
-  assert.equal(bodySize(false, "x", []), Buffer.byteLength('{"markdown":"x"}'));
-  assert.equal(bodySize(true, "x", []), Buffer.byteLength('{"text":"x"}'));
-  // A text to people carries its images too: no `at`, a digest and a name.
-  const second = [{ name: "a.png" }, { name: "b.png" }];
-  assert.equal(
-    bodySize(false, "x", second),
-    Buffer.byteLength(
-      `{"markdown":"x","images":[{"name":"a.png","sha256":"${"0".repeat(64)}"},{"name":"b.png","sha256":"${"0".repeat(64)}"}]}`,
-    ),
-  );
-  assert.equal(
-    bodySize(true, "x", second),
-    Buffer.byteLength(
-      `{"text":"x","images":[{"name":"a.png","sha256":"${"0".repeat(64)}"},{"name":"b.png","sha256":"${"0".repeat(64)}"}]}`,
-    ),
-  );
+test("the frame is counted on the content the link writes, the image digests included", () => {
+  const image = (name: string) => ({ id: name, name, type: "image/png", size: 1 });
+  const entry = (name: string) => `{"name":"${name}","sha256":"${"0".repeat(64)}"}`;
+  const two = `"images":[${entry("a.png")},${entry("b.png")}]`;
+  // The content of each message with no text: what is left of `MAX_CONTENT` is the text's.
+  for (const [prompt, names, content] of [
+    [true, [], '{"beside":true,"text":""}'],
+    [false, [], '{"markdown":""}'],
+    [true, ["a.png"], `{"beside":true,"images":[${entry("a.png")}],"text":""}`],
+    // A text to people carries its images too: no `at`, a digest and a name.
+    [false, ["a.png", "b.png"], `{"markdown":"",${two}}`],
+    [true, ["a.png", "b.png"], `{"beside":true,"text":"",${two}}`],
+  ] as const) {
+    const most = MAX_CONTENT - Buffer.byteLength(content);
+    const made = (n: number) => assemble("x".repeat(n), names.map(image), prompt).is;
+    assert.deepEqual([made(most), made(most + 1)], ["made", "refused"], content);
+  }
+});
+
+test("a prompt the page takes is one the link takes, with what the main process adds to it", () => {
+  // `beside` (`app/main/beside.ts`) and a new thread's `start` (`start:send`) are added after the page.
+  const platform = { sha256: () => new Uint8Array(32) };
+  const start: StartChoice = { model: "m".repeat(128), effort: "high", mode: "normal" };
+  for (const chosen of [undefined, start]) {
+    const takes = (n: number) => assemble("x".repeat(n), [], true, chosen).is === "made";
+    let most = MAX_CONTENT;
+    while (!takes(most)) most -= 1;
+    const sends = (n: number) =>
+      writeDraft(platform, {
+        is: "prompt",
+        channel: CHANNEL_ID,
+        bot: id(MINI),
+        text: "x".repeat(n),
+        files: [],
+        beside: true,
+        ...(chosen && { start: chosen }),
+      }).is;
+    assert.equal(sends(most), "draft");
+    assert.equal(sends(most + 1), "refused");
+  }
 });
 
 test("the frame is checked on the final content, with its images key", () => {
@@ -348,9 +370,9 @@ test("the frame is checked on the final content, with its images key", () => {
   const label = id(MINI);
   // The content as the link writes it, built here by hand.
   const content = (filler: number) =>
-    `{"images":[{"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"${"x".repeat(filler)}"}`;
-  let most = MAX_BODY;
-  while (Buffer.byteLength(content(most)) > MAX_BODY) most -= 1;
+    `{"beside":true,"images":[{"name":"a.png","sha256":"${"0".repeat(64)}"}],"text":"${"x".repeat(filler)}"}`;
+  let most = MAX_CONTENT;
+  while (Buffer.byteLength(content(most)) > MAX_CONTENT) most -= 1;
   const withImage = (filler: number) => draft("x".repeat(filler), { label, pieces: [image] });
   assert.equal(sent(context(), withImage(most)).kind, 2);
   assert.equal(refused(context(), withImage(most + 1)), "This message is too long to send.");
@@ -484,7 +506,7 @@ test("the pictures of a message add up to 15 MiB, and the frame has its own line
     is: "refused",
     line: "The images of a message can add up to 15 MiB at most.",
   });
-  assert.deepEqual(assemble("x".repeat(MAX_BODY), [], true), {
+  assert.deepEqual(assemble("x".repeat(MAX_CONTENT), [], true), {
     is: "refused",
     line: "This message is too long to send.",
   });

@@ -13,16 +13,19 @@
 
 import {
   type ChannelState,
+  defaultsOf,
   encodeState,
   encodeUsage,
   readState,
   readUsage,
+  type StateDefaults,
   type Usage,
   wireDefaults,
 } from "../../protocol/bot-state.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { idKey } from "../../protocol/device-log.ts";
-import { KIND_STATE, KIND_USAGE, openMessage } from "../../protocol/messages.ts";
+import { KIND_STATE, KIND_USAGE } from "../../protocol/kinds.ts";
+import { openMessage } from "../../protocol/messages.ts";
 import type { Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
@@ -368,31 +371,33 @@ export function usageContent(usage: BotUsage): string | undefined {
   });
 }
 
-/** The channel's content with each field cut to what the codec reads: a root that does not read is left out, a model or an effort that does not is `default`, an advisor that does not is left out (off); `undefined` when the folder does not. */
-function stateContent(state: BotChannelState): string | undefined {
-  const { model, effort, mode, plan, advisor } = wireDefaults(state.defaults);
-  const base: ChannelState = {
-    folder: "/",
-    state: state.state,
-    defaults: { model: "default", effort: "default", mode, ...(plan && { plan }) },
-    working: [],
+/** The defaults with each value cut to what `defaultsOf` reads: a model or an effort that does not read is `default`, an advisor that does not is left out (off). */
+export function readableDefaults(defaults: StateDefaults): StateDefaults {
+  const { model, effort, mode, plan, advisor } = defaults;
+  const base: StateDefaults = {
+    model: "default",
+    effort: "default",
+    mode,
+    ...(plan && { plan }),
   };
+  const reads = (part: Partial<StateDefaults>) => defaultsOf({ ...base, ...part }) !== undefined;
+  return {
+    ...base,
+    ...(reads({ model }) && { model }),
+    ...(reads({ effort }) && { effort }),
+    ...(advisor !== undefined && reads({ advisor }) && { advisor }),
+  };
+}
+
+/** The channel's content with each field cut to what the codec reads: a root that does not read is left out, the defaults are `readableDefaults`; `undefined` when the folder does not. */
+function stateContent(state: BotChannelState): string | undefined {
+  const defaults = readableDefaults(wireDefaults(state.defaults));
+  const base: ChannelState = { folder: "/", state: state.state, defaults, working: [] };
   if (!fits(encodeState, base, { folder: state.folder })) return undefined;
-  const word = (field: "model" | "effort", value: string) =>
-    fits(encodeState, base, { defaults: { ...base.defaults, [field]: value } }) ? value : "default";
   return encodeState({
     folder: state.folder,
     state: state.state,
-    defaults: {
-      model: word("model", model),
-      effort: word("effort", effort),
-      mode,
-      ...(plan && { plan }),
-      ...(advisor !== undefined &&
-      fits(encodeState, base, { defaults: { ...base.defaults, advisor } })
-        ? { advisor }
-        : {}),
-    },
+    defaults,
     working: state.working.map(rootOf),
     ...(state.unbound && { unbound: true }),
     ...(state.github && { github: true }),

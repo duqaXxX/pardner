@@ -7,7 +7,7 @@ import { readNoteId, requestNoteId } from "../../../note-id.ts";
 import { chipOf, detailWords, requestDetail } from "../../requests/board/rows.ts";
 import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import { botName, busy, channelName, elapsed, shownTitle } from "../../shared/reading/naming.ts";
+import { busy, channelName, elapsed, shownBot, shownTitle } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { Thread } from "../../shared/reading/thread.ts";
 import type { Place } from "./plan.ts";
@@ -21,7 +21,7 @@ export { readNoteId, requestNoteId };
  * they are not written twice.
  */
 function heading(reading: ReadingState, place: Place, thread: Thread) {
-  const bot = thread.bot ? botName(thread.bot, reading) : "Pardner";
+  const bot = thread.bot ? shownBot(thread.bot, reading) : "Pardner";
   const names = `${bot} · ${channelName(place.channel, reading)}`;
   const title = shownTitle(thread);
   return title ? { title, under: names } : { title: names };

@@ -4,6 +4,7 @@
  */
 import { app, BrowserWindow, Menu, type MenuItem, nativeTheme } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { anyChannel } from "../any-channel.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, HELD, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
@@ -47,6 +48,7 @@ export default async function (running: Running) {
   const menus = Menu.getApplicationMenu()?.items.map((item) => item.label);
   const unpaired = { on: enabled(), marks: marks() };
   await pairWindows(running);
+  await anyChannel();
   const paired = enabled();
   await run(panel, `host.panelState({ face: "idle", waiting: 0, canCreate: true }).then(() => 1)`);
   const listed = enabled();
@@ -123,7 +125,11 @@ export default async function (running: Running) {
     deliverTo(id, event, payload);
   };
   await run(main, "window.finds = 0; host.onFind(() => { window.finds += 1; }); true");
-  await run(composer, "window.finds = 0; host.onFind(() => { window.finds += 1; }); true");
+  // The composer's `host` does not listen for it: whatever reaches its page on that channel is counted.
+  await run(
+    composer,
+    'window.finds = 0; anyChannel.on("window:find", () => { window.finds += 1; }); true',
+  );
   const finds = () => run(main, "window.finds");
   press("Find…", main);
   await waitFor("the first find", async () => (await finds()) === 1);

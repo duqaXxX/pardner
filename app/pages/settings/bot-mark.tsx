@@ -11,7 +11,7 @@ export function BotMark(props: {
   bot: Hex;
   reading: ReadingState;
   size: number;
-  /** The name the initial is taken from; the bot's shown name without it. */
+  /** The name the initial is taken from, bare; `botName` without it. */
   name?: string;
   /** An avatar chosen or removed and not yet in the reading. */
   chosen?: Uint8Array | "remove" | undefined;

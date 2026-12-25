@@ -158,11 +158,11 @@ test("a click writes the full path into the field and leaves the rows, with the 
   const w = rig();
   w.setup.pick(API);
   assert.equal(w.view.folder, API);
-  assert.equal(w.view.selected, API);
+  assert.equal(w.view.shownSelected, API);
   assert.deepEqual(chosen(w), [API]);
   assert.deepEqual(rows(w), FULL, "the list is not narrowed to the row clicked");
   w.setup.type(`${API}/src`);
-  assert.equal(w.view.selected, `${API}/src`, "a path no row holds is the one typed");
+  assert.equal(w.view.shownSelected, `${API}/src`, "a path no row holds is the one typed");
   assert.deepEqual(rows(w), []);
   assert.equal(w.view.canSubmit, true, "typed text is accepted as it is, listed or not");
 });
@@ -187,13 +187,13 @@ test("a change window shows every row with the bound folder chosen", () => {
   w.setup.type(API);
   assert.deepEqual(rows(w), FULL);
   assert.deepEqual(chosen(w), [API]);
-  assert.equal(w.view.selected, API);
+  assert.equal(w.view.shownSelected, API);
 });
 
 test("a window opened on a folder no row lists still selects it, until the text changes", () => {
   const tool = under("elsewhere/tool");
   const w = rig({ bound: [tool, "usable", true], mode: "change" });
-  assert.equal(w.view.selected, tool);
+  assert.equal(w.view.shownSelected, tool);
   assert.deepEqual(chosen(w), []);
   assert.equal(
     w.view.canSubmit,
@@ -201,15 +201,15 @@ test("a window opened on a folder no row lists still selects it, until the text 
     "nothing to send while the folder is the one it opened with",
   );
   w.setup.type("work/a");
-  assert.equal(w.view.selected, undefined, "text that only filters is no folder");
+  assert.equal(w.view.shownSelected, undefined, "text that only filters is no folder");
   w.setup.type(tool);
-  assert.equal(w.view.selected, tool);
+  assert.equal(w.view.shownSelected, tool);
 });
 
 test("the button is on for a folder and off for text that only filters the rows", () => {
   const w = rig();
   w.setup.type("work/a");
-  assert.equal(w.view.selected, undefined);
+  assert.equal(w.view.shownSelected, undefined);
   assert.equal(w.view.canSubmit, false);
   w.setup.pick(API);
   assert.equal(w.view.canSubmit, true);
@@ -232,23 +232,23 @@ test("a change with filter text is off even with a value picked", () => {
 test("Selected names what is sent: a listed name /bind would change shows in its bind form", () => {
   const w = rig({ folders: ["a b ", "plain"] });
   w.setup.pick(under("a b "));
-  assert.equal(w.view.selected, `${under("a b ")}/`);
+  assert.equal(w.view.shownSelected, `${under("a b ")}/`);
   assert.deepEqual(chosen(w), [under("a b ")], "the row is the path as listed");
   w.setup.pick(under("plain"));
-  assert.equal(w.view.selected, under("plain"));
+  assert.equal(w.view.shownSelected, under("plain"));
 });
 
 test("Selected is the listed row or a typed path no row holds", () => {
   const w = rig();
-  assert.equal(w.view.selected, undefined);
+  assert.equal(w.view.shownSelected, undefined);
   w.setup.type("  work/ze");
-  assert.equal(w.view.selected, undefined);
+  assert.equal(w.view.shownSelected, undefined);
   w.setup.type("  /nowhere/at/all  ");
-  assert.equal(w.view.selected, "/nowhere/at/all");
+  assert.equal(w.view.shownSelected, "/nowhere/at/all");
   w.setup.type("   ");
-  assert.equal(w.view.selected, undefined);
+  assert.equal(w.view.shownSelected, undefined);
   w.setup.type(API);
-  assert.equal(w.view.selected, API, "typed text equal to a listed path is that row");
+  assert.equal(w.view.shownSelected, API, "typed text equal to a listed path is that row");
 });
 
 test("with no root there is no list and a free text field", () => {
@@ -292,7 +292,7 @@ test("the paths are drawn marked, and held and sent as they are", () => {
   assert.deepEqual(w.view.rows, [{ path, label: "a[U+200B]b", chosen: false }]);
   w.setup.pick(path);
   assert.equal(w.view.folder, path, "the field holds the raw path");
-  assert.equal(w.view.selected, path);
+  assert.equal(w.view.sends[0], `/bind ${path}`);
   assert.equal(w.view.shownSelected, `/srv/${written}/a[U+200B]b`);
 });
 

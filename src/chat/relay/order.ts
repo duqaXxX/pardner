@@ -5,7 +5,8 @@
  * in queue order below whatever is read meanwhile; another sender's count when they are read.
  */
 
-import { bytesEqual } from "../../protocol/bytes.ts";
+import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
+import { KIND_PROMPT, KIND_TEXT } from "../../protocol/kinds.ts";
 import { type Message, openMessage } from "../../protocol/messages.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
@@ -137,14 +138,20 @@ export class Order {
       if (!tail.owner && tail.newest === 0) this.#tails.delete(key);
       return;
     }
-    if (this.#tails.size === 0 || (h.kind !== 1 && h.kind !== 2)) return;
+    if (this.#tails.size === 0 || (h.kind !== KIND_TEXT && h.kind !== KIND_PROMPT)) return;
     const content = this.#o.open(message);
-    const body = content === undefined ? undefined : parse(content);
+    const body = content === undefined ? undefined : jsonObject(content);
     if (!body) return;
     // A prompt with no thread opens one named by its own id.
-    const thread = h.thread ? idOf(h.thread) : h.kind === 2 ? toHex(h.sender) + name : undefined;
+    const thread = h.thread
+      ? idOf(h.thread)
+      : h.kind === KIND_PROMPT
+        ? toHex(h.sender) + name
+        : undefined;
     const counted =
-      h.kind === 2 ? body.open !== true : body.say === undefined || DRAWN.has(body.say as string);
+      h.kind === KIND_PROMPT
+        ? body.open !== true
+        : body.say === undefined || DRAWN.has(body.say as string);
     const key = `${toHex(h.channel)}/${thread}`;
     const tail = counted && thread !== undefined ? this.#tails.get(key) : undefined;
     // A pending tail stays: it lands below this row.
@@ -167,17 +174,6 @@ export class Order {
     tail.name = undefined;
     tail.read = true;
     if (tail.newest === 0) this.#tails.delete(key);
-  }
-}
-
-function parse(content: string): Record<string, unknown> | undefined {
-  try {
-    const body: unknown = JSON.parse(content);
-    return typeof body === "object" && body !== null && !Array.isArray(body)
-      ? (body as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
   }
 }
 

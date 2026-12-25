@@ -10,6 +10,7 @@ import { mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { AppUpdate } from "../../app/host-interface.ts";
+import { isNewer } from "../../src/semver.ts";
 import { type AppManifest, keyIdOf, MAX_MANIFEST_BYTES, openManifest } from "./app-manifest.ts";
 
 /** The identifier of the release app: the development app has another, and no updater. */
@@ -18,8 +19,10 @@ export const RELEASE_IDENTIFIER = "io.github.duqaxxx.pardner.desktop";
 /** Where the latest release's manifest is, and where the zip of a signed version is: both built from signed fields only. */
 export const MANIFEST_URL =
   "https://github.com/duqaXxX/pardner/releases/latest/download/app-manifest-arm64.bin";
+/** The name of a version's zip among its release's files. */
+export const zipName = (version: string) => `Pardner-${version}-arm64.zip`;
 export const zipUrl = (version: string) =>
-  `https://github.com/duqaXxX/pardner/releases/download/v${version}/Pardner-${version}-arm64.zip`;
+  `https://github.com/duqaXxX/pardner/releases/download/v${version}/${zipName(version)}`;
 
 /** The names the swap and the launch cleanup share: beside the app, and under the data folder. */
 export const STAGING = ".pardner-update";
@@ -86,16 +89,6 @@ async function within<T>(state: Failure | "restored", work: () => Promise<T>): P
   } catch (error) {
     throw error instanceof Failed ? error : new Failed(state);
   }
-}
-
-/** Whether plain `x.y.z` `a` is above `b`; both were read by a rule that allows nothing else. */
-function isAbove(a: string, b: string): boolean {
-  const [left, right] = [a, b].map((version) => version.split(".").map(Number));
-  for (let at = 0; at < 3; at++) {
-    const [x = 0, y = 0] = [left?.[at], right?.[at]];
-    if (x !== y) return x > y;
-  }
-  return false;
 }
 
 /** The chunks of a body, ending the read (and the connection) with an error once it holds more than `most` bytes. */
@@ -186,7 +179,7 @@ export function createAppUpdater(deps: AppUpdaterDeps) {
       );
     const { manifest } = opened;
     const running = await within("version", () => plist(bundle, "CFBundleShortVersionString"));
-    if (manifest.arch !== 1 || deps.arch !== "arm64" || !isAbove(manifest.version, running))
+    if (manifest.arch !== 1 || deps.arch !== "arm64" || !isNewer(manifest.version, running))
       throw new Failed("version");
     return manifest;
   }

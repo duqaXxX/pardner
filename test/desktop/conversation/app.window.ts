@@ -13,6 +13,7 @@ import { channelId } from "../reading/sidebar-changes.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { WIDE } from "../table/wide.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { PAINT_LIMIT_MS } from "../window/paint-limit.ts";
 import {
@@ -265,6 +266,16 @@ test("a summary's click opens its thread: the band, and the history asks its pag
   await page.until(has(`${block(talk.prompt)}[data-selected]`));
   await waitFor("the thread's page", async () => (await asked()).length === 1);
   assert.equal((await asked())[0], keyOf(talk.prompt).slice(64));
+});
+
+test("a thread's summary takes its bot's initial from the pairing label", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk);
+  const list = devices();
+  const rows = list.rows.map((row) => (row.kind === "bot" ? { ...row, label: "studio" } : row));
+  await page.emit("link:devices", { ...list, rows });
+  await page.until(`document.querySelector(".pd-summary .pd-avatar-bot")?.textContent === "S"`);
 });
 
 test("an unread reply is marked in the sidebar and on its thread until the thread is opened", async () => {
@@ -873,4 +884,16 @@ test("a channel of 1,000 messages is painted within the limit", async (t) => {
   const took = Math.round(painted - from);
   t.diagnostic(`1,000 messages painted in ${took} ms`);
   assert.ok(took < PAINT_LIMIT_MS, `${took} ms`);
+});
+
+test("a wide table of a message is a preview that asks for the table's window", async () => {
+  const talk = new Talk();
+  talk.said(WIDE);
+  await app(talk, { openWindow: { is: "opened" } });
+  await page.until(has(".pd-md-table-open"));
+  await page.click(".pd-md-table-open");
+  await waitFor("the open", async () => (await calls(page, "openWindow")).length === 1);
+  assert.deepEqual(await calls(page, "openWindow"), [
+    { content: { kind: "table", text: WIDE, piece: 0, size: 14 } },
+  ]);
 });

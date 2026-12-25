@@ -8,6 +8,7 @@ import { read } from "../../../app/pages/shared/markdown/read.ts";
 import type { Table } from "../../../app/pages/shared/markdown/tree.ts";
 import { markdownOf, tableOf, titleOf } from "../../../app/pages/table/source.ts";
 import { linear } from "../../support/linear-time.ts";
+import { grid } from "./wide.ts";
 
 /** The table of piece `piece` of `text`, which must be one. */
 function of(text: string, piece = 0): { table: Table; links: readonly string[] } {
@@ -18,13 +19,6 @@ function of(text: string, piece = 0): { table: Table; links: readonly string[] }
 const copied = (text: string) => {
   const { table, links } = of(text);
   return markdownOf(table, links);
-};
-
-const grid = (columns: number, cell: string, rows = 3) => {
-  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
-  const header = Array.from({ length: columns }, (_, n) => `h${n}`);
-  const body = Array.from({ length: rows - 1 }, () => row(Array(columns).fill(cell)));
-  return [row(header), row(Array(columns).fill("---")), ...body].join("\n");
 };
 
 test("the window holds the whole table of its piece, and no other piece is one", () => {
@@ -142,4 +136,11 @@ test("a cell of many starts of an address that is none is copied in linear time"
     rows: [[[{ text: "_www.a".repeat(size / 6) }]]],
   });
   linear(table, (read) => markdownOf(read, []), 64_000);
+});
+
+test("a code cell with as many runs of backticks as a table can hold is copied", () => {
+  // Close to the file's bound of characters. A call that spreads the runs as arguments overflows the stack.
+  const cell = "` ".repeat(127_000).concat("x");
+  const text = `| a |\n|---|\n| \`\` ${cell} \`\` |`;
+  assert.equal(copied(text), text);
 });

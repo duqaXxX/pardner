@@ -14,38 +14,7 @@ const request = (fields: unknown): OwnerRequest | undefined =>
   readOwnerRequest(JSON.stringify({ thread: "t", request: fields, title: "x" }));
 
 test("the request's fields are read by type", () => {
-  const setup = request({
-    type: "setup",
-    bypassOffered: true,
-    efforts: ["low"],
-    selection: { model: "default", effort: "default", bypass: false },
-    models: [
-      {
-        value: "sonnet",
-        isDefault: true,
-        resolvedModel: null,
-        displayName: "Sonnet",
-        description: null,
-        supportsEffort: true,
-        supportedEffortLevels: ["low", "high"],
-      },
-    ],
-  });
-  assert.deepEqual(setup, {
-    is: "setup",
-    models: [
-      {
-        value: "sonnet",
-        isDefault: true,
-        displayName: "Sonnet",
-        supportsEffort: true,
-        supportedEffortLevels: ["low", "high"],
-      },
-    ],
-    efforts: ["low"],
-    bypassOffered: true,
-    selection: { model: "default", effort: "default", bypass: false },
-  });
+  assert.equal(request({ type: "setup", models: [], efforts: [] }), undefined, "an older bot's");
   const permission = request({
     type: "permission",
     toolName: "Edit",
@@ -149,40 +118,6 @@ test("a question's header and flag default, and one bad option spoils the reques
   assert.equal(request({ type: "question", questions: [{ options: [] }] }), undefined);
   assert.equal(request({ type: "question", questions: "x" }), undefined);
   assert.deepEqual(request({ type: "question", questions: [] }), { is: "question", questions: [] });
-});
-
-test("a setup needs every list and flag, and a model needs its name and levels", () => {
-  const base = {
-    type: "setup",
-    bypassOffered: false,
-    efforts: [],
-    selection: { model: "m", effort: "e", bypass: true },
-    models: [],
-  };
-  assert.ok(request(base));
-  for (const spoiled of [
-    { ...base, bypassOffered: 1 },
-    { ...base, efforts: [1] },
-    { ...base, selection: { model: "m", effort: "e" } },
-    { ...base, selection: null },
-    { ...base, models: [{ value: "v", displayName: "n" }] },
-    { ...base, models: [{ value: "v", supportedEffortLevels: [] }] },
-    { ...base, models: ["x"] },
-  ])
-    assert.equal(request(spoiled), undefined, JSON.stringify(spoiled));
-  const lax = request({
-    ...base,
-    models: [{ value: "v", displayName: "n", supportedEffortLevels: [] }],
-  });
-  assert.deepEqual(lax?.is === "setup" ? lax.models : undefined, [
-    {
-      value: "v",
-      isDefault: false,
-      displayName: "n",
-      supportsEffort: false,
-      supportedEffortLevels: [],
-    },
-  ]);
 });
 
 test("a permission's input is indented JSON with its keys sorted, nested and empty values as the terminal's reader writes them", () => {

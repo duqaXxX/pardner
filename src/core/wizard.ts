@@ -61,9 +61,6 @@ export const INTERRUPTED = 130;
 
 const [VARIABLE_ALLOWED_ROOT] = REQUIRED;
 
-/** The variables the wizard itself writes: a test holds them against the core's own lists. */
-export const CORE_VARIABLES: readonly string[] = [...SELECTORS, VARIABLE_ALLOWED_ROOT];
-
 /** The one chat, and the agents the owner picks from by name, with the one listed first. */
 export interface SetupModules {
   readonly chat: {

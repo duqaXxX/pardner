@@ -3,26 +3,21 @@
  * "Set-up run"). Pure: the person's part is a `SetupState`, and the rest is read from the world each time.
  */
 import type { DevicesState } from "../../../host-interface.ts";
+import { canBind } from "../../composer/model/setup.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { botLight, type Presence } from "../../shared/presence.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { botName, channelName, isLabel } from "../../shared/reading/naming.ts";
+import { channelName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import {
-  advisorOptions,
   defaultSwitches,
-  effortOptions,
   INITIAL_CHOICE,
-  modeHelp,
-  modelOptions,
   OPEN_THREADS_NOTE,
-  type Option,
-  PLAN_NOTE,
   type SessionChoice,
   SessionWord,
-  type Switches,
 } from "../../shared/reading/session-settings.ts";
 import { trimmed } from "../cards/text.ts";
+import { type PickersView, pickersView, windowBot } from "./choice.ts";
 
 /** What the folder field says while it is empty. */
 export const FILTER_PROMPT = "Filter, or type a full path";
@@ -140,23 +135,6 @@ function wordsFor(now: SessionChoice, known: SessionChoice | undefined): string[
   ];
 }
 
-/** What the pickers draw: the same fields of the set-up's view and of the message window's. */
-export interface PickersView {
-  readonly choice: SessionChoice;
-  /** What the choice holds as the two controls. */
-  readonly switches: Switches;
-  readonly models: readonly Option[];
-  /** None for a model that takes no level. */
-  readonly efforts: readonly Option[] | undefined;
-  /** Off, then the bot's models without its default entry. */
-  readonly advisors: readonly Option[];
-  /** Why the values cannot be changed; also the pickers' tooltip. */
-  readonly pickersOff: string | undefined;
-  readonly modeHelp: string;
-  /** What is added under the help line; none while Default is picked or the pickers are off. */
-  readonly planNote: string | undefined;
-}
-
 /** One folder of the list. */
 export interface FolderRow {
   readonly path: string;
@@ -178,8 +156,7 @@ export interface SetupView extends PickersView {
   readonly folder: string;
   readonly rows: readonly FolderRow[];
   readonly folderLine: string | undefined;
-  /** The folder the field names, as `/bind` takes it; none while the text only filters. */
-  readonly selected: string | undefined;
+  /** The folder the field names, as `/bind` takes it, drawn marked; none while the text only filters. */
   readonly shownSelected: string | undefined;
   readonly editing: boolean;
   /** The line beside the button while a word waits. */
@@ -203,18 +180,11 @@ export function setupView(
 ): SetupView {
   const { channel, bot, mode } = target;
   const { reading, devices } = world;
+  const { device, profile, markName, name } = windowBot(world, bot);
   // A first mention and the channel's settings set a bot up from nothing; only a first mention has a message waiting.
   const fresh = mode !== "change";
   const holds = mode === "first";
   const read = reading.channels.get(channel);
-  const profile = reading.profiles.get(bot);
-
-  const device = devices?.rows.find((r) => r.id === bot && r.kind === "bot" && r.active);
-  const markName = botName(bot, reading, device?.label);
-  // A pairing label is a claim of its string: drawn in quotes.
-  const name = shownInProse(
-    isLabel(bot, reading, device?.label) ? `\u201c${markName}\u201d` : markName,
-  );
 
   const start = state.start ?? startOf(target, world) ?? { folder: "", unbound: false };
   const folder = state.typed ?? start.folder;
@@ -244,7 +214,7 @@ export function setupView(
         ? `Waiting for ${name}'s settings.`
         : undefined;
   const words = pickersOff === undefined && (fresh || state.draft) ? wordsFor(choice, known) : [];
-  const switches = defaultSwitches(choice);
+  const pickers = pickersView(choice, models, pickersOff);
 
   const editing = state.progress === "editing";
   // The composer holds the message of a first set-up while it runs.
@@ -262,9 +232,10 @@ export function setupView(
   const lead = start.unbound
     ? `${name}'s folder in this channel was removed.`
     : `First time ${name} is mentioned here.`;
-  const ready = (devices?.rows.length ?? 0) > 0 && !world.faulted.includes(channel);
+  const ready = canBind(devices, world, channel);
 
   return {
+    ...pickers,
     title: fresh ? `Set up ${place}` : place,
     subtitle: holds
       ? `${lead} Choose the folder it works in and how its new threads start. You can change this later in Channel Settings.`
@@ -283,16 +254,7 @@ export function setupView(
       return { path, label: shown(under === "" ? path : under), chosen: listed && path === folder };
     }),
     folderLine: folderLine(all, rows.length),
-    selected,
     shownSelected: selected === undefined ? undefined : shown(selected),
-    choice,
-    switches,
-    models: modelOptions(models, choice.model),
-    efforts: effortOptions(models, choice.model, choice.effort),
-    advisors: advisorOptions(models, choice.advisor),
-    pickersOff,
-    modeHelp: modeHelp(switches),
-    planNote: switches.plan && pickersOff === undefined ? PLAN_NOTE : undefined,
     editing,
     waiting,
     note: holds

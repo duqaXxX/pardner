@@ -8,6 +8,8 @@
  * pages draw them. Checked against Foundation over `fixtures/inline-structure.json`.
  */
 
+import { trimEnds } from "../../../../src/text.ts";
+import { LINE_END } from "../text.ts";
 import { autolinkReader } from "./autolinks.ts";
 import { labelWeight, normalizeLabel } from "./block-parser.ts";
 import { isPunctuation, isSpace } from "./char-classes.ts";
@@ -58,16 +60,12 @@ const SPECIAL = /[\r\n\\`&_*[\]<!~:w]/g;
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const ENTITY = /&(?:#([0-9]{1,8})|#[xX]([0-9a-fA-F]{1,8})|([A-Za-z][A-Za-z0-9]{1,30}));/y;
 const BLANK = " \t\v\f\r\n";
-const NEWLINE = /^(?:\r\n|[\n\v\f\r\u0085\u2028\u2029])$/;
+const NEWLINE = new RegExp(`^(?:${LINE_END.source})$`);
 
-/** `text` without the ASCII blanks at its start and end as asked; by hand, a regex backtracks quadratically on a long run. */
-function strip(text: string, start = true, end = true): string {
-  let from = 0;
-  let to = text.length;
-  while (start && from < to && BLANK.includes(text[from] as string)) from++;
-  while (end && to > from && BLANK.includes(text[to - 1] as string)) to--;
-  return text.slice(from, to);
-}
+const BLANKS = { test: (character: string): boolean => BLANK.includes(character) };
+
+/** `text` without the ASCII blanks at its start and end. */
+const strip = (text: string): string => trimEnds(text, BLANKS);
 
 /** `s[from..to)` without its trailing spaces and tabs; by hand, a regex backtracks quadratically on a long run. */
 function withoutTrailingBlanks(s: string, from: number, to: number): string {

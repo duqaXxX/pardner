@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { setImmediate as turn } from "node:timers/promises";
+import type { HostApi } from "../../../app/host-interface.ts";
 import { Hub } from "../../../app/link/hub.ts";
 import { hiddenByState } from "../../../app/pages/conversation/state-filter.ts";
 import { messageAt } from "../../../app/pages/shared/reading/derived.ts";
@@ -11,7 +12,7 @@ import { drawnPositions } from "../../../app/pages/shared/reading/drawn.ts";
 import { keyOf, viewOf } from "../../../app/pages/shared/reading/history.ts";
 import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
-  type ReadingHost,
+  type PagingHost,
   type ReadingStore,
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
@@ -80,7 +81,7 @@ export function open(w: World, options: Options = {}) {
   });
   const rootOf = (root: { device: string; name: string } | undefined) =>
     root && { device: fromHex(root.device), name: fromHex(root.name) };
-  const page: ReadingHost["page"] = async (at) => {
+  const page: PagingHost["page"] = async (at) => {
     step.asked++;
     return new Promise((done) =>
       setImmediate(() => {
@@ -92,12 +93,12 @@ export function open(w: World, options: Options = {}) {
       }),
     );
   };
-  const floor: ReadingHost["floor"] = async (at) => {
+  const floor: PagingHost["floor"] = async (at) => {
     const answer = x.link.floor(fromHex(at.channel), rootOf(at.root), at.open);
     await held.floor;
     return answer;
   };
-  const drop: ReadingHost["drop"] = async (a) => {
+  const drop: HostApi["drop"] = async (a) => {
     const channel = fromHex(a.channel);
     const gone = x.link.drop(
       channel,
@@ -138,11 +139,8 @@ export function open(w: World, options: Options = {}) {
         } as never);
         return () => {};
       },
-      page,
-      floor,
-      drop,
     },
-    { messages: true, pages: true },
+    { messages: true, pages: { page, floor, drop } },
   );
   store.onValue(() => {
     if (++fed.taken === fed.given) lagging.delete(fed);

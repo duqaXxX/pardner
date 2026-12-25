@@ -732,6 +732,7 @@ test("Open in a window gives the window what the card holds, and the card closes
         bytes: bytes("hello"),
         name: "report.txt",
         sender,
+        markName: sender,
         isBot: true,
         line,
       },

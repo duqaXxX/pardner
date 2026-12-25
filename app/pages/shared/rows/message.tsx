@@ -6,6 +6,7 @@
 import { type ReactNode, useId } from "react";
 import { Avatar } from "../avatar.tsx";
 import { showsFiles } from "../files/rules.ts";
+import { Lock } from "../icons.tsx";
 import { Runs } from "../markdown/inline.tsx";
 import { styled } from "../markdown/spans.ts";
 import { Markdown } from "../markdown/view.tsx";
@@ -18,6 +19,8 @@ import "./message.css";
 
 export interface BlockProps {
   name: string;
+  /** The name bare, which the mark takes its initial from. */
+  markName: string;
   pictures?: readonly Uint8Array[] | undefined;
   bot: boolean;
   /** The description the owner gave this bot: with one, its mark and its name open its card. */
@@ -37,11 +40,11 @@ export interface BlockProps {
 
 /** A sender's mark beside a column that starts with its name and time. */
 export function Block(props: BlockProps) {
-  const { name, pictures, bot, description, time, duration, joins, thread, writing, children } =
-    props;
+  const { name, markName, pictures, bot, description, time, duration } = props;
+  const { joins, thread, writing, children } = props;
   const id = useId();
   const card = !joins && bot && description !== undefined ? description : undefined;
-  const mark = <Avatar name={name} pictures={pictures} bot={bot} size={thread ? 32 : 36} />;
+  const mark = <Avatar name={markName} pictures={pictures} bot={bot} size={thread ? 32 : 36} />;
   return (
     <div className={thread ? "pd-msg pd-msg-thread" : "pd-msg"}>
       <div className="pd-msg-mark">
@@ -81,7 +84,9 @@ export function Block(props: BlockProps) {
         )}
         {children}
       </div>
-      {card !== undefined && <WhoCard id={id} name={name} pictures={pictures} description={card} />}
+      {card !== undefined && (
+        <WhoCard id={id} name={name} markName={markName} pictures={pictures} description={card} />
+      )}
     </div>
   );
 }
@@ -89,10 +94,7 @@ export function Block(props: BlockProps) {
 /** A lock before the words of what this device cannot open. */
 const Unreadable = ({ words }: { words: string }) => (
   <div className="pd-msg-unreadable">
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-      <rect x="3" y="7" width="10" height="7" rx="1.5" />
-      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-    </svg>
+    <Lock size={13} />
     <span>{words}</span>
   </div>
 );

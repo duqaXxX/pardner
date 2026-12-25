@@ -1989,7 +1989,7 @@ const REFUSED_WORDS = (record("model-refusal-fallback", FALLBACK_AT).content as 
   40,
 );
 
-test("a fallback after a refusal gives the agent's words, the two models and the retraction", () => {
+test("a fallback after a refusal gives the agent's words, the model asked and the retraction", () => {
   const made = perRecord("model-refusal-fallback")[FALLBACK_AT] as SessionEvent[];
   const refused = of(made, "model_refused");
   assert.equal(refused.length, 1);
@@ -2001,7 +2001,6 @@ test("a fallback after a refusal gives the agent's words, the two models and the
       type: "model_refused",
       text: "",
       originalModel: "claude-opus-5-5",
-      fallbackModel: "claude-opus-4-8",
       category: "cyber",
       retracted: true,
     },
@@ -2042,7 +2041,6 @@ test("a refusal with no fallback gives its fields, and no model change", () => {
       type: "model_refused",
       text: "",
       originalModel: "claude-opus-5-5",
-      fallbackModel: null,
       category: "cyber",
       retracted: false,
     },

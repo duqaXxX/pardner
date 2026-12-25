@@ -56,7 +56,6 @@ export interface Inside {
   errorStanding: boolean;
   interrupting: boolean;
   compacting: boolean;
-  pendingSubmits: number;
   expiry: Task | null;
   idleExpiry: Task | null;
   worker: Task | null;
@@ -73,7 +72,6 @@ export interface Inside {
   dropClient(): Promise<void>;
   abandon(line: string, options?: object): Promise<boolean>;
   awaitLanding(reply: Reply): Promise<void>;
-  sink(): Reply | Promise<Reply>;
   idleTimerCheck(): void;
   reactDoneIfIdle(signal?: AbortSignal): Promise<void>;
   threadLine(): readonly [string, string];

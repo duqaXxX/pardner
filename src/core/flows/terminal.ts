@@ -157,7 +157,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
       );
       return;
     }
-    const running = session.stillRunning;
+    const running = session.runningKinds;
     let asked = false;
     if (running !== "") {
       const answer = await askOwner(deps, talk, ref, session, {
@@ -239,7 +239,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     // work it runs would not survive: the owner chooses, as for `/terminal`. Looked at again
     // after a stop, since that turn may have started more work. Read only while
     // work runs: a plain message takes no extra step on its way.
-    while (session.stillRunning !== "") {
+    while (session.runningKinds !== "") {
       if (talk.stopped) return false;
       const running = await session.writtenBesideWork();
       if (running === "") break;

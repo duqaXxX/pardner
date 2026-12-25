@@ -5,17 +5,6 @@
 import { type Hex, isRecord, parseObject, readHex, refOfKey } from "./ids.ts";
 import type { Message } from "./message.ts";
 
-/** One model of a setup request, with the effort levels it takes. */
-export interface SetupModel {
-  /** What the answer names the model by. */
-  readonly value: string;
-  /** Whether the entry stands for whichever model the agent picks when none is chosen. */
-  readonly isDefault: boolean;
-  readonly displayName: string;
-  readonly supportsEffort: boolean;
-  readonly supportedEffortLevels: readonly string[];
-}
-
 /** The thread of the session at work that a hold names (`other`): its channel and its root, as the app keys a thread. */
 export interface BusyThread {
   readonly channel: Hex;
@@ -38,19 +27,6 @@ export interface RequestQuestion {
 
 export type OwnerRequest =
   | {
-      readonly is: "setup";
-      readonly models: readonly SetupModel[];
-      /** The levels offered when no model is. */
-      readonly efforts: readonly string[];
-      readonly bypassOffered: boolean;
-      /** What a setup's controls hold: a model and an effort by value (`default` leaves them to the agent), and bypass. */
-      readonly selection: {
-        readonly model: string;
-        readonly effort: string;
-        readonly bypass: boolean;
-      };
-    }
-  | {
       readonly is: "permission";
       readonly toolName: string;
       /** The tool's input as indented JSON with its keys sorted, ready to draw. */
@@ -71,8 +47,6 @@ export type OwnerRequest =
       readonly command?: string;
     };
 
-const strings = (value: unknown): string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
 const optional = <K extends string>(key: K, value: unknown) =>
   (typeof value === "string" ? { [key]: value } : {}) as { [P in K]?: string };
 
@@ -169,7 +143,7 @@ export function indented(value: unknown, limit = MAX_INDENTED): string | undefin
   }
 }
 
-/** The request of a kind 9 body (`{request, title}`), or `undefined` when it does not read as one of the six types or nests past what the system's JSON reader takes. */
+/** The request of a kind 9 body (`{request, title}`), or `undefined` when it does not read as one of the five types or nests past what the system's JSON reader takes. */
 export function readOwnerRequest(json: string, limit = MAX_INDENTED): OwnerRequest | undefined {
   const body = parseObject(json);
   try {
@@ -188,48 +162,6 @@ function decode(
   const r = body?.request;
   if (!isRecord(r) || typeof r.type !== "string") return undefined;
   switch (r.type) {
-    case "setup": {
-      const { models, selection } = r;
-      const efforts = strings(r.efforts);
-      if (
-        !Array.isArray(models) ||
-        !efforts ||
-        typeof r.bypassOffered !== "boolean" ||
-        !isRecord(selection)
-      )
-        return undefined;
-      if (
-        typeof selection.model !== "string" ||
-        typeof selection.effort !== "string" ||
-        typeof selection.bypass !== "boolean"
-      )
-        return undefined;
-      const listed: SetupModel[] = [];
-      for (const m of models) {
-        const levels = isRecord(m) ? strings(m.supportedEffortLevels) : undefined;
-        if (
-          !isRecord(m) ||
-          typeof m.value !== "string" ||
-          typeof m.displayName !== "string" ||
-          !levels
-        )
-          return undefined;
-        listed.push({
-          value: m.value,
-          isDefault: m.isDefault === true,
-          displayName: m.displayName,
-          supportsEffort: m.supportsEffort === true,
-          supportedEffortLevels: levels,
-        });
-      }
-      return {
-        is: "setup",
-        models: listed,
-        efforts,
-        bypassOffered: r.bypassOffered,
-        selection: { model: selection.model, effort: selection.effort, bypass: selection.bypass },
-      };
-    }
     case "permission": {
       if (typeof r.toolName !== "string" || !isRecord(r.input)) return undefined;
       // An input too long to write is a request that cannot be drawn: it has no controls, never an Allow beside a cut text.

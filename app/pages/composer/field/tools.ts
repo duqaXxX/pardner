@@ -77,12 +77,6 @@ function flagOf(id: ToolId): string {
   }
 }
 
-/**
- * The reason the row is off, in `Tool`'s terms: undefined while the composer takes edits, and an empty one (disabled, the arrow, no
- * words) otherwise. The whole row goes off together and no tool alone.
- */
-export const toolOff = (ready: boolean): "" | undefined => (ready ? undefined : "");
-
 /** The part of a key event a shortcut reads. */
 export interface ShortcutKey {
   readonly key: string;

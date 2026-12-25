@@ -15,7 +15,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
       "kind": "agent",
       "message": false,
@@ -41,7 +40,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
       "kind": "agent",
       "message": false,
@@ -75,7 +73,6 @@
         "Started {n} agent",
         "Started {n} agents"
        ],
-       "folded": null,
        "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
        "kind": "agent",
        "message": false,
@@ -115,7 +112,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01A4furTtJv1qPZ8McHZzJzU",
       "kind": "shell",
       "message": false,
@@ -141,7 +137,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01A4furTtJv1qPZ8McHZzJzU",
       "kind": "shell",
       "message": false,
@@ -168,7 +163,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01A4furTtJv1qPZ8McHZzJzU",
       "kind": "shell",
       "message": false,
@@ -191,7 +185,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-a04b29a98c245a875",
       "message": false,
       "name": "task",
@@ -213,7 +206,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-a04b29a98c245a875",
       "message": false,
       "name": "task",
@@ -276,7 +268,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
      "kind": "agent",
      "message": false,
@@ -302,7 +293,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
      "kind": "agent",
      "message": false,
@@ -335,7 +325,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
      "kind": "agent",
      "message": false,
@@ -362,7 +351,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
      "kind": "agent",
      "message": false,
@@ -389,7 +377,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Wwzy8wSo1GSEydQv5Eeqkq",
      "kind": "agent",
      "message": false,

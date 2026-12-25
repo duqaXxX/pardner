@@ -30,6 +30,7 @@ import {
   tell,
 } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
+import { refresh } from "./page.ts";
 
 /** The app's window; the cases of what the later parts wire swap it for the page of the panel alone. */
 let page: Page;
@@ -373,8 +374,7 @@ test("a repository with no commit says so", async () => {
 
 test("the bot's refusal is an alert in place of the tabs and lists, with its name; Refresh asks again", async () => {
   await listed();
-  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
-  await page.click(REFRESH);
+  await refresh(page, REFRESH, 0xac);
   await requests(2);
   await answers(
     { markdown: "`gh` on the bot's machine is not signed in. [Help](https://example.test/)" },
@@ -386,8 +386,7 @@ test("the bot's refusal is an alert in place of the tabs and lists, with its nam
   assert.equal(await count(page, `${ALERT} svg`), 1);
   assert.equal(await count(page, `${TABS}, ${ROW}, ${FOOT}, ${STATUS}, ${NOTE}`), 0);
   assert.equal(await count(page, SEND_TO), 1, "the composer stays");
-  await page.set({ send: { is: "queued", name: hexOf(0xad, 16) } });
-  await page.click(REFRESH);
+  await refresh(page, REFRESH, 0xad);
   await requests(3);
   await page.until(has(STATUS));
   assert.equal(await count(page, ALERT), 0);
@@ -416,6 +415,45 @@ test("a list that cannot be read says so over the old lists", async () => {
   await answers(undefined, { name: 0xac });
   await says(STATUS, "The GitHub lists could not be read.");
   assert.equal(await count(page, ROW), 1);
+});
+
+test("over held lists the words go in their order: an old bot, a wait, what the last request came to", async () => {
+  const UNREADABLE = "The GitHub lists could not be read.";
+  const OLD = "Update the bot to see its GitHub pull requests and issues here.";
+  const asks = async (n: number, name: number) => {
+    await refresh(page, REFRESH, name);
+    await requests(n);
+  };
+  const old = () => tell(page, profile(["files"]));
+  const current = () => tell(page, profile(SERVED));
+  await listed();
+
+  await page.set(blob({ not: "a list" }));
+  await asks(2, 0xac);
+  await answers(undefined, { name: 0xac });
+  await says(STATUS, UNREADABLE);
+  await old();
+  await says(STATUS, OLD);
+  await current();
+  await says(STATUS, UNREADABLE);
+
+  // The bot's refusal is the alert, which an old bot's line does not replace.
+  await asks(3, 0xad);
+  await answers({ markdown: "Sign in first." }, { name: 0xad });
+  await says(ALERT, "Sign in first.");
+  await old();
+  await frames(page);
+  assert.deepEqual(await texts(ALERT), ["Sign in first."]);
+  assert.equal(await count(page, `${TABS}, ${STATUS}, ${NOTE}`), 0);
+  await current();
+
+  await asks(4, 0xae);
+  await says(STATUS, "Waiting for Mini…");
+  await old();
+  await says(STATUS, OLD);
+  await current();
+  await says(STATUS, "Waiting for Mini…");
+  assert.equal((await sends()).length, 4, "a bot that changes asks nothing over held lists");
 });
 
 test("shown again, the panel asks again over the lists it holds, on the tab it was on", async () => {
@@ -674,7 +712,7 @@ test("the tabs lose their counts where they do not fit, and keep the panel's mar
     page.eval<{ left: number; right: number; counts: number }>(`(() => {
       const cell = document.querySelector(${literal(CELL)}).getBoundingClientRect();
       const row = document.querySelector(${literal(`${CELL} [aria-label="List"]`)}).getBoundingClientRect();
-      const counts = [...document.querySelectorAll(${literal(`${CELL} .pd-github-count`)})]
+      const counts = [...document.querySelectorAll(${literal(`${CELL} .pd-selector-count`)})]
         .filter((e) => e.getClientRects().length > 0).length;
       return { left: row.left - cell.left, right: cell.right - row.right, counts };
     })()`);
@@ -1087,8 +1125,7 @@ test("the header's menu stays while the lists of a picked repository wait, canno
   await says(NOTE, "The GitHub lists could not be read.");
   assert.deepEqual(await menu(3), ["web"]);
 
-  await page.set({ send: { is: "queued", name: hexOf(0xad, 16) } });
-  await page.click(REFRESH);
+  await refresh(page, REFRESH, 0xad);
   await requests(3);
   await answers({ markdown: "That folder is not trusted." }, { name: 0xad });
   await says(ALERT, "That folder is not trusted.");

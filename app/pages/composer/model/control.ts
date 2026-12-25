@@ -6,7 +6,7 @@
 import type { Outgoing } from "../../../composer-rules.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
-import { botName, isLabel } from "../../shared/reading/naming.ts";
+import { shownBot } from "../../shared/reading/naming.ts";
 import {
   SessionWord,
   type Switches,
@@ -83,9 +83,7 @@ export function bypassGate(world: Where): string | undefined {
   const reported = threadSettings(world);
   const bot = sessionBot(world);
   if (!bot || reported?.choice.mode !== "plan" || reported.runs !== undefined) return undefined;
-  const name = botName(bot.id, world.reading, bot.label);
-  const shown = isLabel(bot.id, world.reading, bot.label) ? `\u201c${name}\u201d` : name;
-  return `Update ${shownInProse(shown)} to combine Plan and Bypass permissions`;
+  return `Update ${shownInProse(shownBot(bot.id, world.reading))} to combine Plan and Bypass permissions`;
 }
 
 /**

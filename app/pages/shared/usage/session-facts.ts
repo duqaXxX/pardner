@@ -3,6 +3,7 @@
  * (`⚡ bypass permissions on · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`), read here by its parts, in the order it wrote them,
  * so that the row draws the model, the branch, the context and the tokens each in its own way; a part it does not know is `plain`.
  */
+import { trimEnds } from "../../../../src/text.ts";
 import { shown, shownInProse } from "../markdown/marks.ts";
 import {
   DEFAULT_WORD,
@@ -14,6 +15,7 @@ import {
   threadSwitches,
 } from "../reading/session-settings.ts";
 import { type SessionUsage, usageLine } from "../reading/session-text.ts";
+import { SPACES } from "../text.ts";
 
 export type Fact =
   | {
@@ -45,17 +47,6 @@ function integer(text: string): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined;
 }
 
-const BLANK = /^[\t\p{Zs}]$/u;
-
-/** `text` without the spaces and tabs at its ends. By index: a pattern anchored at the end costs a long run of spaces once for each. */
-function trimmed(text: string): string {
-  let start = 0;
-  let end = text.length;
-  while (start < end && BLANK.test(text.charAt(start))) start++;
-  while (end > start && BLANK.test(text.charAt(end - 1))) end--;
-  return text.slice(start, end);
-}
-
 /** `main (+12,-3)`, or `(+12,-3)` with no branch: the name, the counts, and the part as written before the `(+` and from it. */
 function changes(part: string) {
   const open = part.lastIndexOf("(+");
@@ -64,7 +55,7 @@ function changes(part: string) {
   const [added, removed] = counts.map(integer);
   if (counts.length !== 2 || added === undefined || removed === undefined) return undefined;
   const lead = part.slice(0, open);
-  return { name: trimmed(lead), added, removed, lead, tail: part.slice(open) };
+  return { name: trimEnds(lead, SPACES), added, removed, lead, tail: part.slice(open) };
 }
 
 // The mode mark and the effort, which the turn-end message writes around the model.

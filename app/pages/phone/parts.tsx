@@ -1,18 +1,9 @@
 /** What the phone's screens share: a screen's Back, the bar at its top, and a sheet from the bottom. */
 import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { Dot } from "../shared/components/dot.tsx";
+import { Back, Close } from "../shared/icons.tsx";
 import { Markdown } from "../shared/markdown/view.tsx";
 import type { Reply } from "../shared/rows/line.ts";
-
-const BACK = "M10 3 5 8l5 5";
-const CLOSE = "M4 4l8 8M12 4l-8 8";
-
-/** A 16 by 16 glyph drawn by the path `d`. */
-export const Glyph = ({ d, size = 16 }: { d: string; size?: number }) => (
-  <svg viewBox="0 0 16 16" width={size} height={size} className="phone-glyph" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
 
 /** A screen's Back. */
 export function BackButton({
@@ -33,7 +24,7 @@ export function BackButton({
       aria-label="Back"
       onClick={onBack}
     >
-      <Glyph d={BACK} />
+      <Back className="phone-glyph" size={16} />
       {unread && <Dot />}
     </button>
   );
@@ -63,7 +54,7 @@ export function NavBar({
     <header className="phone-nav">
       <BackButton onBack={onBack} {...(unread && { unread })} />
       <div className="phone-nav-titles">
-        <h1>{title}</h1>
+        <h1 className="pd-one-line">{title}</h1>
         {sub && <span className="phone-nav-sub">{sub}</span>}
       </div>
       {children}
@@ -100,7 +91,7 @@ export function Sheet({
             aria-label="Close"
             onClick={() => dialog.current?.close()}
           >
-            <Glyph d={CLOSE} />
+            <Close className="phone-glyph" size={16} />
           </button>
           {/* A long title wraps, and one very long scrolls. */}
           <h2 className="scroll">{title}</h2>

@@ -22,7 +22,7 @@ inside a session's thread is answered by `Talk.tell` or by `Talk.say`, a line fo
 under the owner's message, which a chat may drop on reload; `/bypass-permissions` adds `Talk.acknowledge` (a
 chat with `acknowledgement`: a mark on the word, which stays); `/stop` there is answered by a post in
 the thread, which stays: `texts.STOPPED_THREAD` when it stopped something,
-`texts.NOTHING_TO_STOP_THREAD` when nothing runs; `/open` posts its button in the thread.
+`texts.NOTHING_TO_STOP_THREAD` when nothing runs; `/open <path>` shares the file into the thread.
 `messages.messages` chooses the same place for a word's failure, and `Talk.replyOnFailure` logs
 a report that itself fails instead of letting it throw, since a throw would reach the
 message flow's own failure path, which posts `texts.failureReply` (the line follows `ChatError.failure`) threaded under the word. The old-folder

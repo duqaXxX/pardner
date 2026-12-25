@@ -3,8 +3,10 @@
  * first screen, the forms' text and their lines, and the acts. The link decides the phase and `screen.ts` draws it; no answer moves
  * a screen, it only sets a line. It lives as long as the screens do, so a Cancel or a refused value finds the form still filled.
  */
+
 import type { Device, Entered, Events, HostApi, Phase, Results } from "../../../host-interface.ts";
-import { FAILED } from "../../form/sentences.ts";
+import { FAILED } from "../../shared/sentences.ts";
+import { held } from "../../shared/store.ts";
 import {
   type FieldName,
   fitName,
@@ -26,9 +28,6 @@ export type PairingHost = Pick<
   | "pairAgain"
   | "retry"
   | "writeClipboard"
-  | "shareText"
-  | "scanCode"
-  | "readJoinCode"
   | "recover"
   | "answerDevices"
   | "answerNewKey"
@@ -37,7 +36,9 @@ export type PairingHost = Pick<
   | "recoveryDone"
   | "earlierKey"
   | "giveUp"
->;
+> &
+  // The iPhone's alone: its join form scans a code, and its pairing string goes to the share sheet.
+  Partial<Pick<HostApi, "shareText" | "scanCode" | "readJoinCode">>;
 
 /** What the screens read of the link: `relay` is the last one it named. */
 export interface PairingLink {
@@ -177,22 +178,18 @@ function moved(
 
 /** The pairing screens' model over `host` and the link's store. Call `follow` while the screens are drawn. */
 export function createPairing(host: PairingHost, link: LinkStore, device?: Device) {
-  let state: PairingState = {
+  const state = held<PairingState>({
     link: link.get(),
     page: "first",
     values: EMPTY,
     working: false,
     pairAgainFailed: false,
     earlier: false,
-  };
+  });
   // The last phase that was not `starting`: a link that starts again changes nothing of the form.
-  let before = state.link.phase;
-  const listeners = new Set<() => void>();
-  const put = (change: Partial<PairingState>) => {
-    state = { ...state, ...change };
-    for (const listener of [...listeners]) listener();
-  };
-  const set = (name: FieldName, value: string) => ({ ...state.values, [name]: value });
+  let before = state.get().link.phase;
+  const { put } = state;
+  const set = (name: FieldName, value: string) => ({ ...state.get().values, [name]: value });
   // What the iPhone can do is asked once. Of the Mac nothing is read before a form opens.
   if (device === "iPhone")
     void host
@@ -202,8 +199,8 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       })
       .catch(() => {});
   const inPhase = () => {
-    const asked = JSON.stringify(state.link.phase);
-    return () => JSON.stringify(state.link.phase) === asked;
+    const asked = JSON.stringify(state.get().link.phase);
+    return () => JSON.stringify(state.get().link.phase) === asked;
   };
 
   function heard() {
@@ -211,21 +208,21 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     const { phase } = next;
     if (phase.is === "starting" || JSON.stringify(phase) === JSON.stringify(before))
       return put({ link: next });
-    const change = moved(state, before, next);
+    const change = moved(state.get(), before, next);
     before = phase;
     put({ link: next, ...change });
   }
 
   /** What `pairing:set-up` or `pairing:join` answered; `undefined`, the request itself failed. */
   function answered(form: Form, answer: Entered | undefined) {
-    const { phase } = state.link;
+    const { phase } = state.get().link;
     // The secret is dropped once the link has had it, or when it is what was refused. A link not ready once the phase is no longer
     // `unpaired` had it: its process ended under the setup.
     const keeps =
       answer?.refused !== undefined &&
       answer.refused !== "enrolmentSecret" &&
       (answer.refused !== "notReady" || phase.is === "unpaired");
-    const values = form === "setUp" && !keeps ? set("secret", "") : state.values;
+    const values = form === "setUp" && !keeps ? set("secret", "") : state.get().values;
     // Elsewhere the phase's own sentence says what happened and what to do next.
     if (phase.is !== "unpaired" && !settingUp(phase)) return put({ working: false, values });
     let problem: string | undefined;
@@ -237,7 +234,7 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
   }
 
   function retyped(answer: Results["pairing:retype-secret"] | undefined) {
-    if (state.link.phase.is !== "enrolling") return put({ working: false });
+    if (state.get().link.phase.is !== "enrolling") return put({ working: false });
     if (answer?.retyped) return put({ working: false, values: set("retyped", "") });
     let retypeProblem: string;
     if (!answer) retypeProblem = FAILED;
@@ -249,7 +246,7 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
   }
 
   /** Whether the recovery's form is the screen, where its lines are drawn. */
-  const onForm = () => state.page === "recover" && FORM.has(state.link.phase.is);
+  const onForm = () => state.get().page === "recover" && FORM.has(state.get().link.phase.is);
 
   /** What `pairing:recover` answered; it answers once the key is typed. */
   function recovered(answer: Entered | undefined) {
@@ -260,14 +257,14 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     else if (answer.refused) {
       if (answer.refused === "notReady") problem = "The recovery cannot start now.";
     } else if (answer.failed !== undefined) problem = answer.failed;
-    else if (state.link.phase.is === "unpaired")
+    else if (state.get().link.phase.is === "unpaired")
       problem = "The recovery was stopped before it finished. Nothing was kept; start again.";
     put({ working: false, refused: answer?.refused, problem });
   }
 
   /** What `pairing:answer-new-key` answered. A second answer of the question finds it answered, and says nothing. */
   function newKeyAnswered(answer: Entered | undefined) {
-    const { phase } = state.link;
+    const { phase } = state.get().link;
     const asked = phase.is === "recovering" && phase.step.is === "ask-new-key";
     if (!asked && !onForm()) return;
     if (!answer) put({ problem: FAILED });
@@ -278,7 +275,7 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
   const ask = (request: Promise<unknown>) => void request.catch(() => {});
   /** The devices question, while it is the step. */
   const asking = () => {
-    const { phase } = state.link;
+    const { phase } = state.get().link;
     return phase.is === "recovering" && phase.step.is === "ask-devices" ? phase.step : undefined;
   };
   const earlierKey = () => ask(host.earlierKey());
@@ -287,34 +284,31 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
 
   /** Fills an empty name with the one the machine gives, unless the person typed one meanwhile. */
   function prefill(field: "name" | "joinName", of: "userName" | "computerName") {
-    if (state.values[field]) return;
+    if (state.get().values[field]) return;
     void host
       .appInfo()
       .then((info) => {
-        if (!state.values[field]) put({ values: set(field, fitName(info[of])) });
+        if (!state.get().values[field]) put({ values: set(field, fitName(info[of])) });
       })
       .catch(() => {});
   }
 
   /** What a scan ends in: the three fields filled, a line that says why not, or nothing for a scanner closed. */
   async function scanned(): Promise<Partial<PairingState>> {
-    const outcome = await host.scanCode();
-    if (outcome.is === "cancelled") return {};
+    const outcome = await host.scanCode?.();
+    if (!outcome || outcome.is === "cancelled") return {};
     if (outcome.is !== "scanned") return { problem: NO_SCAN[outcome.is] };
-    const read = await host.readJoinCode({ text: outcome.text });
+    const read = await host.readJoinCode?.({ text: outcome.text });
     if (!read) return { problem: NO_SCAN["not-a-code"] };
     const { address, relayKey, person } = read;
     return {
-      values: { ...state.values, joinAddress: address, joinKey: relayKey, person },
+      values: { ...state.get().values, joinAddress: address, joinKey: relayKey, person },
     };
   }
 
   return {
-    get: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    get: state.get,
+    subscribe: state.subscribe,
     /** Hears the link until the returned call. */
     follow() {
       const stop = link.subscribe(heard);
@@ -332,22 +326,22 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     openRecover: () => put({ page: "recover" }),
     /** `Scan QR code`: one scan at a time, its outcome kept only while the join form is still the screen. */
     scan() {
-      if (state.working) return;
+      if (state.get().working) return;
       put({ working: true, refused: undefined, problem: undefined });
-      const onJoin = () => state.page === "join" && state.link.phase.is === "unpaired";
+      const onJoin = () => state.get().page === "join" && state.get().link.phase.is === "unpaired";
       const settled = (change: Partial<PairingState>) =>
         put({ ...(onJoin() && change), working: false });
       void scanned().then(settled, () => settled({ problem: FAILED }));
     },
     /** `Share…`: the pairing string in the system's share sheet. */
     share() {
-      const { phase } = state.link;
+      const { phase } = state.get().link;
       if (phase.is !== "joining" || sharing) return;
       sharing = true;
       const closed = () => {
         sharing = false;
       };
-      void host.shareText({ text: phase.pairingString }).then(closed, closed);
+      void host.shareText?.({ text: phase.pairingString }).then(closed, closed);
     },
     /**
      * Text pasted into a field of the recovery's form. True when it is a block of lines, which fills the three fields or says why
@@ -357,12 +351,17 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       if (!isBlock(text)) return false;
       const part = readPublicPart(text);
       if (!part) put({ problem: NOT_PASTED });
-      else put({ values: { ...state.values, ...part }, refused: undefined, problem: undefined });
+      else
+        put({ values: { ...state.get().values, ...part }, refused: undefined, problem: undefined });
       return true;
     },
     recover() {
-      if (state.working) return;
-      const { recoverPerson: person, recoverAddress: address, recoverKey: relayKey } = state.values;
+      if (state.get().working) return;
+      const {
+        recoverPerson: person,
+        recoverAddress: address,
+        recoverKey: relayKey,
+      } = state.get().values;
       const refused = unsendableRecover({ address, relayKey, person });
       if (refused) return put({ refused, problem: undefined });
       put({ working: true, refused: undefined, problem: undefined });
@@ -376,20 +375,20 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       if (step) put({ choosing: step.devices.filter((d) => !d.earlier).map((d) => d.id) });
     },
     tick(id: string) {
-      const { choosing } = state;
-      if (!asking() || !choosing || state.working) return;
+      const { choosing } = state.get();
+      if (!asking() || !choosing || state.get().working) return;
       put({
         choosing: choosing.includes(id) ? choosing.filter((x) => x !== id) : [...choosing, id],
       });
     },
     backToQuestion() {
-      if (!state.working) put({ choosing: undefined });
+      if (!state.get().working) put({ choosing: undefined });
     },
     /** `Continue`: the rows ticked, in the list's order. The list is off until the answer comes: a second press sends nothing. */
     keepChosen() {
       const step = asking();
-      const { choosing } = state;
-      if (!step || !choosing || state.working) return;
+      const { choosing } = state.get();
+      if (!step || !choosing || state.get().working) return;
       const kept = step.devices.filter((d) => choosing.includes(d.id)).map((d) => d.id);
       put({ working: true });
       const settled = () => put({ working: false });
@@ -404,7 +403,7 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     earlierKey,
     /** `I no longer have this key` asks first; the current key is never offered it. */
     askToGiveUp(key: string) {
-      const { phase } = state.link;
+      const { phase } = state.get().link;
       const waiting =
         phase.is === "recovering" && phase.step.is === "opening" ? phase.step.waiting : [];
       if (waiting.some((missing) => missing.key === key && !missing.isCurrent))
@@ -416,7 +415,7 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       earlierKey();
     },
     giveUp() {
-      const key = state.givingUp;
+      const key = state.get().givingUp;
       if (key === undefined) return;
       put({ givingUp: undefined });
       ask(host.giveUp({ key }));
@@ -432,12 +431,12 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       put({ values, refused: undefined, problem: undefined });
     },
     setUp() {
-      if (state.working) return;
-      const { address, relayKey, secret } = state.values;
-      const name = state.values.name.trim();
+      if (state.get().working) return;
+      const { address, relayKey, secret } = state.get().values;
+      const name = state.get().values.name.trim();
       const refused = unsendableSetUp({ address, relayKey, secret, name });
       if (refused) {
-        const values = refused === "enrolmentSecret" ? set("secret", "") : state.values;
+        const values = refused === "enrolmentSecret" ? set("secret", "") : state.get().values;
         return put({ values, refused, problem: undefined });
       }
       put({ working: true, refused: undefined, problem: undefined });
@@ -447,8 +446,13 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       );
     },
     join() {
-      if (state.working) return;
-      const { joinAddress: address, joinKey: relayKey, person, joinName: name } = state.values;
+      if (state.get().working) return;
+      const {
+        joinAddress: address,
+        joinKey: relayKey,
+        person,
+        joinName: name,
+      } = state.get().values;
       const refused = unsendableJoin({ address, relayKey, person, name });
       if (refused) return put({ refused, problem: undefined });
       put({ working: true, refused: undefined, problem: undefined });
@@ -458,8 +462,8 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       );
     },
     retype() {
-      if (state.working) return;
-      const text = state.values.retyped;
+      if (state.get().working) return;
+      const text = state.get().values.retyped;
       if (!sendableSecret(text)) return put({ retypeProblem: NOT_A_SECRET });
       put({ working: true, retypeProblem: undefined });
       void host.retypeSecret({ text }).then(retyped, () => retyped(undefined));
@@ -496,7 +500,7 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     },
     /** Copies the pairing string of the joining screen. */
     copy() {
-      const { phase } = state.link;
+      const { phase } = state.get().link;
       if (phase.is === "joining")
         void host.writeClipboard({ text: phase.pairingString }).catch(() => {});
     },

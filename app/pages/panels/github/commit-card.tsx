@@ -4,15 +4,14 @@
  * and diff lines are another device's text: they are React children and attribute values, marked.
  */
 import { memo, useMemo, useSyncExternalStore } from "react";
-import { Button } from "../../shared/components/button.tsx";
+import { Fold as FoldMark } from "../../shared/icons.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { useReadingValue } from "../../shared/reading/use-reading.ts";
 import { Cut } from "../../shared/rows/call.tsx";
-import { waitingWords } from "../exchange/exchange.ts";
-import { useHeard } from "../files/panel.tsx";
 import { CardFrame } from "./card-frame.tsx";
-import type { CardNote } from "./card-reader.ts";
+import { CardNote } from "./card-note.tsx";
 import {
   type CommitCard as Card,
   COMMIT_WORDS,
@@ -27,22 +26,6 @@ import {
 } from "./commit.ts";
 import { commitLine } from "./list.ts";
 import "./commit-card.css";
-
-/** What stands in place of the commit until the bot has answered for it. */
-function Note({ note, bot, onAgain }: { note: CardNote; bot: string; onAgain(): void }) {
-  const words =
-    note.is === "sentence"
-      ? shownInProse(note.words)
-      : note.is === "waiting"
-        ? waitingWords(bot)
-        : COMMIT_WORDS[note.is];
-  return (
-    <>
-      <p className="pd-commit-muted">{words}</p>
-      {note.is === "sentence" && note.again && <Button onClick={onAgain}>Read again</Button>}
-    </>
-  );
-}
 
 /** What a file's fold holds: git's lines, or the sentence for a file with none. Not drawn again as another fold turns. */
 const Fold = memo(function Fold({ file }: { file: GithubCommitFile }) {
@@ -87,14 +70,7 @@ function File({
   return (
     <li className="pd-commit-file">
       <button type="button" aria-expanded={open} aria-label={title} onClick={onToggle}>
-        <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
-          <path
-            d={open ? "m3 6 5 5 5-5" : "m6 3 5 5-5 5"}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          />
-        </svg>
+        <FoldMark open={open} size={10} stroke={2} />
         <Cut className="pd-commit-path" text={title} />
         {!file.binary && (
           <span className="pd-commit-counts">
@@ -166,7 +142,7 @@ export function CommitCard({
   on: boolean;
 }) {
   const shot = useSyncExternalStore(card.subscribe, card.get);
-  const bot = useHeard(reading, (state) =>
+  const bot = useReadingValue(reading, (state) =>
     shot ? shownInProse(senderName(shot.place.bot, state)) : "",
   );
   if (!shot) return null;
@@ -194,7 +170,15 @@ export function CommitCard({
       {detail ? (
         <Body detail={detail} card={card} />
       ) : (
-        note && <Note note={note} bot={bot} onAgain={card.readAgain} />
+        note && (
+          <CardNote
+            note={note}
+            words={COMMIT_WORDS}
+            bot={bot}
+            className="pd-commit-muted"
+            onAgain={card.readAgain}
+          />
+        )
       )}
     </CardFrame>
   );

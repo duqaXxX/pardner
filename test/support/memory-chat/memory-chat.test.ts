@@ -33,14 +33,12 @@ async function built(chat = memoryChat()) {
     scratchDir: "/scratch",
     clock: CLOCK,
     steady: CLOCK,
-    core: () => {
-      throw new Error("the memory chat never reads the core");
-    },
+    images: undefined,
   });
   return { chat, provider, channel: chat.openChannel("work") };
 }
 
-function line(id: string, title: string, folded: string | null = null): TaskUpdate {
+function line(id: string, title: string): TaskUpdate {
   return {
     id,
     title,
@@ -53,7 +51,6 @@ function line(id: string, title: string, folded: string | null = null): TaskUpda
     agent: null,
     calls: 0,
     preview: null,
-    folded,
     startedAt: null,
   };
 }
@@ -88,10 +85,9 @@ test("a reply is one message: text and task lines in order, what runs, then the 
   await reply.task(line("a", "Read a.txt"));
   await reply.text("More words");
   await reply.task(line("a", "Read a.txt (again)"));
-  await reply.task(line("b", "Read b.txt", "Read 1 file"));
-  await reply.task(line("c", "Read c.txt", ""));
+  await reply.task(line("b", "Read b.txt"));
   assert.deepEqual(chat.texts(channel, ref.thread).slice(1), [
-    "First words\n[complete] Read a.txt (again)\nMore words\n[complete] Read b.txt\n[complete] Read c.txt",
+    "First words\n[complete] Read a.txt (again)\nMore words\n[complete] Read b.txt",
   ]);
   await reply.finish([]);
   await reply.closeOut();
@@ -117,11 +113,11 @@ test("a reply is one message: text and task lines in order, what runs, then the 
   });
   provider
     .thread(ref)
-    .showRunning({ title: "1 shell still running", lines: [{ text: "Sleep", agent: null }] });
+    .showRunning?.({ title: "1 shell still running", lines: [{ text: "Sleep", agent: null }] });
   assert.deepEqual(chat.texts(channel, ref.thread).slice(1), [
-    "First words\n[complete] Read a.txt (again)\nMore words\nRead 1 file\n1 shell still running\n- Sleep\nbypass · model-a · /work · +3 -1 · 12% context",
+    "First words\n[complete] Read a.txt (again)\nMore words\n[complete] Read b.txt\n1 shell still running\n- Sleep\nbypass · model-a · /work · +3 -1 · 12% context",
   ]);
-  provider.thread(ref).showRunning(null);
+  provider.thread(ref).showRunning?.(null);
   assert.ok(!chat.texts(channel, ref.thread).join().includes("1 shell"));
 });
 
@@ -169,7 +165,7 @@ test("a chat that cannot rewrite a message draws no list and posts the turn-end 
   await reply.text("An answer");
   await reply.finish([]);
   assert.equal(await reply.closeOut(), true);
-  thread.showRunning({ title: "1 shell still running", lines: [{ text: "Sleep", agent: null }] });
+  thread.showRunning?.({ title: "1 shell still running", lines: [{ text: "Sleep", agent: null }] });
   const turnEnd = {
     bypass: false,
     planning: false,
@@ -277,7 +273,7 @@ test("the turn-end message goes under the reply it is drawn on, and a turn-end m
   assert.deepEqual(withTurnEnd(), ["Lower", "Newest"]);
 });
 
-test("the control of an update offer names the version, and the page's has no message", async () => {
+test("the control of an update offer names the version", async () => {
   const { chat, provider, channel } = await built();
   const picks: unknown[] = [];
   await provider.start({ ...NOBODY, picked: async (pick) => void picks.push(pick) });
@@ -295,12 +291,7 @@ test("the control of an update offer names the version, and the page's has no me
   assert.ok(list !== undefined);
   await assert.rejects(chat.as(OWNER).picks(list.message, "0.3.2"), /installs 0\.3\.1/);
   assert.equal(await chat.as(OWNER).picks(list.message, "0.3.1"), true);
-  assert.equal(await chat.as(OWNER).picksOnPage("0.3.1"), true);
-  assert.equal(await chat.as("U000OTHER").picksOnPage("0.3.1"), false);
-  assert.deepEqual(picks, [
-    { type: "update", channel, version: "0.3.1", list: list.message },
-    { type: "update", channel: null, version: "0.3.1", list: null },
-  ]);
+  assert.deepEqual(picks, [{ type: "update", channel, version: "0.3.1", list: list.message }]);
 });
 
 test("a line told to the owner in a channel is a notice of the channel", async () => {

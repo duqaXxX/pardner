@@ -2,6 +2,7 @@
  * The search's match (design 4.2): a text and a query are folded by code point (decomposed, marks dropped, lowercased) and compared with
  * `includes`. Swift's `localizedStandardContains` is not reproduced exactly (width, ligatures, locale rules); the differences are accepted (C27).
  */
+import { LINE_END } from "./text.ts";
 
 /** A snippet starts this many units before the match and holds at least this many (the Swift design's 40 and 160). */
 const LEAD = 40;
@@ -9,7 +10,7 @@ const SPAN = 160;
 
 const ASCII = /^\p{ASCII}*$/u;
 const MARKS = /\p{M}/gu;
-const LINE_ENDS = /\r\n|[\n\r\v\f\u0085\p{Zl}\p{Zp}]/gu;
+const LINE_ENDS = new RegExp(LINE_END, "g");
 
 /** One code point folded; a mark folds to nothing. */
 const foldPoint = (point: string): string =>

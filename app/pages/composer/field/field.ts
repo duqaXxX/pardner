@@ -39,12 +39,11 @@ export interface Hint {
 }
 
 /**
- * What the card hears of an edit: whether the field is blank now, and the draft to read when it wants it (it reads in its frame, not
- * on each key: the draft of a long text costs milliseconds). One read serializes once for a document.
+ * What the card hears of an edit: the draft to read when it wants it (it reads in its frame, not on each key: the draft of a long text
+ * costs milliseconds). One read serializes once for a document.
  */
 export interface DraftChange {
   readonly read: () => Draft;
-  readonly empty: boolean;
 }
 
 export interface FieldPort extends InputPort {
@@ -62,10 +61,7 @@ export interface FieldPort extends InputPort {
 export interface FieldInfo {
   /** The tools that are on at the caret or the selection: marks, `link` and `block:<type>`. */
   readonly active: readonly string[];
-  readonly blank: boolean;
   readonly composing: boolean;
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
 }
 
 export interface Field {
@@ -83,8 +79,6 @@ export interface Field {
   insert(text: string): boolean;
   /** A tool as one step (a mark, a block, the code block or a link: its address as typed, null takes it away); false when the address is refused or an input method composes. */
   tool(id: ToolId, address?: string | null): boolean;
-  undo(): boolean;
-  redo(): boolean;
   state(): FieldInfo;
   /** What the port answers changed (the label, a thumbnail, the hint): draw it again. */
   refresh(): void;
@@ -123,7 +117,7 @@ export function createField(host: HTMLElement, port: FieldPort, zone?: HTMLEleme
       // A selection written into a field that has not the focus would take the page's selection from where the owner left it.
       if (document.activeElement === root) writeSelection(renderer, st.sel);
     },
-    changed: (change) => port.change({ read: () => withLabel(change.read()), empty: change.empty }),
+    changed: (change) => port.change({ read: () => withLabel(change.read()) }),
     invalidate: (first, last) => {
       for (let b = first; b <= last; b++) renderer.invalidate(b);
     },
@@ -175,14 +169,9 @@ export function createField(host: HTMLElement, port: FieldPort, zone?: HTMLEleme
       return true;
     },
     tool: (id, address) => editor.tool(id, address),
-    undo: () => editor.undo(),
-    redo: () => editor.redo(),
     state: () => ({
       active: editor.active(),
-      blank: isBlank(editor.state.doc),
       composing: editor.composing,
-      canUndo: editor.history.undos.length > 0,
-      canRedo: editor.history.redos.length > 0,
     }),
     refresh,
     destroy() {

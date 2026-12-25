@@ -4,6 +4,7 @@
  * Linear in the text: a line costs its own length and at most `MAX_NEST` open containers, and the
  * unterminated cases (fence, title, row) are read once.
  */
+import { trimEnds } from "../../../../src/text.ts";
 import type { Block, Blocks, Placed } from "./blocks.ts";
 import { entityText } from "./entities.ts";
 
@@ -98,14 +99,10 @@ function isBlank(ch: string | undefined): boolean {
   return ch === " " || ch === "\t";
 }
 
-/** `text` without the blanks (spaces and tabs) at its ends; by hand, a regex backtracks quadratically on a long run. */
-function trim(text: string): string {
-  let start = 0;
-  let end = text.length;
-  while (start < end && isBlank(text[start])) start++;
-  while (end > start && isBlank(text[end - 1])) end--;
-  return text.slice(start, end);
-}
+const BLANKS = { test: isBlank };
+
+/** `text` without the blanks (spaces and tabs) at its ends. */
+const trim = (text: string): string => trimEnds(text, BLANKS);
 
 /** A paragraph's text with the blanks that open a line and close the text dropped; a definition may not start on an indented line, so this comes after them. */
 function unindent(text: string): string {

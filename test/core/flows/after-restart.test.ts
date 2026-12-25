@@ -785,7 +785,7 @@ test("a mode the owner set during the failed turn is the one the mark gives back
 });
 
 test("what a restart mark still owes is forgotten with its thread", async (t) => {
-  for (const how of ["release", "cleanup"] as const) {
+  for (const how of ["delete", "cleanup"] as const) {
     const world = await MessagesWorld.make(t, { agent: new PlainAgent() });
     const ref = await world.opened("hello");
     await world.settle();
@@ -793,8 +793,10 @@ test("what a restart mark still owes is forgotten with its thread", async (t) =>
     const first = owed();
     world.sessions.liveThreads();
     assert.equal(owed(), first, "kept while the thread is");
-    if (how === "release") await world.sessions.release(ref.channel, ref.thread);
-    else {
+    if (how === "delete") {
+      world.sessions.holdDeleted(ref.channel, ref.thread);
+      await world.sessions.closeHeld(ref.channel, ref.thread);
+    } else {
       await world.sessions.get(ref.channel, ref.thread)?.close();
       world.state.removeThread(ref.channel, ref.thread);
       world.sessions.liveThreads();

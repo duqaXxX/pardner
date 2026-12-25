@@ -12,7 +12,6 @@ import {
   type Doc,
   type FieldState,
   pos,
-  sameDoc,
   sameSel,
   sel,
   textOf,
@@ -20,7 +19,8 @@ import {
 import * as ops from "../../../../app/pages/composer/field/ops.ts";
 import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 import { History, type StepKind } from "../../../../app/pages/composer/field/undo.ts";
-import { emptyState, lcg, wellFormed } from "./rig.ts";
+import { lcg } from "../../../support/lcg.ts";
+import { emptyState, sameDoc, selectAll, wellFormed } from "./rig.ts";
 
 const PIECES = [
   "a",
@@ -113,7 +113,7 @@ function act(
       return { kind: "cut", state: ops.insertText(st, text) };
     }
     case 13:
-      return { kind: null, state: ops.selectAll(st) };
+      return { kind: null, state: selectAll(st) };
     case 14:
     case 15:
       return { kind: null, state: { ...st, sel: sel(randomPos(next, d)), pending: null } };

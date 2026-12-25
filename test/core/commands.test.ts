@@ -105,17 +105,10 @@ const parseCases: [string, Command | null][] = [
   ["/pin now", invalidOf("pin")],
   ["/unpin", { kind: "unpin" }],
   ["/unpin devops", invalidOf("unpin")],
-  ["/delete-thread", { kind: "delete-thread" }],
-  ["/DELETE-THREAD ", { kind: "delete-thread" }],
-  // Anything after the word is a mistake: the help shows how it is written, nothing is deleted.
-  ["/delete-thread now", invalidOf("delete-thread")],
   ["/unbind", { kind: "unbind" }],
   ["/UNBIND ", { kind: "unbind" }],
   // Anything after the word is a mistake: nothing is removed.
   ["/unbind now", invalidOf("unbind")],
-  ["/clean-channel", { kind: "clean-channel" }],
-  ["/CLEAN-CHANNEL ", { kind: "clean-channel" }],
-  ["/clean-channel now", invalidOf("clean-channel")],
   ["/delete", { kind: "passthrough", text: "delete" }],
   ["/bypass-permissions", invalidOf("bypass-permissions")],
   ["/bypass-permissions maybe", invalidOf("bypass-permissions")],
@@ -159,6 +152,7 @@ test("help lists the daemon words and every session command", () => {
   for (const word of ["/help", "/status", "/stop", "/bind", "/bypass-permissions", "/open"]) {
     assert.ok(text.includes(`\`${word}`), word);
   }
+  for (const gone of ["delete-thread", "clean-channel"]) assert.ok(!text.includes(gone), gone);
   assert.ok(commands.every((c) => text.includes(`\`/${c.name}`)));
 });
 
@@ -173,8 +167,8 @@ test("help leaves out the words the agent or the chat cannot serve", () => {
     true,
     new Set([WORD.bypass, "open"]),
   );
-  assert.ok(all.includes("`/bypass-permissions on|off`") && all.includes("`/open [file]`"));
-  assert.ok(!fewer.includes("`/bypass-permissions on|off`") && !fewer.includes("`/open [file]`"));
+  assert.ok(all.includes("`/bypass-permissions on|off`") && all.includes("`/open <path>`"));
+  assert.ok(!fewer.includes("`/bypass-permissions on|off`") && !fewer.includes("`/open <path>`"));
   // Every other line is there, as written.
   assert.deepEqual(
     all
@@ -273,8 +267,6 @@ test("the guide and the help explain every word of the daemon", () => {
     "next",
     "tag",
     "untag",
-    "delete-thread",
-    "clean-channel",
     "pardner",
     "!",
   ]) {
@@ -504,10 +496,10 @@ const OFFERED = [
 test("the pool holds the daemon's words first, then the session's commands by name", () => {
   const pool = poolOf(OFFERED);
   const daemon = pool.filter((c) => c.group === "daemon").map((c) => c.name);
-  // What a thread takes: `/bind`, `/unbind`, `/resume`, `/pardner` and `/clean-channel` are refused there, and `!` is no
-  // name a mistyped word could mean.
+  // What a thread takes: `/bind`, `/unbind`, `/resume` and `/pardner` are refused there, and `!` is
+  // no name a mistyped word could mean.
   const taken = Object.values(WORD).filter(
-    (w) => !["bind", "unbind", "resume", "pardner", "clean-channel", WORD.shell].includes(w),
+    (w) => !["bind", "unbind", "resume", "pardner", WORD.shell].includes(w),
   );
   assert.deepEqual(daemon.toSorted(), taken.toSorted());
   assert.deepEqual(
@@ -554,8 +546,8 @@ test("prefix matches come first, then names that contain the word, then the near
   assert.deepEqual(ranked("co"), ["compact", "context"]);
   // `mo` starts `model` and is inside `memory`.
   assert.deepEqual(ranked("mo"), ["model", "memory"]);
-  // `del` starts `delete-thread`, is inside `model`, and is two edits from `help`.
-  assert.deepEqual(ranked("del"), ["delete-thread", "model", "help"]);
+  // `te` starts `terminal`, is inside `context`, and is two edits from `tag`.
+  assert.deepEqual(ranked("te"), ["terminal", "context", "tag"]);
   // `modle` is two edits from `model` and contains nothing.
   assert.deepEqual(ranked("modle"), ["model"]);
 });

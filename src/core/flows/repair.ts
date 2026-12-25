@@ -10,8 +10,7 @@
 import type { ChatProvider, MessageId, SessionStatus, ThreadChat } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
 import { errorName } from "../../values.ts";
-import type { ThreadsState } from "../port/threads.ts";
-import { asksInTurn } from "../state.ts";
+import { asksInTurn, type StateStore } from "../state.ts";
 import { endsWork } from "../status.ts";
 import * as texts from "../texts.ts";
 
@@ -19,7 +18,7 @@ export const logger = getLogger("pardner.core.flows.repair");
 
 /** What the repair reads and clears of the daemon's state. */
 export type RepairState = Pick<
-  ThreadsState,
+  StateStore,
   | "repairsPending"
   | "replaceOpenReply"
   | "removeRequest"

@@ -3,14 +3,13 @@
  * thread is busy in the same folder, the owner is asked whether to send it anyway.
  */
 import type { HoldRequest, ThreadRef } from "../../chat/seam.ts";
-import { errorName } from "../../values.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import * as texts from "../texts.ts";
 import { fill } from "../texts.ts";
 import { askOwner } from "./ask-owner.ts";
 import type { HoldFlow } from "./contract.ts";
-import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
+import type { FlowDeps, Talk } from "./talk.ts";
 
 export function holdFlow(deps: FlowDeps, talk: Talk): HoldFlow {
   /**
@@ -20,14 +19,8 @@ export function holdFlow(deps: FlowDeps, talk: Talk): HoldFlow {
   async function titleOf(other: ThreadSession): Promise<string> {
     const id = deps.state.thread(other.channelId, other.threadId)?.sessionId ?? null;
     if (id === null) return "";
-    try {
-      const listed = await deps.sessions.sessionsIn(other.directory);
-      return listed.find((session) => session.id === id)?.title ?? "";
-    } catch (error) {
-      if (isCancelled(error)) throw error;
-      logger.warning(`could not list a folder's sessions for a hold: ${errorName(error)}`);
-      return "";
-    }
+    const listed = await deps.sessions.listed([{ directory: other.directory, sessionId: id }]);
+    return listed.get(id)?.title ?? "";
   }
 
   /**

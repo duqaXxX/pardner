@@ -2,18 +2,16 @@
  * What `AppLink` keeps of its own, beside `Link`'s (new channel design 3.1): the channel being created,
  * the outbox of each channel and the channels stopped on a fault. Written whole by the app, as one file.
  */
-import { bytesEqual, isBytes } from "./bytes.ts";
+import { bytesEqual, isBytes, isRecord, sized } from "./bytes.ts";
 import { decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
 import {
-  decodeMessage,
-  fits,
   KIND_ARRANGEMENT,
   KIND_CHANNEL_NAME,
   KIND_DEVICE_NAME,
   KIND_PERSON_NAME,
-  type Reference,
-} from "./messages.ts";
+} from "./kinds.ts";
+import { decodeMessage, fits, type Reference } from "./messages.ts";
 import { KIND_DELETION, type OutboxItem } from "./outbox.ts";
 import type { Bytes } from "./platform.ts";
 import { readArrangement, readName, readPersonProfile } from "./profile.ts";
@@ -54,26 +52,22 @@ export interface OutboxView {
   sent?: number;
 }
 
-const sized = (b: unknown, n: number) => isBytes(b) && b.length === n;
-
-const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-
 /**
  * The item a stored value holds, or `undefined` when it lacks the shapes `queue` and `build` need: a stored value is the
  * file's, not ours, and a wrong one would throw in every later call. A null optional field is absent, as an omitted one.
  */
 function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
-  if (!object(raw)) return undefined;
+  if (!isRecord(raw)) return undefined;
   const { name, kind, to, re, thread, content, files, incarnation, built } = raw;
   if (kind === KIND_DELETION) return cleanDeletion(raw, channel);
-  const ref = object(re) ? { device: re.device, name: re.name } : undefined;
-  const root = object(thread) ? { device: thread.device, name: thread.name } : undefined;
+  const ref = isRecord(re) ? { device: re.device, name: re.name } : undefined;
+  const root = isRecord(thread) ? { device: thread.device, name: thread.name } : undefined;
   // Damaged built bytes leave the item unbuilt: a refusal of them would be taken for a fault of the relay.
   // Built again under a new run, an item the relay had already placed is placed twice (it keys a copy by
   // sender, run and counter): rare, since it needs bytes damaged after they were accepted, and better than
   // a channel stopped for good.
   const own = (b: unknown): b is { signed: Bytes; signature: Bytes } => {
-    if (!sized(name, 16) || !object(b) || !isBytes(b.signed) || !sized(b.signature, 64))
+    if (!sized(name, 16) || !isRecord(b) || !isBytes(b.signed) || !sized(b.signature, 64))
       return false;
     const m = decodeMessage(b.signed);
     return m.ok && bytesEqual(m.value.header.name, name as Bytes);
@@ -111,7 +105,7 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
  */
 function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem | undefined {
   const { name, built } = raw;
-  if (!sized(name, 16) || !object(built) || !isBytes(built.signed) || !sized(built.signature, 64))
+  if (!sized(name, 16) || !isRecord(built) || !isBytes(built.signed) || !sized(built.signature, 64))
     return undefined;
   const d = decodeDeletion(built.signed);
   if (!d.ok || !bytesEqual(d.value.name, name as Bytes) || !bytesEqual(d.value.channel, channel))
@@ -127,7 +121,7 @@ function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem
 
 /** The pending name a stored value holds, or `undefined` when it is not one; a kind 17 (sections design 3) or a kind 15 (person profile design 3) is kept when its content reads, so a name-only kind 15 stored before the profile is dropped (2.3). */
 function cleanName(raw: unknown): PendingName | undefined {
-  if (!object(raw)) return undefined;
+  if (!isRecord(raw)) return undefined;
   const { kind, channel, name, content, setup } = raw;
   const named = kind === KIND_CHANNEL_NAME;
   const arranged = kind === KIND_ARRANGEMENT;
@@ -169,12 +163,13 @@ export class Boxes {
   constructor(stored?: AppOutbox) {
     const p: unknown = stored?.pending;
     this.pending =
-      object(p) && isBytes(p.signed) && sized(p.sig, 64) ? (p as Boxes["pending"]) : null;
+      isRecord(p) && isBytes(p.signed) && sized(p.sig, 64) ? (p as Boxes["pending"]) : null;
     const h: unknown = stored?.space;
-    this.space = object(h) && isBytes(h.signed) && sized(h.sig, 64) ? (h as Boxes["space"]) : null;
+    this.space =
+      isRecord(h) && isBytes(h.signed) && sized(h.sig, 64) ? (h as Boxes["space"]) : null;
     const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
     for (const c of list(stored?.channels))
-      if (object(c) && sized(c.channel, 32))
+      if (isRecord(c) && sized(c.channel, 32))
         this.set(
           c.channel as Bytes,
           list(c.items).flatMap((i) => clean(i, c.channel as Bytes) ?? []),

@@ -4,6 +4,7 @@
  * restart. The profile writer puts the card held in the bot's profile.
  */
 import { join } from "node:path";
+import { jsonObject } from "../../protocol/bytes.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import { type Profile, type ProfileCard, readableIcon, readCard } from "../../protocol/profile.ts";
 import { isRecord } from "../../values.ts";
@@ -128,14 +129,9 @@ export class CardFile {
   #load(): Card | undefined {
     const content = readIfThere(this.#path, "remove it");
     if (content === undefined) return undefined;
-    let file: unknown;
-    try {
-      file = JSON.parse(content);
-    } catch {
-      return undefined;
-    }
+    const file = jsonObject(content);
     if (
-      !isRecord(file) ||
+      file === undefined ||
       file.version !== VERSION ||
       file.device !== this.#owner.device ||
       file.relay !== this.#owner.relay

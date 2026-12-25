@@ -12,7 +12,8 @@ import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import { callEach, type ReadingStore } from "../../shared/reading/store.ts";
+import type { ReadingStore } from "../../shared/reading/store.ts";
+import { callEach } from "../../shared/store.ts";
 import { buttonsOf, doneNote, readNoteId, requestNote, requestNoteId } from "./notes.ts";
 import { type Change, changes, type Held, newest, type Place, threadAt } from "./plan.ts";
 
@@ -254,7 +255,7 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
 
   function answer(place: Place, key: string, button: Events["notify:press"]["button"]): boolean {
     const request = requestAt(current(), place, key);
-    // A notification with no buttons answers nothing, though its card has them (a question's Skip, a set-up's Start).
+    // A notification with no buttons answers nothing, though its card has them (a question's Skip, a terminal's Go).
     if (!request || !buttonsOf(ownerRequest(request))) return false;
     const state = cardState(answers.world(request));
     const controls = state.is === "open" ? state.controls : undefined;

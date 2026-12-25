@@ -9,6 +9,7 @@ import "../../../../app/pages/shared/base.css";
 import type { PanelAt, SideSlots } from "../../../../app/pages/panels/column/column.tsx";
 import { PanelHead } from "../../../../app/pages/panels/column/head.tsx";
 import type { ViewerTarget } from "../../../../app/pages/panels/viewer/model.ts";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import { showAppearance } from "../../../../app/pages/shared/theme.ts";
 import { App } from "../../../../app/pages/shell/app.tsx";
 import { startShell } from "../../../../app/pages/shell/state.ts";
@@ -30,10 +31,15 @@ const slots: SideSlots = {
 };
 
 const shell = startShell(window.host, showAppearance);
+const texts = withTables(window.host);
 function Entry() {
   const [up, setUp] = useState(false);
   globalThis.__card = setUp;
   const card = up && <div className="stand-card">a GitHub card</div>;
-  return <App shell={shell} slots={{ ...slots, card }} />;
+  return (
+    <TextHost value={texts}>
+      <App shell={shell} slots={{ ...slots, card }} />
+    </TextHost>
+  );
 }
 createRoot(document.getElementById("root") as HTMLElement).render(<Entry />);

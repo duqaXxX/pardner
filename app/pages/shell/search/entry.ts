@@ -2,6 +2,13 @@
  * What the search keeps of a message (design 3.3, 4.2): its header fields, the text S7 searches in it, and that text folded. The text comes from the page's
  * own parse of the body, `readMessage`, so that what the conversation reads as a prompt, a line or a control word is read the same way here.
  */
+import {
+  KIND_ANSWER,
+  KIND_PART,
+  KIND_PROMPT,
+  KIND_REQUEST,
+  KIND_TEXT,
+} from "../../../../src/protocol/kinds.ts";
 import type { Candidate } from "../../../host-interface.ts";
 import { fold } from "../../shared/match.ts";
 import { fromHex, type Hex, refKey } from "../../shared/reading/ids.ts";
@@ -40,6 +47,15 @@ export function candidateView(c: Candidate, text: string): unknown {
   };
 }
 
+/** The kinds of a message the search reads, and the only ones its cache keeps. */
+export const SEARCHED_KINDS: ReadonlySet<number> = new Set<number>([
+  KIND_TEXT,
+  KIND_PROMPT,
+  KIND_PART,
+  KIND_ANSWER,
+  KIND_REQUEST,
+]);
+
 /**
  * The text S7 searches in a message, absent for one that is never a row or has none: the session's footer, scheduled run and guess, a control word, a click on a path, a
  * hold's request (the bot's own question, which the thread draws no more once sent anyway, #575) and the
@@ -47,21 +63,9 @@ export function candidateView(c: Candidate, text: string): unknown {
  * Bodies the conversation hides because of another message are searched like any other (S9).
  */
 export function searchable(m: Message | undefined): string | undefined {
-  if (!m) return undefined;
-  switch (m.kind) {
-    case 1:
-      if (m.sessionText) return titleOf(m);
-      break;
-    case 2:
-      if (m.control || m.open) return undefined;
-      break;
-    case 4:
-    case 5:
-    case 9:
-      break;
-    default:
-      return undefined;
-  }
+  if (!m || !SEARCHED_KINDS.has(m.kind)) return undefined;
+  if (m.kind === KIND_TEXT && m.sessionText) return titleOf(m);
+  if (m.kind === KIND_PROMPT && (m.control || m.open)) return undefined;
   const { body } = m;
   switch (body.is) {
     case "text":

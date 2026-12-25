@@ -57,7 +57,7 @@ fields of the `Config`, and each holds only non-enumerable properties, so a log 
 `StateStore` (in `state`) keeps, for each channel, its directory and, for each of its threads,
 the folder it was opened in, its Claude Code session id, its bypass choice (on, off, or never
 chosen), the effort level set with `/effort`, the advisor set with `/advisor` (`advisor`, written only while one is set, so that a restart passes it at the start) and `ended`, the status of its root once it is done or
-in error (cleared when the root turns working or waiting again; read only by the session index), the cut of a rewind no prompt has followed yet (`pending_cut`: the prompt's id and the agent's token), what a restart cut of the thread's work (`restart`, written only when set: the background tasks counted by kind, the ids of the cut prompts, the devices whose prompts made the thread work as words the chat gives, and, for a session in plan mode, the bypass that waited for the approval), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), whether the session's title was given to the chat to hold apart from the thread's messages (`title_published`: a flag, written only when true and kept when the session id changes; a start gives the title of a thread without it), what the thread starts with when the owner chose it with the message that opened it (`start`: `model`, `effort`, `mode` and, beside plan, `bypass: true`, and `advisor` while one is set, as a channel's `defaults` are written; kept until the thread's first session id is stored, so that a message sent after a hold's Cancel, a stop or a restart still starts the thread with it, and removed then, and with the thread when it is pruned), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), and for a thread `/fork` opened the session its own is a copy of and when the copy was made (`fork_of`, `session_id` and `at`, written only when set; a copy made with no prompt adds `ran` and `named`, each written only while false: no turn has started in it, and its first message has not named it), in
+in error (cleared when the root turns working or waiting again; read by the channel's `/status`, by `threadsAtWork` and by the crash repair), the cut of a rewind no prompt has followed yet (`pending_cut`: the prompt's id and the agent's token), what a restart cut of the thread's work (`restart`, written only when set: the background tasks counted by kind, the ids of the cut prompts, the devices whose prompts made the thread work as words the chat gives, and, for a session in plan mode, the bypass that waited for the approval), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), whether the session's title was given to the chat to hold apart from the thread's messages (`title_published`: a flag, written only when true and kept when the session id changes; a start gives the title of a thread without it), what the thread starts with when the owner chose it with the message that opened it (`start`: `model`, `effort`, `mode` and, beside plan, `bypass: true`, and `advisor` while one is set, as a channel's `defaults` are written; kept until the thread's first session id is stored, so that a message sent after a hold's Cancel, a stop or a restart still starts the thread with it, and removed then, and with the thread when it is pruned), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), and for a thread `/fork` opened the session its own is a copy of and when the copy was made (`fork_of`, `session_id` and `at`, written only when set; a copy made with no prompt adds `ran` and `named`, each written only while false: no turn has started in it, and its first message has not named it), in
 `state.json` in the instance's configuration folder (version 3, which names the agent
 and the chat that wrote the file). `bypass` is `true` for on and `false` for not on; an
 explicit off also writes `bypass_off: true`, and a thread with `bypass` false and no `bypass_off`
@@ -160,13 +160,12 @@ same directory, and fails with `EAGAIN`.
 
 ### Cleaning `state.json`
 
-`cleanup.clean` runs on start, then every `cleanup.CLEAN_EVERY_SECONDS` (`daemon.cleanEvery`), and
-when the owner asks for it (a session index's Refresh, through `CorePort.cleanup`). All three go
-through `cleanup.Cleanups.request`: one pass runs at a time, requests made while one runs share the
-single pass that follows, and nothing starts once a stop has begun (`sessions.draining` or a
+`cleanup.clean` runs on start, then every `cleanup.CLEAN_EVERY_SECONDS` (`daemon.cleanEvery`).
+The start's pass ends before the schedule begins and the schedule waits for each of its own, so two
+passes never run at once. No pass starts once a stop has begun (`sessions.draining` or a
 signal). A pass caught by a stop asks about no further channel (`cleanup.forgetGoneChannels`),
-forgets nothing and does not prune, and the shutdown waits for it (`Cleanups.settled`) before the
-chat stops. It removes only what an answer makes certain:
+forgets nothing and does not prune, and the shutdown waits for it before the chat stops. It removes
+only what an answer makes certain:
 
 - `cleanup.forgetGoneChannels` asks about each bound channel through the lookup it is given
   (`ChatProvider.channelState`), which answers `gone`, `there` or `no answer`
@@ -185,8 +184,7 @@ chat stops. It removes only what an answer makes certain:
 - `StateStore.prune` then drops a no-session thread that the chat (`ChatProvider.openedAt`) says
   was opened more than a day ago; one it cannot date is kept. A thread with a session id is never
   dropped here, whether or not the agent still lists the session (#148): its messages remain in the
-  chat, and the session index lists it from `state.json` as `Session <id>`, with Delete. The pass
-  does not read the agent's session lists. It returns each thread removed with its reason, and
+  chat. The pass does not read the agent's session lists. It returns each thread removed with its reason, and
   the pass logs one line per thread (`pruned thread <channel>/<thread>: ...`, ids only).
 
 A pass leaves alone every thread and channel with a live session object
@@ -202,12 +200,12 @@ owner's own tenant of the chat, that the ref is a thread `state.json` keeps, and
 the owner's (the event names its author and not who deleted it); a reply's deletion, a root the
 core does not keep and a root someone else wrote never reach the call, and the core checks nothing
 again. The core (`flows/gone.rootGone`)
-does what a thread delete does without touching the chat: it holds the thread (`SessionManager.hold`, which refuses a thread
-already held or in use, so a caller that gets false took no hold and frees none), closes the idle
+does what a thread delete does without touching the chat: it holds the thread (`SessionManager.holdGone`, which refuses a thread
+already held or in use, the owner's question of a same-folder hold aside, so a caller that gets false took no hold and frees none), closes the idle
 session (`closeHeld`), removes the entry with `StateStore.removeThread`, and frees the hold it
 took. A thread already held by a delete under way is
 left to that delete, which removes the entry and frees its own hold; the event is that delete's own
-deletion coming back. A thread whose turn is running (`hold` answers false) is left as it is,
+deletion coming back. A thread whose turn is running (`holdGone` answers false) is left as it is,
 with one log line: the cleanup forgets it at its next pass, within 6 hours, since it finds the root
 gone. After a stop the call does the same. A root the chat reads back as a tombstone of its deleted
 message is refused for good by the provider's root edit, so a turn that ends after the deletion
@@ -217,10 +215,7 @@ neither stores the tombstone's text as the prompt nor edits it ). Nothing the da
 
 A thread's entry is removed in the cases below, and in the daemon's own code no other removes one
 (`StateStore.removeThread`, `removeChannel` and `prune` are called from `cleanup.ts`, `flows/gone.ts` and
-`flows/deleted.ts` alone). Beside them `CorePort` hands a chat that declares `threadDelete`
-`StateStore.removeThread` (`ThreadsState` in `src/core/port/threads.ts`), for a delete the provider itself
-carries out; the relay chat declares `threadDelete` false, so it removes none that way. An idle close,
-`/stop` and a restart keep it.
+`flows/deleted.ts` alone). An idle close, `/stop` and a restart keep it.
 
 | Case | What removes it | Described in |
 |---|---|---|

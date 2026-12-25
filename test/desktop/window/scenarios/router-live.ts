@@ -1,5 +1,7 @@
 import type { Prefs } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { anyChannel } from "../any-channel.ts";
+import { ask } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -11,18 +13,15 @@ export default async function (running: Running) {
   const { router } = running;
   // The save panel is the system's: a test never opens one.
   running.system.pickSavePath = async () => undefined;
-  await contents.executeJavaScript("document.readyState === 'complete'");
-  const refusal = (call: string) =>
-    contents.executeJavaScript(
-      `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-    );
+  await anyChannel(running.window);
+  const refusal = (call: string) => ask(running.window, call);
   const requests = {
     // A good shape reaches the handler (the panel is stubbed and cancelled): this proves the page's
     // `Uint8Array` arrives in the main process as one, which the shape needs.
     good: await refusal('host.savePanel({ name: "a.txt", bytes: new Uint8Array(3) })'),
     wrongShape: await refusal('host.savePanel({ name: "a.txt", bytes: [1, 2, 3] })'),
     // The main window may not send it.
-    otherKind: await refusal("host.fitWindow({ height: 300 })"),
+    otherKind: await refusal('anyChannel.invoke("window:fit", { height: 300 })'),
     recoveryKey: await refusal("host.recoveryKey()"),
     info: await refusal("host.appInfo()"),
   };
@@ -33,7 +32,7 @@ export default async function (running: Running) {
     globalThis.heard = [];
     globalThis.stop = host.onPrefs(function (...all) { heard.push({ onPrefs: all }); });
     host.onPhase(function (...all) { heard.push({ onPhase: all }); });
-    host.onGate(function (...all) { heard.push({ onGate: all }); });
+    anyChannel.on("link:gate", (...all) => heard.push({ onGate: all }));
     host.onLight(function (...all) { heard.push({ onLight: all }); });
     globalThis.stopReturns = typeof globalThis.stop();
     host.onPrefs(function (...all) { heard.push({ onPrefsAgain: all }); });

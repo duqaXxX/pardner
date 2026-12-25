@@ -11,7 +11,7 @@ down when the observation was made. A documentation read has no version. A row n
 the package it was observed through (`ClaudeSDKClient`, `claude-agent-sdk`,
 `@anthropic-ai/claude-agent-sdk`); the behaviour is Claude Code's own. A row observed through the
 Python SDK, which the daemon no longer uses, says so when it has not been measured again on the
-TypeScript SDK. The last row is a documentation read, not an observation. Where `/open` relies on
+TypeScript SDK. The last row is a documentation read, not an observation. Where the listing of a folder's files relies on
 git's behaviour, its measurements are in the header of `src/core/files/listing.ts` and repeated by
 `test/core/files/changed.test.ts`. 
 

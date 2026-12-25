@@ -39,7 +39,8 @@ test("the move to a terminal closes without waiting", async (t) => {
 
 test("deleting a thread closes its session without waiting", async (t) => {
   const { world, agent, ref } = await threadOf(t);
-  assert.equal(await world.sessions.release(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
+  await world.sessions.closeHeld(ref.channel, ref.thread, { forget: true });
   assert.deepEqual(agent.sessions[0]?.closeCalls, [{ awaitExit: false }]);
 });
 

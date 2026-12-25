@@ -40,6 +40,7 @@ import {
 } from "../../src/protocol/member-log.ts";
 import { answerName, cutName } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { headerDigest } from "../../src/protocol/reading.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 import { makeProof } from "./proof.ts";
 
@@ -572,6 +573,23 @@ const tomb = (over: Partial<Tombstone> = {}): Tombstone => ({
     thread: undefined,
   },
   ...over,
+});
+
+test("the digest of a message's kept header is fixed, with and without re and thread", () => {
+  const base = { sender: fill(1), name: fill(2, 16) };
+  assert.equal(
+    toHex(headerDigest(platform, base)),
+    "9fcb8878cb023cd1c7ec3d6afaa65130c0f7708a11097009141d123cc9f0e1b5",
+  );
+  const both = {
+    ...base,
+    re: { device: fill(3), name: fill(4, 16) },
+    thread: { device: fill(5), name: fill(6, 16) },
+  };
+  assert.equal(
+    toHex(headerDigest(platform, both)),
+    "dc5b4f844e4a9b24438cdb7c4402eb62b71b559efc43e3b98b65caa78e9eab94",
+  );
 });
 
 test("3.5: a tombstone is the id, the item-kind, the channel, and a message's sender, name and re", () => {

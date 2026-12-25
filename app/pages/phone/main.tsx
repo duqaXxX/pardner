@@ -1,6 +1,7 @@
 /** The phone's page: the stores start before anything is drawn, then the screens. */
-import { createRoot } from "react-dom/client";
-import type { HostApi } from "../../host-interface.ts";
+import { hostOf } from "../shared/host.ts";
+import { TextHost } from "../shared/markdown/host.ts";
+import { pageRoot } from "../shared/page.ts";
 import "../shared/tokens.css";
 import "../shared/base.css";
 import "./fonts.css";
@@ -9,10 +10,12 @@ import { followKeyboard } from "./keyboard.ts";
 import { startPhone } from "./state.ts";
 import "./phone.css";
 
-declare const window: Window & { host: HostApi };
-
-const phone = startPhone(window.host);
+const phone = startPhone(hostOf<"phone">());
 if (window.visualViewport) {
   followKeyboard(window.visualViewport, document.documentElement, () => window.innerHeight);
 }
-createRoot(document.getElementById("root") as HTMLElement).render(<App phone={phone} />);
+pageRoot().render(
+  <TextHost value={phone.host}>
+    <App phone={phone} />
+  </TextHost>,
+);

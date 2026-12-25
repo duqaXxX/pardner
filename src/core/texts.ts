@@ -198,7 +198,7 @@ export const GITHUB_UNTRUSTED = naming(
 export const GITHUB_RUN_FAILED = "gh failed (exit {code}): {line}";
 export const GITHUB_RUN_TIMED_OUT = "gh did not answer in {seconds} seconds.";
 export const GITHUB_RUN_UNREADABLE = "gh printed something that is not the list it was asked for.";
-export const GITHUB_RUN_TOO_LARGE = "gh printed more than {size} MiB and was stopped.";
+export const GITHUB_RUN_TOO_LARGE = "gh printed more than {size} and was stopped.";
 export const GITHUB_COMMITS_FAILED = "git could not read the commits, or took too long.";
 export const GITHUB_NO_BRANCH = "The repository has no default branch to read the commits of.";
 // A commit opened from the panel's list (git alone, never a remote): its three refusals and the two a relay's refusal or a restart leave.
@@ -287,25 +287,6 @@ export const PIN_UNAVAILABLE = naming(
   "{chat} cannot pin a thread here, so `/pin` and `/unpin` do nothing.",
 );
 export const PIN_FAILED = naming("{chat} refused the pin: `{error}`.");
-export const DELETE_THREAD_TOP_LEVEL =
-  "Deleting a thread belongs to one session: send `/delete-thread` inside its thread.";
-// Shown only by a chat that cannot delete a thread.
-export const DELETE_THREAD_UNAVAILABLE = naming(
-  "{chat} cannot delete a thread here, so `/delete-thread` does nothing.",
-);
-// The same rule as the chat's index: a thread that works or waits is never deleted.
-export const DELETE_THREAD_BUSY =
-  "Not deleted: this thread is working or waiting for you. Send `/stop` first, then " +
-  "`/delete-thread` again.";
-// A thread in a channel bound to no folder: the chat's delete only touches a bound channel.
-export const DELETE_THREAD_UNBOUND =
-  "This channel is bound to no folder, so `/delete-thread` deletes nothing here.";
-// Shown only by a chat that cannot clean a channel.
-export const CLEAN_UNAVAILABLE = naming(
-  "{chat} cannot clean a channel here, so `/clean-channel` does nothing.",
-);
-export const CLEAN_UNBOUND =
-  "This channel is bound to no folder, so `/clean-channel` deletes nothing here.";
 export const WORD_IN_THREAD = "`/{word}` works in the channel, not inside a thread.";
 // `/stop` typed in a thread that holds no session: it would have stopped the whole channel.
 export const STOP_OUTSIDE_SESSION =
@@ -367,8 +348,7 @@ export const ENDED_IDLE = "pardner closed this idle session";
 export const RESTARTING =
   "pardner is updating, stopping or restarting; unless it is stopping, send this again in a moment.";
 
-// `/pardner` and the update from the chat. A text that names the chat is `naming`;
-// the link to the changelog is drawn by the chat (its markup), beside `UPDATE_WHAT_CHANGED`.
+// `/pardner` and the update from the chat. A text that names the chat is `naming`.
 export const UPDATE_STATUS_NEWER =
   "pardner {installed} · latest {latest}, checked {time} · `/pardner update` installs it";
 export const UPDATE_STATUS_CURRENT = "pardner {installed} · the latest version, checked {time}";
@@ -398,14 +378,6 @@ export const UPDATE_STATUS_NEWER_NO_LIST =
   "pardner {installed} · latest {latest}, checked {time} · `pardner update` in a terminal on " +
   "the bot's machine installs it";
 export const UPDATE_OFFER = "Update pardner {installed} → {latest}";
-export const UPDATE_WHAT_CHANGED = "What changed";
-export const UPDATE_DRAIN =
-  "Running turns finish first, for up to 29 minutes, then pardner restarts.";
-export const UPDATE_SHARED_ONE = "Instance `{name}` runs the same copy and restarts too.";
-export const UPDATE_SHARED_DEFAULT = "The default instance runs the same copy and restarts too.";
-export const UPDATE_SHARED_MANY = "Instances {names} run the same copy and restart too.";
-export const UPDATE_DEFAULT_INSTANCE = "the default instance";
-export const UPDATE_BUTTON = "Update to {latest}";
 export const UPDATE_LATEST = "pardner {installed} is already the latest version.";
 export const UPDATE_UNKNOWN = "The latest version is unknown: {reason}. Try the update again.";
 export const UPDATE_NOTICE =
@@ -413,15 +385,7 @@ export const UPDATE_NOTICE =
 export const UPDATE_NOTICE_NO_LIST =
   "pardner {latest} is available (this copy runs {installed}) · `pardner update` in a terminal " +
   "on the bot's machine installs it";
-// The line of the chat's own page: `UPDATE_HOME_AVAILABLE` with the link and the button, the
-// dialog the button asks through, then the states of a click.
-export const UPDATE_HOME_AVAILABLE = "pardner {latest} is available, this copy runs {installed}";
-export const UPDATE_CONFIRM_TITLE = "Update pardner?";
-export const UPDATE_CONFIRM_TEXT =
-  "{installed} → {latest}. Running turns finish first, for up to 29 minutes, then pardner " +
-  "restarts.";
-export const UPDATE_CONFIRM_YES = "Update";
-export const UPDATE_CONFIRM_NO = "Cancel";
+// The states of a click.
 export const UPDATE_INSTALLING = "Installing pardner {latest}…";
 export const UPDATE_INSTALLED = "Installed pardner {latest}. Restarting once running turns finish.";
 export const UPDATE_UNDER_WAY = "An update to {version} is already under way.";
@@ -814,21 +778,11 @@ export const SHELL_LINES_LEFT_OUT = "… {count} lines above not shown";
 export const SHELL_OFF = "Shell commands are turned off for this instance (`PARDNER_SHELL`).";
 export const SHELL_UNAVAILABLE = naming("{agent} cannot be told of a shell command you run.");
 export const SHELL_TITLE = "Run this command?";
-// The session is open in a terminal on the host (`flows/terminal.ts`). `{command}` is the line
-// that reopens it there, which the chat shows as a command.
+// The session is open in a terminal on the host (`flows/terminal.ts`).
 export const TERMINAL_OPEN_TITLE = "This session is also open in a terminal";
-export const TERMINAL_OPEN =
-  "⚠️ This session is also open in a terminal. If you send this here, that terminal will not " +
-  "see it: before writing there, close it and run {command} again.";
 export const TERMINAL_BUSY_TITLE = "This session is running a turn in a terminal";
-export const TERMINAL_BUSY =
-  "⏳ This session is running a turn in a terminal. Your message waits here until that turn ends.";
 export const TERMINAL_MOVE_TITLE = "Move this session to the terminal?";
-export const TERMINAL_MOVE = "⚠️ Moving to the terminal stops what still runs here: {running}.";
 export const TERMINAL_BACKGROUND_TITLE = "The terminal wrote while work runs here";
-export const TERMINAL_BACKGROUND =
-  "⚠️ This session was continued in a terminal while work runs here: {running}. To send this " +
-  "here, that work stops first.";
 export const TERMINAL_SENT = "Sent here.";
 export const TERMINAL_TURN_ENDED = "The terminal's turn ended.";
 export const TERMINAL_MOVED = "Moved to the terminal.";
@@ -886,7 +840,7 @@ export const DIFF_STALE = "That list belongs to another session. Send `/diff` ag
 export const DIFF_FILE_GONE = "{path} no longer differs from HEAD.";
 export const DIFF_FILE_BINARY = "{path} is binary: git shows no text diff for it.";
 export const DIFF_FILE_TOO_LARGE = naming(
-  "The diff of {path} is over {limit} bytes, the most shared as one file in {chat}.",
+  "The diff of {path} is over {limit}, the most shared as one file in {chat}.",
 );
 export const DIFF_FILE_FAILED = "git could not read the diff of {path}.";
 export const DIFF_FILE_REFUSED = naming("{chat} did not take the diff of {path}: {error}.");
@@ -1045,12 +999,11 @@ export const STATUS_TERMINAL_BACKGROUND =
 //: the daemon's own git runs in none of them, and only the agent gives that trust,
 // in a terminal. Said after `/bind` and in a thread's `/status`; one line per repository below.
 export const UNTRUSTED_REPOSITORIES = naming(
-  "{agent} has not trusted these repositories yet, so the thread's header and `/open` show no git " +
-    "changes in them. Before you trust one, read its settings and hooks for {agent}: they run " +
-    "without asking once it is trusted. To trust it, run its line in the terminal and accept " +
-    "the trust dialog:",
+  "{agent} has not trusted these repositories yet, so the thread's header and the Files panel " +
+    "show no git changes in them. Before you trust one, read its settings and hooks for {agent}: " +
+    "they run without asking once it is trusted. To trust it, run its line in the terminal and " +
+    "accept the trust dialog:",
 );
-export const ACTIVITY_IDLE = "idle";
 export const VERSION_PENDING = "started, version shown after the first turn";
 export const STATUS_BACKGROUND = "Background: `{counts}`";
 // The loop card's label for a run, and the one message that says the loop is over.
@@ -1072,6 +1025,12 @@ export const RUNNING = "⏳ {counts}";
 // The terminal's words for a task that outlives its turn (`· 1 shell still running`, Claude Code
 // 2.1.287, read 2026-10-02), and the title of the list of what still runs, with no hourglass.
 export const STILL_RUNNING = "{counts} still running";
+// What a session does, as both `/status` say it (`ThreadSession.doing`); a thread's adds its queue,
+// and says of a turn that it runs.
+export const DOING_WAITING = "waiting for you";
+export const DOING_WORKING = "working";
+export const DOING_IDLE = "idle";
+export const ACTIVITY_WAITING = `${DOING_WAITING}, {queued} queued`;
 export const ACTIVITY_BUSY = "running a turn, {queued} queued";
 // `/status` sent to the channel (top-level, or a thread that holds no session): the channel's
 // folder, then one line per live session, each with a link to its thread.
@@ -1082,9 +1041,6 @@ export const STATUS_CHANNEL_MORE = "+{count} older, not listed";
 export const STATUS_CHANNEL_ROW = "{link}: {activity}";
 // With a chat that marks a root with its status: the same mark leads the row, in place of the word.
 export const STATUS_CHANNEL_MARKED_ROW = "{mark} {link}{since}";
-export const STATUS_CHANNEL_WAITING = "waiting for you";
-export const STATUS_CHANNEL_BUSY = "busy";
-export const STATUS_CHANNEL_IDLE = "idle";
 // After `idle`, how long ago the session's last message was written, when that is known.
 export const STATUS_CHANNEL_SINCE = " · {ago}";
 export const STATUS_CHANNEL_SESSION = "Session"; // the link's label for a session with no title yet
@@ -1137,9 +1093,8 @@ export const HELP_WORDS: readonly Named[] = [
     "the channel it is what new threads start with",
   "`/resume [session]` this directory's sessions, or resume one by id or name in the " +
     "thread of your `/resume` message; in the channel, refused inside a thread",
-  "`/open [file]` share a file of the session's folder into the thread, where {chat} opens it in " +
-    "its file viewer: the files changed in the session alone, or a path or part of a name; inside a thread, refused in " +
-    "the channel",
+  "`/open <path>` share a file of the session's folder, or one a call of the session named, into " +
+    "the thread, where {chat} opens it in its file viewer; inside a thread, refused in the channel",
   "`/tag <name>` mark this session's thread with a tag, 1 to 40 letters, digits, `.`, `_` or " +
     "`-`: {chat} shows it on the thread's first message, and {agent} gets it on the session; " +
     "inside a thread, refused in the channel",
@@ -1149,12 +1104,6 @@ export const HELP_WORDS: readonly Named[] = [
     "refused in the channel",
   "`/unpin` take the pin off the thread's first message, however it was made; inside a thread, " +
     "refused in the channel",
-  "`/delete-thread` delete every message of this session's thread from {chat}, once you confirm; " +
-    "the session stays in {agent} and `/resume` lists it again; refused while the thread works " +
-    "or waits for you; inside a thread, refused in the channel",
-  "`/clean-channel` delete from {chat} the channel's threads and what sits outside them, once " +
-    "you confirm; the sessions stay in {agent}; threads in use or pinned stay; in the channel, " +
-    "refused inside a thread",
   "`!<command>` run a shell command in the session's folder, as the terminal's `!` does, " +
     "once you click Run; {agent} gets the command and its output and answers; inside a " +
     "thread, refused in the channel",
@@ -1228,13 +1177,9 @@ export const RESUME_LISTED = "Resumed {title} in {link}.";
 // holding thread's permalink (a plain fallback when the chat would not give one).
 export const RESUME_ELSEWHERE = "This session is already open in another thread: {link}.";
 // The same refusal when the chat says the holding thread's channel is gone: no link to follow,
-// and the cleanup is what forgets that channel and frees the session. `{free}` is one of the two
-// below, by whether the chat has a control that runs the cleanup at once (`{control}`).
+// and the cleanup is what forgets that channel and frees the session.
 export const RESUME_HELD_UNREACHABLE =
-  "This session is held by thread `{thread}`, in a channel the chat no longer reaches. {free}";
-export const RESUME_FREE_NOW =
-  "{control} frees it now; otherwise the cleanup does within {hours} hours.";
-export const RESUME_FREE_LATER = "The cleanup frees it within {hours} hours.";
+  "This session is held by thread `{thread}`, in a channel the chat no longer reaches. The cleanup frees it within {hours} hours.";
 // `/guide`: how to use the bot, in the owner's words, as parts that `src/core/guide.ts` chooses
 // among and joins: a part appears only when the agent and the chat serve what it describes.
 // `test/core/commands.test.ts` fails when a word of the daemon is missing from the whole; keep
@@ -1308,21 +1253,11 @@ export const GUIDE_SESSIONS_TERMINAL =
   "write there again.";
 export const GUIDE_FILES = naming(
   "**Files**\n" +
-    "`/open`, sent inside a session's thread, offers the files changed in that session and a search " +
-    "over the folder's files; choosing one shares it into the thread, where {chat} opens it in its " +
-    "file viewer, with Markdown rendered. `/open <path>` opens that file, and `/open <words>` the file " +
-    "whose path contains them, or lists the files that do. The search reads the folder from disk and " +
-    "leaves out what `.gitignore` excludes inside a git repository.",
-);
-// `{size}` is the chat's `fileLimit`, as `1 MB` or `300 bytes`.
-export const GUIDE_FILES_LIMIT = "A file over {size} is not opened.";
-// For a chat that shares a file but has no picker: `/open <path>` alone. `{size}` is the chat's `fileLimit`.
-export const GUIDE_FILES_TYPED = naming(
-  "**Files**\n" +
     "`/open <path>`, sent inside a session's thread, sends that file into the thread when a call of " +
     "the session read, created or changed it, or when it is inside the session's folder.",
 );
-export const GUIDE_FILES_TYPED_LIMIT = "A file over {size} is not sent.";
+// `{size}` is the chat's `fileLimit`, as `sizeText` words it.
+export const GUIDE_FILES_LIMIT = "A file over {size} is not sent.";
 export const GUIDE_DIFF = naming(
   "**Changes**\n" +
     "`/diff`, sent inside a session's thread, lists the files that differ from HEAD in its git " +
@@ -1385,19 +1320,6 @@ export const GUIDE_SHELL = naming(
     "it with **Run** and **Cancel**, then runs it with Bash in the session's folder and shows " +
     "its output; {agent} gets the command and its output, and answers. `/stop` stops a command " +
     "that runs.",
-);
-export const GUIDE_CLEAN = naming(
-  "**Cleaning a channel**\n" +
-    "`/clean-channel`, sent in the channel, says how many threads would go and stay and asks " +
-    "you to confirm, then deletes them from {chat} with what sits outside them. The sessions stay " +
-    "in {agent}: `/resume` lists them again.",
-);
-export const GUIDE_DELETE = naming(
-  "**Deleting a thread**\n" +
-    "`/delete-thread`, sent inside a session's thread, asks you to confirm, then deletes every " +
-    "message of the thread from {chat}, yours and the bot's. The session stays in {agent}: " +
-    "`/resume` lists it again. A thread that is working or waiting for you is not deleted: " +
-    "`/stop` it first.",
 );
 // Joined to the guide only where pardner can update itself (`GuideOffer.updates`).
 export const GUIDE_UPDATES =

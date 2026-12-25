@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { channelId } from "../reading/sidebar-changes.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
 import { section as sectionId } from "../sidebar/given.ts";
-import { computed } from "./components.ts";
+import { computed, tabTo } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import {
   arrangement,
@@ -231,6 +231,17 @@ test("a launch opens on the sessions board, and no channel is drawn once the cov
   assert.equal(await count(BOARD_HEADER), 1);
   assert.equal(await count(".pd-board-entry[aria-current]"), 1);
   assert.equal(await chosen(page), null, "no channel row is the chosen one");
+});
+
+test("the keyboard's ring on the Sessions entry is the sidebar's brand colour, inside the entry", async () => {
+  await three();
+  await tabTo(page, ".pd-board-entry");
+  assert.equal(await page.style(".pd-board-entry", "outline-style"), "solid");
+  assert.equal(await page.style(".pd-board-entry", "outline-offset"), "-2px");
+  assert.equal(
+    await page.style(".pd-board-entry", "outline-color"),
+    await computed(page, "color", "var(--color-side-brand)"),
+  );
 });
 
 test("a launch on a target opens the target and not the sessions board", async () => {

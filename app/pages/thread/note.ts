@@ -4,11 +4,13 @@
  * until the relay places or refuses it. A note is Markdown, written by the composer's field: what a save sends is chosen here from the
  * field's model. No DOM here.
  */
-import { type ArgOf, MAX_NOTE, type OutboxItem, type Sent } from "../../host-interface.ts";
+
+import { MAX_NOTE, readField } from "../../../src/protocol/fields.ts";
+import { KIND_EDIT } from "../../../src/protocol/kinds.ts";
+import type { ArgOf, OutboxItem, Sent } from "../../host-interface.ts";
 import { type Block, block, type Doc, doc, lengthOf, run } from "../composer/field/model.ts";
 import { parse } from "../composer/field/parse.ts";
 import { serialize } from "../composer/field/serialize.ts";
-import { readFieldContent } from "../shared/reading/field-content.ts";
 import { type Hex, refKey, refOfKey } from "../shared/reading/ids.ts";
 import type { Thread, ThreadNote } from "../shared/reading/thread.ts";
 
@@ -116,10 +118,10 @@ const failedOf = (open: { readonly base: string; readonly text: string }): NoteO
 
 /** The note of an outbox item of the thread `key`, `undefined` for any other item: a note is one of the two kind 11 the app writes in a thread, and its content tells it from a state. */
 function noteOf(item: OutboxItem, key: string): string | undefined {
-  if (item.kind !== 11 || item.thread === undefined || refKey(item.thread) !== key)
+  if (item.kind !== KIND_EDIT || item.thread === undefined || refKey(item.thread) !== key)
     return undefined;
-  const value = readFieldContent("note", item.content);
-  return value?.slot === "note" ? value.note : undefined;
+  const read = readField("note", item.content);
+  return read.ok && read.value.slot === "note" ? read.value.note : undefined;
 }
 
 /** The note of `thread` as the head shows it: the newest of `outbox` (this device's) that the relay has not refused, else the thread's own. */

@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
 import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import "../../../../app/pages/composer/field/field.css";
 import {
   block,
@@ -190,8 +191,13 @@ const shown = document.createElement("div");
 shown.id = "view";
 document.body.append(shown);
 const viewRoot = createRoot(shown);
+const texts = withTables(window.host);
 globalThis.view = (markdown) =>
-  flushSync(() => viewRoot.render(createElement(Markdown, { text: markdown })));
+  flushSync(() =>
+    viewRoot.render(
+      createElement(TextHost, { value: texts }, createElement(Markdown, { text: markdown })),
+    ),
+  );
 globalThis.computed = (selector, properties) => {
   const el = document.querySelector(selector);
   if (!el) throw new Error(`no element for ${selector}`);

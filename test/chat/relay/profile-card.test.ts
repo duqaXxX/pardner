@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { CardFile } from "../../../src/chat/relay/card.ts";
 import { loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { identityOf } from "../../../src/chat/relay/store.ts";
-import { KIND_PROFILE } from "../../../src/protocol/messages.ts";
+import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { icon } from "../../support/icon.ts";

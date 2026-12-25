@@ -6,8 +6,8 @@
  */
 import { type AppOutbox, Boxes, type OutboxView, type PendingName } from "./app-outbox.ts";
 import { type ArrangeAct, applyAct } from "./arrangement-act.ts";
-import { type ChannelState, encodeUsage, readState, type Usage, Usages } from "./bot-state.ts";
-import { bytesEqual, isBytes, toHex } from "./bytes.ts";
+import { type ChannelState, encodeUsage, readState, type Usage } from "./bot-state.ts";
+import { bytesEqual, isBytes, sized, toHex } from "./bytes.ts";
 import type { Fed } from "./deleted.ts";
 import {
   buildDeletion,
@@ -26,6 +26,18 @@ import { encodeFrame, GET_MAX } from "./frames.ts";
 import { Gate, type GateLink, type Held, isOpened, withAgain } from "./gate.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
 import { makeSeal, sealKey, seals, soleHolders, startOf, starts } from "./keeper.ts";
+import {
+  ITEM,
+  KIND_ARRANGEMENT,
+  KIND_CHANNEL_NAME,
+  KIND_DEVICE_NAME,
+  KIND_PERSON_NAME,
+  KIND_PROFILE,
+  KIND_PROMPT,
+  KIND_STATE,
+  KIND_USAGE,
+  type SubmitKind,
+} from "./kinds.ts";
 import { EXPORTER_LABEL } from "./labels.ts";
 import { Latest } from "./latest.ts";
 import { type Effect, Link, type LinkOptions, type Persist } from "./link.ts";
@@ -34,13 +46,6 @@ import { encodeMemberEntry, isOnlyMember, spaceNonce } from "./member-log.ts";
 import {
   botOnly,
   decodeMessage,
-  KIND_ARRANGEMENT,
-  KIND_CHANNEL_NAME,
-  KIND_DEVICE_NAME,
-  KIND_PERSON_NAME,
-  KIND_PROFILE,
-  KIND_STATE,
-  KIND_USAGE,
   type Message,
   type MessageBody,
   type MessageHeader,
@@ -101,6 +106,8 @@ import type { RecoverOptions } from "./recover.ts";
 import { fail, type PlatformError, type Result } from "./result.ts";
 import { candidatesOf, type SearchCandidate, type SearchFilters } from "./search.ts";
 import { plausibleRange } from "./time-range.ts";
+import { Told } from "./told.ts";
+import { Usages } from "./usages.ts";
 
 // The first device's entry 0 (design 3.5): the app calls it before any `AppLink` exists.
 export { buildGenesis, buildReset, readDeviceEntry } from "./device-builders.ts";
@@ -386,7 +393,7 @@ function baseOf(kind: WalkKind, content: string): { sender: string; name: string
 
 // A pairing's shape, without `instanceof` (design 2.3: realms differ): the host's value is its own to get wrong.
 const shaped = (p: { device?: Partial<DeviceKeys>; proof?: unknown } | undefined): boolean => {
-  const key = (k: unknown) => isBytes(k) && k.length === 65;
+  const key = (k: unknown) => sized(k, 65);
   const d = p?.device;
   const proof = p?.proof;
   return (
@@ -394,8 +401,7 @@ const shaped = (p: { device?: Partial<DeviceKeys>; proof?: unknown } | undefined
     (d.kind === "app" || d.kind === "bot") &&
     key(d.signing) &&
     key(d.receiving) &&
-    isBytes(proof) &&
-    proof.length === 64
+    sized(proof, 64)
   );
 };
 
@@ -480,13 +486,9 @@ export class AppLink {
   // The key and size of each file of a body this run opened, by channel and blob: memory alone, rebuilt as the history is read at each launch, and never across the bridge (crypto.md 8).
   #fileKeys = new Map<string, { key: Bytes; size: number }>();
   #profiles = new Profiles();
-  #shown = new Map<string, { bot: Bytes; profile: Profile }>(); // the profile last told to the app
-  #touched = new Map<string, Bytes>(); // the bots whose profile a message of this call may have changed
-  #recheck = new Map<string, Bytes>(); // bots shown before a rewind: checked again at the next rest
+  #shown = new Told<Profile>(); // the profile of each bot, as last told to the app
   #usages = new Usages();
-  #usageShown = new Map<string, { bot: Bytes; usage: Usage }>(); // the usage last told to the app
-  #usageTouched = new Map<string, Bytes>(); // the bots whose usage a message of this call may have changed
-  #usageRecheck = new Map<string, Bytes>(); // bots whose usage was shown before a rewind: checked again at the next rest
+  #usageShown = new Told<Usage>(); // the usage of each bot, as last told to the app
   #names = new Names();
   #nameShown = new Map<string, NameShown>(); // the names last told to the app, by kind and target
   #nameTouched = new Map<string, NameShown>(); // the targets whose name a message of this call may have changed
@@ -780,8 +782,7 @@ export class AppLink {
     targets: Reference[],
     now: number,
   ): { name: Bytes; effects: AppEffect[] } | SendError {
-    const shaped = (t: Reference | undefined) =>
-      isBytes(t?.device) && t?.device.length === 32 && isBytes(t?.name) && t?.name.length === 16;
+    const shaped = (t: Reference | undefined) => sized(t?.device, 32) && sized(t?.name, 16);
     if (!Array.isArray(targets) || !targets.length || !targets.every(shaped)) return "bad-input";
     const named = new Map(targets.map((t) => [`${idKey(t.device)}${idKey(t.name)}`, t]));
     return this.#delete(channel, "messages", [...named.values()], now);
@@ -794,7 +795,7 @@ export class AppLink {
 
   /** An item past the frame limit or outside its field is `invalid`: the caller's item is wrong, the link is not. */
   submit(
-    kind: 1 | 2 | 3 | 4,
+    kind: Exclude<SubmitKind, typeof ITEM.deletion>,
     signed: Bytes,
     sig: Bytes,
     now: number,
@@ -853,11 +854,7 @@ export class AppLink {
     identity: Identity,
     now: number,
   ): { ok: true; effects: AppEffect[] } | { ok: false; error: "bad-input" } {
-    if (
-      !isBytes(identity?.id) ||
-      identity.id.length !== 32 ||
-      typeof identity.receiving !== "string"
-    )
+    if (!sized(identity?.id, 32) || typeof identity.receiving !== "string")
       return { ok: false, error: "bad-input" };
     this.#link.reading.hold(identity);
     return { ok: true, effects: this.#view([], now) };
@@ -990,11 +987,6 @@ export class AppLink {
     if (!held) return { ok: false, error: "unknown" };
     if (blob.length !== held.size + SEAL_OVERHEAD) return fail("open-failed");
     return openBlob(this.#platform, id, held.key, blob);
-  }
-
-  /** The label the connection's exporter is taken under. */
-  exporterLabel(): string {
-    return EXPORTER_LABEL;
   }
 
   // A `persist` ends its list: the messages a key opened in this call, then the profiles that changed, go
@@ -1147,10 +1139,8 @@ export class AppLink {
     this.#stuck.clear();
     this.#reput.clear();
     for (const e of Object.values(this.#entries)) if (e.state === "tried") e.state = undefined;
-    for (const [k, bot] of this.#recheck) this.#touched.set(k, bot);
-    this.#recheck.clear();
-    for (const [k, bot] of this.#usageRecheck) this.#usageTouched.set(k, bot);
-    this.#usageRecheck.clear();
+    this.#shown.rested();
+    this.#usageShown.rested();
     this.#spaceAtRest();
     for (const [k, n] of this.#nameRecheck) this.#nameTouched.set(k, n);
     this.#nameRecheck.clear();
@@ -1205,8 +1195,8 @@ export class AppLink {
       this.#spaceAsked = false; // a relay gone back may lack the space it placed
       this.#profiles = new Profiles();
       this.#usages = new Usages();
-      for (const [k, { bot }] of this.#shown) this.#recheck.set(k, bot);
-      for (const [k, { bot }] of this.#usageShown) this.#usageRecheck.set(k, bot);
+      this.#shown.rewound();
+      this.#usageShown.rewound();
       this.#newConnection();
       this.#names = new Names();
       this.#rechecking = true;
@@ -1236,7 +1226,8 @@ export class AppLink {
     ask.left.delete(position);
     // The bot of a thread is the `to` of its root, signed: told with the root's found, whatever the body does, and never from a stub.
     const { header } = message;
-    const bot = header.kind === 2 && !header.thread && header.to ? { bot: header.to } : {};
+    const bot =
+      header.kind === KIND_PROMPT && !header.thread && header.to ? { bot: header.to } : {};
     const key = this.#link.reading.key(header.channel, header.epoch);
     if (!key) return [{ do: "found", run, position, unread: "no-key", ...bot }];
     const body = openMessage(this.#platform, key, message);
@@ -1723,7 +1714,11 @@ export class AppLink {
   }
 
   /** What the threads `threads` of `channel` lack joins `positions`. */
-  #whole(channel: Bytes, threads: Map<string, Stub[]>, positions: Set<number>): void {
+  #whole(
+    channel: Bytes,
+    threads: ReadonlyMap<string, readonly Stub[]>,
+    positions: Set<number>,
+  ): void {
     for (const members of threads.values())
       for (const p of this.#gate.owing(
         channel,
@@ -1784,8 +1779,8 @@ export class AppLink {
   }
 
   /** The roots of the threads the newest state of an active bot names working in `channel`, with their members: only a root whose `to` is that bot counts (4.8). */
-  #workingThreads(channel: Bytes): Map<string, Stub[]> {
-    const found = new Map<string, Stub[]>();
+  #workingThreads(channel: Bytes): Map<string, readonly Stub[]> {
+    const found = new Map<string, readonly Stub[]>();
     for (const { root, members } of this.#workingRoots(channel))
       found.set(refKey({ device: root.h.sender, name: root.h.name }), members);
     return found;
@@ -2084,7 +2079,7 @@ export class AppLink {
     const home = r.space();
     if (body.ok && h.kind === KIND_PROFILE && home && bytesEqual(h.channel, home)) {
       this.#profiles.take(position, h, body.value.content);
-      this.#touched.set(idKey(h.sender), h.sender);
+      this.#shown.touch(h.sender);
     }
     // A thread's state that reads `done` closes it for what the link holds (thread state design 5).
     if (body.ok && fieldSlot(this.#platform, h) === "state") {
@@ -2107,7 +2102,7 @@ export class AppLink {
     // A usage comes from the person's space alone too (paged-history design 4.8).
     if (body.ok && h.kind === KIND_USAGE && home && bytesEqual(h.channel, home)) {
       this.#usages.take(position, h, body.value.content);
-      this.#usageTouched.set(idKey(h.sender), h.sender);
+      this.#usageShown.touch(h.sender);
     }
     if (body.ok && h.kind >= KIND_CHANNEL_NAME && h.kind <= KIND_ARRANGEMENT) {
       this.#takeName(position, h, body.value.content);
@@ -2161,7 +2156,9 @@ export class AppLink {
       });
       const send =
         built.ok &&
-        this.#sendKept(() => this.#link.submit(3, built.value.signed, built.value.sig, now));
+        this.#sendKept(() =>
+          this.#link.submit(ITEM.epoch, built.value.signed, built.value.sig, now),
+        );
       if (!send || send === "busy") continue;
       this.#starting.set(k, view.epochs.length);
       this.#asked.set(send.request, () => this.#starting.delete(k));
@@ -2690,12 +2687,7 @@ export class AppLink {
     };
     const made = applyAct(shown, act, held, () => toHex(this.#platform.random(16)));
     if (typeof made === "string") return made;
-    const space = r.space();
-    const entries = this.#boxes.names.filter((n) => n.kind === KIND_ARRANGEMENT);
-    const signed = (n: PendingName) =>
-      !!space && this.#boxes.items(space).some((i) => bytesEqual(i.name, n.name) && i.built);
-    const unsigned = entries.filter((n) => !signed(n));
-    const kept = entries.filter(signed).at(-1);
+    const { unsigned, kept } = this.#pendingOf(KIND_ARRANGEMENT);
     const standing = this.#walk().standing;
     // The base: the earliest unsigned entry's (each later one is built over an earlier one never sent), else the signed entry that stays, else the standing tree's.
     const over = unsigned[0] && readArrangement(unsigned[0].content);
@@ -2716,6 +2708,32 @@ export class AppLink {
     } catch {
       return "bad-input"; // the name or a limit
     }
+    const name = this.#storePending(KIND_ARRANGEMENT, unsigned, content);
+    // Until the next change of the sections (sections design 3.2): the person never sees the `panels` act, so it leaves the line as it is.
+    if (act.type !== "panels") this.#notApplied[KIND_ARRANGEMENT] = false;
+    return { answer: "queued", name, effects: this.#view([], now) };
+  }
+
+  // The pending entries of a kind of the person's space: all, those with no item built yet, and the newest built one, which stays.
+  #pendingOf(kind: WalkKind): {
+    entries: PendingName[];
+    unsigned: PendingName[];
+    kept: PendingName | undefined;
+  } {
+    const space = this.#link.reading.space();
+    const entries = this.#boxes.names.filter((n) => n.kind === kind);
+    const signed = (n: PendingName) =>
+      !!space && this.#boxes.items(space).some((i) => bytesEqual(i.name, n.name) && i.built);
+    return {
+      entries,
+      unsigned: entries.filter((n) => !signed(n)),
+      kept: entries.filter(signed).at(-1),
+    };
+  }
+
+  // A pending entry of `content` takes the unsigned ones' place under a fresh name, which is returned: their items leave the outbox.
+  #storePending(kind: WalkKind, unsigned: readonly PendingName[], content: string): Bytes {
+    const space = this.#link.reading.space();
     const name = this.#platform.random(16);
     const gone = new Set(unsigned.map((n) => idKey(n.name)));
     if (space)
@@ -2725,12 +2743,10 @@ export class AppLink {
       );
     this.#boxes.names = [
       ...this.#boxes.names.filter((n) => !gone.has(idKey(n.name))),
-      { kind: KIND_ARRANGEMENT, name, content, setup: false },
+      { kind, name, content, setup: false },
     ];
     this.#dirty = true;
-    // Until the next change of the sections (sections design 3.2): the person never sees the `panels` act, so it leaves the line as it is.
-    if (act.type !== "panels") this.#notApplied[KIND_ARRANGEMENT] = false;
-    return { answer: "queued", name, effects: this.#view([], now) };
+    return name;
   }
 
   /**
@@ -2757,12 +2773,7 @@ export class AppLink {
       icon,
       rest: over?.rest ?? Object.create(null),
     };
-    const space = this.#link.reading.space();
-    const entries = this.#boxes.names.filter((n) => n.kind === KIND_PERSON_NAME);
-    const signed = (n: PendingName) =>
-      !!space && this.#boxes.items(space).some((i) => bytesEqual(i.name, n.name) && i.built);
-    const unsigned = entries.filter((n) => !signed(n));
-    const kept = entries.filter(signed).at(-1);
+    const { entries, unsigned, kept } = this.#pendingOf(KIND_PERSON_NAME);
     const standing = people.standing;
     // The base: what the shown profile is (this device's pending entry, else the standing profile, else a pending setup name), by identity; an unsigned entry it replaces
     // passes its own base, the earliest one's. A pending setup entry is the shown profile only while no profile stands.
@@ -2786,18 +2797,7 @@ export class AppLink {
     } catch {
       return "bad-input"; // the name or the picture, or a limit
     }
-    const entry = this.#platform.random(16);
-    const gone = new Set(unsigned.map((n) => idKey(n.name)));
-    if (space)
-      this.#put(
-        space,
-        this.#boxes.items(space).filter((i) => !gone.has(idKey(i.name))),
-      );
-    this.#boxes.names = [
-      ...this.#boxes.names.filter((n) => !gone.has(idKey(n.name))),
-      { kind: KIND_PERSON_NAME, name: entry, content, setup: false },
-    ];
-    this.#dirty = true;
+    const entry = this.#storePending(KIND_PERSON_NAME, unsigned, content);
     this.#notApplied[KIND_PERSON_NAME] = false; // until the next change (person profile design 3.2)
     return { answer: "queued", name: entry, effects: this.#view([], now) };
   }
@@ -2974,7 +2974,7 @@ export class AppLink {
       return;
     }
     if (mine.state) return;
-    const send = this.#sendKept(() => this.#link.submit(2, held.signed, held.sig, now));
+    const send = this.#sendKept(() => this.#link.submit(ITEM.member, held.signed, held.sig, now));
     if (!send || send === "busy") return;
     mine.state = "flying";
     mine.request = send.request;
@@ -3116,7 +3116,7 @@ export class AppLink {
   #submit(channel: Bytes, item: OutboxItem, sent: Effect[], now: number): void {
     const k = idKey(channel);
     const { signed, signature } = item.built as NonNullable<OutboxItem["built"]>;
-    const kind = item.kind === KIND_DELETION ? 6 : 4;
+    const kind = item.kind === KIND_DELETION ? ITEM.deletion : ITEM.message;
     const send = this.#sendKept(() => this.#link.submit(kind, signed, signature, now));
     if (send === "busy") return;
     if (!send) {
@@ -3257,36 +3257,17 @@ export class AppLink {
 
   // Once per call, each bot whose shown profile changed in it.
   #told(): AppEffect[] {
-    const fx: AppEffect[] = [];
-    for (const [k, bot] of this.#touched) {
-      const profile = this.#profiles.of(bot);
-      const had = this.#shown.get(k);
-      // By content: after a rewind the same profile is read again into a new object.
-      if (had ? profile && encodeProfile(had.profile) === encodeProfile(profile) : !profile)
-        continue;
-      if (profile) this.#shown.set(k, { bot, profile });
-      else this.#shown.delete(k);
-      fx.push({ do: "profile", bot, profile: profile ?? null });
-    }
-    this.#touched.clear();
-    return fx;
+    return this.#shown
+      .changes((bot) => this.#profiles.of(bot), encodeProfile)
+      .map(({ bot, value }) => ({ do: "profile", bot, profile: value }));
   }
 
   // Once per call, each bot whose shown usage changed in it (4.8): a usage that no longer reads or names none is `null`. While a rewind's pass has not reached rest, none is told: a pass reads an older usage before the newer one, and the shown value stands until it has read them all.
   #usageTold(): AppEffect[] {
-    const fx: AppEffect[] = [];
-    if (this.#rechecking) return fx;
-    for (const [k, bot] of this.#usageTouched) {
-      const usage = this.#usages.of(bot);
-      const had = this.#usageShown.get(k);
-      // By content: after a rewind the same usage is read again into a new object.
-      if (had ? usage && encodeUsage(had.usage) === encodeUsage(usage) : !usage) continue;
-      if (usage) this.#usageShown.set(k, { bot, usage });
-      else this.#usageShown.delete(k);
-      fx.push({ do: "usage", bot, usage: usage ?? null });
-    }
-    this.#usageTouched.clear();
-    return fx;
+    if (this.#rechecking) return [];
+    return this.#usageShown
+      .changes((bot) => this.#usages.of(bot), encodeUsage)
+      .map(({ bot, value }) => ({ do: "usage", bot, usage: value }));
   }
 
   // Once per call, the names whose shown value changed in it; 15 and 16 are read from the channel `space()` names alone. Kind 15 is told with its picture, and a change of either counts (person profile design 4.1).
@@ -3383,7 +3364,7 @@ export class AppLink {
 /** A thread whose state the link reads: its root, and the messages that are its own (`threadsOf`). */
 interface StatedThread {
   root: Reference;
-  members: Stub[];
+  members: readonly Stub[];
 }
 
 /** A fed name as one string, to tell the names stored from the ones not yet stored. */

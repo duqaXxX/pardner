@@ -310,7 +310,7 @@ test(
     const agent = new PlainAgent({ scheduledJobs: true });
     const r = await removalRig(t, { agent });
     agent.next(
-      scheduledJobs([{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
+      scheduledJobs([{ schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
       say("Scheduled."),
     );
     r.promptFrom(r.app, { text: "/loop 10m deploy" });

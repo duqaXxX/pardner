@@ -67,9 +67,6 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-muted);
 }
 
@@ -109,10 +106,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  padding: 0;
-  border: 0;
   border-radius: var(--radius-control);
-  background: transparent;
   color: var(--color-muted);
   font-size: 13px;
   font-weight: 600;
@@ -138,7 +132,6 @@
 
 .pd-tool:focus-visible,
 .pd-send:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--color-brand));
   outline-offset: 1px;
 }
 
@@ -212,10 +205,7 @@
 .pd-settings {
   position-anchor: --pd-settings;
   position-area: block-start span-inline-start;
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  inset: auto;
   width: 300px;
-  margin: 6px 0;
   padding: 16px;
 }
 
@@ -274,7 +264,6 @@
 }
 
 .pd-settings-modes button:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -337,9 +326,6 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-muted);
 }
 
@@ -349,9 +335,6 @@
   flex-direction: column;
   /* About four and a half rows (34 px each), then the list scrolls (`.scroll`): the half row tells that there are more. */
   max-height: 156px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
 }
 
 .pd-bot {
@@ -430,6 +413,7 @@
 .pd-paragraph-menu {
   position-anchor: --pd-paragraph;
   position-area: block-end span-inline-end;
+  position-try-fallbacks: none;
   padding: 4px;
 }
 
@@ -483,7 +467,8 @@
   font-size: 13px;
 }
 
-.pd-file-icon {
+.pd-file-chip-icon {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -495,11 +480,8 @@
   color: var(--color-muted);
 }
 
-.pd-file-name {
+.pd-file-chip-name {
   max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-remove {
@@ -508,9 +490,6 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-muted);
 }
 
@@ -578,9 +557,6 @@
 
 .pd-ref-name {
   max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-ref-chip .pd-remove {
@@ -643,12 +619,6 @@
   outline: 2px solid var(--color-brand);
 }
 
-.pd-send-to-pick bdi {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .pd-send-to-pick svg {
   flex: none;
   width: 10px;
@@ -686,15 +656,11 @@
 }
 
 .pd-composer-stub button {
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-brand);
   font: inherit;
 }
 
 .pd-composer-stub button:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--color-brand));
   outline-offset: 1px;
 }
 

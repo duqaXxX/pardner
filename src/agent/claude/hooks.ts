@@ -20,13 +20,12 @@ function folderChanged(input: unknown): SessionEvent[] {
 /** One entry of `session_crons`, or null when it is not a job (`SessionCronSummary`). */
 function scheduledJob(entry: unknown): ScheduledJob | null {
   if (!isRecord(entry)) return null;
-  const id = words(entry.id);
   const schedule = words(entry.schedule);
   const prompt = string(entry.prompt);
-  if (id === null || schedule === null || prompt === null || typeof entry.recurring !== "boolean") {
+  if (schedule === null || prompt === null || typeof entry.recurring !== "boolean") {
     return null;
   }
-  return { id, schedule, recurring: entry.recurring, prompt };
+  return { schedule, recurring: entry.recurring, prompt };
 }
 
 /**

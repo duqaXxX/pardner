@@ -1,7 +1,27 @@
-import { bytesEqual, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import {
+  bytesEqual,
+  decode,
+  type Reader,
+  readRef,
+  refuse,
+  sized,
+  Writer,
+  writeRef,
+} from "./bytes.ts";
 import { activeDevices, type DeviceKeys, idKey, type LoggedEntry } from "./device-log.ts";
 import { cut, type LoggedEpoch } from "./epochs.ts";
 import { signedId } from "./ids.ts";
+import {
+  KIND_ARRANGEMENT,
+  KIND_DEVICE_NAME,
+  KIND_EDIT,
+  KIND_PART,
+  KIND_PERSON_NAME,
+  KIND_PROFILE,
+  KIND_REPLY,
+  KIND_TEXT,
+  KIND_USAGE,
+} from "./kinds.ts";
 import type { LabelName } from "./labels.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, type Result } from "./result.ts";
@@ -66,24 +86,6 @@ export type MessageRule =
 export type MessageVerdict =
   { ok: true; value: { message: Message; id: Bytes } } | { ok: false; rule: MessageRule };
 
-/** The kind of a bot's start (6.4): a start belongs to the run that wrote it. */
-export const KIND_START = 3;
-/** The kind of a build of the app (6.4): the relay keeps the newest of a bot's builds (SD 5.12, point 8). */
-export const KIND_BUILD = 12;
-/** The kind of a channel's state (6.4, paged-history design 4.8): a bot's, into a conversation channel it is bound in. */
-export const KIND_STATE = 8;
-/** The kind of a bot's profile (6.4, 6.8): it names its sender alone, so it has no `to` and no `re`. */
-export const KIND_PROFILE = 13;
-/** The kind of a channel's name (6.4, 6.8): sent by an app into its own conversation channel. */
-export const KIND_CHANNEL_NAME = 14;
-/** The kind of a person's name: sent by an app into the person's space. */
-export const KIND_PERSON_NAME = 15;
-/** The kind of a device's name: sent by that app into the person's space. */
-export const KIND_DEVICE_NAME = 16;
-/** The kind of an arrangement of the sidebar's sections: sent by an app into the person's space (sidebar sections design 2). */
-export const KIND_ARRANGEMENT = 17;
-/** The kind of a bot's usage (6.4, paged-history design 4.8): it names its sender alone, in the person's space, so it has no `to` and no `re`. */
-export const KIND_USAGE = 18;
 /** The kinds of a person's space, which no conversation channel holds; every other kind, a channel's name included, is the conversation channels' (personal space design 4, S5). */
 const SPACE_KINDS: readonly number[] = [
   KIND_PROFILE,
@@ -144,8 +146,8 @@ export function encodeHeader(h: MessageHeader): Bytes {
     .u64(h.time)
     .u8(h.kind)
     .opt(h.to, (w, v) => w.b32(v))
-    .opt(h.re, (w, v) => w.b32(v.device).b16(v.name))
-    .opt(h.thread, (w, v) => w.b32(v.device).b16(v.name))
+    .opt(h.re, writeRef)
+    .opt(h.thread, writeRef)
     .set(
       h.blobs,
       (b) => b,
@@ -166,8 +168,8 @@ function readHeader(r: Reader): MessageHeader {
     time: r.u64(),
     kind: r.u8(),
     to: r.opt((x) => x.b32()),
-    re: r.opt((x) => ({ device: x.b32(), name: x.b16() })),
-    thread: r.opt((x) => ({ device: x.b32(), name: x.b16() })),
+    re: r.opt(readRef),
+    thread: r.opt(readRef),
     blobs: r.set(
       (x) => x.b32(),
       (b) => b,
@@ -233,8 +235,7 @@ export function senderKey(
   epochKey: Bytes,
   h: Pick<MessageHeader, "channel" | "epoch" | "sender" | "run">,
 ): Bytes {
-  if (!isBytes(epochKey) || epochKey.length !== 32)
-    throw new RangeError("an epoch key is 32 bytes");
+  if (!sized(epochKey, 32)) throw new RangeError("an epoch key is 32 bytes");
   const info = new Writer().label("sender").b32(h.channel).b32(h.epoch).b32(h.sender).b16(h.run);
   return platform.hkdf(epochKey, info.bytes(), 32);
 }
@@ -269,7 +270,7 @@ export function sealMessage(
  * body that does not read, and files that are not the header's blobs in the header's order.
  */
 export function openMessage(platform: Platform, epochKey: Bytes, m: Message): Result<MessageBody> {
-  if (!isBytes(epochKey) || epochKey.length !== 32) return fail("open-failed");
+  if (!sized(epochKey, 32)) return fail("open-failed");
   const opened = platform.aesGcmOpen(
     senderKey(platform, epochKey, m.header),
     nonceOf(m.header.counter),
@@ -285,9 +286,7 @@ export function openMessage(platform: Platform, epochKey: Bytes, m: Message): Re
 }
 
 const noticeName = (platform: Platform, label: LabelName, prompt: Reference): Bytes =>
-  platform
-    .sha256(new Writer().label(label).b32(prompt.device).b16(prompt.name).bytes())
-    .slice(0, 16);
+  platform.sha256(writeRef(new Writer().label(label), prompt).bytes()).slice(0, 16);
 
 /** The name of a bot's cut notice for a prompt: a bot that says it twice says it once (SD 5.8). */
 export const cutName = (platform: Platform, prompt: Reference): Bytes =>
@@ -380,19 +379,20 @@ export function messageChecker(
       view.recipients.has(idKey(id)) ? view.kinds.get(idKey(id)) : undefined;
     const sender = device(h.sender);
     if (!sender) return refused("sender");
-    if (
-      !isBytes(signature) ||
-      signature.length !== 64 ||
-      !platform.verify(sender.signing, signed, signature)
-    )
+    if (!sized(signature, 64) || !platform.verify(sender.signing, signed, signature))
       return refused("signature");
     if (h.counter > MAX_COUNTER) return refused("counter");
     const by = (KINDS[h.kind - 1] as readonly [number, number, string | undefined, boolean])[2];
     if (by && sender.kind !== by) return refused("kind");
     if (SPACE_KINDS.includes(h.kind) !== space) return refused("class");
     if (h.to && device(h.to)?.kind !== "bot") return refused("to");
-    const own = h.kind === 10 ? h.to : h.kind === 4 || h.kind === 11 ? h.sender : undefined;
-    const self = h.re && h.kind !== 1 && bytesEqual(h.re.device, h.sender);
+    const own =
+      h.kind === KIND_REPLY
+        ? h.to
+        : h.kind === KIND_PART || h.kind === KIND_EDIT
+          ? h.sender
+          : undefined;
+    const self = h.re && h.kind !== KIND_TEXT && bytesEqual(h.re.device, h.sender);
     if (own ? !(h.re && bytesEqual(h.re.device, own)) : self) return refused("re");
     return { ok: true, value: { message: decoded.value, id: signedId(platform, signed) } };
   };

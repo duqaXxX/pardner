@@ -1,12 +1,12 @@
 /** Which bots are there, from the link's light and the set `link:present` says is connected. */
-import type { DevicesState, Events } from "../../host-interface.ts";
+import type { DeviceRow, DevicesState, Events } from "../../host-interface.ts";
 import type { Hex } from "./reading/ids.ts";
 import { type Thread, threadState } from "./reading/thread.ts";
 
 export interface Presence {
   readonly light: Events["link:light"];
   /** The bots the relay says are connected: undefined before the first `link:present`, null when not known. */
-  readonly present: Events["link:present"] | undefined;
+  readonly present?: Events["link:present"] | undefined;
 }
 
 /** Presence with the person's active bots, which alone can read offline. */
@@ -14,9 +14,21 @@ export interface BotsPresence extends Presence {
   readonly activeBots: ReadonlySet<Hex>;
 }
 
-/** The person's active bots, from the device list. */
+/** The person's active bots, in the device list's order: none before the list is read. */
+export const activeBots = (devices: DevicesState | undefined): readonly DeviceRow[] =>
+  devices?.rows.filter((row) => row.kind === "bot" && row.active) ?? [];
+
+/** The row of `id`, if it is one of the person's active bots. */
+export const activeBot = (devices: DevicesState | undefined, id: string): DeviceRow | undefined =>
+  activeBots(devices).find((row) => row.id === id);
+
+/** Whether `id` is one of the person's active bots. */
+export const isActiveBot = (devices: DevicesState | undefined, id: string): boolean =>
+  activeBot(devices, id) !== undefined;
+
+/** The ids of the person's active bots. */
 export const activeBotsOf = (devices: DevicesState | undefined): ReadonlySet<Hex> =>
-  new Set(devices?.rows.flatMap((row) => (row.kind === "bot" && row.active ? [row.id] : [])));
+  new Set(activeBots(devices).map((row) => row.id));
 
 export type BotLight = "online" | "offline" | "unknown";
 

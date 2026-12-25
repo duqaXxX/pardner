@@ -6,18 +6,21 @@ import { isNewer, isVersion } from "../../../src/semver.ts";
 import type { AppUpdate, BotVersion, Versions } from "../../host-interface.ts";
 import { checkUpdate, type Verdict, wordsOf } from "./compat.ts";
 
+/** Whether an update of the bot is on its way. */
+export const underWay = ({ phase }: Pick<BotVersion, "phase">): boolean =>
+  phase.kind === "installing" || phase.kind === "restarting";
+
+/** Whether `bot` has an update the app can offer: it names `updates`, has a newer version, nothing keeps it outside the chat and it runs no dev pack. */
+const offered = (bot: Pick<BotVersion, "served" | "newer" | "blocked" | "build">): boolean =>
+  bot.served && bot.newer !== undefined && bot.blocked === undefined && bot.build === undefined;
+
 /**
- * Whether nothing keeps a bot that has a newer version from installing it: nothing blocks it, it runs no dev pack (that one is updated
- * by hand), the app's check finds no part too old for it, and no update of it is on its way. The main window asks the bot by it, and
- * the main process notifies by it.
+ * Whether the owner can start the update from the app: it is offered, the app's check finds no part too old for it, and no update of
+ * it is on its way. The sidebar's dot, the main window's ask and the main process's notification go by it.
  */
-export const installable = (
-  bot: Pick<BotVersion, "blocked" | "build" | "compat" | "phase">,
-): boolean =>
-  bot.blocked === undefined &&
-  bot.build === undefined &&
-  bot.compat?.kind !== "too-old" &&
-  (bot.phase.kind === "idle" || bot.phase.kind === "failed");
+export const startable = (
+  bot: Pick<BotVersion, "served" | "newer" | "blocked" | "build" | "compat" | "phase">,
+): boolean => offered(bot) && bot.compat?.kind !== "too-old" && !underWay(bot);
 
 /** What a bot that does not name `updates` is told: the sentence the bot itself gives. */
 export const TERMINAL_SENTENCE =
@@ -124,10 +127,6 @@ export interface UpdateCall {
   readonly reason?: string;
 }
 
-/** Whether `bot` has an update the app can offer: it names `updates`, has a newer version, nothing keeps it outside the chat and it runs no dev pack. */
-const offered = (bot: BotVersion): boolean =>
-  bot.served && bot.newer !== undefined && bot.blocked === undefined && bot.build === undefined;
-
 /**
  * The Update button of a bot, or none: a bot that does not name `updates`, has no newer version, updates outside the chat or runs a dev pack
  * (updated by hand, from its repository) has none, and neither has one whose question about the running work is up, which has its own.
@@ -138,8 +137,7 @@ export function updateCall(
   block: (part: Part) => string | null = updateBlock,
 ): UpdateCall | undefined {
   if (!offered(bot) || bot.question) return undefined;
-  if (bot.asking || bot.phase.kind === "installing" || bot.phase.kind === "restarting")
-    return { label: "Updating…", disabled: true };
+  if (bot.asking || underWay(bot)) return { label: "Updating…", disabled: true };
   if (bot.old) return { label: "Update", disabled: true, reason: "This bot is not connected now." };
   const reason = block({ is: "bot", bot });
   return reason === null
@@ -153,13 +151,7 @@ export function updateCall(
  * left out: its button is off and its sentence says why. A relay has no button (it is updated by hand), so it never counts.
  */
 export const anyUpdate = (versions: Versions | undefined, relay?: string): boolean =>
-  (versions?.bots.some(
-    (bot) =>
-      offered(bot) &&
-      bot.compat?.kind !== "too-old" &&
-      (bot.phase.kind === "idle" || bot.phase.kind === "failed"),
-  ) ??
-    false) ||
+  (versions?.bots.some(startable) ?? false) ||
   appUpdateView(versions?.appUpdate, versions?.bots ?? [], relay)?.button?.disabled === false;
 
 /** The sentences under a bot's version, each once: a refusal the bot repeats from `blocked` is one note, so the page's keys are unique. */

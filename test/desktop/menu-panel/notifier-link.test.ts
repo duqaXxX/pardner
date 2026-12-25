@@ -101,11 +101,8 @@ function chain(w: World) {
           listener(devices);
           return () => {};
         },
-        page: () => Promise.reject(new Error("no page is asked")),
-        floor: () => Promise.reject(new Error("no floor is asked")),
-        drop: () => Promise.reject(new Error("nothing is dropped")),
       },
-      { messages: true, pages: false },
+      { messages: true },
     );
     const link = { get: () => ({ gate: "paired" as const, devices }), subscribe: () => () => {} };
     const told: ("waiting" | "done")[] = [];

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fsPromises, { lstat, readdir, stat } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { after, test } from "node:test";
@@ -11,6 +14,9 @@ import {
   listedFolders,
   TRUST_BATCH,
 } from "../../src/core/folders.ts";
+import { ABSENT } from "../../src/core/paths.ts";
+import { compareCodePoints } from "../../src/text.ts";
+import { lcg } from "../support/lcg.ts";
 
 /** The chat's limit of the list: the core holds none (the relay's is the protocol's 500). */
 const LISTED_FOLDERS = 500;
@@ -316,4 +322,147 @@ test("the walk stops between folders when its signal aborts, and the list tells 
     walked = found;
   });
   assert.deepEqual(relatives(root, [...walked]), [".", "a", "c", "a/b"]);
+});
+
+// MARK: the walk against one that `lstat`s every entry
+
+/**
+ * The oracle of the walk: every name of a folder `lstat`ed, files included, with the same rules for what is entered. It reads no
+ * entry kind from the listing.
+ */
+async function lstatWalk(root: string): Promise<string[]> {
+  const levels: string[][] = [[root]];
+  for (let level = 0; level < 3; level += 1) {
+    const next: string[] = [];
+    for (const folder of levels[level] as string[]) {
+      try {
+        await stat(join(folder, ".git"));
+        continue;
+      } catch (error) {
+        if (!ABSENT.has((error as NodeJS.ErrnoException).code as string)) continue;
+      }
+      let names: string[];
+      try {
+        names = (await readdir(folder)).toSorted(compareCodePoints);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (name.startsWith(".")) continue;
+        try {
+          if ((await lstat(join(folder, name))).isDirectory()) next.push(join(folder, name));
+        } catch {
+          // An entry that cannot be read is no folder.
+        }
+      }
+    }
+    levels.push(next);
+  }
+  return levels.flat();
+}
+
+async function sameWalk(root: string, what: string): Promise<string[]> {
+  const found = relatives(root, await foldersWithin(root));
+  assert.deepEqual(found, relatives(root, await lstatWalk(root)), what);
+  return found;
+}
+
+/** Every kind of entry a folder can hold, a repository's marks among them, to four levels under `root`; `outside` is beside it. */
+function everyKind(root: string, outside: string): void {
+  tree(root, "plain/a/b/c", "caf\u00e9/my app.v1", ".hidden/inside", "-dash/_under");
+  tree(root, "repo/.git", "repo/src", "file-mark/src", "link-mark/src", "upper/.GIT", "upper/src");
+  tree(outside, "away");
+  writeFileSync(join(root, "file-mark", ".git"), "gitdir: elsewhere\n");
+  symlinkSync(join(root, "plain"), join(root, "link-mark", ".git"));
+  writeFileSync(join(root, "file"), "");
+  writeFileSync(join(root, "plain", "file"), "");
+  writeFileSync(join(root, "plain", ".dotfile"), "");
+  symlinkSync(join(root, "plain"), join(root, "link-inside"));
+  symlinkSync(outside, join(root, "link-outside"));
+  symlinkSync(join(root, "file"), join(root, "link-file"));
+  symlinkSync(join(root, "gone"), join(root, "link-broken"));
+  symlinkSync("loop-b", join(root, "loop-a"));
+  symlinkSync("loop-a", join(root, "loop-b"));
+  execFileSync("mkfifo", [join(root, "pipe")]);
+}
+
+/** A tree nobody chose, `depth` levels of it: folders, files, hidden names, links and now and then a repository's mark. */
+function randomTree(folder: string, pick: (count: number) => number, depth: number): void {
+  const names = ["a", "B", "a b", "v1.2", ".h", "\u00e9", "e\u0301t\u00e9", "z", "-x"];
+  for (const name of names) {
+    const path = join(folder, name);
+    const kind = pick(9);
+    if (kind < 3 && depth > 0) {
+      mkdirSync(path);
+      randomTree(path, pick, depth - 1);
+    } else if (kind === 3) writeFileSync(path, "");
+    else if (kind === 4) symlinkSync(folder, path);
+    else if (kind === 5) symlinkSync(join(folder, "nothing-there"), path);
+  }
+  const mark = pick(12);
+  if (depth < 4 && mark === 0) mkdirSync(join(folder, ".git"));
+  else if (depth < 4 && mark === 1) writeFileSync(join(folder, ".git"), "gitdir: elsewhere\n");
+  else if (depth < 4 && mark === 2) mkdirSync(join(folder, ".GIT"));
+}
+
+test("the walk finds the folders an `lstat` of every entry finds", async () => {
+  const base = scratch();
+  const root = join(base, "root");
+  everyKind(root, join(base, "outside"));
+  const found = await sameWalk(root, "every kind of entry");
+  assert.ok(found.includes("plain/a/b") && !found.includes("repo/src"), found.join());
+  const pick = lcg(701n);
+  let folders = 0;
+  for (let round = 0; round < 6; round++) {
+    const tried = scratch();
+    randomTree(tried, pick, 4);
+    folders += (await sameWalk(tried, `tree ${round}`)).length;
+  }
+  assert.ok(folders > 100, `${folders} folders in the generated trees`);
+});
+
+test(
+  "the walk finds what an `lstat` of every entry finds where a folder cannot be read or searched",
+  NEEDS_PERMISSIONS,
+  async () => {
+    const root = scratch();
+    tree(root, "open/in", "no-search/in", "no-access/in", "no-attributes/in");
+    // A list of names with nothing under it can be asked about, and a folder whose attributes may not be read (macOS).
+    const acl = process.platform === "darwin";
+    try {
+      chmodSync(join(root, "no-search"), 0o600);
+      chmodSync(join(root, "no-access"), 0o000);
+      if (acl)
+        execFileSync("/bin/chmod", ["+a", "everyone deny readattr", join(root, "no-attributes")]);
+      const found = await sameWalk(root, "folders that refuse");
+      assert.ok(found.includes("open/in"), found.join());
+      if (acl) assert.ok(!found.some((path) => path.startsWith("no-attributes")), found.join());
+    } finally {
+      chmodSync(join(root, "no-search"), 0o700);
+      chmodSync(join(root, "no-access"), 0o700);
+      if (acl) execFileSync("/bin/chmod", ["-N", join(root, "no-attributes")]);
+    }
+  },
+);
+
+test("the walk asks `lstat` about folders alone, never about each file", async (t) => {
+  const root = scratch();
+  tree(root, "a/b", "c", ".hidden");
+  for (let i = 0; i < 20; i++) writeFileSync(join(root, `f${i}`), "");
+  writeFileSync(join(root, "a", "file"), "");
+  symlinkSync(join(root, "c"), join(root, "link"));
+  const real = fsPromises.lstat;
+  const asked: string[] = [];
+  const mocked = t.mock.method(fsPromises, "lstat", (async (...args: Parameters<typeof real>) => {
+    if (String(args[0]).startsWith(root)) asked.push(relative(root, String(args[0])));
+    return real(...args);
+  }) as typeof real);
+  syncBuiltinESMExports();
+  try {
+    await foldersWithin(root);
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(asked.toSorted(), ["a", "a/b", "c"]);
 });

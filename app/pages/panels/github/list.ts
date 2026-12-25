@@ -3,12 +3,14 @@
  * plain values, no DOM. Titles, names, labels, branches and addresses are GitHub's text, as another device gives it.
  */
 
+import { isRecord } from "../../../../src/values.ts";
 import { MAX_MENU, type MenuItem } from "../../../host-interface.ts";
 import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
 import { isKept } from "../../shared/markdown/links.ts";
 import { shown } from "../../shared/markdown/marks.ts";
+import { cutLabel } from "../../shared/menu-label.ts";
 import { dateTime, type Region } from "../../shared/reading/naming.ts";
-import { ageWords } from "../files/words.ts";
+import { ageWords } from "../column/words.ts";
 
 export const words = text(Number.MAX_SAFE_INTEGER);
 export const whole = int(-Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
@@ -28,12 +30,7 @@ type Held<F extends Fields> = {
 /** An object that holds these fields, and may hold others: a later bot's. */
 export const holding = <F extends Fields>(fields: F): Shape<Held<F>> => ({
   is: (value): value is Held<F> =>
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.entries(fields).every(([name, field]) =>
-      field.is((value as Record<string, unknown>)[name]),
-    ),
+    isRecord(value) && Object.entries(fields).every(([name, field]) => field.is(value[name])),
 });
 
 const pull = holding({
@@ -144,12 +141,6 @@ export function readGithub(bytes: Uint8Array): GithubList | undefined {
   };
 }
 
-/** `name` as a menu's label, which the contract takes up to 80 code points. */
-function menuLabel(name: string): string {
-  const points = [...shown(name)];
-  return points.length <= 80 ? points.join("") : `${points.slice(0, 79).join("")}…`;
-}
-
 /** The menu of the header's repository name: the subfolders listed, each by its index, `selected` checked. None with fewer than two. */
 export function repositoryMenu({
   selected,
@@ -159,7 +150,7 @@ export function repositoryMenu({
   return repositories.slice(0, MAX_MENU).map((name, at) => ({
     is: "item",
     id: String(at),
-    label: menuLabel(name),
+    label: cutLabel(shown(name)),
     checked: name === selected,
   }));
 }

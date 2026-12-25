@@ -11,16 +11,7 @@ import type { Message } from "../../shared/reading/message.ts";
 import { busy } from "../../shared/reading/naming.ts";
 import { indented, type OwnerRequest } from "../../shared/reading/owner-request.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import {
-  type AnswerEntry,
-  DEFAULT,
-  effortOptions,
-  modelOptions,
-  questionAnswer,
-  questionChoice,
-  setupSelection,
-  shownModel,
-} from "./entry.ts";
+import { type AnswerEntry, questionAnswer, questionChoice } from "./entry.ts";
 import { cutMarked, foldsCommand, THEN_BYPASS } from "./text.ts";
 
 export type Answer = Extract<ArgOf<"channels:send">["message"], { is: "reply" }>["answer"];
@@ -45,16 +36,6 @@ export interface Bounded {
 }
 
 export type CardBody =
-  | {
-      readonly is: "setup";
-      /** Empty hides the picker, as `efforts` does. */
-      readonly models: readonly { value: string; name: string }[];
-      readonly model: string;
-      readonly efforts: readonly { value: string; name: string }[];
-      readonly effort: string;
-      /** The switch, where the bot offers it. */
-      readonly bypass?: boolean;
-    }
   | {
       readonly is: "command";
       readonly tool: string;
@@ -95,7 +76,6 @@ export type CardBody =
 /** The card's heading; an ended command card goes back to the bot's title. */
 export function cardHeading(request: Message, ended: boolean): string {
   const owner = ownerRequest(request);
-  if (owner?.is === "setup") return "Set up this session";
   if (owner?.is === "shell") return "Run this command?";
   // The bot's own question names the busy session by the relay's thread id: the line under it names it by its title.
   if (owner?.is === "hold") return "Send anyway?";
@@ -182,20 +162,6 @@ export function cardBody(card: {
   const { entry } = card;
   const owner = ownerRequest(card.request);
   switch (owner?.is) {
-    case "setup": {
-      const selection = setupSelection(owner, entry);
-      return {
-        is: "setup",
-        models: modelOptions(owner),
-        model: shownModel(owner, selection),
-        efforts: effortOptions(owner, selection.model).map((value) => ({
-          value,
-          name: value === DEFAULT ? "Default" : shownInProse(value),
-        })),
-        effort: selection.effort,
-        ...(owner.bypassOffered && { bypass: selection.bypass }),
-      };
-    }
     case "permission":
       return permissionBody(owner, entry);
     case "question":
@@ -237,13 +203,6 @@ export function cardControls(
     wait: false,
   });
   switch (owner?.is) {
-    case "setup": {
-      const selection = setupSelection(owner, entry);
-      return {
-        primary: { title: "Start", answer: { type: "setup", selection } },
-        wait: false,
-      };
-    }
     case "permission":
       return two("Allow", { type: "permission", allow: true }, "Deny", {
         type: "permission",

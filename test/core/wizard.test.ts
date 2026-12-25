@@ -21,7 +21,6 @@ import { REQUIRED, SELECTORS } from "../../src/core/config.ts";
 import { DEFAULT_INSTANCE } from "../../src/core/instance.ts";
 import {
   answerWizard,
-  CORE_VARIABLES,
   envText,
   INTERRUPTED,
   type SetupModules,
@@ -798,8 +797,15 @@ test("a check that sets a variable its question did not declare is refused", asy
   assert.ok(!existsSync(envOf(home)));
 });
 
-test("the variables the core writes are its selectors and its required ones", () => {
-  assert.deepEqual([...CORE_VARIABLES].sort(), [...SELECTORS, ...REQUIRED].sort());
+test("the variables the core writes are its selectors and its required ones", async () => {
+  const { home, output, asked } = setupOf("");
+  const projects = tempDirSync("pardner-test-projects-");
+  // A chat and an agent that ask nothing: what is written is the core's own.
+  await answerWizard(DEFAULT_INSTANCE, chatOf([]), output, hostOf(home, [projects], asked));
+  assert.deepEqual(
+    Object.keys(parseEnv(readFileSync(envOf(home), "utf8"))).sort(),
+    [...SELECTORS, ...REQUIRED].sort(),
+  );
 });
 
 test("the agent is picked first, from a list with the default preselected", async () => {

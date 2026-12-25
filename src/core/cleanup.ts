@@ -187,8 +187,8 @@ export async function forgetGoneThreads(
 /**
  * One pass: forget the channels that are gone, then the threads of the others whose first message
  * is gone, then prune the threads that never started a session. A thread whose session the agent
- * no longer lists stays: its messages remain, and the Home lists it from the state. Never throws:
- * a pass that fails is logged and the next one tries again.
+ * no longer lists stays: its messages remain. Never throws: a pass that fails is logged and the
+ * next one tries again.
  */
 export async function clean(
   lookup: ChannelLookup,
@@ -231,59 +231,5 @@ export async function clean(
     }
   } catch (error) {
     log.warning(`could not prune stale threads: ${errorName(error)}`);
-  }
-}
-
-/**
- * The only way a pass of `clean` starts: the one at start, the scheduled ones and the owner's
- * Refresh all ask here. One pass runs at a time; a request made while one runs shares the single
- * pass that follows it (the first pass may have read a channel before the owner's change), so any
- * number of clicks cost at most one more. Once `stopping` says a stop has begun a request does
- * nothing, and neither does the pass queued behind a running one.
- */
-export class Cleanups {
-  readonly #run: () => Promise<void>;
-  readonly #stopping: () => boolean;
-  readonly #log: Log;
-  #running: Promise<void> | null = null;
-  #next: Promise<void> | null = null;
-
-  constructor(run: () => Promise<void>, stopping: () => boolean, log: Log = logger) {
-    this.#run = run;
-    this.#stopping = stopping;
-    this.#log = log;
-  }
-
-  /** Resolves once a pass that began after this call has ended, or at once during a stop. Never rejects. */
-  request(): Promise<void> {
-    if (this.#stopping()) return Promise.resolve();
-    // A pass queued behind the running one is joined before the running one is looked at: the
-    // running pass clears `#running` a turn before the queued one starts.
-    if (this.#next !== null) return this.#next;
-    if (this.#running === null) return this.#launch();
-    this.#next ??= this.#running.then(() => {
-      this.#next = null;
-      return this.#stopping() ? undefined : this.#launch();
-    });
-    return this.#next;
-  }
-
-  /** Resolves once the pass running and the one queued behind it have ended; at once with none. */
-  settled(): Promise<void> {
-    return this.#next ?? this.#running ?? Promise.resolve();
-  }
-
-  #launch(): Promise<void> {
-    const pass = (async () => {
-      try {
-        await this.#run();
-      } catch (error) {
-        this.#log.warning(`the cleanup failed: ${errorName(error)}`);
-      } finally {
-        this.#running = null;
-      }
-    })();
-    this.#running = pass;
-    return pass;
   }
 }

@@ -137,7 +137,6 @@
 }
 
 .pd-md-link:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: 1px;
 }
 
@@ -169,12 +168,9 @@
 
 .pd-md-code-lang {
   min-width: 0;
-  overflow: hidden;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The text wraps at the box's width, a continuation starting at its left edge; without a header the corner button
@@ -217,9 +213,6 @@
 .pd-md-fold {
   display: block;
   margin: 0 0 10px 12px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-muted);
   font-size: 12.5px;
   line-height: 16px;

@@ -220,9 +220,7 @@ export class HoldWorld {
       scratchDir: join(folder, "scratch"),
       clock: { sleep: async () => {}, time: () => 1_780_000_000 },
       steady: { sleep: async () => {}, time: () => 1_780_000_000 },
-      core: () => {
-        throw new Error("the memory chat never reads the core");
-      },
+      images: undefined,
     });
     const world = new HoldWorld(folder, chat, provider, options.agent ?? new PlainAgent(), {
       attempts: [],

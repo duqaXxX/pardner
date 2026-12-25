@@ -6,7 +6,7 @@
  * connection takes the calls in the order they were asked.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
-import { KIND_CHANNEL_NAME, KIND_DEVICE_NAME } from "../../src/protocol/messages.ts";
+import { KIND_CHANNEL_NAME, KIND_DEVICE_NAME } from "../../src/protocol/kinds.ts";
 import { checkPersonName } from "../../src/protocol/profile.ts";
 import type { Results, Sent } from "../host-interface.ts";
 import { ChannelsBoard, type ChannelsEffect } from "./channels-state.ts";

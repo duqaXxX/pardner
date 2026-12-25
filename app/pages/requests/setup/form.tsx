@@ -2,24 +2,14 @@
  * The set-up window of a bot in a channel: the folder the bot works in, what its new threads start with, and the
  * button, which Return presses. It draws what `setupView` says and decides nothing. A phone draws it as a screen.
  */
-import {
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormWindow } from "../../form/form-window.tsx";
-import { FormScreen, useDoor } from "../../form/frame.ts";
+import { useFormScreen } from "../../form/frame.ts";
 import type { Form } from "../../form/types.ts";
-import { Avatar } from "../../shared/avatar.tsx";
-import { botPictures } from "../../shared/reading/naming.ts";
+import { BotTitle } from "./bot-title.tsx";
 import { FILTER_PROMPT, setupView } from "./model.ts";
 import { StartPickers } from "./pickers.tsx";
 import { botSetup } from "./run.ts";
-import { useOpenWorld } from "./world.ts";
 import "./setup.css";
 
 /** A path on one line, its start cut off when it does not fit: the end of it is what tells folders apart. */
@@ -33,23 +23,21 @@ function Path({ children }: { children: string }) {
 
 /** The window's content for `form`, with a run of its own for as long as it is open. */
 export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
-  const screen = useContext(FormScreen);
-  const host = useDoor();
-  const openScreenWorld = useOpenWorld();
+  const screen = useFormScreen();
   const [{ world, setup }] = useState(() => {
-    const world = openScreenWorld();
-    const door = { host, world, ...(screen && { device: screen.device }) };
+    const world = screen.openWorld();
+    const door = { host: screen.host, world, device: screen.device };
     return { world, setup: botSetup(form, door) };
   });
   const state = useSyncExternalStore(setup.subscribe, setup.snapshot);
   const seen = useSyncExternalStore(world.subscribe, world.get);
-  const view = setupView(form, seen, state, screen !== undefined);
+  const view = setupView(form, seen, state, screen.device === "iPhone");
   const field = useRef<HTMLInputElement>(null);
   const ids = { folder: useId() };
   const valuesOff = view.pickersOff !== undefined || !view.editing;
 
   // A phone's keyboard would cover the list: its field takes the focus when tapped.
-  const focuses = screen === undefined;
+  const focuses = screen.device === "Mac";
   useEffect(() => {
     if (focuses) field.current?.focus();
   }, [focuses]);
@@ -80,17 +68,7 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
     <FormWindow
       className="pd-setup"
       windowTitle="Bot Setup"
-      title={
-        <>
-          <Avatar
-            name={view.markName}
-            pictures={botPictures(form.bot, seen.reading)}
-            bot
-            size={24}
-          />
-          <span>{view.title}</span>
-        </>
-      }
+      title={<BotTitle view={view} bot={form.bot} reading={seen.reading} title={view.title} />}
       button={view.button}
       buttonLabel={view.button}
       disabled={!view.canSubmit}
@@ -115,7 +93,7 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
           ref={field}
           id={ids.folder}
           type="text"
-          className="pd-field-input pd-setup-field"
+          className="pd-input pd-field-input pd-setup-field"
           placeholder={FILTER_PROMPT}
           autoComplete="off"
           spellCheck={false}

@@ -1,8 +1,8 @@
 /**
  * `/pardner` and the update of pardner from the chat: the word that shows the
  * version that runs and the latest, `update` that offers the latest and `restart`; the click that
- * installs it, from the offer in a channel or from the chat's own page; and the line the owner is
- * told once per version, under his first message after the daemon learned of it.
+ * installs it, from the offer in a channel or from the chat's Updates panel; and the line the owner
+ * is told once per version, under his first message after the daemon learned of it.
  *
  * The click installs first and drains after (plan 2026-10-17): while npm replaces the copy no
  * agent process starts (`SessionManager.blockStarts`), sessions already connected go on, and only
@@ -163,10 +163,6 @@ export function updating(
     return listed.length > 0 ? { kind: "by-hand", text: sentences.held } : null;
   };
 
-  /** An install of this daemon's own is running, or waits for the restart. */
-  const underWay = (): boolean =>
-    updates.phase.kind === "installing" || updates.phase.kind === "restarting";
-
   /** What `NotUpdatable` says to the owner when a click could not prove the copy. */
   const unproven = (refusal: NotUpdatable): { text: string; failed: boolean } =>
     refusal.kind === "npm"
@@ -216,18 +212,14 @@ export function updating(
   /**
    * The decision of an update to `version`: the checks of a click, in their order, up to the
    * install. Everything up to the first await runs before this returns a promise, so a second call
-   * finds the claim. A refusal has changed nothing but the claim's end (the page keeps the
+   * finds the claim. A refusal has changed nothing but the claim's end (the phase keeps the
    * sentence of a failure); the lock and the block on starts are taken here and let go by the
    * install, or here when the decision is a refusal or throws.
    */
   async function decide(version: string, restart: RestartChoice = "wait"): Promise<Decided> {
-    const running = updates.phase;
-    if (running.kind === "installing" || running.kind === "restarting") {
-      return refused(
-        "under-way",
-        fill(texts.UPDATE_UNDER_WAY, { version: running.version }),
-        "aside",
-      );
+    const underWay = updates.underWay;
+    if (underWay !== null) {
+      return refused("under-way", fill(texts.UPDATE_UNDER_WAY, { version: underWay }), "aside");
     }
     if (sessions.draining) return refused("draining", texts.UPDATE_DRAINING, "aside");
     // (sync) Claimed with the checks above, before the first await: a second call finds it. A
@@ -243,7 +235,7 @@ export function updating(
       if (!restarting) unblock?.();
       await lock?.release();
     };
-    /** The update ended with nothing installed: the claim is let go, the page keeping `text` when it `failed`. */
+    /** Ends the update with nothing installed: the claim goes, the phase keeps `text` if `failed`. */
     const stopped = (
       why: UpdateRefusal,
       text: string,
@@ -352,17 +344,14 @@ export function updating(
       logger.warning("ignored an update click that carries no version");
       return;
     }
-    const offer = channel !== null && list !== null ? { channel, list } : null;
     const decided = await decide(version);
     if ("install" in decided) {
-      await decided.install(offer);
+      await decided.install({ channel, list });
       return;
     }
-    // A click on the chat's own page has no message to answer on; that page shows the state.
-    if (offer === null) return;
     // On the offer, or for the owner alone leaving the offer as it is: another click is already at work on it.
-    if (decided.on === "offer") await rewrite(offer.channel, offer.list, decided.outcome.text);
-    else if (!talk.stopped) await chat.channel(offer.channel).tell(decided.outcome.text);
+    if (decided.on === "offer") await rewrite(channel, list, decided.outcome.text);
+    else if (!talk.stopped) await chat.channel(channel).tell(decided.outcome.text);
   }
 
   /** The Updates panel's state: no npm, the service manager only for its cached answers, the agent only for the titles of work running. */
@@ -372,7 +361,7 @@ export function updating(
     const listed = host.jobs();
     // While this bot's own install swaps the copy the listing cannot be read, and "nothing was
     // installed" would be false: a block is shown only while nothing is under way.
-    const hand = underWay() ? null : byHand(listed);
+    const hand = updates.underWay !== null ? null : byHand(listed);
     const declaration = updates.declaration;
     return {
       installed: updates.installed,
@@ -439,12 +428,12 @@ export function updating(
       );
     // `Restart now` once the stop is asked: all that is left is to cut its wait.
     const cuts = choice === "now" && stopping();
-    const running = updates.phase;
     // Once installed, the wait for the running work is a wait like any other; while npm replaces
     // the copy, nothing restarts.
-    const waiting = running.kind === "restarting" && sessions.draining && (cuts || working());
-    if (running.kind !== "idle" && running.kind !== "failed" && !waiting) {
-      await say(fill(texts.UPDATE_UNDER_WAY, { version: running.version }));
+    const waiting = updates.phase.kind === "restarting" && sessions.draining && (cuts || working());
+    const underWay = updates.underWay;
+    if (underWay !== null && !waiting) {
+      await say(fill(texts.UPDATE_UNDER_WAY, { version: underWay }));
       return;
     }
     if (cuts) {
@@ -528,7 +517,7 @@ export function updating(
         // Without lists the update is not made from the chat: the line would promise it.
         const blocked = !host.supervised()
           ? notAService()
-          : underWay()
+          : updates.underWay !== null
             ? null
             : (byHand()?.text ?? null);
         if (blocked !== null) lines.push(blocked);
@@ -537,13 +526,9 @@ export function updating(
     },
 
     async update(channel, answers) {
-      const running = updates.phase;
-      if (running.kind === "installing" || running.kind === "restarting") {
-        await talk.inChannel(
-          channel,
-          fill(texts.UPDATE_UNDER_WAY, { version: running.version }),
-          answers,
-        );
+      const underWay = updates.underWay;
+      if (underWay !== null) {
+        await talk.inChannel(channel, fill(texts.UPDATE_UNDER_WAY, { version: underWay }), answers);
         return;
       }
       if (sessions.draining) {

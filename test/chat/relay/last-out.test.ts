@@ -40,7 +40,6 @@ const line = (over: Partial<TaskUpdate> = {}): TaskUpdate => ({
   agent: null,
   calls: 0,
   preview: null,
-  folded: null,
   startedAt: null,
   ...over,
 });

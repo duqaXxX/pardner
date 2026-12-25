@@ -231,6 +231,19 @@ export class Talk {
   }
 
   /**
+   * The work of a pick from a message of the channel: a failure after the provider's checks reaches
+   * the owner in that channel. The guard's thread is the message's own, `list`.
+   */
+  ofPick(
+    { channel, list }: { readonly channel: string; readonly list: MessageId },
+    work: () => Promise<void>,
+  ): Promise<void> {
+    return this.replyOnFailure({ channel, thread: list }, work, (told) =>
+      this.inChannel(channel, told),
+    );
+  }
+
+  /**
    * Tells the channel it is not bound to a folder, in the words of an agent that keeps a record
    * of trust or of one that does not.
    */
@@ -317,21 +330,16 @@ export class Talk {
     const every = sessions.restartHolds();
     const named_ = every.filter(([session]) => only === null || session.channelId === only);
     const shown = named_.slice(0, limit);
-    const known = new Map<string, string>();
-    for (const directory of new Set(shown.map(([session]) => session.directory))) {
-      try {
-        for (const listed of await sessions.sessionsIn(directory)) {
-          known.set(listed.id, listed.title);
-        }
-      } catch (error) {
-        if (isCancelled(error)) throw error;
-        logger.warning(`could not list a folder's sessions: ${errorName(error)}`);
-      }
-    }
+    const known = await sessions.listed(
+      shown.map(([session]) => ({
+        directory: session.directory,
+        sessionId: state.thread(session.channelId, session.threadId)?.sessionId ?? null,
+      })),
+    );
 
     const rows = shown.map(([session, hold]): UpdatesWorkRow => {
       const stored = state.thread(session.channelId, session.threadId);
-      const title = stored === null ? "" : (known.get(String(stored.sessionId)) ?? "");
+      const title = stored === null ? "" : (known.get(String(stored.sessionId))?.title ?? "");
       const call = session.runningCall;
       return {
         channel: session.channelId,

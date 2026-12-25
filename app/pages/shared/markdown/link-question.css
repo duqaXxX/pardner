@@ -1,4 +1,4 @@
 /* A long address scrolls by itself, so that the host under it stays in sight. */
-.pd-link-address {
+.pd-link-question-address {
   max-height: 6lh;
 }

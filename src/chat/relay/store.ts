@@ -17,6 +17,8 @@ import { deviceId } from "../../protocol/ids.ts";
 import type { OutboxItem } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Kept } from "../../protocol/reading.ts";
+import { serial } from "../../serial.ts";
+import { errorCode, isRecord } from "../../values.ts";
 import { AGAIN, toHex } from "./hex.ts";
 
 const STORE = "store.json";
@@ -92,7 +94,6 @@ function encode(saved: Saved): string {
   );
 }
 
-const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const text = (v: unknown): v is string => typeof v === "string";
 
 /** Throws unless every element of `saved` has the shape the store writes. */
@@ -111,7 +112,7 @@ function check(saved: Saved): void {
     !Array.isArray(items) ||
     !items.every(
       (i) =>
-        record(i) &&
+        isRecord(i) &&
         Number.isInteger(i.kind) &&
         optionalBytes(i.channel) &&
         optionalBytes(i.header),
@@ -122,7 +123,7 @@ function check(saved: Saved): void {
     const h = head as { head?: Record<string, unknown>; sig?: unknown };
     const inner = h.head;
     if (
-      !record(inner) ||
+      !isRecord(inner) ||
       !isBytes(inner.relay) ||
       !isBytes(inner.chain) ||
       !Number.isInteger(inner.n) ||
@@ -140,14 +141,14 @@ function check(saved: Saved): void {
       const re = item.re as Record<string, unknown> | undefined;
       const thread = item.thread as Record<string, unknown> | undefined;
       if (
-        !record(item) ||
+        !isRecord(item) ||
         !isBytes(item.name) ||
         !Number.isInteger(item.kind) ||
         !text(item.content) ||
         !Array.isArray(item.files) ||
         !item.files.every(
           (f) =>
-            record(f) &&
+            isRecord(f) &&
             isBytes(f.key) &&
             f.key.length === 32 &&
             isBytes(f.id) &&
@@ -160,18 +161,23 @@ function check(saved: Saved): void {
         ) ||
         !optionalBytes(item.to) ||
         !optionalBytes(item.incarnation) ||
-        (re !== undefined && !(record(re) && isBytes(re.device) && isBytes(re.name))) ||
+        (re !== undefined && !(isRecord(re) && isBytes(re.device) && isBytes(re.name))) ||
         (thread !== undefined &&
-          !(record(thread) && isBytes(thread.device) && isBytes(thread.name))) ||
+          !(isRecord(thread) && isBytes(thread.device) && isBytes(thread.name))) ||
         (built !== undefined &&
-          !(record(built) && isBytes(built.signed) && isBytes(built.signature)))
+          !(isRecord(built) && isBytes(built.signed) && isBytes(built.signature)))
       )
         bad("outbox item");
     }
   }
   for (const channel of saved.faults) if (!text(channel)) bad("fault");
   for (const [channel, clock] of saved.clocks) {
-    if (!text(channel) || !record(clock) || !isBytes(clock.epoch) || !Number.isFinite(clock.since))
+    if (
+      !text(channel) ||
+      !isRecord(clock) ||
+      !isBytes(clock.epoch) ||
+      !Number.isFinite(clock.since)
+    )
       bad("clock");
   }
 }
@@ -181,7 +187,7 @@ export function readIfThere(path: string, remedy: string): string | undefined {
   try {
     return readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (errorCode(error) === "ENOENT") return undefined;
     throw new ConfigError(`${path} does not read: ${remedy}`);
   }
 }
@@ -213,9 +219,9 @@ function decode(content: string): Saved {
     for (const items of saved.outboxes.values())
       for (const item of Array.isArray(items) ? items : [])
         for (const file of Array.isArray(item?.files) ? item.files : [])
-          if (record(file)) file.blob = new Uint8Array(0); // the bytes are a blob file
+          if (isRecord(file)) file.blob = new Uint8Array(0); // the bytes are a blob file
   if (
-    !record(saved) ||
+    !isRecord(saved) ||
     saved.version !== VERSION ||
     !(saved.decided instanceof Map) ||
     !(saved.outboxes instanceof Map) ||
@@ -267,7 +273,7 @@ export function resetStore(directory: string, who: Identity, old?: Saved): Saved
 export class Store {
   readonly saved: Saved;
   #path: string;
-  #last: Promise<void> = Promise.resolve();
+  #inOrder = serial(); // one write at a time
   #queued: Promise<void> | undefined;
 
   /** The folder of the store's file, where `blobs/` is. */
@@ -314,13 +320,12 @@ export class Store {
 
   #save(): Promise<void> {
     if (this.#queued) return this.#queued;
-    const queued = this.#last.then(() => {
+    // A failed write is the caller's to see; the queue goes on, and a caller that dropped the promise ends nothing.
+    const queued = this.#inOrder(async () => {
       this.#queued = undefined;
       writeWhole(this.#path, encode(this.saved));
     });
     this.#queued = queued;
-    // A failed write is the caller's to see; the chain goes on, and a caller that dropped the promise ends nothing.
-    this.#last = queued.catch(() => {});
     return queued;
   }
 }

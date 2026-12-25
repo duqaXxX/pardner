@@ -4,36 +4,20 @@
  * The frame draws the chosen pane alone, so a pane that keeps something across a change of pane holds it
  * outside its component.
  */
-import { useSyncExternalStore } from "react";
 import type { ArgOf, Content, Events, Prefs, Versions } from "../../host-interface.ts";
+import { hearPrefs } from "../shared/prefs.ts";
 import { startReading } from "../shared/reading/store.ts";
+import { heldValue } from "../shared/store.ts";
 import { showAppearance } from "../shared/theme.ts";
+import { useHeld } from "../shared/use-held.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
 import { host } from "./host.ts";
 
 export type PaneName = NonNullable<Extract<Content, { kind: "settings" }>["pane"]>;
 
-function held<T>(initial: T) {
-  let value = initial;
-  const listeners = new Set<() => void>();
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  };
-  const get = () => value;
-  return {
-    get,
-    put(next: T) {
-      value = next;
-      for (const listener of [...listeners]) listener();
-    },
-    use: () => useSyncExternalStore(subscribe, get),
-  };
-}
-
 // The pane shown; none until the window's content is read.
-const pane = held<PaneName | undefined>(undefined);
-export const usePane = pane.use;
+const pane = heldValue<PaneName | undefined>(undefined);
+export const usePane = () => useHeld(pane);
 export const choosePane: (name: PaneName) => void = pane.put;
 
 const opened = () =>
@@ -48,29 +32,25 @@ const opened = () =>
 host.onContentChanged(opened);
 opened();
 
-const link = held<{ light: Light } & Events["link:relay"]>({
+const link = heldValue<{ light: Light } & Events["link:relay"]>({
   light: FIRST_LIGHT,
   reachable: false,
 });
-export const useLink = link.use;
+export const useLink = () => useHeld(link);
 host.onLight((light) => link.put({ ...link.get(), light }));
 host.onRelay((said) => link.put({ light: link.get().light, ...said }));
 
-const prefs = held<Prefs | undefined>(undefined);
-export const usePrefs = prefs.use;
+const prefs = heldValue<Prefs | undefined>(undefined);
+export const usePrefs = () => useHeld(prefs);
 const heard = (next: Prefs) => {
   showAppearance(next);
   prefs.put(next);
 };
-host.onPrefs(heard);
-void host
-  .prefs()
-  .then(heard)
-  .catch(() => {});
+hearPrefs(host, heard);
 
 // What the main window read of the versions: told once to a window opened late, then at each change.
-const versions = held<Versions | undefined>(undefined);
-export const useVersions = versions.use;
+const versions = heldValue<Versions | undefined>(undefined);
+export const useVersions = () => useHeld(versions);
 host.onVersions((next) => versions.put(next));
 
 /**
@@ -88,6 +68,6 @@ export const storePref = (change: ArgOf<"prefs:set">): void =>
   void host.setPrefs(change).catch(() => {});
 
 /** What the link read, for the panes that show the profile and the bots: no message. */
-export const reading = startReading(host, { messages: false, pages: false });
+export const reading = startReading(host, { messages: false });
 // A reading is told once: what this window opened late missed is asked again.
 void host.sync().catch(() => {});

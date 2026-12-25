@@ -45,10 +45,6 @@
   flex: none;
 }
 
-.pd-panel-head-actions svg {
-  fill: currentColor;
-}
-
 .pd-panel-meta {
   display: flex;
   flex-direction: column;
@@ -64,6 +60,81 @@
   color: var(--color-muted);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* One line while it fits; else the machine's words go under the folder's name, and the age stays beside it. */
+.pd-files-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pd-files-meta > div {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.pd-files-meta .pd-files-name-of {
+  max-width: 100%;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+}
+
+/* The name while it opens a menu: the name as it is, with a chevron after it. */
+.pd-files-name-pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--radius-control);
+  font: inherit;
+}
+
+.pd-files-name-pick .pd-files-name-of {
+  min-width: 0;
+}
+
+.pd-files-name-pick svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  color: var(--color-muted);
+}
+
+/* The name's menu with a small button of the holder's after it. */
+.pd-files-name-beside {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  --button-icon-size: 20px;
+}
+
+.pd-files-machine {
+  max-width: 100%;
+}
+
+.pd-files-branch {
+  font-family: var(--font-mono);
+}
+
+.pd-files-age {
+  flex: none;
+}
+
+/* The line a panel stands on with nothing to list. */
+.pd-files-note {
+  margin: auto;
+  padding: 12px var(--space-margin);
+  color: var(--color-muted);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .pd-panel-body {
@@ -96,4 +167,11 @@
 .pd-selector button[aria-pressed="true"] {
   background: var(--color-panel);
   color: var(--color-text);
+}
+
+/* A count after a title. */
+.pd-selector-count {
+  margin-left: 6px;
+  font-weight: 500;
+  opacity: 0.8;
 }

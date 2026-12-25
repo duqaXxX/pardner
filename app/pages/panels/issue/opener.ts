@@ -7,6 +7,7 @@
 import type { HostApi } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { joined } from "../../shared/store.ts";
 import { type PanelPlace, samePlace } from "../exchange/exchange.ts";
 import type { PanelsGate } from "../exchange/panels-channel.ts";
 import type { GithubModel } from "../github/model.ts";
@@ -52,8 +53,7 @@ export function issueOpener({
       }
     }
   }
-  const offReading = reading.subscribe(look);
-  const offLink = link.subscribe(look);
+  const off = joined(reading, link)(look);
   look();
 
   return {
@@ -82,8 +82,7 @@ export function issueOpener({
     },
     stop() {
       stopped = true;
-      offReading();
-      offLink();
+      off();
     },
   };
 }

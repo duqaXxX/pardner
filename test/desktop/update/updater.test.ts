@@ -153,13 +153,15 @@ after(() => {
   for (const world of worlds) world.server.close();
 });
 
-/** A running app of 0.18.0 beside nothing, and a world that serves a signed 0.19.0 unless a test changes it. */
+/** A running app, of 0.18.0 unless a test says, beside nothing, and a world that serves a signed 0.19.0 unless a test changes it. */
 async function rig(
   options: {
     deps?: Partial<AppUpdaterDeps>;
     /** Makes what is zipped under `scratch`; `parent: false` zips the folder's contents. */
     build?: (scratch: string) => string;
     parent?: boolean;
+    /** The running app's version; `0.18.0` without it. */
+    running?: string;
   } = {},
 ): Promise<Rig> {
   const world = await serve();
@@ -167,7 +169,7 @@ async function rig(
   const root = await tempDir("pardner-test-updater-");
   const apps = join(root, "apps");
   mkdirSync(apps);
-  const bundle = makeBundle(apps, { version: "0.18.0" });
+  const bundle = makeBundle(apps, { version: options.running ?? "0.18.0" });
   const data = join(root, "data");
   mkdirSync(data);
   const states: AppUpdate[] = [];
@@ -319,6 +321,22 @@ describe("the check", { skip: !mac }, () => {
     r.zipOf("0.100.0");
     await r.updater.check();
     assert.equal(last(r).offer?.version, "0.100.0");
+  });
+
+  test("a release follows its candidates, and a running version that is none is offered nothing", async () => {
+    for (const [offered, running, offers] of [
+      ["0.10.0", "0.9.9", true],
+      ["1.0.0", "1.0.0-rc.1", true],
+      ["1.0.0", "", false],
+      ["1.0.0", "unknown", false],
+    ] as const) {
+      const r = await rig({ running });
+      r.zipOf(offered);
+      await r.updater.check();
+      const what = `${offered} over ${JSON.stringify(running)}`;
+      assert.equal(last(r).offer?.version, offers ? offered : undefined, what);
+      assert.equal(last(r).failure, offers ? undefined : "version", what);
+    }
   });
 
   test("a manifest that fails to answer, or answers with an error, ends as manifest", async () => {

@@ -6,7 +6,7 @@
  * What each entry point of the manager does after the close:
  * - `get`: null, as for a thread that is not a session (no session is built).
  * - `open`, `resume`, `bind`: `SessionClosed`, before the state is read or written.
- * - `release`: false, as for a session in use (nothing is held, nothing is closed).
+ * - `holdGone`, `holdDeleted`: false, so nothing is held.
  * - `wrote`, `held`, `free`, `stopChannel`, `liveThreads`, `sessionsOf`, `restartHolds`,
  *   `workingIn`, `drain`, `repository`, `sessionsIn`, `dated`, `unavailable`, `foldersIn`: they
  *   start no process and write nothing to `state.json` (they read, or flip a flag of a map that
@@ -62,7 +62,8 @@ test("a closed manager binds no channel and writes nothing", async (t) => {
 
 test("a closed manager holds no thread for a delete", async (t) => {
   const { h } = await closed(t);
-  assert.equal(await h.manager.release(CHANNEL, STORED), false);
+  assert.equal(h.manager.holdGone(CHANNEL, STORED), false);
+  assert.equal(h.manager.holdDeleted(CHANNEL, STORED), false);
   assert.equal(h.manager.held(CHANNEL, STORED), false);
 });
 

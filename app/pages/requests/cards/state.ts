@@ -3,8 +3,10 @@
  * button. And what a press and the call's end do to its entry. All pure: the answer store holds the entries and calls `host.send`.
  */
 
+import { KIND_PROMPT, KIND_REPLY } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, ChannelsState, Device, DevicesState, Sent } from "../../../host-interface.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
+import { isActiveBot } from "../../shared/presence.ts";
 import { answersOf, ownerRequest } from "../../shared/reading/derived.ts";
 import { type Hex, parseObject, refOfKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
@@ -71,7 +73,9 @@ function repliesOf({ request, channels }: CardWorld) {
   const mine = (items: ChannelsState["outboxes"][string] | undefined) =>
     (items ?? []).filter(
       (item) =>
-        item.kind === 10 && item.re?.device === request.sender && item.re.name === request.name,
+        item.kind === KIND_REPLY &&
+        item.re?.device === request.sender &&
+        item.re.name === request.name,
     );
   return {
     listed: mine(channels?.outboxes[request.channel]),
@@ -83,7 +87,7 @@ function repliesOf({ request, channels }: CardWorld) {
 const ALLOWED = "Allowed";
 const DENIED = "Denied";
 
-/** The answer a reply's body (`{answer}`) gives, in the words of the button that sent it; nothing for a setup and a body it cannot read. */
+/** The answer a reply's body (`{answer}`) gives, in the words of the button that sent it; nothing for a body it cannot read. */
 function answerWords(json: string, owner: OwnerRequest): string | undefined {
   const body = parseObject(json)?.answer as Record<string, unknown> | null | undefined;
   const either = (key: string, yes: string, no: string) => {
@@ -114,8 +118,6 @@ function answerWords(json: string, owner: OwnerRequest): string | undefined {
       });
       return each.length === 0 ? undefined : `Answered: ${each.join("; ")}`;
     }
-    default:
-      return undefined;
   }
 }
 
@@ -138,7 +140,7 @@ function ended(world: CardWorld, thread: Thread): CardState | undefined {
   const status = thread.requests.get(request.key);
   if (!status || status.is === "open") return undefined;
   const owner = ownerRequest(request);
-  // The owner's answer while it goes to the bot and once the bot took it. A setup the bot took is rewritten by the bot itself.
+  // The owner's answer while it goes to the bot and once the bot took it.
   const json =
     status.is === "replied" || status.is === "answered"
       ? answersOf(thread).get(request.key)
@@ -169,10 +171,8 @@ export function cardState(world: CardWorld): CardState {
   const done = thread && ended(world, thread);
   if (done) return done;
   // Controls only while the devices and the thread are read, and the request is the session's bot's, still one of them.
-  const bot = thread?.root?.kind === 2 ? thread.root.to : undefined;
-  const commands =
-    bot === request.sender &&
-    devices?.rows.some((row) => row.id === bot && row.kind === "bot" && row.active);
+  const bot = thread?.root?.kind === KIND_PROMPT ? thread.root.to : undefined;
+  const commands = bot === request.sender && isActiveBot(devices, bot);
   const controls = commands ? cardControls(ownerRequest(request), entry) : undefined;
   const asking = (notes: readonly string[]): CardState => ({
     is: "open",

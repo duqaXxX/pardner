@@ -5,6 +5,7 @@
  */
 import type { Device, HostApi, Sent } from "../../../host-interface.ts";
 import type { History } from "../reading/history.ts";
+import { held } from "../store.ts";
 import type { Ask } from "./ask.ts";
 
 /** Why a deletion was not taken: a refusal that can pass, one that cannot, and a write that did not hold. */
@@ -67,14 +68,13 @@ const failureOf = (sent: Sent): Failure | undefined => {
 
 /** The deletion model of one pairing: one question and one failure at a time. */
 export function createDeletions({ host, loadThread }: DeletionDoor): Deletions {
-  let state: DeletionState = { ask: undefined, failure: undefined };
-  const listeners = new Set<() => void>();
+  const state = held<DeletionState>({ ask: undefined, failure: undefined });
 
   function put(change: Partial<DeletionState>): void {
-    const next = { ...state, ...change };
-    if (next.ask === state.ask && next.failure === state.failure) return;
-    state = next;
-    for (const listener of [...listeners]) listener();
+    const before = state.get();
+    const { ask, failure } = { ...before, ...change };
+    if (ask === before.ask && failure === before.failure) return;
+    state.put(change);
   }
 
   /** Why the deletion was not taken, if it was not. */
@@ -98,11 +98,8 @@ export function createDeletions({ host, loadThread }: DeletionDoor): Deletions {
   }
 
   return {
-    snapshot: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    snapshot: state.get,
+    subscribe: state.subscribe,
     request: (ask) => put({ ask }),
     cancel: () => put({ ask: undefined }),
     confirm(ask) {

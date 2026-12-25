@@ -77,10 +77,10 @@ const fits = (channel: Channel, argument: unknown) =>
 /** Every promise job queued so far has run. */
 const ticks = () => new Promise((resolve) => setImmediate(resolve));
 
-function rig() {
+function rig(list: DevicesState = devices) {
   const link = fakeLink();
-  const reading = startReading(link.host, { messages: true, pages: false });
-  link.devices(devices);
+  const reading = startReading(link.host, { messages: true });
+  link.devices(list);
 
   const deck = new Deck();
   let fed = 0;
@@ -89,7 +89,7 @@ function rig() {
   let channels: ChannelsState | undefined;
   const linkListeners = new Set<() => void>();
   const linkStore = {
-    get: () => ({ gate, devices, channels }),
+    get: () => ({ gate, devices: list, channels }),
     subscribe: (listener: () => void) => {
       linkListeners.add(listener);
       return () => void linkListeners.delete(listener);
@@ -294,6 +294,16 @@ test("the start set raises nothing and a live request after it does", async () =
   const live = await r.waiting();
   assert.deepEqual(r.ids(), [live.id]);
   assert.deepEqual([...r.notifier.raised], [keyOf(live.request)]);
+});
+
+test("a notification names a bot known only by its pairing label, in quotes", async () => {
+  const r = rig({
+    ...devices,
+    rows: [row(ALICE_ID, "app"), { ...row(BOT_ID, "bot"), label: "studio" }],
+  });
+  await r.load();
+  await r.waiting();
+  assert.match(r.added[0]?.subtitle ?? "", /\u201cstudio\u201d \u00b7 #/);
 });
 
 test("a pass runs when the start set is answered with no message after it", async () => {
@@ -742,7 +752,7 @@ test("a setup, a terminal and a request this device cannot read have no body and
   );
   assert.deepEqual(
     r.added.map((note) => note.subtitle.split(" · ")[0]),
-    ["Needs setup", "Asks to take over", "Waiting for you"],
+    ["Waiting for you", "Asks to take over", "Waiting for you"],
   );
 });
 
@@ -916,14 +926,9 @@ test("Deny answers no, and Don’t run answers a shell command", async () => {
 
 test("a press naming a request whose notification has no buttons sends nothing and opens the thread", async () => {
   const r = await open();
-  const selection = { model: "default", effort: "default", bypass: false };
-  // Each has a card with a button that would answer: Skip, Start, Cancel, Go.
+  // Each has a card with a button that would answer: Skip, Cancel, Go.
   const found = [
     await r.waiting(question("Which?"), 600),
-    await r.waiting(
-      { type: "setup", models: [], efforts: [], bypassOffered: false, selection },
-      700,
-    ),
     await r.waiting({ type: "terminal", state: "busy" }, 800),
     await r.waiting({ type: "terminal", state: "move" }, 900),
   ];

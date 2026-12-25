@@ -11,7 +11,9 @@ import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import { readDeviceEntry } from "../../src/protocol/device-builders.ts";
 import type { DeviceKeys } from "../../src/protocol/device-log.ts";
 import { inspectPairingString } from "../../src/protocol/index.ts";
+import { ITEM } from "../../src/protocol/kinds.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { relayAddress } from "../../src/relay-address.ts";
 import type { ArgOf, DevicesState, PendingCard, Results } from "../host-interface.ts";
 import { defined, sameValue } from "../same-value.ts";
 import type { RelayConnection, RelayEvent } from "./connection.ts";
@@ -20,7 +22,6 @@ import type { PairingCore } from "./pairing.ts";
 import type { PairingState } from "./pairing-store.ts";
 import { EntryRefused, reason } from "./problem.ts";
 import { createRecovery, type RecoveryChannel } from "./recovery.ts";
-import { relayAddress } from "./relay-address.ts";
 import type { Handlers } from "./table.ts";
 
 export type DevicesChannel =
@@ -277,7 +278,7 @@ export function createDevices(core: PairingCore): Devices {
     if (!now || !pending) return;
     const subject = deviceSubject(toHex(device), look(), addKind);
     publish(); // the entry is on disk and its answer may take a while
-    const answer = await core.submit(1, pending.signed, pending.sig);
+    const answer = await core.submit(ITEM.device, pending.signed, pending.sig);
     if (core.isShutDown) return;
     // 5 ends the pairing in the core; any other answer keeps the bytes for the next rest.
     if (answer === "invalid") return dropPending({ is: "entry-invalid", subject });

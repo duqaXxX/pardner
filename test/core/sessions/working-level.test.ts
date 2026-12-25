@@ -17,6 +17,7 @@ import {
   say,
 } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
+import { settle, taskEnded, taskStarted } from "../../support/task-events.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
 
 const SAYS: Partial<Capabilities> = {
@@ -60,31 +61,11 @@ class Pairing extends PlainAgent {
 
 const live = (...taskIds: string[]): SessionEvent => ({ type: "tasks_live", taskIds });
 
-const started = (taskId: string): SessionEvent => ({
-  type: "task_started",
-  taskId,
-  kind: "other",
-  taskType: null,
-  description: `watch ${taskId}`,
-  callId: null,
-  agentType: null,
-  effort: null,
-  background: true,
-  parentTaskId: null,
-});
+const started = (taskId: string): SessionEvent =>
+  taskStarted(taskId, { description: `watch ${taskId}` });
 
-const ended = (taskId: string): SessionEvent => ({
-  type: "task_ended",
-  taskId,
-  status: "completed",
-  summary: "done",
-  durationMs: null,
-  calls: null,
-  callId: null,
-  report: null,
-  reportSent: false,
-  foldNamed: true,
-});
+const ended = (taskId: string): SessionEvent =>
+  taskEnded(taskId, { summary: "done", foldNamed: true });
 
 const turnEnd = (session: PlainSession, words: string | null): SessionEvent => ({
   type: "turn_ended",
@@ -108,10 +89,6 @@ const opening: readonly SessionEvent[] = [
 async function until(what: string, test: () => boolean): Promise<void> {
   for (let round = 0; round < 400 && !test(); round += 1) await settledTurn();
   assert.ok(test(), what);
-}
-
-async function settle(): Promise<void> {
-  for (let round = 0; round < 20; round += 1) await settledTurn();
 }
 
 /** A thread whose first prompt's turn runs and is held open, with every value told from here on. */

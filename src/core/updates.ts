@@ -1,8 +1,7 @@
 /**
  * The update of pardner as the core knows it: what the last check learned of the
- * newest version and of the copy, the phase of an update under way, and what the chat's own page
- * is given to draw. The host (`UpdatesHost`) does every slow thing; this file keeps its answers
- * in memory and tells whoever draws that they changed.
+ * newest version and of the copy, and the phase of an update under way. The host (`UpdatesHost`)
+ * does every slow thing; this file keeps its answers in memory.
  */
 import type { Clock } from "../clock.ts";
 import { getLogger } from "../log.ts";
@@ -56,29 +55,11 @@ export type UpdatePhase =
   /** `text` is the sentence of the failure, written for a notice. */
   | { readonly kind: "failed"; readonly version: string; readonly text: string };
 
-/** What the chat's own page draws of the update; none for a copy that does not update. */
-export interface UpdateLine {
-  readonly installed: string;
-  /** The version the line offers, or the update under way installs. */
-  readonly latest: string;
-  readonly changelog: string;
-  readonly phase: "available" | "installing" | "restarting" | "failed";
-  /** The sentence of a failed update, written for a notice; null in any other phase. */
-  readonly failure: string | null;
-  /** What follows "Installed": the instances that did not restart, one sentence a line; or null. */
-  readonly note: string | null;
-}
-
 /** What a version declares it needs of the other parts, with the version it was read for. */
 export type Declared = Declaration & { readonly version: string };
 
 export class Updates {
   readonly host: UpdatesHost;
-  /**
-   * Called after a change a page may show: a check, a phase. The daemon sets it to the chat's
-   * index refresh. A throw is logged here.
-   */
-  onChange: (() => void) | null = null;
   readonly #now: () => number;
   readonly #build: string | null;
   #latest: string | null = null;
@@ -279,7 +260,6 @@ export class Updates {
       this.#failure = { kind: "other", status: null };
     }
     this.#checkedAt = this.#now();
-    this.#changed();
     return complete;
   }
 
@@ -318,8 +298,13 @@ export class Updates {
       this.#updatable = found;
       this.#swaps = 0;
     }
-    this.#changed();
     return found;
+  }
+
+  /** The version being installed, or installed and waiting for the restart; null when no update is under way. */
+  get underWay(): string | null {
+    const phase = this.#phase;
+    return phase.kind === "installing" || phase.kind === "restarting" ? phase.version : null;
   }
 
   /**
@@ -328,16 +313,14 @@ export class Updates {
    */
   begin(version: string): boolean {
     if (this.#installEnd.signal.aborted) return false;
-    if (this.#phase.kind === "installing" || this.#phase.kind === "restarting") return false;
+    if (this.underWay !== null) return false;
     this.#phase = { kind: "installing", version };
-    this.#changed();
     return true;
   }
 
   /** The claim ended with nothing installed and nothing to say: back to what a check found. */
   abandon(): void {
     this.#phase = { kind: "idle" };
-    this.#changed();
   }
 
   /**
@@ -346,13 +329,11 @@ export class Updates {
    */
   restarting(version: string, note: string | null = null): void {
     this.#phase = { kind: "restarting", version, note };
-    this.#changed();
   }
 
   /** The update of `version` did not happen; `text` says why, for a notice. */
   fail(version: string, text: string): void {
     this.#phase = { kind: "failed", version, text };
-    this.#changed();
   }
 
   /**
@@ -363,37 +344,10 @@ export class Updates {
   noticeDue(told: string | null): string | null {
     const latest = this.newer;
     if (latest === null || !this.canUpdate || latest === told) return null;
-    if (this.#phase.kind === "installing" || this.#phase.kind === "restarting") return null;
+    if (this.underWay !== null) return null;
     // Asked last: it runs the service manager. A daemon no service runs cannot update, as a copy
     // that updates outside the chat cannot (`/pardner` says why).
     return this.host.supervised() ? latest : null;
-  }
-
-  /**
-   * The line of the chat's own page; null when there is nothing to offer, the copy does not
-   * update, or no service runs this daemon.
-   */
-  line(): UpdateLine | null {
-    if (!this.canUpdate) return null;
-    const phase = this.#phase;
-    const latest = phase.kind === "idle" ? this.newer : phase.version;
-    if (latest === null || !this.host.supervised()) return null;
-    return {
-      installed: this.installed,
-      latest,
-      changelog: this.host.changelog(latest),
-      phase: phase.kind === "idle" ? "available" : phase.kind,
-      failure: phase.kind === "failed" ? phase.text : null,
-      note: phase.kind === "restarting" ? phase.note : null,
-    };
-  }
-
-  #changed(): void {
-    try {
-      this.onChange?.();
-    } catch (error) {
-      logger.warning(`the page was not told of an update change: ${errorName(error)}`);
-    }
   }
 }
 
@@ -441,23 +395,4 @@ export function npmReason(failure: UpdateFailure, doing: "reading" | "installing
         ? texts.UPDATE_WHY_NOT_RUN
         : fill(texts.UPDATE_WHY_STATUS, { status: failure.status });
   }
-}
-
-/**
- * The sentence that says which instances restart with this one, or null when none does: the
- * other loaded instances on the copy (`UpdatesHost.sharing`), null being the default instance.
- */
-export function sharedCopyLine(sharing: readonly (string | null)[]): string | null {
-  const [only, second] = sharing;
-  if (only === undefined) return null;
-  if (second === undefined) {
-    return only === null
-      ? texts.UPDATE_SHARED_DEFAULT
-      : fill(texts.UPDATE_SHARED_ONE, { name: only });
-  }
-  const names = sharing.map((name) =>
-    name === null ? texts.UPDATE_DEFAULT_INSTANCE : `\`${name}\``,
-  );
-  const joined = `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return fill(texts.UPDATE_SHARED_MANY, { names: joined });
 }

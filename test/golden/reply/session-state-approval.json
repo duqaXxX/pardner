@@ -13,7 +13,6 @@
        "Wrote {n} file",
        "Wrote {n} files"
       ],
-      "folded": null,
       "id": "toolu_01AjEWFfmc2WpgadcvgwEfyn",
       "kind": "write",
       "message": false,
@@ -83,7 +82,6 @@
       "Wrote {n} file",
       "Wrote {n} files"
      ],
-     "folded": null,
      "id": "toolu_01AjEWFfmc2WpgadcvgwEfyn",
      "kind": "write",
      "message": false,

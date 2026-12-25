@@ -1,5 +1,5 @@
 /**
- * A forget or a `/delete-thread` that lands while the first prompt's session connects ends the
+ * A forget or a thread's deletion that lands while the first prompt's session connects ends the
  * start: the model command that follows the connect is never sent, so one that never answers
  * cannot hold the thread (review U1b, R4-1).
  */
@@ -55,7 +55,7 @@ test("a forgotten first message during the connect ends the start before its mod
   await Promise.all([sending, gone]);
 });
 
-test("/delete-thread during the connect ends the start before its model command", async (t) => {
+test("a deletion of the thread during the connect ends the start before its model command", async (t) => {
   t.mock.method(logger, "info", () => {});
   const agent = new ModeAgent({ models: true });
   const connect = new AsyncEvent();

@@ -18,6 +18,26 @@ import { assertMarked } from "../../support/memory-chat/marking.ts";
 import { call, say } from "../../support/plain-agent.ts";
 import { MessagesWorld, WithFolderTrust } from "./messages-world.ts";
 
+test("a diff over a limit of a mebibyte or more is told in the words the guide uses", async (t) => {
+  const agent = new WithFolderTrust();
+  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: 1024 * 1024 });
+  const repo = committed(join(world.folder, "repo"));
+  writeFileSync(join(repo, "src.txt"), "one\n");
+  commitAll(repo);
+  agent.trusted.add(repo);
+  world.state.bind(world.channel, repo);
+  const ref = await world.opened("the first task");
+  writeFileSync(join(repo, "src.txt"), "a long line of text\n".repeat(60_000));
+  await world.says("/diff", ref.thread);
+  await world.settle();
+  await world.chat.as("alice").picksFile(listOf(world, ref).message, "src.txt");
+  await world.settle();
+  assert.equal(
+    world.shown(ref).at(-1),
+    "The diff of `src.txt` is over 1 MB, the most shared as one file in Memory chat.",
+  );
+});
+
 /** A world whose channel is bound to a committed repository the agent trusts; the thread is open. */
 async function repositoryWorld(
   t: Parameters<typeof MessagesWorld.make>[0],

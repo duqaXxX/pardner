@@ -49,27 +49,6 @@ export function toAnswer(outcome: Outcome, questions: readonly Question[] | null
 }
 
 /**
- * A question's answer as Claude Code takes it: the labels of the options picked and the text
- * typed under Other, which is the answer itself (tools reference); null when there is neither.
- * `picked` are indexes into `question.options`; one that names no option throws, since the
- * form only offers the options the question has.
- */
-export function answerOf(
-  question: Question,
-  picked: readonly number[],
-  typed: string | undefined,
-): string | string[] | null {
-  let labels = picked.map((index) => {
-    const option = question.options[index];
-    if (option === undefined) throw new RangeError(`no option ${index} in the question`);
-    return option.label;
-  });
-  if (typed) labels = question.multiSelect ? [...labels, typed] : [typed];
-  if (labels.length === 0) return null;
-  return question.multiSelect ? labels : (labels[0] as string);
-}
-
-/**
  * Writes the owner's answers on the request that asked, which then has nothing left to press, and
  * `forget`s it for the crash repair. A chat that refuses gets it removed (`remove`): it must not
  * keep controls that no longer work. `where` names the thread in the log.
@@ -155,24 +134,6 @@ export class Approvals {
 
   get(approvalId: string): Pending | null {
     return this.entries.get(approvalId)?.pending ?? null;
-  }
-
-  /**
-   * The questions of the request `approvalId`, read from the thread it was posted in; null when
-   * the request is gone, belongs to another thread or has no questions.
-   */
-  questions(approvalId: string, channelId: string, threadId: string): readonly Question[] | null {
-    const pending = this.get(approvalId);
-    if (
-      pending === null ||
-      pending.channelId !== channelId ||
-      pending.threadId !== threadId ||
-      pending.questions === null ||
-      pending.questions.length === 0
-    ) {
-      return null;
-    }
-    return pending.questions;
   }
 
   /** Resolve once, and only from the channel and thread the request was posted in. */

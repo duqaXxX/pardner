@@ -6,6 +6,7 @@
  * prompt the bot started or one of the person's own.
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
+import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
   type FileInfo,
@@ -15,7 +16,7 @@ import {
   type Message,
   refOf,
 } from "./message.ts";
-import { SessionWord, type ThreadSettings } from "./session-settings.ts";
+import { SessionWord, type ThreadSettings, threadSettings } from "./session-settings.ts";
 import type { SessionUsage } from "./session-text.ts";
 
 /** Where a prompt of the owner's stands. */
@@ -350,7 +351,7 @@ export class ThreadDraft {
 
   /** The opening message of the thread, which the channel places before it reads it. */
   setRoot(root: Message, ctx: FoldContext): void {
-    const bot = root.kind === 2 ? root.to : undefined;
+    const bot = root.kind === KIND_PROMPT ? root.to : undefined;
     this.#set("root", root);
     this.#set("bot", bot);
     // A removal reads every channel again, so this is the one place it is set.
@@ -681,12 +682,9 @@ export class ThreadDraft {
       case "title":
         this.#set("sessionTitle", value.title === "" ? undefined : value.title);
         break;
-      case "settings": {
-        const { model, effort, mode, advisor, bypass, runs } = value.settings;
-        const choice = { model, effort, mode, ...(advisor !== undefined && { advisor }) };
-        this.#set("settings", { choice, bypass, ...(runs !== undefined && { runs }) });
+      case "settings":
+        this.#set("settings", threadSettings(value.settings));
         break;
-      }
       case "work":
         this.#set("session", value.session);
         // -0 reads as 0, as a turn-end's cost does: never `$-0.00`.
@@ -968,7 +966,7 @@ export const isSession = (thread: Thread): boolean => thread.bot !== undefined &
 
 /** Whether a summary that opens the thread stands under its opening message of kind `kind`: any prompt to a bot that is no word. */
 export const showsSummary = (thread: Thread, kind: number): boolean =>
-  !isWord(thread) && (kind === 2 || thread.items.length > 0);
+  !isWord(thread) && (kind === KIND_PROMPT || thread.items.length > 0);
 
 /** Why a removal stopped or refused the prompt `key`, in the owner's words: none unless the bot's cut or not-read of it says its sender was removed. */
 export function whyStopped(thread: Thread, key: string): string | undefined {

@@ -13,7 +13,7 @@ import {
   summaryLine,
   type ZipDeps,
 } from "../../../desktop/build/build-release-zip.ts";
-import type { Run } from "../../../desktop/build/release-app.ts";
+import type { Run } from "../../../desktop/build/release-tools.ts";
 import { MAX_SIZE } from "../../../desktop/main/app-manifest.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
@@ -152,6 +152,14 @@ for (const [name, over, tag, message] of refusals) {
 test("a platform or arch refusal makes no call at all, not even git", async () => {
   assert.deepEqual((await build(world({ platform: "linux" }))).calls, []);
   assert.deepEqual((await build(world({ arch: "x64" }))).calls, []);
+});
+
+test("a version of 64 characters is built, and a longer one is refused before any call", async () => {
+  const longest = `${"1".repeat(60)}.0.0`;
+  assert.equal((await build(world({ version: longest }))).failure, undefined);
+  const { calls, failure } = await build(world({ version: `1${longest}` }));
+  assert.match(failure?.message ?? "", /not a tag of the form/);
+  assert.deepEqual(calls, []);
 });
 
 test("a tag that is refused for its form or its version makes no call", async () => {

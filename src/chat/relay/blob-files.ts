@@ -20,6 +20,7 @@ import {
 import { join } from "node:path";
 import { writeAll } from "../../platform-node/write-all.ts";
 import type { Bytes } from "../../protocol/platform.ts";
+import { errorCode } from "../../values.ts";
 import { toHex } from "./hex.ts";
 
 /** The three steps of `write` that reach the disk, for a test to watch their order. */
@@ -90,7 +91,7 @@ export class BlobFiles {
     try {
       return Uint8Array.from(readFileSync(this.#path(id)));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if (errorCode(error) === "ENOENT") return undefined;
       throw error;
     }
   }
@@ -110,7 +111,7 @@ export class BlobFiles {
     try {
       entries = readdirSync(this.#dir, { withFileTypes: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      if (errorCode(error) === "ENOENT") return;
       throw error;
     }
     let failed: unknown;

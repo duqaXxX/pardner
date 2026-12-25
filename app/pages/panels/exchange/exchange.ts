@@ -4,14 +4,17 @@
  * deleted once read. One object for a window, made beside its reading and outside the React tree, so a hidden or closed panel leaks no
  * request. What is read is held in memory alone: a page that reloads asks again.
  */
+import { KIND_ANSWER } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, HostApi, Results } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
+import { isAnswerKind } from "../../shared/reading/channel.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
 import type { FileInfo } from "../../shared/reading/message.ts";
-import { botName, takesCard } from "../../shared/reading/naming.ts";
+import { shownBot, takesCard } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { callEach } from "../../shared/store.ts";
 import { type PanelsGate, panelsChannel } from "./panels-channel.ts";
 
 /** What a panel is about: a channel, the thread open in it (none: the channel's folder) and the bot asked. */
@@ -291,6 +294,37 @@ export const samePlace = (a: PanelPlace | undefined, b: PanelPlace | undefined):
   a?.bot === b?.bot &&
   a?.repository === b?.repository;
 
+/** What a place that was not asked holds. */
+const UNREAD: PanelState<never> = { step: "idle", refused: false };
+
+/** The state of `place`: what is held of another one reads as not asked. */
+export function stateAt<V>(state: PanelState<V>, place: PanelPlace | undefined): PanelState<V> {
+  return samePlace(state.place, place) ? state : UNREAD;
+}
+
+/** What a request has to say, in this order: an old bot, a wait, what the last one came to. */
+export type Said =
+  { is: "update" } | { is: "waiting" } | { is: "sentence"; words: string; refused: boolean };
+
+export function saidOf(state: PanelState<unknown>): Said | undefined {
+  if (state.served === false && state.place) return { is: "update" };
+  if (isWaiting(state)) return { is: "waiting" };
+  const { sentence: words, refused } = state;
+  return words === undefined ? undefined : { is: "sentence", words, refused };
+}
+
+/** The words of `saidOf` in a panel's status line. */
+export function panelStatus(
+  state: PanelState<unknown>,
+  bot: string,
+  update: string,
+): { words: string; refused: boolean } | undefined {
+  const said = saidOf(state);
+  if (said?.is === "update") return { words: update, refused: false };
+  if (said?.is === "waiting") return { words: waitingWords(bot), refused: false };
+  return said && { words: said.words, refused: said.refused };
+}
+
 const bare = ({ device, name }: Ref): Ref => ({ device, name });
 
 /** A state with nothing read and nothing asked. */
@@ -356,8 +390,7 @@ export function createExchange({
       }
       const prompt = refKey(entry.prompt);
       const sent = (channel?.messages ?? []).filter(
-        (m) =>
-          m.re && refKey(m.re) === prompt && m.sender === entry.bot && m.kind >= 3 && m.kind <= 7,
+        (m) => m.re && refKey(m.re) === prompt && m.sender === entry.bot && isAnswerKind(m.kind),
       );
       const fresh = sent.filter((m) => !entry.deleted.has(m.key));
       if (fresh.length > 0) {
@@ -367,7 +400,7 @@ export function createExchange({
           fresh.map((m) => ({ device: m.sender, name: m.name })),
         );
       }
-      return !sent.some((m) => m.kind >= 5);
+      return !sent.some((m) => m.kind >= KIND_ANSWER);
     });
     let excess = superseded.filter((entry) => entry.bot !== undefined).length - MOST_DELETED;
     if (excess > 0)
@@ -425,7 +458,7 @@ export function createExchange({
         )
           return;
         held.state = next as unknown as PanelState<V>;
-        for (const listener of [...listeners]) listener();
+        callEach([...listeners]);
       },
       /** The request that waits is replaced or left: it is deleted, with its answers, as soon as the reading holds it. */
       drop() {
@@ -535,7 +568,7 @@ export function createExchange({
     if (!answer) return;
     const { words } = pending;
     // A bot names itself: its hidden code points are made visible before the name joins a sentence.
-    const bot = () => shownInProse(botName(pending.bot ?? "", state()));
+    const bot = () => shownInProse(shownBot(pending.bot ?? "", state()));
     switch (answer.is) {
       case "cut":
         end(held, pending, words.restarted(bot()), false, true);
@@ -829,8 +862,8 @@ export function createExchange({
 }
 
 /**
- * The exchange of a window that draws a thread, the main one or a thread's own (#115): what needs the Panels channel finds or makes it
- * through `gate`, which the main window also gives a New issue window. A thread's window asks nothing that needs it.
+ * The main window's exchange: what needs the Panels channel finds or makes it through `gate`, which a New issue window is also
+ * given. A thread's own window makes no channel and builds its own exchange over `namedChannel`.
  */
 export function mainExchange(
   deps: Omit<ExchangeDeps, "gate" | "host" | "reading"> & {

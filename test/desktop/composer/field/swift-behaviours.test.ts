@@ -26,7 +26,7 @@ import {
 import * as ops from "../../../../app/pages/composer/field/ops.ts";
 import { serialize } from "../../../../app/pages/composer/field/serialize.ts";
 import { parse } from "../../../../app/pages/shared/markdown/parse.ts";
-import { emptyState, field, md, range, STRONG, state, string } from "./rig.ts";
+import { emptyState, field, md, range, STRONG, selectAll, state, string } from "./rig.ts";
 
 const fixture = <T>(name: string): T =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as T;
@@ -151,13 +151,13 @@ test("a mark typed through a line end is on both lines, and one tool takes it of
   st = ops.insertText(st, "one");
   st = ops.insertText(ops.newline(st), "two");
   assert.equal(md(st), "**one**\n**two**");
-  const off = ops.toggleMark(ops.selectAll(st), "strong");
+  const off = ops.toggleMark(selectAll(st), "strong");
   assert.equal(md(off), "one\ntwo");
-  assert.equal(md(ops.toggleMark(ops.selectAll(off), "strong")), "**one**\n**two**");
+  assert.equal(md(ops.toggleMark(selectAll(off), "strong")), "**one**\n**two**");
 });
 
 test("a mark on one line of a selection that crosses two makes the tool add it to both", () => {
-  const st = ops.selectAll(
+  const st = selectAll(
     state(
       field([
         [null, [["one", STRONG]]],
@@ -169,7 +169,7 @@ test("a mark on one line of a selection that crosses two makes the tool add it t
 });
 
 test("the line end between two lines is no character of the model: the empty line between bold lines has no mark of its own", () => {
-  const st = ops.selectAll(
+  const st = selectAll(
     state(
       field([
         [null, [["a", STRONG]]],

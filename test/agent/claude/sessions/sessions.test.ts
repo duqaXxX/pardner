@@ -28,7 +28,6 @@ import { ResumeRefused, type SessionEvent } from "../../../../src/agent/seam.ts"
 import {
   type Activity,
   ChatError,
-  type Reply,
   type TaskUpdate,
   type TurnEndFields,
 } from "../../../../src/chat/seam.ts";
@@ -49,7 +48,7 @@ import {
 } from "../../../../src/core/sessions/directory.ts";
 import { DirectoryMissing, SessionClosed } from "../../../../src/core/sessions/errors.ts";
 import { SessionManager } from "../../../../src/core/sessions/manager.ts";
-import { ThreadSession } from "../../../../src/core/sessions/session.ts";
+import type { ThreadSession } from "../../../../src/core/sessions/session.ts";
 import { asked, Turn } from "../../../../src/core/sessions/turn.ts";
 import { StateStore } from "../../../../src/core/state.ts";
 import * as texts from "../../../../src/core/texts.ts";
@@ -221,16 +220,16 @@ test("clear records the new session id", async (t) => {
   assert.equal(thread(h).sessionId, recordOf(second.at(-1))?.session_id);
 });
 
-test("a thread is live exactly when get would give it a session", async (t) => {
+test("a thread has a session to give unless it has no entry or is held", async (t) => {
   const h = memoryHarnessFor(t)();
-  assert.equal(h.manager.live(CHANNEL, THREAD), false, "no entry in state.json");
+  assert.equal(h.manager.get(CHANNEL, THREAD), null, "no entry in state.json");
   h.session();
-  assert.equal(h.manager.live(CHANNEL, THREAD), true);
   assert.notEqual(h.manager.get(CHANNEL, THREAD), null);
-  assert.ok(await h.manager.release(CHANNEL, THREAD));
-  assert.equal(h.manager.live(CHANNEL, THREAD), false, "a released thread is held");
+  assert.ok(h.manager.holdDeleted(CHANNEL, THREAD));
+  await h.manager.closeHeld(CHANNEL, THREAD);
+  assert.equal(h.manager.get(CHANNEL, THREAD), null, "a held thread is given none");
   h.manager.free(CHANNEL, THREAD);
-  assert.equal(h.manager.live(CHANNEL, THREAD), true);
+  assert.notEqual(h.manager.get(CHANNEL, THREAD), null);
 });
 
 test("a gone session keeps its entry and says so", async (t) => {
@@ -280,69 +279,6 @@ test("a gone session fails a queued turn and leaks no process", async (t) => {
   assert.equal(inside(session).idleExpiry, null);
   await h.manager.closeAll();
   assert.ok(h.clients.every((client) => !client.connected));
-});
-
-/** Hold each `submit` where its reply is made, one gate per call. */
-function gatedSinks(t: TestContext, gates: readonly AsyncEvent[]): { entered: number } {
-  const state = { entered: 0 };
-  const prototype = ThreadSession.prototype as unknown as { sink(): Reply | Promise<Reply> };
-  const real = prototype.sink;
-  t.mock.method(prototype, "sink", async function (this: ThreadSession) {
-    const reply = await real.call(this);
-    const gate = at(gates, state.entered);
-    state.entered += 1;
-    await gate.wait();
-    return reply;
-  });
-  return state;
-}
-
-test("a turn that races a refused resume while its sink is made gets session gone", async (t) => {
-  // `ensureConnected` finds the stored session gone, closes the session and drains the queue
-  // (empty at that point). The second turn is queued only after that: nothing will ever take
-  // it from an ended worker, so it must be resolved right there, as gone too.
-  const h = memoryHarnessFor(t)({ startError: gone() });
-  const session = h.session();
-  h.state.setSession(CHANNEL, THREAD, "gone");
-  const gates = [new AsyncEvent(), new AsyncEvent()];
-  const sinks = gatedSinks(t, gates);
-  const firstTask = session.submit("hello");
-  await h.until(() => sinks.entered === 1); // "hello" is paused while its sink is made
-  const secondTask = session.submit("again");
-  await h.until(() => sinks.entered === 2); // "again" is paused there too
-  at(gates, 0).set(); // let "hello" queue itself and start its worker
-  const firstTurn = await firstTask;
-  await firstTurn.done.wait();
-  assert.ok(session.closed); // the SessionGone branch has already closed and drained the queue
-  at(gates, 1).set(); // only now does "again" reach the point where it would enqueue itself
-  const secondTurn = await secondTask;
-  await secondTurn.done.wait();
-  assert.deepEqual(h.bodies(), [
-    texts.named(texts.SESSION_GONE, NAMES),
-    texts.named(texts.SESSION_GONE, NAMES),
-  ]);
-  await h.idle();
-  assert.equal(inside(session).worker?.done, true);
-  await h.manager.closeAll();
-});
-
-test("a turn that races a plain close while its sink is made gets session closed", async (t) => {
-  // Whatever closed the session while the sink was made, it must not always be answered as
-  // SessionGone: a refused resume sets the session's `resumeRefused`, a plain close (an idle
-  // close, a restart) does not, and that is the only thing telling the two apart once the
-  // session is closed either way (the thread's entry stays in both).
-  const h = memoryHarnessFor(t)({});
-  const session = h.session();
-  const gate = new AsyncEvent();
-  const sinks = gatedSinks(t, [gate]);
-  const submitTask = session.submit("hello");
-  await h.until(() => sinks.entered === 1); // paused while its sink is made
-  await session.close(); // a plain close: the thread's entry stays in state.json
-  assert.notEqual(h.state.thread(CHANNEL, THREAD), null);
-  gate.set();
-  const turn = await submitTask;
-  await turn.done.wait();
-  assert.deepEqual(h.bodies(), [texts.SESSION_CLOSED]);
 });
 
 test("a direct sessiongone call leaves no idle timer task", async (t) => {
@@ -4499,19 +4435,19 @@ test("an idle session closes itself after the delay and posts nothing", async (t
   assert.equal(written(), before); // a silent close
 });
 
-test("release closes an idle session silently and refuses one in use", async (t) => {
+test("a thread is held only when idle, and its idle session closes silently", async (t) => {
   const ask = canUseToolCall("Bash", { command: "ls" });
   const h = memoryHarnessFor(
     t,
     {},
     { rootStatus: true },
   )({ turns: [[ask, ...sdkMessages("tools")]] });
-  assert.ok(await h.manager.release(CHANNEL, THREAD)); // no live session: the thread is free
+  assert.ok(h.manager.holdGone(CHANNEL, THREAD)); // no live session: the thread is free
   h.manager.free(CHANNEL, THREAD);
   const session = h.session();
   const turn = await session.submit("list the files");
   await h.until(() => pending(h.approvals).length > 0);
-  assert.ok(!(await h.manager.release(CHANNEL, THREAD))); // waiting on the owner
+  assert.ok(!h.manager.holdGone(CHANNEL, THREAD)); // waiting on the owner
   assert.ok(!session.closed && h.clients[0]?.connected === true);
   assert.ok(!h.manager.held(CHANNEL, THREAD)); // refused: nothing is held
   resolve(h, APPROVE);
@@ -4521,11 +4457,12 @@ test("release closes an idle session silently and refuses one in use", async (t)
   const written = () => JSON.stringify([h.room.written(h.channel), statuses(h)]);
   const before = written();
   assert.ok(replyCount(h) > 0 && statuses(h).length > 0);
-  assert.ok(await h.manager.release(CHANNEL, THREAD));
+  assert.ok(h.manager.holdGone(CHANNEL, THREAD));
+  await h.manager.closeHeld(CHANNEL, THREAD);
   assert.ok(session.closed && session.doneClosing.isSet);
   assert.ok(!h.clients[0]?.connected);
   assert.equal(written(), before); // as silent as the idle close
-  // Released, the thread is held: no session is rebuilt from the entry `state.json` still
+  // The thread stays held: no session is rebuilt from the entry `state.json` still
   // has, so a message sent while its messages are deleted starts nothing.
   assert.ok(h.manager.held(CHANNEL, THREAD));
   assert.notEqual(h.state.thread(CHANNEL, THREAD), null);
@@ -4901,7 +4838,6 @@ const REFUSED_LOCAL: SessionEvent = {
   type: "model_refused",
   text: "A fork fell back.",
   originalModel: "claude-opus-5-5",
-  fallbackModel: "claude-opus-4-8",
   category: null,
   retracted: false,
 };
@@ -5090,29 +5026,6 @@ test("a third generation session waits through an unconnected middle one", async
   await connectingC;
   assert.equal(h.clients.length, 2);
   assert.equal(h.clients[1]?.options.resume, "prior");
-});
-
-test("the idle close cannot fire during submit s own awaits", async (t) => {
-  // Making the reply waits for nothing, so the test holds `sink` as the tests above do.
-  // Without the fix, the timer armed at submit's own entry would reset instead of staying
-  // cancelled, and fire while `submit` is still awaiting the reply.
-  const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools"), sdkMessages("tools")] });
-  const open = new AsyncEvent();
-  open.set();
-  const held = new AsyncEvent();
-  const sinks = gatedSinks(t, [open, held]);
-  const session = h.session();
-  await (await session.submit("hi")).done.wait();
-  await h.idle();
-  const again = session.submit("again");
-  await h.until(() => sinks.entered === 2);
-  await h.idle(); // the timer starts on the next turn of the loop
-  await h.clock.advance(IDLE_CLOSE_SECONDS); // longer than the idle delay, inside the submit
-  assert.ok(!session.closed);
-  held.set();
-  const turn = await again;
-  await turn.done.wait();
-  assert.deepEqual(h.clients[0]?.queries, ["hi", "again"]);
 });
 
 test("the crash tail re arms the idle close", async (t) => {

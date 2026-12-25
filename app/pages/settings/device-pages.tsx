@@ -14,8 +14,7 @@ import {
 } from "react";
 import { Button } from "../shared/components/button.tsx";
 import type { ReadingState } from "../shared/reading/reading.ts";
-import type { ReadingSnapshot } from "../shared/reading/store.ts";
-import { useReading } from "../shared/reading/use-reading.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
 import { DeviceInfo, Name } from "./device-parts.tsx";
 import {
   canAdd,
@@ -51,7 +50,7 @@ function Value({ title, variable, value }: { title: string; variable: string; va
       <h3>
         {title} ({variable})
       </h3>
-      <div className="pd-settings-card">
+      <div className="pd-settings-card pd-surface">
         <span className="pd-settings-value">{value}</span>
         <Button
           aria-label={`Copy the ${title.toLowerCase()}`}
@@ -100,7 +99,7 @@ function AddPage({ state }: { state: DevicesPaneState }) {
         <h3>Pairing string</h3>
         <input
           type="text"
-          className="pd-settings-input"
+          className="pd-input pd-settings-input"
           aria-label="Pairing string"
           aria-describedby={hint}
           aria-invalid={under === undefined ? undefined : true}
@@ -116,7 +115,7 @@ function AddPage({ state }: { state: DevicesPaneState }) {
       {refusal && !refusal.field && <p className="pd-settings-problem">{refusal.line}</p>}
       {candidate ? (
         <>
-          <div className="pd-devices-candidate">
+          <div className="pd-devices-candidate pd-surface">
             <p className="pd-devices-title">
               <span className="pd-devices-kind">{kindName(candidate.kind)}</span>
               <Name name={candidate.name} quoted />
@@ -161,7 +160,7 @@ function RemovePage({ state, known }: { state: DevicesPaneState; known: ReadingS
     <>
       <p className="pd-devices-muted">{CHOOSE}</p>
       {choices(devices).map((row) => (
-        <label key={row.id} className="pd-devices-choice">
+        <label key={row.id} className="pd-devices-choice pd-surface">
           <input
             type="checkbox"
             aria-label={`Remove ${titleOf(row, known)}`}
@@ -230,8 +229,6 @@ function usePageKeys(press: (() => void) | undefined): void {
   }, [press]);
 }
 
-const all = (snapshot: ReadingSnapshot) => snapshot.reading;
-
 /** The Devices or the Bots pane: its list, which `list` draws, and the two pages opened from it. */
 export function PagedPane(props: {
   pane: DevicePane;
@@ -243,7 +240,7 @@ export function PagedPane(props: {
 }) {
   const { pane, subtitle, add, back, list } = props;
   const state = useSyncExternalStore(model.subscribe, model.get);
-  const known = useReading(reading, all);
+  const known = useReadingState(reading);
   const page = pageIn(state, pane);
   // A change of pane drops nothing: an answer awaited reaches its form.
   useEffect(() => model.enter(pane), [pane]);

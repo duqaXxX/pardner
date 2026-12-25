@@ -5,6 +5,8 @@
  */
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "../../shared/components/button.tsx";
+import { Cross } from "../../shared/icons.tsx";
+import { useTextHost } from "../../shared/markdown/host.ts";
 import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.tsx";
 import { CardArrows, useCardKeys } from "../viewer/card-keys.tsx";
 import "../viewer/viewer.css";
@@ -57,8 +59,9 @@ export function CardFrame({
     if (!card.current?.contains(document.activeElement)) card.current?.focus();
   }, [entry]);
   const close = `Close the ${noun}`;
+  const host = useTextHost();
   return (
-    <LinkQuestion>
+    <LinkQuestion host={host}>
       <div className="pd-viewer">
         <section
           ref={card}
@@ -72,9 +75,7 @@ export function CardFrame({
             </h2>
             {line}
             <Button kind="icon" aria-label={close} title={close} onClick={onClose}>
-              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
+              <Cross size={13} stroke={1.8} />
             </Button>
           </header>
           <div className="pd-github-card-middle">
@@ -85,7 +86,7 @@ export function CardFrame({
           </div>
           <footer className="pd-viewer-bar">
             {link !== undefined && <OpenOnGithub url={link} />}
-            {read !== undefined && <span className="pd-github-card-read">{read}</span>}
+            {read !== undefined && <span className="pd-github-card-read pd-one-line">{read}</span>}
             {position !== undefined && <span className="pd-github-card-position">{position}</span>}
           </footer>
         </section>

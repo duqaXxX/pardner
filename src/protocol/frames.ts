@@ -1,6 +1,7 @@
 import { decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
 import { type HistorySeal, readHistorySeal, writeHistorySeal } from "./epochs.ts";
+import { ITEM } from "./kinds.ts";
 import type { Bytes } from "./platform.ts";
 import { readableVersion } from "./profile.ts";
 import {
@@ -16,8 +17,8 @@ import { fail, ok, type Result } from "./result.ts";
 
 /** The codes of a field that names one of a few (design 6.7); a retired one is left out and never reused. */
 const ALLOWED = {
-  kind: [1, 2, 3, 4, 6], // device entry, member entry, epoch entry, message, deletion
-  itemKind: [1, 2, 3, 4, 5, 6], // and a tombstone (5): the relay's alone, so only an `item` holds it
+  kind: [ITEM.device, ITEM.member, ITEM.epoch, ITEM.message, ITEM.deletion],
+  itemKind: Object.values(ITEM), // and a tombstone: the relay's alone, so only an `item` holds it
   reason: [1, 2, 3, 5, 6],
   code: [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12],
 } as const;
@@ -86,8 +87,14 @@ type Fields<S extends string> = S extends ""
 
 export type Frame =
   | { [N in Name]: { type: N } & Fields<(typeof SPEC)[N][1]> }[Name]
-  | { type: "item"; position: number; kind: 5; tombstone: Tombstone }
-  | { type: "got"; request: number; position: number; kind: 5; tombstone: Tombstone };
+  | { type: "item"; position: number; kind: typeof ITEM.tombstone; tombstone: Tombstone }
+  | {
+      type: "got";
+      request: number;
+      position: number;
+      kind: typeof ITEM.tombstone;
+      tombstone: Tombstone;
+    };
 
 type Field = readonly [name: string, type: string | readonly Field[]];
 type Row = Record<string, unknown>;
@@ -122,7 +129,6 @@ const ITEM_TAILS = {
   item: (FIELDS.item as Field[]).slice(2),
   got: (FIELDS.got as Field[]).slice(3),
 };
-const TOMBSTONE = 5;
 /** The most positions a `get` names: its answer is a pass of the relay's outbox, so the list is bounded (design 6.7). */
 export const GET_MAX = 256;
 /** Type codes that were frames once and are never reused (design 6.7). */
@@ -207,7 +213,7 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
 
 function takeItem(r: Reader, type: "item" | "got"): Row {
   const head = takeAll(r, ITEM_HEADS[type]);
-  return head.kind === TOMBSTONE
+  return head.kind === ITEM.tombstone
     ? { ...head, tombstone: readTombstone(r) }
     : { ...head, ...takeAll(r, ITEM_TAILS[type]) };
 }
@@ -218,7 +224,7 @@ export function encodeFrame(frame: Frame, proven: boolean): Bytes {
     throw new RangeError("not a frame type, or one that does not cross now");
   const start = new Writer().u8(SPEC[frame.type][0]);
   const body =
-    (frame.type === "item" || frame.type === "got") && frame.kind === TOMBSTONE
+    (frame.type === "item" || frame.type === "got") && frame.kind === ITEM.tombstone
       ? writeTombstone(putAll(start, ITEM_HEADS[frame.type], frame), frame.tombstone)
       : putAll(start, FIELDS[frame.type] as Field[], frame);
   const bytes = body.bytes();
@@ -311,7 +317,3 @@ export function decodeFrame(bytes: Bytes, proven: boolean, reader: Side): Result
     } as Frame;
   });
 }
-
-/** Whether the relay sends this frame: the types from 0x40 on (design 6.7); a type not in the table is no one's. */
-export const fromRelay = (frame: Frame): boolean =>
-  Object.hasOwn(SPEC, frame.type) && SPEC[frame.type][0] >= 0x40;

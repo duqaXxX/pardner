@@ -5,7 +5,7 @@
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { isRecord } from "../../values.ts";
+import { errorCode, isRecord } from "../../values.ts";
 import { projectFolder } from "./listing.ts";
 
 /** The blocks of a `user` or `assistant` entry's message; any other entry holds none. */
@@ -101,7 +101,7 @@ async function holds(
     return false;
   } catch (error) {
     // No record, no call; any other failure is the caller's to see.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (errorCode(error) === "ENOENT") return false;
     throw error;
   }
 }
@@ -121,8 +121,8 @@ export async function touched(
   if (project === null) return false;
   if (await holds(join(project, `${session}.jsonl`), files, path)) return true;
   const nested = join(project, session, "subagents");
-  const names = await readdir(nested).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
+  const names = await readdir(nested).catch((error: unknown) => {
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   });
   for (const name of names.filter((n) => n.endsWith(".jsonl")).sort()) {
@@ -156,7 +156,7 @@ async function writtenIn(
     }
   } catch (error) {
     // A subagent's file gone since the listing wrote nothing; any other failure is the caller's.
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (errorCode(error) !== "ENOENT") throw error;
   }
 }
 
@@ -178,14 +178,14 @@ export async function changedBy(
   if (project === null) return null;
   const main = join(project, `${session}.jsonl`);
   const nested = join(project, session, "subagents");
-  const mainInfo = await stat(main).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
+  const mainInfo = await stat(main).catch((error: unknown) => {
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   });
   if (mainInfo === null) return null;
   const names = (
-    await readdir(nested).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return [];
+    await readdir(nested).catch((error: unknown) => {
+      if (errorCode(error) === "ENOENT") return [];
       throw error;
     })
   )

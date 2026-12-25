@@ -22,7 +22,7 @@ after(() => page.close());
 const KEY = "04".padEnd(130, "a");
 const SECRET = "cd".repeat(32);
 const ADDRESS = "relay.example:7443";
-const INFO = { name: "Pardner", version: "1", computerName: "Mac A", userName: "Ada Lovelace" };
+const INFO = { version: "1", computerName: "Mac A", userName: "Ada Lovelace" };
 const PAIRING: Fixtures = {
   appInfo: INFO,
   setUp: {},

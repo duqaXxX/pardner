@@ -150,7 +150,6 @@ class FakeField implements PartField {
         first: this.typedText,
         caret: this.caret(),
       }),
-      empty: this.typedText === "",
     });
   }
 }
@@ -304,7 +303,7 @@ test("the label the field draws is the controller's, named as the bot list names
   named(r);
   const { field, controller } = await r.mount();
   assert.equal(field.port.label(), undefined);
-  controller.edit({ read: () => shows({ text: "x", label: id(MINI) }), empty: false });
+  controller.edit({ read: () => shows({ text: "x", label: id(MINI) }) });
   controller.flush();
   assert.deepEqual(field.port.label(), { id: id(MINI), name: "@mini" });
 });
@@ -316,7 +315,6 @@ test("the empty field's words: the channel, the bot to reach, the thread's bot a
   assert.match(channel.field.port.hint().placeholder, /, or type @ to hand a task to a bot$/);
   channel.controller.edit({
     read: () => shows({ text: "", label: id(MINI) }),
-    empty: true,
   });
   channel.controller.flush();
   assert.doesNotMatch(channel.field.port.hint().placeholder, /type @/, "a bot is named already");
@@ -326,7 +324,7 @@ test("the empty field's words: the channel, the bot to reach, the thread's bot a
     placeholder: "Reply to mini",
     suggestion: "run the tests",
   });
-  thread.controller.edit({ read: () => shows({ text: "a" }), empty: false });
+  thread.controller.edit({ read: () => shows({ text: "a" }) });
   thread.controller.flush();
   assert.equal(thread.field.port.hint().suggestion, undefined, "a field with text has none");
 });
@@ -412,7 +410,7 @@ test("Tab and Right take the bot's guess in an empty field, and Tab with none is
 test("Backspace at the start takes the label, Control-G opens the window where there is one", async () => {
   const r = rig({ expand: true });
   const { field, controller } = await r.mount();
-  controller.edit({ read: () => shows({ text: "x", label: id(MINI) }), empty: false });
+  controller.edit({ read: () => shows({ text: "x", label: id(MINI) }) });
   assert.equal(field.port.key(key("Backspace")), true);
   assert.equal(controller.get().label, undefined);
   assert.equal(field.port.key(key("Backspace")), false, "no label to take");

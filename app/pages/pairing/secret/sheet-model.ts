@@ -4,8 +4,10 @@
  * symbol values, made for one call and zeroed after it; there is no string of it. The link ends the sheet by changing the phase,
  * so a sheet that goes away answers nothing: only `Cancel`, Escape and `Confirm` answer.
  */
+
 import type { HostApi } from "../../../host-interface.ts";
 import { recoverySymbols } from "../../../recovery-text.ts";
+import { held } from "../../shared/store.ts";
 import { createTypedKey } from "./typed-key.ts";
 
 export type SheetHost = Pick<
@@ -28,12 +30,8 @@ export function createSheet(host: SheetHost) {
   let secret: Uint8Array | undefined;
   let asked = false;
   let closed = false;
-  let state: SheetState = { shown: false, answered: false, printing: false };
-  const listeners = new Set<() => void>();
-  const put = (change: Partial<SheetState>) => {
-    state = { ...state, ...change };
-    for (const listener of [...listeners]) listener();
-  };
+  const state = held<SheetState>({ shown: false, answered: false, printing: false });
+  const { put } = state;
 
   /** Runs `body` on the key's 53 symbol values; `undefined` with no key. */
   function withSymbols<T>(body: (symbols: Uint8Array) => T): T | undefined {
@@ -60,7 +58,7 @@ export function createSheet(host: SheetHost) {
   }
 
   function answer(confirmed: boolean) {
-    if (closed || state.answered) return;
+    if (closed || state.get().answered) return;
     put({ answered: true });
     // A request that failed answered nothing: the person may answer again.
     void host.sheetAnswer({ confirmed }).catch(() => put({ answered: false }));
@@ -68,11 +66,8 @@ export function createSheet(host: SheetHost) {
 
   return {
     typed,
-    get: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    get: state.get,
+    subscribe: state.subscribe,
     withSymbols,
     matches,
     /** Asks for the key, once. A `null` answer or a failure leaves the sheet with none, and `Confirm` off. */
@@ -102,7 +97,7 @@ export function createSheet(host: SheetHost) {
      * document that is printed; the answer, when the job ends, brings the key back and nothing else waits for it.
      */
     print(commit: (change: () => void) => void) {
-      if (closed || state.printing) return;
+      if (closed || state.get().printing) return;
       commit(() => put({ printing: true }));
       const done = () => put({ printing: false });
       void host.printWindow().then(done, done);

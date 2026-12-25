@@ -89,7 +89,6 @@ export const PLAIN_TOOLS: ToolVocabulary = Object.freeze({
   askers: Object.freeze(["ask"]),
   launchers: Object.freeze(["delegate"]),
   previews: Object.freeze({ change: "Modify" }),
-  failsCounted: Object.freeze(["run"]),
   described: Object.freeze({ run: "summary" }),
   commanded: Object.freeze({ run: "line" }),
   files: Object.freeze({ look: "target", change: "target" }),
@@ -1498,7 +1497,6 @@ export function plainModel(
     isDefault: options.isDefault ?? false,
     resolvedModel: options.isDefault === true ? null : `${value}-1`,
     displayName: value.toUpperCase(),
-    description: null,
     supportsEffort: efforts.length > 0,
     supportedEffortLevels: efforts,
   };

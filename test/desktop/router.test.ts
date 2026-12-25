@@ -26,6 +26,7 @@ import {
   type Target,
   unbuilt,
 } from "../../app/main/router.ts";
+import { KINDS } from "./fake-host.ts";
 import {
   BOUND,
   DONE,
@@ -42,7 +43,6 @@ import {
   wrongShapes,
 } from "./good-arguments.ts";
 
-const KINDS = Object.keys(WINDOWS) as WindowKind[];
 const CHANNELS = Object.keys(REQUESTS) as Channel[];
 /** What no handler may ever see in an error: a marker inside an argument. */
 const MARK = "mkmark-secret";
@@ -341,7 +341,7 @@ test("a table that lacks a method refuses as not built, and no handler changes a
   const from = { id: 1, origin: WINDOWS.main.origin as string | undefined };
   const bare = createRouter({ main: {} as MainHandlers, link: {} as LinkInterface });
   bare.add(target, "main");
-  await refused(bare.route(from, "window:close", []), /refused: window:close \(not built\)/);
+  await refused(bare.route(from, "window:content", []), /refused: window:content \(not built\)/);
   await refused(bare.route(from, "channels:alone", [{ channel: ID }]), /\(not built\)/);
 
   const content = { ...CONTENT.issue, about: { channel: ID, thread: "t" } };
@@ -793,26 +793,27 @@ test("the detached set is the main window's, told again to one that loads later"
   );
 });
 
-test("window:show-main takes inChannel from the main window and the menu panel, and so does the main window's content", async () => {
+test("window:show-main takes inChannel from the menu panel alone, and so does the main window's content from it and the main window", async () => {
   const h = harness();
-  for (const kind of ["main", "menu-panel"] as const) {
-    const from = h.open(kind);
-    for (const inChannel of [true, false]) {
-      const asked = { channel: ID, thread: "t", inChannel };
-      await h.router.route(from, "window:show-main", [asked]);
+  const panel = h.open("menu-panel");
+  const main = h.open("main");
+  for (const inChannel of [true, false]) {
+    const asked = { channel: ID, thread: "t", inChannel };
+    await h.router.route(panel, "window:show-main", [asked]);
+    for (const from of [panel, main])
       await h.router.route(from, "window:open", [{ content: { kind: "main", ...asked } }]);
-    }
-    for (const bad of ["true", 1, null])
-      await refused(
-        h.router.route(from, "window:show-main", [{ channel: ID, inChannel: bad }]),
-        /\(wrong shape\)/,
-      );
   }
-  assert.equal(h.heard.length, 8);
-  await refused(
-    h.router.route(h.open("settings"), "window:show-main", [{ channel: ID, inChannel: true }]),
-    /refused: window:show-main \(not allowed\)/,
-  );
+  for (const bad of ["true", 1, null])
+    await refused(
+      h.router.route(panel, "window:show-main", [{ channel: ID, inChannel: bad }]),
+      /\(wrong shape\)/,
+    );
+  assert.equal(h.heard.length, 6);
+  for (const from of [main, h.open("settings")])
+    await refused(
+      h.router.route(from, "window:show-main", [{ channel: ID, inChannel: true }]),
+      /refused: window:show-main \(not allowed\)/,
+    );
 });
 
 // Events

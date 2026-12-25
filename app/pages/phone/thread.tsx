@@ -17,21 +17,22 @@ import { RequestCard } from "../requests/cards/view.tsx";
 import { createReveal } from "../shared/column/reveal.ts";
 import type { Deletions } from "../shared/deletion/deletions.ts";
 import { linkDevices } from "../shared/deletion/offer.ts";
+import { Ellipsis, Info, TickPhone } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
 import { channelName, senderName, shownTitle } from "../shared/reading/naming.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
 import type { Reply } from "../shared/rows/line.ts";
 import { rowId } from "../shared/rows/thread-rows.ts";
 import { StateTag } from "../shared/state/control.tsx";
 import { usePresence } from "../shared/use-presence.ts";
-import { Ellipsis, Info } from "../sidebar/icons.tsx";
 import { ThreadActivity } from "../thread/activity.tsx";
 import { SessionData, sessionData, threadMenu } from "../thread/head.tsx";
 import { ThreadList } from "../thread/list.tsx";
 import { ReadsDrawn } from "../thread/wiring.tsx";
 import { closeWhenDeleted } from "../thread-window/state.ts";
 import { menusOf, Sending, Writing } from "./channel.tsx";
-import { Glyph, NavBar, ReplySheet, Sheet } from "./parts.tsx";
+import { NavBar, ReplySheet, Sheet } from "./parts.tsx";
 import type { Phone } from "./state.ts";
 
 /**
@@ -49,10 +50,7 @@ function ThreadBar({
   root: string;
   deletions: Deletions;
 }) {
-  const reading = useSyncExternalStore(
-    phone.reading.subscribe,
-    () => phone.reading.snapshot().reading,
-  );
+  const reading = useReadingState(phone.reading);
   // The menu follows the person's devices and the status picks on their way, which the link holds.
   useSyncExternalStore(phone.link.subscribe, phone.link.get);
   const [sheet, setSheet] = useState<"session" | "actions">();
@@ -82,7 +80,7 @@ function ThreadBar({
         }}
       >
         {item.label}
-        {item.checked && <Glyph d="M3 8.5 6.5 12 13 4.5" />}
+        {item.checked && <TickPhone className="phone-glyph" size={16} />}
       </button>
     );
   return (
@@ -112,7 +110,7 @@ function ThreadBar({
             aria-label="Session info"
             onClick={() => setSheet("session")}
           >
-            <Info side={20} />
+            <Info size={20} />
           </button>
         )}
         {menu.items.length > 0 && (
@@ -122,7 +120,7 @@ function ThreadBar({
             aria-label="Thread actions"
             onClick={() => setSheet("actions")}
           >
-            <Ellipsis side={20} />
+            <Ellipsis size={20} />
           </button>
         )}
       </NavBar>

@@ -3,6 +3,7 @@
  * and `issue` decoded, the rules of an issue form's answers (what the window sends by element index, and when Create may be on), and the
  * page a locked template leads to. Plain values, no DOM. Names, descriptions, labels and options are the repository's text.
  */
+import { isRecord } from "../../../../src/values.ts";
 import { address, repositoryPage } from "../github/list.ts";
 
 export type FieldKind = "markdown" | "input" | "textarea" | "dropdown" | "checkboxes";
@@ -79,8 +80,8 @@ class Unread extends Error {}
 type Fields = Record<string, unknown>;
 
 const record = (value: unknown): Fields => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Unread();
-  return value as Fields;
+  if (!isRecord(value)) throw new Unread();
+  return value;
 };
 const words = (value: unknown): string => {
   if (typeof value !== "string") throw new Unread();

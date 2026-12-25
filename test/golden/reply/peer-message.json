@@ -41,7 +41,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01JbTVb4QN3MCFvc4TwoZE7q",
       "kind": "shell",
       "message": false,
@@ -68,7 +67,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01JbTVb4QN3MCFvc4TwoZE7q",
       "kind": "shell",
       "message": false,
@@ -94,7 +92,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01RR3jcLWAaT3TTUvCDEDWi2",
       "message": false,
       "name": "ToolSearch",
@@ -119,7 +116,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01RR3jcLWAaT3TTUvCDEDWi2",
       "message": false,
       "name": "ToolSearch",
@@ -145,7 +141,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01MMu23cWQK9VyEuvoLnpdNd",
       "kind": "message",
       "message": false,
@@ -172,7 +167,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01MMu23cWQK9VyEuvoLnpdNd",
       "kind": "message",
       "message": false,
@@ -471,7 +465,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01JbTVb4QN3MCFvc4TwoZE7q",
      "kind": "shell",
      "message": false,
@@ -498,7 +491,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01JbTVb4QN3MCFvc4TwoZE7q",
      "kind": "shell",
      "message": false,
@@ -524,7 +516,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01RR3jcLWAaT3TTUvCDEDWi2",
      "message": false,
      "name": "ToolSearch",
@@ -549,7 +540,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01RR3jcLWAaT3TTUvCDEDWi2",
      "message": false,
      "name": "ToolSearch",
@@ -575,7 +565,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01MMu23cWQK9VyEuvoLnpdNd",
      "kind": "message",
      "message": false,
@@ -602,7 +591,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01MMu23cWQK9VyEuvoLnpdNd",
      "kind": "message",
      "message": false,

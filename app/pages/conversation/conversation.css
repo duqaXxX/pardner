@@ -97,9 +97,6 @@
   gap: var(--space-gap);
   max-width: 100%;
   min-height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   text-align: left;
 }
 
@@ -185,13 +182,10 @@
 /* The message as it was written, under its button and toward the column's end, flipped where it does not fit; a long one scrolls. */
 .pd-original {
   position-area: block-end span-inline-end;
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  inset: auto;
   box-sizing: border-box;
   width: 520px;
   max-width: calc(100vw - 16px);
   max-height: min(480px, 60vh);
-  margin: 6px 0;
   padding: var(--space-gap) calc(var(--space-gap) * 1.5);
   outline: none;
 }

@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { errorCode } from "../../src/values.ts";
 import { keyIdOf } from "../main/app-manifest.ts";
 import { promptHidden } from "./passphrase.ts";
 
@@ -63,7 +64,7 @@ export function makeSigningKey(folder: string, name: string, passphrase: string)
     // `wx` fails when anything is at the path, a dangling link included.
     writeFileSync(path, pem, { flag: "wx", mode: 0o600 });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+    if (errorCode(error) === "EEXIST")
       throw new Error(`${path} exists: this script never overwrites a key`);
     throw error;
   }

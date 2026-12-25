@@ -4,6 +4,7 @@
  * judge (`Entered.refused`).
  */
 import type { Entered } from "../../../host-interface.ts";
+import { codePoints } from "../../../shape.ts";
 
 export type FieldName =
   | "address"
@@ -53,8 +54,7 @@ export function unsendableSetUp(form: {
   if (!sendable(form.address, 255)) return "address";
   if (!sendable(form.relayKey, 200)) return "relayKey";
   if (!sendableSecret(form.secret)) return "enrolmentSecret";
-  // The contract counts a person's name in code points, 64 of them.
-  return [...form.name].length > 64 ? "name" : undefined;
+  return codePoints(64).is(form.name) ? undefined : "name";
 }
 
 /** As `unsendableSetUp`, of the join form. Its name is checked in bytes here: the contract counts code points. */

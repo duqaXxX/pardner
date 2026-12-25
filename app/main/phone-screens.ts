@@ -10,7 +10,6 @@ import type { Starts } from "./composer-start.ts";
 import { type Form, holdsAMessage, settingUp } from "./form-rules.ts";
 import type { MainWindows } from "./main-half.ts";
 import type { Forms } from "./page-handlers.ts";
-import type { Router } from "./router.ts";
 
 /** A screen that holds a form the main half follows. */
 type Followed = Form & { is: "setup" | "start" };
@@ -20,13 +19,12 @@ export interface PhoneScreens extends MainWindows, Pick<Forms, "take"> {
   opened(view: number): void;
   /** The view is gone, with the screens it drew. */
   gone(view: number): void;
-  /** The set-up the view `id` shows. */
-  setupOf(id: number): { channel: string; bot: string } | undefined;
+  /** Whether the view `id` shows a set-up. */
+  isSetup(id: number): boolean;
 }
 
 /** The phone's screens, as the main half's windows and forms. */
 export function createPhoneScreens(deps: {
-  router: Pick<Router, "deliver">;
   /** The composer's flows, which are made after their windows. */
   flows(): { setups: Pick<Setups, "step">; starts: Pick<Starts, "closed"> };
   /** The pairing ended: what the phone keeps of its drafts goes. */
@@ -35,7 +33,7 @@ export function createPhoneScreens(deps: {
   let view: number | undefined;
   let shown: { view: number; form: Followed; taken: boolean } | undefined;
 
-  /** The screen is over: the set-up's composer hears it, and the message a set-up held goes back. */
+  /** The screen is over: the message a set-up held goes back. */
   function end(): void {
     if (shown === undefined) return;
     const { view: id, form } = shown;
@@ -45,7 +43,6 @@ export function createPhoneScreens(deps: {
       starts.closed(id);
       return;
     }
-    deps.router.deliver("setup:changed", { channel: form.channel, bot: form.bot, step: "closed" });
     setups.step(id, "closed");
   }
   const showing = (is: Followed["is"], channel: string, bot: string) =>
@@ -85,11 +82,7 @@ export function createPhoneScreens(deps: {
     close(id) {
       if (shown?.view === id) end();
     },
-    setupOf(id) {
-      if (shown?.view !== id || shown.form.is !== "setup") return undefined;
-      const { channel, bot } = shown.form;
-      return { channel, bot };
-    },
+    isSetup: (id) => shown?.view === id && shown.form.is === "setup",
     setupWindow(channel, bot) {
       const screen = showing("setup", channel, bot);
       return screen && holdsAMessage(screen.form, channel, bot) ? screen.view : undefined;

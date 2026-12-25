@@ -1,27 +1,12 @@
 /**
- * The relay's two values as a form takes them (device pairing design 3.5 step 1): an address that is
- * `host:port` or `[IPv6]:port`, with no scheme and no path, and a public key in hex.
+ * The relay's two values as a form takes them (device pairing design 3.5 step 1): an address, which
+ * `src/relay-address.ts` reads for the bot too, and a public key in hex.
  */
 import type { Primitives } from "../../src/platform-js/primitives.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { isIPv6 } from "../ipv6.ts";
+import { readAddress } from "../../src/relay-address.ts";
 import type { PairingState } from "./pairing-store.ts";
 import { bytesOfHex } from "./store-disk.ts";
-
-/** Labels of letters, digits and hyphens, none empty and none edged by a hyphen: an IPv4 address is one. */
-const LABEL = /^(?!-)[A-Za-z0-9-]+(?<!-)$/;
-
-/** The host and the port `text` names, blanks around it aside; `undefined` when it does not read. */
-export function readAddress(text: string): { host: string; port: number } | undefined {
-  const parts = /^(?:\[([^\]]*)\]|([^[\]:]*)):([0-9]+)$/.exec(text.trim());
-  if (!parts) return undefined;
-  const [, six, name, digits] = parts;
-  if (six !== undefined ? !isIPv6(six) : !name?.split(".").every((label) => LABEL.test(label)))
-    return undefined;
-  const port = Number(digits);
-  if (port < 1 || port > 65535) return undefined;
-  return { host: (six ?? name) as string, port };
-}
 
 /** The `size` bytes a field's hex spells, in either letter case, blanks around it aside. */
 export const readHex = (text: string, size: number): Bytes | undefined =>
@@ -53,7 +38,3 @@ export function readJoinValues(
   const id = readHex(person, 32);
   return id ? { relay, person: id } : "person";
 }
-
-/** The address as a person reads and types it: an IPv6 host in brackets. */
-export const relayAddress = ({ host, port }: { host: string; port: number }): string =>
-  `${host.includes(":") ? `[${host}]` : host}:${port}`;

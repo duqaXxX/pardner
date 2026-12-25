@@ -16,7 +16,8 @@ import type {
   ChatInbound,
 } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
-import { decodeMessage, KIND_STATE, KIND_USAGE } from "../../../src/protocol/messages.ts";
+import { KIND_STATE, KIND_USAGE } from "../../../src/protocol/kinds.ts";
+import { decodeMessage } from "../../../src/protocol/messages.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, hex, rig, stepClock, waiting } from "./relay-rig.ts";

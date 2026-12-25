@@ -104,7 +104,7 @@ and when its window takes the focus again, so no line shows before a first notif
   wait; an older relay closes the connection on the question, so the mark comes back with each reconnection to it.
   When a bot that carries no commit mark is on a version above the relay's, or knows of one (the highest of its newer version, else its own),
   the line ``A bot is on or can update to <version>, and the relay is on <version>. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` follows, unless a relay row below, on the relay's version, already says a relay is updated by hand. No such bot, no line.
-- Under it, `Version` lists the relay services that run from a bot's copy, as that bot reports them: the version each runs and, when a newer one is out, which, with ``A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` A relay row has no `Update` button here or in About: no app and no bot updates a relay. With no report from the relay and none from a bot the line says the version is not known here.
+- Under it, `Version` lists the relay services that run from a bot's copy, as that bot reports them, in the order of their bots' names: the version each runs and, when a newer one is out, which, with ``A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` A relay row has no `Update` button here or in About: no app and no bot updates a relay. With no report from the relay and none from a bot the line says the version is not known here.
 - The address and the key can be selected.
 
 ## The Electron app's Profile pane keeps your picture, your name and your id
@@ -203,7 +203,8 @@ and when its window takes the focus again, so no line shows before a first notif
 ### Details
 
 - Each active bot has a card, by name, of four lines: its name, with its mark and a dot that says `Online`, `Offline`
-  or `Unknown` (in quotes while the name is only the pairing string's, with the handle under a name you gave it); its
+  or `Unknown` (in quotes while the name is only the pairing string's, as everywhere the app names such a bot, with the
+  handle under a name you gave it); its
   account, or `Not seen yet`; its plan and usage, counted down each minute; and your description when you set one.
 - A line more appears for each thing that needs attention, below the four, in this order: `Update <installed> to
   <newer>`, the login (`Not signed in`, `Login ends in about N days` or `Login may have ended`, in amber; a signed-out
@@ -231,9 +232,9 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ### Details
 
-- `About` lists `This app` with its version, `Bots` with one row for each bot (its version and, when a newer one is
-  out, `, <newer> is out`) and `Relays` with each relay service that runs from a bot's copy, as that bot reports it (its
-  version, and the sentence above when a newer one is out; never an `Update` button).
+- `About` lists `This app` with its version, `Bots` with one row for each bot, by name (its version and, when a newer one
+  is out, `, <newer> is out`), and `Relays` with each relay service that runs from a bot's copy, as that bot reports it,
+  in the same order (its version, and the sentence above when a newer one is out; never an `Update` button).
   With no report the pane says `No bot reports a relay that runs from its copy, so the version of the relay is not known here.`
 - A part with no known version shows `unknown`. A development build shows its commit, `0.18.0 (dev abc1234)`, and has no
   `Update`; so does a development app, which carries the commit it was packed from (a release app carries none). An update that is outside the chat for the bot's copy shows the bot's sentence and no `Update`.
@@ -291,7 +292,7 @@ and when its window takes the focus again, so no line shows before a first notif
   version, idle or its last update failed, no development pack, nothing keeping it outside the chat and no other part too old for
   it), or the app itself (a signed release is offered, its button is on and it is not installing), a dot with `Update`
   stands beside it and opens this pane. A relay never lights it: it is updated by hand. The application menu's `About Pardner` opens it too.
-- The first message sent to a bot in a launch shows, over the composer, `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.`
-  when that bot can be updated. An update the check finds too old has no dot, no notification and no banner, and its sentence in About
+- The first message sent to a bot in a launch shows, over the composer, `<bot> runs pardner <version>, and <newer> is out. Update it in Settings, About.`
+  when that bot can be updated ([when it goes](desktop-composer.md)). An update the check finds too old has no dot, no notification and no banner, and its sentence in About
   and Bots says why. The send is not delayed and nothing goes on the relay.
 - `Notifications` has an `Updates` row for the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one).

@@ -6,15 +6,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import { readOwnerRequest } from "../../../app/pages/shared/reading/owner-request.ts";
-import {
-  readChoice,
-  readProfileModel,
-  readThreadSettings,
-} from "../../../app/pages/shared/reading/session-settings.ts";
+import { readProfileModel } from "../../../app/pages/shared/reading/session-settings.ts";
 import {
   readSessionUsage,
   readUsageWindow,
 } from "../../../app/pages/shared/reading/session-text.ts";
+import { defaultsOf } from "../../../src/protocol/bot-state.ts";
+import { settingsOf } from "../../../src/protocol/fields.ts";
 import { random } from "../../support/random.ts";
 import { fileView, messageView } from "./fixtures.ts";
 
@@ -178,8 +176,8 @@ const readers: [string, (v: unknown) => unknown][] = [
   ["readOwnerRequest", (v) => readOwnerRequest(v as string)],
   ["readSessionUsage", readSessionUsage],
   ["readUsageWindow", readUsageWindow],
-  ["readChoice", readChoice],
-  ["readThreadSettings", readThreadSettings],
+  ["defaultsOf", defaultsOf],
+  ["settingsOf", settingsOf],
   ["readProfileModel", readProfileModel],
 ];
 

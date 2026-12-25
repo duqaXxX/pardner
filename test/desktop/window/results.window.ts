@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { Fixtures } from "../fake-host.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
 import { A, ALICE, B, cand, done, found, nameOf, say, stopped, unread } from "../search/rig.ts";
-import { focusOn } from "./components.ts";
+import { computed, focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
 import { calls, choose, devices, frames, names, open, paired, tell } from "./shell.ts";
@@ -323,6 +323,17 @@ test("the From and Date menus are clickable, say which choice is checked, and a 
     ),
     ["true", "false", "false"],
   );
+  // The menu's surface and the highlight of the entry that has the keyboard (`base.css`, `menu.css`).
+  for (const [selector, property, value] of [
+    [".pd-results-chip-menu", "background-color", "var(--color-surface)"],
+    [".pd-results-chip-menu", "border-top-color", "var(--color-line)"],
+    ['[role="menuitemradio"]:focus', "background-color", "var(--color-select)"],
+  ] as const)
+    assert.equal(
+      await page.style(selector, property),
+      await computed(page, property, value),
+      value,
+    );
   // Over the columns, out of the region that moves the window; the bar and the strip are not one while it is open.
   assert.equal(await page.style(".pd-results-chip-menu", "app-region"), "no-drag");
   assert.equal(await page.style("#pd-header", "app-region"), "no-drag");

@@ -2,66 +2,19 @@
  * The sessions as the phone lists them, on the sessions screen (`requests/board/`'s groups): a row
  * opens the thread and has no buttons, so that a command is read in full before it is allowed.
  */
-import { useMemo, useSyncExternalStore } from "react";
-import { BoardBlank, NONE_NOTE, useBoardBlank } from "../requests/board/blank.tsx";
-import { type Board, buildBoard, OPEN_GROUPS, rowLooks } from "../requests/board/board.ts";
-import { useClock } from "../requests/board/clock.ts";
-import { detailWords, isBold, isPill, type Row, timeWords } from "../requests/board/rows.ts";
-import { useShownDone } from "../requests/board/shown-done.ts";
+import { BoardBlank, NONE_NOTE } from "../requests/board/blank.tsx";
+import { OPEN_GROUPS } from "../requests/board/board.ts";
+import { detailWords, isBold, isPill, type Row } from "../requests/board/rows.ts";
+import { useBoard, useListing, useTimeWords } from "../requests/board/sessions.ts";
 import { Counting } from "../shared/components/counting.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Pill } from "../shared/components/pill.tsx";
-import { listedChannels } from "../shared/reading/derived.ts";
+import { PhoneFold } from "../shared/icons.tsx";
 import { DONE_ROWS } from "../shared/reading/history.ts";
-import { isComing, isFilling } from "../shared/reading/store.ts";
 import { usePresence } from "../shared/use-presence.ts";
-import { Glyph, NavBar } from "./parts.tsx";
+import { NavBar } from "./parts.tsx";
 import "../shared/components/spinner.css";
 import type { Phone } from "./state.ts";
-
-/** The board of the listed channels, built again when what it reads changes. */
-export function useBoard(phone: Phone): Board {
-  const { reading, history } = useSyncExternalStore(
-    phone.reading.subscribe,
-    phone.reading.snapshot,
-  );
-  const outboxes = useSyncExternalStore(
-    phone.link.subscribe,
-    () => phone.link.get().channels?.outboxes,
-  );
-  const marked = useSyncExternalStore(phone.marks.subscribe, phone.marks.get);
-  const presence = usePresence(phone.link);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the marks' snapshot says they changed
-  return useMemo(
-    () =>
-      buildBoard({
-        reading,
-        history,
-        marks: phone.marks,
-        presence,
-        outboxes,
-      }),
-    [reading, history, outboxes, marked, presence, phone],
-  );
-}
-
-/** What a list of `board`'s sessions reads beside it: whether it stands empty, and whether older sessions can be asked for. */
-function useListing(phone: Phone, board: Board) {
-  const { reading, history } = useSyncExternalStore(
-    phone.reading.subscribe,
-    phone.reading.snapshot,
-  );
-  const online = useSyncExternalStore(
-    phone.link.subscribe,
-    () => phone.link.get().light === "connected",
-  );
-  const { pages } = phone.reading;
-  const channels = useMemo(() => listedChannels(reading), [reading]);
-  const blank = useBoardBlank({ board, channels, history, pages, online });
-  const more = pages?.boardHasMore(board.horizonChannel, channels) ?? false;
-  const filling = isFilling(history, online);
-  return { reading, history, pages, blank, more, filling };
-}
 
 /** `Show 20 more`, with the spinner while older sessions are read. */
 function More({ asking, onMore }: { asking: boolean; onMore(): void }) {
@@ -78,10 +31,8 @@ function More({ asking, onMore }: { asking: boolean; onMore(): void }) {
 const tone = (row: Row) =>
   row.group === "waiting" ? "waiting" : row.chip === "Interrupted" ? "bad" : "neutral";
 
-/** The row's time, which a running turn counts by the second. */
 function Time({ row }: { row: Row }) {
-  const now = useClock(row.time.is === "turn" ? 1000 : 60_000);
-  const words = timeWords(row.time, now);
+  const words = useTimeWords(row);
   return words ? <span className="phone-session-time">{words}</span> : null;
 }
 
@@ -110,12 +61,15 @@ export function SessionRow({ row, where, onOpen }: { row: Row; where: string; on
     <button type="button" className="phone-session" data-thread={row.thread} onClick={onOpen}>
       <Mark row={row} />
       <span className="phone-session-text">
-        <bdi className="phone-session-title" data-bold={isBold(row) || undefined}>
+        <bdi className="phone-session-title pd-one-line" data-bold={isBold(row) || undefined}>
           {row.title}
         </bdi>
-        <bdi className="phone-session-where">{where}</bdi>
+        <bdi className="phone-session-where pd-one-line">{where}</bdi>
         {detail && (
-          <bdi className="phone-session-detail" data-mono={row.detail?.monospaced || undefined}>
+          <bdi
+            className="phone-session-detail pd-one-line"
+            data-mono={row.detail?.monospaced || undefined}
+          >
             {detail}
           </bdi>
         )}
@@ -135,10 +89,10 @@ const openThread = (phone: Phone, row: Row) => () =>
 
 /** The sessions of every channel, grouped as the desktop's board, `Done` folded until pressed. */
 export function SessionsScreen({ phone }: { phone: Phone }) {
-  const board = useBoard(phone);
-  const { reading, history, pages, blank, more, filling } = useListing(phone, board);
-  const look = useMemo(() => rowLooks(reading), [reading]);
-  const [shownDone, setShownDone] = useShownDone(pages, board.lacksFloor);
+  const presence = usePresence(phone.link);
+  const board = useBoard(phone, presence);
+  const online = presence.light === "connected";
+  const { look, blank, filling, counting, asking, done } = useListing(phone, board, online);
   const draw = (row: Row) => {
     const { path, channel, bot } = look(row);
     return (
@@ -154,16 +108,12 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
     rows.length > 0 && (
       <section key={title}>
         <h2 className="phone-heading">{title}</h2>
-        <div className="phone-cards">{rows.map(draw)}</div>
+        <div className="phone-cards pd-surface">{rows.map(draw)}</div>
       </section>
     );
   return (
     <>
-      <NavBar
-        title="Sessions"
-        sub={isComing(history) ? <Counting /> : board.summary}
-        onBack={phone.back}
-      />
+      <NavBar title="Sessions" sub={counting ? <Counting /> : board.summary} onBack={phone.back} />
       <div className="phone-body scroll">
         {blank ? (
           <BoardBlank state={blank}>
@@ -177,26 +127,21 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
                 <span className="pd-spinner" role="img" aria-label="Loading sessions" />
               </div>
             )}
-            {(board.done.length > 0 || more) && (
+            {done.listed && (
               <section>
                 <button
                   type="button"
                   className="phone-fold phone-heading"
-                  aria-expanded={shownDone > 0}
-                  onClick={() => setShownDone(shownDone > 0 ? 0 : DONE_ROWS)}
+                  aria-expanded={done.shown > 0}
+                  onClick={done.toggle}
                 >
-                  <Glyph d={shownDone > 0 ? "M3 6l5 5 5-5" : "M6 3l5 5-5 5"} size={12} />
+                  <PhoneFold open={done.shown > 0} className="phone-glyph" size={12} />
                   Done
                 </button>
-                {shownDone > 0 && (
+                {done.shown > 0 && (
                   <>
-                    <div className="phone-cards">{board.done.slice(0, shownDone).map(draw)}</div>
-                    {(board.done.length > shownDone || more) && (
-                      <More
-                        asking={history.boardAsking}
-                        onMore={() => setShownDone(shownDone + DONE_ROWS)}
-                      />
-                    )}
+                    <div className="phone-cards pd-surface">{done.rows.map(draw)}</div>
+                    {done.more && <More asking={asking} onMore={done.grow} />}
                   </>
                 )}
               </section>

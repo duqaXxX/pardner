@@ -4,13 +4,14 @@
  */
 import type { DevicesState } from "../../../app/host-interface.ts";
 import type { Where } from "../../../app/pages/composer/model/availability.ts";
+import type { Typing } from "../../../app/pages/composer/model/bots.ts";
 import {
   type ReadingState,
   setBotNames,
   takeProfile,
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
-import { filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { filled, hexOf, labelled, messageView } from "../reading/fixtures.ts";
 import {
   ALICE,
   BOB,
@@ -22,6 +23,9 @@ import {
   id,
   MINI,
 } from "./rig.ts";
+
+/** A composer in which nothing has been typed. */
+export const START: Typing = { text: "", at: null, closed: false, index: 0 };
 
 /** The profile a bot's `profile` effect carries. */
 export const withProfile = (
@@ -41,7 +45,11 @@ export const where = (
   reading: ReadingState = conversation(),
   place = CHANNEL_PLACE,
   list: DevicesState | null = devices(),
-): Where => ({ place, reading, devices: list ?? undefined });
+): Where => ({
+  place,
+  reading: labelled(reading, list ?? undefined),
+  devices: list ?? undefined,
+});
 
 /** `devices()` with one more active bot, which only its pairing string's label names (`zeta`). */
 export function withLabelled(list: DevicesState, byte: number, label: string): DevicesState {

@@ -1,6 +1,5 @@
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { opensTables } from "../../../host-interface.ts";
 import { Runs } from "./inline.tsx";
 import { type Fit, fitOf, previewLabel } from "./table-fit.ts";
 import { type Asked, measure } from "./table-measure.ts";
@@ -15,14 +14,17 @@ const waiting = passes<Asked>((all) => flushSync(() => measure(all)));
 
 const WHOLE: Fit = { is: "whole" };
 
-/** How the card's table fits the width it has, read before it is painted and again when the width or a font changes. */
+/**
+ * How the card's table fits the width it has, read before it is painted and again when the width or a font changes. A
+ * table that is `whole`, its own window's or one no window can be opened for, is not measured.
+ */
 function useFit(table: TableData, whole: boolean) {
   const card = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(WHOLE);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another table in the same card is read again
   useLayoutEffect(() => {
     const element = card.current;
-    if (whole || element === null || !opensTables(location.origin)) return;
+    if (whole || element === null) return;
     let read = 0;
     const own: Asked = {
       card: element,
@@ -55,9 +57,9 @@ function useFit(table: TableData, whole: boolean) {
  * last, a column of numbers aligned right with its digits at one width. It takes the column's width and its cells
  * wrap, no column under its floor. A table whose columns cannot all fit is a preview: the columns that fit, a fade
  * and a footer, and a click anywhere on it opens the whole table in a window of its own (`openWhole`). The columns
- * it leaves out stay in the table past the card's edge, unseen, so that a copy of a selection holds them. In a
- * page that may open no table's window it scrolls inside its card by the shared `.scroll` class. `whole` is the table's
- * own window, which draws it at its natural widths with its cells at `size`.
+ * it leaves out stay in the table past the card's edge, unseen, so that a copy of a selection holds them. With no
+ * `openWhole`, in a page that may open no table's window, it scrolls inside its card by the shared `.scroll` class.
+ * `whole` is the table's own window, which draws it at its natural widths with its cells at `size`.
  */
 export function Table({
   table,
@@ -74,7 +76,7 @@ export function Table({
 }) {
   const numeric = Array.from({ length: table.columns }, (_, column) => isNumeric(table, column));
   const [head = [], ...body] = table.rows;
-  const { card, fit } = useFit(table, whole);
+  const { card, fit } = useFit(table, whole || openWhole === undefined);
   const hint = useId();
   const drawn = fit.is === "preview" ? fit.drawn : undefined;
   const preview = drawn !== undefined;

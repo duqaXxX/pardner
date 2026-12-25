@@ -17,6 +17,7 @@
   inset: auto;
   top: calc(anchor(top) - var(--pd-peek-border) - var(--pd-peek-pad-y));
   left: calc(anchor(left) - var(--pd-peek-border) - var(--pd-peek-pad-x));
+  position-try-fallbacks: none;
   box-sizing: border-box;
   width: calc(anchor-size(width) + var(--pd-peek-border) + var(--pd-peek-pad-x));
   margin: 0;

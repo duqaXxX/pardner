@@ -657,51 +657,6 @@ test("a failing forget does not hide the original error", LIMIT, async (t) => {
 });
 
 test(
-  "a close while the first prompt's reply is made keeps the kept choice [CR2-2]",
-  LIMIT,
-  async (t) => {
-    const { world, agent } = await worldOf(t);
-    await world.busy();
-    const sending = saying(world, "hello", { mode: "normal" });
-    const { ref } = await world.asked("hold");
-    await world.answerHold(ref, false);
-    await sending;
-    const before = world.session(ref);
-    assert.equal(before.startChoice?.mode, "normal", "kept after the Cancel");
-    world.useDefaults({ mode: "bypass" }); // the owner's default changed meanwhile
-    // The reply of the next prompt is made slowly: the session closes between its arrival and
-    // its queue, and the prompt is told closed.
-    const gate = new AsyncEvent();
-    const prototype = ThreadSession.prototype as unknown as { sink(): unknown };
-    const real = prototype.sink;
-    t.mock.method(prototype, "sink", async function (this: ThreadSession) {
-      const reply = await real.call(this);
-      await gate.wait();
-      return reply;
-    });
-    const again = world.says("again", ref.thread);
-    await world.asked("hold", ref);
-    await world.answerHold(ref, true);
-    await world.settle();
-    await before.close();
-    gate.set();
-    await again;
-    await world.settle();
-    assert.ok(world.shown(ref).includes(texts.SESSION_CLOSED), "the prompt was told closed");
-    assert.deepEqual(await world.prompts(), ["busy elsewhere"]);
-    // The owner sends it again: the thread still starts as the owner chose, not in the default.
-    t.mock.restoreAll();
-    const next = world.says("once more", ref.thread);
-    await world.asked("hold", ref);
-    await world.answerHold(ref, true);
-    await next;
-    await world.settle();
-    assert.equal(world.stored(ref)?.bypass ?? null, null, "the owner chose Normal for this thread");
-    assert.ok(!agent.recorded.at(-1)?.modes.includes(BYPASS_MODE), "no bypass applied");
-  },
-);
-
-test(
   "a start that fails for the agent's error keeps no choice over later defaults [CR2-5]",
   LIMIT,
   async (t) => {

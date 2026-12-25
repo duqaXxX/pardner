@@ -8,17 +8,19 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { writeJoinCode } from "../../../app/join-code.ts";
-import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { decodeDeviceEntry } from "../../../src/protocol/device-log.ts";
 import { recoveryKeyId } from "../../../src/protocol/ids.ts";
 import { enterRecoveryKey, RECEIVE, SIGN } from "../../../src/protocol/index.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import { fill } from "./driver-rig.ts";
 import {
   devices,
   dialing,
+  hexOf,
   launched,
   PERSON,
+  present,
   RELAY_KEY,
   type Rig,
   type RigOptions,
@@ -349,6 +351,25 @@ test("a connection that cannot take the secret answers so and asks still", async
   r.link().takesEnrol = false;
   assert.deepEqual(await retype(r, SECRET), { retyped: false });
   assert.deepEqual(r.phase(), { is: "enrolling", asksSecret: true });
+});
+
+test("a retype whose own step throws fails that call alone: the relay's next event is handled", async () => {
+  const r = await enrolling();
+  r.link().emit(refused(2));
+  await r.wait((p) => p.is === "enrolling" && p.asksSecret);
+  // The step that takes the retyped secret says the phase: a message that cannot be posted throws there.
+  const post = r.said.push.bind(r.said);
+  r.said.push = (message) => {
+    if (message.is === "event" && message.event === "link:phase") {
+      r.said.push = post;
+      throw new Error("not posted");
+    }
+    return post(message);
+  };
+  await assert.rejects(Promise.resolve(retype(r, SECRET)), /not posted/);
+  r.link().emit(present(3));
+  await r.handled();
+  assert.deepEqual(r.last("link:present"), [hexOf(3)]);
 });
 
 test("a retype is not ready outside enrolling, and a short one is refused", async () => {
