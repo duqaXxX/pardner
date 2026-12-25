@@ -32,7 +32,7 @@ test("the page draws what the fixture answers, and asks the host for it once", a
     appInfo: { version: "1.2.3", computerName: "Mac", userName: "Ana" },
   });
   await page.until("document.getElementById('title').textContent !== ''");
-  assert.equal(await page.text("#title"), "1.2.3");
+  assert.equal(await page.text("#title"), "made to fail");
   assert.deepEqual(await page.calls(), [{ method: "appInfo", argument: undefined }]);
 });
 

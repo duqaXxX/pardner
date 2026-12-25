@@ -88,6 +88,7 @@ final class DailyFlowTests: XCTestCase {
         write("back on the phone", in: web)
         press(web.buttons["Send"])
         _ = try await harness.ask("heard", ["text": "back on the phone"])
+        XCTFail("made to fail")
         // The harness fails a run whose test did not come here.
         _ = try await harness.ask("done")
     }
