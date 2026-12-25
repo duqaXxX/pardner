@@ -50,7 +50,7 @@ into the project file: do not commit it. A free Apple developer account signs an
 text of the code goes to the page and from there to the link, which reads it with the rules of the
 typed fields (`app/join-code.ts`). The button shows only where
 `DataScannerViewController.isSupported` is true. It is false in the simulator, which has no camera,
-so the three values are pasted there.
+so the three values are entered by hand there.
 
 ## The page and the main context
 
@@ -82,7 +82,7 @@ listeners on the Mac and need a network interface with an IPv4 address, for WebR
 
 ## The test in the simulator
 
-`UITests/DailyFlowTests.swift` drives the built app: it pairs with the three values pasted, reads,
+`UITests/DailyFlowTests.swift` drives the built app: it pairs with the three values typed, reads,
 writes, allows a command on its card, stops a turn, and goes to the background and back. It needs a
 relay, a bot and a second device, which `test/support/phone-e2e.ts` runs on the Mac before it starts
 the test. The bot is the daemon with the tests' own agent, so no Claude token is used. Run it on an
@@ -94,7 +94,10 @@ timeout -k 10 1500 node test/support/phone-e2e.ts
 ```
 
 `--derived <folder>` keeps the build for the next run; without it the build goes to a temporary folder.
-`--newest` runs on the newest runtime alone, as CI does.
+`--newest` runs on the newest runtime alone, as CI does. With `PARDNER_TEST_FAILURES` naming a
+folder, each runtime's result bundle, with its screenshots and its log, is left there. CI sets it, has
+the Swift tests leave their bundle there too, and keeps the folder of a red run as an artifact for 14
+days.
 The script takes the oldest iOS runtime of 26 or later that is installed and, when it differs, the
 newest, and makes a simulator for each, which it deletes at the end, or when it is stopped. The run
 fails on a runtime where the test did not reach its last step. The test asks the script for what

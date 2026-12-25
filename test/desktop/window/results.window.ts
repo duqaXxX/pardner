@@ -108,8 +108,9 @@ async function answer(words: string, over: Answer = {}) {
 async function list(text = "alpha", words = text, over: Answer & { empty?: boolean } = {}) {
   await find();
   await focusOn(page, await barInput(page));
-  await page.type(text);
+  // Read before the text: on a slow runner the run starts, 250 ms after the last key, before `type` has answered.
   const before = (await opens()).length;
+  await page.type(text);
   await waitFor("the run's batch", async () => (await opens()).length > before);
   await answer(words, over);
   await page.until(

@@ -2,7 +2,7 @@ import { BrowserWindow } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { anyChannel } from "../any-channel.ts";
-import { appWindows } from "../app-windows.ts";
+import { appWindows, pairWindows } from "../app-windows.ts";
 import { ask, draftOf, typed } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
 
@@ -26,6 +26,8 @@ const asking = (place: object = CHANNEL, bot = BOT) =>
  */
 export default async function (running: Running) {
   const main = running.window;
+  // A Mac with no pairing drops its drafts as the link's first phase says so, which may come after they are written.
+  await pairWindows(running);
   await anyChannel();
   await ask(main, opening({ kind: "composer", channel: ID, panel: false }));
   const composer = appWindows(running).find((w) => w !== main) as BrowserWindow;

@@ -245,5 +245,5 @@ export function addChannel(s: Scene, nonce: Uint8Array, by: "first" | "bot" = "f
     s.wire.put(3, e);
     return { id: logged.id, key: e.key };
   };
-  return { id, epoch };
+  return { id, epoch, epochs };
 }

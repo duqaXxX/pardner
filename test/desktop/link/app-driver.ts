@@ -8,12 +8,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { tempDirSync } from "../../support/temp.ts";
+import { drive } from "../window/driver-sender.ts";
 import { literal } from "../window/page-driver.ts";
 import { startScenario } from "../window/run.ts";
-import { decode, encode } from "../window/wire.ts";
+import { REPLY } from "../window/wire.ts";
 import { pageSide, RECORD } from "./page-side.ts";
-
-const REPLY = "@@driver ";
 
 export interface Notices {
   /** The times a press brought the app forward. */
@@ -44,44 +43,13 @@ export function openApp(t: TestContext, userData?: string) {
     userData,
     limitMs: 600_000,
   });
-  const { child, done } = run;
+  const { child } = run;
   t.after(() => {
     try {
       process.kill(-(child.pid as number), "SIGKILL");
     } catch {}
   });
-  child.stdin?.on("error", () => {}); // the process is gone: `ended` answers the command that wrote
-  child.stdout?.setEncoding("utf8");
-  const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
-  let buffer = "";
-  child.stdout?.on("data", (chunk) => {
-    const lines = (buffer + chunk).split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.startsWith(REPLY)) continue;
-      const { id, value, error } = decode(line.slice(REPLY.length)) as {
-        id: number;
-        value?: unknown;
-        error?: string;
-      };
-      if (error === undefined) pending.get(id)?.resolve(value);
-      else pending.get(id)?.reject(new Error(error));
-      pending.delete(id);
-    }
-  });
-  let over: Error | undefined;
-  const ended = done.then((outcome) => {
-    over = new Error(`the app ended: ${JSON.stringify(outcome.result)}`);
-    for (const { reject } of pending.values()) reject(over);
-    return outcome;
-  });
-  let last = 0;
-  const send = <T>(op: string, args?: unknown) =>
-    new Promise<T>((resolve, reject) => {
-      if (over !== undefined) return reject(over);
-      pending.set(++last, { resolve: resolve as (value: unknown) => void, reject });
-      child.stdin?.write(`${encode({ id: last, op, args })}\n`);
-    });
+  const { send, ended } = drive(run, "app");
 
   const page = pageSide(<T>(expression: string) => send<T>("eval", expression));
   return {

@@ -708,7 +708,7 @@ test("going to the sessions board while pages load ends the opening: the channel
   assert.equal(await atEnd(), true, "the channel stays at its end");
 });
 
-test("with motion allowed the mark is an animation of the row, and under Reduce Motion a tint that does not fade until the mark goes", async () => {
+test("with motion allowed the mark is an animation of the row, and under Reduce Motion a tint that does not fade until the mark goes", async (t) => {
   await ready();
   await clickCard(75);
   await marking(75);
@@ -719,20 +719,19 @@ test("with motion allowed the mark is an animation of the row, and under Reduce 
   );
   const still = page;
   page = await openPage({ switches: ["--force-prefers-no-reduced-motion"] });
-  try {
-    await ready();
-    await clickCard(75);
-    await waitFor("the animation", async () => (await geometry(75))?.animation === "pd-found");
-    const colours = await page.eval<string[]>(
-      `[...document.querySelector('[data-row="${key(75)}"]').getAnimations()].flatMap((a) => a.effect.getKeyframes().map((k) => String(k.backgroundColor)))`,
-    );
-    assert.notEqual(colours[0], CLEAR, "it starts tinted");
-    assert.equal(colours.at(-1), CLEAR, "and ends clear");
-  } finally {
+  t.after(async () => {
     const motion = page;
     page = still;
     await motion.close();
-  }
+  });
+  await ready();
+  await clickCard(75);
+  await waitFor("the animation", async () => (await geometry(75))?.animation === "pd-found");
+  const colours = await page.eval<string[]>(
+    `[...document.querySelector('[data-row="${key(75)}"]').getAnimations()].flatMap((a) => a.effect.getKeyframes().map((k) => String(k.backgroundColor)))`,
+  );
+  assert.notEqual(colours[0], CLEAR, "it starts tinted");
+  assert.equal(colours.at(-1), CLEAR, "and ends clear");
 });
 
 test("under Reduce Motion the marked row shows its tint with the pointer over it", async () => {

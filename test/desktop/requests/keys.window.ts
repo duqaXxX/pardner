@@ -365,16 +365,13 @@ const at = (selector: string, dx?: number): Promise<At> =>
 const word = () => at(`${CARD} .pd-card-lines`, 12);
 
 /**
- * A press and its release; resolves once the page has heard the release. The two come back to back, or with `held` as from a hand, with
- * the page drawn between them: what a press leaves for later has run by the release in the one order and not in the other.
+ * A press and its release. The two come back to back, or with `held` as from a hand: what a press leaves for later has run by the
+ * release in the second order and not in the first.
  */
-async function press(where: At, options: Parameters<Page["mouse"]>[3] = {}, held = false) {
-  const before = await page.eval<number>("window.__released");
+async function press(where: At, options: Parameters<Page["click"]>[1] = {}, held = false) {
+  if (!held) return await page.click(where, options);
   await page.mouse("down", where.x, where.y, options);
-  if (held) await frames(page);
   await page.mouse("up", where.x, where.y, options);
-  await page.until(`window.__released > ${before}`);
-  await frames(page);
 }
 
 /** A drag of the primary button, left held: `release` ends it. */
@@ -385,12 +382,7 @@ async function drag(from: At, to: At) {
   await page.mouse("move", to.x, to.y);
   await page.until(`String(getSelection()) !== ""`);
 }
-async function release(where: At) {
-  const before = await page.eval<number>("window.__released");
-  await page.mouse("up", where.x, where.y);
-  await page.until(`window.__released > ${before}`);
-  await frames(page);
-}
+const release = (where: At) => page.mouse("up", where.x, where.y);
 
 const series = async (where: At, count: number, held = false) => {
   for (let clicks = 1; clicks <= count; clicks++) await press(where, { clicks }, held);
@@ -400,9 +392,6 @@ const series = async (where: At, count: number, held = false) => {
 async function pointed(request: unknown = bash(COMMAND)) {
   await page.resize(1200, 800);
   await card(request);
-  await page.eval(
-    `void (window.__released = 0, addEventListener("pointerup", () => window.__released++, true))`,
-  );
 }
 
 const inCard = () =>

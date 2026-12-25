@@ -22,8 +22,14 @@ import { type FieldValue, fieldDraft } from "../../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../../src/protocol/frames.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
 import { spaceNonce } from "../../../src/protocol/member-log.ts";
-import { type MessageHeader, type Reference, sealMessage } from "../../../src/protocol/messages.ts";
-import type { Bytes } from "../../../src/protocol/platform.ts";
+import {
+  decodeMessage,
+  type MessageHeader,
+  messageChecker,
+  type Reference,
+  sealMessage,
+} from "../../../src/protocol/messages.ts";
+import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
 import { rig } from "../../protocol/app-link-rig.ts";
 import { addChannel, historySeal, scene } from "../../protocol/reading-world.ts";
 import { platform } from "../../relay/support.ts";
@@ -54,8 +60,8 @@ export function world() {
   const app = s.alice.first;
   const bot = s.bot;
   const channels = [
-    { id: s.channel, epoch: { id: first.id, key: first.key } },
-    { id: other.id, epoch: other.epoch() },
+    { id: s.channel, epochs: s.epochs, epoch: { id: first.id, key: first.key } },
+    { id: other.id, epochs: other.epochs, epoch: other.epoch() },
   ];
   let counter = 0;
   let locked: { epoch: Bytes; key: Bytes } | undefined;
@@ -334,29 +340,82 @@ export function rowOf(channel: Channel | undefined, root: Reference): Session | 
 }
 
 /** The wire up to `upTo` items read whole by another run of the app, every page asked. */
-export function wholeOf(w: World, upTo = w.s.wire.items.length) {
+export function wholeOf(w: World, upTo = w.s.wire.items.length, on?: Platform) {
   const wire = Object.assign(Object.create(Object.getPrototypeOf(w.s.wire)), w.s.wire, {
     items: w.s.wire.items.slice(0, upTo),
   });
-  const fx = rig({ ...w.s, wire }, {}, w.app).connect(0, 0);
+  const fx = rig({ ...w.s, wire }, {}, w.app, on).connect(0, 0);
   const views = viewsOf(fx);
   const positions = new Map<number, string>();
   for (const v of views)
     if (v.do === "message") positions.set(v.position, idOf({ device: v.sender, name: v.name }));
-  for (const v of views)
-    if (v.do === "deletion") {
-      const gone = new Set(v.covered.map(idOf));
-      for (const [p, ref] of positions) if (gone.has(ref)) positions.delete(p);
-    }
+  const gone = new Set(views.flatMap((v) => (v.do === "deletion" ? v.covered.map(idOf) : [])));
+  for (const [p, ref] of positions) if (gone.has(ref)) positions.delete(p);
   const reading = takeViews(emptyFor(w), views);
   const channel = (c: number) =>
     reading.channels.get(toHex((w.channels[c] as World["channels"][number]).id));
   return {
     reading,
     positions: new Set(positions.keys()),
+    /** The names a deletion covers. */
+    gone,
     channel,
     row: (root: Reference, c = 0) => rowOf(channel(c), root),
     waiting: () => waitingTotal(reading),
+  };
+}
+
+/** A platform that checks each signature once: the verdict goes by the key, the message and the signature alone. */
+function verifyingOnce(): Platform {
+  const verdicts = new Map<string, boolean>();
+  return Object.assign(Object.create(platform), {
+    verify(key: Bytes, message: Bytes, signature: Bytes): boolean {
+      // The key and the signature have one length each, so the three cannot run into one another.
+      const at = Buffer.concat([key, signature, message]).toString("latin1");
+      const verdict = verdicts.get(at) ?? platform.verify(key, message, signature);
+      verdicts.set(at, verdict);
+      return verdict;
+    },
+  });
+}
+
+/**
+ * `wholeOf` of a wire that only grows, read again when its prefix or the seals moved: `upTo` never goes back from one call to the next.
+ * `holds` says whether it has the message at `position`. It asks no new reading for one the last reading lacked that no longer prefix can
+ * bring: one a deletion read covers, as the deletion stays on the wire, and one the message check refuses, which goes by the signed bytes
+ * and the logs alone. Any other absent message may still come, with the root or the key it waits for, so it is read again.
+ */
+export function wholeReadings(w: World) {
+  let last: ReturnType<typeof wholeOf> | undefined;
+  let lastAt = "";
+  let lastUpTo = 0;
+  const known = new Map<number, { name: string; refused: boolean }>();
+  const on = verifyingOnce();
+  const read = (upTo: number) => {
+    const at = `${upTo} ${w.s.wire.seals.length}`;
+    if (at !== lastAt) [last, lastAt, lastUpTo] = [wholeOf(w, upTo, on), at, upTo];
+    return last as ReturnType<typeof wholeOf>;
+  };
+  const check = (position: number) => {
+    const { signed, sig } = w.s.wire.items[position] as World["s"]["wire"]["items"][number];
+    const m = decodeMessage(signed);
+    assert.ok(m.ok, "a message");
+    const h = m.value.header;
+    const channel = w.channels.find((c) => toHex(c.id) === toHex(h.channel));
+    assert.ok(channel, "of a channel of this world");
+    const verdict = messageChecker(platform, channel.epochs, [w.s.log], false)(signed, sig);
+    return { name: idOf({ device: h.sender, name: h.name }), refused: !verdict.ok };
+  };
+  return {
+    read,
+    holds(upTo: number, position: number): boolean {
+      if (last && position < lastUpTo && !last.positions.has(position)) {
+        const m = known.get(position) ?? check(position);
+        known.set(position, m);
+        if (m.refused || last.gone.has(m.name)) return false;
+      }
+      return read(upTo).positions.has(position);
+    },
   };
 }
 

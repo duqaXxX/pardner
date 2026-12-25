@@ -2,15 +2,18 @@
  * The main script of a test run: Electron runs it in place of `desktop/main/index.ts`, starts the
  * app the way the product does (with the options of the run), then hands the running app to a
  * scenario and writes what it returns. The run's settings come in `PARDNER_TEST_RUN`; the product's
- * entry reads no variable, so none of this reaches a release build.
+ * entry reads no variable, so none of this reaches a release build. With a folder for the evidence
+ * of failures (`failures.ts`), a scenario with no driver is captured as it ends: its test mostly
+ * asserts once the app has quit, and the folder is kept only when a test fails.
  */
 import childProcess from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, webContents } from "electron";
 import { type Options, start } from "../../../desktop/main/app.ts";
+import { beforeLimitMs, capture } from "./capture.ts";
 import { fakeNotifications, type Seed } from "./notification.ts";
 import { fakeAppearance, fakeTray } from "./tray.ts";
 
@@ -25,6 +28,8 @@ const run: {
    */
   limitMs?: number;
   holdReady?: boolean;
+  /** A driver's run, which its test's side captures. */
+  interactive?: boolean;
 } = JSON.parse(process.env.PARDNER_TEST_RUN ?? "{}");
 // The limit may pass while the app is still starting: the window's load then fails, and that failure
 // must not replace the limit's code.
@@ -34,6 +39,19 @@ if (run.limitMs !== undefined)
     overdue = true;
     app.exit(124);
   }, run.limitMs).unref();
+
+// One capture after the other, so that the app does not quit under one still running.
+let captured = Promise.resolve();
+function takeEvidence(): Promise<void> {
+  if (run.interactive) return captured;
+  const name = basename(run.scenario, ".ts");
+  const title = run.params === undefined ? name : `${name} ${JSON.stringify(run.params)}`;
+  captured = captured.then(() => capture(title, webContents.getAllWebContents()));
+  return captured;
+}
+// A scenario that hangs is captured while its app is still there: the caller's limit ends it.
+const early = run.limitMs === undefined ? undefined : beforeLimitMs(run.limitMs);
+const timer = early === undefined ? undefined : setTimeout(takeEvidence, early).unref();
 
 /**
  * What the app had when `ready` was over, in a run with `holdReady`: the app then waits until a
@@ -87,9 +105,13 @@ start({
       run.result,
       JSON.stringify((await scenario.default(started, run.params, held)) ?? null),
     );
+    clearTimeout(timer);
+    await takeEvidence();
     app.quit();
   })
-  .catch((error) => {
+  .catch(async (error) => {
     writeFileSync(run.result, JSON.stringify({ error: String(error) }));
+    clearTimeout(timer);
+    await takeEvidence();
     app.exit(overdue ? 124 : 1);
   });

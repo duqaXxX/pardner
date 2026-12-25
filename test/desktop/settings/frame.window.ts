@@ -119,26 +119,23 @@ test("the appearance is the one the settings say, and follows a change", async (
   assert.equal(await theme(), "light");
 });
 
-test("the app's own build serves the Settings page to the Settings window", async () => {
+test("the app's own build serves the Settings page to the Settings window", async (t) => {
   const app = await openPage();
-  try {
-    const content: Content = { kind: "settings" };
-    await app.load(
-      "index.html",
-      {
-        windowContent: content,
-        prefs: PREFS,
-        loginItem: "not-registered",
-        sync: undefined,
-        closeWindow: undefined,
-      },
-      { kind: "settings", content },
-    );
-    await shows(app, "General");
-    assert.equal(await app.eval("location.href"), "app://settings/index.html");
-    assert.equal(await app.style("nav", "width"), "210px", "its stylesheet is there");
-    assert.equal(await app.style("body", "font-size"), "14px");
-  } finally {
-    await app.close();
-  }
+  t.after(() => app.close());
+  const content: Content = { kind: "settings" };
+  await app.load(
+    "index.html",
+    {
+      windowContent: content,
+      prefs: PREFS,
+      loginItem: "not-registered",
+      sync: undefined,
+      closeWindow: undefined,
+    },
+    { kind: "settings", content },
+  );
+  await shows(app, "General");
+  assert.equal(await app.eval("location.href"), "app://settings/index.html");
+  assert.equal(await app.style("nav", "width"), "210px", "its stylesheet is there");
+  assert.equal(await app.style("body", "font-size"), "14px");
 });

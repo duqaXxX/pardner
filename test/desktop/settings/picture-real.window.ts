@@ -187,44 +187,41 @@ test("a photograph is a person's JPEG within the limit, and a bot's PNG over it"
   assert.ok(bot.length > 65_536 && bot.length <= 300_000, `${bot.length}`);
 });
 
-test("that avatar is drawn in a message and in a file's window", async () => {
+test("that avatar is drawn in a message and in a file's window", async (t) => {
   const avatar = new Uint8Array(Buffer.from(of("photo").data, "base64"));
   const page = await openPage({ pages: testPages() });
   const drawn = "document.querySelector('.pd-avatar img:not([hidden])')?.naturalWidth === 256";
-  try {
-    const message = readMessage(
-      messageView({ kind: 1, sender: BOT, to: ALICE, text: { markdown: "hi" } }),
-    );
-    assert.ok(message);
-    await draw(page, []);
-    await redraw(page, [
-      { is: "message", row: { message, name: "mini", bot: true, pictures: [avatar] } },
-    ]);
-    await page.until(drawn);
-    const held: Held = {
-      bytes: new TextEncoder().encode("hello"),
-      name: "report.txt",
-      sender: "Mini",
-      markName: "Mini",
-      isBot: true,
-      avatar,
-      line: "report.txt",
-    };
-    const id = "ab".repeat(32);
-    const content: Content = {
-      kind: "file",
-      channel: id,
-      thread: "",
-      bot: id,
-      source: { is: "sent", blob: id, name: "report.txt", size: 5, type: "text/plain", at: 1 },
-    };
-    await page.load(
-      "file.html",
-      { windowContent: content, windowHeld: held, prefs: PREFS, closeWindow: undefined },
-      { kind: "file", content },
-    );
-    await page.until(drawn);
-  } finally {
-    await page.close();
-  }
+  t.after(() => page.close());
+  const message = readMessage(
+    messageView({ kind: 1, sender: BOT, to: ALICE, text: { markdown: "hi" } }),
+  );
+  assert.ok(message);
+  await draw(page, []);
+  await redraw(page, [
+    { is: "message", row: { message, name: "mini", bot: true, pictures: [avatar] } },
+  ]);
+  await page.until(drawn);
+  const held: Held = {
+    bytes: new TextEncoder().encode("hello"),
+    name: "report.txt",
+    sender: "Mini",
+    markName: "Mini",
+    isBot: true,
+    avatar,
+    line: "report.txt",
+  };
+  const id = "ab".repeat(32);
+  const content: Content = {
+    kind: "file",
+    channel: id,
+    thread: "",
+    bot: id,
+    source: { is: "sent", blob: id, name: "report.txt", size: 5, type: "text/plain", at: 1 },
+  };
+  await page.load(
+    "file.html",
+    { windowContent: content, windowHeld: held, prefs: PREFS, closeWindow: undefined },
+    { kind: "file", content },
+  );
+  await page.until(drawn);
 });

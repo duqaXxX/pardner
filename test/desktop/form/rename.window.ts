@@ -254,20 +254,17 @@ test("a form drawn as a screen leaves by the screen's door once its act is done"
   assert.deepEqual(await asked(page, "fitWindow"), [], "a screen has its own size");
 });
 
-test("the app's own build serves the form's page to the form window", async () => {
+test("the app's own build serves the form's page to the form window", async (t) => {
   const app = await openPage();
-  try {
-    const content: Content = { kind: "form", form: channel };
-    await app.load(
-      "index.html",
-      { windowContent: content, fitWindow: undefined, sync: undefined, prefs: PREFS },
-      { kind: "form", content },
-    );
-    await app.until("document.querySelector('h1')?.textContent === 'Channel name'");
-    assert.equal(await app.eval("location.href"), "app://form/index.html");
-    assert.equal(await app.style("input", "padding-left"), "10px", "its stylesheet is there");
-    assert.equal(await app.style("body", "font-size"), "14px");
-  } finally {
-    await app.close();
-  }
+  t.after(() => app.close());
+  const content: Content = { kind: "form", form: channel };
+  await app.load(
+    "index.html",
+    { windowContent: content, fitWindow: undefined, sync: undefined, prefs: PREFS },
+    { kind: "form", content },
+  );
+  await app.until("document.querySelector('h1')?.textContent === 'Channel name'");
+  assert.equal(await app.eval("location.href"), "app://form/index.html");
+  assert.equal(await app.style("input", "padding-left"), "10px", "its stylesheet is there");
+  assert.equal(await app.style("body", "font-size"), "14px");
 });

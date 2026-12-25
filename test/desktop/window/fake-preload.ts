@@ -25,8 +25,24 @@ for (const [name, method] of Object.entries(methods))
       : answer;
   };
 
+// This file is typed without the DOM's names, as the main process's are.
+const page = globalThis as unknown as {
+  addEventListener(
+    type: string,
+    listener: (event: { isTrusted: boolean }) => void,
+    options: object,
+  ): void;
+  requestAnimationFrame(run: () => void): void;
+};
+
 // An operation is answered once the page has it, so that the driver knows what the page has seen.
 ipcRenderer.on("driver:op", (_event, id: number, op: string, data: unknown) => {
+  // What follows an input: the page's animation frame callbacks have run in this frame, and a timer queued in it runs after those the
+  // page's listeners set with no delay. The preload's own timers, which no page replaces.
+  if (op === "settle")
+    return void page.requestAnimationFrame(() =>
+      setTimeout(() => ipcRenderer.send("driver:done", id, null)),
+    );
   if (op === "set") fake.set(data as Fixtures);
   if (op === "hold") held.set(data as string, []);
   if (op === "release") {
@@ -42,14 +58,6 @@ ipcRenderer.on("driver:op", (_event, id: number, op: string, data: unknown) => {
 
 // `sendInputEvent` returns before the page has the event: the driver waits for these. Added by the
 // preload, so first on `window`, where no listener of the page can stop an event before it.
-// This file is typed without the DOM's names, as the main process's are.
-const page = globalThis as unknown as {
-  addEventListener(
-    type: string,
-    listener: (event: { isTrusted: boolean }) => void,
-    options: object,
-  ): void;
-};
 for (const type of [
   "keydown",
   "keyup",

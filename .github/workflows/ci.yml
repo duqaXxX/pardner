@@ -1,7 +1,7 @@
 # Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
 # below). The jobs are kept separate: a leak is not a reason to stop reporting a broken test, nor the
 # reverse, so a red check names what broke. The tests run on macOS alone, the one system the daemon
-# supports, as five jobs at once and a sixth, `Tests (macOS)`, that reports their result; lint and
+# supports, as five macOS jobs at once, and `Tests (macOS)` reports their result from Linux; lint and
 # types run on Linux, which claims no support. The main ruleset requires three checks by name:
 # `Sensitive-data scan`, `Types and lint` and `Tests (macOS)`.
 name: CI
@@ -75,10 +75,12 @@ jobs:
       # suite (the macOS test jobs below).
       - run: npm run typecheck
 
-  # The unit tests, on macOS alone. They start no Claude Code process and open no connection. They run as four jobs
-  # at once, so that a pull request waits for the slowest of them and not for their sum (28 min 49 s in
-  # series, 2026-12-11: 10 min, 13.5 min and 4 min, before the run on the Node floor was added). Each installs
-  # and fetches Electron for itself.
+  # The unit tests, on macOS alone. They start no Claude Code process and open no connection. The test jobs run at
+  # once, so that a pull request waits for the slowest of them and not for their sum (28 min 49 s in
+  # series, 2026-12-11: 10 min, 13.5 min and 4 min, before the run on the Node floor was added). There are five,
+  # as many macOS jobs as GitHub runs at once (docs.github.com, Actions limits): a sixth waited about six minutes
+  # for a place (2026-12-24). A pull request that changes Swift has CodeQL's macOS job too. Each installs and
+  # fetches Electron for itself.
   node-tests:
     name: Node tests (macOS)
     runs-on: macos-latest
@@ -96,12 +98,19 @@ jobs:
       - run: npm run electron:fetch
       - run: npm test
 
-  # The Electron app in real hidden windows, and its packed sets. The `.test.ts` files of `test/desktop/` are left to
-  # `node-tests` (`npm test` runs them). The limit leaves room for a slow hosted runner: the step has taken from 2 to
-  # over 10 minutes (2026-12-09, with those files in it; 10 min 55 s for the whole job on 2026-12-11).
+  # The Electron app in real hidden windows, and its packed sets, in two halves: `--test-shard` takes every second
+  # file, so each window file, the packed apps' included, runs in one. The `.test.ts` files of `test/desktop/` are
+  # left to `node-tests` (`npm test` runs them). The limit leaves room for a slow hosted runner: the window files in
+  # one job took 1005 s on 2026-12-24, and by the files' times there the halves of that day's files hold about 45%
+  # and 55% of that.
   desktop-tests:
-    name: Desktop tests (macOS)
+    name: Desktop tests ${{ matrix.shard }}/2 (macOS)
     runs-on: macos-latest
+    strategy:
+      # A red half does not cancel the other, so that one run shows every failure.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,30 +121,28 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run electron:fetch
-      - run: npm run test:desktop -- --windows-only
+      - run: npm run test:desktop -- --windows-only --test-shard="$SHARD/2"
         timeout-minutes: 30
-
-  # The protocol, platform and relay tests a second time, on the Node that Electron ships.
-  electron-node-tests:
-    name: Electron Node tests (macOS)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          SHARD: ${{ matrix.shard }}
+          PARDNER_TEST_FAILURES: ${{ runner.temp }}/test-failures
+      # A red run leaves what the app showed (CONTRIBUTING.md, `PARDNER_TEST_FAILURES`). A failure before any test
+      # leaves no folder, and the action then warns and goes on. An artifact's name is taken once in a run, so a job
+      # started again gives its own.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm run electron:fetch
-      - run: npm run test:electron-node
-        timeout-minutes: 15
+          name: desktop-tests-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test-failures
+          retention-days: 14
 
-  # The unit tests a second time, on the floor `engines.node` names (`.node-version-floor`): the project's Node is
-  # `.node-version`, and nothing else runs the suite on the oldest Node the package says it supports.
-  node-floor-tests:
-    name: Node floor tests (macOS)
+  # Two runs in one job, to keep to five. First the unit tests a second time, on the floor `engines.node` names
+  # (`.node-version-floor`): the project's Node is `.node-version`, and nothing else runs the suite on the oldest
+  # Node the package says it supports. Then the protocol, platform and relay tests on the Node that Electron ships:
+  # `test:electron-node` starts Electron's own Node for them, and the job's Node, the floor here, runs only the
+  # script that starts it.
+  other-node-tests:
+    name: Other Node tests (macOS)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,6 +162,10 @@ jobs:
         timeout-minutes: 30
         env:
           PARDNER_TEST_SKIP_DIRS: desktop
+      # Even when the floor's run failed, so that one red does not hide the other.
+      - run: npm run test:electron-node
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
 
   # The iPhone app (`ios/`): built for a device, unsigned, then its Swift tests on the Mac and its XCUITest in a
   # simulator, against a relay, a bot and a second device on the runner (`test/support/phone-e2e.ts`). `macos-26` is
@@ -178,21 +189,33 @@ jobs:
       - run: ios/build.sh -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios-release" CODE_SIGNING_ALLOWED=NO
         timeout-minutes: 15
       # `xcodebuild` hands a `TEST_RUNNER_` variable to the tests, which run Node.
-      - run: TEST_RUNNER_PARDNER_NODE="$(command -v node)" xcodebuild test -project ios/Pardner.xcodeproj -scheme PardnerTests -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/ios-mac"
+      - run: TEST_RUNNER_PARDNER_NODE="$(command -v node)" xcodebuild test -project ios/Pardner.xcodeproj -scheme PardnerTests -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/ios-mac" -resultBundlePath "$PARDNER_TEST_FAILURES/PardnerTests.xcresult"
         timeout-minutes: 20
+        env:
+          PARDNER_TEST_FAILURES: ${{ runner.temp }}/test-failures
       - run: node test/support/phone-e2e.ts --newest --derived "$RUNNER_TEMP/ios-e2e"
         timeout-minutes: 45
+        env:
+          PARDNER_TEST_FAILURES: ${{ runner.temp }}/test-failures
       # The Release build holds no software key store; the XCUITest's Debug build shows that the check finds one.
       - run: sh .github/scripts/check-ios-release.sh "$RUNNER_TEMP/ios-release/Build/Products/Release-iphoneos/Pardner.app" "$RUNNER_TEMP/ios-e2e/Build/Products/Debug-iphonesimulator/Pardner.app"
         timeout-minutes: 5
+      # A red run leaves what the app showed: the two runs' result bundles. A failure before any test leaves no
+      # folder, and the action then warns and goes on.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-tests-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test-failures
+          retention-days: 14
 
   # The required check of the main ruleset keeps its name, `Tests (macOS)`, so that the ruleset needs no change; this job
-  # runs nothing and is the one place that says whether the five above passed. `if: always()` is what keeps it
+  # runs nothing and is the one place that says whether the macOS jobs above passed. `if: always()` is what keeps it
   # from being skipped when one of them fails: a skipped required check counts as passing. Anything but `success`
-  # (failed, cancelled, skipped) fails it.
+  # (failed, cancelled, skipped) fails it, and `desktop-tests` with one red half is `failure`.
   tests-result:
     name: Tests (macOS)
-    needs: [node-tests, desktop-tests, electron-node-tests, node-floor-tests, ios-tests]
+    needs: [node-tests, desktop-tests, other-node-tests, ios-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:

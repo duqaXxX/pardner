@@ -138,25 +138,22 @@ test("the dot says, after its word, that the relay asks a newer app, in the wait
   await dotColour(page, "side-light-on");
 });
 
-test("the dot says that the relay is too old without the backticks of the command", async () => {
+test("the dot says that the relay is too old without the backticks of the command", async (t) => {
   const linked = await openPage({ pages: testPages() });
-  try {
-    await linked.load("side.html", FIXTURES);
-    await linked.until("document.querySelector('#root > *') !== null");
-    await paired(linked);
-    await told(linked, { version: "0.15.0" });
-    await linked.emit("link:light", "connected");
-    await dotSays(
-      linked,
-      "Connected. This app needs the relay at 0.16.0 or later, and the relay is 0.15.0, so they cannot work together. Update the relay, by whoever runs it, by hand: pardner update on its machine.",
-    );
-    assert.equal(
-      await linked.style(".pd-bar-dot", "background-color"),
-      await computed(linked, "color", "var(--color-side-light-wait)"),
-    );
-  } finally {
-    await linked.close();
-  }
+  t.after(() => linked.close());
+  await linked.load("side.html", FIXTURES);
+  await linked.until("document.querySelector('#root > *') !== null");
+  await paired(linked);
+  await told(linked, { version: "0.15.0" });
+  await linked.emit("link:light", "connected");
+  await dotSays(
+    linked,
+    "Connected. This app needs the relay at 0.16.0 or later, and the relay is 0.15.0, so they cannot work together. Update the relay, by whoever runs it, by hand: pardner update on its machine.",
+  );
+  assert.equal(
+    await linked.style(".pd-bar-dot", "background-color"),
+    await computed(linked, "color", "var(--color-side-light-wait)"),
+  );
 });
 
 test("the bar moves the window, and the logo group with its tooltip takes the pointer", async () => {

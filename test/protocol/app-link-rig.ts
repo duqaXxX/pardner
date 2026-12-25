@@ -23,13 +23,13 @@ import { receivingOf, type Scene } from "./reading-world.ts";
 export const BINDING = fill(9);
 
 /** `app` (the scene's bot unless told) as the app's device: the platform holds its keys under the app's two names. */
-export function deviceOf(s: Scene, app: Keyed = s.bot): Platform {
+export function deviceOf(s: Scene, app: Keyed = s.bot, on: Platform = platform): Platform {
   const names: Record<string, string> = { [SIGN]: app.sign, [RECEIVE]: receivingOf(app) };
-  return Object.assign(Object.create(platform), {
-    sign: (n: string, m: Bytes) => platform.sign(names[n] ?? n, m),
-    publicKey: (n: string) => platform.publicKey(names[n] ?? n),
+  return Object.assign(Object.create(on), {
+    sign: (n: string, m: Bytes) => on.sign(names[n] ?? n, m),
+    publicKey: (n: string) => on.publicKey(names[n] ?? n),
     hpkeOpen: (n: string, ...rest: [Bytes, Bytes, Bytes, Bytes]) =>
-      platform.hpkeOpen(names[n] ?? n, ...rest),
+      on.hpkeOpen(names[n] ?? n, ...rest),
   });
 }
 
@@ -53,8 +53,13 @@ export const getsOf = (fx: AppEffect[]): Get[] =>
  * them (`answering(false)` leaves the `get`s to the test and `serve`, and pages nothing). `write` answers each `persist` (true unless told
  * otherwise) and records it.
  */
-export function rig(s: Scene, over: Partial<AppLinkOptions> = {}, app: Keyed = s.bot) {
-  const link = appLink(deviceOf(s, app), {
+export function rig(
+  s: Scene,
+  over: Partial<AppLinkOptions> = {},
+  app: Keyed = s.bot,
+  on: Platform = platform,
+) {
+  const link = appLink(deviceOf(s, app, on), {
     relay: s.wire.key.keys.signing,
     person: s.alice.id,
     signing: app.keys.signing,

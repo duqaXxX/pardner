@@ -17,10 +17,10 @@ final class DailyFlowTests: XCTestCase {
         app.launch()
         let web = app.webViews.firstMatch
 
-        // Pair: the three values pasted, the other device adds the phone.
+        // Pair: the three values typed, the other device adds the phone.
         press(web.buttons["I already use Pardner on another device"])
         for (label, key) in [("Relay address", "address"), ("Relay public key", "relayKey"), ("Person id", "person")] {
-            paste(try XCTUnwrap(join[key]), into: web.textFields[label], of: app)
+            fill(web.textFields[label], with: try XCTUnwrap(join[key]))
         }
         press(web.buttons["Join with these values"])
         let pairing = web.textViews["Pairing string"]
@@ -43,8 +43,8 @@ final class DailyFlowTests: XCTestCase {
         need(web.staticTexts["hello from the phone"].firstMatch)
         _ = try await harness.ask("heard", ["text": "hello from the phone"])
 
-        // A new thread with a prompt to the bot, which asks to run a command.
-        press(web.textViews.firstMatch)
+        // A new thread with a prompt to the bot, which asks to run a command. The composer keeps its caret after Send,
+        // and a tap on a focused field opens the system's edit menu: the button is pressed with no tap on the field.
         press(web.buttons["Mention a bot"])
         // The channel's one bot: its name is the account's on the machine that runs it.
         press(web.otherElements["Bots"].otherElements.firstMatch)
@@ -112,31 +112,38 @@ final class DailyFlowTests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: Self.patience), .completed, "not to be pressed: \(element)", file: file, line: line)
         element.tap()
+        stopAtAFailure(file: file, line: line)
+    }
+
+    /// Ends a test that went on with a failure on record. An accessibility call that timed out in a tap is recorded
+    /// without ending the test, whatever `continueAfterFailure` says (GitHub's runner, 2026-12-25), and the steps after
+    /// it wait in vain.
+    @MainActor
+    private func stopAtAFailure(file: StaticString, line: UInt) {
+        XCTAssertEqual(testRun?.totalFailureCount, 0, "the failure above did not end the test", file: file, line: line)
     }
 
     /// Types `text` in the composer's field.
     @MainActor
     private func write(_ text: String, in web: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let field = web.textViews.firstMatch
-        press(field, file: file, line: line)
-        field.typeText(text)
+        enter(text, into: web.textViews.firstMatch, file: file, line: line)
     }
 
-    /// Pastes `text` into `field` with the system's edit menu. The pasteboard is the simulator's, which
-    /// the run makes and deletes.
+    /// Types `text` in `field` and waits until the field holds it whole. Typed, with no paste: the system's edit
+    /// menu takes a long press, which a slow simulator may not answer, and no code of the app is on this path.
     @MainActor
-    private func paste(_ text: String, into field: XCUIElement, of app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        UIPasteboard.general.string = text
-        press(field, file: file, line: line)
-        let item = app.menuItems["Paste"]
-        // A press on a field with the keyboard can close the menu as well as open it.
-        for _ in 0..<5 where !item.exists {
-            field.press(forDuration: 1.2)
-            _ = item.waitForExistence(timeout: 3)
-        }
-        press(item, file: file, line: line)
+    private func fill(_ field: XCUIElement, with text: String, file: StaticString = #filePath, line: UInt = #line) {
+        enter(text, into: field, file: file, line: line)
         let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: Self.patience), .completed, "not pasted into \(field)", file: file, line: line)
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: Self.patience), .completed, "not typed into \(field)", file: file, line: line)
+    }
+
+    /// Taps `field` and types `text` at its caret.
+    @MainActor
+    private func enter(_ text: String, into field: XCUIElement, file: StaticString, line: UInt) {
+        press(field, file: file, line: line)
+        field.typeText(text)
+        stopAtAFailure(file: file, line: line)
     }
 }
 

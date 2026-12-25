@@ -8,7 +8,8 @@
  * It runs on the oldest iOS runtime installed that the app supports and, when it differs, the
  * newest, or with `--newest` on the newest alone, each in a simulator it makes and deletes. The test asks this process for what happens off
  * the phone, at the address in `PARDNER_E2E`. Exit 0 when the test reached its last step and passed
- * on each runtime, and what the run started was ended. Run it under `timeout -k 10 1500`.
+ * on each runtime, and what the run started was ended. Run it under `timeout -k 10 1500`. With
+ * `PARDNER_TEST_FAILURES` set, each runtime's result bundle is left in that folder.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -22,6 +23,7 @@ import { buildResources } from "../../ios/build-resources.ts";
 import { pair } from "../../src/chat/relay/pairing.ts";
 import { fromHex } from "../../src/protocol/bytes.ts";
 import { daemon, until, world } from "../relay/bot-rig.ts";
+import { resultBundle } from "./failures.ts";
 import { macLink } from "./mac-link.ts";
 import { RelayProcess } from "./scripted-device/relay-process.ts";
 import { tempDirSync } from "./temp.ts";
@@ -369,6 +371,7 @@ async function main() {
           "YES",
           "-maximum-test-execution-time-allowance",
           "600",
+          ...resultBundle(`iOS-${runtime.version}`),
         ],
         900,
         { show: true },

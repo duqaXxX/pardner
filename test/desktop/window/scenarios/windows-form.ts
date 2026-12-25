@@ -1,7 +1,7 @@
 import { BrowserWindow } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { appWindows } from "../app-windows.ts";
+import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, ID } from "../contents.ts";
 import { ask, draftOf, typed } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
@@ -41,6 +41,8 @@ const released = async (window: BrowserWindow) => {
  */
 export default async function (running: Running) {
   const main = running.window;
+  // A Mac with no pairing drops its drafts as the link's first phase says so, which may come after they are written.
+  await pairWindows(running);
   await ask(main, opening(CONTENT.composer as Content));
   const composer = appWindows(running).find((w) => w !== main) as BrowserWindow;
   await typed(composer, "do it", BOT);

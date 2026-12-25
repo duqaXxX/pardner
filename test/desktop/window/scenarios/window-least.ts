@@ -15,6 +15,8 @@ export default function (running: Running) {
   window.setContentSize(wide, high);
   window.setContentSize(100000, 100000);
   const [largeWide = 0] = size();
+  // Left so large, an image of the page taken for the evidence would end the graphics process.
+  window.setContentSize(wide, high);
   return {
     first: [wide, high],
     byContentSize,
@@ -22,5 +24,6 @@ export default function (running: Running) {
     byBounds,
     // Not a limit: a window may be as large as the screen lets it be.
     stillResizable: largeWide > wide,
+    last: size(),
   };
 }

@@ -12,7 +12,7 @@
  *   await page.load("index.html", fixtures, { kind: "file", content });  // a page of another kind, with its content
  *   await page.set({ prefs: {...} });          // change answers; `emit("prefs:changed", p)` pushes an event
  *   await page.hold("printWindow");            // the method's calls wait for `release("printWindow")`
- *   await page.click("#send");                 // real mouse events at the element's centre
+ *   await page.click("#send");                 // real mouse events at the element's centre; an input resolves once its effect has run
  *   await page.type("hello");                  // real key events; `press("Enter")` for a key's own handlers
  *   await page.selectAll();                    // Edit > Select All: a Command-A sent as a key event selects nothing
  *   await page.history("undo");                // Edit > Undo on the page's native history (`webContents.undo`)
@@ -22,16 +22,17 @@
  *   await page.calls();                        // what the page asked of `window.host`, in order
  *   await page.close();                        // ends the process; throws if it did not end cleanly
  *
- * Open it in `before` and close it in `after`: a test that fails and never closes leaves the window's
- * process running until the run's limit (600 s), which holds the test process.
+ * Open it in `before` and close it in `after`, or in `t.after` for one test's own page, never in a `finally`: the evidence of a
+ * failed test (`driver-sender.ts`) is taken after its body, and a test that fails and never closes leaves the window's process
+ * running until the run's limit (600 s), which holds the test process.
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { Events } from "../../../app/host-interface.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import type { Call, Emitted, Fixtures, PageWindow } from "../fake-host.ts";
+import { drive } from "./driver-sender.ts";
 import { type Outcome, startScenario } from "./run.ts";
-import { decode, encode } from "./wire.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 let built: string | undefined;
@@ -97,8 +98,14 @@ export interface Page {
   text(selector: string): Promise<string>;
   /** The computed value of a CSS property of the first element that `selector` names. */
   style(selector: string, property: string): Promise<string>;
-  /** A real click at the centre of the first element that `selector` names, scrolled into view first. */
-  click(selector: string): Promise<void>;
+  /**
+   * A real click at the centre of the first element that `target` names, scrolled into view first, or at a point. The release is sent
+   * with the press, before the page has run what the press deferred; a `mouse` down and up have that run between them.
+   */
+  click(
+    target: string | { x: number; y: number },
+    options?: { clicks?: number; button?: "left" | "right"; shift?: boolean; control?: boolean },
+  ): Promise<void>;
   type(text: string): Promise<void>;
   /** The Edit menu's Select All (`webContents.selectAll`): a Command-A sent as a key event selects nothing. */
   selectAll(): Promise<void>;
@@ -117,8 +124,10 @@ export interface Page {
    * down (`none` is a move after a release the page never heard), the held one by default. `shift` holds Shift,
    * and `control` Control, for a press and its release.
    *
-   * A command resolves once the page has had its event. `scrollBar` is a move that drags a native scroll bar's
-   * thumb: the page has no event of it, so the command does not wait.
+   * An input command (this one, `click`, `type`, `press`, `keys`, `wheel`, and a `resize` that changes the size) resolves once the page
+   * has had its event and has run what its listeners deferred with no delay (a timer, a message, an animation frame); what it does later
+   * than that is waited for by the case. `scrollBar` is a move that drags a native scroll bar's thumb: the page has no event of it to
+   * wait for.
    */
   mouse(
     type: "move" | "down" | "up",
@@ -141,51 +150,30 @@ export interface Page {
 
 /** Starts the driver's process and its window; `pages` is the built folder the scheme serves. */
 export async function openPage(
-  options: { pages?: string; answerMs?: number; binary?: string; switches?: string[] } = {},
+  options: {
+    pages?: string;
+    answerMs?: number;
+    /** How long any command may take, in place of the loop's 120 s: the driver's own tests shorten it. */
+    commandMs?: number;
+    binary?: string;
+    switches?: string[];
+  } = {},
 ): Promise<Page> {
-  const { child, done } = startScenario({
+  const run = startScenario({
     name: "page-driver",
     options: { pages: options.pages },
     // `answerMs`: how long a command waits for the page to answer it.
-    params: { preload: fakePreload(), answerMs: options.answerMs ?? 60_000 },
+    params: {
+      preload: fakePreload(),
+      answerMs: options.answerMs ?? 60_000,
+      commandMs: options.commandMs,
+    },
     interactive: true,
     binary: options.binary,
     switches: options.switches,
     limitMs: 600_000, // the whole run, which holds every case of a file
   });
-  child.stdin?.on("error", () => {}); // the process is gone: `ended` answers the command that wrote
-  child.stdout?.setEncoding("utf8"); // a character of several bytes may arrive in two chunks
-  const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
-  let buffer = "";
-  child.stdout?.on("data", (chunk) => {
-    const lines = (buffer + chunk).split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.startsWith("@@driver ")) continue;
-      const { id, value, error } = decode(line.slice(9)) as {
-        id: number;
-        value?: unknown;
-        error?: string;
-      };
-      if (error === undefined) pending.get(id)?.resolve(value);
-      else pending.get(id)?.reject(new Error(error));
-      pending.delete(id);
-    }
-  });
-  // A process that ends with a command unanswered fails it, with what the process said.
-  let over: Error | undefined;
-  const ended = done.then((outcome) => {
-    over = new Error(`the driver ended: ${JSON.stringify(outcome.result)}`);
-    for (const { reject } of pending.values()) reject(over);
-    return outcome;
-  });
-  let last = 0;
-  const send = <T>(op: string, args?: unknown) =>
-    new Promise<T>((resolve, reject) => {
-      if (over !== undefined) return reject(over);
-      pending.set(++last, { resolve: resolve as (value: unknown) => void, reject });
-      child.stdin?.write(`${encode({ id: last, op, args })}\n`);
-    });
+  const { send, ended } = drive(run, "driver");
   const evaluate = <T>(expression: string) => send<T>("eval", expression);
   const first = (selector: string) => `document.querySelector(${literal(selector)})`;
 
@@ -219,15 +207,16 @@ export async function openPage(
     text: (selector) => evaluate(`${first(selector)}?.textContent ?? null`),
     style: (selector, property) =>
       evaluate(`getComputedStyle(${first(selector)}).getPropertyValue(${literal(property)})`),
-    async click(selector) {
+    async click(target, options = {}) {
+      if (typeof target !== "string") return await send("click", { ...target, ...options });
       const at = await evaluate<{ x: number; y: number } | null>(
-        `(() => { const el = ${first(selector)}; if (!el) return null;
+        `(() => { const el = ${first(target)}; if (!el) return null;
           el.scrollIntoView({ block: "center", inline: "center" });
           const r = el.getBoundingClientRect();
           return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
       );
-      if (at === null) throw new Error(`nothing to click: ${selector}`);
-      await send("click", at);
+      if (at === null) throw new Error(`nothing to click: ${target}`);
+      await send("click", { ...at, ...options });
     },
     type: (text) => send("type", text),
     selectAll: () => send("selectAll"),

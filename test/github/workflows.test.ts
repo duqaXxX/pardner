@@ -21,7 +21,7 @@
  *
  * And one Node for the project: every `actions/setup-node` step reads `node-version-file:
  * .node-version` and has no `node-version` input (that input would win over the file), but the
- * one of the job `node-floor-tests` of `ci.yml`, which reads `.node-version-floor`; `.node-version`
+ * one of the job `other-node-tests` of `ci.yml`, which reads `.node-version-floor`; `.node-version`
  * holds an exact version of the major `engines.node` names, at least its floor, and
  * `.node-version-floor` holds that floor.
  *
@@ -32,6 +32,20 @@
  * And the three checks the main ruleset requires by name, which `ci.yml` must keep reporting (a renamed job leaves a
  * required check that never reports, and no pull request merges). `Tests (macOS)` only reports the result of the macOS
  * test jobs, and it must run, and fail, when one of them fails; no step of `ci.yml` may ignore its own failure.
+ * Those jobs are five runs at once, the runs a matrix starts counted one each, since GitHub runs five macOS jobs
+ * at once: the window files' two halves (`--test-shard`) are both there and neither cancels the other, each test
+ * command is in one job, and the Electron Node tests run after the floor's even when those failed. So that no run
+ * goes uncounted, every job is written as `id:` with a runner label written out, and no other matrix is allowed.
+ * The window tests have no condition, and they and the Electron Node tests have a time limit.
+ *
+ * And the evidence of a failed test: the jobs that draw the app set `PARDNER_TEST_FAILURES` on each step that
+ * runs tests, the Swift tests leave their result bundle there, and each job's last step uploads that folder when
+ * the job failed, for 14 days, under a name of its own for each job and half.
+ *
+ * And one rule about `codeql.yml`: the Swift entry uploads main's own result in place of analysing only for a
+ * pull request, after `plan` succeeded and gave an analysis; `plan` checks out the event's own commit and runs
+ * the base branch's copy of its script with the two read permissions it needs, and a failed `plan` still runs
+ * every analysis, whole. It runs for pull requests to `main`, pushes to `main` and the weekly schedule.
  *
  * And one rule about when CI runs: `ci.yml` runs on `main` only for a push that changes
  * `package.json`, the file `release.yml` reads the version from, and `release.yml` asks for that
@@ -102,6 +116,9 @@ function sets(step: string[], key: string, value: string): boolean {
   });
 }
 
+/** A GitHub expression, built so that no string of this file holds a literal `${{`. */
+const expr = (inner: string): string => `$\{{ ${inner} }}`;
+
 /** What in a workflow's text restores a cache or leaves one switched on. */
 function cacheProblems(text: string): string[] {
   const lines = codeOf(text);
@@ -150,7 +167,7 @@ function nodeVersionProblems(text: string, file = ".node-version"): string[] {
 }
 
 /** The one job that runs the floor of `engines.node`, and the file its Node comes from. */
-const FLOOR_JOB = { workflow: "ci.yml", job: "node-floor-tests", file: ".node-version-floor" };
+const FLOOR_JOB = { workflow: "ci.yml", job: "other-node-tests", file: ".node-version-floor" };
 
 /** The Node problems of a workflow, each job read against the file its Node must come from. */
 function workflowNodeProblems(name: string, text: string): string[] {
@@ -239,7 +256,7 @@ test("a setup-node step that reads .node-version passes", () => {
 });
 
 const WORKFLOW_WITH_FLOOR_JOB = (floorFile: string, otherFile: string): string =>
-  `jobs:\n  node-tests:\n    steps:\n      - uses: actions/setup-node@abc\n        with:\n          node-version-file: ${otherFile}\n  node-floor-tests:\n    steps:\n      - uses: actions/setup-node@abc\n        with:\n          node-version-file: ${floorFile}\n`;
+  `jobs:\n  node-tests:\n    steps:\n      - uses: actions/setup-node@abc\n        with:\n          node-version-file: ${otherFile}\n  other-node-tests:\n    steps:\n      - uses: actions/setup-node@abc\n        with:\n          node-version-file: ${floorFile}\n`;
 
 test("the floor job alone reads .node-version-floor, and it must", () => {
   const good = WORKFLOW_WITH_FLOOR_JOB(".node-version-floor", ".node-version");
@@ -438,11 +455,8 @@ test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even whe
   assert.ok(report, "ci.yml has the job");
   const [reportId, job] = report;
   const macJobs = [...jobs]
-    .filter(([id, text]) => id !== reportId && /runs-on: macos-/.test(text))
+    .filter(([id, text]) => id !== reportId && runsOn(text).startsWith("macos-"))
     .map(([id]) => id);
-  assert.equal(macJobs.length, 5, "five jobs run the tests on macOS");
-  assert.ok(macJobs.includes("node-floor-tests"), "one of them is the run on the Node floor");
-  assert.ok(macJobs.includes("ios-tests"), "one of them is the iPhone app's");
   const needs = /^ {4}needs: \[(.*)\]\s*$/m
     .exec(job)?.[1]
     ?.split(",")
@@ -450,7 +464,7 @@ test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even whe
   assert.deepEqual(
     [...(needs ?? [])].sort(),
     [...macJobs].sort(),
-    "it needs every macOS job, and no other, in the inline form `needs: [a, b, c, d, e]`",
+    "it needs every macOS job, and no other, in the inline form `needs: [a, b, c, d]`",
   );
   // A skipped required check counts as passing: without `always()` a failed job would let this one be skipped.
   assert.match(job, /^ {4}if: always\(\)\s*$/m);
@@ -460,18 +474,364 @@ test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even whe
   assert.match(job, /^ {4}runs-on: ubuntu-/m, "it runs where it costs least");
 });
 
-test("each test command runs in exactly one macOS job, `npm test` in the two that differ in Node", () => {
-  const jobs = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8"));
-  const macJobs = [...jobs].filter(([, text]) => /runs-on: macos-/.test(text));
-  const where = (command: string): string[] =>
-    macJobs
-      .filter(([, text]) => text.split("\n").some((line) => line.trim() === `- run: ${command}`))
-      .map(([id]) => id);
+const DESKTOP_COMMAND = 'npm run test:desktop -- --windows-only --test-shard="$SHARD/2"';
+
+/** The script of a step: its `run:` value and the lines of a block under it. */
+function runOf(step: string[]): string {
+  const at = step.findIndex((line) => entry(line)?.key === "run");
+  if (at < 0) return "";
+  const key = step[at] as string;
+  const column = key.indexOf("run:");
+  const block = step.slice(at + 1);
+  const end = block.findIndex((line) => line.trim() !== "" && indent(line) <= column);
+  return [entry(key)?.value, ...block.slice(0, end < 0 ? block.length : end)].join("\n");
+}
+
+/** Each line of each step's script, so that a command inside a `run: |` block is one too. */
+const commandsOf = (job: string): string[] =>
+  items(codeOf(job)).flatMap((step) =>
+    runOf(step)
+      .split("\n")
+      .map((line) => line.trim()),
+  );
+
+/** The runner a job asks for, its quotes taken off; "" when it names none on that line. */
+const runsOn = (job: string): string => jobScalar(codeOf(job), "runs-on") ?? "";
+
+/**
+ * What the macOS test jobs of ci.yml must hold together: five runs, one for each macOS job GitHub
+ * runs at once, both halves of the window files, and no test left out or run twice.
+ */
+function testJobsProblems(text: string): string[] {
+  const jobs = jobsOf(text);
+  const problems: string[] = [];
+  // `jobsOf` starts a job at a plain `id:` line: one written in another form counts as part of the job above it.
+  for (const line of codeOf(text.slice(text.indexOf("\njobs:\n")))) {
+    if (indent(line) === 2 && !/^ {2}[\w-]+:\s*$/.test(line)) {
+      problems.push(`form: a job that is not written as \`id:\`: ${line.trim()}`);
+    }
+  }
+  // Only a label written out says whether a job takes one of the macOS places.
+  for (const [id, job] of jobs) {
+    if (!/^(ubuntu|macos)-[\w.-]+$/.test(runsOn(job))) {
+      problems.push(`runs-on: ${id} names no Ubuntu or macOS label: ${runsOn(job) || "(none)"}`);
+    }
+  }
+  const mac = [...jobs].filter(([, job]) => runsOn(job).startsWith("macos-"));
+  // A matrix starts a run for each of its values, and only the halves' is counted below.
+  for (const [id, job] of mac) {
+    if (id !== "desktop-tests" && jobScalar(codeOf(job), "strategy") !== undefined) {
+      problems.push(`strategy: ${id} may run more than once`);
+    }
+  }
+  const runs = mac.reduce((all, [, job]) => {
+    const shards = /^ +shard: \[(.*)\]$/m.exec(job)?.[1];
+    return all + (shards === undefined ? 1 : shards.split(",").length);
+  }, 0);
+  if (runs !== 5) problems.push(`macOS runs: ${runs}, not 5`);
+  const ids = mac.map(([id]) => id).sort();
+  if (ids.join() !== "desktop-tests,ios-tests,node-tests,other-node-tests") {
+    problems.push(`jobs: ${ids.join()}`);
+  }
+  // A skipped step leaves its job green. The Electron Node tests' own condition is held below, the uploads' by
+  // `evidenceProblems`.
+  for (const [id, job] of mac) {
+    for (const item of items(codeOf(job))) {
+      if (sets(item, "run", "npm run test:electron-node")) continue;
+      if (usesOf(item).some((uses) => uses.startsWith("actions/upload-artifact@"))) continue;
+      if (item.some((line) => entry(line)?.key === "if")) {
+        problems.push(`condition: a step of ${id} can be skipped: ${item[0]?.trim()}`);
+      }
+    }
+  }
+  const where = (command: string): string =>
+    mac
+      .flatMap(([id, job]) => commandsOf(job).flatMap((run) => (run === command ? [id] : [])))
+      .sort()
+      .join();
   // The second run of `npm test` is the one on the floor of engines.node (`.node-version-floor`).
-  assert.deepEqual(where("npm test").sort(), ["node-floor-tests", "node-tests"]);
-  assert.deepEqual(where("npm run test:desktop -- --windows-only"), ["desktop-tests"]);
-  assert.deepEqual(where("npm run test:electron-node"), ["electron-node-tests"]);
+  for (const [command, expected] of [
+    ["npm test", "node-tests,other-node-tests"],
+    [DESKTOP_COMMAND, "desktop-tests"],
+    ["npm run test:electron-node", "other-node-tests"],
+  ] as const) {
+    if (where(command) !== expected) {
+      problems.push(`command: \`${command}\` runs in ${where(command) || "no job"}`);
+    }
+  }
+
+  const desktop = codeOf(jobs.get("desktop-tests") ?? "");
+  const dimensions = blockOf(desktop, "matrix", 6).filter((line) => line.trim() !== "");
+  if (dimensions.some((line) => entry(line)?.key !== "shard")) {
+    problems.push("strategy: the halves' matrix has another dimension");
+  }
+  const window = items(desktop).find((item) => sets(item, "run", DESKTOP_COMMAND));
+  if (window && !sets(window, "timeout-minutes", "30")) {
+    problems.push("time limit: the window step has no `timeout-minutes: 30`");
+  }
+  if (!desktop.some((line) => entry(line)?.key === "fail-fast" && entry(line)?.value === "false")) {
+    problems.push("fail-fast: a red half cancels the other");
+  }
+  if (!desktop.some((line) => line.trim() === "shard: [1, 2]")) {
+    problems.push("halves: the matrix is not `shard: [1, 2]`");
+  }
+  if (!desktop.some((line) => line.trim() === `SHARD: ${expr("matrix.shard")}`)) {
+    problems.push("halves: SHARD is not the matrix's shard");
+  }
+  // Each half needs a name of its own to be told apart among the checks.
+  if (!jobScalar(desktop, "name")?.includes(`${expr("matrix.shard")}/2`)) {
+    problems.push("name: does not say which half it is");
+  }
+
+  const other = items(codeOf(jobs.get("other-node-tests") ?? ""));
+  const step = (command: string): number => other.findIndex((item) => sets(item, "run", command));
+  const floor = step("npm test");
+  const electron = step("npm run test:electron-node");
+  if (floor < 0 || electron < floor) problems.push("order: the floor's run is not first");
+  if (!other[electron] || !sets(other[electron], "if", expr("!cancelled()"))) {
+    problems.push("after a failure: the Electron Node tests are skipped when the floor's failed");
+  }
+  if (other[electron] && !sets(other[electron], "timeout-minutes", "15")) {
+    problems.push("time limit: the Electron Node tests have no `timeout-minutes: 15`");
+  }
+  return problems;
+}
+
+const ciText = (): string => readFileSync(join(DIR, "ci.yml"), "utf8");
+
+test("ci.yml runs every test in five macOS runs, the window files in two halves", () => {
+  assert.deepEqual(testJobsProblems(ciText()), []);
 });
+
+const BROKEN_TEST_JOBS: Record<string, [from: string, to: string, rule: string]> = {
+  "a third half": ["shard: [1, 2]", "shard: [1, 2, 3]", "macOS runs"],
+  "a macOS job under another id": ["  ios-tests:\n", "  iphone-tests:\n", "jobs"],
+  "the Electron Node tests before the floor's": [
+    "      - run: npm run electron:fetch\n      # Without",
+    "      - run: npm run electron:fetch\n      - run: npm run test:electron-node\n      # Without",
+    "order",
+  ],
+  "one half alone": ["shard: [1, 2]", "shard: [1]", "halves"],
+  "the same half twice": ["shard: [1, 2]", "shard: [1, 1]", "halves"],
+  "a half not taken from the matrix": [`SHARD: ${expr("matrix.shard")}`, "SHARD: 1", "halves"],
+  "a window command with no half": [' --test-shard="$SHARD/2"', "", "command"],
+  "a red half that cancels the other": ["fail-fast: false", "fail-fast: true", "fail-fast"],
+  "the default fail-fast": ["      fail-fast: false\n", "", "fail-fast"],
+  "halves of one name": [`Desktop tests ${expr("matrix.shard")}/2`, "Desktop tests", "name"],
+  "a sixth macOS job": [
+    "  tests-result:\n",
+    "  extra:\n    runs-on: macos-latest\n    steps:\n      - run: true\n  tests-result:\n",
+    "macOS runs",
+  ],
+  "no Electron Node tests": [
+    "- run: npm run test:electron-node",
+    "- run: npm run other",
+    "command",
+  ],
+  "the Electron Node tests in two jobs": [
+    "      - run: npm test\n\n",
+    "      - run: npm test\n      - run: npm run test:electron-node\n\n",
+    "command",
+  ],
+  "a failed floor run that skips the Electron Node tests": [
+    `        if: ${expr("!cancelled()")}\n`,
+    "",
+    "after a failure",
+  ],
+  "a sixth macOS job, its runner quoted": [
+    "  tests-result:\n",
+    '  extra:\n    runs-on: "macos-latest"\n    steps:\n      - run: true\n  tests-result:\n',
+    "macOS runs",
+  ],
+  "a runner taken from a matrix": [
+    "  tests-result:\n",
+    `  extra:\n    runs-on: ${expr("matrix.os")}\n    steps:\n      - run: true\n  tests-result:\n`,
+    "runs-on",
+  ],
+  "a sixth macOS job under a quoted id": [
+    "  tests-result:\n",
+    '  "extra":\n    runs-on: macos-latest\n    steps:\n      - run: true\n  tests-result:\n',
+    "form",
+  ],
+  "a macOS job run twice by a matrix": [
+    "    name: Node tests (macOS)\n",
+    "    name: Node tests (macOS)\n    strategy:\n      matrix:\n        round: [1, 2]\n",
+    "strategy",
+  ],
+  "a second dimension in the halves' matrix": [
+    "shard: [1, 2]\n",
+    "shard: [1, 2]\n        round: [1, 2]\n",
+    "strategy",
+  ],
+  "no time limit on the window step": [
+    '--test-shard="$SHARD/2"\n        timeout-minutes: 30\n',
+    '--test-shard="$SHARD/2"\n',
+    "time limit",
+  ],
+  "no time limit on the Electron Node tests": [
+    "        timeout-minutes: 15\n\n  # The iPhone",
+    "\n  # The iPhone",
+    "time limit",
+  ],
+  "a condition on the window step": [
+    '--test-shard="$SHARD/2"\n',
+    '--test-shard="$SHARD/2"\n        if: matrix.shard == 1\n',
+    "condition",
+  ],
+  "a condition on the unit tests": [
+    "      - run: npm test\n\n",
+    "      - run: npm test\n        if: github.event_name == 'push'\n\n",
+    "condition",
+  ],
+  "a condition on the floor's tests": [
+    "      - run: npm test\n        timeout-minutes: 30\n",
+    "      - run: npm test\n        timeout-minutes: 30\n        if: github.event_name == 'push'\n",
+    "condition",
+  ],
+  "a condition on the Swift tests": [
+    "        timeout-minutes: 20\n",
+    "        timeout-minutes: 20\n        if: github.event_name == 'push'\n",
+    "condition",
+  ],
+  "a condition on the simulator test": [
+    "        timeout-minutes: 45\n",
+    "        timeout-minutes: 45\n        if: github.event_name == 'push'\n",
+    "condition",
+  ],
+  "a second run of the tests inside a run block": [
+    "      - run: npm test\n\n",
+    "      - run: npm test\n      - run: |\n          npm ci\n          npm test\n\n",
+    "command",
+  ],
+};
+
+for (const [what, [from, to, rule]] of Object.entries(BROKEN_TEST_JOBS)) {
+  test(`ci.yml with ${what} is refused for its rule`, () => {
+    const text = ciText();
+    assert.ok(text.includes(from), `the text is in ci.yml: ${from}`);
+    const problems = testJobsProblems(text.replace(from, () => to));
+    assert.ok(
+      problems.some((problem) => problem.startsWith(rule)),
+      `${rule}: ${problems.join(" | ")}`,
+    );
+  });
+}
+
+/** Where the tests of a job that draws the app leave what it showed (`PARDNER_TEST_FAILURES`). */
+const FAILURES = `${expr("runner.temp")}/test-failures`;
+
+/** The artifact of each of those jobs: one name to a job, a half and an attempt, since a run takes a name once. */
+const ARTIFACTS = {
+  "desktop-tests": `desktop-tests-${expr("matrix.shard")}-attempt-${expr("github.run_attempt")}`,
+  "ios-tests": `ios-tests-attempt-${expr("github.run_attempt")}`,
+};
+
+/** What the jobs that draw the app must hold so that a red run leaves what it showed. */
+function evidenceProblems(text: string): string[] {
+  const jobs = jobsOf(text);
+  const problems: string[] = [];
+  for (const [id, name] of Object.entries(ARTIFACTS)) {
+    const steps = items(blockOf(codeOf(jobs.get(id) ?? ""), "steps"));
+    const testing = steps.filter((step) =>
+      /\bnpm (run )?test\b|\bxcodebuild test\b|\bnode test\/support\/phone-e2e\.ts\b/.test(
+        runOf(step),
+      ),
+    );
+    if (testing.length === 0) problems.push(`tests: no step of ${id} is read as running any`);
+    for (const step of testing) {
+      // On the step: the `runner` context is not available in a job's `env`.
+      if (!sets(step, "PARDNER_TEST_FAILURES", FAILURES)) {
+        problems.push(`variable: a test step of ${id} does not set it:\n${step.join("\n")}`);
+      }
+      const script = runOf(step);
+      const bundle = '-resultBundlePath "$PARDNER_TEST_FAILURES/PardnerTests.xcresult"';
+      if (/\bxcodebuild test\b/.test(script) && !script.includes(bundle)) {
+        problems.push("bundle: the Swift tests leave no result bundle in the folder");
+      }
+    }
+    // Last, so that it comes after every test step.
+    const upload = steps.at(-1) ?? [];
+    if (!usesOf(upload).some((uses) => uses.startsWith("actions/upload-artifact@"))) {
+      problems.push(`upload: the last step of ${id} is no upload`);
+      continue;
+    }
+    for (const [rule, key, value] of [
+      ["condition", "if", "failure()"],
+      ["name", "name", name],
+      ["path", "path", FAILURES],
+      ["retention", "retention-days", "14"],
+    ] as const) {
+      if (!sets(upload, key, value))
+        problems.push(`${rule}: ${id}'s upload has no ${key} ${value}`);
+    }
+  }
+  return problems;
+}
+
+test("a red run of the jobs that draw the app keeps what it showed, as an artifact for 14 days", () => {
+  assert.deepEqual(evidenceProblems(ciText()), []);
+});
+
+const SET = `        env:\n          PARDNER_TEST_FAILURES: ${FAILURES}\n`;
+
+const BROKEN_EVIDENCE: Record<string, [from: string, to: string, rule: string]> = {
+  "window tests without the variable": [
+    `          PARDNER_TEST_FAILURES: ${FAILURES}\n`,
+    "",
+    "variable",
+  ],
+  "Swift tests without the variable": [
+    `timeout-minutes: 20\n${SET}`,
+    "timeout-minutes: 20\n",
+    "variable",
+  ],
+  "an end to end run without the variable": [
+    `timeout-minutes: 45\n${SET}`,
+    "timeout-minutes: 45\n",
+    "variable",
+  ],
+  "Swift tests with no result bundle": [
+    ' -resultBundlePath "$PARDNER_TEST_FAILURES/PardnerTests.xcresult"',
+    "",
+    "bundle",
+  ],
+  "no upload": ["actions/upload-artifact@", "actions/other@", "upload"],
+  "a step after the upload": [
+    "  # The required check",
+    "      - run: npm test\n  # The required check",
+    "upload",
+  ],
+  "an upload of every run": ["if: failure()", "if: always()", "condition"],
+  "halves that upload under one name": [
+    `name: desktop-tests-${expr("matrix.shard")}`,
+    "name: desktop-tests",
+    "name",
+  ],
+  "an iPhone artifact under a half's name": [
+    "name: ios-tests-attempt",
+    "name: desktop-tests-1-attempt",
+    "name",
+  ],
+  "a second attempt that uploads under the first one's name": [
+    `name: ios-tests-attempt-${expr("github.run_attempt")}`,
+    "name: ios-tests",
+    "name",
+  ],
+  "an upload of another folder": [`path: ${FAILURES}`, `path: ${expr("runner.temp")}`, "path"],
+  "an artifact kept for another time": ["retention-days: 14", "retention-days: 90", "retention"],
+};
+
+for (const [what, [from, to, rule]] of Object.entries(BROKEN_EVIDENCE)) {
+  test(`ci.yml with ${what} is refused for its rule`, () => {
+    const text = ciText();
+    assert.ok(text.includes(from), `the text is in ci.yml: ${from}`);
+    const problems = evidenceProblems(text.replace(from, () => to));
+    assert.ok(
+      problems.some((problem) => problem.startsWith(rule)),
+      `${rule}: ${problems.join(" | ")}`,
+    );
+  });
+}
 
 test("the iPhone job builds the app unsigned, runs both its test suites and checks the Release build", () => {
   const job = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8")).get("ios-tests") ?? "";
@@ -530,7 +890,7 @@ test("the desktop job leaves out the `.test.ts` files only because `npm test` ru
   const root = join(import.meta.dirname, "..", "..");
   assert.match(
     readFileSync(join(DIR, "ci.yml"), "utf8"),
-    /- run: npm run test:desktop -- --windows-only\n/,
+    /- run: npm run test:desktop -- --windows-only /,
   );
   assert.equal(
     JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.test,
@@ -554,13 +914,13 @@ test("the desktop job leaves out the `.test.ts` files only because `npm test` ru
   );
 });
 
-/** The text of `job` under its key `key:` at the job's own level (four spaces in), one line each. */
-function blockOf(lines: string[], key: string): string[] {
-  const at = lines.findIndex((line) => indent(line) === 4 && entry(line)?.key === key);
+/** The text of `job` under its key `key:`, `column` spaces in (4, the job's own level), one line each. */
+function blockOf(lines: string[], key: string, column = 4): string[] {
+  const at = lines.findIndex((line) => indent(line) === column && entry(line)?.key === key);
   if (at < 0) return [];
   const block: string[] = [];
   for (const line of lines.slice(at + 1)) {
-    if (line.trim() !== "" && indent(line) <= 4) break;
+    if (line.trim() !== "" && indent(line) <= column) break;
     block.push(line);
   }
   return block;
@@ -574,9 +934,6 @@ function jobScalar(lines: string[], key: string): string | undefined {
   }
   return undefined;
 }
-
-/** A GitHub expression, built so that no string of this file holds a literal `${{`. */
-const expr = (inner: string): string => `$\{{ ${inner} }}`;
 
 /**
  * The job `test`'s `outcome` output, whole. A substring check let `steps.suite.conclusion` through,
@@ -973,7 +1330,7 @@ test("the floor job's `npm test` step leaves out test/desktop/ and no other job 
 });
 
 const SKIPPING_FLOOR_JOB = (env: string): string =>
-  `jobs:\n  node-tests:\n    steps:\n      - run: npm test\n  node-floor-tests:\n    steps:\n      - run: npm test\n${env}`;
+  `jobs:\n  node-tests:\n    steps:\n      - run: npm test\n  other-node-tests:\n    steps:\n      - run: npm test\n${env}`;
 
 test("the variable that skips directories is held to the floor job's `npm test` step, set to desktop", () => {
   const good = SKIPPING_FLOOR_JOB(`        env:\n          ${SKIP_VARIABLE}: desktop\n`);
@@ -1003,10 +1360,247 @@ test("the variable that skips directories is held to the floor job's `npm test` 
     skipDirsProblems(
       "ci.yml",
       good.replace(
-        "- run: npm test\n  node-floor",
-        `- run: ${SKIP_VARIABLE}=desktop npm test\n  node-floor`,
+        "- run: npm test\n  other-node",
+        `- run: ${SKIP_VARIABLE}=desktop npm test\n  other-node`,
       ),
     ),
     [],
   );
 });
+
+const CODEQL = "codeql.yml";
+
+test("codeql.yml runs for a pull request to main, a push to main and the week's schedule alone", () => {
+  // A pull request elsewhere has no base that main's result speaks for, and without the push main has
+  // no new result to reuse.
+  assert.match(
+    readFileSync(join(DIR, CODEQL), "utf8"),
+    /\non:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n {4}branches: \[main\]\n {2}schedule:\n {4}- cron: "[^"]+"\n\npermissions:\n/,
+  );
+});
+
+/**
+ * The four conditions of a reuse, three of them written out and the fourth, `reuse` set, by each of
+ * the two expressions that read it: `runs-on` cannot read `env`, so the job holds them twice.
+ */
+const REUSE_WHEN =
+  "matrix.language == 'swift' && github.event_name == 'pull_request' && needs.plan.result == 'success'";
+const EXPECTED_RUNS_ON = expr(
+  `${REUSE_WHEN} && needs.plan.outputs.reuse != '' && 'ubuntu-latest' || matrix.runner`,
+);
+const EXPECTED_REUSE = expr(`${REUSE_WHEN} && needs.plan.outputs.reuse || ''`);
+
+/** A run script that GitHub writes a value into before the shell reads it. */
+function interpolationProblems(job: string): string[] {
+  return items(codeOf(job))
+    .filter((step) => runOf(step).includes("${{"))
+    .map(
+      (step) => `interpolation: a value goes into a script, not through env:\n${step.join("\n")}`,
+    );
+}
+
+/** What the job `plan` of codeql.yml must hold, each problem opening with the name of the rule. */
+function planProblems(job: string): string[] {
+  const lines = codeOf(job);
+  const problems = interpolationProblems(job);
+  const granted = blockOf(lines, "permissions").map(
+    (line) => `${entry(line)?.key}: ${entry(line)?.value}`,
+  );
+  if (granted.join() !== "contents: read,security-events: read") {
+    problems.push(`permissions: not the two reads alone: ${granted.join()}`);
+  }
+  if (jobScalar(lines, "timeout-minutes") !== "5") problems.push("timeout-minutes: not 5");
+  if (!jobScalar(lines, "runs-on")?.startsWith("ubuntu-")) problems.push("runs-on: not Linux");
+  // With another ref, `HEAD^1` can be a commit of the pull request, whose script would judge it.
+  if (
+    stepsUsing(lines, "actions/checkout").some((step) =>
+      step.some((line) => entry(line)?.key === "ref"),
+    )
+  ) {
+    problems.push("ref: the checkout is not the event's own commit");
+  }
+  const [checkout] = stepsUsing(lines, "actions/checkout");
+  if (!checkout || !sets(checkout, "fetch-depth", "2")) {
+    problems.push("fetch-depth: the base branch's commit is not checked out");
+  }
+  // The pull request's own copy of the script could loosen the comparison that judges it.
+  const scripts = items(lines).map(runOf).join("\n");
+  if (!scripts.includes("git show HEAD^1:.github/scripts/swift-analysis-reuse.sh >")) {
+    problems.push("base copy: the script is not the base branch's");
+  }
+  if (/\b(bash|sh|source) +(\.\/)?\.github\/scripts\//.test(scripts)) {
+    problems.push("own copy: runs a script of the pull request");
+  }
+  const outputs = blockOf(lines, "outputs").map(entry);
+  if (
+    outputs.find((found) => found?.key === "reuse")?.value !== expr("steps.reuse.outputs.reuse")
+  ) {
+    problems.push("outputs: no `reuse` from the step `reuse`");
+  }
+  return problems;
+}
+
+/** What the job `analyze` of codeql.yml must hold so that a reuse takes all four conditions. */
+function analyzeProblems(job: string): string[] {
+  const lines = codeOf(job);
+  const problems = interpolationProblems(job);
+  if (jobScalar(lines, "needs") !== "plan") problems.push("needs: not `plan`");
+  // Without it a failed `plan` skips every analysis.
+  if (jobScalar(lines, "if") !== expr("!cancelled()")) problems.push("if: not `!cancelled()`");
+  if (jobScalar(lines, "runs-on") !== EXPECTED_RUNS_ON) {
+    problems.push(`runs-on: ${jobScalar(lines, "runs-on")}`);
+  }
+  const reuse = blockOf(lines, "env")
+    .map(entry)
+    .find((found) => found?.key === "REUSE_ANALYSIS")?.value;
+  if (reuse !== EXPECTED_REUSE) problems.push(`REUSE_ANALYSIS: ${reuse}`);
+  const steps = items(blockOf(lines, "steps"));
+  const reusing = steps.filter((step) =>
+    /upload-sarif@|\/code-scanning\/analyses\//.test(step.join("\n")),
+  );
+  if (reusing.length !== 2) problems.push(`reuse steps: ${reusing.length}, not two`);
+  for (const step of steps) {
+    if (usesOf(step).some((uses) => uses.startsWith("actions/checkout@"))) continue;
+    const when = step.map(entry).find((found) => found?.key === "if")?.value ?? "";
+    const guard = reusing.includes(step)
+      ? /^env\.REUSE_ANALYSIS != ''$/
+      : /^(matrix\.language == 'swift' && )?env\.REUSE_ANALYSIS == ''$/;
+    if (!guard.test(when)) problems.push(`step guard: \`if: ${when}\` in\n${step.join("\n")}`);
+  }
+  const upload = stepsUsing(lines, "github/codeql-action/upload-sarif")[0];
+  if (!upload || !sets(upload, "category", "/language:swift")) {
+    problems.push("category: the upload is not main's Swift category");
+  }
+  if (/continue-on-error/.test(lines.join("\n"))) {
+    problems.push("continue-on-error: a failed download or upload must fail the job");
+  }
+  // The analysis key and the environment of an upload are the job's id and its matrix values.
+  if (!/language: swift\n\s+build-mode: manual\n\s+runner: macos-26\n/.test(lines.join("\n"))) {
+    problems.push("matrix: Swift's entry changed");
+  }
+  return problems;
+}
+
+const codeqlJob = (id: string): string =>
+  jobsOf(readFileSync(join(DIR, CODEQL), "utf8")).get(id) ?? "";
+
+test("codeql.yml's jobs reuse main's Swift result only under the four conditions", () => {
+  assert.deepEqual(planProblems(codeqlJob("plan")), []);
+  assert.deepEqual(analyzeProblems(codeqlJob("analyze")), []);
+});
+
+type Break = [from: string, to: string, rule: string];
+
+const BROKEN_PLAN_JOB: Record<string, Break> = {
+  "no security-events": ["      security-events: read\n", "", "permissions"],
+  "no contents": ["      contents: read\n", "", "permissions"],
+  "a write permission": ["security-events: read", "security-events: write", "permissions"],
+  "no time limit": ["    timeout-minutes: 5\n", "", "timeout-minutes"],
+  "a macOS runner": ["runs-on: ubuntu-latest", "runs-on: macos-latest", "runs-on"],
+  "a shallow checkout of one commit": ["fetch-depth: 2", "fetch-depth: 1", "fetch-depth"],
+  "the pull request's script": [
+    'bash "$RUNNER_TEMP/swift-analysis-reuse.sh"',
+    "bash .github/scripts/swift-analysis-reuse.sh",
+    "own copy",
+  ],
+  "a script read from the merge commit": ["git show HEAD^1:", "git show HEAD:", "base copy"],
+  "a value written into the script": [
+    'bash "$RUNNER_TEMP/swift-analysis-reuse.sh"',
+    `bash "$RUNNER_TEMP/swift-analysis-reuse.sh" ${expr("github.event_name")}`,
+    "interpolation",
+  ],
+  "no output": ["      reuse: ", "      reused: ", "outputs"],
+  "the pull request's head checked out": [
+    "fetch-depth: 2\n",
+    `fetch-depth: 2\n          ref: ${expr("github.event.pull_request.head.sha")}\n`,
+    "ref",
+  ],
+};
+
+const BROKEN_ANALYZE_JOB: Record<string, Break> = {
+  "no needs": ["    needs: plan\n", "", "needs"],
+  "no job condition": [`    if: ${expr("!cancelled()")}\n`, "", "if:"],
+  "a condition that waits for plan": [expr("!cancelled()"), expr("success()"), "if:"],
+  "a runner chosen for any language": [
+    "runs-on: ${{ matrix.language == 'swift' && ",
+    "runs-on: ${{ ",
+    "runs-on",
+  ],
+  "a runner chosen on any event": [
+    "&& github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "&& needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "runs-on",
+  ],
+  "a runner chosen after a failed plan": [
+    "needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "needs.plan.outputs.reuse != ''",
+    "runs-on",
+  ],
+  "a runner chosen with no analysis": [" && needs.plan.outputs.reuse != ''", "", "runs-on"],
+  "a reuse for any language": [
+    "REUSE_ANALYSIS: ${{ matrix.language == 'swift' && ",
+    "REUSE_ANALYSIS: ${{ ",
+    "REUSE_ANALYSIS",
+  ],
+  "a reuse on any event": [
+    "&& github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "&& needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "REUSE_ANALYSIS",
+  ],
+  "a reuse after a failed plan": [
+    "needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "needs.plan.outputs.reuse || ''",
+    "REUSE_ANALYSIS",
+  ],
+  "a reuse that needs no id": [" && needs.plan.outputs.reuse || ''", " || ''", "REUSE_ANALYSIS"],
+  "an analysis step with no guard": [
+    "      - if: env.REUSE_ANALYSIS == ''\n        uses: github/codeql-action/analyze@",
+    "      - uses: github/codeql-action/analyze@",
+    "step guard",
+  ],
+  "a build that runs for a reuse": [
+    "      - if: matrix.language == 'swift' && env.REUSE_ANALYSIS == ''\n        run: desktop/native/build.sh",
+    "      - if: matrix.language == 'swift'\n        run: desktop/native/build.sh",
+    "step guard",
+  ],
+  "an upload with no guard": [
+    "      - if: env.REUSE_ANALYSIS != ''\n        uses: github/codeql-action/upload-sarif@",
+    "      - uses: github/codeql-action/upload-sarif@",
+    "step guard",
+  ],
+  "no upload": ["github/codeql-action/upload-sarif@", "github/codeql-action/other@", "category"],
+  "no download": ["/code-scanning/analyses/$REUSE_ANALYSIS", "/other", "reuse steps"],
+  "an id written into the download": [
+    '$REUSE_ANALYSIS"',
+    `${expr("env.REUSE_ANALYSIS")}"`,
+    "interpolation",
+  ],
+  "an upload under another category": [
+    "category: /language:swift",
+    "category: /language:other",
+    "category",
+  ],
+  "a failed upload that is ignored": [
+    "          category: /language:swift\n",
+    "          category: /language:swift\n        continue-on-error: true\n",
+    "continue-on-error",
+  ],
+  "another runner in Swift's matrix entry": ["runner: macos-26\n", "runner: macos-15\n", "matrix"],
+};
+
+for (const [id, broken, problemsOf] of [
+  ["plan", BROKEN_PLAN_JOB, planProblems],
+  ["analyze", BROKEN_ANALYZE_JOB, analyzeProblems],
+] as const) {
+  for (const [what, [from, to, rule]] of Object.entries(broken)) {
+    test(`the job ${id} with ${what} is refused for its rule`, () => {
+      const job = codeqlJob(id);
+      assert.ok(job.includes(from), `the text is in the job: ${from}`);
+      const problems = problemsOf(job.replace(from, () => to));
+      assert.ok(
+        problems.some((problem) => problem.startsWith(rule)),
+        `${rule}: ${problems.join(" | ")}`,
+      );
+    });
+  }
+}
