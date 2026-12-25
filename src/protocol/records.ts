@@ -3,7 +3,10 @@
 import type { Bytes } from "./platform.ts";
 
 /** `held`, or a copy with room for `length` elements and half as many again: appending costs no copy of the whole each time. */
-export function grown<T extends Uint8Array | Uint32Array>(held: T, length: number): T {
+export function grown<T extends Uint8Array | Uint32Array | Float64Array>(
+  held: T,
+  length: number,
+): T {
   if (length <= held.length) return held;
   const more = new (held.constructor as new (length: number) => T)(Math.ceil(length * 1.5));
   more.set(held);

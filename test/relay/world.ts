@@ -228,11 +228,19 @@ export async function rig(held: (blob: Bytes) => boolean = () => true) {
   const relay = makeRelayDir(dir);
   const pem = readFileSync(join(dir, "key.pem"));
   const sign = relaySigner(createNodePlatform(), pem);
+  // `release` lets go the last sync held and every one held before it: a round's and a rewrite's can wait at once.
   const pending: { hold: boolean; release?: () => void } = { hold: false };
   const s = fakeSeam({
     sync: async (fd) => {
       s.syncs.push(fd);
-      if (pending.hold) await new Promise<void>((resolve) => (pending.release = resolve));
+      if (!pending.hold) return;
+      const earlier = pending.release;
+      await new Promise<void>((resolve) => {
+        pending.release = () => {
+          earlier?.();
+          resolve();
+        };
+      });
     },
   });
   const restart = async () => {

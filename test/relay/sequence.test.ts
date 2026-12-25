@@ -22,7 +22,7 @@ test("6.6: a genesis is placed once; the same again places nothing; another, onc
   const ticket = r.seq.enrol(alice.genesis.signed, alice.genesis.sig, ok);
   assert.equal(ticket, r.s.rounds.written);
   assert.equal(r.journal.placed.length, 1);
-  assert.equal(r.journal.placed[0]?.kind, DEVICE);
+  assert.equal(r.journal.placed.at(0)?.kind, DEVICE);
   assert.equal(typeof r.seq.enrol(alice.genesis.signed, alice.genesis.sig, ok), "number");
   const bob = person();
   assert.equal(r.seq.enrol(bob.genesis.signed, bob.genesis.sig, ok), null);
@@ -419,4 +419,14 @@ test("6.2 recovery on disk: the id of the recovery key the entries on disk hold,
   await w.flush();
   assert.deepEqual(w.seq.recoveryOnDisk(w.alice.id), w.alice.recovery.recoveryId);
   assert.equal(w.seq.recoveryOnDisk(fill(1)), null);
+});
+
+test("a head over nothing on disk holds zeros, whatever waits for its round", async () => {
+  const r = await rig();
+  r.pending.hold = true;
+  const alice = person();
+  r.seq.enrol(alice.genesis.signed, alice.genesis.sig, ok);
+  const got = r.seq.fetch(alice.conn(), 0);
+  assert.ok(!got.removed);
+  assert.deepEqual([got.head.n, hex(got.head.chain)], [0, hex(fill(0))]);
 });

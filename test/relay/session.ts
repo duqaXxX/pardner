@@ -5,7 +5,7 @@
  * session's, and these tests are about that.
  */
 import assert from "node:assert/strict";
-import { openSync, readFileSync } from "node:fs";
+import { existsSync, fstatSync, openSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { encodeFrame, type Frame } from "../../src/protocol/frames.ts";
@@ -67,7 +67,7 @@ export async function relayOver<R extends Rig>(
     const head: RelayHead = {
       relay: r.relay,
       n,
-      chain: chain ?? (n === 0 ? fill(0) : (r.journal.placed[n - 1]?.chain as Uint8Array)),
+      chain: chain ?? (n === 0 ? fill(0) : (r.journal.placed.at(n - 1)?.chain as Uint8Array)),
     };
     return { head, sig: signHead(encodeHead(head)) };
   };
@@ -230,6 +230,35 @@ export async function relayOver<R extends Rig>(
 }
 export type Relay = Awaited<ReturnType<typeof relayOver>>;
 export type Device = ReturnType<Relay["connect"]>;
+
+/**
+ * Holds every sync of the journal's copy (`journal.tmp`) and no other: the relay serves and answers while a rewrite stands still.
+ * `release` lets it end; `held` is how many of its syncs were asked.
+ */
+export function holdCopy(r: Rig) {
+  const { seam } = r.s;
+  const { sync } = seam;
+  const copy = join(r.dir, "journal.tmp");
+  let release = () => {};
+  const free = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held: number[] = [];
+  seam.sync = async (fd) => {
+    if (existsSync(copy) && statSync(copy).ino === fstatSync(fd).ino) {
+      held.push(fd);
+      await free;
+    }
+    await sync(fd);
+  };
+  return {
+    held,
+    release: async () => {
+      release();
+      await settle();
+    },
+  };
+}
 
 /** Holds the next round, and returns what releases it. */
 export function hold(r: Rig) {

@@ -281,7 +281,7 @@ export interface ExchangeDeps {
   /** How long a fetch the link could not make waits before it asks again. */
   readonly retryMs?: number;
   /**
-   * An agent's view, which asks again after every answer: each deletion makes the relay write its journal again, so what it
+   * An agent's view, which asks again after every answer: a deletion makes the relay write its journal again, so what it
    * exchanged waits for `purge`, as the view is left.
    */
   readonly deletes?: "at-close";

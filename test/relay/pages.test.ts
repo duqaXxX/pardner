@@ -37,7 +37,7 @@ test("a read-light sends each message of its first pass as a stub, with the id t
   assert.equal(frames.length, placed.length);
   for (const f of frames) {
     const position = (f as { position: number }).position;
-    const at = placed[position];
+    const at = placed.at(position);
     assert.ok(at);
     if (at.kind !== 4) {
       assert.equal(f.type, "item", `position ${position} is not a message`);
@@ -143,7 +143,7 @@ test("a get of a message erased since its stub is answered with its tombstone (4
   const [gone, kept] = only(d, "got");
   assert.equal(gone?.kind, 5);
   assert.equal((gone as Of<"got"> & { kind: 5 }).tombstone.kind, 4);
-  assert.deepEqual((gone as Of<"got"> & { kind: 5 }).tombstone.id, w.journal.placed[at]?.id);
+  assert.deepEqual((gone as Of<"got"> & { kind: 5 }).tombstone.id, w.journal.placed.at(at)?.id);
   assert.equal(kept?.kind, 4);
   assert.equal(resultOf(d, 5), 0);
 });

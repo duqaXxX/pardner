@@ -10,7 +10,7 @@ import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import { decodeMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Code, UnknownItem } from "../../src/relay/sequence.ts";
-import { platform } from "./support.ts";
+import { entries, platform } from "./support.ts";
 import {
   addBody,
   channelled,
@@ -35,7 +35,7 @@ const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 const world = channelled;
 type World = Awaited<ReturnType<typeof world>>;
 
-const messageKinds = (w: World) => w.journal.placed.filter((p) => p.kind === MESSAGE).length;
+const messageKinds = (w: World) => entries(w.journal).filter((p) => p.kind === MESSAGE).length;
 
 test("6.2 device entry: a device entry closes the epoch of every channel that holds the person (duty 3)", async () => {
   const w = await world();
@@ -152,7 +152,7 @@ test("5.12: the relay accepts a message only once it holds its file [model]", as
 function recomputed(w: World) {
   const firstAt = new Map<string, number>();
   const lastBuild = new Map<string, number>();
-  const msgs = w.journal.placed.flatMap((p) => {
+  const msgs = entries(w.journal).flatMap((p) => {
     if (p.kind !== MESSAGE) return [];
     const decoded = decodeMessage(w.journal.read(p.position).signed);
     assert.ok(decoded.ok);
@@ -255,7 +255,7 @@ test("6.2 member entry: a create makes the channel, closed until an epoch; the n
   assert.equal(w.send(w.a, MEMBER, second).code, Code.accepted);
   assert.equal(w.send(w.a, MEMBER, w.create).code, Code.accepted);
   assert.equal(w.seq.channels.get(idKey(w.channel))?.members.length, 2);
-  assert.equal(w.journal.placed.filter((p) => p.kind === MEMBER).length, 2);
+  assert.equal(entries(w.journal).filter((p) => p.kind === MEMBER).length, 2);
 });
 
 test("6.2 member entry: another signer device or person, a channel it does not hold and a taken position are refused", async () => {
