@@ -12,6 +12,10 @@ export interface DeviceKeys extends PublicKeys {
   kind: "app" | "bot";
 }
 
+/** Whether `k` holds both public keys at their length. */
+export const shapedKeys = (k: Partial<PublicKeys> | undefined): boolean =>
+  sized(k?.signing, 65) && sized(k?.receiving, 65);
+
 /** A device-log entry (design 6.1); `person` and `prev` are absent exactly at `seq` 0. */
 export type DeviceEntry = {
   person?: Bytes | undefined;
@@ -218,6 +222,15 @@ export function currentRecovery(
 ): PublicKeys | undefined {
   const s = stateOf(platform, log);
   return s.recoveries.get(s.recovery);
+}
+
+/** The id of the recovery key after a log; `undefined` where `currentRecovery` is. */
+export function currentRecoveryId(
+  platform: Platform,
+  log: readonly LoggedEntry[],
+): Bytes | undefined {
+  const key = currentRecovery(platform, log);
+  return key && recoveryKeyId(platform, key.signing, key.receiving);
 }
 
 /** Every device a log ever named, removed ones included, by `idKey` of their ids, with their keys. */

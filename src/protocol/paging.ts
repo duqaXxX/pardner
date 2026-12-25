@@ -25,7 +25,8 @@ import type { Stub } from "./reading.ts";
 /** The newest messages a page asks: its size is a proposal for the first measurements (design 5.2). */
 export const PAGE = 100;
 
-const rootKey = (s: Stub): string => refKey({ device: s.h.sender, name: s.h.name });
+/** The key a stub has as the root of a thread. */
+export const rootKey = (s: Stub): string => refKey({ device: s.h.sender, name: s.h.name });
 
 // Nothing makes a name unique among one sender's messages, so a key can name a stub that is no root beside the one that is.
 const isRoot = (s: Stub): boolean => !!s.h.to && !s.h.thread;
@@ -101,8 +102,8 @@ export function openThreads(heads: readonly Stub[]): Map<string, readonly Stub[]
   return open;
 }
 
-/** The newest stub of each sender among those of `kinds`, and the one before it: what the start set takes of a bot's state, profile and usage. */
-function newest(heads: readonly Stub[], kinds: readonly number[]): Map<string, Stub[]> {
+/** The stubs of each sender and kind among `kinds`, oldest first, by kind and sender. */
+export function newest(heads: readonly Stub[], kinds: readonly number[]): Map<string, Stub[]> {
   const by = new Map<string, Stub[]>();
   for (const s of heads) {
     if (!kinds.includes(s.h.kind)) continue;

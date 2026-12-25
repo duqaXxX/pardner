@@ -1,7 +1,7 @@
 /**
  * Where a window that is not the main one opens (P10 design 4.10): on the screen of the window it is
  * placed by (the main one, or the thread's window that asked for it, #115), centred, the next of a
- * kind with one per value beside the one before it. On rectangles alone; `windows.ts` reads the screens.
+ * kind with one per value beside the one before it. On rectangles alone; the files that place the windows read the screens.
  */
 import type { Rectangle } from "electron";
 

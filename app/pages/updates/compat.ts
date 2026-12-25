@@ -3,7 +3,8 @@
  * compatibility block, cut version"). The version an update would install declares the oldest version of each other part it works with
  * (`requires`, read from npm by the bot); this judges it against the versions read now. `too-old` blocks the update and says which part to
  * update first; `unknown` warns and keeps the button, since a version nothing says is no reason to refuse. Nothing here reads a version
- * that is no version as one that passes: `isNewer` is false on it, which would look like "not older".
+ * that is no version as one that passes: `isNewer` is false on it, which would look like "not older". `together.ts` judges the app
+ * and the relay as they run by the same rule.
  */
 import { isNewer, isVersion } from "../../../src/semver.ts";
 import { type Declared, PART_NAMES, type PartName } from "./answer.ts";
@@ -72,11 +73,14 @@ const THE: { readonly [part in PartName]: string } = {
   relay: "the relay",
 };
 
+/** How a relay is brought up to date: no app and no bot does it. A sentence's end, `together.ts`'s too. */
+export const RELAY_WAY = "by whoever runs it, by hand: `pardner update` on its machine.";
+
 /** How to bring each part up to date, as the sentence ends: the app is updated here, a bot in a terminal, a relay by hand. */
 const WAY_OUT: { readonly [part in PartName]: string } = {
   app: "Update the app first.",
   bot: "Update the bot first: run `pardner update` on the machine that runs it.",
-  relay: "Update the relay first, by whoever runs it, by hand: `pardner update` on its machine.",
+  relay: `Update the relay first, ${RELAY_WAY}`,
 };
 
 /** The sentence of a verdict that says something, with whether it blocks; none for `ok`. */

@@ -482,8 +482,8 @@ pull request moves `.node-version`; the watch closes the issue once the pin is t
 
 ## Releases
 
-The version of `package.json` is set by hand in a pull request, with what is under
-`## Unreleased` in `docs/CHANGELOG.md` moved into a dated section. Once that pull request is
+A pull request sets the version of `package.json` by hand, dates `## Unreleased` in
+`docs/CHANGELOG.md`, and alone may raise a minimum of `pardner.requires`. Once it is
 merged and CI has passed on its commit on `main`, the owner pushes the tag `v<version>` on that
 commit (CI runs on `main` only for a commit that changes `package.json`, so a tag on any other
 commit finds no run and publishes nothing), and `.github/workflows/release.yml` publishes the package to npm through npm's trusted

@@ -29,7 +29,7 @@ is, and a reply keeps the first turn-end message drawn on it. No reply's end car
 the agent is not asked for the context usage then, so its turn-end message carries the model and context share of the last read (none when no read was ever made),
 and the turn-end message is left out only when nothing at all can be read. When the core expects a report
 that never comes (a misattributed turn), the turn-end message waits for `constants.INJECTED_TURN_WAIT`. The turn-end message is handed over as fields
-(`TurnEndFields`, from `ThreadSession.turnEndData`), and the provider writes the line: first the work it closes (`TurnEndFields.work`), from the prompt that began
+(`TurnEndFields`, from `SessionMeter.turnEndData`), and the provider writes the line: first the work it closes (`TurnEndFields.work`), from the prompt that began
 it, or the first turn of a report when no prompt did, to the moment the session ended everything,
 background reports included, written as the terminal writes a turn's length
 (`turn-end.formatWorkDuration`) and `done` with the end time (a chat may draw it as a date, which each reader's
@@ -37,7 +37,7 @@ client shows in its own time zone); the start is kept in memory only, so a daemo
 begins a new count at the next prompt or turn, and `/status` never has it. Then `⚡ bypass permissions on` when bypass is on, the model from `AgentSession.contextUsage`
 (the SDK's `getContextUsage()`, named by the display name of the agent's model list, `core/models.ts`;
 after a model switch, the id of the latest `model_changed` until a turn that went to the model ends
-or the usage names that id, `ThreadSession.modelSwitched`; a switch inside a turn waits for the next one), the advisor the session runs with (`AgentSession.advisor`, with the `advisor` capability; read at every turn-end message and `/status`: the thread's own value, none while the agent's tool cannot run, and never the settings files' `advisorModel`), the effort level, the name of the folder this thread was opened in,
+or the usage names that id, `SessionMeter.modelSwitched`; a switch inside a turn waits for the next one), the advisor the session runs with (`AgentSession.advisor`, with the `advisor` capability; read at every turn-end message and `/status`: the thread's own value, none while the agent's tool cannot run, and never the settings files' `advisorModel`), the effort level, the name of the folder this thread was opened in,
 the git branch and the uncommitted changes of the folder the session works in, the session's tokens
 from the turn's `turn_ended` event (the `modelUsage` of the `result` record, summed by
 `turn-end.sessionTokens`), the context percentage from the same `contextUsage`; and, in `/status` only (the turn-end message leaves them out), the 5-hour and
@@ -82,9 +82,9 @@ model before the command after it (measured 2026-10-16, Claude Code 2.1.301). Ev
 hook counts, since each is a change of the model the turn-end message names. A connect to a new process drops
 the event's model: a new client starts from its own state, and the `PostModelSwitch` of a resume, if
 the hook runs on one, sets it again.
-The core keeps the owner's setting (`ThreadSession.effortSetting`: a fixed level, or null for the
-agent's default) apart from the level the last turn ran at (`ThreadSession.effort`), and
-`ThreadSession.effortFields` builds the turn-end message from both. A fixed level shows as itself (the level
+The core keeps the owner's setting (`SessionMeter.effortSetting`: a fixed level, or null for the
+agent's default) apart from the level the last turn ran at (`SessionMeter.effort`), and
+`SessionMeter.effortFields` builds the turn-end message from both. A fixed level shows as itself (the level
 a turn reports instead, if it differs, since that ran). With the default, the turn-end message shows the
 agent's word for it (`Capabilities.effortDefault`; Claude: `auto`) in `TurnEndFields.effort`, and
 the observed level in `TurnEndFields.effortObserved`, which the turn-end message draws as
@@ -132,7 +132,7 @@ The git fields and the trust verdict come from one lookup, `directory.verdictBy`
 `trustedRepository`, then, with `folderTrust` declared and no trusted repository, its `untrustedRepository`;
 neither runs git; an error from either is logged and gives no verdict), made by `turn-end.gitReading` under `turn-end.GIT_TIMEOUT` with the git calls: a lookup that
 stalls gives no mark and no git fields. Where the agent says the repository holding the folder lacks only
-the owner's trust, `ThreadSession.turnEndData` passes `TurnEndFields.gitUntrusted` and the provider draws a
+the owner's trust, `SessionMeter.turnEndData` passes `TurnEndFields.gitUntrusted` and the provider draws a
 mark in place of the git fields (`git: not trusted`); `/status` shows `Git: not trusted` and names that
 repository, read from the folder the session works in and so possibly outside the bound folder, with the line that asks for the trust. A repository
 with no work tree git can list, a lookup that fails (logged) and an agent without `folderTrust` give no mark.
@@ -140,7 +140,7 @@ The lookup runs at every turn-end message, so trusting the repository in the age
 the next turn with no restart.
 
 `/status`, sent inside a session's thread, lists the same values one per line (`Model: ...`,
-`Context: ...`), read by the same `ThreadSession.turnEndData` and written from the same list,
+`Context: ...`), read by the same `SessionMeter.turnEndData` and written from the same list,
 `turn-end.turnEndFields`, as the turn-end message writes them (`turn-end.formatStatusFields`), then the running
 tasks; bypass and the folder are left out, since its Mode and Directory lines show them. When the
 session works in another folder than the one it was opened in, a `Working in:` line names it before

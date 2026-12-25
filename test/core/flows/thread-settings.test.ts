@@ -286,7 +286,7 @@ test(
     const ref = await world.opened("hello");
     const session = world.session(ref);
     assert.equal(session.settings().model, "default", "the start's choice");
-    (session as unknown as { chosenModel: string | null }).chosenModel = null; // what a close or a restart does
+    (session as unknown as { meter: { chosenModel: string | null } }).meter.chosenModel = null; // what a close or a restart does
     assert.equal(session.settings("small-1").model, "small", "the full id the list gives for it");
     assert.equal(
       session.settings("big-2").model,

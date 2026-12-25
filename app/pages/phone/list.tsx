@@ -9,6 +9,7 @@ import { useBoard, useTimeWords } from "../requests/board/sessions.ts";
 import { Counting } from "../shared/components/counting.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Badge } from "../shared/components/pill.tsx";
+import { WithCommand } from "../shared/components/with-command.tsx";
 import { PhoneFold } from "../shared/icons.tsx";
 import { Logo } from "../shared/logo.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -28,6 +29,7 @@ import {
   visibleSections,
   waitingSum,
 } from "../sidebar/model/tree.ts";
+import { linkWarning } from "../updates/together.ts";
 import { Mark } from "./sessions.tsx";
 import type { Phone } from "./state.ts";
 
@@ -56,7 +58,8 @@ export function ChannelList({ phone }: { phone: Phone }) {
     phone.reading.subscribe,
     phone.reading.snapshot,
   );
-  const { light } = useSyncExternalStore(phone.link.subscribe, phone.link.get);
+  const { light, relay } = useSyncExternalStore(phone.link.subscribe, phone.link.get);
+  const warning = linkWarning(relay);
   /** The open sections: closed at each start, as the desktop's sidebar. */
   const [open, setOpen] = useState<readonly string[]>([]);
   const tree = treeOf(side.channels, side.arrangement.sections);
@@ -121,9 +124,14 @@ export function ChannelList({ phone }: { phone: Phone }) {
           className="phone-light"
           role="img"
           aria-label={lightWord(light)}
-          style={{ background: `var(${lightColour(light)})` }}
+          style={{ background: `var(${lightColour(light, warning !== undefined)})` }}
         />
       </header>
+      {warning !== undefined && (
+        <p className="phone-warning" data-value="link-warning">
+          <WithCommand sentence={warning.text} />
+        </p>
+      )}
       <div className="phone-tiles">
         {tile("Waiting for you", board.waiting.length)}
         {tile("Running", board.running.length)}

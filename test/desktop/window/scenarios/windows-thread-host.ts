@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { app, BrowserWindow, Menu, type MenuItem, webContents } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
@@ -34,9 +34,9 @@ export default async function (running: Running) {
   };
 
   const open = async (key: string) => {
-    const had = new Set(alive());
+    const since = newWindows();
     await fromMain(`${opening(thread(key))}.then(() => true)`);
-    const made = alive().find((window) => !had.has(window));
+    const [made] = since();
     if (made === undefined) throw new Error("no thread window");
     await waitFor(
       "both pages to load",
@@ -165,6 +165,8 @@ export default async function (running: Running) {
       preview: boolean;
       closes: { id: number; owner: boolean }[];
       heardLeave: boolean;
+      /** How long the page took to go, from the act. */
+      took: number;
     }
   > = {};
   const roundTrip = () => fromMain("host.appInfo().then(() => 1)");
@@ -176,6 +178,8 @@ export default async function (running: Running) {
     }
     return false;
   };
+  // Each opening has a thread of its own, a step asked again too.
+  let next = 10;
   const end = async (
     name: string,
     act: (host: BrowserWindow) => unknown,
@@ -183,7 +187,8 @@ export default async function (running: Running) {
     // A page's last word: what it asks of the main process when it leaves (the composer's draft flush is one).
     onLeave?: string,
   ) => {
-    const key = keyOf(String(10 + Object.keys(ends).length));
+    const key = keyOf(String(next));
+    next += 1;
     const made = await open(key);
     const id = pageOf(made).id;
     const contents = pageOf(made);
@@ -199,6 +204,11 @@ export default async function (running: Running) {
     closed.length = 0;
     previewed.length = 0;
     if (onLeave !== undefined) await page(made, onLeave);
+    let took = 0;
+    const began = performance.now();
+    contents.once("destroyed", () => {
+      took = performance.now() - began;
+    });
     await act(made);
     await waitFor(
       "the window and its page to end",
@@ -211,18 +221,25 @@ export default async function (running: Running) {
       preview: preview ? existsSync(file) : false,
       closes: closed.filter((one) => one.id === id),
       heardLeave: onLeave === undefined ? false : await heard(id),
+      took,
     };
   };
   await end("red button", (made) => made.close(), true);
   await end("the page's own close", (made) => windows.close(pageOf(made).id), true);
   await end("attach", (made) => windows.attach(pageOf(made).id), true);
-  await end(
-    "the page leaves",
-    (made) => made.close(),
-    false,
-    // The page asks for a preview as it leaves: the main process hears it only if the page's `pagehide` ran.
-    'addEventListener("pagehide", () => void host.previewFile({ name: "leave.pdf", bytes: new Uint8Array([1]) })); true',
-  );
+  // Chromium ends a page that has not answered its close in 500 ms, unheard (`kUnloadTimeout` of `RenderFrameHostImpl::ClosePage`, read
+  // 2026-12-25). A page a slow Mac held that long says nothing of the close: another one is asked.
+  for (let tries = 0; tries < 5; tries += 1) {
+    await end(
+      "the page leaves",
+      (made) => made.close(),
+      false,
+      // The page asks for a preview as it leaves: the main process hears it only if the page's `pagehide` ran.
+      'addEventListener("pagehide", () => void host.previewFile({ name: "leave.pdf", bytes: new Uint8Array([1]) })); true',
+    );
+    const last = ends["the page leaves"];
+    if (last === undefined || last.heardLeave || last.took < 500) break;
+  }
   await end("the end of the pairing", () => windows.phase({ is: "removed" }), true);
   windows.phase({ is: "paired" });
   await end("a crashed strip", (made) => made.webContents.forcefullyCrashRenderer(), false);

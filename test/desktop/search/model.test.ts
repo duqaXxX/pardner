@@ -349,7 +349,7 @@ test("busy keeps the batch until the last one ends", async () => {
   assert.deepEqual(host.opens[1]?.positions, [2, 1]);
 });
 
-// What the link can tell of a batch (`searchOpen` and `#found`, `#searched`, `#searchEnd` in `src/protocol/index.ts`): a `found` for each position it heard, then a `done`. A message it
+// What the link can tell of a batch (`searchOpen` of `AppLink`; `found`, `answered` and `end` of `Search` in `src/protocol/app-search.ts`): a `found` for each position it heard, then a `done`. A message it
 // drops on its own checks (a bad signature, a covered one) is never told and stays among the positions it has not heard: `done` carries `unsearched` only when the answer was refused,
 // and then it is the whole count of those positions.
 const WIDE = reversed(1, 300).map((p) => cand(p));

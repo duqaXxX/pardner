@@ -46,6 +46,8 @@ export interface ProofsDeps {
   log: Log;
   /** The version this start read, or null when it is unreadable (relay version design 4, A3). */
   version: string | null;
+  /** The oldest app the release declares (#705), or null when it declares none. */
+  minApp: string | null;
   serving: Serving | null;
 }
 
@@ -86,6 +88,7 @@ export class Proofs {
           serving: deps.serving,
           presence: this.#presence as Presence,
           version: deps.version,
+          minApp: deps.minApp,
           silent: () => this.#silent,
           removed: (devices) => this.removed(devices),
           unchanged: () => this.#unchanged(),

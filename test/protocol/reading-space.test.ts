@@ -44,6 +44,18 @@ test("2.3: space() is the first placed channel of the person's space nonce, and 
   assert.equal(r.channel(s.channel)?.space, false);
 });
 
+test("2.3: isSpare is true of a spare alone: not of the space, a conversation channel or a channel not read", () => {
+  const s = scene();
+  const nonce = spaceNonce(platform, s.alice.id);
+  const home = addChannel(s, nonce);
+  const spare = addChannel(s, nonce, "bot");
+  const { r } = read(s);
+  assert.deepEqual(
+    [spare.id, home.id, s.channel, fill(8)].map((id) => r.isSpare(id)),
+    [true, false, false, false],
+  );
+});
+
 test("2.3: a person with no space has none, and a nonce of another person's space makes none", () => {
   const s = scene();
   assert.equal(read(s).r.space(), undefined);

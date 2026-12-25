@@ -17,8 +17,11 @@ const LIGHTS: Record<Light, { word: string; tone: "on" | "wait" | "off" }> = {
 /** The word on the dot's hover and for a screen reader. */
 export const lightWord = (light: Light): string => LIGHTS[light].word;
 
-/** The token of the dot's colour. */
-export const lightColour = (light: Light): string => `--color-side-light-${LIGHTS[light].tone}`;
+/** The token of the dot's colour; `warned` (`linkWarning`) gives a connected light the waiting colour. */
+export const lightColour = (light: Light, warned: boolean): string => {
+  const { tone } = LIGHTS[light];
+  return `--color-side-light-${warned && tone === "on" ? "wait" : tone}`;
+};
 
 /** Whether the bar offers Pair again: another key answers and no dial has reached the relay since, which is the link's own guard. */
 export const asksPairAgain = (light: Light, reachable: boolean): boolean =>

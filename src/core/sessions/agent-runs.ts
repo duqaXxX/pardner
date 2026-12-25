@@ -1,7 +1,7 @@
 /**
  * The subagent runs of one session, for the views that follow them: which run now, how the
  * others ended, and who waits to hear of one. A run ends by the rule that closes the agent's
- * line, which the session applies, or with its process. A run that starts, takes its first step or
+ * line, which the session's `TaskBook` applies, or with its process. A run that starts, takes its first step or
  * ends is told to every watcher, its own or not: the transcript of the run that started it then
  * says more (a nested agent launched in the background can be opened from there). Kept in memory
  * only, so a run of a process before the daemon's start has no outcome.

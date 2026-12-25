@@ -67,23 +67,23 @@ closed when the start returns (`ThreadSession.connect`).
   configured load as in the terminal.
 - After the start, `AgentSession.info` gives the commands the session offers, with their aliases
   (for `/help` and `/`), its models, and the permission mode Claude Code started in
-  (`ThreadSession.nativeMode`, kept as reported). All three are read from the SDK's initialization
+  (`PermissionModes.nativeMode`, kept as reported). All three are read from the SDK's initialization
   result, which carries the aliases and the mode (measured: "Initialization result"). `/bypass-permissions off`
   returns to that mode, or to `default` when the folder's own settings start it in
   `bypassPermissions`. An agent that reports no mode (`AgentInfo.permissionMode` null: a release can
   drop the field, which the SDK's types do not declare) is read as `default` and, for a thread whose
   stored choice is off, sent `default` anyway, since the process may have started in bypass; the log
   says once, with the channel and thread ids, that the agent reported no permission mode.
-  `ThreadSession.bypass` is the one answer to "does this run in bypass": the
-  owner's choice when there is one, else `ThreadSession.nativeMode`. The turn-end message's `⚡ bypass permissions on`,
+  `PermissionModes.bypass` is the one answer to "does this run in bypass": the
+  owner's choice when there is one, else `PermissionModes.nativeMode`. The turn-end message's `⚡ bypass permissions on`,
   `/status` and the channel list both read it.
 - The daemon never chooses the mode a thread runs in with bypass off: it is the one the owner's
-  Claude Code settings give (`permissions.defaultMode`). `ThreadSession.mode` holds the mode the
+  Claude Code settings give (`permissions.defaultMode`). `PermissionModes.mode` holds the mode the
   session runs in: what the start left, then each `mode_changed` event (and, when a client in plan goes away, the mode the next one starts in), which the back end makes of
   the `permissionMode` Claude Code reports in a `status` system record after every change of mode
   (measured: "Permission mode status"). The `Mode:` line of `/status` shows it; the turn-end message and the
   channel list mark bypass alone. When Claude Code refuses the mode `/bypass-permissions off` returns to (auto
-  mode on a model that has none), `ThreadSession.setBypass` sets `default`, since the refusal leaves
+  mode on a model that has none), `PermissionModes.setBypass` sets `default`, since the refusal leaves
   bypass running.
 - If the thread's stored session cannot be resumed (its transcript was deleted), the back end's
   start fails with `ResumeRefused`: Claude Code answers the start with an error result, and
@@ -104,7 +104,7 @@ closed when the start returns (`ThreadSession.connect`).
   `ProcessExited` for an exit with a status other than 0, `ProcessKilled` for a signal,
   `ErrorResult` for an error result reported before the exit. A start or a request the SDK
   rejects with one of those errors fails under the same name (`ProcessLostError`). The requests the thread had open are denied and their messages
-  deleted, as a close does it (`ThreadSession.settleRequests`), so none keeps buttons nobody can
+  deleted, as a close does it (`OwnerRequests.settleRequests`), so none keeps buttons nobody can
   answer and the session stops counting as waiting for the owner: the idle close can fire and
   `/stop` has nothing left to deny. The open reply ends with an error line, every waiting message
   is told, and the next message starts a new process, once the lost process's reader has ended.
@@ -171,9 +171,9 @@ closed when the start returns (`ThreadSession.connect`).
   written from the choice whatever `state.json` held (a restart can have left either; `/bypass-permissions` in
   the thread is refused before the start, `ThreadSession.beforeStart` and
   `texts.BYPASS_BEFORE_START`, and one typed while the start is applied waits for it,
-  `ThreadSession.switchBypass`). The mode `normal` applies and stores nothing, so the owner's own
+  `PermissionModes.switchBypass`). The mode `normal` applies and stores nothing, so the owner's own
   Claude Code settings decide, a folder that starts in bypass included; `bypass` is stored and
-  applied as `/bypass-permissions on` does; `plan` goes through `applyMode` before the first turn and is not
+  applied as `/bypass-permissions on` does; `plan` goes through `PermissionModes.startPlan` before the first turn and is not
   stored (measured: "Plan set before the first prompt"). A channel's plan with bypass after it
   (`Choice.bypass`, only beside `plan`) stores the switch explicit off and sets `afterPlan` to the
   owner's word before plan is asked, so bypass is never set at the start; an answer that is not
@@ -213,8 +213,8 @@ closed when the start returns (`ThreadSession.connect`).
   holds it: the model sees it (measured 2026-10-16, SDK 0.3.301, Claude Code 2.1.301) and it enters
   the session's transcript, so a terminal `--resume` of the session lists `/model <model>` and
   `Set model to <name>`. Bypass goes
-  through `ThreadSession.setBypass` when the choice differs from what the live session effectively
-  runs (`ThreadSession.clientBypass`: the choice, or the folder's own bypass). The choice stays on
+  through `PermissionModes.setBypass` when the choice differs from what the live session effectively
+  runs (`PermissionModes.clientBypass`: the choice, or the folder's own bypass). The choice stays on
   the session until its first prompt is queued: whatever an unsent start applied (stored effort,
   stored advisor, bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
   called when the start fails, when a stop comes before the prompt is sent, when the same-folder
@@ -242,7 +242,7 @@ closed when the start returns (`ThreadSession.connect`).
   second prompt queued behind the first keeps it `⏳` until everything has ended. `❌` error: a turn
   fails, a restart's drain drops a queued or taken turn, `SessionGone`, or a shutdown's drain cuts
   short a busy session that the next start does not take up again (one it does keeps `⏳`). A session whose only unfinished work at the shutdown is a task the drain
-  left out (`ThreadSession.mayHaveOrderedRestart`) gets `✅` instead. `🔄` restarting: while a
+  left out (`TaskBook.mayHaveOrderedRestart`) gets `✅` instead. `🔄` restarting: while a
   stop waits for the thread, the root shows it in place of `⏳` (`ThreadSession.rootStatus`, the
   chat seam's `RootStatus`), so the channel's own view says why the session has not ended; it is
   never written to `state.json`, and the close that ends the wait replaces it with `✅` or `❌`. A
@@ -289,7 +289,7 @@ closed when the start returns (`ThreadSession.connect`).
   down, and once the session is closed. `ThreadSession.showThreadStatus` brings the status to that
   line after anything that can change it (every `ThreadSession.react`, the start and the end of a
   turn, a failed or dropped prompt, `ThreadSession.abandon`, every change of the running tasks
-  through `ThreadSession.showRunning`). `ThreadChat.showActivity` never waits on the chat: the provider makes its calls in order, so two
+  through `ReportWait.showRunning`). `ThreadChat.showActivity` never waits on the chat: the provider makes its calls in order, so two
   quick changes end on the last one and a turn that ends at once sets nothing. 
   An answer to a word typed in the thread (`/status`, `/bypass-permissions`) is posted outside the session:
   `Answers.deliver`, the one function those posts go through, tells `SessionManager.wrote`, which

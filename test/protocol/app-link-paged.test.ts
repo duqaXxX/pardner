@@ -132,6 +132,24 @@ function world(second?: Keyed) {
 }
 type World = ReturnType<typeof world>;
 
+/** The content of a bot's state that names the threads rooted at `roots` working. */
+const working = (...roots: Reference[]) =>
+  encodeState({
+    folder: "/work/a",
+    state: "usable",
+    defaults: { model: "m", effort: "high", mode: "normal" },
+    working: roots.map((r) => ({ sender: toHex(r.device), name: toHex(r.name) })),
+  });
+
+/** The name of the message at `at` on the wire. */
+const decodedName = (w: World, at: number): Bytes => {
+  const item = w.s.wire.items[at];
+  assert.ok(item?.kind === 4);
+  const m = decodeMessage(item.signed);
+  assert.ok(m.ok);
+  return m.value.header.name;
+};
+
 /** A `state` field of `by`'s in the thread rooted at `root`, sealed with its value, or with a content this app does not know. */
 let states = 4000;
 function stateField(w: World, by: Keyed, root: Reference, value: WorkState | { raw: string }) {
@@ -329,6 +347,22 @@ test("loaded does not wait for a got tombstone's judgement, which the next head 
   assert.equal(has(out, "loaded"), true, "loaded, with the tombstone not judged yet");
   assert.equal(has(out, "channel-fault"), false);
   assert.equal(views(out).length, 0);
+});
+
+test("a message that came whole in the first pass asks nothing of its thread before the start set is chosen, so loaded waits for that thread [design 4.3 point 4]", () => {
+  const w = world();
+  const root = w.prompt(); // never answered: the start set asks this thread
+  const reply = w.say({ thread: root.ref });
+  const a = app(w);
+  // The pass stops before the reply, which then comes whole: the reading is not at rest, so no start set is chosen.
+  a.connect(0, 0, (frames) => frames.slice(0, -2));
+  const [item, head] = w.s.wire.push(reply.position);
+  assert.ok(item && head);
+  assert.deepEqual(views(a.give([item], 0)), [], "control: the reply waits for its thread");
+  const rested = a.give([head], 0);
+  assert.deepEqual(asked(rested), [root.position], "the rest asks what the thread lacks");
+  assert.equal(has(rested, "loaded"), false, "loaded waits for it, as part of the start set");
+  assert.equal(has(a.serve(rested), "loaded"), true);
 });
 
 test("a prompt of the outbox read back from its stub clears the outbox, and nothing is sent before the answer: a store gone back never sends again [model L7]", () => {
@@ -637,13 +671,6 @@ test("a state that names a thread working has it fetched whole once the state is
   const other = w.say({ kind: 2, to: second.id }); // a root of another bot, answered by it
   w.put(second, w.s.channel, w.epoch, { kind: 5, re: other.ref, thread: other.ref });
   const otherClosed = closed(w, other.ref);
-  const working = (...roots: Reference[]) =>
-    encodeState({
-      folder: "/work/a",
-      state: "usable",
-      defaults: { model: "m", effort: "high", mode: "normal" },
-      working: roots.map((r) => ({ sender: toHex(r.device), name: toHex(r.name) })),
-    });
   const older = w.state(working(root.ref, other.ref));
   const newest = w.state("{}");
   for (let i = 0; i < 5; i++) w.say();
@@ -2336,13 +2363,7 @@ test("thread state 5.3: a drop keeps every thread not done whole and lets a done
   a.launch();
   pageAll(a, w.s.channel);
   const gone = hexes(a.link.drop(w.s.channel, w.s.wire.items.length));
-  const nameAt = (position: number) => {
-    const item = w.s.wire.items[position];
-    assert.ok(item?.kind === 4);
-    const m = decodeMessage(item.signed);
-    assert.ok(m.ok);
-    return toHex(m.value.header.name);
-  };
+  const nameAt = (position: number) => toHex(decodedName(w, position));
   for (const p of [...threadsAt, ...stateAt.filter((p) => p !== state.shut.position)])
     assert.equal(gone.includes(nameAt(p)), false, `position ${p} stays`);
   for (const p of [t.shut.position, t.shut.answer.position, state.shut.position])
@@ -3800,3 +3821,81 @@ for (const order of ["bad copy first", "good copy first"] as const)
         undo();
       }
     });
+
+// What the app link keeps in order, and over a rewind (issue 703): each test holds one line that moving the code could reorder or drop.
+
+test("ORDER floors: the floor a page moved is told until the start set of a new incarnation is chosen", () => {
+  const w = world();
+  for (let i = 0; i < 130; i++) w.say();
+  const a = app(w);
+  a.launch();
+  const asked1 = a.link.page(w.s.channel, 1);
+  assert.ok(typeof asked1 === "object");
+  a.serve(a.settle(asked1.effects, 1), 1);
+  const floor = a.link.floor(w.s.channel);
+  a.drop(2);
+  w.s.wire.incarnation = fill(8, 16);
+  a.connect(60_000, 0, () => []);
+  assert.equal(a.link.floor(w.s.channel), floor);
+});
+
+test("ORDER states: a state of the old incarnation names no thread working in the new one", () => {
+  const w = world();
+  const done = finished(w);
+  for (let i = 0; i < 5; i++) w.say();
+  w.state(working()); // an older state of the bot, which names none
+  const state = w.state(working(done.ref));
+  const a = app(w);
+  a.launch();
+  const from = w.s.wire.items.length;
+  deletes(w, [{ device: w.s.bot.id, name: decodedName(w, state) }]);
+  a.give(w.s.wire.push(from), 10);
+  a.drop(11);
+  w.s.wire.incarnation = fill(8, 16);
+  a.serve(a.connect(60_000, 0, erasing(w, state)), 60_000);
+  assert.equal(a.link.loaded, true);
+  const gone = a.link.drop(w.s.channel).map((r) => toHex(r.name));
+  assert.equal(gone.includes(toHex(done.ref.name)), true);
+});
+test("ORDER fetchrest: a start whose last get the link refuses runs the rest duties in the call of loaded", () => {
+  const w = world();
+  w.prompt();
+  finished(w);
+  const listed = Reading.prototype.listed;
+  // Each reading refuses its first list, so the start ends inside `#fetch`; counted by reading, since two links may run side by side.
+  const refused = new WeakSet<Reading>();
+  Reading.prototype.listed = function (this: Reading, positions: readonly number[]) {
+    if (refused.has(this)) return listed.call(this, positions);
+    refused.add(this);
+    return false;
+  };
+  try {
+    const a = app(w);
+    a.start();
+    assert.equal(a.link.loaded, true);
+    const call = a.lists.find((l) => has(l, "loaded")) as AppEffect[];
+    assert.equal(has(call, "devices"), true);
+  } finally {
+    Reading.prototype.listed = listed;
+  }
+});
+
+test("ORDER unreadable: the channels that could not be read stay listed until the start set of a new incarnation is chosen", () => {
+  const { w } = twoChannels();
+  w.prompt();
+  const bad = w.bot(1);
+  const undo = hostile(w.s.channel, bad.position, "thread");
+  const a = app(w);
+  let first: AppEffect[] = [];
+  try {
+    first = a.launch();
+  } finally {
+    undo();
+  }
+  assert.deepEqual(unreadableOf(first), [[toHex(w.s.channel)]], "control");
+  a.drop(1);
+  w.s.wire.incarnation = fill(8, 16);
+  const again = a.connect(60_000, 0, () => []); // no message of the pass: it does not reach its rest
+  assert.equal(a.link.loaded, false, "control: the new incarnation is taken");
+  assert.deepEqual(unreadableOf(again), []);
+});

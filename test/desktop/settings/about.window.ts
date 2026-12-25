@@ -258,7 +258,7 @@ test("Relay shows the relay's version from the bot that lists it and where it is
 });
 
 const RELAY_KEY = `04${"ab".repeat(64)}`;
-const relayTold = (shown: { version?: string; silent?: true }) =>
+const relayTold = (shown: { version?: string; minApp?: string; silent?: true }) =>
   page.emit("link:relay", {
     reachable: true,
     relay: { address: "relay.example:8443", key: RELAY_KEY, ...shown },
@@ -308,6 +308,105 @@ test("Relay says once that a relay is updated by hand: the notice is left out wh
   );
   await page.until("document.querySelector('[data-value=relay-behind]')");
   assert.deepEqual(await lines("[data-value=relay-behind]"), [BEHIND_WORDS("0.18.0", "0.17.0")]);
+});
+
+/** What the test pages' manifest (`window/manifest.json`, the app at 0.25.0 asking a relay at 0.16.0) says of a relay at 0.15.0. */
+const RELAY_OLD =
+  "This app needs the relay at 0.16.0 or later, and the relay is 0.15.0, so they cannot work together. Update the relay, by whoever runs it, by hand: pardner update on its machine.";
+const APP_OLD =
+  "The relay needs this app at 0.26.0 or later, and this app is 0.25.0, so they cannot work together. Update this app.";
+const NO_RELAY =
+  "No bot reports a relay that runs from its copy, so the version of the relay is not known here.";
+const WARNING = "[data-value=link-warning]";
+const noWarning = () => page.until(`!document.querySelector('${WARNING}')`);
+
+test("About says in This app why the app and the relay cannot work together, the command as code, and keeps Update and its rows' line", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  const rows = [{ name: "relay-a", version: "0.15.0" }];
+  const appUpdate = { keys: ["1a2b3c4d"], offer: { version: "0.26.0" }, working: false };
+  await page.emit("versions:changed", { ...told(bot({ relays: rows })), appUpdate });
+  await relayTold({ version: "0.15.0" });
+  await page.until(`document.querySelector('${WARNING}')`);
+  assert.deepEqual(await lines(WARNING), [RELAY_OLD]);
+  assert.deepEqual(await lines(`${WARNING} code`), ["pardner update"]);
+  assert.equal(
+    await page.eval(
+      `document.querySelector('${WARNING}').parentElement.querySelector('h3').textContent`,
+    ),
+    "This app",
+  );
+  // About keeps the line of a relay's row, and the app's own update its button.
+  assert.ok(((await lines(".pd-pane-body"))[0] ?? "").includes(BY_HAND_WORDS));
+  assert.ok((await buttons()).some(([, label]) => label === "Update Pardner"));
+  await relayTold({ version: "0.26.0", minApp: "0.26.0" });
+  await page.until(
+    `document.querySelector('${WARNING}').textContent === ${JSON.stringify(APP_OLD)}`,
+  );
+  assert.deepEqual(await lines(`${WARNING} code`), [], "no command, so no code element");
+  await relayTold({ version: "0.25.0", minApp: "0.25.0" });
+  await noWarning();
+  assert.deepEqual(await problems(page), []);
+});
+
+test("About with no relay row says the version the link knows, and that no bot reports one only while it knows none", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  await tell(bot({ newer: undefined, relays: [] }));
+  await page.until(
+    `document.querySelector('.pd-pane-body').textContent.includes(${JSON.stringify(NO_RELAY)})`,
+  );
+  await relayTold({ version: "0.15.0" });
+  await page.until("document.querySelector('[data-value=relay-version]')");
+  assert.deepEqual(await lines("[data-value=relay-version]"), ["Version 0.15.0"]);
+  assert.ok(!((await lines(".pd-pane-body"))[0] ?? "").includes(NO_RELAY));
+  await relayTold({ silent: true });
+  await page.until("!document.querySelector('[data-value=relay-version]')");
+  assert.ok(((await lines(".pd-pane-body"))[0] ?? "").includes(NO_RELAY));
+  // With a row, the row says it: no line of the link's version beside it.
+  await tell(bot({ newer: undefined }));
+  await relayTold({ version: "0.17.0" });
+  await page.until("document.querySelector('.pd-pane-body').textContent.includes('relay-a')");
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-version]')"), false);
+});
+
+test("with the relay too old the Relay pane leaves out the notice and this relay's rows' line, which name the same command", async () => {
+  await open(page, "Relay");
+  await tell(bot({ version: "0.18.0", newer: undefined, relays: [] }));
+  await relayTold({ version: "0.15.0" });
+  await page.until(`document.querySelector('${WARNING}')`);
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-behind]')"), false);
+  assert.deepEqual(await lines(".pd-pane code"), ["pardner update"], "the command is named once");
+  // A row at this relay's version is this relay: it keeps its version and loses the line. A row at another may be another relay.
+  const rows = [
+    { name: "here", version: "0.15.0" },
+    { name: "there", version: "0.14.0" },
+  ];
+  await tell(bot({ version: "0.17.0", newer: "0.18.0", relays: rows }));
+  await page.until("document.querySelectorAll('.pd-pane .pd-devices-title').length === 2");
+  const said = () =>
+    page.eval<[string, boolean][]>(
+      `[...document.querySelectorAll('.pd-pane .pd-devices-title')].map((title) => [
+        title.textContent.split(' ')[0],
+        title.parentElement.textContent.includes('A relay is updated by hand'),
+      ])`,
+    );
+  assert.deepEqual(await said(), [
+    ["here", false],
+    ["there", true],
+  ]);
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-behind]')"), false);
+  // An app too old says nothing of the relay, so both rows keep their line.
+  await relayTold({ version: "0.15.0", minApp: "0.15.0" });
+  await relayTold({ version: "0.26.0", minApp: "0.26.0" });
+  await page.until(
+    `document.querySelector('${WARNING}').textContent === ${JSON.stringify(APP_OLD)}`,
+  );
+  assert.deepEqual(await said(), [
+    ["here", true],
+    ["there", true],
+  ]);
+  // And the notice of a relay behind the bots stays with an app too old.
+  await tell(bot({ version: "0.27.0", newer: undefined, relays: [] }));
+  await page.until("document.querySelector('[data-value=relay-behind]')");
 });
 
 test("Relay says a relay that reports no version does not, and shows no version and no notice then", async () => {

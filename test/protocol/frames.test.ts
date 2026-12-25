@@ -217,6 +217,7 @@ const TYPES: [string, number, Frame, Bytes][] = [
   ["present", 0x4c, { type: "present", bots: [fill(3), fill(5)] }, cat(u(2, 4), fill(3), fill(5))],
   ["about", 0x11, { type: "about" }, new Uint8Array()],
   ["about-is", 0x4d, { type: "about-is", version: "0.17.0" }, cat(u(6, 4), ascii("0.17.0"))],
+  ["min-app-is", 0x4e, { type: "min-app-is", version: "0.23.0" }, cat(u(6, 4), ascii("0.23.0"))],
   [
     "enrol",
     0x0d,
@@ -409,6 +410,26 @@ test("neither frame crosses before a proof, and each is read by one side alone (
   assert.equal(decodeFrame(aboutIs, true, "relay").ok, false, "an about-is read by the relay");
   assert.throws(() => encodeFrame({ type: "about" }, false), RangeError);
   assert.throws(() => encodeFrame({ type: "about-is", version: "0.17.0" }, false), RangeError);
+});
+
+test("a min-app-is holds the oldest app as an about-is holds the relay's version, under its own code: the same texts read and refused, after a proof alone, by a device alone (#705, 6.7)", () => {
+  const asMinimum = (bytes: Bytes): Bytes => Uint8Array.from(bytes, (b, i) => (i === 4 ? 0x4e : b));
+  for (const version of ["0.0.0", "1.0.0-rc.1", `1.0.0-${"a".repeat(58)}`]) {
+    const bytes = asMinimum(isFrame(version));
+    assert.deepEqual(encodeFrame({ type: "min-app-is", version }, true), bytes, version);
+    assert.deepEqual(readFrame(bytes, true), {
+      ok: true,
+      value: { type: "min-app-is", version },
+    });
+  }
+  for (const [what, bytes] of REFUSED_VERSIONS)
+    assert.equal(readFrame(asMinimum(bytes), true).ok, false, what);
+  for (const version of ["", "1.2", "v1.2.3", `1.0.0-${"a".repeat(59)}`])
+    assert.throws(() => encodeFrame({ type: "min-app-is", version }, true), RangeError, version);
+  const bytes = asMinimum(isFrame("0.23.0"));
+  assert.equal(readFrame(bytes, false).ok, false, "before a proof");
+  assert.equal(decodeFrame(bytes, true, "relay").ok, false, "read by the relay");
+  assert.throws(() => encodeFrame({ type: "min-app-is", version: "0.23.0" }, false), RangeError);
 });
 
 test("the type 0x0b stays unused and 0x09 retired", () => {

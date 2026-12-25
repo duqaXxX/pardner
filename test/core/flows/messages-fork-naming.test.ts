@@ -360,16 +360,15 @@ test("the rename waits for a report turn the core already expects", async (t) =>
   const session = world.sessions.get(ref.channel, ref.thread);
   assert.ok(process && session);
   const inside = session as unknown as {
-    settled: { isSet: boolean };
-    injectedExpected: boolean;
+    reports: { settled: { isSet: boolean }; injectedExpected: boolean };
     active: unknown;
   };
   const at: Array<{ settled: boolean; expected: boolean; active: boolean }> = [];
   const rename = process.rename.bind(process);
   process.rename = async (title) => {
     at.push({
-      settled: inside.settled.isSet,
-      expected: inside.injectedExpected,
+      settled: inside.reports.settled.isSet,
+      expected: inside.reports.injectedExpected,
       active: inside.active !== null,
     });
     await rename(title);

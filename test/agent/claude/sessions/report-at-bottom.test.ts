@@ -127,7 +127,7 @@ test("two sweeps that wake together log one overtaken reply once", async (t) => 
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   await (await session.submit("and now?")).done.wait();
-  const [renderer] = [...inside(session).taskReplies.values()];
+  const [renderer] = [...inside(session).reports.taskReplies.values()];
   assert.ok(renderer !== undefined);
   // `closeOut` sets its flag only after an await: hold it there so that the second sweep reads
   // the reply as still open, as a second timer waking in the same advance would.
@@ -143,7 +143,7 @@ test("two sweeps that wake together log one overtaken reply once", async (t) => 
   await h.idle();
   await h.clock.advance(INJECTED_TURN_WAIT + 1);
   await h.idle();
-  const second = inside(session).sweepClosedOut(undefined, { unreported: true });
+  const second = inside(session).reports.sweepClosedOut(undefined, { unreported: true });
   await h.idle();
   release();
   await second;

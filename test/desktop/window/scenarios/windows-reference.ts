@@ -1,7 +1,7 @@
-import { BrowserWindow, screen } from "electron";
+import { type BrowserWindow, screen } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
@@ -16,13 +16,12 @@ const THREADS = ["01", "02", "03", "04", "05", "06"].map(keyOf);
 export default async function (running: Running) {
   await pairWindows(running);
   const { workArea: work } = screen.getPrimaryDisplay();
-  const alive = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
   const open = async (key: string) => {
-    const had = new Set(alive());
+    const since = newWindows();
     const asked: Content = { kind: "thread", channel: ID, thread: key };
     await running.window.webContents.executeJavaScript(`${opening(asked)}.then(() => true)`);
-    await waitFor("the new window", () => alive().some((window) => !had.has(window)));
-    return alive().find((window) => !had.has(window)) as BrowserWindow;
+    await waitFor("the new window", () => since().length > 0);
+    return since()[0] as BrowserWindow;
   };
   const rectOf = (window: BrowserWindow) => window.getBounds();
   const place = (window: BrowserWindow, dx: number, dy: number, width: number, height: number) => {

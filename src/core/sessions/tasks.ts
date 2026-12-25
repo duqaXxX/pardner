@@ -72,6 +72,11 @@ export function cancellable<T>(promise: Promise<T>, signal?: AbortSignal): Promi
   });
 }
 
+/** The signal for a `finally`: none once it has aborted, since an aborted signal stays aborted. */
+export function live(signal: AbortSignal | undefined): AbortSignal | undefined {
+  return signal?.aborted ? undefined : signal;
+}
+
 /**
  * A task. The function starts on the next turn of the event loop, never inside the call that
  * made the task, and the sessions set state right after creating one. A task cancelled before

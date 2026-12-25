@@ -1,5 +1,5 @@
 /**
- * A thread's own window as the main process keeps it (`desktop/main/windows.ts`, #115): one for each thread, the set of detached
+ * A thread's own window as the main process keeps it (`desktop/main/thread-windows.ts`, #115): one for each thread, the set of detached
  * threads told to the main window and spared by each drop, the paths that raise it, and every way it ends, of which `Attach`
  * and a close of the window alone put the thread back in the main window; a close of the main window closes them all.
  */

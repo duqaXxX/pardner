@@ -1,0 +1,305 @@
+/**
+ * The types of the app's link (`AppLink`, `index.ts`), with the platform's names for the device's two keys and the window of the `get`s. It holds no
+ * state. `index.ts` exports each public one again, so what the app calls imports from there.
+ */
+import type { AppOutbox, OutboxView } from "./app-outbox.ts";
+import type { Usage } from "./bot-state.ts";
+import type { Fed } from "./deleted.ts";
+import type { Deletion } from "./deletion.ts";
+import type { SignedEntry } from "./device-builders.ts";
+import type { LoggedEntry } from "./device-log.ts";
+import type { FieldSlot } from "./fields.ts";
+import type { Effect, Link, LinkOptions } from "./link.ts";
+import type { RecoveryOutcome } from "./link-types.ts";
+import type { Reference } from "./messages.ts";
+import type { Run } from "./outbox.ts";
+import type { Bytes } from "./platform.ts";
+import type { Profile } from "./profile.ts";
+import type { KeptItem, Out, Stub } from "./reading.ts";
+import type { PlatformError } from "./result.ts";
+
+/** The platform's names for the device's two keys: the app's key store holds them under these. */
+export const SIGN = "device.sign";
+export const RECEIVE = "device.receive";
+
+/** `get`s in flight at once: each is a request with the 30 s patience, and the relay answers them one after another (design 4.2). */
+export const GET_WINDOW = 4;
+
+/** A head the relay signed, as the app's store keeps it: the relay's key id is the pinned key's, added back on load. */
+export interface StoredHead {
+  n: number;
+  chain: Bytes;
+  sig: Bytes;
+}
+
+/** What the app's store gives back at launch (design 3.1): every field as the last confirmed write left it. */
+export interface Stored {
+  ids: Bytes[];
+  /** What was read at each position from 0, absent or shorter in a store written before it (`Kept.items`). */
+  items?: KeptItem[];
+  head?: StoredHead | undefined;
+  putBack: boolean;
+  /** The names covered outside the relay's sequence (deletion design 3.2), given back as they were stored. */
+  fed?: Fed[];
+  incarnation?: Bytes | undefined;
+  fault: boolean;
+}
+
+/**
+ * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with only
+ * the ids after the `from` the store last confirmed, the items after `itemsFrom` likewise (all of them once after a store written
+ * before them), and the whole list of `fed` names, which a deletion of a
+ * channel shortens; `incarnation` or `fault` when that is what is asked.
+ */
+export interface AppPersist {
+  kept: {
+    from: number;
+    ids: Bytes[];
+    itemsFrom: number;
+    items: KeptItem[];
+    head: StoredHead | undefined;
+    putBack: boolean;
+    fed: Fed[];
+  };
+  incarnation?: Bytes;
+  fault?: true;
+}
+
+/** A file of an opened body, without the key that opens its blob (crypto.md 8). */
+export interface FileView {
+  blob: Bytes;
+  size: number;
+  type: string;
+  name: string;
+}
+
+/**
+ * What the screens read of a message (design 4.1): its place, its header, and, once its body opened
+ * with its own epoch's key, the files and the text. `again` marks a message delivered unopened
+ * before, now opened.
+ */
+export interface MessageView {
+  do: "message";
+  position: number;
+  channel: Bytes;
+  sender: Bytes;
+  name: Bytes;
+  epoch: Bytes;
+  time: number;
+  kind: number;
+  to?: Bytes | undefined;
+  re?: Reference | undefined;
+  thread?: Reference | undefined;
+  blobs: Bytes[];
+  files?: FileView[] | undefined;
+  text?: string | undefined;
+  again: boolean;
+  /** A field message's slot, read from its header (thread fields design 7), and the kind of its sender's device at the epoch's heads; absent for any other message. */
+  field?: { slot: FieldSlot; senderKind?: "app" | "bot" | undefined } | undefined;
+}
+
+/**
+ * A deletion read, or made here and not yet read back, as the screens take it (design 3.8): the channel, its scope
+ * and the messages a screen may hold that it covers (its targets, and the messages it covers through them). A
+ * channel's deletion covers every message of it, and lists none.
+ */
+export interface DeletionView {
+  do: "deletion";
+  channel: Bytes;
+  scope: Deletion["scope"];
+  covered: Reference[];
+}
+
+export type View = MessageView | DeletionView | Exclude<Out, { do: "message" | "deletion" }>;
+
+/**
+ * A device the log names (device pairing design 3.9): `addedBy` is the signer of the entry that named it, `null` for entry 0's
+ * device and also for a device a reset named, which no device added.
+ */
+export interface DeviceView {
+  id: Bytes;
+  kind: "app" | "bot";
+  active: boolean;
+  addedBy: Bytes | null;
+  position: number;
+  /** The epochs this device is the only active one holding a counting seal for: what a removal of the others would lose (design 3.9). */
+  onlyHolder: { channel: Bytes; epoch: Bytes }[];
+  /** The id's first 8 bytes in four groups of four hex digits (design 3.2): the one form the person compares. */
+  short: string;
+}
+
+/** Why `addDevice` or `removeDevice` built nothing: the log is not at rest, the proof is not for this person, the log names the device already, or the builder's own refusal. */
+export type DeviceActError = "busy" | "proof" | "named" | PlatformError;
+export type DeviceAct = { ok: true; value: SignedEntry } | { ok: false; error: DeviceActError };
+
+/** Why `createChannel` made nothing: the device does not read its own log active, a creation is pending, the name is none or one `readName` refuses, or the platform's own refusal. */
+export type CreateError = "not-ready" | "busy" | PlatformError;
+/** Why `send` queued nothing: the draft is refused (6.4's table, files, a length), the channel is not one the reading holds or is being created (a spare of the space is none), it is faulted, or the store failed. */
+export type SendError = "bad-input" | "not-member" | "fault" | "not-ready";
+
+/** What `arrange` answers: `not-ready` while the device is not current (sections design 3.1), `bad-input` for an act it refuses, `too-many` when the result passes a limit (64 sections, 1,024 channels), `queued` with the entry's message name and the effects of storing it. */
+export type ArrangeAnswer =
+  "not-ready" | "bad-input" | "too-many" | { answer: "queued"; name: Bytes; effects: AppEffect[] };
+
+/** A section as a screen draws it: ids in lowercase hex, its channels in order (the ones the device does not hold are the screen's to leave out, sections design 4), and the section it sits in, `null` for top level (nested sections design 2). */
+export interface SectionShown {
+  id: string;
+  name: string;
+  channels: string[];
+  parent: string | null;
+}
+
+/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
+export interface ArrangementShown {
+  sections: SectionShown[] | null;
+  panels: string | null;
+  current: boolean;
+  behind: boolean;
+  notApplied: boolean;
+}
+
+/** The name a device now shows for a channel (kind 14), the person (15, `target` the person) or a device (16), or `null` when it shows none. For kind 15 `icon` is the profile's picture, `null` for none (person profile design 4.1). */
+export interface NameShown {
+  kind: number;
+  target: Bytes;
+  name: string | null;
+  icon?: Bytes | null;
+}
+
+/** What `setProfile` answers: `not-ready` while the device is not current (person profile design 3.1), `bad-input` for a field it refuses, no name to start from, or a content that does not encode, `queued` with the entry's message name and the effects of storing it. */
+export type ProfileAnswer =
+  "not-ready" | "bad-input" | { answer: "queued"; name: Bytes; effects: AppEffect[] };
+
+/** What the `profile-write` effect tells (person profile design 4.1): `current` and `behind` (3.1), whether there is a profile `base` to build over, this device's `pending` entry (a setup one only while no profile stands) and `notApplied` (the line of 3.2). */
+export interface ProfileWrite {
+  current: boolean;
+  behind: boolean;
+  base: boolean;
+  pending: { name: string; icon: Bytes | null } | null;
+  notApplied: boolean;
+}
+
+/**
+ * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
+ * Of the app's own outbox (new channel design 3): `write` ends its list as `persist` does, never in one with it, and the driver answers it with
+ * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `channels-unreadable` the channels whose analysis threw (unreadable-channel design); `creating` the channel being created (at `start` for a stored one, which carries its stored `name`, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
+ */
+export type AppEffect =
+  | Exclude<Effect, { do: "deliver" | "persist" | "recovery" }>
+  | { do: "deliver"; out: View }
+  | { do: "persist"; what: AppPersist }
+  | { do: "write"; outbox: AppOutbox }
+  | { do: "store-failed" }
+  /** The start set is answered and the rest duties have run (design 4.3 point 5): what the screens show at the start is complete. */
+  /** `heads` is each channel's newest header, by its hex id, now; `passed`, where the pass that led here ended. */
+  | { do: "loaded"; heads: ReadonlyMap<string, number>; passed: ReadonlyMap<string, number> }
+  /** What the screens do not have yet (whole-threads design 4): `all` until the start has ended, and the channels in which a message waits for the rest of its thread. Told when it changes. */
+  | { do: "coming"; all: boolean; channels: readonly Bytes[] }
+  // Every thread's state is read and every thread not `done` is on the screens: once after `loaded`, unless the relay refused one of the asks.
+  | { do: "states" }
+  /** A page `page` asked by `AppLink.page` is answered, after its messages: `done` when nothing older is left to ask in that channel (or, with `root`, thread). A page a relay restart cuts is told ended with `done: false` and no floor moved. */
+  | { do: "page"; page: number; channel: Bytes; root?: Reference; open?: true; done: boolean }
+  | FoundEffect
+  | { do: "outbox"; channel: Bytes; items: OutboxView[] }
+  | { do: "channel-refused"; channel: Bytes; code: number }
+  | { do: "channel-fault"; channel: Bytes }
+  | { do: "channel-fault-dropped"; channel: Bytes }
+  /** The channels whose stubs this link could not analyse (a header that makes the analysis throw): the whole list, told when it differs from the last one, and empty once a start finds none. Memory only; a send there is not refused. */
+  | { do: "channels-unreadable"; channels: Bytes[] }
+  | { do: "creating"; channel: Bytes | null; name?: string }
+  | { do: "profile"; bot: Bytes; profile: Profile | null }
+  | { do: "usage"; bot: Bytes; usage: Usage | null }
+  | { do: "names"; names: NameShown[] }
+  | ({ do: "arrangement" } & ArrangementShown)
+  | ({ do: "profile-write" } & ProfileWrite)
+  | { do: "recovery"; outcome: Exclude<RecoveryOutcome, { log: readonly LoggedEntry[] }> }
+  | {
+      do: "recovery-log";
+      person: Bytes;
+      length: number;
+      last: Bytes;
+      devices: DeviceView[];
+      recovery: Bytes;
+      /** Every recovery key this person's log named, the oldest first and the current last: the keys an epoch's seal may be to, apart from other members' (2.6). */
+      recoveries: Bytes[];
+    }
+  | {
+      do: "devices";
+      person: Bytes;
+      length: number;
+      last: Bytes;
+      /** The id of each entry of the log, in order: what a floor kept of an earlier read is checked against. */
+      entries: Bytes[];
+      devices: DeviceView[];
+      self: Bytes;
+    };
+
+/** The device and the relay it is paired with: the public keys of the device's own keys, the relay's pinned key, and what the store holds. */
+export interface AppLinkOptions {
+  relay: Bytes;
+  person: Bytes;
+  signing: Bytes;
+  receiving: Bytes;
+  stored?: Stored;
+  constants?: LinkOptions["constants"];
+  /** The first device's entry 0 and the relay's enrolment secret (device pairing design 3.5): see `LinkOptions.enrol`; a value that cannot be framed throws a `RangeError`. */
+  enrol?: LinkOptions["enrol"];
+  /** The app outbox as the last confirmed write left it (new channel design 4). */
+  outbox?: AppOutbox;
+  /** The name this Mac knows for itself, its computer name (names design 4.3): this device's name when it is the first device, or no `typedName` was given, and the space holds none of its own. */
+  ownName?: string;
+  /** The name typed at this device's setup or join (names design 4.2, 4.3): the person's name on the person's first device, this device's name on any other. */
+  typedName?: string;
+  /** The run the messages are built under, made here when absent (crypto.md 1): a test passes one at its counter limit. */
+  run?: Run;
+}
+
+/** Messages held unopened in an epoch: the count and the range of their plausible times (`AppLink.epochs`). */
+export interface Unopened {
+  count: number;
+  first?: number;
+  last?: number;
+}
+
+/**
+ * What a search tells the screens of its run (search design 3.2): a message opened (`text` is its body as the sender wrote it), one that could not be
+ * (`no-key`: this device holds no key of its epoch; `unopened`: the body does not open under the key held), the end of the batch (`unsearched`: the
+ * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects. The found of a kind 2 message
+ * with no thread and a `to` carries that `to` as `bot`, read from the signed header the reading checked: the one source of a thread's bot for a page that
+ * has not read the thread.
+ */
+export type FoundEffect =
+  | { do: "found"; run: number; position: number; text: string; bot?: Bytes }
+  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened"; bot?: Bytes }
+  | { do: "found"; run: number; done: true; unsearched?: number }
+  | { do: "found"; run: number; stopped: true };
+
+/** What `AppLink.searchOpen` answers: `not-ready` before `loaded`, `bad-input` for a batch that is empty, over 256 or holds a position that is no stub, `busy` while the run's last batch is not over. */
+export type SearchAnswer = "not-ready" | "bad-input" | "busy" | { effects: AppEffect[] };
+
+/** Where a search looks (search design 3.1): everywhere with neither field, one channel, or the thread rooted at `root` in `channel`. */
+export interface SearchScope {
+  channel?: Bytes;
+  root?: Reference;
+}
+
+/** What `AppLink.page` answers: `not-ready` before `loaded`, `busy` while a page of that channel or thread is in flight, `bad-input` for a channel not read, the space, or a root the channel holds none of. */
+export type PageAnswer =
+  "not-ready" | "busy" | "bad-input" | { page: number; effects: AppEffect[] };
+
+/** What `AppLink` hands to more than one of its parts; each part's interface picks what it uses. */
+export interface PartHost {
+  /** An effect told at the end of the call. */
+  note(effect: AppEffect): void;
+  /** What the answer of `request` undoes. */
+  onAnswer(request: number, undo: (code: number | "unanswered") => void): void;
+  get: Link["get"];
+  /** `Link.submit`: `undefined` for a frame past the limit. */
+  submit(...a: Parameters<Link["submit"]>): ReturnType<Link["submit"]> | undefined;
+  /** Runs one channel's analysis of its stubs: a throw puts the channel out of reach (`readable`) and answers `neutral`. */
+  guard<T>(channel: Bytes, neutral: T, work: () => T): T;
+  /** The headers of `channel`, in position order; a rewind gives a new list. */
+  heads(channel: Bytes): readonly Stub[];
+  /** Whether `channel` is still read: the guard gave up on no analysis of it. */
+  readable(channel: Bytes): boolean;
+}

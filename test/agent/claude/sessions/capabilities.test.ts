@@ -307,7 +307,7 @@ test("subagents on: a call made under a subagent is counted on its card", async 
   await turn.done.wait();
   // The task line counts the call made under it.
   assert.ok(callCounts(h).includes(1), JSON.stringify(callCounts(h)));
-  assert.equal(inside(session).tasks.size, 0); // the task ended with the turn
+  assert.equal(inside(session).book.tasks.size, 0); // the task ended with the turn
 });
 
 test("subagents off: a subagent's events are ignored, one line each in the log", async (t) => {
@@ -320,7 +320,7 @@ test("subagents off: a subagent's events are ignored, one line each in the log",
   await turn.done.wait();
   assert.ok(h.room.calls("task").length > 0, "the turn drew task lines");
   assert.ok(!callCounts(h).includes(1));
-  assert.equal(inside(session).tasks.size, 0);
+  assert.equal(inside(session).book.tasks.size, 0);
   // The two calls under the subagent and the three events of its task.
   const ignored = warnings.filter((line) => line.includes("the agent has no subagents"));
   assert.equal(ignored.length, 5, ignored.join("\n"));
@@ -335,15 +335,15 @@ test("backgroundTasks off: no task outlives its turn, no report turn is awaited"
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   assert.ok(warnings.some((line) => line.includes("backgroundTasks")));
-  assert.equal(inside(session).tasks.size, 0);
-  assert.equal(inside(session).taskReplies.size, 0);
+  assert.equal(inside(session).book.tasks.size, 0);
+  assert.equal(inside(session).reports.taskReplies.size, 0);
   assert.equal(session.runningKinds, "");
   h.clients[0]?.inject([...notice, event({ type: "report_started", taskId: "task-1" })]);
   await h.idle();
-  assert.equal(inside(session).injectedExpected, false);
-  assert.equal(inside(session).notificationWaits, false);
-  assert.equal(inside(session).settled.isSet, true);
-  assert.equal(inside(session).unreported.size, 0);
+  assert.equal(inside(session).reports.injectedExpected, false);
+  assert.equal(inside(session).reports.notificationWaits, false);
+  assert.equal(inside(session).reports.settled.isSet, true);
+  assert.equal(inside(session).reports.unreported.size, 0);
   assert.equal(await session.stop(), false);
   assert.deepEqual(h.clients[0]?.stoppedTasks, []);
   assert.equal(session.restartReady, true);
@@ -355,7 +355,7 @@ test("backgroundTasks off: a stop interrupts a subagent running in the turn and 
   const session = h.session();
   await send(h, session, "look around");
   h.clients[0]?.inject(subagentTurn().slice(0, 3));
-  await h.until(() => inside(session).tasks.size === 1);
+  await h.until(() => inside(session).book.tasks.size === 1);
   assert.equal(await session.stop(), true);
   assert.equal(h.clients[0]?.interrupts, 1);
   assert.deepEqual(h.clients[0]?.stoppedTasks, []);

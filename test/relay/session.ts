@@ -42,12 +42,13 @@ export async function filesOf(r: Rig, given?: Blobs) {
   return { seq, journal, seals, blobs, rounds: r.s.rounds, dir, lock };
 }
 
-/** The relay of `r` as `serve` builds it, without a socket; `version` is what its start read (null: nothing readable). */
+/** The relay of `r` as `serve` builds it, without a socket; `version` and `minApp` are what its start read (null: nothing readable, or none declared). */
 export async function relayOver<R extends Rig>(
   r: R,
   figures: Partial<typeof FIGURES> = {},
   given?: Blobs,
   version: string | null = "0.17.0",
+  minApp: string | null = null,
 ) {
   const files = await filesOf(r, given);
   const { seals, blobs } = files;
@@ -58,6 +59,7 @@ export async function relayOver<R extends Rig>(
     limits,
     log: r.s.log,
     version,
+    minApp,
     serving: { ...files, seam: r.s.seam, incarnation: fill(7, 16) },
   });
   const signHead = relaySigner(createNodePlatform(), readFileSync(join(r.dir, "key.pem")));

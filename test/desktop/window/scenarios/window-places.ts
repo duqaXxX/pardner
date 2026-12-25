@@ -6,7 +6,7 @@
 import { type BrowserWindow, type Rectangle, screen } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { appWindows, pairWindows } from "../app-windows.ts";
+import { appWindows, newWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -33,11 +33,11 @@ export default async function (running: Running, params?: { move: Rectangle }) {
       : { size: window.getSize(), bounds: window.getBounds() };
   /** Opens the content's window and answers its bounds, once its page is in. */
   const open = async (name: string, content: Content) => {
-    const before = new Set(appWindows(running));
+    const since = newWindows();
     const areaBefore = workArea();
     await windows.open(content);
     const areaAfter = workArea();
-    const made = appWindows(running).find((window) => !before.has(window)) as BrowserWindow;
+    const made = since()[0] as BrowserWindow;
     const atOpen = look(made);
     kept.push({ name, window: made, atOpen, areas: [areaBefore, areaAfter] });
     return { window: made, bounds: made.getBounds() };

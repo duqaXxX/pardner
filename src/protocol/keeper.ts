@@ -21,6 +21,9 @@ import type { Bytes, Platform } from "./platform.ts";
 import type { Reading } from "./reading.ts";
 import { fail, ok, type Result } from "./result.ts";
 
+/** What of the reading the keeper's functions read. */
+export type KeeperReading = Pick<Reading, "channel" | "channels" | "devices" | "key" | "seals">;
+
 /** A channel whose next epoch this device owes, and why. */
 export interface OwedStart {
   channel: Bytes;
@@ -36,7 +39,7 @@ export interface OwedSeal {
 
 /** Why `channel` needs an epoch of this device's, when it does; `clock` is the device's stored age of its epoch, `rollover` whether a build met the counter limit under its current epoch. */
 export function startOf(
-  reading: Reading,
+  reading: KeeperReading,
   channel: Bytes,
   clock: EpochClock | undefined,
   now: number,
@@ -48,7 +51,7 @@ export function startOf(
 
 /** The channels read to their end that need an epoch, by `whyStart`; `clock` is the device's stored age of each channel's epoch. */
 export function starts(
-  reading: Reading,
+  reading: KeeperReading,
   clock: (channel: Bytes) => EpochClock | undefined,
   now: number,
   rollover: (channel: Bytes) => boolean = () => false,
@@ -70,7 +73,7 @@ const heldKey = (channel: Bytes, epoch: Bytes, to: Bytes) =>
  * Every earlier or current epoch of every channel, with who was sealed its key: `sealed` by any verified
  * seal, `given` by one whose maker is still active (5.3 step 7). The log is folded once.
  */
-function counted(platform: Platform, reading: Reading) {
+function counted(platform: Platform, reading: Omit<KeeperReading, "key">) {
   const { active, recovery } = foldLog(platform, reading.devices);
   const devices = [...active.values()].map((d) => ({
     id: deviceId(platform, d.signing, d.receiving),
@@ -110,7 +113,7 @@ function counted(platform: Platform, reading: Reading) {
  * The seals `self` owes: for each epoch whose key it holds and each recipient (the person's active
  * devices and current recovery key) with no counting seal. Nothing when `self` is not active.
  */
-export function seals(platform: Platform, reading: Reading, self: Bytes): OwedSeal[] {
+export function seals(platform: Platform, reading: KeeperReading, self: Bytes): OwedSeal[] {
   const { active, given, epochs, recipients } = counted(platform, reading);
   if (!active.has(idKey(self))) return [];
   return epochs.flatMap(({ channel, epoch }) =>
@@ -125,7 +128,7 @@ export function seals(platform: Platform, reading: Reading, self: Bytes): OwedSe
 /** The epochs for which a device is the only active one sealed the key (design 3.9's warning before a removal), by `idKey` of the device. It counts who was sealed the key whatever the maker's state: what a removal loses is the key of the device holding it. */
 export function soleHolders(
   platform: Platform,
-  reading: Reading,
+  reading: Omit<KeeperReading, "key">,
 ): Map<string, { channel: Bytes; epoch: Bytes }[]> {
   const { devices, sealed, epochs } = counted(platform, reading);
   const sole = new Map<string, { channel: Bytes; epoch: Bytes }[]>();
@@ -147,7 +150,7 @@ export function soleHolders(
  */
 export function makeSeal(
   platform: Platform,
-  reading: Reading,
+  reading: KeeperReading,
   owed: OwedSeal,
   sign: string,
   self: Bytes,

@@ -3,6 +3,8 @@
  * them over a connection's events (P1 design 2.4, 3.2).
  */
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { NO_DEVICES } from "../../../app/link/devices-state.ts";
 import { openStores } from "../../../app/link/stores.ts";
@@ -16,6 +18,7 @@ import {
   dialing,
   hexOf,
   launched,
+  minApp,
   present,
   RELAY_KEY,
   type Rig,
@@ -364,6 +367,42 @@ test("the relay's version survives a reconnection, and a mark of silence takes i
   );
   await lights(r, about("0.17.0"));
   assert.equal(r.last("link:relay")?.relay?.version, "0.17.0");
+});
+
+test("the oldest app the relay works with is told beside the version it was answered for, kept through a reconnection and by the same version, dropped by another, and nowhere stored", async () => {
+  const r = await paired();
+  await lights(r, rest(), minApp("0.24.0"));
+  assert.deepEqual(r.last("link:relay")?.relay, relayShown, "no version to hold it beside");
+  await lights(r, about("0.23.0"), minApp("0.24.0"));
+  const both = { ...relayShown, version: "0.23.0", minApp: "0.24.0" };
+  assert.deepEqual(r.last("link:relay")?.relay, both);
+  await lights(r, dialing, reached, about("0.23.0"));
+  assert.deepEqual(r.last("link:relay")?.relay, both, "no flicker while it redials");
+  const stored = readdirSync(r.data, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"));
+  assert.ok(stored.length > 0);
+  assert.equal(
+    stored.some((text) => text.includes("0.24.0") || text.includes("0.23.0")),
+    false,
+    "in memory alone",
+  );
+  await lights(r, about("0.24.0"));
+  assert.deepEqual(r.last("link:relay")?.relay, { ...relayShown, version: "0.24.0" });
+  await lights(r, about("0.23.0"));
+  assert.equal(r.last("link:relay")?.relay?.minApp, undefined, "it does not come back");
+});
+
+test("the oldest app goes with the version: at a mark of silence and at a stop", async () => {
+  const r = await paired();
+  await lights(r, rest(), about("0.23.0"), minApp("0.24.0"), silent(true));
+  assert.deepEqual(r.last("link:relay")?.relay, { ...relayShown, silent: true });
+  await lights(r, silent(false), about("0.23.0"));
+  assert.deepEqual(r.last("link:relay")?.relay, { ...relayShown, version: "0.23.0" });
+  const s = await paired();
+  await lights(s, rest(), about("0.23.0"), minApp("0.24.0"));
+  await s.stop();
+  assert.equal(s.last("link:relay")?.relay?.minApp, undefined);
 });
 
 test("the relay's version and the mark go at a stop, with the connection they belong to", async () => {

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, type WebContents } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
@@ -71,9 +71,9 @@ export default async function (running: Running) {
     );
 
   const open = async (asked: Content) => {
-    const had = new Set(alive());
+    const since = newWindows();
     await page(main, `${opening(asked)}.then(() => true)`);
-    const [made] = alive().filter((window) => !had.has(window));
+    const [made] = since();
     return made === undefined ? undefined : watch(made);
   };
   const detach = async (key: string) => {

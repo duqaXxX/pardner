@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Events } from "../../../app/host-interface.ts";
-import { problems } from "../window/components.ts";
+import { computed, problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { asked, called, open, press, shows, texts } from "./settings-page.ts";
@@ -29,7 +29,7 @@ const buttons = () =>
     "[...document.querySelectorAll('.pd-pane button')].map((b) => [b.textContent, b.ariaLabel])",
   );
 const light = (light: Events["link:light"]) => page.emit("link:light", light);
-const relay = (reachable = true, shown = RELAY) =>
+const relay = (reachable = true, shown: NonNullable<Events["link:relay"]["relay"]> = RELAY) =>
   page.emit("link:relay", { reachable, relay: shown });
 const field = "document.querySelector('input[aria-label=\"Relay address\"]')";
 const says = (selector: string, words: string | null) =>
@@ -102,6 +102,34 @@ test("the state is the link's light in its words", async () => {
     await light(value);
     await says(".pd-settings-state", word);
   }
+});
+
+test("the state says why the app and the relay cannot work together, and its dot takes the waiting colour", async () => {
+  await paired();
+  const dot = () => page.style(".pd-settings-dot", "background-color");
+  const token = (name: string) => computed(page, "color", `var(--color-side-light-${name})`);
+  assert.equal(await dot(), await token("on"));
+  await relay(true, { ...RELAY, version: "0.26.0", minApp: "0.26.0" });
+  await says(
+    "[data-value=link-warning]",
+    "The relay needs this app at 0.26.0 or later, and this app is 0.25.0, so they cannot work together. Update this app.",
+  );
+  assert.equal(
+    await page.eval(
+      "document.querySelector('[data-value=link-warning]').parentElement.querySelector('h3').textContent",
+    ),
+    "State",
+  );
+  assert.equal(await dot(), await token("wait"));
+  await says(".pd-settings-state", "Connected");
+  await light("unreached");
+  await says(".pd-settings-state", "Not connected");
+  assert.equal(await dot(), await token("off"));
+  await relay(true, { ...RELAY, version: "0.26.0" });
+  await light("connected");
+  await says("[data-value=link-warning]", null);
+  assert.equal(await dot(), await token("on"));
+  assert.deepEqual(await problems(page), []);
 });
 
 test("before the link has said the relay there is no address and no key", async () => {

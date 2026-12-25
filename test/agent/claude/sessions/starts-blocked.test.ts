@@ -73,11 +73,11 @@ test("the usage probe, which starts a session of its own, waits while starts are
     refreshes += 1;
   });
   const unblock = h.manager.blockStarts();
-  inside(session).refreshUsage();
+  inside(session).meter.refreshUsage();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(refreshes, 0);
   unblock();
-  inside(session).refreshUsage();
+  inside(session).meter.refreshUsage();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(refreshes, 1);
 });
@@ -137,11 +137,11 @@ test("the usage probe waits while another process updates", async (t) => {
     refreshes += 1;
   });
   h.updatingElsewhere = true;
-  inside(session).refreshUsage();
+  inside(session).meter.refreshUsage();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(refreshes, 0);
   h.updatingElsewhere = false;
-  inside(session).refreshUsage();
+  inside(session).meter.refreshUsage();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(refreshes, 1);
 });

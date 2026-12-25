@@ -12,7 +12,7 @@ import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { electronSystem, menuPoint as placedMenu } from "../../../../desktop/main/system.ts";
 import { anyChannel } from "../any-channel.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -82,9 +82,9 @@ export default async function (running: Running) {
   };
   /** Opens a thread's window; its page listens to what it is told, and so does its strip. */
   const open = async (key: string) => {
-    const had = new Set(alive());
+    const since = newWindows();
     await fromMain(`${opening(thread(key))}.then(() => true)`);
-    const host = alive().find((window) => !had.has(window));
+    const [host] = since();
     if (host === undefined) throw new Error("no thread window");
     const view = host.contentView.children[0] as WebContentsView;
     const id = view.webContents.id;
@@ -471,7 +471,7 @@ export default async function (running: Running) {
   await waitFor("the views to follow the window", () =>
     views(g.host).every((view) => view.bounds.width === g.host.getContentSize()[0]),
   );
-  const hostsBeforeTear = hostsOpen();
+  const sinceTear = newWindows();
   const inside = { x: area.x + 100, y: area.y + 100 };
   const outside = { x: area.x + area.width - 60, y: area.y + area.height - 60 };
   const insideAnswer = await strip(
@@ -492,7 +492,7 @@ export default async function (running: Running) {
     g.host,
     `host.tearTab({ id: ${h.id}, x: ${outside.x}, y: ${outside.y} })`,
   );
-  const torn = hostsOpen().find((window) => !hostsBeforeTear.includes(window)) as BrowserWindow;
+  const torn = sinceTear()[0] as BrowserWindow;
   await listed(g.host, [g.id]);
   const tear = {
     answer: tore,

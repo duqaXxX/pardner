@@ -32,7 +32,7 @@
  *    at all once it has aborted.
  * 5. What a cancelled task leaves to clean up is explicit state plus an explicit call: the
  *    request handlers of a closing session are resolved by `Approvals.denyAll` and awaited
- *    (`asking`).
+ *    (`OwnerRequests.settleRequests`).
  * 6. Where nothing may happen between a check and an act, the stretch is synchronous and
  *    marked `(sync)` with the reason. JavaScript yields at every `await`, also on a call that
  *    never waits: so around a call that only looks asynchronous (making a reply, showing the
@@ -40,33 +40,35 @@
  *    first write.
  * 7. The root's status is asked for at once and not awaited (`react`): the chat makes the
  *    changes in the order they were asked.
+ *
+ * Its parts, each in a file of its own; a part that is a class alone changes its state:
+ * `end-lines.ts`, what a task's end says and how a reply writes it; `meter.ts`, the model,
+ * effort, advisor, context and usage limits the session runs with, and the turn-end message's values;
+ * `prompt-queue.ts`, one prompt's life, from the queue to its turn; `restart-marks.ts`, what a stop keeps of the thread's work for the next start;
+ * `owner-requests.ts`, the approvals, questions and plans put to the owner; `task-book.ts`, the
+ * tasks and agents of the session; `report-wait.ts`, the wait for a background task's report;
+ * `permission-modes.ts`, bypass and plan; `place.ts`, the values that never change, which the
+ * parts share.
  */
-import { basename } from "node:path";
 import type {
-  AgentAccount,
   AgentSession,
   AgentState,
   ClosedReport,
   CommandInfo,
-  ContextUsage,
   DaemonActions,
   ForeignTurn,
   ForeignTurns,
   LoadedContext,
   ModelInfo,
   PermissionAnswer,
-  PermissionRequest,
   PromptContent,
-  Question,
   QuestionAnswer,
-  QuestionRequest,
   Repository,
   SavedMessage,
   ScheduledJob,
   SessionEvent,
   ShellMode,
   ShellRun,
-  TaskKind,
 } from "../../agent/seam.ts";
 import { type FilesRestore, ResumeRefused, RewindRefused } from "../../agent/seam.ts";
 import type {
@@ -74,220 +76,83 @@ import type {
   MessageId,
   Reply,
   RootStatus,
-  RunningAgent,
-  RunningList,
   SessionStatus,
   ThreadChat,
   ThreadRef,
   ThreadSettings,
   TurnEndFields,
 } from "../../chat/seam.ts";
-import { getLogger } from "../../log.ts";
 import { blank, strip } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import type { Pending } from "../hold.ts";
-import { modelName, settingName, versionedName } from "../models.ts";
+import { versionedName } from "../models.ts";
 import { resolvePath } from "../paths.ts";
-import { taskTitle } from "../reply/call-line.ts";
 import { LoopReply } from "../reply/loop-card.ts";
 import { Previews } from "../reply/previews.ts";
-import {
-  agentNamed,
-  type EndedReport,
-  endedLine,
-  endWords,
-  type HookFailed,
-  type NoticeStep,
-  type TaskEvent,
-  type TaskStarted,
-  type TurnEnded,
-  TurnRenderer,
-  terminalStatus,
-} from "../reply/renderer.ts";
-import { cutAt, oneLine, TITLE_LIMIT } from "../reply/words.ts";
-import { DENY, type Decision, keepAnswersOn, toAnswer } from "../requests.ts";
+import { type TaskEvent, type TurnEnded, TurnRenderer } from "../reply/renderer.ts";
+import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import { type Choice, DEFAULT } from "../setup.ts";
 import { runShell, shellHead } from "../shell.ts";
 import type { PendingCut, RestartMark } from "../state.ts";
 import { endsWork } from "../status.ts";
 import type { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
-import {
-  formatStatusFields,
-  gitReading,
-  sessionTokens,
-  turnEndFields,
-  type UsageCache,
-} from "../turn-end.ts";
-import { AgentRuns } from "./agent-runs.ts";
+import { formatStatusFields } from "../turn-end.ts";
+import type { AgentRuns } from "./agent-runs.ts";
 import { TurnChanges, type TurnEdits } from "./changes.ts";
 import {
-  FAILURE_LIMIT,
-  HOLD_MARKER,
   IDLE_CLOSE_SECONDS,
   INJECTED_TURN_WAIT,
   LOOPS_BELIEVED_SECONDS,
   PROCESS_EXITED,
   STOP_TAIL_WAIT,
-  SUMMARY_IS_END_LINE,
   TASK_EVENTS,
-  TASK_REPLIES_KEPT,
-  TASK_WORDS,
-  TASKS_KEPT,
   TURN_EVENTS,
-  USAGE_WAIT,
 } from "./constants.ts";
 import type { SessionDeps } from "./deps.ts";
+import { checkDirectory, terminalLine, trustedBy, untrustedNotice } from "./directory.ts";
+import { type EndLine, writeEnds } from "./end-lines.ts";
 import {
-  checkDirectory,
-  terminalLine,
-  trustedBy,
-  untrustedNotice,
-  verdictBy,
-} from "./directory.ts";
-import {
-  BypassUnavailable,
-  BypassWaitsForPlan,
   DirectoryUnavailable,
   DirectoryUntrusted,
-  PlanJustApproved,
-  PlanNotSet,
-  PlanUnavailable,
   SessionClosed,
   SessionGone,
   StartsBlocked,
 } from "./errors.ts";
 import { cadenceOf, promptOf } from "./loops.ts";
+import { SessionMeter } from "./meter.ts";
+import { OwnerRequests } from "./owner-requests.ts";
+import { PermissionModes } from "./permission-modes.ts";
+import { logger, type Place, type StatusChange } from "./place.ts";
+import { PromptQueue } from "./prompt-queue.ts";
 import { quoted } from "./quote.ts";
+import { NO_TASK, ReportWait } from "./report-wait.ts";
+import { type RestartHeld, RestartMarks } from "./restart-marks.ts";
 import { RewindMemory } from "./rewind-memory.ts";
 import { shareFile } from "./share.ts";
-import { Cancelled, cancellable, Event, Mutex, Queue, Task } from "./tasks.ts";
+import { TaskBook } from "./task-book.ts";
+import { Cancelled, cancellable, Event, live, Mutex, Task } from "./tasks.ts";
 import { ThreadTitle } from "./title.ts";
 import { type ActiveTurn, notSent, owners, Turn, takenNote } from "./turn.ts";
 
 /** What an agent reported it could not save as a client closed. */
 type Unsaved = NonNullable<ClosedReport["unsaved"]>;
 
-export const logger = getLogger("pardner.core.sessions");
-
-type TaskEnded = Extract<SessionEvent, { type: "task_ended" }>;
-
-/** A subagent as its rows name it: its type, the generic word when it has none, and its task. */
-const namedAgent = (agentType: string | null, description: string) =>
-  [agentType ?? TASK_WORDS.subagent[1], oneLine(description, 120)] as const;
-
-/** A card of the daemon's under an end line: a subagent's words, closed under `title`. */
-export interface EndCard {
-  readonly id: string;
-  /** The task the agent was given: what a chat draws the card by. */
-  readonly agent: string | null;
-  /** The agent's type, the generic word when it names none. */
-  readonly agentType: string;
-  readonly title: string;
-  readonly body: string;
-  /** Set for an end whose report is its one row: what a reply that draws steps writes instead. */
-  readonly ended?: EndedReport;
-}
-
-/** A task's end as the thread says it: its line, and the card of its words when it has one. */
-export interface EndLine {
-  /** Empty for an end that is its card alone. */
-  readonly text: string;
-  readonly card: EndCard | null;
-  /** What a reply that draws steps writes in place of `text`; null when `text` is empty. */
-  readonly step: NoticeStep | null;
-  /**
-   * What the end says when it has no words because the line of the task, closed in `in`, says it
-   * (a command's `Done`): a report that lands in another reply puts the words back (`inReply`).
-   */
-  readonly said?: { readonly line: EndLine; readonly in: TurnRenderer };
-}
-
 /**
- * Writes `ends` into `renderer`, a subagent's card right under its own end. A reply that draws
- * steps gets one per end; any other each run of lines as one text, `first` for the first run (an
- * opening) and a line for the next.
+ * What the events of the session and of its agent leave of one: "over" ends it, "on" sends it to
+ * the task's halves and the turn, a Promise is the call it ends with.
  */
-export async function writeEnds(
-  renderer: TurnRenderer,
-  ends: readonly EndLine[],
-  first: (text: string) => Promise<void>,
-): Promise<void> {
-  let run: string[] = [];
-  let write = first;
-  const flush = async (): Promise<void> => {
-    if (run.length === 0) return;
-    await write(run.join("\n"));
-    write = (text) => renderer.feedLine(text);
-    run = [];
-  };
-  for (const end of ends) {
-    const ended = renderer.drawsSteps ? end.card?.ended : undefined;
-    if (end.text !== "" && ended === undefined) {
-      if (renderer.drawsSteps && end.step !== null) await renderer.feedStep(end.step);
-      else run.push(end.text);
-    }
-    if (end.card === null) continue;
-    await flush();
-    await renderer.feedCard(
-      end.card.id,
-      ended?.title ?? end.card.title,
-      end.card.body,
-      end.card.agent,
-      end.card.agentType,
-      ended,
-    );
-  }
-  await flush();
-}
+type StateEnd = "over" | "on" | Promise<unknown>;
 
-/**
- * `line` as `renderer`, the reply a report lands in, says it: the words a command's line said in
- * the reply that holds it are put back when the report lands in another one, where that line is
- * out of sight (#186).
- */
-function inReply(line: EndLine, renderer: TurnRenderer | null): EndLine {
-  const { said } = line;
-  return said === undefined || said.in === renderer ? line : { ...said.line, card: line.card };
-}
-
-/** What the list shows of a subagent: when it started, its latest call and how many it made. */
-interface Step {
-  readonly since: number;
-  readonly words: string | null;
-  readonly calls: number;
-}
-
-/** How a status is changed (`Session.setStatus`). */
-interface StatusChange {
-  /** Aborts the chat's change, which may be left half made. */
-  readonly signal?: AbortSignal;
-  /** An answer never reached the chat: `state.json` keeps the status crash repair needs. */
-  readonly unlanded?: boolean;
-  /** The owner's own act made the change (`/stop`, a hold he cancelled): he is not told of it. */
-  readonly byOwner?: boolean;
-}
-
-/** The signal for a `finally`: none once it has aborted, since an aborted signal stays aborted. */
-function live(signal: AbortSignal | undefined): AbortSignal | undefined {
-  return signal?.aborted ? undefined : signal;
+/** How `startTurn` is to open the turn an event begins. */
+interface Opening {
+  readonly worded: boolean;
+  readonly run: boolean;
+  readonly cutShaped: boolean;
 }
 
 function isTaskEvent(event: SessionEvent): event is TaskEvent {
   return TASK_EVENTS.has(event.type);
-}
-
-/** The words a task's end carries as its own, trimmed; null when it has none. */
-function ownWords(event: TaskEnded): string | null {
-  return event.report?.trim() || null;
-}
-
-/** `title` with no words at its end that announce bypass: only `askOwner` puts them there. */
-function withoutBypassWords(title: string): string {
-  let bare = title;
-  while (bare.endsWith(texts.PLAN_THEN_BYPASS))
-    bare = bare.slice(0, -texts.PLAN_THEN_BYPASS.length);
-  return bare;
 }
 
 /**
@@ -300,17 +165,6 @@ function callOf(event: SessionEvent): string | null {
   if ("parentCallId" in event) return event.parentCallId;
   if ("callId" in event && isTaskEvent(event)) return event.callId;
   return null;
-}
-
-/**
- * What a thread's restart mark still owes once the next start read it (#632): kept by the manager,
- * beyond a session's object, which an idle close replaces.
- */
-export interface RestartHeld {
-  /** The chat's, for the messages it took up again (`ChatProvider.resume`). */
-  handled?: ((answer: boolean) => void) | undefined;
-  /** The kept `planLost` call, run if the mark goes with no prompt of it sent. */
-  planLost?: ((settings: ThreadSettings | undefined) => Promise<void>) | undefined;
 }
 
 export class ThreadSession {
@@ -328,9 +182,9 @@ export class ThreadSession {
   // the thread's last message: both are the chat's to draw.
   private readonly thread: ThreadChat;
   // Set by `stop()` while it denies pending approvals, and by `read` while it settles the
-  // requests of a lost process, so `askOwner`'s own finally does not race its closing ✅ (or
-  // the ❌) back to working; `finish` and `abandon` clear it, once that turn's own tail ends,
-  // whichever way.
+  // requests of a lost process, so `OwnerRequests.askOwner`'s own finally does not race its
+  // closing ✅ (or the ❌) back to working; `finish` and `abandon` clear it, once that turn's own
+  // tail ends, whichever way.
   private interrupting = false;
   /** Set once the turn `stop()` interrupted has closed its reply (`stopLanded`). */
   private stopTail: Event | null = null;
@@ -354,24 +208,24 @@ export class ThreadSession {
   private client: AgentSession | null = null;
   private reader: Task | null = null;
   private worker: Task | null = null;
-  private readonly queue = new Queue<Turn>();
-  /** Out of the queue, not sent yet. */
-  private taken: Turn | null = null;
-  /**
-   * The turn `taken` held when `stop()` ran: the worker drops it instead of sending it. One
-   * reference, so a turn taken after the stop is not affected.
-   */
-  private stopTaken: Turn | null = null;
-  /**
-   * Turns a stop took out of the queue while the worker held a taken one: the worker names them
-   * in the same note as the taken turn (`endStopped`), in the order sent.
-   */
-  private stopQueued: Turn[] = [];
+  /** The prompts not over yet: queued, in the worker's hands and sent. */
+  private readonly prompts: PromptQueue;
+  /** The approvals, questions and plans open in this thread, waiting on the owner. */
+  private readonly requests: OwnerRequests;
   /**
    * True from the moment a turn's end notes were read until the next turn starts: a note pushed
    * to `endNotes` after that has no reply left to end, so `drop` posts it.
    */
   private endNotesRead = false;
+  /** The tasks and agents of this session, and what is kept of each. */
+  private readonly book: TaskBook;
+  /** The wait for the report of a background task, and the replies it may render into. */
+  private readonly reports: ReportWait;
+  // The timers of the cut prompts (`expectCutPrompts`), this session's alone, so that `close` and a
+  // process closed with its tasks can cancel them. What the session only starts and never waits on
+  // (a usage refresh, the root's status) is not kept: a usage refresh shares one probe across every
+  // session, and is never cancelled.
+  private readonly cutTimers = new Set<Task>();
   /** The files each turn of this process edited, for `/diff`. */
   private readonly turnChanges = new TurnChanges();
   /**
@@ -381,17 +235,6 @@ export class ThreadSession {
   rewinds = new RewindMemory();
   /** A rewind's start of the agent is running: its refusal is the rewind's to tell. */
   private rewinding = false;
-  private sent: Turn[] = [];
-  /**
-   * With an agent that says its state: the prompts in `sent` when a `/stop` took the gap branch.
-   * Only these can have been cut with the turn; one written after the stop never is (#252).
-   */
-  private gapSent: Turn[] = [];
-  /**
-   * With an agent that says its state: the prompts of `gapSent` a cut at start may have taken, and
-   * the work count at the cut. The agent's next `idle` drops those still in `sent` (#252).
-   */
-  private cutWait: { left: Turn[]; workAtCut: number } | null = null;
   /**
    * How many turns of new work started (`startTurn`, for a turn that is neither a stop's tail nor
    * a run): tells `expectCutPrompts` whether work started after a cut, whoever started it. A
@@ -404,35 +247,6 @@ export class ThreadSession {
   private readonly unsavedReports: Unsaved[] = [];
   /** The clients whose report was kept: a client is reported once. */
   private readonly reportedClients = new WeakSet<AgentSession>();
-  /**
-   * Plan mode ended with a client and the thread has not been told yet (`announcePlanLost`);
-   * `bypassPending` when bypass waited for the plan's approval then. `planStays` where plan did not
-   * end (a folder whose own settings start in plan) and only the waiting bypass went.
-   */
-  private planLineDue: { readonly bypassPending: boolean; readonly planStays?: true } | null = null;
-  /**
-   * Set only while the session plans with bypass waiting for the approval (PB), or while that
-   * plan is being applied: `choice` is what the stored switch goes back to at the approval, `true`
-   * for the owner's word, null where the bypass was the folder's own. The stored switch reads off
-   * meanwhile, so that a fork, a restart and an older bot never run bypass before the approval.
-   * Dropped by every report of a mode other than plan and by every loss of the client
-   * (`takePlanLoss`). Bypass is never set on the agent while it is set, but by `/plan off`.
-   */
-  private afterPlan: { readonly choice: true | null } | undefined;
-  /**
-   * From the moment an approval of the plan is read in plan until the agent says the mode it set,
-   * the turn ends or the client goes: a `/plan` or `/bypass-permissions` word landing in between would race
-   * the mode the answer sets, so it is refused (`PlanJustApproved`).
-   */
-  private planApproving = false;
-  /**
-   * The mode a `setPermissionMode` under way is setting, null with none (the setup lock runs one at
-   * a time). The agent takes that call before an answer sent after it, so an approval of the plan
-   * read meanwhile goes by it, not by the mode the session still shows.
-   */
-  private modeSetting: string | null = null;
-  /** The open requests to approve a plan (by approval id): `/bypass-permissions on` waits for them. */
-  private readonly plansAsked = new Set<string>();
   /** Set once close starts: no client starts after it, and no word stores a setting. */
   private closedFlag = false;
   // The predecessor this object replaced at its key (the manager evicts a closed session as
@@ -446,36 +260,10 @@ export class ThreadSession {
   // Set by the manager that created this session; called once, right when `doneClosing` is
   // set, so a session nobody ever looks up again does not sit in the manager's map forever.
   onClosed: (() => void) | null = null;
-  /** A line of the daemon's own that opens the next reply. */
-  private notice: string | null = null;
-  // `expireUnreported`'s own timers only: this session's alone, so `close` can cancel them.
-  // What the session only starts and never waits on (a usage refresh, the root's status) is not kept:
-  // a usage refresh shares one probe across every session, and is never cancelled.
-  private readonly expiring = new Set<Task>();
-  // The newest usage refresh this session started (`refreshUsage`), never cancelled.
-  private usageRefresh: Task | null = null;
-  // Approval ids open right now, waiting on the owner's decision (`waitingForOwner`); a hold
-  // adds `HOLD_MARKER` here too.
-  private readonly waiting = new Set<string>();
-  // The request handlers in flight (`askOwner`). A close resolves them and waits for each:
-  // none may write the root's status after the close has settled it.
-  private readonly asking = new Set<Promise<unknown>>();
-  // The calls `read` has dispatched the start of and not the end of, and the requests waiting for
-  // a call's start (`askOwner`): the agent names a call in a request only once its start is on
-  // `events` (the seam's contract), so a request shows after the call's line.
-  private readonly callsInFlight = new Set<string>();
-  private readonly callWaiters = new Map<string, Array<() => void>>();
-  // The calls a request is open for, which the renderer draws `pending` (`askOwner`).
-  private readonly callsAsked = new Set<string>();
   // The starts a caller gave up (its signal aborted) with the process still launching, each as
   // the promise of its disconnect. `close` waits for them before `doneClosing`: the seam's
   // `start` takes no signal, so the process can only be closed once it is there.
   private readonly abandoned = new Set<Promise<void>>();
-  /** Task events and hook failures that arrived between turns, shown in the next turn's reply. */
-  private held: (TaskEvent | HookFailed)[] = [];
-  // Tasks that outlived their turn, and the reply whose line each one keeps up to date, for
-  // as long as the agent's process lives: an agent can report more than once.
-  private readonly taskReplies = new Map<string, TurnRenderer>();
   /** The reply each renderer writes, as the session holds it. */
   private readonly replyOf = new WeakMap<TurnRenderer, Reply>();
   // Replies whose end did not land: no checkmark until the one retry does, a cross if it
@@ -486,105 +274,18 @@ export class ThreadSession {
   private endNotes: string[] = [];
   /** The owner's messages the end notes answer (`takenNote`). */
   private takenIds: MessageId[] = [];
-  // Tasks a subagent started and left running (a command in the background). Their end is told
-  // to the subagent, which reports it: the terminal prints no line for it in the conversation
-  // (captured 2026-10-14, Claude Code 2.1.296), and neither does a reply.
-  private readonly ownedBySubagent = new Set<string>();
-  /** The running tasks a subagent started (`parentTaskId`), each with that subagent's task id. */
-  private readonly parents = new Map<string, string>();
-  /** The words each waiting subagent's message showed, so that its final end does not repeat them. */
-  private readonly messages = new Map<string, string>();
-  /** The cards of subagents' words made so far: each gets an id of its own. */
-  private cardsMade = 0;
-  /**
-   * End lines of agents with no card that ended while a message waited for its turn, each with
-   * its task id. That message's reply says them; when a cut drops every message that waited, the
-   * drop writes them where their tasks started (`dropCutPrompts`).
-   */
-  private endedAhead: Array<readonly [taskId: string, line: EndLine]> = [];
-  // Each task's type and description, for the list of what still runs and the task's end line.
-  private readonly tasks = new Map<
-    string,
-    readonly [kind: TaskKind, description: string, agentType: string | null]
-  >();
-  // A subagent's tasks by the call that started them, and the step each is at: when it started,
-  // the call it made last as the thread words it, and how many calls it has made. They follow
-  // `tasks`: an entry goes with its task's end and with the task a cap drops.
-  private readonly agentCalls = new Map<string, string>();
-  private readonly steps = new Map<string, Step>();
-  /** The subagent runs of this session, for the views that follow them. */
-  readonly agentRuns: AgentRuns;
-  // How many times each task started, kept past its end: a resumed task keeps its id (SDK
-  // 0.3.300, `SDKTaskStartedMessage.run_id`), and nothing else says it is one. A reply asks
-  // here, so that an agent a message continues gets no second launch line. A subagent's type
-  // and task go with the count: the step that says it was resumed names it.
-  private readonly starts = new Map<
-    string,
-    readonly [times: number, agent: readonly [type: string, description: string] | null]
-  >();
-  // Ended tasks not yet opened into a report turn's reply: (task id, its formatted end line).
-  // The task id finds the reply that started it (the report renders there when that reply is
-  // the last thing in the thread).
-  private ended: Array<readonly [taskId: string, line: EndLine]> = [];
-  // The end lines the turn that has just begun reports, set aside when the agent starts it. A
-  // task that ends after that start is told to the agent in a later turn, and the terminal
-  // prints its line there (measured 2026-10-14, Claude Code 2.1.296: of two agents ending 0.3 s
-  // apart, the second was notified after the first report turn began, and that turn knew of
-  // the first alone).
-  private opening: Array<readonly [taskId: string, line: EndLine]> | null = null;
-  // Tasks whose end arrived without their notification yet, by the clock time it arrived: the
-  // notification starts the turn that reports them. The CLI can suppress it (SDK
-  // TaskUpdatedMessage docstring), so a stop waits for it only INJECTED_TURN_WAIT.
-  private readonly unreported = new Map<string, number>();
-  // Tasks `/stop` ended. Claude Code starts no turn to report such a task: its notification
-  // stays queued (measured twice on 2026-09-27, Claude Code 2.1.283), so none is awaited.
-  private readonly stopped = new Set<string>();
-  // The end lines of agents the owner's `/stop` ended that no reply was open to say: the answer to
-  // that `/stop` carries them (`takeStopEnds`). Cleared when the next stop begins.
-  private stopEnds: string[] = [];
   // True from the start of a process that resumes a session until its first turn. Such a process
   // tells first of the tasks the session before it lost ("didn't finish before the previous
   // session ended", measured 2026-10-18, Claude Code 2.1.302, as the cut of `/stop` or of a forced
   // restart leaves them) and ends an empty turn; an event for a task this daemon never saw is
   // dropped then, so neither shows nor is awaited as a report.
   private resumedAtStart = false;
-  // The turn-end message's model and context, read from the process `/stop` is about to close.
-  private closingContext: ContextUsage | null = null;
-  // The last model and context share a live read gave (a turn-end message or `/status`). A turn-end message drawn
-  // with no process to ask (a forced end, a cut run's card, or after a `/stop` whose own read did
-  // not answer) shows it; a process that resumes the session replaces it with its first read. A
-  // model switch or a compaction drops it, since its share no longer holds. Never shared with
-  // another session.
-  private lastContext: ContextUsage | null = null;
-  // The advisor the session runs with: what the connect started it with, then what the agent
-  // named at each read (null when none, or when the tool cannot run). A turn-end message drawn with no
-  // process shows it, as `lastContext`, and `settings` carries it.
-  private lastAdvisor: string | null = null;
-  // The last read said none for a process asked to run one: its tool cannot run (the owner turned
-  // it off in the settings). Unconnected, the stored advisor is then not the one a line names.
-  private advisorToolOff = false;
-  // Counts the invalidations of `lastContext`: a read that started before one is not kept.
-  private contextGeneration = 0;
-  // The full id of the last model the session knew, which `forgetContext` keeps: a plan mode can
-  // end with the process during a compaction, and the line on it names the model.
-  private lastModel: string | null = null;
-  // Whether this turn's end already asked for the read `keepContext` makes: one per turn.
-  private contextKept = false;
-  // The replies already logged as ended with no report under them: `closeOut` sets its flag
-  // after an await, so two timers waking together would log one reply twice.
-  private readonly endedUnreported = new WeakSet<TurnRenderer>();
-  // Clear while a background notification's own turn is expected or running: the owner's
-  // next prompt waits, so the two replies never share a thread.
-  private readonly settled = new Event();
   // Set while no turn is active; `nameCopy` waits on it for a turn the agent opened.
   private readonly noTurn = new Event();
   // Clear while a channel `/stop` owes the goal's drop (`oweGoalDrop`): no prompt reaches the
   // agent until `payGoal` has run, or a close has settled the debt (`settleGoalDebt`).
   private readonly goalCleared = new Event();
   private goalDrop: Task | null = null;
-  private injectedExpected = false;
-  // Task ends whose line is being written, before their report turn is expected (`notified`).
-  private endsWriting = 0;
   // The prompts whose replay arrived with no turn running, in order: the turn that starts next
   // is the first one's own and takes the others in (`acknowledge`, `whoseTurn`).
   private announced: Turn[] = [];
@@ -594,33 +295,6 @@ export class ThreadSession {
   // Set by a `/stop` that found no open turn (its end is under way, or it waits on the owner)
   // with prompts sent: the next prompt turn is the one the stop cuts, and its calls read so.
   private stopAtBoundary = false;
-  // A report turn was awaited when a prompt's own turn started in its place: it is awaited
-  // again once that turn ends (`settle`).
-  private reportDue = false;
-  // Tasks that ended inside a running turn, by the reply that shows them, whose notification
-  // that turn has not taken (`notification_folded`). One still standing when the turn ends is
-  // reported in a turn the agent opens by itself: its reply rests with no turn-end message
-  // until that turn renders into it, or `INJECTED_TURN_WAIT` passes (`expectUnfoldedReports`).
-  // Empty for an agent that does not declare `foldedNotifications`, which counts such a task as
-  // reported by the turn it ended in. `end` is what the report of a command says of its end when
-  // it lands in another reply than the line's (`EndLine.said`), null for any other task.
-  private readonly unfolded = new Map<
-    string,
-    { readonly reply: TurnRenderer; readonly end: EndLine | null }
-  >();
-  /**
-   * The replies that rest while the session waits on a task of another reply (`stillOwed`):
-   * they own no task, so `taskReplies` does not hold them, and `restingLast` still must find them.
-   */
-  private readonly resting = new Set<TurnRenderer>();
-  // A task's notification arrived with no turn running and no report turn has started since:
-  // the agent has a report to make (`whoseTurn`).
-  private notificationWaits = false;
-  // The task the agent said its next turn reports (`report_started`): that turn is no prompt's,
-  // and it renders in the reply that started the task when that is the last thing in the thread,
-  // whether or not the task's end came yet.
-  private reportOf: string | null = null;
-  private expiry: Task | null = null;
   /** The agent said it is compacting the conversation and has not said it ended. */
   private compacting = false;
   /** What the agent last said it is doing (`state_changed`); null before it said anything. */
@@ -633,11 +307,18 @@ export class ThreadSession {
   // it, and being idle with nothing pending again (re)starts it.
   private idleExpiry: Task | null = null;
   commands: CommandInfo[] = [];
+  /** The subagent runs of this session, for the views that follow them. */
+  get agentRuns(): AgentRuns {
+    return this.book.agentRuns;
+  }
+  /** The bypass and plan modes of this session, and the line owed on a plan that ended. */
+  private readonly modes: PermissionModes;
+  /** The model, the effort, the advisor and the usage limits this session runs with. */
+  private readonly meter: SessionMeter;
   /** The agent's own model list, for a thread's start. */
-  models: ModelInfo[] = [];
-  // The account the agent reported at its last connect, which a login switched meanwhile leaves
-  // behind: the turn-end message and `/status` name it only while no usage limits name theirs.
-  private account: AgentAccount | null = null;
+  get models(): readonly ModelInfo[] {
+    return this.meter.models;
+  }
   // A prompt was ever queued on this object; with no stored session id it tells a thread that
   // never ran a turn from one whose first turn is still starting.
   private submitted = false;
@@ -649,18 +330,6 @@ export class ThreadSession {
    * client (`forgetSetup`) but not the choice, which the next message applies again.
    */
   startChoice: Choice | null = null;
-  /**
-   * The model this session object knows the agent runs, as the list's value or `DEFAULT`: the
-   * start's choice, a `/model` typed since, or a switch the agent reported. Null until then: a
-   * close or a restart loses it, and `settings` then reads the model the agent last reported.
-   */
-  private chosenModel: string | null = null;
-  /**
-   * Whether `chosenModel` came from the agent (a read after a close, a `model_changed`) and not
-   * from the owner: it may stand for a listed model that only shares the id of the one running
-   * (the default's), so a model word sets the model anyway.
-   */
-  private modelLearned = false;
   /** The `/model` and `/effort` words waiting for the session to be idle: a stop drops them. */
   private readonly settingWaits = new Set<AbortController>();
   /** Held while the thread's start connects and applies, so a `/bypass-permissions` typed meanwhile acts after it. */
@@ -669,34 +338,15 @@ export class ThreadSession {
   private applying = false;
   /** The thread is being forgotten: a start still connecting applies nothing (`interruptStart`). */
   private startEnded = false;
-  // What the live client was started with or switched to: the effort, and whether the mode the
-  // agent answered is the bypass one (the switch, or the folder's own settings starting it so).
-  // `applyChoice` compares the owner's choice with these, not with what was stored, which a
-  // restart or a `/bypass-permissions on` can have moved.
-  private clientEffort: string | null = null;
-  // The advisor the live client was started with or switched to, as `clientEffort` is.
-  private clientAdvisor: string | null = null;
-  private clientBypass = false;
-  nativeMode: string;
-  // The permission mode the client runs in now, for `/status`: what the connect left it in,
-  // then whatever the agent reports (`dispatch`).
-  mode: string;
+  /** The mode the agent itself started in. */
+  get nativeMode(): string {
+    return this.modes.nativeMode;
+  }
+  /** The permission mode the client runs in now. */
+  get mode(): string {
+    return this.modes.mode;
+  }
   cliVersion: string | null = null;
-  // The level the owner fixed (the start's choice, `/effort`, `/model ... with X effort`, the stored one), or
-  // null for the agent's default. Kept apart from `effort`: a default setting still runs at some
-  // level, and the turn-end message says both (`auto (medium)`), as the terminal's `/effort` does.
-  effortSetting: string | null = null;
-  // The level the last turn ran at (`effort_observed`), cleared by a connect, a change of model
-  // and a change of the effort. Null for a model without effort, and until a turn has reported one.
-  effort: string | null = null;
-  // Whether an agent without a word for its default has said anything about the level since the
-  // client started or the model changed (a report or a command): until then it is not known, since
-  // the settings do not decide it (measured 2026-09-25).
-  effortReported = false;
-  // Whether a turn has reported that the model takes no effort (the Stop hook's level is null):
-  // the turn-end message then says so whatever the setting. Cleared by anything that may change the model
-  // or the level, and by a turn that reports one.
-  effortUnsupported = false;
   // The condition of the goal the agent last said is set (`goal_changed`), null once it is
   // achieved or cleared. Memory only, handed to the object that replaces this one after a close
   // (`SessionManager.session`): a goal set before a restart is not known until its next check,
@@ -720,23 +370,9 @@ export class ThreadSession {
   // A prompt was replayed while no turn ran, since the last turn started: the turn that comes
   // is an owner's, whatever the list of jobs says (`opensRun`).
   private promptReplayed = false;
-  // A report turn was given up on since the last turn started: a turn that comes may be that
-  // report arriving late, and is not taken for a run.
-  private reportGivenUp = false;
-  // The model the agent last said it switched to (`model_changed`), kept until the context
-  // usage names it too: after a command the usage still names the model before it. Null when
-  // none is awaited.
-  modelSwitched: string | null = null;
-  // Whether that switch came inside a turn: such a turn's usage may still name the model it
-  // started on, so the turn's end keeps the switch; the next turn that went to the model drops it.
-  modelSwitchedInTurn = false;
   // Where the session works as its hooks last reported (`cwd` follows a `cd` and a worktree;
   // Stop and PostToolUse measured 2026-09-27 on 2.1.283); null until then: `directory`.
   workingDirectory: string | null = null;
-  /** The session's token count as the client's last result reported it, for `/status`. */
-  sessionTokens: number | null = null;
-  /** The latest estimate of the session's spend any turn's end carried, in memory alone; reset with the tokens. */
-  sessionCost: number | null = null;
   /** Set when the daemon stops: the turns already sent finish, no other one starts. */
   draining = false;
   /**
@@ -752,42 +388,19 @@ export class ThreadSession {
   // The status asked of the chat last (`setStatus`): a stop that begins while it is `working`
   // shows the root as restarting (`rootStatus`).
   private lastStatus: SessionStatus | null = null;
-  // Set when a stop begins while this session has a turn running. The signal names no sender,
-  // and the session that sent it has its turn running then; a background task it starts from
-  // that point is often its own wait for the new process, which cannot end before this one
-  // exits. Those tasks are not waited for: the shutdown ends them with the agent's
-  // process. "After" means read after: a task the turn started just before the signal, whose
-  // start event the reader had not reached yet, counts as started after it. A single
-  // background command that sends the signal and then waits started before it, and is still
-  // waited for.
-  mayHaveOrderedRestart = false;
-  /**
-   * Set while the mark this stop wrote for the thread may still change (`SessionManager.markCut`
-   * to `keepMarks`): a turn that ends meanwhile is answered, and the mark follows.
-   */
-  marked = false;
-  /** Set when a mark this stop wrote covers what it cuts: the close then says the work goes on. */
-  resumes = false;
-  /** The plan mode the drain ended in (`notePlan`). */
-  private drainedPlan: RestartMark["plan"] = null;
-  /** The mark a resume prompt spent, given back if the login fails its turn (`markSent`). */
-  private spentMark: RestartMark | null = null;
+  /** What a stop keeps of this thread's work for the next start, and what is owed of it. */
+  private readonly marks: RestartMarks;
   /** Set by a close that cuts a marked thread: its agent's process is gone. */
   private cutProcessEnded: Event | null = null;
-  private readonly afterRestart = new Set<string>();
   /** The names the texts of this session take from its agent and its chat. */
   private readonly names: texts.Names;
   /** The agent's tools the terminal shows in words of its own. */
   private readonly previews: Previews;
   /** The agent's last guess at the next prompt (`/next`): the manager's, or the session's own. */
   private readonly suggestions: Suggestions;
-  private readonly restartHeld: RestartHeld;
   /** The turns of the daemon's own prompts, until they end. */
   private readonly unasked = new Set<Turn>();
   private readonly modelsSeen: ((models: readonly ModelInfo[]) => void) | undefined;
-  // Tasks whose start the agent had no capability for, by the capability: their later events
-  // are ignored with them.
-  private readonly refusedTasks = new Map<string, string>();
 
   constructor(
     channelId: string,
@@ -814,17 +427,89 @@ export class ThreadSession {
     this.title = new ThreadTitle(deps, channelId, threadId, directory, options.stopped);
     this.names = texts.namesOf(deps.agent, deps.chat);
     this.previews = new Previews(deps.agent.tools);
-    this.agentRuns = new AgentRuns(deps.tasksKept ?? TASKS_KEPT);
     this.thread = deps.chat.thread({ channel: channelId, thread: threadId });
+    const place: Place = {
+      deps,
+      channelId,
+      threadId,
+      directory,
+      names: this.names,
+      where: this.where,
+      ref: this.ref,
+      thread: this.thread,
+      previews: this.previews,
+      now: () => this.now(),
+    };
+    this.meter = new SessionMeter(place, {
+      client: () => this.client,
+      closedFlag: () => this.closedFlag,
+      startsBlocked: () => this.startsBlocked,
+      updatingElsewhere: () => this.updatingElsewhere(),
+      busy: () => this.busy,
+      workingDirectory: () => this.workingDirectory,
+      runningKindsOf: () => this.reports.runningKindsOf(),
+      bypassInForce: () => this.modes.bypassInForce,
+      planning: () => this.modes.planning,
+      knownSettings: (ran) => this.knownSettings(ran),
+    });
+    this.prompts = new PromptQueue();
+    this.marks = new RestartMarks(
+      place,
+      {
+        closedFlag: () => this.closedFlag,
+        restartMark: () => this.restartMark(),
+        planMark: () => this.modes.planMark,
+        bypassAfterPlan: () => this.modes.bypassAfterPlan,
+        tellPlanLoss: () => this.tellPlanLoss(),
+        knownSettings: () => this.knownSettings(),
+      },
+      options.held,
+    );
+    this.requests = new OwnerRequests(place, {
+      closedFlag: () => this.closedFlag,
+      cutProcessEnded: () => this.cutProcessEnded,
+      interrupting: () => this.interrupting,
+      activeRenderer: () => this.activeRenderer,
+      planning: () => this.modes.planning,
+      bypassAfterPlan: () => this.modes.bypassAfterPlan,
+      planAnswer: (decision) => this.modes.planAnswer(decision),
+      react: (state) => this.react(state),
+      reactWaitingOrWorking: () => this.reactWaitingOrWorking(),
+      idleTimerCheck: () => this.idleTimerCheck(),
+    });
+    this.book = new TaskBook(place);
+    this.reports = new ReportWait(place, this.book, {
+      activeRenderer: () => this.activeRenderer,
+      showThreadStatus: () => this.showThreadStatus(),
+      reply: (renderer) => this.reply(renderer),
+      trackLanding: (landed, reply) => this.trackLanding(landed, reply),
+      reactDoneIfIdle: (signal, change) => this.reactDoneIfIdle(signal, change),
+      promptOwed: (options) => this.promptOwed(options),
+      anyOwed: () => this.prompts.anyOwed,
+      newReply: () => this.newReply(),
+      newRenderer: (reply) => this.newRenderer(reply),
+      worksIn: (reply) => this.worksIn(reply),
+      idleTimerCheck: () => this.idleTimerCheck(),
+      closedFlag: () => this.closedFlag,
+    });
+    this.modes = new PermissionModes(place, {
+      client: () => this.client,
+      closedFlag: () => this.closedFlag,
+      ensureConnected: () => this.ensureConnected(),
+      dropSettled: () => this.dropSettled(),
+      lockSetup: () => this.lockSetup(),
+      beforeStart: () => this.beforeStart,
+      keptMark: () => this.marks.keptMark,
+      unmarkPlan: () => this.marks.unmarkPlan(),
+      planOpen: () => this.requests.planOpen,
+      knownSettings: (ran) => this.knownSettings(ran),
+      lastRan: () => this.meter.lastRan,
+    });
     this.predecessor = options.predecessor ?? null;
     this.suggestions = options.suggestions;
-    this.restartHeld = options.held;
     this.modelsSeen = options.modelsSeen;
-    this.settled.set();
     this.noTurn.set();
     this.goalCleared.set();
-    this.nativeMode = deps.agent.capabilities.permissionModes.default;
-    this.mode = this.nativeMode;
   }
 
   private get where(): string {
@@ -870,7 +555,7 @@ export class ThreadSession {
     }
     const release = await this.idleUnderLock(signal);
     // A stop or a drain may have come during the wait: the prompt goes no further, nor its name.
-    if (this.client !== client || turn === this.stopTaken || this.draining) {
+    if (this.client !== client || this.prompts.stopped(turn) || this.draining) {
       release();
       return;
     }
@@ -908,20 +593,15 @@ export class ThreadSession {
    * prompt waits for this: the agent hides the records of prompts sent before a rename.
    */
   private isIdle(): boolean {
-    return this.active === null && this.pending.length === 0 && this.settled.isSet;
-  }
-
-  /** The turns sent whose end is still awaited: one with `done` set is gone, whatever `sent` holds. */
-  private get pending(): Turn[] {
-    return this.sent.filter((turn) => !turn.done.isSet);
+    return this.active === null && this.prompts.pending.length === 0 && this.reports.atRest;
   }
 
   /** Waits, cancellable, until `isIdle` may hold; the caller re-checks it where it matters. */
   private async untilIdle(signal: AbortSignal): Promise<void> {
     while (!this.isIdle()) {
       await this.noTurn.wait(signal);
-      await this.settled.wait(signal);
-      await Promise.all(this.pending.map((turn) => turn.done.wait(signal)));
+      await this.reports.untilRest(signal);
+      await Promise.all(this.prompts.pending.map((turn) => turn.done.wait(signal)));
     }
   }
 
@@ -932,86 +612,24 @@ export class ThreadSession {
     );
   }
 
-  /** The agent's own name for the mode that skips permission requests; null when it has none. */
-  private get bypassMode(): string | null {
-    return this.deps.agent.capabilities.permissionModes.bypass;
-  }
-
-  /** The account's usage limits; null when the agent reports none (`usageLimits`). */
-  private get usage(): UsageCache | null {
-    return this.deps.agent.capabilities.usageLimits ? this.deps.usage : null;
-  }
-
-  /**
-   * Whether a task can outlive its turn, the agent reporting it in a turn of its own
-   * (`backgroundTasks`): without it no report is awaited and no task is stopped.
-   */
-  private get background(): boolean {
-    return this.deps.agent.capabilities.backgroundTasks;
-  }
-
   /** Whether the chat shows a status on the thread's root (`rootStatus`). */
   private get reacts(): boolean {
     return this.deps.chat.capabilities.rootStatus;
   }
 
-  /**
-   * The owner's last word on bypass in this thread, as state.json holds it: true on, false off,
-   * null never chosen. An idle close and a restart of the daemon, whatever its cause, keep it,
-   * and `ensureConnected` gives the next agent process the mode back through
-   * `AgentSession.setPermissionMode`: on sets the bypass mode, an explicit off in a folder whose
-   * own settings start in bypass sets the default one (so the folder's bypass does not return
-   * silently), never chosen leaves the agent's own mode. Bypass is the product's word for the mode the
-   * agent declares as `permissionModes.bypass`; an agent may not restore it on resume (Claude
-   * Code does not: "Resume and bypass" in `docs/architecture/measured.md`, and the section
-   * "Bypass" of `docs/architecture/turns.md`).
-   * Bypass and the effort level belong to the thread, not to the agent's session id, so a
-   * session `/resume` opens starts with both unset.
-   */
+  /** The owner's last word on bypass in this thread; null never chosen. */
   get bypassChoice(): boolean | null {
-    return this.deps.state.thread(this.channelId, this.threadId)?.bypass ?? null;
+    return this.modes.bypassChoice;
   }
 
-  /**
-   * Whether a client runs in bypass given `choice`: what the owner chose, else what the agent
-   * itself started in (`nativeMode`, as it reported it).
-   */
-  private bypassRuns(choice: boolean | null): boolean {
-    return choice ?? (this.bypassMode !== null && this.nativeMode === this.bypassMode);
-  }
-
-  /**
-   * Whether this thread runs in bypass: the one answer the turn-end message's ⚡, `/status`, the channel
-   * list read.
-   */
+  /** Whether this thread runs in bypass. */
   get bypass(): boolean {
-    return this.bypassRuns(this.bypassChoice);
+    return this.modes.bypass;
   }
 
-  /**
-   * Whether bypass is in force: with a live client, whether the mode the agent runs in is the
-   * bypass one, which an answer to `setPermissionMode` can make differ from the owner's choice
-   * (`bypass`); with none, the stored choice. What `/status` and the turn-end message show.
-   */
+  /** Whether bypass is in force. */
   get bypassInForce(): boolean {
-    return this.client === null ? this.bypass : this.isBypassMode(this.mode);
-  }
-
-  private isBypassMode(mode: string): boolean {
-    return this.bypassMode !== null && mode === this.bypassMode;
-  }
-
-  /**
-   * The permission mode that means `on`; off is the native mode, or the default one when the
-   * process itself started in bypass.
-   */
-  private modeFor(on: boolean): string {
-    const modes = this.deps.agent.capabilities.permissionModes;
-    if (on) {
-      if (modes.bypass === null) throw new BypassUnavailable();
-      return modes.bypass;
-    }
-    return this.nativeMode === modes.bypass ? modes.default : this.nativeMode;
+    return this.modes.bypassInForce;
   }
 
   /**
@@ -1028,12 +646,12 @@ export class ThreadSession {
   }
 
   get busy(): boolean {
-    return this.active !== null || this.sent.length > 0;
+    return this.active !== null || this.prompts.sent.length > 0;
   }
 
   /** An approval or a question is open in this thread, waiting on the owner's answer. */
   get waitingForOwner(): boolean {
-    return this.waiting.size > 0;
+    return this.requests.waitingForOwner;
   }
 
   /** What both `/status` say of it: a session where only a background task runs is working, not at rest. */
@@ -1053,8 +671,7 @@ export class ThreadSession {
    * cancel (`SessionManager.holdGone`).
    */
   get inUseBesidesHold(): boolean {
-    const asked = [...this.waiting].some((marker) => marker !== HOLD_MARKER);
-    return this.rewinding || asked || !this.idle;
+    return this.rewinding || this.requests.openBesidesHold || !this.idle;
   }
 
   /** Whether the owner chose `Send here` for the terminal `id`: stored, so a restart keeps it. */
@@ -1104,11 +721,11 @@ export class ThreadSession {
     if (this.client === null) return false;
     // An agent that does not say which tasks live is read from its tasks' own events.
     const declared = this.deps.agent.capabilities.declaredTasks;
-    const tasks = declared ? this.liveTasks : this.runningTaskIds({ outlived: true });
-    if (tasks.some((taskId) => !(cut && this.stopped.has(taskId)))) return true;
+    const tasks = declared ? this.liveTasks : this.reports.runningTaskIds({ outlived: true });
+    if (tasks.some((taskId) => !(cut && this.reports.isStopped(taskId)))) return true;
     // `unfolded` is not read: a path that does not clear it would name the thread for good.
-    if (this.injectedExpected || this.reportDue || this.endsWriting > 0) return true;
-    return (cut || !declared) && this.reporting;
+    if (this.reports.due) return true;
+    return (cut || !declared) && this.reports.reporting;
   }
 
   // The `workingAside` the chat was last told of: the channel's state is poked when it changes.
@@ -1141,7 +758,7 @@ export class ThreadSession {
     if (this.closedFlag || this.waitingForOwner || this.interrupting) return null;
     if (this.compacting && (this.busy || this.promptOwed())) return { kind: "compacting" };
     if (this.promptOwed() || this.turnEnding) return { kind: "working" };
-    const held = this.draining ? this.runningKindsOf({ awaitedOnly: true }) : "";
+    const held = this.draining ? this.reports.runningKindsOf({ awaitedOnly: true }) : "";
     if (held) {
       // A stop that only background tasks hold: said here whatever the list shows, since
       // `/stop` is what ends the wait. It comes before the agent's own word, which says
@@ -1164,27 +781,10 @@ export class ThreadSession {
    */
   private promptOwed({ certain = false } = {}): boolean {
     return (
-      !this.queue.empty ||
-      this.taken !== null ||
-      (certain ? this.owed().length : this.sent.length) > 0 ||
+      this.prompts.toSend ||
+      (certain ? this.prompts.anyOwed : this.prompts.sent.length > 0) ||
       this.active?.turn != null
     );
-  }
-
-  /**
-   * The prompts in `sent` the agent will run. One a cut at start may have taken (`Turn.inDoubt`)
-   * is left out from the cut's end until its replay claims it or the wait drops it: it stays in
-   * `sent`, and in `promptOwed` for the status, but no reader that asks whether a prompt of the
-   * owner's runs next counts it.
-   */
-  private owed(): Turn[] {
-    return this.sent.filter((turn) => !turn.inDoubt);
-  }
-
-  /** `turn` leaves `sent`, found by identity: it ran, or nobody waits on it any more. */
-  private unsend(turn: Turn): void {
-    const at = this.sent.indexOf(turn);
-    if (at !== -1) this.sent.splice(at, 1);
   }
 
   /**
@@ -1215,7 +815,7 @@ export class ThreadSession {
    * does. The channel-level `/status` shows this beside a session's own state.
    */
   get runningKinds(): string {
-    return this.runningKindsOf();
+    return this.reports.runningKindsOf();
   }
 
   /**
@@ -1240,23 +840,28 @@ export class ThreadSession {
 
   /**
    * `idle` as a stop reads it: a background task started after the stop began, in a session
-   * that may have sent the signal (`mayHaveOrderedRestart`), does not count.
+   * that may have sent the signal (`TaskBook.mayHaveOrderedRestart`), does not count.
    */
   get restartReady(): boolean {
     return this.quiet({ awaitedOnly: true });
   }
 
+  /** Nothing here holds a restart: the thread is ready for one, and no report of a task is due. */
+  get restartFree(): boolean {
+    return this.restartReady && !this.reports.reporting;
+  }
+
   /**
    * What a stop still waits for in this thread, in words the owner can act on; empty when the
-   * thread does not hold it (`SessionManager.drain` reads the same two flags).
+   * thread does not hold it (`SessionManager.drain` reads `restartFree` too).
    */
   get restartHold(): string {
-    if (this.restartReady && !this.reporting) return "";
+    if (this.restartFree) return "";
     if (this.waitingForOwner) return texts.RESTART_HOLD_OWNER;
-    const held = this.runningKindsOf({ awaitedOnly: true });
+    const held = this.reports.runningKindsOf({ awaitedOnly: true });
     if (held) {
       if (!this.busy) return texts.fill(texts.RESTART_HOLD_TASKS, { counts: held });
-    } else if (!this.busy && this.reporting) {
+    } else if (!this.busy && this.reports.reporting) {
       return texts.RESTART_HOLD_REPORT;
     }
     return texts.RESTART_HOLD_TURN;
@@ -1264,9 +869,7 @@ export class ThreadSession {
 
   /** The owner's messages a restart would drop: those not sent, and those sent with no turn begun. */
   get unsent(): number {
-    const taken = this.taken === null ? [] : [this.taken];
-    const queued = [...this.stopQueued, ...taken, ...this.queue.waiting];
-    return owners(this.undelivered(this.active, queued).dropped).length;
+    return owners(this.undelivered(this.active, this.prompts.unsentTurns).dropped).length;
   }
 
   /**
@@ -1287,12 +890,17 @@ export class ThreadSession {
       active !== null && !active.cut ? active.taken.filter((turn) => turn !== active.turn) : [];
     const dropped = [
       ...(unanswered === null ? [] : [unanswered]),
-      ...this.sent.filter(
+      ...this.prompts.sent.filter(
         (turn) => !released.includes(turn) && !takenIn.includes(turn) && turn !== unanswered,
       ),
       ...more,
     ];
     return { takenIn, dropped };
+  }
+
+  /** The renderer of the running turn's reply, undefined with none. */
+  private get activeRenderer(): TurnRenderer | undefined {
+    return this.active?.renderer;
   }
 
   /** The title of the call the running turn waits on, or null with none. */
@@ -1303,10 +911,9 @@ export class ThreadSession {
   private quiet(options: { readonly awaitedOnly: boolean }): boolean {
     return (
       !this.busy &&
-      !this.runningKindsOf(options) &&
-      this.taken === null &&
-      this.queue.empty &&
-      this.settled.isSet
+      !this.reports.runningKindsOf(options) &&
+      !this.prompts.toSend &&
+      this.reports.atRest
     );
   }
 
@@ -1323,21 +930,6 @@ export class ThreadSession {
   /** Whether the agent's process is up: what a message needs to be sent without starting one. */
   get connected(): boolean {
     return this.client !== null;
-  }
-
-  /** The owner stopped the thread: the tasks whose report is due count as stopped, and none is awaited. */
-  private dropReports(): void {
-    for (const taskId of this.unreported.keys()) this.stopped.add(taskId);
-    this.unreported.clear();
-  }
-
-  /**
-   * A task ended less than INJECTED_TURN_WAIT ago and the notification that makes the agent
-   * report it has not come yet.
-   */
-  get reporting(): boolean {
-    const now = this.deps.clock.time();
-    return [...this.unreported.values()].some((ended) => now - ended < INJECTED_TURN_WAIT);
   }
 
   /**
@@ -1362,7 +954,7 @@ export class ThreadSession {
    */
   holdStart(): void {
     const standing = this.errorStanding;
-    this.waiting.add(HOLD_MARKER);
+    this.requests.hold();
     this.idleTimerCheck();
     this.react("waiting");
     this.errorStanding = standing;
@@ -1375,7 +967,7 @@ export class ThreadSession {
    * started (a report turn during the hold can have changed it in the meantime).
    */
   async holdEnd(options: { readonly continued: boolean }): Promise<void> {
-    this.waiting.delete(HOLD_MARKER);
+    this.requests.release();
     this.idleTimerCheck();
     if (!options.continued) await this.reactAfterHold();
   }
@@ -1427,7 +1019,7 @@ export class ThreadSession {
    */
   cancelHold(): Promise<void> | null {
     const pending = this.deps.holds.cancel(this.channelId, this.threadId);
-    return pending === null ? null : this.deleteRequest(pending.messageId);
+    return pending === null ? null : this.requests.deleteRequest(pending.messageId);
   }
 
   /**
@@ -1435,10 +1027,9 @@ export class ThreadSession {
    * thread whose session is gone could not start.
    */
   async failQueued(line: string): Promise<void> {
-    const stopQueued = this.stopQueued.splice(0);
-    while (stopQueued.length > 0 || !this.queue.empty) {
+    for (const turn of this.prompts.drain()) {
       try {
-        await this.fail(stopQueued.shift() ?? this.queue.getNowait(), line);
+        await this.fail(turn, line);
       } catch {
         // one reply that cannot be ended must not keep the others waiting
       }
@@ -1453,31 +1044,7 @@ export class ThreadSession {
    * reacts once for the whole close.
    */
   async dropQueued(options: { readonly error?: boolean } = {}): Promise<void> {
-    await this.drop(this.takeQueued(), texts.BECAUSE_RESTARTED, options);
-  }
-
-  /** The turn the worker holds and has not sent, no longer held: none waits for a stop of it. */
-  private letGo(): Turn | null {
-    const taken = this.taken;
-    this.taken = null;
-    this.stopTaken = null;
-    return taken;
-  }
-
-  /** Every turn not sent yet, the one the worker holds first; none is left held or queued. */
-  private takeUnsent(): Turn[] {
-    const taken = this.letGo();
-    const unsent = taken === null ? [] : [taken];
-    unsent.push(...this.takeQueued());
-    return unsent;
-  }
-
-  /** Every turn waiting to be taken, a stop's included, in the order sent; the queue is left empty. */
-  private takeQueued(): Turn[] {
-    const turns = this.stopQueued;
-    this.stopQueued = [];
-    while (!this.queue.empty) turns.push(this.queue.getNowait());
-    return turns;
+    await this.drop(this.prompts.takeQueued(), texts.BECAUSE_RESTARTED, options);
   }
 
   /**
@@ -1573,7 +1140,7 @@ export class ThreadSession {
       replyFor,
     );
     if (own?.restart !== undefined) turn.restart = { prompts: own.restart, answer: null };
-    this.queue.putNowait(turn);
+    this.prompts.put(turn);
     for (const earlier of this.unasked) if (earlier.done.isSet) this.unasked.delete(earlier);
     if (own !== null) {
       this.unasked.add(turn);
@@ -1583,8 +1150,7 @@ export class ThreadSession {
     // Only a queued prompt uses the start's choice up: one refused by a close leaves it for the
     // thread's next session.
     if (this.startChoice !== null) {
-      this.chosenModel = this.startChoice.model;
-      this.modelLearned = false;
+      this.meter.chose(this.startChoice.model);
     }
     this.startChoice = null;
     // A submitted turn is working, unless an approval or question already open in this
@@ -1680,7 +1246,7 @@ export class ThreadSession {
         // reply's text.
         worker.cancel();
         await worker.settled();
-        const taken = this.letGo();
+        const taken = this.prompts.letGo();
         if (taken !== null) {
           try {
             await this.fail(taken, texts.named(texts.SESSION_GONE, this.names), { error: true });
@@ -1690,48 +1256,28 @@ export class ThreadSession {
         }
       }
       await this.failQueued(texts.named(texts.SESSION_GONE, this.names));
-      await this.dropMark();
+      await this.marks.dropMark();
       throw new SessionGone(this.names, { cause: error });
     }
     // A process started: the owner may have trusted the repository since the channel's folder was checked.
     this.deps.chat.botState?.channelChanged(this.channelId, true);
-    let choice: boolean | null;
     let mode: string;
     let ran: string | null | undefined;
     try {
       const info = await cancellable(client.info(), signal);
       // What the process runs, not the stored value: its tool may have been turned off since.
-      ran = await cancellable(this.readAdvisor(client), signal);
+      ran = await cancellable(this.meter.readAdvisor(client), signal);
       const offered = this.deps.agent.capabilities;
       this.commands = offered.commands ? [...info.commands] : [];
-      this.models = offered.models ? [...info.models] : [];
+      this.meter.offered(info);
       // The chat's profile writer batches the account and the models told in this tick into one write.
-      this.account = info.account;
       this.deps.login.reported(info);
-      if (this.models.length > 0) {
-        this.modelsSeen?.(this.models);
-        this.deps.chat.agentModels?.(this.models);
+      if (this.meter.models.length > 0) {
+        this.modelsSeen?.(this.meter.models);
+        this.deps.chat.agentModels?.(this.meter.models);
       }
-      const modes = this.deps.agent.capabilities.permissionModes;
-      this.nativeMode = info.permissionMode || modes.default;
-      // Read once: the thread's start writing the switch meanwhile must not make the client's
-      // mode and what is recorded for it disagree.
-      choice = this.bypassChoice;
-      mode = this.nativeMode;
-      if (choice === true) {
-        mode = this.modeFor(true);
-        mode = (await cancellable(client.setPermissionMode(mode), signal)) ?? mode;
-      } else if (choice === false && (this.nativeMode === modes.bypass || !info.permissionMode)) {
-        // An explicit off outlives a rebuild: the folder's own bypass would return. An agent
-        // that reports no mode (a release can drop the field) may have started in it.
-        if (!info.permissionMode) {
-          logger.warning(
-            `the agent reported no permission mode for ${this.where}, setting ${modes.default}`,
-          );
-        }
-        mode = modes.default;
-        mode = (await cancellable(client.setPermissionMode(mode), signal)) ?? mode;
-      }
+      const offer = this.modes.offered(client, info.permissionMode, signal);
+      mode = offer.set === null ? offer.wanted : ((await offer.set) ?? offer.wanted);
     } catch (error) {
       // A client nobody holds would leave its agent process running.
       await this.disconnect(client, false);
@@ -1741,23 +1287,9 @@ export class ThreadSession {
     this.client = client;
     this.liveTasks = [];
     this.resumedAtStart = sessionId !== null;
-    this.clientEffort = effort;
-    this.clientAdvisor = advisor;
-    if (!this.deps.agent.capabilities.advisor) this.lastAdvisor = null;
-    else if (ran === undefined) this.lastAdvisor = advisor;
-    else this.takeAdvisorRead(ran);
-    this.clientBypass = this.isBypassMode(mode);
-    this.mode = mode;
-    // A resumed session runs at the settings' level (measured), unknown until reported,
-    // unless the daemon itself just asked for a stored level: that request is shown at once,
-    // until the agent's own report (every turn ends with one) corrects it.
-    const requested = this.validEffort(effort);
-    this.effortSetting = requested;
-    this.forgetEffort();
+    this.meter.connected(effort, advisor, ran);
+    this.modes.connected(mode);
     this.workingDirectory = null; // the new process starts in the bound folder
-    this.modelSwitched = null; // the new client starts from its own state
-    this.sessionTokens = null; // counted by the client process, which starts at zero
-    this.sessionCost = null; // the agent's running total starts again with it
     this.reader = new Task((reading) => this.read(client, reading));
     this.idleTimerCheck(); // a daemon word (`/status`, say) connects with no turn
     return client;
@@ -1797,7 +1329,7 @@ export class ThreadSession {
     // beside the rewind, and the lock below keeps a queued prompt from connecting in between.
     this.rewinding = true;
     try {
-      await this.dropMark();
+      await this.marks.dropMark();
       const known = this.rewinds.knows(dropped);
       const replies = this.rewinds.messagesOf(dropped);
       const release = await this.connectLock.acquire();
@@ -1837,289 +1369,33 @@ export class ThreadSession {
     }
   }
 
-  /** `effort` when the agent takes it at a start; null for none, and for a level it does not know. */
-  private validEffort(effort: string | null): string | null {
-    return effort !== null && this.deps.agent.capabilities.effortLevels.includes(effort)
-      ? effort
-      : null;
+  setBypass(on: boolean): Promise<void> {
+    return this.modes.setBypass(on);
   }
 
-  /**
-   * Set `wanted` on `client`; the mode now in force, which is the default one when the agent
-   * refuses to return to auto. Throws `SessionClosed` when a close took the client mid-call.
-   */
-  private async applyMode(client: AgentSession, wanted: string): Promise<string> {
-    const modes = this.deps.agent.capabilities.permissionModes;
-    let mode = wanted;
-    try {
-      try {
-        this.modeSetting = mode;
-        mode = (await client.setPermissionMode(mode)) ?? mode;
-      } catch (error) {
-        if (mode !== modes.auto || this.closedFlag) throw error;
-        // Claude Code refuses auto mode to a session that does not meet its requirements (a
-        // model without it, measured), and the refusal leaves bypass running: off then lands
-        // on the mode the agent itself starts in when auto mode is unavailable.
-        logger.warning(
-          `could not return ${this.where} to auto mode, setting default: ${errorName(error)}`,
-        );
-        mode = modes.default;
-        this.modeSetting = mode;
-        mode = (await client.setPermissionMode(mode)) ?? mode;
-      }
-    } catch (error) {
-      if (this.closedFlag) throw new SessionClosed(); // the close disconnected the client under the call
-      throw error;
-    } finally {
-      this.modeSetting = null;
-    }
-    return mode;
-  }
-
-  async setBypass(on: boolean): Promise<void> {
-    const client = await this.ensureConnected();
-    const mode = await this.applyMode(client, this.modeFor(on));
-    this.clientBypass = this.isBypassMode(mode);
-    this.mode = mode;
-    // The session closed while the mode was being set: the thread this would write to may
-    // already be gone, so the switch is never recorded after the fact.
-    if (this.closedFlag) throw new SessionClosed();
-    this.deps.state.setBypass(this.channelId, this.threadId, on);
-  }
-
-  /**
-   * Whether the session runs in the agent's plan mode, as the agent last reported it. Session
-   * only: a reconnect starts in the thread's normal mode (`ensureConnected`) and nothing is
-   * stored.
-   */
+  /** Whether the session runs in the agent's plan mode. */
   get planning(): boolean {
-    const plan = this.deps.agent.capabilities.permissionModes.plan;
-    return plan !== null && this.mode === plan;
+    return this.modes.planning;
   }
 
-  /**
-   * The mode a session is left in once its client is gone: what `connectHeld` leaves a new client
-   * in, given the thread's switch and the mode the agent itself starts in.
-   */
-  private modeAfterLoss(): string {
-    const modes = this.deps.agent.capabilities.permissionModes;
-    const choice = this.bypassChoice;
-    if (choice === true && modes.bypass !== null) return modes.bypass;
-    if (choice === false && this.nativeMode === modes.bypass) return modes.default;
-    return this.nativeMode;
-  }
-
-  /**
-   * Whether the session is in a plan mode that ends with its client. A folder whose own settings
-   * start the agent in plan loses nothing, unless the thread's bypass is on.
-   */
-  private get planLost(): boolean {
-    return (
-      this.planning && this.modeAfterLoss() !== this.deps.agent.capabilities.permissionModes.plan
-    );
-  }
-
-  /**
-   * (sync) The client is going or gone: a plan mode that ends with it is over, and the session's
-   * mode becomes the next client's before anything is posted, so that no line says plan. With
-   * `tell` the thread is owed a line, which `announcePlanLost` posts.
-   */
-  private takePlanLoss(tell = true): void {
-    // A marked thread's plan comes back with its resume prompt (#632): until then neither a stop,
-    // a close nor a lost process says it ended.
-    const owed = tell && (this.keptMark?.plan ?? null) === null;
-    // A bypass waiting for the approval goes with the client however it went, also where plan
-    // itself stays (a folder that starts in plan): the switch already reads off.
-    const bypassPending = this.afterPlan !== undefined;
-    this.afterPlan = undefined;
-    this.planApproving = false;
-    if (!this.planLost) {
-      // Plan stays with the folder's own settings: only the bypass that waited for it went.
-      if (owed && bypassPending && this.planning) {
-        this.planLineDue = { bypassPending, planStays: true };
-      }
-      return;
-    }
-    this.mode = this.modeAfterLoss();
-    if (owed) this.planLineDue = { bypassPending };
-  }
-
-  /**
-   * Posts the line `takePlanLoss` owes, unless plan is on again by now (or, where plan stayed, was
-   * left or has bypass waiting again); true when it was posted.
-   */
-  private async announcePlanLost(): Promise<boolean> {
-    const due = this.planLineDue;
-    if (due === null) return false;
-    this.planLineDue = null;
-    if (due.planStays === true) {
-      if (!this.planning || this.afterPlan !== undefined) return false;
-    } else if (this.planning) return false;
-    const text =
-      due.planStays === true
-        ? texts.PLAN_STAYS_BYPASS_OFF
-        : due.bypassPending
-          ? texts.PLAN_LOST_BYPASS_OFF
-          : this.bypassInForce
-            ? texts.PLAN_LOST_BYPASS
-            : texts.PLAN_LOST;
-    // With the model the session last knew: a compaction drops the read one and changes no model.
-    const settings = this.knownSettings(this.lastContext?.model ?? this.lastModel);
-    await this.thread.tell(texts.named(text, this.names), { settings });
-    return true;
-  }
-
-  /**
-   * The daemon stops, and the chat still sends: a plan mode that will end with this process is
-   * told now, since a line posted by `close` waits for the next start. True when a line was posted.
-   */
+  /** At a stop: tells the thread of a plan mode that will end with this process. */
   tellPlanLoss(): Promise<boolean> {
-    this.takePlanLoss();
-    return this.announcePlanLost();
+    return this.modes.tellPlanLoss();
   }
 
-  /**
-   * The mode the plan's approval or `/plan off` leads to: bypass when it waits for the approval
-   * (PB) or, outside plan, when the thread's is on; else the mode the agent started in, and the
-   * default one when that was plan itself (the owner's settings start the folder in plan: setting
-   * it again would leave plan mode running). In P it is never bypass.
-   */
-  private modeAfterPlan(plan: string): string {
-    const mode = this.modeFor(this.afterPlan !== undefined || (!this.planning && this.bypass));
-    return mode === plan ? this.deps.agent.capabilities.permissionModes.default : mode;
-  }
-
-  /** Bypass waits for the plan's approval (PB), as `afterPlan` says. */
+  /** Whether bypass waits for the plan's approval. */
   get bypassAfterPlan(): boolean {
-    return this.afterPlan !== undefined;
+    return this.modes.bypassAfterPlan;
   }
 
-  /**
-   * (sync) Bypass in force goes to wait for the plan's approval: the switch's choice (true, or
-   * null for a folder's own bypass) is kept in `afterPlan` and the switch stored off; with
-   * `owners`, the choice is the owner's word whatever is in force (a channel's default of plan with
-   * bypass after it). Returns what puts both back as they were.
-   */
-  private pendBypass(owners = false): () => void {
-    const before = this.bypassChoice;
-    this.afterPlan = { choice: owners || before === true ? true : null };
-    this.deps.state.setBypass(this.channelId, this.threadId, false);
-    return () => {
-      this.afterPlan = undefined;
-      this.deps.state.setBypass(this.channelId, this.threadId, before);
-      // A loss of the client meanwhile is told with the switch as it is again: where plan stayed,
-      // nothing is left to tell.
-      const due = this.planLineDue;
-      if (due !== null) this.planLineDue = due.planStays === true ? null : { bypassPending: false };
-    };
+  /** `/plan` or `/plan off` typed in the thread (`PermissionModes.switchPlan`). */
+  switchPlan(on: boolean): Promise<boolean> {
+    return this.modes.switchPlan(on);
   }
 
-  /**
-   * `/plan` or `/plan off` typed in the thread: true once switched, false, changing nothing,
-   * before the thread's start. On from bypass in force keeps bypass for after the approval (PB),
-   * the switch stored off first; one that does not take puts the switch back. Off returns to the
-   * mode the thread would otherwise have: bypass when it waited for the approval (the owner's word
-   * stores it) or, outside plan, when it is on. Like `switchBypass`, it waits for a start under
-   * way; `PlanJustApproved` refuses it right after an approval.
-   */
-  async switchPlan(on: boolean): Promise<boolean> {
-    const plan = this.deps.agent.capabilities.permissionModes.plan;
-    // Before anything is sent: the agent has no plan mode to go into or leave.
-    if (plan === null) throw new PlanUnavailable();
-    const release = await this.setupLock.acquire();
-    try {
-      if (this.beforeStart) return false;
-      const client = await this.ensureConnected();
-      if (this.planApproving) throw new PlanJustApproved();
-      // (sync) From here to the call: the switch reads off before the agent can plan.
-      let undo: (() => void) | null = null;
-      let wanted: string;
-      if (on) {
-        if (
-          !this.planning &&
-          this.afterPlan === undefined &&
-          this.isBypassMode(this.mode) &&
-          this.bypass
-        ) {
-          undo = this.pendBypass();
-        }
-        wanted = plan;
-      } else {
-        wanted = this.modeAfterPlan(plan);
-        const pending = this.afterPlan;
-        if (pending !== undefined) {
-          this.afterPlan = undefined;
-          this.deps.state.setBypass(this.channelId, this.threadId, pending.choice);
-          undo = () => {
-            this.afterPlan = pending;
-            this.deps.state.setBypass(this.channelId, this.threadId, false);
-          };
-        }
-      }
-      let mode: string;
-      try {
-        mode = await this.applyMode(client, wanted);
-      } catch (error) {
-        // Off puts the wait back only while the session still plans on the same client.
-        if (on || (this.client === client && this.planning)) undo?.();
-        throw error;
-      }
-      if (this.closedFlag) {
-        if (on) undo?.();
-        throw new SessionClosed();
-      }
-      if (this.client !== client) {
-        // An answer of a client dropped meanwhile says nothing of the next one. The drop decides
-        // the mode, and may still be waiting for its reader.
-        (await this.connectLock.acquire())();
-        if (on) undo?.();
-        if (this.closedFlag) throw new SessionClosed();
-        if (on) throw new PlanNotSet();
-        if (this.planning) throw new SessionClosed();
-        this.unmarkPlan();
-        return true;
-      }
-      this.mode = mode;
-      if (on && mode !== plan) undo?.();
-      if (!on) this.unmarkPlan();
-      return true;
-    } finally {
-      release();
-    }
-  }
-
-  /**
-   * `/bypass-permissions on` or `off` typed in the thread: switch and store it, true; or false, changing
-   * nothing, before the thread's start (`beforeStart`). A start under way is waited for, so the
-   * word, typed after the first prompt, is what holds; one that failed has undone itself by then,
-   * and the word is refused.
-   */
-  async switchBypass(on: boolean): Promise<boolean> {
-    // Before anything is stored or sent: there is no mode to switch to, or to come back from.
-    if (this.bypassMode === null) throw new BypassUnavailable();
-    const release = await this.setupLock.acquire();
-    try {
-      if (this.beforeStart) return false;
-      await this.ensureConnected();
-      if (this.planApproving) throw new PlanJustApproved();
-      // A card for the plan would say less than approving it then does.
-      if (on && this.plansAsked.size > 0) throw new BypassWaitsForPlan();
-      if (this.planning) {
-        // (sync) Bypass never runs while the session plans: the word says what follows the
-        // approval, nothing is sent, and the switch reads off until then.
-        // The owner's word, also over a folder's own bypass that waits.
-        if (on) this.afterPlan = { choice: true };
-        else this.afterPlan = undefined;
-        this.deps.state.setBypass(this.channelId, this.threadId, false);
-        this.unmarkPlan();
-        return true;
-      }
-      await this.setBypass(on);
-      this.unmarkPlan();
-      return true;
-    } finally {
-      release();
-    }
+  /** `/bypass-permissions on` or `off` typed in the thread (`PermissionModes.switchBypass`). */
+  switchBypass(on: boolean): Promise<boolean> {
+    return this.modes.switchBypass(on);
   }
 
   /**
@@ -2129,28 +1405,16 @@ export class ThreadSession {
    * the model of a session whose own choice a close or a restart lost. The model reads `default`
    * where nothing says which runs (`knownSettings` tells).
    */
-  settings(ran: string | null = this.lastContext?.model ?? null): ThreadSettings {
-    // Unconnected, the advisor a connect will start with is the stored one, none once a read said
-    // its tool cannot run; connected, the one the agent last said it runs.
-    const advisor =
-      this.client === null
-        ? this.advisorToolOff
-          ? null
-          : (this.deps.state.thread(this.channelId, this.threadId)?.advisor ?? null)
-        : this.lastAdvisor;
+  settings(ran?: string | null): ThreadSettings {
+    const { model, effort, advisor } = this.meter.runs(ran);
     // The agent's word for the mode in force, which tells the owner what Normal runs as.
-    const runs = this.deps.agent.capabilities.permissionModes.names?.[this.mode];
+    const runs = this.deps.agent.capabilities.permissionModes.names?.[this.modes.mode];
     return {
-      model: this.chosenModel ?? this.modelOf(ran) ?? DEFAULT,
-      // Unconnected, the level a connect will start with is the stored one.
-      effort:
-        (this.client === null
-          ? this.validEffort(this.deps.state.thread(this.channelId, this.threadId)?.effort ?? null)
-          : this.effortSetting) ?? DEFAULT,
-      mode: this.planning ? "plan" : this.bypassInForce ? "bypass" : "normal",
-      // With plan, true where bypass follows the approval: the switch reads off meanwhile.
-      bypass: this.afterPlan !== undefined || (!this.planning && this.bypass),
-      ...(this.planning && !this.planLost && { planStays: true as const }),
+      model: model ?? DEFAULT,
+      effort: effort ?? DEFAULT,
+      mode: this.modes.planning ? "plan" : this.modes.bypassInForce ? "bypass" : "normal",
+      bypass: this.modes.bypassSwitch,
+      ...(this.modes.planning && !this.modes.planLost && { planStays: true as const }),
       ...(this.deps.agent.capabilities.advisor && advisor !== null && { advisor }),
       ...(runs !== undefined && { runs }),
     };
@@ -2168,24 +1432,8 @@ export class ThreadSession {
   }
 
   /** `settings`, or undefined while nothing says which model runs: a line leaves out what it does not know. */
-  knownSettings(ran: string | null = this.lastContext?.model ?? null): ThreadSettings | undefined {
-    return this.chosenModel !== null || this.modelOf(ran) !== null ? this.settings(ran) : undefined;
-  }
-
-  /** The model the list's `value` stands for (the default entry for `default`) is the one `id` names. */
-  private isModel(value: string, id: string): boolean {
-    const entry = this.models.find((m) => (value === DEFAULT ? m.isDefault : m.value === value));
-    return entry !== undefined && (entry.resolvedModel === id || entry.value === id);
-  }
-
-  /** The list's value of the model the full id `ran` names, or null when the list holds none that it does. */
-  private modelOf(ran: string | null): string | null {
-    if (ran === null) return null;
-    const own = this.models.find(
-      (m) => !m.isDefault && (m.resolvedModel === ran || m.value === ran),
-    );
-    if (own !== undefined) return own.value;
-    return this.models.some((m) => m.isDefault && m.resolvedModel === ran) ? DEFAULT : null;
+  knownSettings(ran?: string | null): ThreadSettings | undefined {
+    return this.meter.runs(ran).model !== null ? this.settings(ran) : undefined;
   }
 
   /**
@@ -2219,12 +1467,12 @@ export class ThreadSession {
           continue;
         }
         try {
-          await this.learnModel(client, wait.signal);
+          await this.meter.learnModel(client, wait.signal);
           // The model, the effort and the advisor are what a word judges: the switches are no part of it.
           const { bypass: _on, planStays: _stays, runs: _runs, ...own } = this.ownSettings();
           const next = decide(own, this.knownSettings() !== undefined);
           if (typeof next === "string") return { refused: next };
-          await this.applySettings(client, kind, next);
+          await this.meter.applySettings(client, kind, next);
         } finally {
           release();
         }
@@ -2236,61 +1484,6 @@ export class ThreadSession {
       throw error;
     } finally {
       this.settingWaits.delete(wait);
-    }
-  }
-
-  /**
-   * A session built again (an idle close, a restart) lost its own choice of model, which the agent
-   * kept (measured 2026-09-30): read it once, as the turn-end message does. Left unknown when the agent
-   * names none or one the list does not hold.
-   */
-  private async learnModel(client: AgentSession, signal: AbortSignal): Promise<void> {
-    if (this.chosenModel !== null) return;
-    try {
-      const usage = await cancellable(client.contextUsage(), signal);
-      this.chosenModel = this.modelOf(usage.model);
-      this.modelLearned = this.chosenModel !== null;
-    } catch (error) {
-      if (error instanceof Cancelled) throw error;
-      logger.warning(`could not read the model in ${this.where}: ${errorName(error)}`);
-    }
-  }
-
-  /**
-   * What the word changed, by the word's kind: a model word sets the model (always, while it is
-   * not known or only learned from the agent) and the effort it leaves differing, an effort word
-   * the effort alone, an advisor word the advisor alone.
-   */
-  private async applySettings(
-    client: AgentSession,
-    kind: "model" | "effort" | "advisor",
-    next: Choice,
-  ): Promise<void> {
-    if (kind === "advisor") {
-      await this.changeAdvisor(client, next.advisor ?? null);
-      return;
-    }
-    if (
-      kind === "model" &&
-      (this.chosenModel === null || this.modelLearned || next.model !== this.settings().model)
-    ) {
-      await client.setModel(next.model === DEFAULT ? null : next.model);
-      this.chosenModel = next.model;
-      this.modelLearned = false;
-      // The turn-end message names the new model now, not at the next turn's usage.
-      this.modelReplaced(this.models.find((m) => m.value === next.model)?.resolvedModel ?? null);
-    }
-    const effort = next.effort === DEFAULT ? null : next.effort;
-    if (effort !== this.effortSetting && client.setEffort !== undefined) {
-      this.deps.state.setEffort(this.channelId, this.threadId, effort);
-      await this.changeEffort(client.setEffort.bind(client), effort);
-    } else if (kind === "model" && effort === null && this.effortSetting !== null) {
-      // No live setter, and the level is now the default (the new model takes no effort, or the
-      // word reset it): nothing is set on the process, but the level the thread shows and the
-      // next connect starts with is the default.
-      this.deps.state.setEffort(this.channelId, this.threadId, null);
-      this.effortSetting = null;
-      this.forgetEffort();
     }
   }
 
@@ -2361,10 +1554,9 @@ export class ThreadSession {
    * bypass a restart left is cleared by the `forgetSetup` the start runs first. An effort the live client does not
    * run at is set on it when the back end can (`liveEffort`), and goes through a fresh client
    * when it cannot (no prompt has been sent, so no session is lost); then the model on the live
-   * client, then the mode: bypass through `setBypass`, plan through `applyMode`, session only
-   * like `/plan` (measured to make the first turn run in plan, SDK 0.3.332, 2026-11-30). Plan
-   * with bypass after it stores the switch explicit off and keeps the owner's bypass for the
-   * approval (`afterPlan`): bypass is never set at the start, and a plan not set says so.
+   * client, then the mode: bypass through `setBypass`, plan through `PermissionModes.startPlan`,
+   * session only like `/plan` (measured to make the first turn run in plan, SDK 0.3.332,
+   * 2026-11-30). With plan and bypass after it, bypass is never set at the start.
    * Measured 2026-09-30 (CLI 2.1.285): a model set on the live session survives a resume and
    * leaves the owner's own default alone, so the daemon does not store the model. A failure
    * undoes what was applied (`forgetSetup`) and goes on. The caller holds the setup lock, which
@@ -2376,44 +1568,32 @@ export class ThreadSession {
     const effort = choice.effort === DEFAULT ? null : choice.effort;
     const advisor = this.deps.agent.capabilities.advisor ? (choice.advisor ?? null) : null;
     const bypass = choice.mode === "bypass";
-    // Puts back a folder's bypass held for a plan the start did not set.
+    // Puts back what waits for a plan the start did not set.
     let unpend: (() => void) | null = null;
     try {
       this.deps.state.setEffort(this.channelId, this.threadId, effort);
       if (bypass) this.deps.state.setBypass(this.channelId, this.threadId, true);
       let client = await this.ensureConnected();
-      if (effort !== this.clientEffort) {
+      if (!this.meter.runsAt(effort)) {
         if (this.deps.agent.capabilities.liveEffort && client.setEffort !== undefined) {
-          await this.changeEffort(client.setEffort.bind(client), effort);
+          await this.meter.changeEffort(client.setEffort.bind(client), effort);
         } else client = await this.reconnect();
       }
-      await this.changeAdvisor(client, advisor);
+      await this.meter.changeAdvisor(client, advisor);
       if (choice.model !== DEFAULT && this.deps.agent.capabilities.models) {
         await client.setModel(choice.model);
       }
-      if (bypass && !this.clientBypass) {
+      if (bypass && !this.modes.clientRunsBypass) {
         // A client connected above applies the stored switch itself: this only moves one that
         // was already live.
         await this.setBypass(true);
       }
-      const plan = this.deps.agent.capabilities.permissionModes.plan;
-      if (choice.mode === "plan" && plan !== null) {
-        // The channel's plan with bypass after it: the owner's bypass waits for the approval, the
-        // switch stored off, from before plan is asked. Or a folder whose own settings start in
-        // bypass: as `/plan on` from bypass, that bypass waits. An answer that is not plan puts
-        // either back, as a failure does.
-        if (choice.bypass === true) unpend = this.pendBypass(true);
-        else if (this.afterPlan === undefined && this.isBypassMode(this.mode) && this.bypass) {
-          unpend = this.pendBypass();
-        }
-        const mode = await this.applyMode(client, plan);
-        // As in `switchPlan`: the answer of a client dropped meanwhile is not taken.
-        if (this.closedFlag || this.client !== client) throw new SessionClosed();
-        this.mode = mode;
-        if (mode !== plan) {
-          unpend?.();
-          if (choice.bypass === true) await this.planNotSetAtStart(client);
-        }
+      const asked =
+        choice.mode === "plan" ? this.modes.startPlan(client, choice.bypass === true) : null;
+      if (asked !== null) {
+        unpend = asked.undo;
+        const left = asked.planned(await asked.set);
+        if (left !== null) await left;
       }
     } catch (error) {
       // Before `forgetSetup`, which may stop short: nothing waits for a plan that was not set.
@@ -2427,61 +1607,6 @@ export class ThreadSession {
     } finally {
       this.applying = false;
     }
-  }
-
-  /**
-   * A channel's plan with bypass after it whose plan the agent did not take: fails closed before
-   * the first prompt. The switch is stored explicit off and a bypass in force (a folder that starts
-   * in bypass) is left for the normal mode, so the first prompt never runs in bypass; one the
-   * agent keeps fails the start. Then the thread is told.
-   */
-  private async planNotSetAtStart(client: AgentSession): Promise<void> {
-    this.deps.state.setBypass(this.channelId, this.threadId, false);
-    if (this.isBypassMode(this.mode)) {
-      const mode = await this.applyMode(client, this.modeFor(false));
-      if (this.closedFlag || this.client !== client) throw new SessionClosed();
-      this.mode = mode;
-      this.clientBypass = this.isBypassMode(mode);
-      if (this.clientBypass) throw new PlanNotSet();
-    }
-    await this.thread.tell(texts.named(texts.PLAN_START_NOT_SET, this.names), {
-      settings: this.knownSettings(),
-    });
-  }
-
-  /**
-   * Set the stored effort on the live client: what the session knows of the level is left as a
-   * connect with that stored level leaves it.
-   */
-  private async changeEffort(
-    setEffort: (level: string | null) => Promise<void>,
-    effort: string | null,
-  ): Promise<void> {
-    const level = this.validEffort(effort);
-    if (effort !== null && level === null) {
-      logger.warning(`dropped an unrecognized stored effort level in ${this.where}`);
-    }
-    await setEffort(level);
-    this.clientEffort = effort;
-    this.effortSetting = level;
-    this.forgetEffort();
-  }
-
-  /**
-   * Set the thread's advisor on the live client when it differs from the one the client runs, and
-   * store it: a restart passes it at the start, since a resume does not keep what was set live. Then
-   * read back what the client says it runs, which is none while its tool cannot run.
-   */
-  private async changeAdvisor(client: AgentSession, advisor: string | null): Promise<void> {
-    if (!this.deps.agent.capabilities.advisor) return;
-    // The client first: a value it rejects is stored nowhere, so state.json and the session agree.
-    if (advisor !== this.clientAdvisor && client.setAdvisor !== undefined) {
-      await client.setAdvisor(advisor);
-      this.clientAdvisor = advisor;
-      this.lastAdvisor = advisor;
-    }
-    this.deps.state.setAdvisor(this.channelId, this.threadId, advisor);
-    await this.advisorSetting(true);
   }
 
   /**
@@ -2546,7 +1671,7 @@ export class ThreadSession {
     // meanwhile (a report, a loop's run) is never cut, and no start runs beside the close.
     const release = await this.connectLock.acquire();
     try {
-      if (this.client !== null && this.idle && !this.injectedExpected && !this.reporting) {
+      if (this.client !== null && this.idle && !this.reports.expected && !this.reports.reporting) {
         // No wait: the terminal already uses the same session id.
         await this.dropClientLocked(false);
       }
@@ -2599,7 +1724,7 @@ export class ThreadSession {
   async stopForTerminal(): Promise<void> {
     const client = this.client;
     if (client === null || this.busy) return;
-    const tasks = this.background ? this.runningTaskIds() : [];
+    const tasks = this.reports.toStop();
     if (tasks.length > 0 && (await this.endWithProcess(client, tasks))) {
       this.react("done", { byOwner: true });
     }
@@ -2619,9 +1744,23 @@ export class ThreadSession {
           : texts.STATUS_TERMINAL_TURN_MOVE,
       );
     }
-    const running = this.runningKindsOf();
+    const running = this.reports.runningKindsOf();
     if (running) warnings.push(texts.fill(texts.STATUS_TERMINAL_BACKGROUND, { counts: running }));
     return warnings;
+  }
+
+  /**
+   * The connect lock, which a drop of the client under way holds until its reader has stopped.
+   * Answers the release for the caller to call: a method that let go of it itself would put a
+   * yield between the release and what the caller does next.
+   */
+  private dropSettled(): Promise<() => void> {
+    return this.connectLock.acquire();
+  }
+
+  /** The setup lock, which a thread's start holds; answers the release, as `dropSettled` does. */
+  private lockSetup(): Promise<() => void> {
+    return this.setupLock.acquire();
   }
 
   private async dropClient(awaitExit: boolean, tellPlanLoss: boolean): Promise<void> {
@@ -2653,7 +1792,7 @@ export class ThreadSession {
       await reader.settled();
     }
     // After the reader: a mode it had already read cannot land after this.
-    this.takePlanLoss(tellPlanLoss);
+    this.modes.takePlanLoss(tellPlanLoss);
     if (client !== null) await this.disconnect(client, awaitExit);
   }
 
@@ -2675,7 +1814,7 @@ export class ThreadSession {
     // Only a drawn activity line says it: a chat with none, or one refused it, gets the message.
     if (this.deps.chat.capabilities.activityLine && this.thread.activityRefused !== true) return;
     if (this.toldWaiting || this.busy) return;
-    const held = this.runningKindsOf({ awaitedOnly: true });
+    const held = this.reports.runningKindsOf({ awaitedOnly: true });
     if (held) {
       this.toldWaiting = true;
       this.restartWaitNotice = await this.thread.withdrawableNotice(
@@ -2722,18 +1861,13 @@ export class ThreadSession {
    * owner already reads `Not sent.` or the note, and a further notice would only repeat it.
    */
   async stop(): Promise<boolean | null> {
-    this.stopEnds = [];
+    this.reports.stopBegins();
     for (const wait of this.settingWaits) wait.abort(new Cancelled());
     // (sync) With no hold open, nothing waits between the call and the lines below.
     const hold = this.deps.holds.cancel(this.channelId, this.threadId);
-    const queued = this.takeQueued();
-    const caught = this.taken;
-    let dropping: Promise<void> = Promise.resolve();
-    if (caught !== null) {
-      // One note, naming the taken turn first: the worker posts it when it ends that turn.
-      this.stopTaken = caught;
-      this.stopQueued = queued;
-    } else dropping = this.dropStopped(queued);
+    const { caught, queued } = this.prompts.catchUnsent();
+    // With a turn in hand the worker names the queued ones with it; with none they are dropped here.
+    const dropping = caught === null ? this.dropStopped(queued) : Promise.resolve();
     let stopped: boolean | null;
     try {
       stopped = await this.stopWork(hold);
@@ -2749,14 +1883,14 @@ export class ThreadSession {
 
   private async stopWork(hold: Pending | null): Promise<boolean | null> {
     const held = hold !== null;
-    if (hold !== null) await this.deleteRequest(hold.messageId);
+    if (hold !== null) await this.requests.deleteRequest(hold.messageId);
     // A shell command of the owner's that runs is stopped like a turn, and the rest still stops.
     const shell = this.shellStop !== null;
     this.shellStop?.abort();
     if (shell) this.react("done", { byOwner: true });
     const client = this.client;
     if (client === null) return shell ? true : held ? null : false;
-    const tasks = this.background ? this.runningTaskIds() : [];
+    const tasks = this.reports.toStop();
     // Tasks the agent says live and the core never saw start.
     const unseen = this.liveTasks.filter((taskId) => !tasks.includes(taskId));
     // Whatever names the thread as worked on is work to stop: a task that has just ended by
@@ -2778,7 +1912,7 @@ export class ThreadSession {
     // agent open a turn of its own to react 1-2 s later and carry on; closing its
     // process ends them all for good, and the owner's next message resumes the session.
     for (const taskId of tasks) {
-      (this.taskReplies.get(taskId) ?? this.active?.renderer)?.cutTask(taskId);
+      this.reports.drawCut(taskId);
     }
     if (!this.busy && (await this.endWithProcess(client, tasks))) {
       this.react("done", { byOwner: true });
@@ -2793,34 +1927,32 @@ export class ThreadSession {
     const gap =
       this.deps.agent.capabilities.promptDuringTurn &&
       this.active === null &&
-      this.pending.length > 0 &&
+      this.prompts.pending.length > 0 &&
       !this.waitingForOwner;
     if (gap) {
       this.stopInGap = true;
       // In the same stretch as the interrupt, before any prompt the owner writes after it: only
       // what the agent was sent before the interrupt can be cut with the turn.
       if (this.deps.agent.capabilities.declaredState) {
-        this.gapSent.push(...this.sent.filter((turn) => !this.gapSent.includes(turn)));
+        this.prompts.markGap();
       }
     } else this.interrupting = true;
     const turn = this.active;
     // A turn whose result is in has its renderer closing: a stop then is the next turn's.
     if (turn !== null && !turn.ended) {
       turn.renderer.stopAsked();
-    } else if (!gap && this.pending.length > 0) this.stopAtBoundary = true;
+    } else if (!gap && this.prompts.pending.length > 0) this.stopAtBoundary = true;
     this.stopTail = this.stopTail ?? new Event();
-    for (const messageId of this.denyRequests()) await this.deleteRequest(messageId);
+    for (const messageId of this.requests.denyAll()) await this.requests.deleteRequest(messageId);
     try {
       await client.interrupt();
     } catch (error) {
       // A query already closed refuses the request; the tasks below still stop.
       logger.warning(`could not interrupt ${this.where}: ${errorName(error)}`);
     }
-    this.dropReports();
+    this.reports.dropReports();
     for (const taskId of [...tasks, ...unseen]) {
-      this.stopped.add(taskId);
-      this.unreported.delete(taskId); // no report of it is awaited
-      (this.taskReplies.get(taskId) ?? this.active?.renderer)?.cutTask(taskId);
+      this.reports.cutTask(taskId);
       try {
         await client.stopTask?.(taskId);
       } catch (error) {
@@ -2856,7 +1988,7 @@ export class ThreadSession {
    * the next message resumes it. `cut` when a turn was cut, `idle` otherwise.
    */
   async moveToTerminal(): Promise<"cut" | "idle"> {
-    await this.dropMark();
+    await this.marks.dropMark();
     // The terminal resumes the whole record (it ignores a cut), and what it writes lands after it.
     const waited = this.rewinds.cutAt !== null;
     this.dropCut();
@@ -2871,11 +2003,11 @@ export class ThreadSession {
     if (removal !== null) await removal;
     // Work on its way to the agent is work to cut too: a turn taken or queued, a start in
     // progress, a shell command of the owner's, whose end would start a process again.
-    const sending = this.taken !== null || !this.queue.empty || this.shellStop !== null;
+    const sending = this.prompts.toSend || this.shellStop !== null;
     const client = this.client;
     if (!this.busy && !sending) {
       if (client === null) return "idle";
-      const tasks = this.background ? this.runningTaskIds() : [];
+      const tasks = this.reports.toStop();
       // Also with no task left to draw the end of: a report still awaited goes with the process.
       const works = tasks.length > 0 || this.workingAside;
       if (works && (await this.endWithProcess(client, tasks))) {
@@ -2896,10 +2028,10 @@ export class ThreadSession {
     // A turn that started while the idle path waited for the lock is cut too, and said so.
     const cut = this.busy;
     this.agentState = null;
-    const requests = this.requestMessages();
+    const requests = this.requests.requestMessages();
     try {
       await this.endProcessThenSettle(requests, { awaitExit: false, tellPlanLoss: true });
-      const unsent = this.takeUnsent();
+      const unsent = this.prompts.takeUnsent();
       await this.abandon(cut ? texts.MOVED_TO_TERMINAL : texts.MOVED_BEFORE_SENT, {
         more: unsent,
         because: texts.BECAUSE_MOVED,
@@ -2932,11 +2064,11 @@ export class ThreadSession {
       release();
       return false;
     }
-    // Set once the `finally` below has cleared `closingContext`: an answer after it would stay
-    // and win over a newer `lastContext`.
+    // Set once the `finally` below has taken the stop's read back: an answer after it would stay
+    // and win over a newer one.
     let over = false;
     try {
-      for (const taskId of tasks) this.stopped.add(taskId);
+      this.reports.markStopped(tasks);
       // The turn-end message the stop draws names the model and the context. The read starts while the
       // process lives, and the close does not wait for it: a CLI that never answers a control
       // request would hold the lock for good, and the SDK rejects a request still pending when
@@ -2945,7 +2077,7 @@ export class ThreadSession {
       void client.contextUsage().then(
         (usage) => {
           if (over) return;
-          this.closingContext = usage;
+          this.meter.closing(usage);
           answered = true;
         },
         () => {},
@@ -2954,9 +2086,9 @@ export class ThreadSession {
       await this.dropClientLocked(false);
       await this.leaveLoop().catch(() => {});
       // An approval a background agent waits on goes with the process, as in a stopped turn.
-      for (const messageId of this.denyRequests()) await this.deleteRequest(messageId);
+      for (const messageId of this.requests.denyAll()) await this.requests.deleteRequest(messageId);
       if (!answered) {
-        this.closingContext = null;
+        this.meter.closing(null);
         logger.warning(`the context usage did not answer before the stop closed ${this.where}`);
       }
       for (const taskId of tasks) {
@@ -2976,21 +2108,19 @@ export class ThreadSession {
       // A report the agent was about to open, or a task's notification still on its way, went
       // with the process: what waited on them ends now, as when none comes. A
       // resumed process's word on such a task is not shown, as for a stopped one.
-      this.dropReports();
-      for (const expiry of this.expiring) expiry.cancel();
-      this.notificationWaits = false;
-      // The end these draw is the owner's `/stop`: he is not told of it.
-      if (this.injectedExpected) {
-        this.expiry?.cancel();
-        await this.reportNotComing(undefined, { byOwner: true });
+      for (const expiry of this.cutTimers) expiry.cancel();
+      const notComing = this.reports.giveUp();
+      if (notComing !== null) {
+        await notComing;
       } else {
-        await this.sweepClosedOut(undefined, { unreported: true });
+        // The end these draw is the owner's `/stop`: he is not told of it.
+        await this.reports.sweepClosedOut(undefined, { unreported: true });
         await this.reactDoneIfIdle(undefined, { byOwner: true });
       }
     } finally {
       this.interrupting = false;
       over = true;
-      this.closingContext = null;
+      this.meter.closing(null);
       release();
       await this.announceUnsaved();
     }
@@ -3008,9 +2138,7 @@ export class ThreadSession {
 
   /** The end lines of the agents `stop()` ended that no reply was open to say, once: the answer to the stop says them. */
   takeStopEnds(): string[] {
-    const ends = this.stopEnds;
-    this.stopEnds = [];
-    return ends;
+    return this.reports.takeStopEnds();
   }
 
   /**
@@ -3114,9 +2242,11 @@ export class ThreadSession {
     let usable = true;
     try {
       await this.ensureConnected();
-      this.refreshUsage();
-      await this.usageSettled();
-      ({ fields: data, untrusted: markedRepository } = await this.turnEndData(this.sessionTokens));
+      this.meter.refreshUsage();
+      await this.meter.usageSettled();
+      ({ fields: data, untrusted: markedRepository } = await this.meter.turnEndData(
+        this.meter.sessionTokens,
+      ));
     } catch (error) {
       // Not an answer to give: the word is refused as a message is, and nothing changed.
       if (error instanceof StartsBlocked) throw error;
@@ -3160,7 +2290,7 @@ export class ThreadSession {
         texts.fill(texts.STATUS_WORKING, { directory: this.deps.chat.code(here, "reference") }),
       );
     }
-    const running = this.runningKindsOf();
+    const running = this.reports.runningKindsOf();
     if (running) fields.push(texts.fill(texts.STATUS_BACKGROUND, { counts: running }));
     for (const job of this.scheduledJobs) {
       fields.push(
@@ -3195,10 +2325,7 @@ export class ThreadSession {
       );
     }
     const state = texts.fill(texts.named(texts.STATUS_STATE, this.names), {
-      mode:
-        this.client === null && this.bypass && !this.planning
-          ? (this.bypassMode ?? this.mode)
-          : this.mode,
+      mode: this.modes.shownMode,
       // Only a turn's first event carries the version, never the start (measured).
       version: this.cliVersion || (this.client !== null ? texts.VERSION_PENDING : "not started"),
       activity,
@@ -3218,7 +2345,7 @@ export class ThreadSession {
 
   /** `doing` as a thread's `/status` says it: with the queue on a turn and on a request. */
   private activity(): string {
-    const queued = this.queue.size;
+    const queued = this.prompts.queued;
     if (this.doing === "waiting") return texts.fill(texts.ACTIVITY_WAITING, { queued });
     if (this.busy) return texts.fill(texts.ACTIVITY_BUSY, { queued });
     return this.doing === "working" ? texts.DOING_WORKING : texts.DOING_IDLE;
@@ -3264,70 +2391,6 @@ export class ThreadSession {
     return (this.deps.now ?? Date.now)();
   }
 
-  /**
-   * Refresh the usage limits in the background when stale; the next turn-end message shows them. A task
-   * of its own, started after what is already due (the reader of a client just started reads
-   * its first turn's limits event before the refresh asks), and never cancelled: a refresh
-   * shares one probe across every session.
-   */
-  private refreshUsage(): void {
-    const usage = this.usage;
-    // The probe starts an agent process of its own.
-    if (usage === null || this.startsBlocked) return;
-    // Kept so `/status` knows a read is on its way before the task reaches the cache: it ends once
-    // a read this turn can use has settled, its own or one another session started first.
-    this.usageRefresh = new Task(async () => {
-      if (await this.updatingElsewhere()) return;
-      await usage.refreshIfStale();
-      await usage.inFlight;
-    });
-  }
-
-  /**
-   * Read the usage limits again once the turn that just ended can show in them
-   * (`UsageCache.readAfterTurn`). A task of its own, never `usageRefresh`, which it waits for
-   * first. Never cancelled, as `refreshUsage`'s.
-   */
-  private refreshUsageAfterTurn(): void {
-    const usage = this.usage;
-    if (usage === null) return;
-    new Task(async () => {
-      // The turn-start read's answer is older than the turn.
-      await this.usageRefresh?.settled();
-      // A read can reject (what the cache tells its sink threw): this turn's read is owed all the same.
-      await usage.inFlight?.catch(() => {});
-      if (await this.updatingElsewhere()) return;
-      // After the waits, with no `await` before the read starts: an update may have begun in them,
-      // and a session closed in them has left the manager, so `blockStarts` no longer reaches it.
-      if (this.startsBlocked || this.closedFlag) return;
-      await usage.readAfterTurn();
-    });
-  }
-
-  /** The usage read `/status` would wait for, or null when none is on its way. */
-  private usagePending(): Promise<void> | null {
-    const own = this.usageRefresh;
-    if (own !== null && !own.done) return own.settled();
-    return this.usage?.inFlight ?? null;
-  }
-
-  /**
-   * Waits for a usage read already running, at most `USAGE_WAIT`, so what follows takes the limits
-   * read in this turn; returns at once when none runs.
-   */
-  private async usageSettled(): Promise<void> {
-    const flight = this.usagePending();
-    if (flight === null) return;
-    const limit = new AbortController();
-    try {
-      await Promise.race([flight, this.deps.clock.sleep(USAGE_WAIT, limit.signal)]);
-    } catch {
-      // the read failed: what follows takes the limits in memory
-    } finally {
-      limit.abort();
-    }
-  }
-
   /** Whether another process of the machine is updating pardner (`SessionDeps.updating`). */
   private async updatingElsewhere(): Promise<boolean> {
     return (await this.deps.updating?.()) ?? false;
@@ -3357,14 +2420,14 @@ export class ThreadSession {
     // a change of the status still on its way (`ThreadChat.settleStatus`).
     const cutShort = !this.idle;
     // at the end of a stop, a session whose only unfinished work is a background
-    // task the stop does not wait for (`mayHaveOrderedRestart`) ended its turn well; the task
+    // task the stop does not wait for (`TaskBook.mayHaveOrderedRestart`) ended its turn well; the task
     // is most likely its own wait for the new process. ✅, as `/stop` would show.
     const onlySkipped = cutShort && this.draining && this.restartReady;
     // the one thing this close cut was the close of a reply whose turn had ended.
     // Its answer is whole: ✅, as that turn would have shown.
     let endedWell = false;
     // A thread this stop marked goes on at the next start (#632): nothing here says it ended.
-    const resumes = !forgotten && !silent && this.resumes && this.keptMark !== null;
+    const resumes = !forgotten && !silent && this.marks.goesOn;
     if (resumes) this.cutProcessEnded = new Event();
     this.closedFlag = true;
     // In the same step: from here a held window looks up the next session's runs, or none, and
@@ -3375,7 +2438,7 @@ export class ThreadSession {
       // afterward: a request whose handler ends first has left `Approvals` by then, and its
       // message must go either way. Deleting each message here does not depend on the handler
       // ever seeing a decision.
-      const requestsToDelete = this.requestMessages();
+      const requestsToDelete = this.requests.requestMessages();
       if (resumes) {
         await this.endProcessThenSettle(requestsToDelete, { awaitExit, tellPlanLoss: !forgotten });
       } else {
@@ -3388,14 +2451,14 @@ export class ThreadSession {
         try {
           await this.cancelTasks();
           // After the reader, as in `dropClientLocked`, and before `abandon` posts anything.
-          this.takePlanLoss(!forgotten);
+          this.modes.takePlanLoss(!forgotten);
         } finally {
           release();
         }
-        await this.settleRequests(requestsToDelete);
+        await this.requests.settleRequests(requestsToDelete);
       }
       // A turn the worker took but had not sent yet is in no queue.
-      const unsent = this.takeUnsent();
+      const unsent = this.prompts.takeUnsent();
       const line = resumes ? texts.CUT_FOR_RESTART : texts.fill(texts.ENDED, { reason });
       endedWell = await this.abandon(line, {
         more: unsent,
@@ -3484,12 +2547,16 @@ export class ThreadSession {
 
   private async cancelTasks(): Promise<void> {
     // Every task is cancelled before any is awaited: a reader left running while the worker
-    // stops could still end a turn and record its session after a rebind. `expiring`'s own
-    // timers go too: none should outlive the session, and a stray one firing after would try
-    // to post a closing through one that is already gone.
-    const tasks = [this.worker, this.reader, this.expiry, this.idleExpiry, ...this.expiring].filter(
-      (task): task is Task => task !== null,
-    );
+    // stops could still end a turn and record its session after a rebind. The timers of the
+    // report wait and of cut prompts go too: none should outlive the session, and a stray one
+    // firing after would try to post a closing through one that is already gone.
+    const tasks = [
+      this.worker,
+      this.reader,
+      ...this.reports.timers(),
+      this.idleExpiry,
+      ...this.cutTimers,
+    ].filter((task): task is Task => task !== null);
     for (const task of tasks) task.cancel();
     for (const task of tasks) await task.settled();
   }
@@ -3531,7 +2598,7 @@ export class ThreadSession {
         logger.warning(`could not post a notice in ${this.where}: ${errorName(error)}`);
       }
     }
-    await this.announcePlanLost();
+    await this.modes.announcePlanLost();
   }
 
   private async connect(
@@ -3540,11 +2607,8 @@ export class ThreadSession {
     advisor: string | null,
     signal?: AbortSignal,
   ): Promise<AgentSession> {
-    const valid = this.validEffort(effort);
+    const valid = this.meter.storedEffort(effort);
     const forkOf = this.deps.state.thread(this.channelId, this.threadId)?.forkOf;
-    if (effort !== null && valid === null) {
-      logger.warning(`dropped an unrecognized stored effort level in ${this.where}`);
-    }
     const start = (rewindTo: string | null, rewindToken: string | null) =>
       this.deps.agent.start(
         {
@@ -3565,8 +2629,9 @@ export class ThreadSession {
         },
         {
           permission: (request, signal) =>
-            this.answering(request, signal) as Promise<PermissionAnswer>,
-          question: (request, signal) => this.answering(request, signal) as Promise<QuestionAnswer>,
+            this.requests.answering(request, signal) as Promise<PermissionAnswer>,
+          question: (request, signal) =>
+            this.requests.answering(request, signal) as Promise<QuestionAnswer>,
         },
         this.daemonActions(),
       );
@@ -3697,47 +2762,7 @@ export class ThreadSession {
     } finally {
       this.cutProcessEnded?.set();
     }
-    await this.settleRequests(requests);
-  }
-
-  /**
-   * Deny this thread's open requests and give their messages, for the caller to remove. It waits
-   * on nothing, so that with none open the caller goes on in the same stretch.
-   */
-  private denyRequests(): Array<MessageId | null> {
-    const denied = this.deps.approvals.denyAll(this.channelId, this.threadId);
-    return denied.map((pending) => pending.messageId);
-  }
-
-  /** The messages of this thread's open requests, read before anything settles them. */
-  private requestMessages(): Array<MessageId | null> {
-    return this.deps.approvals
-      .pendingIn(this.channelId, this.threadId)
-      .map((pending) => pending.messageId);
-  }
-
-  /**
-   * Deny this thread's open requests and withdraw their messages (`messages`, a snapshot
-   * `requestMessages` took earlier: a handler that ends first has left `Approvals` by then, and
-   * its message must go either way).
-   */
-  private async settleRequests(messages: readonly (MessageId | null)[]): Promise<void> {
-    this.deps.approvals.denyAll(this.channelId, this.threadId);
-    // The denial above resolves each handler of a request, and each is awaited to its end.
-    await Promise.allSettled([...this.asking]);
-    for (const messageId of messages) await this.deleteRequest(messageId);
-  }
-
-  /** A request handler in flight, tracked so that a close can wait for it. */
-  private answering(
-    request: PermissionRequest | QuestionRequest,
-    signal: AbortSignal,
-  ): Promise<Decision> {
-    const answer = this.askOwner(request, signal);
-    this.asking.add(answer);
-    const forget = () => this.asking.delete(answer);
-    answer.then(forget, forget);
-    return answer;
+    await this.requests.settleRequests(requests);
   }
 
   private async work(signal: AbortSignal): Promise<void> {
@@ -3746,13 +2771,13 @@ export class ThreadSession {
     // An agent that takes a prompt into a running turn is sent every prompt at once.
     const atOnce = this.deps.agent.capabilities.promptDuringTurn;
     while (!this.closedFlag) {
-      const turn = await this.queue.get(signal);
+      const turn = await this.prompts.next(signal);
       // No `await` may come between the two lines: `stop()` relies on a turn out of the queue
-      // being in `taken`.
-      this.taken = turn;
+      // being in the worker's hands.
+      this.prompts.took(turn);
       try {
         let client = await this.ensureConnected(signal);
-        this.refreshUsage();
+        this.meter.refreshUsage();
         if (turn.shell !== null) {
           // A command runs only when nothing does, as the terminal runs one typed while busy;
           // a stop or a drain that comes meanwhile drops it below.
@@ -3765,15 +2790,14 @@ export class ThreadSession {
             continue;
           }
           // The command has not started (`shellStarted`): a stop before it keeps it from running.
-          if (turn === this.stopTaken) {
+          if (this.prompts.stopped(turn)) {
             await this.endStopped(turn, signal);
             continue;
           }
           if (!(await this.runShell(turn, turn.shell, signal))) {
-            this.letGo();
+            this.prompts.letGo();
             // The stop that cut the command also dropped the messages queued behind it.
-            const queued = this.stopQueued;
-            this.stopQueued = [];
+            const queued = this.prompts.takeCaught();
             await this.dropStopped(queued);
             this.idleTimerCheck();
             continue;
@@ -3781,7 +2805,7 @@ export class ThreadSession {
           // The run can take minutes: the process may have been lost meanwhile.
           client = await this.ensureConnected(signal);
         }
-        if (!atOnce && !this.settled.isSet) await this.settled.wait(signal);
+        if (!atOnce && !this.reports.atRest) await this.reports.untilRest(signal);
         await this.nameCopy(client, turn, signal);
         // The agent runs a command after the turn, never folded into it, and its replay can come
         // after its own text (measured 2026-11-09): it waits like a `!`, and the checks below
@@ -3794,11 +2818,11 @@ export class ThreadSession {
           await this.dropForDrain(turn);
           continue;
         }
-        if (turn === this.stopTaken) {
+        if (this.prompts.stopped(turn)) {
           await this.endStopped(turn, signal);
           continue;
         }
-        const plan = turn.restart === null ? null : (this.keptMark?.plan ?? null);
+        const plan = turn.restart === null ? null : (this.marks.keptMark?.plan ?? null);
         if (plan !== null) await this.restorePlan(plan, signal);
         // Either wait may have outlived the process: the prompt goes to the one alive now.
         client = await this.ensureConnected(signal);
@@ -3808,7 +2832,7 @@ export class ThreadSession {
           await this.dropForDrain(turn);
           continue;
         }
-        if (turn === this.stopTaken) {
+        if (this.prompts.stopped(turn)) {
           await this.endStopped(turn, signal);
           continue;
         }
@@ -3818,19 +2842,18 @@ export class ThreadSession {
           await this.endUnsentResume(turn, signal);
           continue;
         }
-        this.sent.push(turn);
-        this.letGo();
+        this.prompts.sending(turn);
         await cancellable(client.send({ id: turn.uuid, content: turn.prompt }), signal);
         // A prompt written after a cut is what makes the agent keep it.
         this.dropCut();
-        await this.markSent(turn);
+        await this.marks.markSent(turn);
         // Nothing is sent behind a command until its turn has ended: its replay can come after
         // its own text (measured 2026-11-09), so a prompt sent now could take its turn.
         if (!atOnce || this.isCommand(turn.prompt)) await turn.done.wait(signal);
       } catch (error) {
         if (error instanceof Cancelled) throw error;
-        this.taken = null;
-        if (turn === this.stopTaken) {
+        this.prompts.leave();
+        if (this.prompts.stopped(turn)) {
           // A connect that failed under a turn the owner stopped is not an error to tell.
           await this.endStopped(turn, signal);
         } else if (
@@ -3839,16 +2862,16 @@ export class ThreadSession {
           error instanceof SessionClosed ||
           error instanceof StartsBlocked
         ) {
-          this.unsend(turn);
+          this.prompts.unsend(turn);
           await this.fail(turn, error.message, { error: true });
           // A resume prompt refused for good: the thread has said why.
           const forGood = error instanceof DirectoryUntrusted || error instanceof SessionGone;
-          if (forGood && turn.restart !== null) await this.dropMark();
+          if (forGood && turn.restart !== null) await this.marks.dropMark();
           this.idleTimerCheck(); // a no-op if this also closed the session
         } else {
           // a failed turn must not stop this thread's queue
           logger.error(`turn failed in ${this.where}: ${errorName(error)}`);
-          this.unsend(turn);
+          this.prompts.unsend(turn);
           await this.fail(
             turn,
             texts.fill(texts.named(texts.ERROR_REPLY, this.names), { error: errorName(error) }),
@@ -3869,7 +2892,7 @@ export class ThreadSession {
   private async read(client: AgentSession, signal: AbortSignal): Promise<void> {
     let reason = texts.named(PROCESS_EXITED, this.names);
     const events = client.events[Symbol.asyncIterator]();
-    this.callsInFlight.clear();
+    this.requests.readerStarted();
     try {
       for (;;) {
         const next = await cancellable(events.next(), signal);
@@ -3886,7 +2909,7 @@ export class ThreadSession {
           // one event that fails to render must not end it all
           logger.error(`could not render a message in ${this.where}: ${errorName(error)}`);
         }
-        this.noteCall(event);
+        this.requests.noteCall(event);
         // A task event or a turn's own end (through `dispatch`) may leave the session idle
         // again, or may end it: re-armed or cancelled here either way.
         this.idleTimerCheck();
@@ -3901,23 +2924,22 @@ export class ThreadSession {
     }
     logger.error(`session reader stopped in ${this.where}: ${reason}`);
     // A request still waiting for a call's start is denied below (`settleRequests`).
-    this.callsInFlight.clear();
-    this.callWaiters.clear();
+    this.requests.readerEnded();
     if (this.client === client) {
       this.client = null;
       // (sync) Before anything below is posted.
-      this.takePlanLoss();
+      this.modes.takePlanLoss();
     }
     this.settleGoalDebt();
     try {
       // Nobody is left to take an answer: the requests of the lost process go as `close` sends
       // them, with `interrupting` up so no handler's `finally` shows working again over the ❌
       // (`abandon` clears it). A request that waited is a loss: `abandon` may find nothing else.
-      const requests = this.requestMessages();
+      const requests = this.requests.requestMessages();
       if (requests.length > 0) this.reactError();
       this.interrupting = true;
       try {
-        await this.settleRequests(requests);
+        await this.requests.settleRequests(requests);
       } finally {
         // Whatever the chat did meanwhile, the turn is released.
         try {
@@ -3943,31 +2965,6 @@ export class ThreadSession {
     }
   }
 
-  /** Records a call's start or end `read` has dispatched, and lets the requests waiting for the start go on. */
-  private noteCall(event: SessionEvent): void {
-    if (event.type === "call_ended") this.callsInFlight.delete(event.callId);
-    if (event.type !== "call_started") return;
-    this.callsInFlight.add(event.callId);
-    for (const wake of this.callWaiters.get(event.callId) ?? []) wake();
-    this.callWaiters.delete(event.callId);
-  }
-
-  /** Resolves once `read` has dispatched the start of `callId`; `forget` drops the wait. */
-  private callStarted(callId: string): { promise: Promise<void>; forget: () => void } {
-    let wake: () => void = () => undefined;
-    const promise = new Promise<void>((resolve) => {
-      wake = resolve;
-    });
-    this.callWaiters.set(callId, [...(this.callWaiters.get(callId) ?? []), wake]);
-    // A request settled before the call's start takes its waiter back.
-    const forget = () => {
-      const left = (this.callWaiters.get(callId) ?? []).filter((one) => one !== wake);
-      if (left.length === 0) this.callWaiters.delete(callId);
-      else this.callWaiters.set(callId, left);
-    };
-    return { promise, forget };
-  }
-
   /**
    * Whether `promptId` names a prompt this session sent and the agent took: it renders nothing
    * and starts no turn. One taken with no turn running comes right before the events of the
@@ -3984,12 +2981,12 @@ export class ThreadSession {
    */
   private acknowledge(promptId: string): boolean {
     const active = this.active;
-    const sent = [...this.sent, ...(active?.turn ? [active.turn] : [])];
+    const sent = [...this.prompts.sent, ...(active?.turn ? [active.turn] : [])];
     const turn = sent.find((candidate) => candidate.uuid === promptId);
     if (turn === undefined) return false;
     // A replay is proof the prompt runs: it is no longer in doubt, before its turn opens (a
     // compaction can come first, `auto-compact.jsonl`).
-    turn.inDoubt = false;
+    this.prompts.replayed(turn);
     if (active === null) {
       if (!this.announced.includes(turn)) this.announced.push(turn);
     } else if (!active.taken.includes(turn)) active.taken.push(turn);
@@ -4033,20 +3030,11 @@ export class ThreadSession {
       case "scheduled_jobs":
       case "scheduled_run_started":
         return declared.scheduledJobs ? null : "scheduledJobs";
-      case "task_started": {
-        const needs = event.kind === "subagent" ? "subagents" : "backgroundTasks";
-        if (declared[needs]) return null;
-        this.refusedTasks.set(event.taskId, needs);
-        return needs;
-      }
+      case "task_started":
       case "task_progress":
       case "task_updated":
-        return this.refusedTasks.get(event.taskId) ?? null;
-      case "task_ended": {
-        const refused = this.refusedTasks.get(event.taskId) ?? null;
-        this.refusedTasks.delete(event.taskId);
-        return refused;
-      }
+      case "task_ended":
+        return this.book.refused(event);
       default:
         return null;
     }
@@ -4058,17 +3046,108 @@ export class ThreadSession {
       logger.warning(`ignored a ${event.type} event in ${this.where}: the agent has no ${missing}`);
       return;
     }
+    // The families are plain steps and every wait is made here: an `await` of an async step, or of
+    // an answer given at once, would hold what follows one microtask longer, long enough for a
+    // `/stop` or a prompt to get in.
+    const state = this.onState(event, signal);
+    if (state === "over") return;
+    if (state !== "on") {
+      await state;
+      return;
+    }
+    this.reports.followStep(event);
+    const task = isTaskEvent(event) ? event : null;
+    if (this.ofTaskBeforeResume(event, task)) return;
+    let facts = NO_TASK;
+    if (task !== null) {
+      const said = this.reports.sayEnd(task);
+      if (said.write !== null) await said.write;
+      if (said.facts === null) return;
+      facts = said.facts;
+      const holder = this.reports.endTask(task, facts);
+      if (holder !== undefined) {
+        const ending = this.reports.feedBegins(task, facts.stopped);
+        try {
+          if (!facts.waiting) await holder.feed(task);
+        } finally {
+          this.reports.feedOver(ending);
+        }
+        if (this.reports.fedHolder(task, holder, facts.stopped)) {
+          this.trackLanding(await holder.closeOut(signal), this.reply(holder));
+          this.showThreadStatus(); // the task's end may change what the line says
+          // `/stop` already reacted ✅ itself; skipped so a stopped task's end does not show it
+          // a second time. The turn-end message is the stop's end all the same.
+          if (facts.stopped) await this.showTurnEndIfEnded(signal);
+          else await this.reactDoneIfIdle(signal);
+        }
+        return;
+      }
+    }
+    // What is left goes to the turn: fed to the reply of its call, or to the turn that runs or
+    // opens.
+    const call = callOf(event);
+    const origin = call ? this.reports.originOf(call) : null;
+    if (origin !== null) {
+      this.onCall(event);
+      if (!facts.waiting) await origin.feed(event);
+      this.reports.fedCall(event, origin);
+      return;
+    }
+    if (this.active === null) {
+      const opening = this.offTurn(event, task, facts.stopped, signal);
+      if (opening === null) return;
+      if (opening instanceof Promise) {
+        await opening;
+        return;
+      }
+      await this.startTurn(opening.worded, opening.run, opening.cutShaped);
+      // A report turn has no prompt behind it: only now does `threadActivity` read it.
+      this.showThreadStatus();
+    }
+    const active = this.active;
+    if (active === null) return; // abandoned while the turn's opening was written
+    this.onTurn(event, active);
+    if (!facts.waiting) await active.renderer.feed(event);
+    this.reports.fedTurn(event, active.renderer);
+    if (event.type !== "turn_ended") return;
+    this.endTurn(event);
+    // The turn stays active until its reply is closed: the turn-end message is read first, and a
+    // drain that saw this thread idle meanwhile would exit before the reply's end, leaving
+    // its stream open.
+    let turnStopped = false;
+    try {
+      try {
+        turnStopped = await this.finish(active, event, signal);
+      } finally {
+        if (this.releaseTurn(active, turnStopped)) await this.marks.judgeMark();
+      }
+      const told = this.tellTurnEnd(active, turnStopped, signal);
+      if (told !== null) await told;
+      // The loop may have ended with this turn, the owner's or a run's.
+      await this.endLoopIfOver();
+    } finally {
+      this.turnEnding = false;
+      this.showThreadStatus();
+      void this.title.refresh();
+      if (!active.authFailed) this.meter.refreshUsageAfterTurn();
+    }
+  }
+
+  /** The events of the session and of its agent: most end here, the others go on. */
+  private onState(event: SessionEvent, signal?: AbortSignal): StateEnd {
     switch (event.type) {
       case "limits_changed":
-        this.usage?.invalidate();
-        return;
+        this.meter.limitsChanged();
+        return "over";
       case "next_prompt":
         // Held, and offered where the owner writes, only while no turn runs and no prompt is owed:
         // else it belongs to a turn before.
-        if (this.busy || this.promptOwed()) return;
-        if (!this.suggestions.hold(this.ref, event.text)) return;
-        if (this.deps.chat.capabilities.nextPromptHint) await this.thread.suggestNext?.(event.text);
-        return;
+        if (this.busy || this.promptOwed()) return "over";
+        if (!this.suggestions.hold(this.ref, event.text)) return "over";
+        if (this.deps.chat.capabilities.nextPromptHint) {
+          return Promise.resolve(this.thread.suggestNext?.(event.text));
+        }
+        return "over";
       case "scheduled_run_started":
         // Said with no turn running, right before the run's first event: inside a running turn the
         // line would land in that turn's reply. A chat with the loop card shows the run there.
@@ -4077,15 +3156,17 @@ export class ThreadSession {
           !this.deps.chat.capabilities.loopCard &&
           this.deps.chat.capabilities.scheduledRunLine
         ) {
-          await this.thread.scheduledRun?.(this.now());
+          return Promise.resolve(this.thread.scheduledRun?.(this.now()));
         }
-        return;
+        return "over";
       case "prompt_taken":
         // Known or not (a prompt a guess already settled is no longer sent): the turn it
         // starts is the owner's.
         if (this.active === null) this.promptReplayed = true;
-        if (this.acknowledge(event.promptId)) await this.headTaken(event.promptId);
-        return;
+        if (this.acknowledge(event.promptId)) {
+          return this.headTaken(event.promptId);
+        }
+        return "over";
       case "state_changed":
         // The state first, so the activity line does not read working beside the drop; a
         // repeated idle still ends the wait.
@@ -4093,74 +3174,38 @@ export class ThreadSession {
           this.agentState = event.state;
           this.showThreadStatus();
         }
-        if (event.state === "idle") await this.endCutWait(signal);
-        return;
+        if (event.state === "idle") return this.endCutWait(signal);
+        return "over";
       case "tasks_live":
         this.liveTasks = event.taskIds;
         this.showThreadStatus();
-        return;
+        return "over";
       case "report_started":
-        // Said with no turn running, right before the turn it names. Inside a running turn it
-        // names no turn to come.
-        if (this.active === null) this.reportOf = event.taskId;
-        return;
-      case "notification_folded": {
-        // The turn took the notification: its words report the end, in the reply it renders into.
-        const folded = this.unfolded.get(event.taskId);
-        this.unfolded.delete(event.taskId);
-        const writing = this.active?.renderer ?? null;
-        if (folded?.end && writing !== null) {
-          await this.writeEnds(writing, [inReply(folded.end, writing)]);
-        }
-        return;
-      }
+        this.reports.nameReport(event.taskId);
+        return "over";
+      case "notification_folded":
+        return this.reports.folded(event.taskId) ?? "over";
       case "effort_observed":
-        // The Stop hook's input carries the level, absent when the model takes none.
-        this.effort = event.level;
-        this.effortReported = true;
-        this.effortUnsupported = event.level === null;
-        return;
+        this.meter.effortObserved(event.level);
+        return "over";
       case "effort_changed":
-        // What ran before the command is no longer what runs: the next turn reports the level.
-        // Unlike other forgetting, the effort is still said meanwhile, with no setting too.
-        this.forgetEffort();
-        this.effortReported = true;
-        // Stored so the next connect can pass it back (a model set by command survives a
-        // resume by itself; effort does not). A null level means "unknown" (a model change
-        // that names no effort), not "back to default": the stored override, if any, is left
-        // alone. The agent's word for its default (`effortDefault`) IS an explicit reset,
-        // stored as none.
-        if (event.level !== null) {
-          const reset = event.level === this.deps.agent.capabilities.effortDefault;
-          this.effortSetting = reset ? null : event.level;
-          this.deps.state.setEffort(this.channelId, this.threadId, this.effortSetting);
-        }
-        return;
+        this.meter.effortChanged(event.level);
+        return "over";
       case "model_changed":
-        this.modelSwitchedInTurn = this.active !== null;
-        // The settings name what runs: a fallback or a resume (an agent need not report the
-        // daemon's own `setModel`). A choice the new id already names stays (the default's id
-        // may be a listed model's too); an id the list does not hold leaves the model unknown.
-        if (this.chosenModel === null || !this.isModel(this.chosenModel, event.model)) {
-          this.chosenModel = this.modelOf(event.model);
-          this.modelLearned = true;
-        }
-        this.modelReplaced(event.model);
-        this.lastModel = event.model;
-        return;
+        this.meter.modelChanged(event.model, this.active !== null);
+        return "over";
       case "folder_changed":
         this.workingDirectory = event.folder;
-        return;
+        return "over";
       case "message_saved":
         this.saved = event.message;
-        return;
+        return "over";
       case "scheduled_jobs":
         this.jobs = event.jobs;
         this.jobsListedAt = this.deps.clock.time();
         // The last job going is what lets the idle close run again.
         this.idleTimerCheck();
-        await this.endLoopIfOver();
-        return;
+        return this.endLoopIfOver();
       case "goal_changed": {
         const { state, condition } = event.goal;
         this.goal = state === "set" || state === "not_met" ? condition : null;
@@ -4175,43 +3220,19 @@ export class ThreadSession {
         if (event.sessionId !== null) {
           this.deps.state.setSession(this.channelId, this.threadId, event.sessionId);
         }
-        // A turn of the agent's own begins: the ends told so far are the ones it reports.
-        if (this.owed().length === 0 && this.opening === null && this.ended.length > 0) {
-          this.opening = this.ended;
-          this.ended = [];
-        }
+        this.reports.turnAnnounced();
         break;
-      case "mode_changed": {
-        // Claude Code reports the permission mode after a change (measured after each
-        // `set_permission_mode`): the mode shown follows what it says.
-        const plan = this.deps.agent.capabilities.permissionModes.plan;
-        if (plan !== null && event.mode === plan) {
-          // The agent went into plan by itself (a model's own call) from bypass: bypass waits for
-          // the approval. The report that follows `/plan on` finds `afterPlan` already set. Only
-          // the switch's bypass waits: one a late report shows after `/bypass-permissions off` does not.
-          if (this.afterPlan === undefined && this.isBypassMode(this.mode) && this.bypass) {
-            this.pendBypass();
-          }
-          this.mode = event.mode;
-          this.showSettings();
-          break;
-        }
-        // A report never stores the switch on or sends a mode, since it may be one read late while
-        // the agent plans. Out of plan by a way not pardner's (the owner's own rule or hook, a
-        // mode the agent did not take), a bypass that waited goes and the mode reported stays.
-        this.afterPlan = undefined;
-        this.planApproving = false;
-        this.mode = event.mode;
+      case "mode_changed":
+        this.modes.reported(event.mode);
         this.showSettings();
         break;
-      }
       case "message_ended":
         // An agent may title a session while its first turn still runs: the root does not wait
         // for that turn's end. A subagent's message says nothing about the session.
         if (event.parentCallId === null && !this.title.settled) void this.title.refresh();
         break;
       case "turn_ended":
-        this.planApproving = false;
+        this.modes.turnEnded();
         break;
       case "compaction_started":
       case "compaction_ended": {
@@ -4220,7 +3241,7 @@ export class ThreadSession {
         // once.
         const compacting = event.type === "compaction_started";
         // A compaction shrinks the context: a share read before it is no longer true.
-        if (compacting) this.forgetContext();
+        if (compacting) this.meter.forgetContext();
         if (compacting !== this.compacting) {
           this.compacting = compacting;
           this.showThreadStatus();
@@ -4230,312 +3251,119 @@ export class ThreadSession {
       default:
         break;
     }
-    this.followStep(event);
-    const task = isTaskEvent(event) ? event : null;
-    if (this.resumedAtStart) {
-      if (TURN_EVENTS.has(event.type)) {
-        this.resumedAtStart = false;
-      } else if (task !== null && event.type !== "task_started" && !this.tasks.has(task.taskId)) {
-        return;
+    return "on";
+  }
+
+  /**
+   * True for an event of a task the resumed session never saw start, told before the first event
+   * of a turn: it is dropped.
+   */
+  private ofTaskBeforeResume(event: SessionEvent, task: TaskEvent | null): boolean {
+    if (!this.resumedAtStart) return false;
+    if (TURN_EVENTS.has(event.type)) {
+      this.resumedAtStart = false;
+      return false;
+    }
+    return task !== null && event.type !== "task_started" && !this.book.knows(task.taskId);
+  }
+
+  /** What is noted of an event of a call before the reply that holds the call is fed. */
+  private onCall(event: SessionEvent): void {
+    if (event.type !== "agent_error") return;
+    // A subagent's failed request: the category only, as for the turn's own (`onTurn`).
+    logger.warning(
+      `${this.deps.agent.name} reported a subagent's error in ${this.where}: ${event.category}`,
+    );
+  }
+
+  /**
+   * An event of no reply's call with no turn running: held, dropped, or the start of a turn.
+   * Answers how to open that turn, the call the event ends with, or null when it is over.
+   */
+  private offTurn(
+    event: SessionEvent,
+    task: TaskEvent | null,
+    stopped: boolean,
+    signal?: AbortSignal,
+  ): Opening | Promise<void> | null {
+    if (event.type === "turn_ended" && this.reports.saidNothing(event)) {
+      this.storeSession(event.sessionId);
+      return this.reports.nothingReported(signal);
+    }
+    // A task started by no call, while an owner prompt is sent and no report turn is
+    // expected, is that prompt's: a skill with `context: fork` typed as a command (`/review`
+    // → `/review`) runs its agent before the turn's first message (recorded:
+    // `skill-fork-command.jsonl`, CLI 2.1.283, the only recording with no call id). Its
+    // turn starts now, so its line shows while it works.
+    const startsOwnerTurn =
+      event.type === "task_started" &&
+      event.callId === null &&
+      this.prompts.anyOwed &&
+      !this.reports.expected;
+    // Whether the turn opens with its own words: the case in which a prompt's replay is
+    // known to come first (`whoseTurn`).
+    let worded = false;
+    if (!startsOwnerTurn) {
+      if (task !== null) {
+        // A task that ends between turns is reported in a turn of the agent's own, or not at all.
+        this.reports.holdTask(task, stopped);
+        return null;
+      }
+      // A hook that failed between turns (a background agent's, a session's start): no reply is
+      // open to say it, so the next one opens with it.
+      if (event.type === "hook_failed") {
+        this.reports.holdFailure(event);
+        return null;
+      }
+      // A compaction comes before every event of its turn that shows something, on
+      // `/compact` and on an automatic compaction at a turn's start (recorded:
+      // `compact.jsonl`, `auto-compact.jsonl`, CLI 2.1.292). The turn starts when the
+      // compaction does, so a report turn that compacts first is not given up on after
+      // `INJECTED_TURN_WAIT`, and at the latest with the boundary, whose line the reply
+      // shows. Only a turn that is due starts so: with no prompt sent and no report awaited,
+      // either event would open a reply that no result is known to end.
+      const turnDue = this.prompts.anyOwed || this.reports.expected;
+      const compaction =
+        (event.type === "compacted" || event.type === "compaction_started") && turnDue;
+      // A refusal opens a turn the same way: a fork or a side question that falls back
+      // while the thread is idle (`scope: local`) has no result to end a reply it would open.
+      if (event.type === "model_refused" && !turnDue) return null;
+      if (!TURN_EVENTS.has(event.type) && !compaction) return null;
+      worded = !compaction;
+      if (callOf(event)) {
+        // A subagent's own event, whose call no reply holds: an agent continued by a
+        // message to it, in a daemon that never saw the call that first started it (recorded:
+        // `report-turn-agent-resume.jsonl`, CLI 2.1.286, whose events name that first call,
+        // not the one that sent the message). It is no turn of the conversation's, so it starts none
+        // and takes no owner prompt's.
+        return null;
       }
     }
-    if (task !== null) {
-      this.trackOwnWork(task);
-      this.followRun(task);
-      const inner = this.nestingReply(task);
-      if (inner !== null) {
-        // A task of a call inside another call (a long command a subagent runs) is that call's
-        // root's work: the agent reports it to the subagent, so no turn follows it. None of
-        // what a task of the conversation sets up (its record, its end line, a wait for its
-        // report, a held event) applies; the reply keeps the event off its cards.
-        await inner.feed(task);
-        return;
-      }
-    }
-    if (event.type === "task_started") {
-      // A subagent that goes on keeps its id: a stop of the run before is not of this one.
-      this.stopped.delete(event.taskId);
-      // A task whose parent is a subagent this session knows is that subagent's, even when its
-      // call is one this process never saw: a subagent continued after a restart still names
-      // its first call, and its task. An unknown parent counts as none (`sdk.d.ts` 0.3.300).
-      if (event.parentTaskId !== null && this.tasks.has(event.parentTaskId)) {
-        this.ownedBySubagent.add(event.taskId);
-      }
-      this.recordTask(event);
-    }
-    const stopped = task !== null && this.stopped.has(task.taskId);
-    const owned = task !== null && this.ownedBySubagent.has(task.taskId);
-    // A subagent that ends while its own background work runs is not done: neither of its end
-    // events reaches its line, which stays running until its final end.
-    const waiting =
-      task !== null &&
-      ((task.type === "task_ended" && task.status === "completed") ||
-        (task.type === "task_updated" && task.terminal && task.status === "completed")) &&
-      this.waitsOnOwnWork(task.taskId);
-    if (
-      event.type === "task_ended" &&
-      this.active === null &&
-      this.owed().length === 0 &&
-      !stopped &&
-      !owned &&
-      this.background
-    ) {
-      const line = this.endedLine(event);
-      const origin = this.taskReplies.get(event.taskId);
-      // The loop card draws no line (`LoopReply.task`), so a task of a scheduled run has none to close.
-      const lined =
-        !waiting &&
-        origin?.inBackground(event.taskId) === true &&
-        !origin.lineless(event.taskId) &&
-        !(this.replyOf.get(origin) instanceof LoopReply);
-      // The line of a command (or any task that is not an agent) says how it ended (`Done` or
-      // `Failed`, with the time), so its end text would say it twice. The end stays in the list,
-      // with no words: it names the reply the report goes into and tells a report turn from a
-      // scheduled run. A report that lands in another reply than the line's has the words back
-      // (`inReply`): the line is out of sight there. A task with no line to close (a quiet one, one a restart left running) and
-      // one that was stopped, which its line does not say, keep the text.
-      // A task whose record `TASKS_KEPT` dropped has no kind to tell an agent from a command by:
-      // its end text stays.
-      const lineSays = lined && this.lineSaysEnd(event);
-      this.ended.push([
-        event.taskId,
-        lineSays && origin !== undefined
-          ? { text: "", card: null, step: null, said: { line, in: origin } }
-          : line,
-      ]);
-    }
-    if (event.type === "task_ended" && !stopped && !owned) {
-      // A task in the background that ends while a turn runs. With no line to close, its end is
-      // said where the conversation is, as the terminal prints `Agent "..." finished` among the
-      // turn's calls (captured 2026-10-13 on Claude Code 2.1.296); one that ends with a message
-      // of the owner's already waiting says it in that message's reply. A task with a line
-      // closes it, and what an agent said back is the row where it ended, a card.
-      const writing = this.active?.renderer ?? null;
-      const reply = this.taskReplies.get(event.taskId) ?? writing;
-      const lineless = reply?.lineless(event.taskId) === true;
-      const lined = !lineless && reply?.inBackground(event.taskId) === true;
-      // An agent a call waits for ends before its call's result: its line is the call's and,
-      // closed, says neither the count of its calls nor its time, so the end line does.
-      const waits = !lineless && reply?.waitedAgent(event.taskId) === true;
-      if (reply !== null && (lineless || lined || waits)) {
-        // The line of a command says its end, so the words come only with a report that lands in
-        // another reply than the line's (`inReply`, #186).
-        const says =
-          !lineless && !waiting && this.lineSaysEnd(event)
-            ? { text: "", card: null, step: null, said: { line: this.endedLine(event), in: reply } }
-            : null;
-        // No report turn follows an agent the call waited for: its end is said in its own turn.
-        const folds =
-          !waits &&
-          writing !== null &&
-          event.foldNamed &&
-          this.deps.agent.capabilities.foldedNotifications;
-        if (folds) this.unfolded.set(event.taskId, { reply, end: says });
-        if (lineless || waiting) {
-          if (writing !== null) await this.writeEnds(writing, [this.endedLine(event)]);
-          else if (this.owed().length > 0)
-            this.endedAhead.push([event.taskId, this.endedLine(event)]);
-        } else if (says !== null) {
-          // Taken by the turn that runs, or reported by a turn to come (`notification_folded`,
-          // `openingTarget`): a turn that does not fold the notification reports it here.
-          if (writing !== null && !folds) await this.writeEnds(writing, [inReply(says, writing)]);
-          // No turn runs and a message of the owner's waits: its reply says the end.
-          else if (writing === null && this.owed().length > 0)
-            this.endedAhead.push([event.taskId, says]);
-        } else {
-          // An agent's end is a line of its own where the conversation is, whichever reply holds
-          // the line that closes, with the agent's words as the card under it.
-          const end = this.endedLine(event);
-          if (this.tasks.get(event.taskId)?.[0] === "subagent") {
-            if (writing !== null) await this.writeEnds(writing, [end]);
-            else if (this.owed().length > 0) this.endedAhead.push([event.taskId, end]);
-          }
-        }
-      }
-    }
-    if (
-      event.type === "task_ended" &&
-      stopped &&
-      !owned &&
-      this.tasks.get(event.taskId)?.[0] === "subagent"
-    ) {
-      // An agent the owner's `/stop` stopped says its end too, where the conversation is: in the
-      // reply still open, else in the answer to the stop, whichever of the notification and the
-      // stopped turn's result comes first. No report turn follows it, so nothing else keeps it
-      // (the line's own `Stopped` stays).
-      const writing = this.active?.renderer ?? null;
-      const reply = this.taskReplies.get(event.taskId) ?? writing;
-      if (reply?.inBackground(event.taskId) === true || reply?.waitedAgent(event.taskId) === true) {
-        const end = this.endedLine(event);
-        if (writing !== null) await this.writeEnds(writing, [end]);
-        else this.stopEnds.push(end.text);
-      }
-    }
-    if (
-      event.type === "task_updated" &&
-      event.terminal &&
-      this.background &&
-      !this.unreported.has(event.taskId) &&
-      !stopped
-    ) {
-      this.unreported.set(event.taskId, this.deps.clock.time());
-      // The CLI can suppress the notification altogether (SDK TaskUpdatedMessage docstring);
-      // nothing else rechecks this reply once the wait that holds it passes, so this
-      // schedules that recheck itself.
-      const taskId = event.taskId;
-      const expiry: Task = new Task((waiting) => this.expireUnreported(taskId, waiting));
-      this.expiring.add(expiry);
-      expiry.settled().then(() => this.expiring.delete(expiry));
-    }
-    if (event.type === "task_ended") {
-      if (this.active === null && !stopped && this.background) this.notificationWaits = true;
-      this.unreported.delete(event.taskId);
-      this.stopped.delete(event.taskId);
-      this.ownedBySubagent.delete(event.taskId);
-      this.noteMessage(event);
-      // Read above for the end line, which comes after the terminal task_updated (recorded
-      // order); a task whose notification never comes goes with the process.
-      // A subagent that waits on its own work keeps its record: the list still names it.
-      if (!waiting) {
-        this.tasks.delete(event.taskId);
-        this.forgetSteps(event.taskId);
-      }
-    }
-    const holder = task === null ? undefined : this.taskReplies.get(task.taskId);
-    if (task !== null && holder !== undefined) {
-      // A task that outlived its turn shows only on its own line, wherever it started.
-      const ending = this.active === null && event.type === "task_ended" && !stopped;
-      if (ending) this.endsWriting += 1;
-      try {
-        if (!waiting) await holder.feed(task);
-      } finally {
-        if (ending) this.endsWriting -= 1;
-      }
-      // The report turn is expected before the chat is told that the task no longer runs, and
-      // after the write above: a prompt sent during it carries the report.
-      if (this.active === null && event.type === "task_ended" && !stopped) this.notified();
-      this.showRunning();
-      // The task that just ended may have been the last thing keeping this reply's stream
-      // open; `notified` above, if it fired, already re-armed the wait.
-      const owed = this.stillOwed(holder) || this.injectedExpected || !this.settled.isSet;
-      // A task promoted out of a subagent's call sits here while its turn still runs: that
-      // turn's own `closeReply` ends the reply, with the turn-end message, as `sweepClosedOut` also
-      // leaves it to.
-      const writing = this.active?.renderer ?? null;
-      if (!owed && holder !== writing) {
-        this.trackLanding(await holder.closeOut(signal), this.reply(holder));
-        this.showThreadStatus(); // the task's end may change what the line says
-        // `/stop` already reacted ✅ itself; skipped so a stopped task's end does not show it
-        // a second time. The turn-end message is the stop's end all the same.
-        if (stopped) await this.showTurnEndIfEnded(signal);
-        else await this.reactDoneIfIdle(signal);
-      }
-      return;
-    }
-    const call = callOf(event);
-    const origin = call ? this.originOf(call) : null;
-    if (origin !== null) {
-      if (event.type === "agent_error") {
-        // A subagent's failed request: the category only, as for the turn's own below.
-        logger.warning(
-          `${this.deps.agent.name} reported a subagent's error in ${this.where}: ${event.category}`,
-        );
-      }
-      if (!waiting) await origin.feed(event);
-      this.adoptPromoted(origin);
-      if (event.type === "task_started") {
-        this.taskReplies.set(event.taskId, origin);
-        this.showRunning();
-      }
-      return;
-    }
-    if (this.active === null) {
-      if (event.type === "turn_ended" && this.saidNothing(event)) {
-        await this.nothingReported(event, signal);
-        return;
-      }
-      // A task started by no call, while an owner prompt is sent and no report turn is
-      // expected, is that prompt's: a skill with `context: fork` typed as a command (`/review`
-      // → `/review`) runs its agent before the turn's first message (recorded:
-      // `skill-fork-command.jsonl`, CLI 2.1.283, the only recording with no call id). Its
-      // turn starts now, so its line shows while it works.
-      const startsOwnerTurn =
-        event.type === "task_started" &&
-        event.callId === null &&
-        this.owed().length > 0 &&
-        !this.injectedExpected;
-      // Whether the turn opens with its own words: the case in which a prompt's replay is
-      // known to come first (`whoseTurn`).
-      let worded = false;
-      if (!startsOwnerTurn) {
-        if (task !== null) {
-          // A task that ends between turns is reported in a turn of the agent's own, or not at all.
-          if (!this.background) return;
-          this.held.push(task);
-          if (event.type === "task_ended" && !stopped) {
-            this.notified();
-            this.showThreadStatus(); // no line of this task's says it: the wait is what changed
-          }
-          return;
-        }
-        // A hook that failed between turns (a background agent's, a session's start): no reply is
-        // open to say it, so the next one opens with it.
-        if (event.type === "hook_failed") {
-          this.holdFailure(event);
-          return;
-        }
-        // A compaction comes before every event of its turn that shows something, on
-        // `/compact` and on an automatic compaction at a turn's start (recorded:
-        // `compact.jsonl`, `auto-compact.jsonl`, CLI 2.1.292). The turn starts when the
-        // compaction does, so a report turn that compacts first is not given up on after
-        // `INJECTED_TURN_WAIT`, and at the latest with the boundary, whose line the reply
-        // shows. Only a turn that is due starts so: with no prompt sent and no report awaited,
-        // either event would open a reply that no result is known to end.
-        const compaction =
-          (event.type === "compacted" || event.type === "compaction_started") &&
-          (this.owed().length > 0 || this.injectedExpected);
-        // A refusal opens a turn the same way: a fork or a side question that falls back
-        // while the thread is idle (`scope: local`) has no result to end a reply it would open.
-        if (event.type === "model_refused" && this.owed().length === 0 && !this.injectedExpected) {
-          return;
-        }
-        if (!TURN_EVENTS.has(event.type) && !compaction) return;
-        worded = !compaction;
-        if (call) {
-          // A subagent's own event, whose call no reply holds: an agent continued by a
-          // message to it, in a daemon that never saw the call that first started it (recorded:
-          // `report-turn-agent-resume.jsonl`, CLI 2.1.286, whose events name that first call,
-          // not the one that sent the message). It is no turn of the conversation's, so it starts none
-          // and takes no owner prompt's.
-          return;
-        }
-      }
-      // A turn another session's message opens says so first: it is no run of a loop. A
-      // subagent's message needs no such test: `report_started` came first, and `opensRun` is
-      // false while a report is awaited.
-      const run = worded && task === null && event.type !== "peer_message" && this.opensRun();
-      // A turn a stop in the gap cut at its start shows nothing before its end, which says a
-      // prompt started it: it is the turn of the prompt at the head of `sent`, in doubt or not,
-      // since the agent runs its prompts in the order sent (a second stop can cut a prompt the
-      // first cut left in doubt). One the agent started itself never takes a prompt in doubt, nor
-      // one whose end does not name that prompt among those it answered (a scheduled run's end
-      // names none, and says the agent started it where the agent can tell). With no name the prompt stays in doubt for the wait to drop,
-      // and the turn goes to the next prompt owed: a real cut that names none (no such result was
-      // seen, 2026-11-10) then tells that prompt not sent, which no thread is left stuck for.
-      const head = this.sent[0];
-      const cutShaped =
-        event.type === "turn_ended" &&
-        event.startedBy === "owner" &&
-        event.steps === 0 &&
-        this.stopInGap &&
-        head !== undefined &&
-        event.answers.includes(head.uuid);
-      await this.startTurn(worded, run, cutShaped);
-      // A report turn has no prompt behind it: only now does `threadActivity` read it.
-      this.showThreadStatus();
-    }
-    const active = this.active;
-    if (active === null) return; // abandoned while the turn's opening was written
+    // A turn another session's message opens says so first: it is no run of a loop. A
+    // subagent's message needs no such test: `report_started` came first, and `opensRun` is
+    // false while a report is awaited.
+    const run = worded && task === null && event.type !== "peer_message" && this.opensRun();
+    // A turn a stop in the gap cut at its start shows nothing before its end, which says a
+    // prompt started it: it is the turn of the prompt at the head of `sent`, in doubt or not,
+    // since the agent runs its prompts in the order sent (a second stop can cut a prompt the
+    // first cut left in doubt). One the agent started itself never takes a prompt in doubt, nor
+    // one whose end does not name that prompt among those it answered (a scheduled run's end
+    // names none, and says the agent started it where the agent can tell). With no name the prompt stays in doubt for the wait to drop,
+    // and the turn goes to the next prompt owed: a real cut that names none (no such result was
+    // seen, 2026-11-10) then tells that prompt not sent, which no thread is left stuck for.
+    const head = this.prompts.sent[0];
+    const cutShaped =
+      event.type === "turn_ended" &&
+      event.startedBy === "owner" &&
+      event.steps === 0 &&
+      this.stopInGap &&
+      head !== undefined &&
+      event.answers.includes(head.uuid);
+    return { worded, run, cutShaped };
+  }
+
+  /** What the running turn notes of an event before its reply is fed. */
+  private onTurn(event: SessionEvent, active: ActiveTurn): void {
     if (event.type === "agent_error") {
       // The category only: the words Claude Code wrote about it go to the thread.
       logger.warning(
@@ -4556,535 +3384,57 @@ export class ThreadSession {
     // Before the feed, which writes the turn's final text: a `/stop` during that write is the
     // next turn's.
     if (event.type === "turn_ended") active.ended = true;
-    if (!waiting) await active.renderer.feed(event);
-    this.adoptPromoted(active.renderer);
-    // A call's end can leave its task running in the background, which the list then counts.
-    if (event.type === "call_ended" && active.renderer.backgroundTasks.length > 0)
-      this.showRunning();
-    if (event.type === "turn_ended") {
-      // A turn that went to the model leaves the usage naming the model it ran on, whatever
-      // the id a switch before it said (`model_changed`). A switch inside this turn is newer
-      // than that usage and waits for the next one.
-      if (event.steps !== null && event.steps > 0 && !this.modelSwitchedInTurn)
-        this.modelSwitched = null;
-      this.modelSwitchedInTurn = false;
-      // The turn stays active until its reply is closed: the turn-end message is read first, and a
-      // drain that saw this thread idle meanwhile would exit before the reply's end, leaving
-      // its stream open.
-      let turnStopped = false;
-      // A `Working…` that shows stays until the turn-end message is drawn, so the thread's bottom never
-      // goes blank between the two; a line that shows something else, or nothing, is not turned
-      // into it, and a stop clears it at once, as `interrupting` already does.
-      this.turnEnding = this.threadActivity()?.kind === "working";
-      try {
-        try {
-          turnStopped = await this.finish(active, event, signal);
-        } finally {
-          if (turnStopped) this.turnEnding = false;
-          // A turn cut before its reply closed stays the active one, for `abandon` to end.
-          if (!active.cut) {
-            this.active = null;
-            this.noTurn.set();
-            this.compacting = false;
-            // An end told after this turn had begun is reported in a turn to come, which
-            // nothing waits for yet: the turn's start cancelled the wait. Before the status, so
-            // that the thread is not told idle between the two report turns.
-            if (this.ended.length > 0) this.notified();
-            this.showThreadStatus(); // whichever way it ended, `/stop` included
-            await this.judgeMark();
-          }
-        }
-        // Checked only now, with the turn no longer active: `finish` alone still reads busy.
-        // `/stop` already reacted ✅ itself; the stop's end is the session's end all the same.
-        // A run that took no prompt in changed no status of its own and owes no turn-end message; one that
-        // asked for an approval left the root at work, which its end settles.
-        const ownerTurn = !active.run || active.taken.length > 0;
-        const moved = this.lastStatus === "working" || this.lastStatus === "waiting";
-        if (turnStopped && !active.afterStop) await this.showTurnEndIfEnded(signal);
-        else if (turnStopped) await this.reactDoneIfIdle(signal, { byOwner: true });
-        else if (ownerTurn || moved) await this.reactDoneIfIdle(signal);
-        // The loop may have ended with this turn, the owner's or a run's.
-        await this.endLoopIfOver();
-      } finally {
-        this.turnEnding = false;
-        this.showThreadStatus();
-        void this.title.refresh();
-        if (!active.authFailed) this.refreshUsageAfterTurn();
-      }
-    }
+  }
+
+  /** Keep the session id a turn's result names, when it names one: an empty one is none, unlike at `session_started`. */
+  private storeSession(sessionId: string | null): void {
+    if (sessionId) this.deps.state.setSession(this.channelId, this.threadId, sessionId);
+  }
+
+  /** The running turn's result, as it stands before its reply is closed. */
+  private endTurn(event: TurnEnded): void {
+    this.meter.turnRan(event.steps);
+    // A `Working…` that shows stays until the turn-end message is drawn, so the thread's bottom never
+    // goes blank between the two; a line that shows something else, or nothing, is not turned
+    // into it, and a stop clears it at once, as `interrupting` already does.
+    this.turnEnding = this.threadActivity()?.kind === "working";
+  }
+
+  /** Releases the turn whose reply closed. False for one cut before it did. */
+  private releaseTurn(active: ActiveTurn, turnStopped: boolean): boolean {
+    if (turnStopped) this.turnEnding = false;
+    // A turn cut before its reply closed stays the active one, for `abandon` to end.
+    if (active.cut) return false;
+    this.active = null;
+    this.noTurn.set();
+    this.compacting = false;
+    // Before the status, so that the thread is not told idle between two report turns.
+    this.reports.turnOver();
+    this.showThreadStatus(); // whichever way it ended, `/stop` included
+    return true;
   }
 
   /**
-   * Keeps which running tasks a subagent started (`parentTaskId`), before a nested one is handed
-   * to its subagent's card: a command the subagent runs is that call's work, and still the work
-   * the subagent waits on. A task that ended is none, notification or not (SDK docstring: the
-   * notification can be suppressed).
+   * What the chat is told of a turn that ended: the promise of the one call that tells it, or
+   * null when nothing is owed. Asked with the turn no longer active: `finish` alone still reads
+   * busy.
    */
-  private trackOwnWork(task: TaskEvent): void {
-    if (task.type === "task_started") {
-      if (task.parentTaskId !== null && this.tasks.has(task.parentTaskId)) {
-        this.parents.set(task.taskId, task.parentTaskId);
-      }
-    } else if (task.type === "task_ended" || (task.type === "task_updated" && task.terminal)) {
-      this.parents.delete(task.taskId);
-    }
-  }
-
-  /**
-   * The words a subagent's end shows as its message, or null: a report it sent stands at once,
-   * what it said last only once nothing of its own runs, and the same words are not shown twice
-   * for one task (the agent repeats a report it sent with its final end). Reads only:
-   * `noteMessage` records what was shown, once the end is told.
-   */
-  private messageOf(event: TaskEnded, kind: TaskKind): string | null {
-    const report = ownWords(event);
-    if (kind !== "subagent" || report === null) return null;
-    if (!event.reportSent && this.waitsOnOwnWork(event.taskId)) return null;
-    return this.messages.get(event.taskId) === report ? null : report;
-  }
-
-  /** After a subagent's end was told: what it showed is not shown again; a final end forgets. */
-  private noteMessage(event: TaskEnded): void {
-    const [kind] = this.tasks.get(event.taskId) ?? ["other"];
-    const report = this.messageOf(event, kind);
-    if (report !== null) this.messages.set(event.taskId, report);
-    if (!this.waitsOnOwnWork(event.taskId)) this.messages.delete(event.taskId);
-  }
-
-  /** Whether a task the subagent `taskId` started still runs. */
-  private waitsOnOwnWork(taskId: string): boolean {
-    for (const parent of this.parents.values()) if (parent === taskId) return true;
-    return false;
-  }
-
-  /** A subagent's run starts and ends by the rule of its line: a wait for its own work is no end. */
-  private followRun(task: TaskEvent): void {
-    if (task.type === "task_started") {
-      if (task.run !== undefined) this.agentRuns.started(task.taskId, task.run);
-      return;
-    }
-    if (task.type !== "task_ended" && !(task.type === "task_updated" && task.terminal)) return;
-    if (task.status === "completed" && this.waitsOnOwnWork(task.taskId)) {
-      this.agentRuns.waiting(task.taskId);
-    } else if (task.type === "task_ended") {
-      this.agentRuns.ended(task.taskId, task.status, ownWords(task));
-    } else if (task.status !== null) {
-      this.agentRuns.updated(task.taskId, task.status);
-    }
-  }
-
-  private recordTask(event: TaskStarted): void {
-    this.tasks.set(event.taskId, [event.kind, event.description, event.agentType]);
-    // Only the list of what still runs reads a subagent's calls: kept for a chat that draws it.
-    if (event.kind === "subagent" && event.callId !== null && this.thread.showRunning) {
-      this.agentCalls.set(event.callId, event.taskId);
-      // A resumed subagent runs again from its latest start, its calls counted anew.
-      this.steps.set(event.taskId, { since: this.deps.clock.time(), words: null, calls: 0 });
-    }
-    if (this.mayHaveOrderedRestart) this.afterRestart.add(event.taskId);
-    const starts = (this.starts.get(event.taskId)?.[0] ?? 0) + 1;
-    this.starts.delete(event.taskId); // the latest start is the newest entry
-    const agent = event.kind === "subagent" ? namedAgent(event.agentType, event.description) : null;
-    this.starts.set(event.taskId, [starts, agent]);
-    const kept = this.deps.tasksKept ?? TASKS_KEPT;
-    for (const known of [this.tasks, this.starts]) {
-      for (const taskId of known.keys()) {
-        if (known.size <= kept) break;
-        known.delete(taskId);
-      }
-    }
-    for (const taskId of [...this.steps.keys(), ...this.agentCalls.values()]) {
-      if (!this.tasks.has(taskId)) this.forgetSteps(taskId);
-    }
-  }
-
-  /** Drops what is kept of a subagent's calls. */
-  private forgetSteps(taskId: string): void {
-    this.steps.delete(taskId);
-    for (const [callId, owner] of this.agentCalls) {
-      if (owner === taskId) this.agentCalls.delete(callId);
-    }
-  }
-
-  /**
-   * Keeps the step of each subagent up to date from the calls it starts, which arrive while it
-   * runs and after its turn has ended: a call whose parent is the call that started the
-   * subagent. A call nested deeper has the nested agent's call as parent and is none of this
-   * subagent's. The list is redrawn when the subagent shows on it; the activity line is not.
-   */
-  private followStep(event: SessionEvent): void {
-    if ((event.type === "call_started" || event.type === "call_ended") && event.run !== undefined) {
-      this.agentRuns.stepped(event.run);
-    }
-    if (this.thread.showRunning === undefined) return; // the rest is for the list alone
-    if (event.type !== "call_started" || event.parentCallId === null) return;
-    const taskId = this.agentCalls.get(event.parentCallId);
-    const before = taskId === undefined ? undefined : this.steps.get(taskId);
-    if (taskId === undefined || before === undefined) return;
-    const words =
-      this.previews.described(event.toolName, event.input) ??
-      taskTitle(event.toolName, event.input, event.verb);
-    this.steps.set(taskId, {
-      ...before,
-      words: oneLine(words, TITLE_LIMIT),
-      calls: before.calls + 1,
-    });
-    if (this.taskReplies.get(taskId)?.backgroundTasks.includes(taskId)) {
-      this.thread.showRunning(this.runningList());
-    }
-  }
-
-  /**
-   * Tasks that just outlived the nested call that started them are ordinary background tasks
-   * from now on: recorded and counted as one that outlived its turn.
-   */
-  private adoptPromoted(renderer: TurnRenderer): void {
-    const promoted = renderer.takePromoted();
-    for (const started of promoted) {
-      this.recordTask(started);
-      this.taskReplies.set(started.taskId, renderer);
-      this.ownedBySubagent.add(started.taskId);
-    }
-    if (promoted.length > 0) this.showRunning();
-  }
-
-  /** Whether the line of a command (any task but an agent) that ended says how it ended. */
-  private lineSaysEnd(event: TaskEnded): boolean {
-    const record = this.tasks.get(event.taskId);
-    return (
-      record !== undefined &&
-      record[0] !== "subagent" &&
-      (event.status === "completed" || event.status === "failed")
-    );
-  }
-
-  /**
-   * The terminal's line for a task's end: a command's own summary, or `Agent "..." finished`
-   * from the task's description, plus the duration when the task reports one. An agent that
-   * failed says why, as the terminal's line does (`Agent "..." failed: <reason>`, captured
-   * 2026-10-13 on Claude Code 2.1.296): its summary is the reason then, not a report. A
-   * subagent's words come as a card under the line (`messageOf`).
-   */
-  private endedLine(event: TaskEnded): EndLine {
-    const [kind, description, agentType] = this.tasks.get(event.taskId) ?? ["other", "", null];
-    const name = TASK_WORDS[kind][1];
-    let text: string;
-    let marked = true;
-    let waiting = false;
-    let reason: string | null = null;
-    const origin = this.taskReplies.get(event.taskId);
-    const label = oneLine(description || origin?.taskTitle(event.taskId) || event.taskId, 120);
-    if (SUMMARY_IS_END_LINE.has(kind) && event.summary) {
-      text = oneLine(event.summary, 200);
-    } else {
-      if (
-        kind === "subagent" &&
-        event.status === "completed" &&
-        this.waitsOnOwnWork(event.taskId)
-      ) {
-        // A subagent whose own background work still runs is not done: it resumes once that
-        // work ends, and the terminal says so, with its usual mark for every line (the
-        // notification's summary is a note for Claude). No ✓, which would claim an end.
-        text = `${name} "${label}" ${texts.AGENT_WAITING}`;
-        marked = false;
-        waiting = true;
-      } else {
-        const outcome = event.status === "completed" ? "finished" : event.status;
-        text = `${name} "${label}" ${outcome}`;
-        if (kind === "subagent" && event.status === "failed" && event.summary) {
-          reason = oneLine(event.summary, FAILURE_LIMIT);
-        }
-      }
-    }
-    const calls = kind === "subagent" ? event.calls : null;
-    const said = reason === null ? text : `${text}: ${reason}`;
-    const line = endedLine(said, event.status, event.durationMs, marked, calls);
-    // A step's mark says how it ended, and its body why it failed: its title holds neither. A
-    // stopped command's summary is its bare description, which says no end, so its step names it.
-    const [status, stopped] = terminalStatus(event.status);
-    const bare = stopped && SUMMARY_IS_END_LINE.has(kind);
-    const titled = bare ? `${name} "${label}" ${event.status}` : text;
-    const step: NoticeStep = {
-      title: endedLine(titled, event.status, event.durationMs, false, calls),
-      output: reason || null,
-      status,
-      ...endWords(kind, event.status, waiting),
-    };
-    const report = this.messageOf(event, kind);
-    if (report === null) return { text: line, card: null, step };
-    const body = cutAt(report, texts.MESSAGE_LIMIT);
-    this.cardsMade += 1;
-    const title = texts.fill(texts.MESSAGE_FROM, {
-      name: agentType === null ? name : `@${agentType}`,
-    });
-    // A completed agent's report is its end: one row where the reply draws steps.
-    const ended =
-      event.status === "completed" && !waiting
-        ? {
-            title: texts.fill(texts.REPORT_FROM, {
-              agent: agentNamed(...namedAgent(agentType, description)),
-            }),
-            details: endedLine("", event.status, event.durationMs, false, calls).trim() || null,
-          }
-        : undefined;
-    return {
-      text: line,
-      step,
-      card: {
-        id: `message-${this.cardsMade}`,
-        agent: description || null,
-        agentType: agentType ?? name,
-        title,
-        body,
-        ...(ended !== undefined && { ended }),
-      },
-    };
-  }
-
-  /**
-   * What opens a report of the agent's own turn (the end of each task it reports), and the
-   * reply of the first of those tasks (then of the task the agent named) that is still tracked,
-   * not ended and the last thing in the thread: the report renders there. When none is (a
-   * restart or an idle close dropped it, it already ended because a notification later than
-   * INJECTED_TURN_WAIT let `expireUnreported` end it first, or something sits below it), the
-   * report renders into the thread's last reply if it is at rest (`restingLast`). Null when that
-   * fails too: the report then gets a reply of its own at the bottom, rather than an edit of a
-   * reply that ended and will not notify again or one the owner has scrolled past. The text is null when
-   * no end line opens the report: the SDK says nothing of what woke a turn with none (a
-   * Monitor's event), and a report the agent named the task of needs none.
-   */
-  private openingTarget(): readonly [
-    ends: readonly EndLine[],
-    target: TurnRenderer | null,
-    aside: boolean,
-  ] {
-    // The lines set aside when this turn began, when it began with any; a task that ended
-    // since waits for the turn that reports it.
-    const lines = this.opening ?? this.ended;
-    if (this.opening === null) this.ended = [];
-    this.opening = null;
-    // The task the agent named for this turn, when no end line names one: a subagent's
-    // hand-back can come before its task's end, or after an end that came inside a turn.
-    const reported = this.reportOf;
-    this.reportOf = null;
-    // The report belongs at the bottom of the thread: only a reply that is still the last thing
-    // in it takes the report in; one with a message of the owner's or of another reply below
-    // it would hide the report above them. So does a run's loop card, for the report of a task
-    // the run started: that report is the run's answer, rewritten on the card with no push (#49).
-    const candidates = [
-      ...lines.map(([taskId]) => taskId),
-      ...this.unfolded.keys(),
-      ...(reported === null ? [] : [reported]),
-    ];
-    let target: TurnRenderer | null = null;
-    for (const taskId of candidates) {
-      const reply =
-        this.unfolded.get(taskId)?.reply ?? this.taskReplies.get(taskId) ?? this.showing(taskId);
-      if (reply === null || reply.closedOut) continue;
-      const shown = this.reply(reply);
-      if (shown instanceof LoopReply ? shown.newest : shown.last) {
-        target = reply;
-        break;
-      }
-    }
-    // None of those replies qualifies (or the turn names no task, a Monitor's event): the
-    // report goes where the owner is looking, into the last reply when it is at rest.
-    target ??= this.restingLast();
-    // The tasks that ended inside a turn are reported now, or given up on.
-    // The end a command's line says, of a task that ended inside a turn that did not take its
-    // notification: the words only when the report lands in another reply than the line's.
-    const ended = [...this.unfolded.values()].flatMap(({ end }) =>
-      end ? [inReply(end, target)] : [],
-    );
-    this.unfolded.clear();
-    const ends = [
-      ...lines.map(([, line]) => inReply(line, target)),
-      ...ended.filter(({ text }) => text !== ""),
-    ];
-    // End lines are lines about the work.
-    return [ends, target, ends.length > 0];
-  }
-
-  /**
-   * The thread's last reply when it is at rest: its turn ended, it still owes a task or a
-   * report (tracked, not ended) and nothing sits below it. A report no reply of its own tasks
-   * can take renders there, as the terminal prints everything in order, instead of opening a
-   * message and a push of its own. Null when the last thing in the thread is a message of the
-   * owner's or a reply that has ended.
-   */
-  private restingLast(): TurnRenderer | null {
-    for (const reply of this.resting) if (reply.closedOut) this.resting.delete(reply);
-    const tracked = new Set([
-      ...this.taskReplies.values(),
-      ...[...this.unfolded.values()].map(({ reply }) => reply),
-      ...this.resting,
-    ]);
-    for (const reply of tracked) {
-      if (!reply.closedOut && this.reply(reply).last) return reply;
-    }
-    return null;
-  }
-
-  /**
-   * A reply still tracked that shows `taskId` though the task is not its to wait for: a
-   * task that ended inside the turn that started it is tracked nowhere (`closeReply` records the
-   * ones that outlive the turn), and its reply stays open only for another task of that turn.
-   */
-  private showing(taskId: string): TurnRenderer | null {
-    for (const reply of this.taskReplies.values()) {
-      if (reply.shows(taskId)) return reply;
-    }
-    return null;
-  }
-
-  /**
-   * Whether a turn's end is all there is of a turn the agent started and nothing waits to be
-   * said with it: no step taken, no text, no task's end line with words (a command's, which its
-   * line says, has none), no held task event, no notice.
-   * The seam defines it (`turn_ended.steps`, `startedBy`); Claude Code gives a task's
-   * notification such a turn once the task's report was handed back (measured 2026-10-10,
-   * `subagent-handback.jsonl`). With an end line or a held event waiting, the turn is the
-   * report that says them.
-   */
-  private saidNothing(event: TurnEnded): boolean {
-    return (
-      event.startedBy === "agent" &&
-      event.steps === 0 &&
-      !event.finalText &&
-      event.ending === "done" &&
-      [...(this.opening ?? []), ...this.ended].every(
-        ([, line]) => line.text === "" && line.card === null,
-      ) &&
-      this.held.length === 0 &&
-      this.notice === null
-    );
-  }
-
-  /**
-   * The turn the agent started and that did nothing has ended: no reply is opened for it, and
-   * what waited on a report turn stops waiting, as at the end of one (`startTurn`, `settle`).
-   */
-  private async nothingReported(event: TurnEnded, signal?: AbortSignal): Promise<void> {
-    if (event.sessionId) {
-      this.deps.state.setSession(this.channelId, this.threadId, event.sessionId);
-    }
-    // It settles the ends it was opened for, and only when it names none the oldest of those a
-    // turn left unreported: the others still have their report to come, and the wait for it
-    // starts again.
-    const named = [...(this.opening ?? []), ...this.ended].map(([taskId]) => taskId);
-    if (this.reportOf !== null) named.push(this.reportOf);
-    const [oldest] = this.unfolded.keys();
-    for (const taskId of named.length > 0 || oldest === undefined ? named : [oldest]) {
-      this.unfolded.delete(taskId);
-    }
-    this.reportOf = null;
-    this.injectedExpected = false;
-    this.expiry?.cancel();
-    this.expiry = null;
-    this.notificationWaits = false;
-    // What it reported had no words (`saidNothing`): a command's end its line says.
-    this.opening = null;
-    this.ended = [];
-    this.expectUnfoldedReports();
-    // Not while another report is awaited: `set` wakes its waiters even if it is cleared next.
-    if (!this.injectedExpected) this.settled.set();
-    this.showThreadStatus();
-    // A reply that waited only for this report has nothing more coming.
-    await this.sweepClosedOut(live(signal));
-    await this.reactDoneIfIdle(signal);
-  }
-
-  /**
-   * A task ended while no turn runs. The agent starts a turn to report it, unless an owner
-   * prompt already sits in its queue: that turn comes first and carries the report (measured
-   * 2026-09-24, Claude Code 2.1.280), and no turn of its own follows.
-   */
-  private notified(): void {
-    if (this.background && this.owed().length === 0) this.expectInjectedTurn();
-  }
-
-  private expectInjectedTurn(): void {
-    this.injectedExpected = true;
-    this.settled.clear();
-    if (this.expiry === null || this.expiry.done) {
-      this.expiry = new Task((signal) => this.expireInjectedTurn(signal));
-    }
-  }
-
-  private async expireInjectedTurn(signal: AbortSignal): Promise<void> {
-    await this.deps.clock.sleep(INJECTED_TURN_WAIT, signal);
-    if (!this.injectedExpected || this.active !== null) return;
-    logger.warning(`no turn followed a task notification in ${this.where}`);
-    await this.reportNotComing(signal);
-  }
-
-  /**
-   * The report turn a task notification made the session expect will not come: say the end
-   * lines it would have carried where they belong, and end the replies that waited on it.
-   */
-  private async reportNotComing(
+  private tellTurnEnd(
+    active: ActiveTurn,
+    turnStopped: boolean,
     signal?: AbortSignal,
-    change: Omit<StatusChange, "signal"> = {},
-  ): Promise<void> {
-    this.injectedExpected = false;
-    this.reportGivenUp = true;
-    const held = this.held;
-    this.held = [];
-    // An end line waits to be said: of a task with no card (a command or an agent in the
-    // background), nothing else in the reply says that it ended.
-    const pending = this.opening ?? this.ended;
-    const unsaid = pending.map(([, line]) => line);
-    const said = unsaid.length > 0;
-    // The reply that holds the first of those tasks, whatever sits below it.
-    const [first] = pending;
-    const holder =
-      first === undefined ? null : (this.taskReplies.get(first[0]) ?? this.showing(first[0]));
-    const [ends, target, aside] = this.openingTarget();
-    try {
-      if (held.length > 0) {
-        const renderer = target ?? this.newRenderer(this.newReply());
-        await this.standalone(held, ends, aside, renderer, signal);
-      } else if (said && target !== null && ends.length > 0) {
-        // Into the reply that started the task, which the sweep below then ends. A reply that
-        // is no longer the last thing in the thread gets no line: none is posted for it.
-        await this.writeEnds(target, ends);
-      } else if (said && this.promptOwed({ certain: true })) {
-        // A message of the owner's waits below that reply: its own reply says the line.
-        this.endedAhead.push(...pending);
-      } else if (said && holder !== null && !holder.closedOut) {
-        // Something sits below that reply and nothing is coming: the line is written where the
-        // task started, by an edit that notifies nobody, as its card ended in place before.
-        await this.writeEnds(holder, unsaid);
-      }
-    } catch (error) {
-      if (error instanceof Cancelled) throw error;
-      logger.warning(`could not post a background update in ${this.where}: ${errorName(error)}`);
-    } finally {
-      // A notification that arrived while this wrote is expected on a wait of its own, armed
-      // below: `expectInjectedTurn` found this task still running and started none, and it
-      // cleared `settled`, which stays so. (`startTurn` cancelling this task leaves
-      // `injectedExpected` false.)
-      if (!this.injectedExpected) this.settled.set();
-      try {
-        // Catches `target` (nothing more coming for it either, when `held` was empty) and any
-        // other reply a joint report turn left stranded, since a report only ever renders into
-        // one reply, the first of the tasks it covers that is the last thing in the thread.
-        // A standalone update was posted for `held`: something sits under the replies it left.
-        await this.sweepClosedOut(live(signal), { unreported: held.length === 0 });
-        await this.reactDoneIfIdle(live(signal), change);
-      } finally {
-        // (sync) Whatever the sweep did: a notification that arrived during its own writes is
-        // waiting on a timer this task alone can arm, since nothing awaits between here and its
-        // end. None once the session is closed: `close` has cancelled this task and a timer
-        // made now would outlive `cancelTasks`.
-        if (this.injectedExpected && !this.closedFlag) {
-          this.expiry = new Task((waiting) => this.expireInjectedTurn(waiting));
-        }
-        // Runs outside `read`'s loop (its own INJECTED_TURN_WAIT timer), so nothing else
-        // re-checks idleness for this transition: it may need to arm the timer itself.
-        this.idleTimerCheck();
-      }
+  ): Promise<void> | null {
+    // `/stop` already reacted ✅ itself; the stop's end is the session's end all the same.
+    if (turnStopped) {
+      return active.afterStop
+        ? this.reactDoneIfIdle(signal, { byOwner: true })
+        : this.showTurnEndIfEnded(signal);
     }
+    // A run that took no prompt in changed no status of its own and owes no turn-end message;
+    // one that asked for an approval left the root at work, which its end settles.
+    const ownerTurn = !active.run || active.taken.length > 0;
+    const moved = this.lastStatus === "working" || this.lastStatus === "waiting";
+    return ownerTurn || moved ? this.reactDoneIfIdle(signal) : null;
   }
 
   /**
@@ -5128,7 +3478,7 @@ export class ThreadSession {
    * wait replaces it with how the session ended.
    */
   private rootStatus(state: SessionStatus): RootStatus {
-    const held = this.draining && !(this.restartReady && !this.reporting);
+    const held = this.draining && !this.restartFree;
     return state === "working" && held ? "restarting" : state;
   }
 
@@ -5236,7 +3586,7 @@ export class ThreadSession {
    * The turn-end message, once the session has ended everything it was doing (`sessionEnded`): under the
    * reply its latest work wrote into, by an edit. Owed until the chat says it landed there; work
    * that starts while it is read owes its own, on its own reply, and this one is not drawn.
-   * `live` false leaves the agent unasked (see `readTurnEnd`).
+   * `live` false leaves the agent unasked (see `SessionMeter.readTurnEnd`).
    */
   private async showTurnEndIfEnded(
     signal?: AbortSignal,
@@ -5250,13 +3600,13 @@ export class ThreadSession {
       return;
     }
     if (!this.sessionEnded()) {
-      this.keepContext();
+      this.meter.keepContext();
       return;
     }
     // Taken before the turn-end message is read: work that starts during the read gets its own start.
     const work = this.takeWork();
     const live = options.live ?? true;
-    const turnEnd = await this.readTurnEnd(signal, live, work);
+    const turnEnd = await this.meter.readTurnEnd(signal, live, work);
     if (turnEnd === null || this.turnEndOwedTo !== reply || !this.sessionEnded()) return;
     if (await reply.showTurnEnd(turnEnd, signal)) {
       if (this.turnEndOwedTo === reply) {
@@ -5280,97 +3630,26 @@ export class ThreadSession {
   }
 
   /**
-   * What turns reported of the effort no longer holds (another process, model or level): the
-   * setting alone is known until a turn reports.
-   */
-  private forgetEffort(): void {
-    this.effort = null;
-    this.effortReported = this.effortSetting !== null;
-    this.effortUnsupported = false;
-  }
-
-  /**
-   * The session runs another model from now on, `id` when its full id is known: what was learned
-   * on the one before is dropped (the context share was measured against its window).
-   */
-  private modelReplaced(id: string | null): void {
-    this.modelSwitched = id;
-    this.forgetContext();
-    this.forgetEffort();
-  }
-
-  /** Drop the kept model and context share, and any read that is on its way to replace it. */
-  private forgetContext(): void {
-    this.lastModel = this.lastContext?.model ?? this.lastModel;
-    this.lastContext = null;
-    this.contextGeneration += 1;
-  }
-
-  /**
-   * A turn has ended and its turn-end message waits for background work: ask for the context usage now,
-   * while the process is alive and idle, and keep it for the turn-end message a `/stop` draws after it
-   * closed the process (a read made at the stop loses the race against the close, measured
-   * 2026-10-18, Claude Code 2.1.302). One request per turn; it delays nothing, and a model
-   * switch or a compaction that comes first voids it.
-   */
-  private keepContext(): void {
-    const client = this.client;
-    if (client === null || this.busy || this.contextKept || !this.runningKindsOf()) return;
-    this.contextKept = true;
-    const generation = this.contextGeneration;
-    client.contextUsage().then(
-      (usage) => {
-        if (generation === this.contextGeneration && this.client === client) {
-          this.lastContext = usage;
-        }
-      },
-      (error: unknown) => {
-        logger.warning(`could not read the context usage in ${this.where}: ${errorName(error)}`);
-      },
-    );
-  }
-
-  /**
-   * The turn-end message as the session stands now; null when it would say nothing or cannot be read.
-   * `live` false leaves the agent unasked (a forced end: its process is lost, closing or busy
-   * with a turn that was cut, and would not answer).
-   */
-  private async readTurnEnd(
-    signal?: AbortSignal,
-    live = true,
-    work: TurnEndFields["work"] = null,
-  ): Promise<TurnEndFields | null> {
-    try {
-      return await cancellable(this.turnEnd(this.sessionTokens, live, work), signal);
-    } catch (error) {
-      if (error instanceof Cancelled) throw error;
-      // the end still lands, with no turn-end message
-      logger.warning(`could not build the turn-end message in ${this.where}: ${errorName(error)}`);
-      return null;
-    }
-  }
-
-  /**
    * What keeps `reactDoneIfIdle` from ✅ right now, as flag names and counts, never content:
    * every condition it and `quiet` read, so a root left on ⏳ can be traced to one of them from
    * the log.
    */
   private doneHeldBy(): string[] {
     const counts: ReadonlyArray<readonly [string, number]> = [
-      ["waiting_for_owner", this.waiting.size],
-      ["sent", this.sent.length],
-      ["queued", this.queue.size],
+      ["waiting_for_owner", this.requests.open],
+      ["sent", this.prompts.sent.length],
+      ["queued", this.prompts.queued],
       ["unlanded", this.unlanded.size],
     ];
     const flags: ReadonlyArray<readonly [string, boolean]> = [
       ["active", this.active !== null],
-      ["taken", this.taken !== null],
-      ["unsettled", !this.settled.isSet],
+      ["taken", this.prompts.holding],
+      ["unsettled", !this.reports.atRest],
       ["error_standing", this.errorStanding],
     ];
     const held = counts.filter(([, count]) => count > 0).map(([name, count]) => `${name}=${count}`);
     held.push(...flags.filter(([, on]) => on).map(([name]) => name));
-    const running = this.runningKindsOf();
+    const running = this.reports.runningKindsOf();
     if (running) held.push(`running=${running}`);
     return held;
   }
@@ -5462,25 +3741,27 @@ export class ThreadSession {
    * no notification waiting were never recorded without their replay.
    */
   private whoseTurn(worded: boolean, behind: Turn[], cutShaped = false): Turn | null {
-    const [announced, ...others] = this.announced.filter((turn) => this.sent.includes(turn));
+    const [announced, ...others] = this.announced.filter((turn) =>
+      this.prompts.sent.includes(turn),
+    );
     this.announced = [];
     if (announced !== undefined) {
-      this.unsend(announced);
+      this.prompts.unsend(announced);
       // The others were replayed behind it: the turn takes them in (`finish` releases them).
       behind.push(...others);
-      this.reportDue = this.injectedExpected;
+      this.reports.promptFirst();
       return announced;
     }
     // The agent said whose report this turn is: no prompt's, even with one waiting.
-    if (this.reportOf !== null) return null;
+    if (this.reports.reportNamed) return null;
     // Never a prompt a cut may have taken, but for a turn cut at its start: a live one is replayed
     // before its turn shows anything, a compaction's boundary included (`auto-compact.jsonl`).
-    const first = cutShaped ? this.sent[0] : this.owed()[0];
-    if (this.injectedExpected || first === undefined) return null;
+    const first = cutShaped ? this.prompts.sent[0] : this.prompts.owed()[0];
+    if (this.reports.expected || first === undefined) return null;
     const head = first.prompt;
     const plain = typeof head === "string" && !this.isCommand(head);
-    if (worded && this.notificationWaits && plain) return null;
-    this.unsend(first);
+    if (worded && this.reports.noticeWaits && plain) return null;
+    this.prompts.unsend(first);
     return first;
   }
 
@@ -5500,16 +3781,9 @@ export class ThreadSession {
       this.scheduledJobs.length > 0 &&
       !this.promptOwed() &&
       !this.promptReplayed &&
-      !this.reportGivenUp &&
-      this.runningKindsOf() === "" &&
-      !this.injectedExpected &&
+      this.reports.runningKindsOf() === "" &&
       this.announced.length === 0 &&
-      this.reportOf === null &&
-      this.ended.length === 0 &&
-      this.opening === null &&
-      this.held.length === 0 &&
-      this.endedAhead.length === 0 &&
-      this.notice === null
+      this.reports.nothingDue
     );
   }
 
@@ -5577,15 +3851,12 @@ export class ThreadSession {
       this.react(this.waitingForOwner ? "waiting" : "working");
     }
     this.promptReplayed = false;
-    this.reportGivenUp = false;
     const behind: Turn[] = [];
-    const replayed = this.announced.some((announced) => this.sent.includes(announced));
+    const replayed = this.announced.some((announced) => this.prompts.sent.includes(announced));
     const turn = run ? null : this.whoseTurn(worded, behind, cutShaped);
     // An agent that takes no prompt into a running turn is sent the next one once this turn has
-    // ended: `work` waits on `settled`, as it does for a report turn that was expected.
-    if (turn === null && !this.deps.agent.capabilities.promptDuringTurn) this.settled.clear();
-    this.injectedExpected = false;
-    this.expiry?.cancel();
+    // ended: `work` waits for it, as it does for a report turn that was expected.
+    this.reports.turnStarts(turn === null && !this.deps.agent.capabilities.promptDuringTurn);
     let renderer: TurnRenderer;
     let opening: string | null = null;
     let openingAside = false;
@@ -5594,27 +3865,20 @@ export class ThreadSession {
       this.loopRuns += 1;
       renderer = this.newRenderer(new LoopReply(this.thread, this.runLabel(), this.now()));
     } else if (turn === null) {
-      this.notificationWaits = false;
       // A report turn renders into the reply that started a task it reports, so no new message
       // follows for it, but only a reply that is still tracked, not ended and the last thing in
       // the thread (`openingTarget`); otherwise into the last reply when at rest, and with none
       // it gets a reply of its own at the bottom.
-      const [ends, target, aside] = this.openingTarget();
+      const [ends, target, aside] = this.reports.openReport();
       renderer = target ?? this.newRenderer(this.newReply());
       openingEnds = ends;
       openingAside = aside;
     } else {
-      this.reportOf = null; // the prompt's own turn: what was named is not the next turn
+      this.reports.openPrompt();
       renderer = this.newRenderer(turn.sink);
       // A shell command's run opens the reply, before the agent's answer to it.
       opening = turn.head;
       turn.head = null;
-      // The ends told since the last turn and not reported: the agent takes their notifications
-      // into this turn, and the terminal prints their lines before its answer.
-      const unsaid = [...(this.opening ?? []), ...this.ended];
-      this.opening = null;
-      this.ended = [];
-      this.endedAhead.unshift(...unsaid);
     }
     // (sync) The turn is the active one before its first write: every `await` below yields, and
     // a turn already out of `sent` and not yet active would read as idle to a drain, a `/stop`
@@ -5649,255 +3913,23 @@ export class ThreadSession {
       if (turn !== null) this.rewinds.begin(turn.uuid, reply);
       else this.rewinds.add(reply);
     }
-    // A run is no work of the owner's, nor is the report of a task it started: the card times
-    // and foots them (`dateRun`).
-    if (!(this.reply(renderer) instanceof LoopReply)) {
-      this.workStartedAt ??= this.now();
-      this.turnEndOwedTo = this.reply(renderer);
-    }
+    this.worksIn(reply);
     if (opening !== null) await renderer.feedOpening(opening, openingAside);
     await writeEnds(renderer, openingEnds, (text) => renderer.feedOpening(text, openingAside));
-    const ahead = this.endedAhead;
-    this.endedAhead = [];
-    // The lines of commands that ended before this turn were written: they sit in other replies,
-    // so the words their lines said there come back (`inReply`, #186).
-    await this.writeEnds(
-      renderer,
-      ahead.map(([, line]) => inReply(line, renderer)),
-    );
-    if (this.notice !== null) {
-      const notice = this.notice;
-      this.notice = null;
-      await renderer.feedNotice(notice);
-    }
-    const held = this.held;
-    this.held = [];
-    for (const event of held) await renderer.feed(event);
+    await this.reports.writeAhead(renderer);
+    for (const event of this.reports.takeHeldEvents()) await renderer.feed(event);
     return active;
   }
 
-  /** End lines where the turn is, each subagent's card under its own line. */
-  private async writeEnds(renderer: TurnRenderer, ends: readonly EndLine[]): Promise<void> {
-    await writeEnds(renderer, ends, (text) => renderer.feedLine(text));
-  }
-
   /**
-   * Keeps a failure for the next reply. The same failure again is kept as the one already held
-   * (its words once, counted by the reply), and past `HOOK_HELD` the rest are dropped.
+   * The work writes into `reply`: its end of work is owed there, and its time counts from the
+   * first such write. Nothing for a run's card: a run is no work of the owner's, nor is the report
+   * of a task it started, and the card times and foots them (`dateRun`).
    */
-  private holdFailure(event: HookFailed): void {
-    const failures = this.held.filter((held): held is HookFailed => held.type === "hook_failed");
-    if (failures.length >= texts.HOOK_HELD) return;
-    const same = failures.find(
-      (held) =>
-        held.hook === event.hook && held.callId === event.callId && held.text === event.text,
-    );
-    this.held.push(same ?? event);
-  }
-
-  /**
-   * The turn the CLI never started to report an ended task, on its own reply (usually the one
-   * that started the task, `renderer`; `expireInjectedTurn` resolves it).
-   */
-  private async standalone(
-    events: readonly (TaskEvent | HookFailed)[],
-    ends: readonly EndLine[],
-    aside: boolean,
-    renderer: TurnRenderer,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (!(this.reply(renderer) instanceof LoopReply)) {
-      this.workStartedAt ??= this.now();
-      this.turnEndOwedTo = this.reply(renderer);
-    }
-    await writeEnds(renderer, ends, (text) => renderer.feedOpening(text, aside));
-    for (const event of events) await renderer.feed(event);
-    await this.closeReply(renderer, { signal });
-  }
-
-  private async closeReply(
-    renderer: TurnRenderer,
-    options: { readonly force?: boolean; readonly signal?: AbortSignal } = {},
-  ): Promise<void> {
-    for (const taskId of renderer.runningTasks) this.taskReplies.set(taskId, renderer);
-    // Forgetting one whose reply has not ended yet would strand it exactly as a joint report
-    // turn can: `stillOwed`, and the sweep that acts on it, both read this map.
-    const ended = [...this.taskReplies]
-      .filter(([taskId, reply]) => !reply.runningTasks.includes(taskId) && reply.closedOut)
-      .map(([taskId]) => taskId);
-    const kept = this.deps.taskRepliesKept ?? TASK_REPLIES_KEPT;
-    for (const taskId of ended.slice(0, Math.max(0, this.taskReplies.size - kept))) {
-      this.taskReplies.delete(taskId);
-    }
-    // Before the close, so the reply's last write already carries the list.
-    this.showRunning();
-    await renderer.close(options.signal);
-    // The reply ends at once unless a task this renderer started outlives this very turn;
-    // `force` is a stop, an error or a restart, which never waits for one.
-    if (options.force || !this.stillOwed(renderer)) {
-      this.trackLanding(await renderer.closeOut(options.signal), this.reply(renderer));
-    } else {
-      // Still owed a report: the reply rests, its stream stopped with no turn-end message, so that the
-      // list of what still runs shows under it.
-      this.reply(renderer).rest();
-      this.resting.add(renderer);
-    }
-  }
-
-  /**
-   * The agent's process is going away with its tasks: no reply keeps showing one, and none is
-   * left waiting on an end that will now never come. Each ends at once, with whatever turn-end message
-   * its own turn already decided.
-   */
-  private async stopTaskReplies(): Promise<void> {
-    this.agentRuns.endAll();
-    const renderers = new Set(this.taskReplies.values());
-    this.taskReplies.clear();
-    this.resting.clear();
-    this.tasks.clear();
-    this.agentCalls.clear();
-    this.steps.clear();
-    this.ended = [];
-    this.opening = null;
-    this.endedAhead = [];
-    this.ownedBySubagent.clear();
-    this.parents.clear();
-    this.messages.clear();
-    this.unreported.clear();
-    this.notificationWaits = false;
-    this.unfolded.clear();
-    this.stopped.clear();
-    this.refusedTasks.clear();
-    for (const renderer of renderers) {
-      await renderer.stopRunning().catch(() => {});
-    }
-    // Before closeOut: the list must already read empty, or the reply that holds it would end
-    // with a stale card.
-    this.showRunning();
-    for (const renderer of renderers) {
-      try {
-        this.trackLanding(await renderer.closeOut(), this.reply(renderer));
-      } catch {
-        // the others still end
-      }
-    }
-    // The cards `stopRunning` just ended, and the list above, only debounce: a caller closing
-    // everything down cannot wait a whole debounce for them.
-    for (const renderer of renderers) {
-      await this.reply(renderer)
-        .settle()
-        .catch(() => {});
-    }
-  }
-
-  /**
-   * The reply that holds the root of the call this task event's task belongs to, when a call
-   * inside another call started it. Null when no tracked reply can tell (a restart dropped
-   * it): the task is then treated as any other, since a top-level task of a call no reply holds
-   * looks the same.
-   */
-  private nestingReply(event: TaskEvent): TurnRenderer | null {
-    const replies = new Set(this.taskReplies.values());
-    if (this.active !== null) replies.add(this.active.renderer);
-    for (const reply of replies) if (reply.nests(event)) return reply;
-    return null;
-  }
-
-  private originOf(callId: string): TurnRenderer | null {
-    for (const reply of this.taskReplies.values()) if (reply.owns(callId)) return reply;
-    return null;
-  }
-
-  /**
-   * Whether one of `renderer`'s own tasks still keeps its reply's stream open: one still runs,
-   * or ended with its end line still to be said, or ended less than INJECTED_TURN_WAIT ago with
-   * no notification yet (its report, if any, not in yet). The CLI can suppress the notification altogether (SDK TaskUpdatedMessage
-   * docstring), so past that wait this stops counting it: `expireUnreported` rechecks then,
-   * since nothing else would.
-   */
-  private stillOwed(renderer: TurnRenderer): boolean {
-    if (this.owesItself(renderer)) return true;
-    // The thread's last reply also waits while a reply above it does: that reply is no longer
-    // last, so its report renders here (`restingLast`), and closing this one out now would
-    // leave the report a reply of its own. The expiry (`expireUnreported`) and the sweep end
-    // such a wait when no report comes.
-    if (!this.reply(renderer).last) return false;
-    for (const other of new Set([
-      ...this.taskReplies.values(),
-      ...[...this.unfolded.values()].map(({ reply }) => reply),
-    ])) {
-      if (other !== renderer && !other.closedOut && this.owesItself(other)) return true;
-    }
-    return false;
-  }
-
-  /** Whether one of `renderer`'s own tasks keeps it open (`stillOwed` says which). */
-  private owesItself(renderer: TurnRenderer): boolean {
-    if (renderer.runningTasks.length > 0) return true;
-    // An end line not yet said belongs to a turn to come, or to the wait for one: the reply
-    // that started its task stays open to take it.
-    for (const [taskId] of [...(this.opening ?? []), ...this.ended]) {
-      if (this.taskReplies.get(taskId) === renderer) return true;
-    }
-    // A task that ended inside a turn without that turn taking its notification: the report
-    // turn is due and renders into this reply.
-    for (const { reply } of this.unfolded.values()) if (reply === renderer) return true;
-    const now = this.deps.clock.time();
-    for (const [taskId, ended] of this.unreported) {
-      if (now - ended < INJECTED_TURN_WAIT && this.taskReplies.get(taskId) === renderer) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * A report turn renders into one reply only (the first of the tasks it covers that is the
-   * last thing in the thread, `openingTarget`) when several end together, so every other reply
-   * whose own tasks also finished is checked here instead, since nothing else rechecks it once
-   * the wait that deferred it lifts. `options.unreported` says that no report followed (the
-   * notification never came): a reply closed out then with a message of the owner's or of another
-   * reply below it is logged. Only while nothing is still expected or running session-wide:
-   * `closeReply` already handles the renderer whose own turn or report just ended, and a
-   * currently active one is skipped outright, whatever it reads: its own turn has not closed it
-   * yet, so nothing here is its call to make.
-   */
-  private async sweepClosedOut(
-    signal?: AbortSignal,
-    options: { readonly unreported?: boolean } = {},
-  ): Promise<void> {
-    const active = this.active?.renderer ?? null;
-    for (const renderer of new Set(this.taskReplies.values())) {
-      if (this.injectedExpected || !this.settled.isSet) {
-        return; // a notification arrived meanwhile: its report may render into this reply
-      }
-      if (renderer !== active && !this.stillOwed(renderer)) {
-        const reply = this.reply(renderer);
-        // Read before the close: closing it out changes what the thread shows below it.
-        if (
-          options.unreported &&
-          !renderer.closedOut &&
-          !this.endedUnreported.has(renderer) &&
-          !reply.last
-        ) {
-          this.endedUnreported.add(renderer);
-          logger.info(`a reply ended with no report under it in ${this.where}`);
-        }
-        this.trackLanding(await renderer.closeOut(signal), reply);
-      }
-    }
-  }
-
-  /**
-   * Give up waiting on a task's notification after INJECTED_TURN_WAIT (the CLI can suppress
-   * it) and sweep for whatever that frees.
-   */
-  private async expireUnreported(taskId: string, signal: AbortSignal): Promise<void> {
-    await this.deps.clock.sleep(INJECTED_TURN_WAIT, signal);
-    this.unreported.delete(taskId);
-    this.agentRuns.expired(taskId);
-    await this.sweepClosedOut(signal, { unreported: true });
-    await this.reactDoneIfIdle(signal);
+  private worksIn(reply: Reply): void {
+    if (reply instanceof LoopReply) return;
+    this.workStartedAt ??= this.now();
+    this.turnEndOwedTo = reply;
   }
 
   /**
@@ -5906,42 +3938,9 @@ export class ThreadSession {
    */
   private openReplies(): Set<Reply> {
     const replies = new Set(this.unlanded);
-    for (const renderer of this.taskReplies.values()) replies.add(this.reply(renderer));
+    for (const renderer of this.reports.replies()) replies.add(this.reply(renderer));
     if (this.active !== null) replies.add(this.reply(this.active.renderer));
     return replies;
-  }
-
-  /** The tasks still running: those that `outlived` their turn, and the running turn's. */
-  private runningTaskIds(options: { readonly outlived?: boolean } = {}): string[] {
-    const outlived = [...this.taskReplies]
-      .filter(([taskId, reply]) => reply.backgroundTasks.includes(taskId))
-      .map(([taskId]) => taskId);
-    if (options.outlived) return outlived;
-    // What runs in the background, as the terminal counts it: a command the turn is still
-    // waiting for shows on its own line and is no shell left running.
-    const current = this.active?.renderer.backgroundTasks ?? [];
-    return [...new Set([...outlived, ...current])];
-  }
-
-  /**
-   * `1 shell · 2 agents`, or empty when no task outlived its turn. `awaitedOnly` leaves out
-   * the tasks a stop does not wait for (`mayHaveOrderedRestart`).
-   */
-  private runningKindsOf(options: { readonly awaitedOnly?: boolean } = {}): string {
-    const running = this.runningTaskIds({ outlived: true });
-    return this.kindsOf(
-      options.awaitedOnly ? running.filter((taskId) => !this.afterRestart.has(taskId)) : running,
-    );
-  }
-
-  /** `taskIds` counted by kind: `1 shell · 2 agents`, or empty for none. */
-  private kindsOf(taskIds: readonly string[]): string {
-    const counts = new Map<string, number>();
-    for (const taskId of taskIds) {
-      const counted = TASK_WORDS[this.tasks.get(taskId)?.[0] ?? "other"][0];
-      counts.set(counted, (counts.get(counted) ?? 0) + 1);
-    }
-    return [...counts].map(([kind, n]) => `${n} ${kind}${n > 1 ? "s" : ""}`).join(" · ");
   }
 
   /**
@@ -5954,7 +3953,7 @@ export class ThreadSession {
     const thread = this.deps.state.thread(this.channelId, this.threadId);
     if (this.closedFlag || thread === null || thread.sessionId === null) return null;
     if (this.interrupting || this.stopInGap || this.stopAtBoundary) return null;
-    const resuming = this.sent.filter((turn) => turn.restart !== null);
+    const resuming = this.prompts.sent.filter((turn) => turn.restart !== null);
     const atWork = this.active !== null || resuming.length > 0;
     if (!atWork && !this.backgroundAtWork(true)) return null;
     const held = [this.active?.turn, ...(this.active?.taken ?? []), ...resuming];
@@ -5962,146 +3961,43 @@ export class ThreadSession {
       turn ? [turn.replyFor, ...(turn.restart?.prompts ?? [])] : [],
     );
     return {
-      tasks: this.kindsOf(this.runningTaskIds().filter((taskId) => !this.stopped.has(taskId))),
+      tasks: this.book.kindsOf(
+        this.reports.runningTaskIds().filter((taskId) => !this.reports.isStopped(taskId)),
+      ),
       prompts: [...new Set(prompts.filter((id): id is MessageId => id !== null))],
       origins: this.deps.chat.origins?.(this.ref) ?? [],
-      plan: this.planMark,
+      plan: this.modes.planMark,
     };
   }
 
-  /** The plan mode a restart mark keeps, with the bypass that waits; null outside plan. */
-  private get planMark(): RestartMark["plan"] {
-    if (!this.planning) return null;
-    const waits = this.afterPlan;
-    return { bypass: waits === undefined ? null : waits.choice === true ? "owner" : "folder" };
-  }
-
-  /** As the drain ends: keeps the plan mode, which `tellPlanLoss` ends before the chat stops. */
+  /** As the drain ends: keeps the plan mode the mark will name. */
   notePlan(): void {
-    this.drainedPlan = this.planMark;
+    this.marks.notePlan();
   }
 
-  /**
-   * The mark this stop writes for the thread as it stands (`SessionManager.markCut`, `keepMarks`,
-   * and a turn's end between the two): null drops the one it wrote, undefined leaves what is
-   * stored. A mark it wrote keeps its devices and plan while the thread still works.
-   */
+  /** The mark this stop writes for the thread as it stands: null drops it, undefined keeps what is stored. */
   cutMark(): RestartMark | null | undefined {
-    if (this.closedFlag) return undefined;
-    const now = this.restartMark();
-    const mine = this.marked ? this.keptMark : null;
-    if (now === null) return mine === null ? undefined : null;
-    if (mine === null) return { ...now, plan: this.drainedPlan ?? now.plan };
-    return { ...now, origins: mine.origins, plan: mine.plan };
+    return this.marks.cutMark();
   }
 
-  /** What the thread's last restart mark still holds, or null with none. */
-  private get keptMark(): RestartMark | null {
-    return this.deps.state.thread(this.channelId, this.threadId)?.restart ?? null;
+  /** The stop wrote the thread's mark; `covers`: it covers what the stop cuts. */
+  marksWritten(covers: boolean): void {
+    this.marks.marksWritten(covers);
   }
 
-  /**
-   * A failed write costs only what the next start would read, so it fails neither a prompt already
-   * sent nor a stop.
-   */
-  private keepMark(mark: RestartMark | null): void {
-    try {
-      this.deps.state.setRestartMarks([[this.channelId, this.threadId, mark]]);
-    } catch (error) {
-      logger.warning(`could not store the restart mark in ${this.where}: ${errorName(error)}`);
-    }
+  /** From here no turn's end changes what this stop marked. */
+  marksJudged(): void {
+    this.marks.marksJudged();
   }
 
-  /** Takes what the mark owes: each is paid once. */
-  private takeHeld(): RestartHeld {
-    const { handled, planLost } = this.restartHeld;
-    this.restartHeld.handled = undefined;
-    this.restartHeld.planLost = undefined;
-    return { handled, planLost };
+  /** Set by a stop for a session with a turn running (`TaskBook.mayHaveOrderedRestart`). */
+  orderedRestart(may: boolean): void {
+    this.book.orderedRestart(may);
   }
 
-  /**
-   * Gives up the work a restart cut, with no prompt of it sent (#632): the mark goes, its messages
-   * are closed unanswered, and a plan mode it kept is told ended. False with no mark. A line that
-   * cannot be posted is logged.
-   */
-  async dropMark(): Promise<boolean> {
-    // A mark spent on a turn that has not ended is given up too: it is not given back.
-    this.spentMark = null;
-    const kept = this.keptMark;
-    if (kept === null) return false;
-    const { handled, planLost } = this.takeHeld();
-    this.keepMark(null);
-    handled?.(false);
-    if (kept.plan === null) return true;
-    try {
-      if (planLost !== undefined) await planLost(this.knownSettings());
-      else if (kept.plan.bypass !== null && this.afterPlan === undefined) {
-        // No line was kept for a folder that starts in plan: plan stays, and the bypass went.
-        await this.thread.tell(texts.named(texts.PLAN_STAYS_BYPASS_OFF, this.names), {
-          settings: this.knownSettings(),
-        });
-      }
-    } catch (error) {
-      logger.warning(`could not say that plan mode ended in ${this.where}: ${errorName(error)}`);
-    }
-    return true;
-  }
-
-  /** The owner has said the mode: the mark puts none back, and says nothing of it. */
-  private unmarkPlan(): void {
-    this.drainedPlan = null;
-    const kept = this.keptMark;
-    if (kept === null || kept.plan === null) return;
-    this.restartHeld.planLost = undefined;
-    this.keepMark({ ...kept, plan: null });
-  }
-
-  /**
-   * A prompt reached the agent, so the mark is spent. The resume prompt's own messages are
-   * answered when its turn ends; any other prompt gives the mark up. A resume prompt the login
-   * failed with nothing done is as not sent: the mark is given back and its messages stay cut.
-   */
-  private async markSent(turn: Turn): Promise<void> {
-    const { restart } = turn;
-    if (restart === null) {
-      await this.dropMark();
-      return;
-    }
-    this.spentMark = this.keptMark;
-    const { handled, planLost } = this.takeHeld();
-    this.keepMark(null);
-    const answer = () => {
-      const mark = restart.loggedOut === true ? this.spentMark : null;
-      this.spentMark = null;
-      if (mark !== null) this.giveBack(mark, planLost);
-      handled?.(mark === null);
-    };
-    if (turn.done.isSet) answer();
-    else restart.answer = answer;
-  }
-
-  /**
-   * The agent did nothing with a resume prompt but fail for the login: no call and no word of its
-   * own. An expired login fails the turn and not the start, which keeps a mark (#632).
-   */
-  private noteLoggedOut(active: ActiveTurn, result: TurnEnded): void {
-    const restart = active.turn?.restart;
-    if (restart && result.ending === "error" && active.authFailed && !active.acted) {
-      restart.loggedOut = true;
-    }
-  }
-
-  /**
-   * Puts a spent mark back as a mark an earlier stop left: the stop under way does not judge it.
-   * Its plan mode is the one the session has now, or had as the drain ended, since the owner may
-   * have set another during the turn.
-   */
-  private giveBack(spent: RestartMark, planLost: RestartHeld["planLost"]): void {
-    const plan = spent.plan === null ? null : (this.planMark ?? this.drainedPlan);
-    this.marked = false;
-    if (plan !== null) this.restartHeld.planLost = planLost;
-    this.keepMark({ ...spent, plan });
+  /** Gives up the work a restart cut, with no prompt of it sent; false with no mark. */
+  dropMark(): Promise<boolean> {
+    return this.marks.dropMark();
   }
 
   /**
@@ -6119,90 +4015,25 @@ export class ThreadSession {
       logger.warning(`could not put plan mode back in ${this.where}: ${errorName(error)}`);
       return;
     }
-    if (plan.bypass === null || !this.planning) return;
     // (sync) After the switch, as `switchBypass` in plan: a report of the new process's mode that
     // is read late drops a wait set before it.
-    this.pendBypass(plan.bypass === "owner");
-    this.showSettings();
+    if (this.modes.pendAgain(plan)) this.showSettings();
   }
 
   private resumable(client: AgentSession): boolean {
-    const kept = this.keptMark;
-    return kept !== null && (kept.plan === null || (this.client === client && this.planning));
+    const kept = this.marks.keptMark;
+    return kept !== null && (kept.plan === null || this.modes.plansOn(client));
   }
 
   /** A resume prompt that is not sent: plan mode could not be put back, or the mark went meanwhile. */
   private async endUnsentResume(turn: Turn, signal: AbortSignal): Promise<void> {
-    this.letGo();
+    this.prompts.letGo();
     // With the mark gone already, whatever took it has told the thread.
-    if (await this.dropMark()) await this.thread.tell(texts.NOT_RESUMED);
+    if (await this.marks.dropMark()) await this.thread.tell(texts.NOT_RESUMED);
     turn.end();
     this.showThreadStatus();
     this.idleTimerCheck();
     await this.reactDoneIfIdle(signal);
-  }
-
-  /**
-   * A turn ended while the chat still sends, on a thread this stop marked (#632): it was answered,
-   * so the mark keeps the background work alone, with no prompt, or goes (`cutMark`). A plan whose
-   * mark goes is told now, while the chat sends.
-   */
-  private async judgeMark(): Promise<void> {
-    if (!this.marked || this.closedFlag) return;
-    const kept = this.keptMark;
-    if (kept === null) return;
-    const mark = this.cutMark() ?? null;
-    this.keepMark(mark);
-    if (mark === null && kept.plan !== null) await this.tellPlanLoss();
-  }
-
-  private showRunning(): void {
-    this.showThreadStatus(); // the activity line follows the same tasks (it never counts them)
-    this.thread.showRunning?.(this.runningList()); // with no member the list is not built
-  }
-
-  /**
-   * What the chat draws above the turn-end message under the thread's last reply at rest: `2 agents · 1
-   * shell still running` and a line per task, in the order they started. Null when none runs.
-   */
-  private runningList(): RunningList | null {
-    const counts = this.runningKindsOf();
-    if (!counts) return null;
-    const order = [...this.tasks.keys()];
-    const rank = (taskId: string): number => {
-      const at = order.indexOf(taskId);
-      return at === -1 ? Number.POSITIVE_INFINITY : at;
-    };
-    const lines = [...this.taskReplies]
-      .filter(([taskId, renderer]) => renderer.backgroundTasks.includes(taskId))
-      .sort(([a], [b]) => rank(a) - rank(b))
-      .map(([taskId, renderer]) => {
-        const [kind, description, agentType] = this.tasks.get(taskId) ?? ["other", "", null];
-        const agent = kind === "subagent" ? this.agentOf(taskId) : null;
-        let label: string;
-        if (description && kind === "subagent") {
-          // The terminal's row: the agent's type, then what it does.
-          if (agentType !== null) {
-            const type = oneLine(agentType, TITLE_LIMIT / 2);
-            const text = `${type}  ${oneLine(description, TITLE_LIMIT - Array.from(type).length - 2)}`;
-            return { text, agent };
-          }
-          label = `${TASK_WORDS.subagent[1]}: ${description}`;
-        } else if (description) {
-          label = description;
-        } else {
-          label = renderer.taskTitle(taskId) || taskId;
-        }
-        return { text: oneLine(label, TITLE_LIMIT), agent };
-      });
-    return { title: texts.fill(texts.STILL_RUNNING, { counts }), lines };
-  }
-
-  /** A subagent as the list shows it; null before its first call. */
-  private agentOf(taskId: string): RunningAgent | null {
-    const step = this.steps.get(taskId);
-    if (step?.words === undefined || step.words === null) return null;
-    return { since: step.since, calls: step.calls, step: step.words };
   }
 
   private newRenderer(reply: Reply): TurnRenderer {
@@ -6212,16 +4043,16 @@ export class ThreadSession {
       this.previews,
       this.directory,
       this.deps.chat.capabilities.nativeStreaming,
-      // Recorded before any reply sees the start (`dispatch`), so a first start counts one.
-      (taskId) => (this.starts.get(taskId)?.[0] ?? 0) > 1,
-      (id) => versionedName(this.models, id),
+      // Recorded before any reply sees the start (`ReportWait.sayEnd`), so a first start counts one.
+      (taskId) => this.book.resumed(taskId),
+      (id) => versionedName(this.meter.models, id),
       // Started in an earlier reply and ended: a message to it resumes it.
-      (taskId) => this.starts.has(taskId) && !this.tasks.has(taskId),
+      (taskId) => this.book.endedBefore(taskId),
       () => this.deps.clock.time(),
       (text) => this.deps.chat.escape(text, "reference"),
-      (callId) => this.callsAsked.has(callId),
+      (callId) => this.requests.asked(callId),
       this.deps.chat.capabilities.lineImages,
-      (taskId) => this.starts.get(taskId)?.[1] ?? null,
+      (taskId) => this.book.startedAgent(taskId),
     );
     this.replyOf.set(renderer, reply);
     return renderer;
@@ -6262,22 +4093,12 @@ export class ThreadSession {
       injected || active.run ? active.taken : active.taken.filter((turn) => turn !== active.turn);
     const handedOver = active.run && released.length > 0;
     try {
-      if (result.sessionId) {
-        this.deps.state.setSession(this.channelId, this.threadId, result.sessionId);
-      }
-      // Kept for `/status`, even when this result reports none (`/usage`, `/clear`): the two
-      // lines never disagree.
-      this.sessionTokens = sessionTokens(result.tokens);
-      if (result.cost !== null) {
-        this.sessionCost = result.cost;
-        // As the turn-end message draws it: an account with a plan has no cost to tell.
-        if (!this.account?.plan) this.usage?.noteCost(result.cost);
-      }
-      this.contextKept = false;
+      this.storeSession(result.sessionId);
+      this.meter.turnResult(result);
       stopped = result.ending === "interrupted";
       // A turn that did not end well is no ground to wait for a report under its reply.
-      if (result.ending !== "done") this.unfolded.clear();
-      this.noteLoggedOut(active, result);
+      if (result.ending !== "done") this.reports.dropUnfolded();
+      this.marks.noteLoggedOut(active, result);
       this.interrupting = false; // this turn's own tail, whichever way it ended
       if (released.length > 0) {
         this.noteTaken(released);
@@ -6301,7 +4122,7 @@ export class ThreadSession {
       }
       // `/stop` cut this turn short, the owner's own or a report's: its reply ends like any
       // other, and never waits on a task it may still owe (`force`: `/stop` never does).
-      await this.closeReply(active.renderer, { force: stopped, signal });
+      await this.reports.closeReply(active.renderer, { force: stopped, signal });
       if (handed !== null) {
         await this.answerTakenRun(
           handed,
@@ -6328,10 +4149,10 @@ export class ThreadSession {
         if (active.run) this.releaseTaken(released);
         else this.settle(active.turn, result, released);
         this.expectCutPrompts(active, result);
-        this.expectUnfoldedReports();
+        this.reports.expectUnfoldedReports();
         // A report turn's own reply is `closeReply`'s concern above; this catches every other
         // reply a joint one left stranded.
-        await this.sweepClosedOut(live(signal));
+        await this.reports.sweepClosedOut(live(signal));
         this.stopTailEnded();
       }
     }
@@ -6371,52 +4192,33 @@ export class ThreadSession {
    */
   private expectCutPrompts(active: ActiveTurn, result: TurnEnded): void {
     if (!this.cutAtStart(active, result) || this.closedFlag) return;
-    const waiting = this.sent.filter((turn) => !active.taken.includes(turn));
+    const waiting = this.prompts.sent.filter((turn) => !active.taken.includes(turn));
     if (this.deps.agent.capabilities.declaredState) {
       // The agent says when it rests (the seam's contract): no clock. Only the prompts it was
       // sent before the stop's interrupt count.
-      // A cut settles the record: what left `sent` (taken, dropped) is no longer owed.
-      this.gapSent = this.gapSent.filter((turn) => this.sent.includes(turn));
-      const left = waiting.filter((turn) => this.gapSent.includes(turn));
-      if (left.length === 0) return;
-      for (const turn of left) turn.inDoubt = true;
-      // A second cut before the idle adds its prompts and keeps the first work count.
-      this.cutWait = {
-        left: [
-          ...(this.cutWait?.left ?? []),
-          ...left.filter((t) => !this.cutWait?.left.includes(t)),
-        ],
-        workAtCut: this.cutWait?.workAtCut ?? this.workStarts,
-      };
+      this.prompts.doubt(waiting, this.workStarts);
       return;
     }
     if (waiting.length === 0) return;
-    for (const turn of waiting) turn.inDoubt = true;
+    this.prompts.suspect(waiting);
     const workAtCut = this.workStarts;
     const expiry: Task = new Task(async (signal) => {
       let left = waiting;
       do {
         await this.deps.clock.sleep(INJECTED_TURN_WAIT, signal);
-        left = left.filter((turn) => this.sent.includes(turn) && turn.inDoubt);
+        left = this.prompts.stillInDoubt(left);
       } while (this.active !== null && left.length > 0);
       await this.dropCutPrompts(left, workAtCut, signal);
     });
-    this.expiring.add(expiry);
-    expiry.settled().then(() => this.expiring.delete(expiry));
+    this.cutTimers.add(expiry);
+    expiry.settled().then(() => this.cutTimers.delete(expiry));
   }
 
   /** The agent says `idle`: the prompts a cut at start may have taken and are still in `sent` are dropped. */
   private async endCutWait(signal?: AbortSignal): Promise<void> {
-    const wait = this.cutWait;
+    const wait = this.prompts.endDoubt();
     if (wait === null) return;
-    this.cutWait = null;
-    // Only what this wait covered: a later stop's record stays for its own cut.
-    this.gapSent = this.gapSent.filter((turn) => !wait.left.includes(turn));
-    await this.dropCutPrompts(
-      wait.left.filter((turn) => this.sent.includes(turn) && turn.inDoubt),
-      wait.workAtCut,
-      signal,
-    );
+    await this.dropCutPrompts(wait.left, wait.workAtCut, signal);
   }
 
   /** Tell `left` not sent and end the work the stop held back; the done status is the owner's act when no work started since. */
@@ -6426,64 +4228,12 @@ export class ThreadSession {
     signal?: AbortSignal,
   ): Promise<void> {
     if (left.length === 0) return;
-    for (const turn of left) this.unsend(turn);
-    const [inPlace, stranded] = this.partitionEndedAhead();
+    for (const turn of left) this.prompts.unsend(turn);
+    const [inPlace, stranded] = this.reports.partitionEndedAhead();
     // The turns are released first: a write cancelled after them leaves nobody waiting.
     await this.dropStopped(left, stranded);
-    await this.writeInPlace(inPlace, signal);
+    await this.reports.writeInPlace(inPlace, signal);
     await this.reactDoneIfIdle(signal, { byOwner: this.workStarts === workAtCut });
-  }
-
-  /**
-   * With no prompt of the owner's left to say them, the end lines kept for a dropped message are
-   * taken out of `endedAhead`: those whose task has a reply to write into (by an edit that
-   * notifies nobody) grouped by reply, and the others, whose reply is gone or closed out, for the
-   * note of the drop. Both empty while a prompt still waits: its reply says the lines.
-   */
-  private partitionEndedAhead(): [Map<TurnRenderer, EndLine[]>, EndLine[]] {
-    const inPlace = new Map<TurnRenderer, EndLine[]>();
-    const stranded: EndLine[] = [];
-    if (this.promptOwed({ certain: true }) || this.endedAhead.length === 0)
-      return [inPlace, stranded];
-    const ahead = this.endedAhead;
-    this.endedAhead = [];
-    for (const [taskId, line] of ahead) {
-      const reply = this.taskReplies.get(taskId) ?? this.showing(taskId);
-      if (reply === null || reply.closedOut) stranded.push(line);
-      else inPlace.set(reply, [...(inPlace.get(reply) ?? []), line]);
-    }
-    return [inPlace, stranded];
-  }
-
-  /** Write `lines` into their replies, then end the ones that rest, as `reportNotComing` does. */
-  private async writeInPlace(
-    inPlace: ReadonlyMap<TurnRenderer, readonly EndLine[]>,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (inPlace.size === 0) return;
-    for (const [reply, lines] of inPlace) {
-      try {
-        await this.writeEnds(reply, lines);
-      } catch (error) {
-        if (error instanceof Cancelled) throw error;
-        logger.warning(`could not write an end line in ${this.where}: ${errorName(error)}`);
-      }
-    }
-    await this.sweepClosedOut(live(signal), { unreported: true });
-  }
-
-  /**
-   * A turn ended with a task that ended inside it and whose notification it did not take
-   * (`unfolded`): the agent opens a turn of its own to report it, as for a task that ends between
-   * turns, and the wait for that turn is the same one (`expectInjectedTurn`).
-   */
-  private expectUnfoldedReports(): void {
-    if (this.unfolded.size === 0) return;
-    // Tracked as a reply a task outlived its turn in: the sweep that closes it out, if no report
-    // turn comes, reads this map.
-    for (const [taskId, { reply }] of this.unfolded) this.taskReplies.set(taskId, reply);
-    this.notificationWaits = true;
-    this.notified();
   }
 
   /**
@@ -6507,16 +4257,16 @@ export class ThreadSession {
     const work = { durationMs: Math.max(0, at - card.startedAt), doneAt: at };
     // A run cut short ends with a process on its way out, which a live read can lose to.
     const live = !stopped && !this.closedFlag;
-    card.setEnd(await this.readTurnEnd(signal, live, work), at);
+    card.setEnd(await this.meter.readTurnEnd(signal, live, work), at);
   }
 
   /** The prompts a run took into itself are answered: nobody waits on them any more. */
   private releaseTaken(taken: readonly Turn[]): void {
     for (const turn of taken) {
-      this.unsend(turn);
+      this.prompts.unsend(turn);
       turn.end();
     }
-    this.settled.set();
+    this.reports.rest();
   }
 
   /**
@@ -6533,8 +4283,7 @@ export class ThreadSession {
     const reply = this.newReply(prompt ?? undefined);
     if (!blank(words)) await reply.text(words);
     await reply.finish([], signal);
-    this.workStartedAt ??= this.now();
-    this.turnEndOwedTo = reply;
+    this.worksIn(reply);
     this.trackLanding(await reply.closeOut(signal), reply);
   }
 
@@ -6547,34 +4296,33 @@ export class ThreadSession {
   private settle(turn: Turn | null, result: TurnEnded, released: readonly Turn[]): void {
     const injected = result.startedBy === "agent";
     // Read once and lowered: only the turn it was raised for may await the report again.
-    const reportDue = this.reportDue;
-    this.reportDue = false;
+    const reportDue = this.reports.takeReportDue();
     for (const taken of released) {
-      this.unsend(taken);
+      this.prompts.unsend(taken);
       taken.end();
     }
-    const waiting = this.owed()[0];
+    const waiting = this.prompts.owed()[0];
     if (turn === null && !injected && waiting !== undefined && released.length === 0) {
       logger.warning(`an owner reply in ${this.where} went to a background reply`);
       // Only misrouted, not failed, so no ❌. Its answer is already in the reply that was
       // guessed to be the report: the owner turn's own reply is never written.
-      this.unsend(waiting);
+      this.prompts.unsend(waiting);
       waiting.end();
-      this.expectInjectedTurn();
+      this.reports.expectInjectedTurn();
     } else if (turn !== null && injected && !released.includes(turn)) {
       logger.warning(`a background reply in ${this.where} went to an owner reply`);
       // That reply is spent: the owner's own turn gets a fresh one.
       turn.sink = this.newReply(turn.replyFor ?? undefined);
-      this.sent.unshift(turn);
-      this.settled.set();
+      this.prompts.putBack(turn);
+      this.reports.rest();
     } else if (turn !== null && !injected) {
       turn.end();
       if (reportDue) {
         // The report that was awaited when this prompt's turn started is still to come.
-        this.expectInjectedTurn();
+        this.reports.expectInjectedTurn();
       }
     } else {
-      this.settled.set();
+      this.reports.rest();
     }
   }
 
@@ -6628,9 +4376,7 @@ export class ThreadSession {
     // the not-sent one.
     const { takenIn, dropped } = this.undelivered(active, more);
     if (takenIn.length > 0) this.noteTaken(takenIn);
-    this.sent = [];
-    this.gapSent = [];
-    this.cutWait = null;
+    this.prompts.forget();
     const waiting = [...(active?.turn ? [active.turn] : []), ...released, ...takenIn, ...dropped];
     const unsent = owners(dropped);
     // What `reactDoneIfIdle` reads at a normal end, before anything below changes it: an error
@@ -6641,26 +4387,23 @@ export class ThreadSession {
       unsent.length === 0 &&
       !this.errorStanding &&
       ended.renderer.runningTasks.length === 0 &&
-      !this.runningKindsOf();
+      !this.reports.runningKindsOf();
     if (silent) this.endNotes = []; // the taken notes and any a restart left: none says anything of a prompt
-    this.injectedExpected = false;
+    this.reports.forgetWait();
     this.announced = [];
     this.stopInGap = false;
     this.stopAtBoundary = false;
-    this.reportDue = false;
-    this.notificationWaits = false;
-    this.unfolded.clear();
     this.interrupting = false; // whatever it was waiting on, this ends it
     this.compacting = false; // the process that was compacting is gone
     this.agentState = null; // and it will never say that it rests
     this.showThreadStatus();
     // The replies still waiting for a task of theirs, when no turn is active: a process lost
-    // then leaves them the only place that can say so. `taskReplies` also keeps
-    // replies whose tasks all ended (TASK_REPLIES_KEPT): only one that has not closed still
+    // then leaves them the only place that can say so. `reports.replies()` also
+    // holds replies whose tasks all ended (TASK_REPLIES_KEPT): only one that has not closed still
     // waits.
     const waitingReplies = new Set<TurnRenderer>();
     if (active === null) {
-      for (const reply of this.taskReplies.values()) {
+      for (const reply of this.reports.replies()) {
         if (!reply.closedOut) waitingReplies.add(reply);
       }
     }
@@ -6682,7 +4425,7 @@ export class ThreadSession {
             await active.renderer.feedError(notSent(unsent, because));
           }
           await this.feedEndNotes(active.renderer);
-          await this.closeReply(active.renderer, { force: true });
+          await this.reports.closeReply(active.renderer, { force: true });
         } catch {
           // the tasks' replies below still end, and the waiters are still released
         }
@@ -6692,7 +4435,7 @@ export class ThreadSession {
         if (unsent.length > 0) notes.push(notSent(unsent, because));
         await this.post(notes.join("\n")).catch(() => {});
       }
-      await this.stopTaskReplies();
+      await this.reports.stopTaskReplies();
     } finally {
       for (const turn of waiting) {
         // A close writes no answer: cut again, the next start takes its messages up.
@@ -6700,357 +4443,13 @@ export class ThreadSession {
         turn.end();
       }
       this.stateChanged();
-      this.settled.set();
+      this.reports.rest();
       this.stopTailEnded();
     }
     // A forced end is an end: the turn-end message reads what it can, under the reply of the latest work.
     if (!resumes) await this.showTurnEndIfEnded(undefined, { live: false }).catch(() => {});
-    await this.judgeMark();
+    await this.marks.judgeMark();
     return endedWell;
-  }
-
-  /** The reply's turn-end message, or null when it would say nothing. */
-  private async turnEnd(
-    tokens: number | null,
-    live = true,
-    work: TurnEndFields["work"] = null,
-  ): Promise<TurnEndFields | null> {
-    const data = { ...(await this.turnEndData(tokens, live)).fields, work };
-    const says =
-      work !== null ||
-      data.bypass ||
-      (data.folder !== null && basename(data.folder) !== "") ||
-      turnEndFields(data, this.now()).length > 0;
-    return says ? data : null;
-  }
-
-  /**
-   * What the turn-end message says of the effort. A fixed level shows as it is, unless a turn ran at
-   * another one (that is what ran). The default shows as the agent's word for it, with the level
-   * of the last turn beside it once there is one, as the terminal's `/effort` reads
-   * `auto (currently medium)`. An agent with no such word shows the level alone, once known, and
-   * `default` for a model that takes none. Once a turn has reported that the model takes no
-   * effort, the turn-end message says so whatever the setting, as the terminal's `/model` picker does.
-   */
-  private effortFields(): Pick<TurnEndFields, "effort" | "effortObserved"> {
-    if (this.effortUnsupported) return { effort: texts.EFFORT_NOT_SUPPORTED, effortObserved: null };
-    const word = this.deps.agent.capabilities.effortDefault;
-    if (this.effortSetting !== null) {
-      return { effort: this.effort ?? this.effortSetting, effortObserved: null };
-    }
-    if (word !== null) return { effort: word, effortObserved: this.effort };
-    return {
-      effort: this.effortReported ? this.effort || "default" : null,
-      effortObserved: null,
-    };
-  }
-
-  /**
-   * The advisor the session runs with, read at every turn-end message and `/status`: the thread's own, which
-   * the agent names as none while its tool cannot run (the owner may turn it off in the settings
-   * at any moment). With no live process to read through, or a failed read, the last one read.
-   */
-  private async advisorSetting(live: boolean): Promise<string | null> {
-    if (!live || this.client === null || !this.deps.agent.capabilities.advisor) {
-      return this.lastAdvisor;
-    }
-    const ran = await this.readAdvisor(this.client);
-    if (ran !== undefined) this.takeAdvisorRead(ran);
-    return this.lastAdvisor;
-  }
-
-  /** What `client` says it runs; undefined when it cannot say or the read failed. */
-  private async readAdvisor(client: AgentSession): Promise<string | null | undefined> {
-    if (!this.deps.agent.capabilities.advisor || client.advisor === undefined) return undefined;
-    try {
-      return await client.advisor();
-    } catch (error) {
-      logger.warning(`could not read the advisor in ${this.channelId}: ${errorName(error)}`);
-      return undefined;
-    }
-  }
-
-  /** Keep a read of the advisor; none from a client asked to run one says its tool cannot run. */
-  private takeAdvisorRead(ran: string | null): void {
-    this.lastAdvisor = ran;
-    if (this.clientAdvisor !== null) this.advisorToolOff = ran === null;
-  }
-
-  /**
-   * The turn-end message's values from what the session knows now and `tokens`: the one source for both
-   * the turn-end message and `/status`, so the two never disagree; with them, the repository the
-   * `git: not trusted` mark is for, which `/status` names.
-   */
-  private async turnEndData(
-    tokens: number | null,
-    live = true,
-  ): Promise<{ fields: TurnEndFields; untrusted: Repository | null }> {
-    let context: ContextUsage = { model: null, percentage: null };
-    if (!live || this.client === null) {
-      // No process to ask: a forced end (`live` false: its process is lost, closing or busy with
-      // a cut turn) or a stop that closed it, or none was ever started.
-      context = this.closingContext ?? this.lastContext ?? context;
-    } else {
-      // As `keepContext`: a switch or a compaction while the read is on its way voids it.
-      const client = this.client;
-      const generation = this.contextGeneration;
-      try {
-        context = await client.contextUsage();
-        if (generation === this.contextGeneration && this.client === client) {
-          this.lastContext = context;
-        }
-      } catch (error) {
-        // model and context are left out of the turn-end message
-        logger.warning(
-          `could not read the context usage in ${this.channelId}: ${errorName(error)}`,
-        );
-      }
-    }
-    const here = this.workingDirectory || this.directory;
-    const reading = await gitReading(here, verdictBy(this.deps.agent));
-    const [branch, changes] = reading.state;
-    const gitUntrusted = reading.untrusted !== null;
-    // One read of the limits: a read of another session may land at any await.
-    const usage = this.usage?.current ?? null;
-    // The limits name the account they were read for, never one beside another's (#276).
-    const account = usage === null ? this.account : usage.account;
-    // A switch the usage does not name yet is the newer word; once a request has gone to the
-    // new model the usage names it, and from then on the usage alone speaks.
-    if (context.model === this.modelSwitched) this.modelSwitched = null;
-    const model = this.modelSwitched ?? context.model;
-    const advisor = await this.advisorSetting(live);
-    const fields: TurnEndFields = {
-      bypass: this.bypassInForce,
-      planning: this.planning,
-      model: model === null ? null : modelName(this.models, model),
-      advisor: advisor === null ? null : settingName(this.models, advisor),
-      ...this.effortFields(),
-      folder: this.directory,
-      branch,
-      gitUntrusted,
-      changes,
-      sessionTokens: tokens,
-      contextPercent: context.percentage,
-      sessionLimit: usage?.session ?? null,
-      weekLimit: usage?.week ?? null,
-      account: account?.name ?? null,
-      accountPlan: account?.plan ?? null,
-      // The plan the agent reported at connect, which the bot's profile carries and the app reads:
-      // an account with one has no cost to draw. Never the limits' account, which a reading kept
-      // from before a login switch can still name.
-      sessionCost: this.account?.plan ? null : this.sessionCost,
-      work: null,
-      settings: this.knownSettings(model ?? undefined),
-    };
-    return { fields, untrusted: reading.untrusted };
-  }
-
-  /**
-   * A request of the agent's, put to the owner: a tool's permission, or its questions. Resolves
-   * with what the owner chose, for as long as that takes; with a refusal when the chat could
-   * not show the request, since nobody can answer one that was never shown. `signal` is the
-   * agent's: aborted, the request is refused and its message withdrawn; aborted before the
-   * request arrives, nothing is posted. Nothing is posted either for a request that arrives once
-   * the session is closing: it is refused at once.
-   */
-  private async askOwner(
-    request: PermissionRequest | QuestionRequest,
-    signal: AbortSignal,
-  ): Promise<Decision> {
-    const questions = request.type === "question" ? request.questions : null;
-    if (signal.aborted) return toAnswer(DENY, questions);
-    // A session that is closing has denied its open requests (`close`), and the agent can ask
-    // again on that denial while the close still waits for the first handler: this one would be
-    // shown in a thread whose session is going away, and nothing would ever settle it. It gets
-    // the answer the others got. A session cut for a restart answers once its process is gone.
-    if (this.closedFlag) {
-      await this.cutProcessEnded?.wait();
-      return toAnswer(DENY, questions);
-    }
-    // The words that announce bypass are the bot's alone: an app reads them at the end of the title, and
-    // a title holds what the agent wrote, a command's trailing comment included.
-    const heading =
-      withoutBypassWords(request.title ?? "") ||
-      withoutBypassWords(
-        request.type === "question"
-          ? request.toolName
-          : taskTitle(request.toolName, request.input, request.verb),
-      );
-    // A plan whose approval puts bypass in force says so where the owner reads it first: the card's
-    // title, which a notification of the card shows too. As it stands now: a word after it is not told.
-    const title =
-      this.isPlanRequest(request) && this.planning && this.afterPlan !== undefined
-        ? `${heading}${texts.PLAN_THEN_BYPASS}`
-        : heading;
-    const [approvalId, pending] = this.deps.approvals.open(
-      this.channelId,
-      this.threadId,
-      title,
-      questions,
-    );
-    this.waiting.add(approvalId);
-    if (this.isPlanRequest(request)) this.plansAsked.add(approvalId);
-    this.idleTimerCheck(); // an open approval or question holds the session
-    this.react("waiting");
-    const callId = request.callId;
-    // Synchronously with the check of `callsInFlight` below: a line drawn from here on is `pending`.
-    if (callId !== null) this.callsAsked.add(callId);
-    // Set only when the agent's abort settled a request still open, so an abort after the answer
-    // changes nothing.
-    let givenUp = false;
-    let withdrawn = false;
-    const giveUp = () => {
-      givenUp = this.deps.approvals.giveUp(approvalId) !== null;
-    };
-    signal.addEventListener("abort", giveUp, { once: true });
-    let messageId: MessageId;
-    let decision: Decision;
-    // The reply the call's line is in, which marks it waiting and, once allowed, running.
-    let marked: TurnRenderer | null = null;
-    try {
-      if (callId !== null) {
-        // The request comes after its call's line, never above it: the call's start is read first
-        // unless the request is settled without the owner (a close, the agent's abort).
-        if (!this.callsInFlight.has(callId)) {
-          const started = this.callStarted(callId);
-          await Promise.race([started.promise, pending.decision]);
-          started.forget();
-        }
-        if (pending.decided) return await pending.decision;
-        marked = this.active?.renderer ?? null;
-        await marked?.hold(callId).catch((error: unknown) => {
-          logger.error(`could not mark a call waiting in ${this.where}: ${errorName(error)}`);
-        });
-      }
-      try {
-        messageId = await this.thread.ask(
-          approvalId,
-          request.type === "permission"
-            ? { ...request, plan: this.previews.plan(request.toolName, request.input) }
-            : request,
-          title,
-        );
-      } catch (error) {
-        // Nobody can answer a request that was never shown: deny it, and say why.
-        logger.error(`could not post an approval request in ${this.where}: ${errorName(error)}`);
-        return questions === null
-          ? { allow: false, message: texts.named(texts.APPROVAL_UNPOSTED, this.names) }
-          : { answered: false, message: texts.named(texts.APPROVAL_UNPOSTED, this.names) };
-      }
-      logger.info(
-        `posted ${questions === null ? "an approval" : "a question"} request in ` +
-          `${this.where}: message ${messageId}`,
-      );
-      if (this.deps.approvals.posted(approvalId, messageId)) {
-        // Crash repair: still carrying buttons, until it is answered. Best-effort:
-        // the message is already live either way, so a failed write here is logged loudly
-        // rather than left silently unrecorded.
-        try {
-          this.deps.state.addRequest(
-            this.channelId,
-            this.threadId,
-            messageId,
-            questions === null ? "approval" : "question",
-          );
-        } catch (error) {
-          logger.error(
-            `posted a request in ${this.where} that state.json could not record: ${errorName(error)}`,
-          );
-        }
-      } else {
-        withdrawn = true;
-        await this.deleteRequest(messageId); // decided while it was posted
-      }
-      decision = this.planAnswer(request, await pending.decision);
-      if (callId !== null && pending.refused) marked?.deny(callId);
-      // The line runs from the owner's word, before the agent has it and runs the call.
-      if (callId !== null && "allow" in decision && decision.allow) {
-        await marked?.release(callId).catch((error: unknown) => {
-          logger.error(`could not mark a call running in ${this.where}: ${errorName(error)}`);
-        });
-      }
-    } finally {
-      if (callId !== null) this.callsAsked.delete(callId);
-      signal.removeEventListener("abort", giveUp);
-      this.deps.approvals.discard(approvalId);
-      this.waiting.delete(approvalId);
-      this.plansAsked.delete(approvalId);
-      this.idleTimerCheck(); // may (re)start the idle-close timer
-      if (!this.interrupting) this.reactWaitingOrWorking();
-    }
-    // After the bookkeeping above, so a turn that ends during the chat round trip finds the
-    // request gone and the root free to settle on done.
-    if (givenUp && !withdrawn) await this.deleteRequest(messageId);
-    if (questions !== null && "answered" in decision && decision.answered) {
-      await this.keepAnswers(request.callId, messageId, questions, decision.answers);
-    }
-    return decision;
-  }
-
-  /** Whether `request` asks to approve a plan, by the tool the agent declares for it. */
-  private isPlanRequest(request: PermissionRequest | QuestionRequest): boolean {
-    return request.type === "permission" && request.toolName === this.deps.agent.tools.plan?.tool;
-  }
-
-  /**
-   * (sync) The owner's decision on `request`, with the mode an approved plan goes on in: every
-   * allow of the plan names it, so that none relies on the agent's own return to the mode from
-   * before plan. In plan, bypass in PB and the normal mode in P (`modeAfterPlan`, never plan); once
-   * plan was left (`/plan off` while the card waited), the mode in force; while a word's mode call
-   * is under way, the mode it sets stands for both (`modeSetting`). An approval read in plan
-   * also stores the switch's choice, drops `afterPlan` and opens `planApproving`, all before the
-   * agent has the answer.
-   */
-  private planAnswer(request: PermissionRequest | QuestionRequest, decision: Decision): Decision {
-    const plan = this.deps.agent.capabilities.permissionModes.plan;
-    if (plan === null || !this.isPlanRequest(request)) return decision;
-    if (!("allow" in decision) || !decision.allow) return decision;
-    // A word's mode call under way reaches the agent first: the answer goes by what it sets.
-    const setting = this.modeSetting;
-    const planning = setting === null ? this.planning : setting === plan;
-    if (!planning) return { ...decision, mode: this.notBypassAgainst(setting ?? this.mode, plan) };
-    const mode = this.modeAfterPlan(plan);
-    const pending = this.afterPlan;
-    if (pending !== undefined) {
-      this.deps.state.setBypass(this.channelId, this.threadId, pending.choice);
-    }
-    this.afterPlan = undefined;
-    this.planApproving = true;
-    return { ...decision, mode: this.notBypassAgainst(mode, plan) };
-  }
-
-  /**
-   * `mode`, unless it is bypass the stored switch does not give: then the mode the plan leads to.
-   * A mode a late report left in force never reaches the agent as an approval's.
-   */
-  private notBypassAgainst(mode: string, plan: string): string {
-    return this.isBypassMode(mode) && !this.bypass ? this.modeAfterPlan(plan) : mode;
-  }
-
-  /**
-   * Where an answered question's answers stay. In the reply, under the line of the call, where
-   * the question was asked: the request has done its job and goes. When the reply
-   * has no line of its own for that call, in the request itself, rewritten with nothing left to
-   * press, so the answers are never lost. The permission request names its call (measured on
-   * Claude Code 2.1.286, 2026-10-03).
-   */
-  private async keepAnswers(
-    callId: string | null,
-    messageId: MessageId,
-    questions: readonly Question[],
-    answers: Readonly<Record<string, string | readonly string[]>>,
-  ): Promise<void> {
-    const active = this.active;
-    if (callId !== null && active?.renderer.answered(callId, questions, answers)) {
-      await this.deleteRequest(messageId);
-      return;
-    }
-    await keepAnswersOn(this.thread, messageId, questions, answers, {
-      remove: () => this.deleteRequest(messageId),
-      // Crash repair: it carries no buttons now, so it leaves the tracked list.
-      forget: () => this.deps.state.removeRequest(this.channelId, this.threadId, messageId),
-      where: this.where,
-    });
   }
 
   /**
@@ -7058,9 +4457,8 @@ export class ThreadSession {
    * run and says it was not told to the agent; any other is dropped with the note.
    */
   private async endStopped(turn: Turn, signal: AbortSignal): Promise<void> {
-    this.letGo();
-    const queued = this.stopQueued;
-    this.stopQueued = [];
+    this.prompts.letGo();
+    const queued = this.prompts.takeCaught();
     if (turn.shellStarted) {
       try {
         await this.fail(turn, texts.SHELL_NOT_TOLD_STOPPED);
@@ -7075,7 +4473,7 @@ export class ThreadSession {
 
   /** Drops `turn`, which a drain will never send, with a note. */
   private async dropForDrain(turn: Turn): Promise<void> {
-    this.letGo();
+    this.prompts.letGo();
     // A prompt genuinely dropped by the drain, reacting ❌; like the queued ones, it gets no
     // reply of its own, only a note.
     await this.drop([turn], texts.BECAUSE_RESTARTED, { error: true });
@@ -7156,21 +4554,5 @@ export class ThreadSession {
   /** A notice of the daemon's own, small and grey as the turn-end message. */
   private async post(text: string): Promise<void> {
     await this.thread.notice(text);
-  }
-
-  /** Remove a decided request: the tool's line in the reply records what happened. */
-  private async deleteRequest(messageId: MessageId | null): Promise<void> {
-    if (messageId === null) return;
-    await this.thread.withdraw(messageId);
-    try {
-      // Crash repair: the request is spoken for either way, so a startup repair
-      // never retries a delete this call already made (or gave up on). Best-effort: a failed
-      // write here must never surface past this point.
-      this.deps.state.removeRequest(this.channelId, this.threadId, messageId);
-    } catch (error) {
-      logger.warning(
-        `could not clear a deleted request from state.json in ${this.where}: ${errorName(error)}`,
-      );
-    }
   }
 }

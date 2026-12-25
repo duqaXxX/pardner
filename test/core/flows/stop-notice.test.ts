@@ -203,18 +203,11 @@ class Stoppable extends Background {
     backgroundTasks: true,
     subagents: true,
   };
-  /** Runs before the session's `interrupt()` is handled. */
-  beforeInterrupt: (() => void) | null = null;
   /** `stopTask` waits for this, then returns. */
   stopping: ((taskId: string) => Promise<void>) | null = null;
 
   override async start(options: StartOptions, requests: RequestHandler) {
     const session = await super.start(options, requests);
-    const interrupt = session.interrupt.bind(session);
-    session.interrupt = async () => {
-      this.beforeInterrupt?.();
-      await interrupt();
-    };
     session.stopTask = async (taskId) => {
       await this.stopping?.(taskId);
     };

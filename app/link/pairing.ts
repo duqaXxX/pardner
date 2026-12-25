@@ -248,8 +248,10 @@ export function createPairing(env: LinkEnvironment): Pairing {
   let reachable = true;
   let light: Events["link:light"] = "reconnecting";
   let present: string[] | null = null;
-  /** What the relay reported of its version, and whether the link marked it as not reporting one: both in memory, never stored. */
+  /** What the relay reported of its version and of the oldest app it works with, and whether the link marked it as not reporting a version: all in memory, never stored. */
   let relayVersion: string | null = null;
+  /** Held for `relayVersion`, the version it was answered for (#705). */
+  let relayMinApp: string | null = null;
   let relaySilent = false;
 
   const now = () => phase;
@@ -286,13 +288,16 @@ export function createPairing(env: LinkEnvironment): Pairing {
           address: relayAddress(state.relay),
           key: toHex(state.relay.key),
           ...(relayVersion !== null && { version: relayVersion }),
+          ...(relayMinApp !== null && { minApp: relayMinApp }),
           ...(relaySilent && { silent: true as const }),
         },
       }),
     });
   /** A relay that did not answer `about` is unknown, whatever an earlier connection said of it. */
   function setRelayVersion(next: string | null, silent = false): void {
-    [relayVersion, relaySilent] = [silent ? null : next, silent];
+    const version = silent ? null : next;
+    if (version !== relayVersion) relayMinApp = null; // another version drops the minimum
+    [relayVersion, relaySilent] = [version, silent];
     tellRelay();
   }
   function setReachable(next: boolean): void {
@@ -480,6 +485,11 @@ export function createPairing(env: LinkEnvironment): Pairing {
         break;
       case "about":
         setRelayVersion(view.version);
+        break;
+      case "min-app":
+        if (relayVersion === null) break; // no version to hold it beside
+        relayMinApp = view.version;
+        tellRelay();
         break;
       case "refused":
         setLight("unreached");

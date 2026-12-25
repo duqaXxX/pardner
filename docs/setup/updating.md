@@ -176,15 +176,31 @@ The sentences, where `<N>` is the version the update would install:
 - ``Pardner cannot check that version <N> of the bot works with the relay: its version is not known here. The update is not blocked.`` (`the app and the relay: their versions are not known here` when both are not known)
 - ``Pardner could not read what version <N> of the bot needs of the other parts. The update is not blocked.``
 
-The app reads the relay's version from the relay itself (it asks at the first rest of each connection): a release that asks
+The app reads the relay's version from the relay itself (it asks just before the first read of each connection): a release that asks
 something of a relay below that version is blocked, and one that asks something of a relay that has not reported or reports none gets the
 warning, never a block. A release that asks nothing of the relay gets no line. The relay has no button, so its sentence only tells how to update it.
 The block is the app's own, not the bot's: a bot of an older release, and `pardner update` in a terminal, are not stopped by it.
 The `declaration` is a field a bot adds to its answer and an older app skips, so no protocol changes.
 
+The app also judges itself against the relay it is connected to. Its own declaration is the field of the `package.json` it is built
+from, which is also where its version comes from. That field can say that the relay is too old, never that the app is: a minimum above
+a release's own version does not read. So the relay says it: beside its version it reports the oldest app its release works with, the
+`app` minimum that release declares for `relay`. The two sentences:
+
+- ``This app needs the relay at <need> or later, and the relay is <have>, so they cannot work together. Update the relay, by whoever runs it, by hand: `pardner update` on its machine.``
+- ``The relay needs this app at <need> or later, and this app is <have>, so they cannot work together. Update this app.``
+
+They show with the [connection light](../features/desktop-sidebar.md#the-electron-apps-top-bar-shows-the-connection-light), in Settings'
+[Relay](../features/desktop-settings.md#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again) and
+[About](../features/desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
+panes and on the [iPhone's first screen](../features/iphone-app.md#the-iphone-app-lists-your-channels-and-sessions), and a connected
+dot takes the waiting colour. Nothing is blocked. Nothing is said while the relay's version is not known, and a minimum above that
+version counts for nothing.
+
 Release checklist: when a release changes what the app, a bot or the relay send each other, or what one reads of another, set the
-minimum in `pardner.requires` of that release before tagging it. Nothing checks it: a release that changes an exchange and declares
-nothing is not blocked and not warned about.
+minimum in `pardner.requires` of that release before tagging it, in the pull request that sets its version: a minimum above the
+version makes the whole declaration unreadable. Nothing checks that a minimum is there: a release that changes an exchange and
+declares nothing is not blocked and not warned about.
 
 ### Which copy updates
 

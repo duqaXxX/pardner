@@ -93,7 +93,7 @@ import { SessionManager } from "./core/sessions/manager.ts";
 import { publishTitles } from "./core/sessions/title.ts";
 import { StateError, type StateModules, StateStore } from "./core/state.ts";
 import { namesOf } from "./core/texts.ts";
-import { UsageCache } from "./core/turn-end.ts";
+import { declaredUsage, UsageCache } from "./core/turn-end.ts";
 import { checkEvery, UPDATE_CHECK_SECONDS, UPDATE_RETRY_SECONDS, Updates } from "./core/updates.ts";
 import { getLogger } from "./log.ts";
 import { REGISTRY, type Registry } from "./registry.ts";
@@ -504,7 +504,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
         sessions,
         agent: backend,
         clock: steady,
-        usage: () => (backend.capabilities.usageLimits ? usage : null),
+        usage: () => declaredUsage(backend, usage),
       }),
     );
     // Aborted once the chat has stopped: a flow still in flight then does nothing more.

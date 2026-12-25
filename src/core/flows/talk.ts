@@ -21,7 +21,7 @@ import { getLogger } from "../../log.ts";
 import { errorName } from "../../values.ts";
 import type { Holds } from "../hold.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
-import type { Approvals } from "../requests.ts";
+import { type Approvals, forgetRemoved } from "../requests.ts";
 import {
   DirectoryUnavailable,
   SessionClosed,
@@ -256,18 +256,16 @@ export class Talk {
   /** The request's message has done its job: removed from the chat and from what repair reads. */
   async removeRequest(ref: ThreadRef, message: MessageId | null): Promise<void> {
     if (message === null || this.stopped) return;
-    const gone = await this.thread(ref).withdraw(message);
-    try {
-      // Spoken for either way, as the session's own removal does. A no-op for a message this
-      // thread never recorded.
-      this.deps.state.removeRequest(ref.channel, ref.thread, message);
-      // A restart card is recorded apart, and one the chat keeps stays for the next start (#632).
-      if (gone) this.deps.state.clearRestartCard(message);
-    } catch (error) {
-      logger.warning(
-        `could not clear a removed request from state.json in ${ref.channel}: ${errorName(error)}`,
-      );
-    }
+    const { state } = this.deps;
+    forgetRemoved(await this.thread(ref).withdraw(message), {
+      forget: (gone) => {
+        // A no-op for a message this thread never recorded.
+        state.removeRequest(ref.channel, ref.thread, message);
+        // A restart card is recorded apart, and one the chat keeps stays for the next start (#632).
+        if (gone) state.clearRestartCard(message);
+      },
+      where: `${ref.channel}/${ref.thread}`,
+    });
   }
 
   /** A link to a thread inside a reference, labelled with the session's title. */

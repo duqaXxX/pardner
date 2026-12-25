@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
 import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
-import { buildDeletion, decodeDeletion, type Held } from "../../protocol/deletion.ts";
+import { buildDeletion, type Held } from "../../protocol/deletion.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
@@ -21,13 +21,14 @@ import {
   KIND_USAGE,
   type SubmitKind,
 } from "../../protocol/kinds.ts";
-import { encodeMemberEntry, spaceNonce } from "../../protocol/member-log.ts";
+import { buildEntryZero, spaceNonce } from "../../protocol/member-log.ts";
 import { messageChecker, type Reference } from "../../protocol/messages.ts";
 import {
   append,
   build,
   chainedTo,
   type Draft,
+  deletionItem,
   dropCovered,
   dropStarts,
   KIND_DELETION,
@@ -38,6 +39,7 @@ import {
   type Run,
   readBack,
   rebuild,
+  stillOwed,
   toPut,
 } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
@@ -439,11 +441,8 @@ export class Outbox {
   #covered({ channel, deletion }: Extract<Out, { do: "deletion" }>): void {
     const key = toHex(channel);
     const held = this.#o.store.saved.outboxes.get(key) ?? [];
-    const own = bytesEqual(deletion.signer, this.#self);
-    const unread = held.filter(
-      (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, deletion.name)),
-    );
-    const { kept, dropped } = dropCovered(this.#o.reading.deleted, channel, this.#self, unread);
+    const { reading } = this.#o;
+    const { kept, dropped } = dropCovered(reading.deleted, channel, this.#self, held, deletion);
     if (kept.length === held.length) return;
     for (const i of dropped) this.#dropped.add(toHex(i.name));
     void this.#save((s) => s.outboxes.set(key, kept)).then((written) => {
@@ -457,31 +456,20 @@ export class Outbox {
    * not take are deleted with a deletion of the bot's own (design 3.6 point 4): its authority is plain, and
    * no other device need be online. A message already in a deletion of the outbox is not asked again, nor
    * one this run asked and the relay refused.
+   * Where the app's sweep differs: a deletion whose write failed stays in the outbox in memory, and a later
+   * write stores it before it is sent (the app writes nothing after a failed one); one that could not be built
+   * is signed again at the next rest, where the app waits for the set to change; and a stopped channel is not
+   * passed over: `#step` sends nothing in it, so the deletion waits in the outbox.
    */
   async #sweep(): Promise<void> {
     const { reading } = this.#o;
     for (const channel of reading.channels()) {
-      if (!reading.deleted.has(channel)) continue;
-      const key = toHex(channel);
-      const pending = new Set(
-        (this.#o.store.saved.outboxes.get(key) ?? [])
-          .flatMap((i) => this.#targetsOf(i))
-          .map(refKey),
-      );
-      const owed = reading.deleted
-        .owed(channel)
-        .filter((m) => !pending.has(refKey(m)) && !this.#asked.has(refKey(m)));
+      const items = this.#o.store.saved.outboxes.get(toHex(channel)) ?? [];
+      const owed = stillOwed(reading.deleted, channel, items, this.#asked);
       if (owed.length === 0) continue;
       for (const m of owed) this.#asked.add(refKey(m)); // before the write: a rest that comes meanwhile asks again
       if (!(await this.#delete(channel, owed))) for (const m of owed) this.#asked.delete(refKey(m));
     }
-  }
-
-  /** What a deletion in the outbox lists. */
-  #targetsOf(item: OutboxItem): Reference[] {
-    const decoded =
-      item.kind === KIND_DELETION && item.built ? decodeDeletion(item.built.signed) : undefined;
-    return decoded?.ok ? decoded.value.targets : [];
   }
 
   /**
@@ -503,13 +491,7 @@ export class Outbox {
         targets,
       });
     if (!built?.ok) return false;
-    const item: OutboxItem = {
-      name,
-      kind: KIND_DELETION,
-      content: "",
-      files: [],
-      built: { signed: built.value.signed, signature: built.value.sig },
-    };
+    const item = deletionItem(name, built.value.signed, built.value.sig);
     const key = toHex(channel);
     const written = await this.#save((s) =>
       s.outboxes.set(key, [...(s.outboxes.get(key) ?? []), item]),
@@ -631,16 +613,13 @@ export class Outbox {
         for (const k of stale) s.faults.delete(k);
       });
     if (reading.space() || this.#spaceAsked) return;
-    const signed = encodeMemberEntry({
-      seq: 0,
-      kind: "create",
+    const built = buildEntryZero(platform, SIGN, {
       nonce: spaceNonce(platform, pairing.person),
       signerPerson: pairing.person,
       signerDevice: this.#self,
     });
-    const sig = platform.sign(SIGN, signed);
-    if (!sig.ok) return;
-    void submit(ITEM.member, signed, sig.value).then((code) => {
+    if (!built.ok) return;
+    void submit(ITEM.member, built.value.signed, built.value.sig).then((code) => {
       if (code === undefined) return;
       this.#spaceAsked = true;
       if (code !== 0 && code !== 2) log(`relay: the person's space was answered with ${code}`);

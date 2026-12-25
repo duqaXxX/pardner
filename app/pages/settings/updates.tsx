@@ -1,6 +1,7 @@
 /**
  * What About, Bots and Relay draw of the versions in common (versions and updates design, unit 2): a bot's Update button with the
- * reason it is off, the line of an update that runs, and the relays a bot lists. What is offered, and when, is `updates/view.ts`'s.
+ * reason it is off, the line of an update that runs, the relays a bot lists, and of the relay this Mac talks to its version and why
+ * the app cannot work with it. What is offered, and when, is `updates/view.ts`'s; what cannot work together, `updates/together.ts`'s.
  */
 import {
   moreWords,
@@ -17,9 +18,11 @@ import {
 } from "../../../src/restart-words.ts";
 import type { BotVersion } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
+import { WithCommand } from "../shared/components/with-command.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { botName, byName, channelName, shownBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
+import type { linkWarning } from "../updates/together.ts";
 import {
   botNotes,
   cardNotes,
@@ -28,18 +31,6 @@ import {
   updateCall,
 } from "../updates/view.ts";
 import { updateBot } from "./source.ts";
-
-/** A sentence of ours with one command in backticks, drawn with the command as code. */
-export function WithCommand({ sentence }: { sentence: string }) {
-  const [before, command, after] = sentence.split("`");
-  return (
-    <>
-      {before}
-      <code className="pd-devices-command">{command}</code>
-      {after}
-    </>
-  );
-}
 
 /** The words of a bot that cannot be updated here, with the command as code. */
 const TerminalSentence = () => <WithCommand sentence={TERMINAL_SENTENCE} />;
@@ -131,15 +122,37 @@ export function BotNotes({ bot, card = false }: { bot: BotVersion; card?: boolea
   );
 }
 
-/** One relay service that runs from a bot's copy: its version, the bot's newer one, and that a relay is updated by hand: it has no button. */
+/** Why the app and the relay cannot work together, in a pane; nothing while they can. */
+export function LinkNotice({ warning }: { warning: ReturnType<typeof linkWarning> }) {
+  if (warning === undefined) return null;
+  return (
+    <p className="pd-devices-muted" data-value="link-warning">
+      <WithCommand sentence={warning.text} />
+    </p>
+  );
+}
+
+/** The version of the relay this Mac talks to, as the link knows it. */
+export const RelayVersion = ({ version }: { version: string }) => (
+  <p className="pd-devices-muted" data-value="relay-version">
+    Version {version}
+  </p>
+);
+
+/**
+ * One relay service that runs from a bot's copy: its version, the bot's newer one, and that a relay is updated by hand: it has no
+ * button. `said`: the pane has named that command already.
+ */
 export function RelayRow({
   bot,
   relay,
   known,
+  said = false,
 }: {
   bot: BotVersion;
   relay: BotVersion["relays"][number];
   known: ReadingState;
+  said?: boolean;
 }) {
   return (
     <div className="pd-settings-card pd-surface">
@@ -151,7 +164,7 @@ export function RelayRow({
           Version {relay.version}
           {bot.newer !== undefined && `, ${bot.newer} is out`}
         </p>
-        {bot.newer !== undefined && (
+        {bot.newer !== undefined && !said && (
           <p className="pd-devices-muted">
             <WithCommand sentence={RELAY_BY_HAND} />
           </p>

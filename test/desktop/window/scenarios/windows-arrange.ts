@@ -1,7 +1,7 @@
-import { BrowserWindow, Menu, type MenuItem, screen } from "electron";
+import { type BrowserWindow, Menu, type MenuItem, screen } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -16,13 +16,12 @@ const KEYS = ["01", "02", "03", "04", "05"].map(keyOf);
 export default async function (running: Running) {
   await pairWindows(running);
   const main = running.window;
-  const alive = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
   const open = async (key: string) => {
-    const had = new Set(alive());
+    const since = newWindows();
     const asked: Content = { kind: "thread", channel: ID, thread: key };
     await main.webContents.executeJavaScript(`${opening(asked)}.then(() => true)`);
-    await waitFor("the new window", () => alive().some((window) => !had.has(window)));
-    return alive().find((window) => !had.has(window)) as BrowserWindow;
+    await waitFor("the new window", () => since().length > 0);
+    return since()[0] as BrowserWindow;
   };
   const find = (label: string): MenuItem => {
     const search = (list: MenuItem[]): MenuItem | undefined => {

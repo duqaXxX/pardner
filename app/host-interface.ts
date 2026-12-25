@@ -1259,10 +1259,11 @@ export interface Events {
   "link:gate": "paired" | "starting" | "not-ready"; // what the menu panel needs of the phase
   "link:light": "connected" | "reconnecting" | "unreached" | "other-key" | "ended";
   "link:present": string[] | null; // the bots the relay says are connected; null when not known
-  // `version`: what the relay reported of itself, absent while it is not known; `silent`: the relay did not answer the ask, so it never will until the mark clears
+  // `version`: what the relay reported of itself, absent while it is not known; `minApp`: the oldest app it says it works with, absent with no
+  // version or none declared; `silent`: the relay did not answer the ask, so it never will until the mark clears
   "link:relay": {
     reachable: boolean;
-    relay?: { address: string; key: string; version?: string; silent?: true };
+    relay?: { address: string; key: string; version?: string; minApp?: string; silent?: true };
   };
   "link:devices": DevicesState;
   "link:channels": ChannelsState;

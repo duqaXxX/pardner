@@ -68,7 +68,7 @@ export const IDLE_CLOSE_SECONDS = 3600.0;
 export const LOOPS_BELIEVED_SECONDS = 7 * 24 * 3600.0;
 // How much of a job's prompt `/status` shows.
 export const LOOP_PROMPT_LIMIT = 60;
-// The one hold a thread can have open at once, in the session's waiting set alongside real
+// The one hold a thread can have open at once, in `OwnerRequests`' waiting set alongside real
 // approval ids (`waitingForOwner` and the idle-close timer treat every entry the same).
 export const HOLD_MARKER = "d8-hold";
 // How much of the owner's question a note about a message that was not sent quotes.

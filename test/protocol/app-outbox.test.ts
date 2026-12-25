@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type AppOutbox, Boxes } from "../../src/protocol/app-outbox.ts";
+import { type AppOutbox, Boxes, Outbox } from "../../src/protocol/app-outbox.ts";
 import { KIND_DELETION } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { fill, keyed, message, signedDeletion } from "../relay/world.ts";
@@ -196,4 +196,68 @@ test("deletion 3.1: an item of a deletion is kept with its built bytes, which de
       assert.equal(loaded.re, undefined, label);
     }
   }
+});
+
+test("Outbox.write asks what blocks it only when a change waits, so that nothing is gone over at each call", () => {
+  const boxes = new Boxes();
+  const outbox = new Outbox({ self: fill(2), reading: { deleted: { release: () => {} } }, boxes });
+  const unasked = () => assert.fail("asked with nothing to write");
+  assert.deepEqual(outbox.write(unasked), [], "nothing changed");
+  outbox.setEntry("pending", null);
+  assert.deepEqual(
+    outbox.write(() => true),
+    [],
+    "blocked",
+  );
+  assert.equal(outbox.write(() => false)[0]?.do, "write", "the change still waits");
+  outbox.setEntry("pending", null);
+  assert.deepEqual(outbox.write(unasked), [], "a write is unanswered");
+  outbox.written(false);
+  assert.deepEqual(outbox.write(unasked), [], "a write failed");
+});
+
+/** An `Outbox` over an empty store, with nothing waiting for a write. */
+const empty = () =>
+  new Outbox({ self: fill(2), reading: { deleted: { release: () => {} } }, boxes: new Boxes() });
+
+test("a channel's pending names are dropped and stored, and no write follows when it has none", () => {
+  const outbox = empty();
+  const name = (n: number, of?: Bytes) => ({
+    kind: of ? 13 : 14,
+    channel: of,
+    name: fill(n, 16),
+    content: "{}",
+    setup: false,
+  });
+  outbox.setNames([name(1, channel), name(2, fill(8)), name(3)]);
+  outbox.write(() => false);
+  outbox.written(true);
+  outbox.dropNames(fill(7));
+  assert.deepEqual(
+    outbox.write(() => false),
+    [],
+    "nothing changed",
+  );
+  outbox.dropNames(channel);
+  assert.deepEqual(outbox.boxes.names, [name(2, fill(8)), name(3)]);
+  assert.equal(outbox.write(() => false)[0]?.do, "write");
+});
+
+test("a fault is lifted once, stored and said, and not after a failed write", () => {
+  const outbox = empty();
+  outbox.fault(channel);
+  outbox.write(() => false);
+  outbox.written(true);
+  assert.equal(outbox.unfault(fill(7)), false, "a channel that was not stopped");
+  assert.deepEqual(
+    outbox.write(() => false),
+    [],
+  );
+  assert.equal(outbox.unfault(channel), true);
+  assert.equal(outbox.boxes.faulted(channel), false);
+  assert.equal(outbox.write(() => false)[0]?.do, "write");
+  outbox.fault(channel);
+  outbox.written(false);
+  assert.equal(outbox.unfault(channel), false, "the store still holds it");
+  assert.equal(outbox.boxes.faulted(channel), true);
 });

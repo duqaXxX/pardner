@@ -12,6 +12,7 @@ interface End {
   preview: boolean;
   closes: { id: number; owner: boolean }[];
   heardLeave: boolean;
+  took: number;
 }
 let result: Outcome;
 let live: {
@@ -106,7 +107,11 @@ for (const [way, closes] of [
 test("a page that ends with its tab still runs its `pagehide`: the composer's last text goes to the main process then", () => {
   const end = live.ends["the page leaves"];
   assert.ok(end);
-  assert.equal(end.heardLeave, true, "what the page asked as it left reached the main process");
+  assert.equal(
+    end.heardLeave,
+    true,
+    `what the page asked as it left reached the main process (it went in ${Math.round(end.took)} ms)`,
+  );
   assert.deepEqual(end.leftPages, [], "and no page is left");
 });
 

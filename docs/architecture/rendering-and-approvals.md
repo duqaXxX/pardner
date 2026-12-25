@@ -107,7 +107,7 @@ Notes on the table:
    description, as a subagent's calls show on its line.
 4. A background subagent's own failed request stays out of the reply's text, as a subagent's other
    text does, and there is no card to carry it. The task's `task_ended` event, with status
-   `failed`, gives the agent's end its reason (`ThreadSession.endedLine`, cut at
+   `failed`, gives the agent's end its reason (`TaskBook.endedLine`, cut at
    `constants.FAILURE_LIMIT`): the `output` of its step, or, where the end is text, the words the
    terminal prints, `✗ Agent "<description>" failed: Agent terminated early due to an API error:
    ...`. For a subagent run in the foreground Claude
@@ -224,7 +224,7 @@ hold them yet; the end of a failed or stopped run carries none, and a report it 
 When Claude Code asks for permission, the SDK calls the `canUseTool` callback the back end
 registered. `requests.toRequest` makes a request of the seam of it, a `PermissionRequest` or, for a
 call of `AskUserQuestion` whose input holds questions in the measured shape, a `QuestionRequest`,
-and the session answers it (`ThreadSession.askOwner`). The session posts the request through
+and the session answers it (`OwnerRequests.askOwner`). The session posts the request through
 `ThreadChat.ask` as a message of its own, below the reply, with **Approve** and **Deny** buttons,
 and waits, for as long as it takes. Any failure on the way to an answer is a deny with a message,
 never a rejected callback: the SDK answers a callback that rejects with an error response, which is
@@ -238,7 +238,7 @@ A request names its call (`callId`) only once that call's `call_started` is on t
 (the contract of `RequestHandler`). The back end waits for the records the SDK delivered before it
 asked (`ClaudeSession`'s `canUseTool` runs in line with them) and passes `callId` null for a call the
 translator never started (`Translator.started`); the core then shows the request at once and marks
-nothing. For a named call, `ThreadSession.askOwner` waits until `read` has dispatched the call's
+nothing. For a named call, `OwnerRequests.askOwner` waits until `read` has dispatched the call's
 start, then asks the reply's renderer to mark the line waiting (`TurnRenderer.hold`: a drawn line
 that runs turns `pending` with no `startedAt`; a call that asks before its line is drawn is drawn
 `pending`, through `asked`), posts the request below the line, and on an allow marks the line running
@@ -271,7 +271,7 @@ stream cannot take a card back: while the owner decides, the reply shows nothing
 the request message is the only sign. A call that ends with no answer kept (skipped, denied,
 failed, stopped) writes its card then. The record sits in the reply where the question was asked,
 so what Claude does next shows below it. The
-session hands the answers to the reply itself (`ThreadSession.keepAnswers`,
+session hands the answers to the reply itself (`OwnerRequests.keepAnswers`,
 `TurnRenderer.answered`), keyed by the call id the permission request carries, and then deletes the
 request. When the reply has no line of its own for that call (a question asked inside a subagent
 shows on the subagent's line), the request is rewritten instead, with no buttons, into the same

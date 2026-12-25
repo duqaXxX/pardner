@@ -161,6 +161,27 @@ test(
 );
 
 test(
+  "plan with bypass in a folder whose agent stays in bypass: the start fails and no prompt is sent",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ plan: true, reports: true });
+    agent.native = BYPASS_MODE;
+    agent.answers.set(PLAN_MODE, BYPASS_MODE);
+    agent.answers.set(DEFAULT_MODE, BYPASS_MODE);
+    t.after(() => agent.openGates());
+    const world = await HoldWorld.make(t, { agent });
+    world.useDefaults(BOTH);
+    const { ref } = await world.says("hello");
+    await world.settle();
+    assert.match(world.shown(ref).at(-1) ?? "", /PlanNotSet/);
+    assert.deepEqual(
+      agent.sessions.map((session) => session.prompts.length),
+      [0],
+    );
+  },
+);
+
+test(
   "plan with bypass whose plan is refused: the start fails, nothing waits and no bypass reaches the agent",
   LIMIT,
   async (t) => {

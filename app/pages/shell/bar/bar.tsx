@@ -13,7 +13,7 @@ import "./bar.css";
 
 export interface BarProps {
   light: Light;
-  /** Why the app and the relay cannot work together (`updateBlock({ is: "link" })`), said with the light's word. */
+  /** Why the app and the relay cannot work together (`linkWarning`), said with the light's word. */
   warning?: string;
   search: MainSearch;
   reading: ReadingStore;
@@ -21,7 +21,11 @@ export interface BarProps {
 
 export function Bar({ light, warning, search, reading }: BarProps) {
   const word = lightWord(light);
-  const said = warning === undefined ? word : `${word}. ${warning}`;
+  // A tooltip and a label are plain text, so the backticks of a command go; a word that ends with an ellipsis takes no full stop.
+  const said =
+    warning === undefined
+      ? word
+      : `${word}${word.endsWith("…") ? "" : "."} ${warning.replaceAll("`", "")}`;
   return (
     <div className="pd-bar-row">
       <div className="pd-bar-brand">
@@ -33,7 +37,7 @@ export function Bar({ light, warning, search, reading }: BarProps) {
               className="pd-bar-dot"
               role="img"
               aria-label={said}
-              style={{ background: `var(${lightColour(light)})` }}
+              style={{ background: `var(${lightColour(light, warning !== undefined)})` }}
             />
           </Tooltip>
         </div>

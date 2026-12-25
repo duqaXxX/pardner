@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from "react";
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
+import { WithCommand } from "../shared/components/with-command.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { useNow } from "../shared/now.ts";
 import { activeBots, botLight, type Presence } from "../shared/presence.ts";
@@ -25,7 +26,7 @@ import { model, presence } from "./devices-source.ts";
 import { titleOf } from "./devices-words.ts";
 import { host } from "./host.ts";
 import { useLink, useVersions } from "./source.ts";
-import { BotNotes, RestartQuestion, UpdateButton, WithCommand } from "./updates.tsx";
+import { BotNotes, RestartQuestion, UpdateButton } from "./updates.tsx";
 
 const LIGHTS = { online: "Online", offline: "Offline", unknown: "Unknown" };
 

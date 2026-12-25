@@ -25,7 +25,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { readDeclaration } from "../../src/requires.ts";
+import { DECLARATION_FIELD, readDeclaration } from "../../src/requires.ts";
 import { isNewer } from "../../src/semver.ts";
 import { isRecord } from "../../src/values.ts";
 import {
@@ -171,7 +171,7 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
   const manifestOfTag = json(must("git", ["show", `${tag}:package.json`]), `${tag}'s package.json`);
   if (!isRecord(manifestOfTag) || manifestOfTag.version !== version)
     throw new Error(`${tag}'s package.json does not hold version ${version}`);
-  const declaration = readDeclaration(manifestOfTag.pardner, version);
+  const declaration = readDeclaration(manifestOfTag[DECLARATION_FIELD], version);
   if (declaration.kind === "unknown")
     throw new Error(`${tag}'s pardner.requires declaration does not read`);
   const minimums = declaration.kind === "declared" ? declaration.requires.app : undefined;

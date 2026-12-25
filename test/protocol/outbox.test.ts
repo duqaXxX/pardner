@@ -6,23 +6,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
+import { Deleted } from "../../src/protocol/deleted.ts";
+import { refKey } from "../../src/protocol/device-reader.ts";
 import * as kinds from "../../src/protocol/kinds.ts";
 import {
   decodeMessage,
   MAX_COUNTER,
   type Message,
+  type Reference,
   senderKey,
 } from "../../src/protocol/messages.ts";
 import * as outbox from "../../src/protocol/outbox.ts";
 import {
   build as buildResult,
+  deletionItem,
+  deletionOf,
+  dropCovered,
   dropStarts,
+  KIND_DELETION,
   type OutboxItem,
   queue,
   Run,
   readBack,
   rebuild,
+  stillOwed,
 } from "../../src/protocol/outbox.ts";
+import { platform } from "../relay/support.ts";
+import { keyed, signedDeletion } from "../relay/world.ts";
 import { channel, epochOf, fill, keyOf, opened, Party, Sequence, SIGN } from "./sequence.ts";
 
 /** `build` of a device whose key is in place: the item built, or "rollover". */
@@ -340,4 +350,51 @@ test("G 3.5: an item queued once is appended later as it is, and a blob accepted
   );
   assert.equal(outbox.toPut(rebuild(first)).length, 1, "a rebuilt item keeps what the relay holds");
   assert.equal(outbox.toPut(queued).length, 2, "the item itself is not changed");
+});
+
+/** A deletion of `targets` as an outbox holds it, and the bytes it was made from. */
+function waiting(n: number, targets: Reference[]) {
+  const name = fill(n, 16);
+  const signed = signedDeletion(keyed(), { channel, signerPerson: fill(4), name, targets });
+  return { name, signed, item: deletionItem(name, signed.signed, signed.sig) };
+}
+const plain: OutboxItem = { name: fill(30, 16), kind: 2, content: "{}", files: [] };
+const owner = fill(3);
+const own = (n: number): Reference => ({ device: owner, name: fill(n, 16) });
+
+test("a deletion's item holds its signed bytes, and is the one item a deletion is read from [deletion design 3.1]", () => {
+  const { name, signed, item } = waiting(20, [own(1)]);
+  assert.deepEqual(item, {
+    name,
+    kind: KIND_DELETION,
+    content: "",
+    files: [],
+    built: { signed: signed.signed, signature: signed.sig },
+  });
+  assert.deepEqual(deletionOf(item)?.targets, [own(1)]);
+  assert.equal(deletionOf({ ...item, kind: 2 }), undefined, "a message");
+  assert.equal(deletionOf({ ...item, built: undefined }), undefined, "no bytes");
+  const damaged = { signed: fill(0, 8), signature: signed.sig };
+  assert.equal(deletionOf({ ...item, built: damaged }), undefined, "bytes that are no deletion");
+});
+
+test("a deletion of the device's own read back leaves its outbox, with nothing dropped [deletion design 3.6 point 3]", () => {
+  const deleted = new Deleted(platform, []);
+  const { name, item } = waiting(20, [own(1)]);
+  const read = (signer: Uint8Array, of = name) =>
+    dropCovered(deleted, channel, owner, [item, plain], { signer, name: of });
+  assert.deepEqual(read(owner), { kept: [plain], dropped: [] });
+  assert.deepEqual(read(fill(7)).kept, [item, plain], "another device's, of the same name");
+  assert.deepEqual(read(owner, plain.name).kept, [item, plain], "a message of the name read");
+  assert.deepEqual(dropCovered(deleted, channel, owner, [item, plain]).kept, [item, plain]);
+});
+
+test("what a sweep still owes: no target of a waiting deletion, none asked in this run, nothing where nothing was deleted [deletion design 3.6 point 4]", () => {
+  const owed = [own(1), own(2), own(3)];
+  const deleted = { has: () => true, owed: () => owed };
+  const items = [waiting(20, [own(1)]).item, plain];
+  assert.deepEqual(stillOwed(deleted, channel, items, new Set([refKey(own(2))])), [own(3)]);
+  assert.deepEqual(stillOwed(deleted, channel, [], new Set()), owed);
+  const none = { has: () => false, owed: () => assert.fail("asked of a channel with no deletion") };
+  assert.deepEqual(stillOwed(none, channel, items, new Set()), []);
 });

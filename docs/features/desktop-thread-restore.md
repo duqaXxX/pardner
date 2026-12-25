@@ -3,7 +3,7 @@
 Back to [Features](../features.md).
 
 The thread windows the Electron app saves at a quit and opens again at the next start, and those it opens again when the
-main window comes back after you closed it (`desktop/main/windows-file.ts`, `desktop/main/windows.ts`). The window of a
+main window comes back after you closed it (`desktop/main/windows-file.ts`, `desktop/main/thread-windows.ts`). The window of a
 single thread is described in
 [the thread column](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own), and a window of several threads in
 [thread windows as tabs](desktop-thread-tabs.md).

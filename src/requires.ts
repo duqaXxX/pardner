@@ -17,6 +17,9 @@ export type Declaration =
   | { readonly kind: "none" }
   | { readonly kind: "unknown" };
 
+/** The field of a release's `package.json` that holds its declaration. */
+export const DECLARATION_FIELD = "pardner";
+
 /** More parts than a release names, or minimums for one: a field that holds more is not one of ours. */
 const MOST_ENTRIES = 8;
 const MOST_VERSION = 64;

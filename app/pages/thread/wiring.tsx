@@ -1,9 +1,17 @@
 /**
  * What a page that draws a thread's panel wires around it, for the main window's shell and a thread's own window (#115): the answers on
  * the request cards, the composers, the fetched files, what a click on a file or a path opens, the menus, the note and the reply's
- * window, with the read mark of a thread on screen. Each page brings its own stores, viewer and deletion model.
+ * window, the panel's props that are the same in every window, and the read mark of a thread on screen. Each page brings its own
+ * stores, viewer and deletion model.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { HostApi } from "../../host-interface.ts";
 import { inFrame } from "../composer/view/animation-frame.ts";
 import {
@@ -13,6 +21,7 @@ import {
 } from "../composer/view/composers.ts";
 import { opensComposer } from "../composer/view/expand.ts";
 import type { PartHost } from "../composer/view/field-part.ts";
+import { PlacePending } from "../composer/view/place.tsx";
 import { webField } from "../composer/view/web-field.ts";
 import type { Viewer } from "../panels/viewer/model.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
@@ -30,13 +39,32 @@ import type { ReadingStore } from "../shared/reading/store.ts";
 import { threadStatus } from "../shared/state/control.tsx";
 import { usePresence } from "../shared/use-presence.ts";
 import type { ThreadLink } from "../shell/state.ts";
+import type { Subject } from "../thread-window/state.ts";
 import type { NoteSources } from "./note.tsx";
+import type { ThreadPanel } from "./panel.tsx";
 
 /** What the wiring and the parts it makes ask of the window's host: the main window's answers it, and a thread's through `threadHost`. */
 export type WiringHost = PartHost &
   Menus["host"] &
   NoteSources["host"] &
   Pick<HostApi, "onComposerChanged" | "openWindow" | "fetchFile">;
+
+/** The panel's props that depend on the thread and its place alone, whichever window draws it. */
+type PanelAtPlace = Pick<
+  ComponentProps<typeof ThreadPanel>,
+  | "reading"
+  | "channel"
+  | "thread"
+  | "presence"
+  | "files"
+  | "opens"
+  | "menus"
+  | "notes"
+  | "onOpenReply"
+  | "card"
+  | "stop"
+  | "pending"
+>;
 
 /** The link's state as a page holds it, of which the thread's parts read `ThreadLink`. */
 export interface ThreadLinkStore {
@@ -118,10 +146,24 @@ export function useThreadWiring({
     onDelete: deletions.request,
     status: threadStatus(reading, notes),
   };
+  /** A thread's panel's props at its place: the page adds its own, and the `key`, which React takes from no spread. */
+  const panelOf = (place: Subject): PanelAtPlace => ({
+    reading,
+    channel: place.channel,
+    thread: place.thread,
+    presence,
+    files,
+    opens,
+    menus,
+    notes,
+    onOpenReply: openReply,
+    card,
+    stop: composers.stop,
+    pending: <PlacePending composers={composers} stores={stores} place={place} />,
+  });
 
   return {
     answers,
-    card,
     stores,
     notes,
     composers,
@@ -131,8 +173,12 @@ export function useThreadWiring({
     opens,
     openReply,
     menus,
+    panelOf,
   };
 }
+
+/** What a page's wiring answers. */
+export type Wiring = ReturnType<typeof useThreadWiring>;
 
 /** Marks the thread read while a panel draws it and at each new reply of it, whatever else the window shows (nothing is drawn). */
 export function ReadsDrawn({

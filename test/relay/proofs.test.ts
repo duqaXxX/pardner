@@ -51,6 +51,7 @@ async function relayOf(r: Rig, figures: Partial<typeof FIGURES> = {}, serving = 
     limits,
     log: r.s.log,
     version: "0.17.0",
+    minApp: null,
     serving: serving
       ? {
           seq: r.seq,

@@ -116,7 +116,7 @@ async function promptDuringTheReportTurn(
   assert.ok(r.callId !== null);
   await commandRuns(h, session, r.callId);
   h.clients[0]?.inject(r.notice);
-  await h.until(() => inside(session).tasks.size === 0);
+  await h.until(() => inside(session).book.tasks.size === 0);
   const prompt = await send(h, session, PROMPT);
   const active = inside(session).active;
   assert.ok(active !== null && active.turn === null);
@@ -173,7 +173,7 @@ for (const name of ["at-init", "after-tools"]) {
     const session = h.session();
     await firstTurn(h, session, r);
     play(h, r.notice);
-    await h.until(() => !inside(session).settled.isSet);
+    await h.until(() => !inside(session).reports.settled.isSet);
     h.clients[0]?.inject([...r.head, ...r.rest.slice(0, -1)]);
     await h.until(() => inside(session).active !== null);
     const prompt = await session.submit(PROMPT);
@@ -206,7 +206,9 @@ async function ownTurnFollows(
   await h.until(() => inside(session).active === null);
   assert.ok(!prompt.done.isSet);
   // held across the report's result
-  assert.ok(inside(session).sent.length === 1 && inside(session).sent[0] === prompt);
+  assert.ok(
+    inside(session).prompts.sent.length === 1 && inside(session).prompts.sent[0] === prompt,
+  );
   play(h, r.own);
   await prompt.done.wait();
   await h.until(() => inside(session).active === null);
@@ -229,7 +231,7 @@ for (const name of ["at-init", "after-tools"]) {
       h.clients[0]?.inject(r.head);
       await h.until(() => inside(session).active !== null);
       h.clients[0]?.inject(r.notice);
-      await h.until(() => inside(session).tasks.size === 0);
+      await h.until(() => inside(session).book.tasks.size === 0);
       prompt = await send(h, session, PROMPT);
     } else {
       prompt = await promptDuringTheReportTurn(h, session, r);
@@ -250,7 +252,9 @@ for (const name of ["at-init", "after-tools"]) {
     await firstTurn(h, session, r);
     const prompt = await send(h, session, PROMPT);
     play(h, [...r.notice, ...r.head, ...r.rest]);
-    await h.until(() => inside(session).active === null && inside(session).sent.includes(prompt));
+    await h.until(
+      () => inside(session).active === null && inside(session).prompts.sent.includes(prompt),
+    );
     // The report turn took the prompt's reply, and the prompt's own turn follows.
     await ownTurnFollows(h, session, r, prompt, 3);
   });
@@ -311,7 +315,9 @@ test("a replay naming no sent prompt acknowledges nothing", async (t) => {
   h.clients[0]?.inject(acknowledged(r.rest, "00000000-0000-4000-8000-000000000000"));
   await h.until(() => inside(session).active === null);
   assert.ok(!prompt.done.isSet);
-  assert.ok(inside(session).sent.length === 1 && inside(session).sent[0] === prompt);
+  assert.ok(
+    inside(session).prompts.sent.length === 1 && inside(session).prompts.sent[0] === prompt,
+  );
   assert.ok(!said(h).includes(texts.named(texts.TAKEN_INTO_REPLY_ONE, NAMES)));
   play(h, r.own);
   await prompt.done.wait();
@@ -328,7 +334,7 @@ test("a prompt taken in when the client ends is noted as taken, not as unsent", 
   h.clients[0]?.inject([END_OF_STREAM]);
   await prompt.done.wait();
   await h.until(() => !session.busy);
-  assert.equal(inside(session).sent.length, 0);
+  assert.equal(inside(session).prompts.sent.length, 0);
   // The agent had the prompt: the note of a taken prompt, never the not-sent one.
   assert.ok(said(h).includes(texts.named(texts.TAKEN_INTO_REPLY_ONE, NAMES)));
   assert.ok(!said(h).includes("was not sent"));
@@ -551,7 +557,7 @@ test("the recorded crossing gives the prompt and the report a reply each", async
   await prompt.done.wait();
   h.clients[0]?.inject(c.report);
   await h.until(
-    () => said(h).includes("REPORTED") && session.idle && inside(session).settled.isSet,
+    () => said(h).includes("REPORTED") && session.idle && inside(session).reports.settled.isSet,
   );
   assert.deepEqual(misrouted(warnings), []);
   assert.notEqual(replyWith(h, "PINEAPPLE"), replyWith(h, "REPORTED"));
@@ -567,16 +573,16 @@ test("a prompt s turn that comes while a report is awaited goes to its own reply
   const prompt = await send(h, session, PROMPT);
   h.clients[0]?.inject(c.notice);
   await h.sleep(0.05);
-  inside(session).expectInjectedTurn();
+  inside(session).reports.expectInjectedTurn();
   play(h, c.own);
   await prompt.done.wait();
   assert.deepEqual(misrouted(warnings), []);
   assert.ok(h.bodies().at(-1)?.includes("PINEAPPLE") && !h.bodies().at(-1)?.includes("STARTED"));
   // The report is awaited again, and lands apart from the prompt's answer.
-  assert.ok(inside(session).injectedExpected && !inside(session).settled.isSet);
+  assert.ok(inside(session).reports.injectedExpected && !inside(session).reports.settled.isSet);
   h.clients[0]?.inject(c.report);
   await h.until(
-    () => said(h).includes("REPORTED") && session.idle && inside(session).settled.isSet,
+    () => said(h).includes("REPORTED") && session.idle && inside(session).reports.settled.isSet,
   );
   assert.deepEqual(misrouted(warnings), []);
   assert.notEqual(replyWith(h, "PINEAPPLE"), replyWith(h, "REPORTED"));
@@ -592,13 +598,13 @@ test("a report turn that starts while a prompt waits does not take its reply", a
   const prompt = await send(h, session, PROMPT);
   h.clients[0]?.inject(c.notice);
   await h.sleep(0.05);
-  assert.ok(!inside(session).injectedExpected);
+  assert.ok(!inside(session).reports.injectedExpected);
   h.clients[0]?.inject(c.report);
   await h.until(() => inside(session).active === null && said(h).includes("REPORTED"));
   assert.ok(!prompt.done.isSet);
   play(h, c.own);
   await prompt.done.wait();
-  await h.until(() => session.idle && inside(session).settled.isSet);
+  await h.until(() => session.idle && inside(session).reports.settled.isSet);
   assert.deepEqual(misrouted(warnings), []);
   assert.notEqual(replyWith(h, "PINEAPPLE"), replyWith(h, "REPORTED"));
 });
@@ -615,8 +621,8 @@ test("a report turn is not read as the output of an effort command that waits", 
   h.clients[0]?.inject(c.notice);
   await h.sleep(0.05);
   h.clients[0]?.inject(withResult(c.report, "Set effort level to low (this session only): Quick"));
-  await h.until(() => inside(session).active === null && inside(session).settled.isSet);
-  assert.equal(inside(session).effortSetting, null);
+  await h.until(() => inside(session).active === null && inside(session).reports.settled.isSet);
+  assert.equal(inside(session).meter.effortSetting, null);
 });
 
 test("an effort command s output is read in a turn guessed to be a report", async (t) => {
@@ -626,11 +632,11 @@ test("an effort command s output is read in a turn guessed to be a report", asyn
   const h = memoryHarnessFor(t)({});
   const session = h.session();
   const command = await send(h, session, "/effort high");
-  inside(session).injectedExpected = true;
+  inside(session).reports.expectInjectedTurn();
   const output = "Set effort level to high (this session only): Comprehensive";
   h.clients[0]?.inject(withResult(sdkMessages("usage"), output, "effort"));
   await command.done.wait();
-  assert.equal(inside(session).effortSetting, "high");
+  assert.equal(inside(session).meter.effortSetting, "high");
 });
 
 test("a turn with no replay and no notification waiting is the prompt s", async (t) => {
@@ -686,7 +692,7 @@ test("two prompts sent during a turn's last words: one is announced, the other t
   await Promise.all([first.done.wait(), bravo.done.wait(), charlie.done.wait()]);
   await h.until(() => inside(session).active === null);
   assertNothingRuns(h, session);
-  assert.equal(inside(session).sent.length, 0);
+  assert.equal(inside(session).prompts.sent.length, 0);
   // CHARLIE was taken into BRAVO's turn: that reply says so once, and BRAVO has its own reply.
   assert.equal(count(said(h), texts.named(texts.TAKEN_INTO_REPLY_ONE, NAMES)), 1);
   assert.equal(replyCount(h), 2);
@@ -710,9 +716,13 @@ test("a report turn that ends as the owner's takes the prompt in and answers it"
   h.clients[0]?.inject(acknowledged(owned, prompt.uuid));
   await prompt.done.wait();
   await h.until(() => inside(session).active === null);
-  assert.deepEqual(inside(session).sent, [later], "the later prompt still waits for its turn");
+  assert.deepEqual(
+    inside(session).prompts.sent,
+    [later],
+    "the later prompt still waits for its turn",
+  );
   assert.ok(!later.done.isSet);
-  assert.equal(inside(session).injectedExpected, false);
+  assert.equal(inside(session).reports.injectedExpected, false);
 });
 
 test("an agent-started turn guessed as the prompt's, prompt replayed inside, ends as the prompt's", async (t) => {
@@ -744,9 +754,9 @@ test("a command waiting on an owed report, then /stop, starts no new process", a
   play(h, m.slice(0, first + 1));
   await turn.done.wait();
   h.clients[0]?.inject(m.slice(first + 1, report));
-  await h.until(() => inside(session).injectedExpected === true);
+  await h.until(() => inside(session).reports.injectedExpected === true);
   const command = await session.submit("/context");
-  await h.until(() => inside(session).taken === command);
+  await h.until(() => inside(session).prompts.taken === command);
   await session.stop();
   await command.done.wait();
   for (let round = 0; round < 30; round += 1) await new Promise((r) => setImmediate(r));

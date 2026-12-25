@@ -31,7 +31,10 @@ test("the dot says each state in words", () => {
 
 test("each state has its sidebar colour, a token of both themes", () => {
   const [on, wait, off] = ["on", "wait", "off"].map((name) => `--color-side-light-${name}`);
-  assert.deepEqual(LIGHTS.map(lightColour), [on, wait, off, off, off]);
+  const colours = (warned: boolean) => LIGHTS.map((light) => lightColour(light, warned));
+  assert.deepEqual(colours(false), [on, wait, off, off, off]);
+  // With a warning of the app and the relay, only the connected dot changes: it takes the waiting colour.
+  assert.deepEqual(colours(true), [wait, wait, off, off, off]);
   const tokens = readFileSync(
     new URL("../../../app/pages/shared/tokens.css", import.meta.url),
     "utf8",

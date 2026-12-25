@@ -301,10 +301,17 @@ h2.phone-section {
   line-height: 16px;
 }
 
-.phone-empty {
+.phone-empty,
+.phone-warning {
   margin: 4px;
   color: var(--color-side-muted);
   font-size: 14px;
+}
+
+/* Why the app and the relay cannot work together, right under the name. */
+.phone-warning {
+  margin: -6px 4px 14px;
+  overflow-wrap: anywhere;
 }
 
 /* A session's mark: the dot of a request, the spinner of a turn, the dot of a reply not read. */

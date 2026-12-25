@@ -300,7 +300,7 @@ test("a restart with a queued message ends the running reply with its note", asy
   const free = await inside(session).connectLock.acquire();
   await session.submit("second question");
   await session.submit("third question");
-  await h.until(() => inside(session).taken !== null);
+  await h.until(() => inside(session).prompts.taken !== null);
   await session.dropQueued({ error: true });
   session.draining = true; // as a restart's drain: the worker drops the one it holds, too
   free();
@@ -565,7 +565,7 @@ test("a crossed owner query is answered in the reply it landed in", async (t) =>
   const session = h.session();
   const owner = await session.submit("what happened");
   await h.until(() => h.clients.length > 0 && h.clients.at(-1)?.queries.join() === "what happened");
-  inside(session).expectInjectedTurn();
+  inside(session).reports.expectInjectedTurn();
   h.clients[0]?.inject(splitTurns(sdkMessages("tools"))[0] ?? []);
   await owner.done.wait();
   assert.equal(replyCount(h), 1);
@@ -592,14 +592,15 @@ test("a crossed owner query leaves the turn-end message off while the task it cr
   const h = harness(t, [{ turns: [first] }]);
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  const holder = inside(session).taskReplies.get(taskId);
+  const holder = inside(session).reports.taskReplies.get(taskId);
   assert.ok(holder !== undefined);
   const carrier = holder.sink;
   const owner = await session.submit("next");
   await h.until(() => h.clients[0]?.queries.join() === "start it,next");
   assert.ok(carrier !== owner.sink);
-  inside(session).injectedExpected = true; // a report was expected too: the guess that goes wrong
-  inside(session).ended = [[taskId, { text: "✓ the task ended", card: null }]];
+  inside(session).reports.expectInjectedTurn(); // a report was expected too: the guess that goes wrong
+  // Set as a field: no method of the part tells an end while a prompt is owed.
+  inside(session).reports.ended = [[taskId, { text: "✓ the task ended", card: null }]];
   h.clients[0]?.inject(splitTurns(sdkMessages("tools"))[0] ?? []);
   await owner.done.wait();
   assert.ok(written(h).at(-1)?.startsWith("✓ the task ended"));

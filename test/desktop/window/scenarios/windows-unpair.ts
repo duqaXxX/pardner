@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Held, Phase } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { appWindows } from "../app-windows.ts";
+import { appWindows, newWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
 import { draftOf, typed } from "../drafts.ts";
 import { pageOf } from "../thread-views.ts";
@@ -42,9 +42,9 @@ export default async function (running: Running) {
     running.linkProcess()?.emit("message", { is: "event", event: "link:phase", payload });
 
   const open = async (script: string) => {
-    const had = new Set(all());
+    const since = newWindows();
     await page(`${script}.then(() => true)`);
-    return all().filter((window) => !had.has(window));
+    return since();
   };
   const ask = (kind: keyof typeof CONTENT) => open(opening(CONTENT[kind]));
   const kinds = () =>

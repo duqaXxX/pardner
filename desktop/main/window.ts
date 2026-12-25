@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { BrowserWindow, nativeTheme, WebContentsView } from "electron";
+import { BrowserWindow, type Display, nativeTheme, screen, WebContentsView } from "electron";
 import { type Content, WINDOWS, type WindowKind } from "../../app/host-interface.ts";
 import type { Router } from "../../app/main/router.ts";
 import { GROUND } from "./ground.ts";
+import { cascadeFrom, heightIn, placeIn } from "./os/window-place.ts";
 import { STRIP } from "./tab-groups.ts";
 
 /** The page's process (design 4.1, layer 4). `webSecurity` and `nodeIntegration` keep their safe defaults. */
@@ -99,6 +100,56 @@ export function createWindow(options: {
   if (!hidden && kind !== "menu-panel") window.once("ready-to-show", () => window.show());
   const url = `${WINDOWS[kind].origin}/`;
   return { window, loaded: window.loadURL(url) };
+}
+
+/** Shows `window` to the owner: out of the Dock, in front, with the keys. A test run keeps it hidden. */
+export function raise(window: BrowserWindow, hidden: boolean): void {
+  if (window.isMinimized()) window.restore();
+  if (!hidden) window.show();
+  window.focus();
+}
+
+/** Whether `window` is there and on screen: neither gone nor minimised. */
+export const onScreen = (window: BrowserWindow | undefined): window is BrowserWindow =>
+  window !== undefined && !window.isDestroyed() && !window.isMinimized();
+
+/** The screen of the window a new one is placed by: none with no such window, or with one that is gone or minimised. */
+export const displayOf = (anchor: BrowserWindow | undefined): Display | undefined =>
+  onScreen(anchor) ? screen.getDisplayMatching(anchor.getBounds()) : undefined;
+
+/**
+ * Places a new window of `kind` on the screen `on` (P10 design 4.10): centred, New issue under the top, cut to a screen it is taller
+ * than, and beside `prior`, the newest one of its kind, when that stands on the same screen. With no screen the system places it,
+ * unless there is one to stand beside.
+ */
+export function placeWindow(
+  window: BrowserWindow,
+  kind: WindowKind,
+  on: Display | undefined,
+  prior: BrowserWindow | undefined,
+): void {
+  const size = window.getSize() as [number, number];
+  const spec = WINDOWS[kind];
+  if (on !== undefined && "least" in spec) {
+    // Opened taller than its screen, its foot would be out of reach.
+    const height = heightIn(on.workArea, size[1], spec.least.height);
+    if (height !== size[1]) {
+      window.setSize(size[0], height);
+      size[1] = height;
+    }
+  }
+  if (prior !== undefined && !prior.isDestroyed()) {
+    const bounds = prior.getBounds();
+    const beside = screen.getDisplayMatching(bounds);
+    if (on === undefined || on.id === beside.id) {
+      const { x, y } = cascadeFrom(bounds, size, beside.workArea);
+      window.setPosition(x, y);
+      return;
+    }
+  }
+  if (on === undefined) return;
+  const { x, y } = placeIn(on.workArea, size, kind === "issue" ? "top" : "centred");
+  window.setPosition(x, y);
 }
 
 /**

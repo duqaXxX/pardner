@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import type { Capabilities } from "../../../src/agent/seam.ts";
-import { ThreadSession } from "../../../src/core/sessions/session.ts";
+import { TaskBook } from "../../../src/core/sessions/task-book.ts";
 import {
   hold,
   PLAIN_CAPABILITIES,
@@ -26,7 +26,7 @@ class Background extends PlainAgent {
 
 test("a chat with no list of what still runs is built none, and the activity line still follows the tasks", async (t: TestContext) => {
   const list = t.mock.method(
-    ThreadSession.prototype as unknown as { runningList(): unknown },
+    TaskBook.prototype as unknown as { runningList(): unknown },
     "runningList",
   );
   const agent = new Background();
@@ -48,9 +48,8 @@ test("a chat with no list of what still runs is built none, and the activity lin
   });
   await settle();
   // Only the list reads these: with no list nothing is recorded in them.
-  const kept = session as unknown as {
-    agentCalls: Map<string, string>;
-    steps: Map<string, unknown>;
+  const { book: kept } = session as unknown as {
+    book: { agentCalls: Map<string, string>; steps: Map<string, unknown> };
   };
   assert.deepEqual([kept.agentCalls.size, kept.steps.size], [0, 0]);
   plain.release();

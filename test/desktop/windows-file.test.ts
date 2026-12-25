@@ -175,7 +175,7 @@ function rig(
       log.push("remove");
     },
   };
-  // The list of the main window's close, which `snapshot` gives while it is kept, as `windows.ts` does.
+  // The list of the main window's close, which `snapshot` gives while it is kept, as `thread-windows.ts` does.
   let closed: SavedHost[] | undefined;
   const keeper = keepThreadWindows({
     file,
@@ -588,7 +588,7 @@ test("the end of a pairing drops the question of a main window made before it: a
   r.keeper.pairing(false);
   given.give(false);
   await settled();
-  // The rig keeps the list, which `windows.ts` drops at the end of the pairing too: the keeper alone does not ask.
+  // The rig keeps the list, which `thread-windows.ts` drops at the end of the pairing too: the keeper alone does not ask.
   r.keeper.pairing(true);
   await settled();
   assert.deepEqual(r.asked, [1]);

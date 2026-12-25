@@ -1,11 +1,8 @@
-import { BrowserWindow } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { newWindows } from "../app-windows.ts";
 import { CONTENT, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
-
-const ids = () => new Set(BrowserWindow.getAllWindows().map((w) => w.id));
-const others = (had: Set<number>) => BrowserWindow.getAllWindows().filter((w) => !had.has(w.id));
 
 /** Asks for the reply windows from the main window's page, and says which windows each ask made or raised. */
 export default async function (running: Running) {
@@ -14,9 +11,9 @@ export default async function (running: Running) {
   const run = (script: string) => main.webContents.executeJavaScript(`${script}.then(() => true)`);
   const reply = (title: string, output: string): Content => ({ kind: "reply", title, output });
   const made = async (script: string) => {
-    const had = ids();
+    const since = newWindows();
     await run(script);
-    return others(had);
+    return since();
   };
 
   // The same reply asked twice at once, so that the second comes while the first loads.

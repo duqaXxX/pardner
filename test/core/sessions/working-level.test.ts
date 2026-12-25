@@ -19,6 +19,7 @@ import {
 import { settledTurn } from "../../support/settle.ts";
 import { settle, taskEnded, taskStarted } from "../../support/task-events.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
+import { turnEnd } from "./tasking-world.ts";
 
 const SAYS: Partial<Capabilities> = {
   promptDuringTurn: true,
@@ -66,18 +67,6 @@ const started = (taskId: string): SessionEvent =>
 
 const ended = (taskId: string): SessionEvent =>
   taskEnded(taskId, { summary: "done", foldNamed: true });
-
-const turnEnd = (session: PlainSession, words: string | null): SessionEvent => ({
-  type: "turn_ended",
-  sessionId: session.id,
-  startedBy: "agent",
-  finalText: words,
-  ending: "done",
-  steps: words === null ? 0 : 1,
-  answers: [],
-  tokens: {},
-  cost: null,
-});
 
 /** The first events of a turn the agent starts by itself and that says something. */
 const opening: readonly SessionEvent[] = [
@@ -394,8 +383,8 @@ test("Stop with a turn running stops the tasks of the set the core never saw sta
 /** Holds the write of the task's end once its line changed and before the chat has answered. */
 function holdEnd(session: ThreadSession) {
   type Holder = { feed(event: SessionEvent): Promise<unknown> };
-  const inside = session as unknown as { taskReplies: Map<string, Holder> };
-  const [holder] = [...inside.taskReplies.values()];
+  const inside = session as unknown as { reports: { taskReplies: Map<string, Holder> } };
+  const [holder] = [...inside.reports.taskReplies.values()];
   assert.ok(holder, "a reply holds the task");
   const real = holder.feed.bind(holder);
   let open: () => void = () => {};
@@ -462,4 +451,14 @@ test("a set said by an agent that declares none is not read", async (t) => {
   await r.finish();
   await r.says(live("task-1"));
   assert.equal(r.session.workingAside, false);
+});
+
+// The report is expected before the chat hears that the task no longer runs: the running list is
+// shown after the wait for it begins.
+test("the end of a task a reply holds is never told as rest, for the report to come", async (t) => {
+  const r = await working(t, new Pairing());
+  r.told.length = 0;
+  await r.says(ended("task-1"));
+  assert.ok(!r.told.includes(false), JSON.stringify(r.told));
+  assert.equal(r.session.workingAside, true);
 });

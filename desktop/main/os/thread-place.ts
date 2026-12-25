@@ -1,6 +1,6 @@
 /**
  * Where thread windows go (#571): a new one opens at the size and on the screen of the thread window the owner focused last, or of the
- * one that closed last (point 2); a zoomed or near-full-size one used last gives its screen alone and one closed last gives nothing, and `Arrange Thread Windows` tiles the open ones (point 4). On rectangles alone; `windows.ts` reads
+ * one that closed last (point 2); a zoomed or near-full-size one used last gives its screen alone and one closed last gives nothing, and `Arrange Thread Windows` tiles the open ones (point 4). On rectangles alone; `thread-windows.ts` reads
  * the windows and the screens.
  */
 import type { Rectangle } from "electron";

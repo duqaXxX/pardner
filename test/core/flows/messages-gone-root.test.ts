@@ -169,13 +169,7 @@ async function stuckModelCommand(t: TestContext) {
   });
   await world.settle();
   assert.deepEqual(agent.recorded.at(-1)?.models, ["big"], "the model command runs");
-  const process = agent.sessions[0];
-  assert.ok(process !== undefined);
-  const interrupt = process.interrupt.bind(process);
-  process.interrupt = async () => {
-    gate.set();
-    await interrupt();
-  };
+  agent.beforeInterrupt = () => gate.set();
   return { world, ref, sending, gate };
 }
 

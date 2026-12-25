@@ -9,13 +9,16 @@ import { shownInProse } from "../shared/markdown/marks.ts";
 import { shownBot } from "../shared/reading/naming.ts";
 import { useReadingState } from "../shared/reading/use-reading.ts";
 import { NO_RELAY } from "../shared/sentences.ts";
+import { linkWarning } from "../updates/together.ts";
 import { appUpdateView, appVersionWord, versionWord } from "../updates/view.ts";
 import { Pane } from "./pane.tsx";
 import { reading, updateApp, useLink, useVersions } from "./source.ts";
 import {
   BotNotes,
   botsByName,
+  LinkNotice,
   RelayRow,
+  RelayVersion,
   RestartQuestion,
   relaysOf,
   UpdateButton,
@@ -42,6 +45,7 @@ export function AboutPane() {
             {versions === undefined ? "unknown" : (appVersionWord(versions) ?? "unknown")}
           </span>
         </div>
+        <LinkNotice warning={linkWarning(relay)} />
         {own !== undefined && (
           <div className="pd-settings-card pd-surface">
             <div className="pd-devices-info">
@@ -85,7 +89,13 @@ export function AboutPane() {
       </div>
       <div className="pd-settings-field">
         <h3>Relays</h3>
-        {relays.length === 0 && <p className="pd-settings-note">{NO_RELAY}</p>}
+        {relays.length === 0 &&
+          // With no row the link may still know the version: to say none is known would deny the version a warning above names.
+          (relay?.version === undefined ? (
+            <p className="pd-settings-note">{NO_RELAY}</p>
+          ) : (
+            <RelayVersion version={relay.version} />
+          ))}
         {relays.map(({ bot, relay }) => (
           <RelayRow key={`${bot.bot} ${relay.name}`} bot={bot} relay={relay} known={known} />
         ))}

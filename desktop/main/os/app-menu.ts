@@ -168,7 +168,7 @@ export function createAppMenu(options: {
         submenu: [
           { role: "minimize" },
           { role: "zoom" },
-          // On by the count of windows alone, which changes only as one opens or closes: the press decides what fits (`windows.ts`).
+          // On by the count of windows alone, which changes only as one opens or closes: the press decides what fits (`thread-windows.ts`).
           {
             label: "Arrange Thread Windows",
             enabled: state.threadWindows >= 2 && state.threadWindows <= 4,

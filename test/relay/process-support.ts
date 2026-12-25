@@ -41,14 +41,17 @@ export async function init(dir: string, spawn: typeof run = run) {
   return { key: Buffer.from(key, "hex"), secret: Buffer.from(secret, "hex") };
 }
 
-export async function portOf(c: ReturnType<typeof watch>) {
+/** The port a relay says it listens on, in the `log` read again until it does. */
+export async function listeningOn(log: () => string) {
   for (let i = 0; i < 400; i++) {
-    const port = Number(/listening on port (\d+)/.exec(c.err())?.[1] ?? 0);
+    const port = Number(/listening on port (\d+)/.exec(log())?.[1] ?? 0);
     if (port !== 0) return port;
     await wait(50);
   }
-  throw new Error(c.err());
+  throw new Error(log());
 }
+
+export const portOf = (c: ReturnType<typeof watch>) => listeningOn(c.err);
 
 export type Alice = ReturnType<typeof person>;
 

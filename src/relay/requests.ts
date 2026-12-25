@@ -46,6 +46,8 @@ export interface RequestsDeps {
   presence: Presence;
   /** The version this start read (relay version design 4, A3), or null: `about` is then closed with no answer. */
   version: string | null;
+  /** The oldest app this release works with (#705), or null: no `min-app-is` is then sent. */
+  minApp: string | null;
   /** The relay says nothing more: it is deciding to fail closed, has failed closed, or stopped. */
   silent: () => boolean;
   /** The devices a completed round removed: their connections are told and closed (6.1). */
@@ -119,6 +121,8 @@ export class Requests {
     // The connection's own reset is on the sequence: the key it replaced is no reason to refuse its log.
     let resetPlaced = false;
     let logged = false;
+    // How many `about`s this connection was answered (#705).
+    let abouts = 0;
     let follow: Follow | undefined;
     let watching: Watching | undefined;
     // An answer is built once its ticket is on disk and the socket has room, after rule 11 looked at
@@ -267,14 +271,19 @@ export class Requests {
       } else if (kind === "active" && f.type === "about") {
         // As a `watch`: a device removed in memory is told at its removal's round, and only an app asks (relay version design 4, A1).
         if (removed()) return true;
-        const { version } = this.#d;
+        const { version, minApp } = this.#d;
         if (version === null || !this.#d.presence.isApp(conn.device)) {
           peer.close();
           return false;
         }
+        // An app that asks a second time also reads `min-app-is`: one that asks once, as every app
+        // before #705, is sent no frame it cannot read (the model's `min app (#705), N1`).
+        const asksMinimum = ++abouts > 1;
         // Through the answers, so that backpressure and the waiting pause bound a flood (A2); a second `about` is answered again.
         answer(Promise.resolve(version), (v) => {
-          if (!removed()) out.send({ type: "about-is", version: v });
+          if (removed()) return;
+          out.send({ type: "about-is", version: v });
+          if (asksMinimum && minApp !== null) out.send({ type: "min-app-is", version: minApp });
         });
       } else if (kind === "active" && f.type === "get") {
         const get = f;

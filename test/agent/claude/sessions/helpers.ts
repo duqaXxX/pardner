@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import type { AgentSession, PromptContent } from "../../../../src/agent/seam.ts";
+import type { AgentSession, PromptContent, SessionEvent } from "../../../../src/agent/seam.ts";
 import type {
   Activity,
   Reply,
@@ -16,7 +16,9 @@ import type {
 } from "../../../../src/chat/seam.ts";
 import type { TurnRenderer } from "../../../../src/core/reply/renderer.ts";
 import type { Approvals } from "../../../../src/core/requests.ts";
-import { logger, ThreadSession } from "../../../../src/core/sessions/session.ts";
+import { logger } from "../../../../src/core/sessions/place.ts";
+import { ReportWait } from "../../../../src/core/sessions/report-wait.ts";
+import type { ThreadSession } from "../../../../src/core/sessions/session.ts";
 import type { Event, Mutex, Task } from "../../../../src/core/sessions/tasks.ts";
 import type { ActiveTurn, Turn } from "../../../../src/core/sessions/turn.ts";
 import { FIXTURES, type JsonObject } from "../../../support/fixtures.ts";
@@ -31,59 +33,69 @@ import {
   splitTurns,
 } from "../../../support/sessions.ts";
 
-/** A session's private state, by the names the class gives it. */
+/** A session's private state, by the names the class gives it, those of a part under the part. */
 export interface Inside {
+  meter: { effortSetting: string | null; closingContext: unknown; refreshUsage(): void };
+  prompts: { taken: Turn | null; sent: Turn[]; sentTurns: Turn[] };
   client: AgentSession | null;
   active: ActiveTurn | null;
-  taken: Turn | null;
-  sent: Turn[];
-  held: unknown[];
-  taskReplies: Map<string, TurnRenderer>;
-  tasks: Map<string, readonly [string, string]>;
-  agentCalls: Map<string, string>;
-  steps: Map<string, unknown>;
-  ended: Array<readonly [string, { readonly text: string; readonly card: unknown }]>;
-  opening: Array<readonly [string, { readonly text: string; readonly card: unknown }]> | null;
-  unreported: Map<string, number>;
-  stopped: Set<string>;
+  reports: {
+    readonly reporting: boolean;
+    held: unknown[];
+    taskReplies: Map<string, TurnRenderer>;
+    ended: Array<readonly [string, { readonly text: string; readonly card: unknown }]>;
+    opening: Array<readonly [string, { readonly text: string; readonly card: unknown }]> | null;
+    unreported: Map<string, number>;
+    stopped: Set<string>;
+    settled: Event;
+    injectedExpected: boolean;
+    notificationWaits: boolean;
+    reportDue: boolean;
+    expiry: Task | null;
+    expiring: Set<Task>;
+    runningTaskIds(): string[];
+    runningReplies(): ReadonlyMap<string, TurnRenderer>;
+    showRunning(): void;
+    sweepClosedOut(
+      signal?: AbortSignal,
+      options?: { readonly unreported?: boolean },
+    ): Promise<void>;
+    stopTaskReplies(): Promise<void>;
+    expectInjectedTurn(): void;
+    endTask(event: SessionEvent, facts: { stopped: boolean; waiting: boolean }): unknown;
+  };
+  book: {
+    tasks: Map<string, readonly [string, string]>;
+    agentCalls: Map<string, string>;
+    steps: Map<string, unknown>;
+    runningList(shown: ReadonlyMap<string, TurnRenderer>): RunningList | null;
+  };
   unlanded: Set<Reply>;
-  waiting: Set<string>;
-  settled: Event;
-  effortSetting: string | null;
-  injectedExpected: boolean;
-  notificationWaits: boolean;
-  reportDue: boolean;
   errorStanding: boolean;
   interrupting: boolean;
   compacting: boolean;
-  expiry: Task | null;
   idleExpiry: Task | null;
   worker: Task | null;
   reader: Task | null;
-  expiring: Set<Task>;
   connectLock: Mutex;
   replyOf: WeakMap<TurnRenderer, Reply>;
   whoseTurn(worded: boolean): Turn | null;
-  expectInjectedTurn(): void;
-  refreshUsage(): void;
-  expireInjectedTurn(signal: AbortSignal): Promise<void>;
-  sweepClosedOut(signal?: AbortSignal, options?: { readonly unreported?: boolean }): Promise<void>;
-  stopTaskReplies(): Promise<void>;
   dropClient(): Promise<void>;
   abandon(line: string, options?: object): Promise<boolean>;
   awaitLanding(reply: Reply): Promise<void>;
   idleTimerCheck(): void;
   reactDoneIfIdle(signal?: AbortSignal): Promise<void>;
-  threadLine(): readonly [string, string];
-  runningTaskIds(): string[];
-  runningList(): RunningList | null;
-  showRunning(): void;
   feedEndNotes(renderer: TurnRenderer): Promise<void>;
-  readonly turnEndOwed: boolean;
 }
 
 export function inside(session: ThreadSession): Inside {
   return session as unknown as Inside;
+}
+
+/** The list of what still runs, as the session would draw it now. */
+export function runningList(session: ThreadSession): RunningList | null {
+  const at = inside(session);
+  return at.book.runningList(at.reports.runningReplies());
 }
 
 /** The ids of the requests waiting for the owner. */
@@ -337,7 +349,7 @@ export async function commandRuns(
 
 export function assertNothingRuns(h: Harness, session: ThreadSession): void {
   assert.equal(session.busy, false);
-  assert.equal(inside(session).sent.length, 0);
+  assert.equal(inside(session).prompts.sent.length, 0);
   assert.equal(session.restartReady, true);
   assert.equal(session.restartHold, "");
   assert.deepEqual(h.manager.restartHolds(), []);
@@ -478,9 +490,8 @@ export function stoppedEnd(notice: readonly Item[]): Item[] {
  */
 export function expectedTurns(t: TestContext): { entered: number } {
   const counted = { entered: 0 };
-  const prototype = ThreadSession.prototype as unknown as { expectInjectedTurn(): void };
-  const original = prototype.expectInjectedTurn;
-  t.mock.method(prototype, "expectInjectedTurn", function (this: ThreadSession) {
+  const original = ReportWait.prototype.expectInjectedTurn;
+  t.mock.method(ReportWait.prototype, "expectInjectedTurn", function (this: ReportWait) {
     counted.entered += 1;
     original.call(this);
   });

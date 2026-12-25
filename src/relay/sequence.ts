@@ -18,7 +18,7 @@ import {
 } from "../protocol/deletion.ts";
 import {
   checkDeviceEntry,
-  currentRecovery,
+  currentRecoveryId,
   type DeviceKeys,
   decodeDeviceEntry,
   foldLog,
@@ -419,8 +419,7 @@ export class Sequence {
     const log = this.devices.get(key);
     if (!log || !this.#at.has(key)) return null;
     const on = this.#entriesBefore(key, this.#journal.durable);
-    const recovery = currentRecovery(this.#platform, log.slice(0, on));
-    return recovery && recoveryKeyId(this.#platform, recovery.signing, recovery.receiving);
+    return currentRecoveryId(this.#platform, log.slice(0, on));
   }
 
   /**

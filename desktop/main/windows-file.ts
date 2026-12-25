@@ -4,6 +4,7 @@
  * (invariant 3), and is the app's own state on this Mac.
  */
 import { readFile, rm } from "node:fs/promises";
+import { placeKey } from "../../app/composer-rules.ts";
 import { type DetachedThread, detachedThread } from "../../app/host-interface.ts";
 import { int, list, object } from "../../app/shape.ts";
 import { serial } from "../../src/serial.ts";
@@ -45,8 +46,8 @@ function parsed(stored: unknown): SavedHost[] | undefined {
   const kept: SavedHost[] = [];
   for (const { bounds, shown, tabs } of first) {
     // A thread in two windows would be one thread in two views: the second is dropped.
-    const once = tabs.filter(({ channel, thread }) => {
-      const key = JSON.stringify([channel, thread]);
+    const once = tabs.filter((tab) => {
+      const key = placeKey(tab);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -103,7 +104,10 @@ export function createWindowsFile(file: string): WindowsFile {
 export function keepThreadWindows(deps: {
   file: WindowsFile;
   windows: {
-    /** The thread windows a quit keeps, each with a tab at least: those open, or those the main window's close took (`windows.ts`). */
+    /**
+     * The thread windows a quit keeps, each with a tab at least: those open, or those the main window's close took
+     * (`thread-windows.ts`).
+     */
     snapshot(): SavedHost[];
     /** The thread windows the owner's last close of the main window with some open took, while they are kept for the quit; none else. */
     closed(): SavedHost[];

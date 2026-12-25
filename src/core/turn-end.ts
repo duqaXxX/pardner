@@ -1,6 +1,6 @@
 /** What the turn-end message and `/status` say about a session as data: git state, usage limits, tokens and the fields. */
 import { spawn } from "node:child_process";
-import type { AgentAccount, ModelTokens, Repository } from "../agent/seam.ts";
+import type { AgentAccount, AgentBackend, ModelTokens, Repository } from "../agent/seam.ts";
 import type { TurnEndFields, UsageLimit } from "../chat/seam.ts";
 import { getLogger } from "../log.ts";
 import { formatFixed, formatUntil, strip } from "../text.ts";
@@ -73,6 +73,12 @@ export interface TurnEndField {
    */
   readonly detail?: string;
 }
+
+/** `usage` when `agent` declares usage limits; null for one that has none, whatever cache it was given. */
+export const declaredUsage = (
+  agent: Pick<AgentBackend, "capabilities">,
+  usage: UsageCache | null | undefined,
+): UsageCache | null => (agent.capabilities.usageLimits ? (usage ?? null) : null);
 
 /**
  * The usage cache: a read of `/usage` starts a Claude Code process of its own (no model turn,

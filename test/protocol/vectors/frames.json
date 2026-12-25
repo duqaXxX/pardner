@@ -2290,6 +2290,39 @@
       "output": "000000454d00000040312e302e302d61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
     },
     {
+      "name": "a min-app-is frame",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4e00000006302e32332e30",
+      "inputs": {
+        "type": "min-app-is",
+        "version": "0.23.0"
+      },
+      "output": "0000000b4e00000006302e32332e30"
+    },
+    {
+      "name": "a min-app-is frame with a pre-release",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000f4e0000000a312e302e302d72632e31",
+      "inputs": {
+        "type": "min-app-is",
+        "version": "1.0.0-rc.1"
+      },
+      "output": "0000000f4e0000000a312e302e302d72632e31"
+    },
+    {
+      "name": "a min-app-is frame of 64 bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000454e00000040312e302e302d61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "inputs": {
+        "type": "min-app-is",
+        "version": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "output": "000000454e00000040312e302e302d61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+    },
+    {
       "name": "an about with a byte left in its body",
       "op": "frame",
       "reader": "relay",
@@ -2570,6 +2603,90 @@
       "inputs": {
         "type": "about-is",
         "version": "0.17.0"
+      },
+      "proven": false,
+      "fails": "throws"
+    },
+    {
+      "name": "a min-app-is frame before a proof",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4e00000006302e32332e30",
+      "proven": false,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is frame read by the relay",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "0000000b4e00000006302e32332e30",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is with a byte left in its body",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000c4e00000006302e32332e3000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is whose length runs past the bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4e00000007302e32332e30",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is with no length",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000014e",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is with an empty version",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000054e00000000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is of 65 bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000464e00000041312e302e302d6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a min-app-is of two numbers",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000084e00000003312e32",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "encoding a min-app-is with an empty version throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "min-app-is",
+        "version": ""
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding a min-app-is before a proof throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "min-app-is",
+        "version": "0.23.0"
       },
       "proven": false,
       "fails": "throws"

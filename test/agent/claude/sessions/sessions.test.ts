@@ -80,6 +80,7 @@ import {
   splitTurns,
 } from "../../../support/sessions.ts";
 import { STATE_MODULES } from "../../../support/state-modules.ts";
+import { taskEnded } from "../../../support/task-events.ts";
 import {
   activityKinds,
   closedLines,
@@ -306,7 +307,7 @@ test("a direct gone call rescues the worker s taken turn", async (t) => {
   const statusTask = session.status(); // holds the connect lock, gated
   await h.until(() => h.clients.length === 1);
   const turn = await session.submit("hello");
-  await h.until(() => inside(session).taken !== null); // the worker took it, now waits on the lock
+  await h.until(() => inside(session).prompts.taken !== null); // the worker took it, now waits on the lock
   gate.set();
   await statusTask;
   assert.ok(session.closed);
@@ -1111,7 +1112,7 @@ test("an agent the owner stops says its end on a line too, with its time and cal
   const h = memoryHarnessFor(t)({ turns: [first.slice(0, -1)] });
   const session = h.session();
   await session.submit("start it");
-  await h.until(() => inside(session).runningTaskIds().length > 0);
+  await h.until(() => inside(session).reports.runningTaskIds().length > 0);
   assert.ok(await session.stop());
   h.clients[0]?.inject([
     // `stop_task`'s own pair: a `killed` update and a `stopped` notification.
@@ -1313,9 +1314,9 @@ test("a background agent that waits on its own work inside its turn keeps its li
     toolCards(cardsOf(h)).map((card) => card.status),
     ["in_progress"],
   );
-  assert.ok(inside(session).runningTaskIds().length > 0);
+  assert.ok(inside(session).reports.runningTaskIds().length > 0);
   assert.ok(session.runningKinds.includes("agent"), session.runningKinds);
-  assert.ok([...inside(session).tasks.values()].some(([kind]) => kind === "subagent"));
+  assert.ok([...inside(session).book.tasks.values()].some(([kind]) => kind === "subagent"));
   // Its final end, once its own work has ended, closes the line.
   const started = systemRecord(at(splitTurns(sdkMessages("subagent")), 0), "task_started");
   assert.ok(typeof started.tool_use_id === "string");
@@ -1378,7 +1379,7 @@ test("the task record is bounded", async (t) => {
   const session = h.session();
   await (await session.submit("one")).done.wait();
   await (await session.submit("two")).done.wait();
-  assert.deepEqual([...inside(session).tasks.keys()], ["other"]);
+  assert.deepEqual([...inside(session).book.tasks.keys()], ["other"]);
 });
 
 test("a report line never outlives its chance", async (t) => {
@@ -1390,7 +1391,7 @@ test("a report line never outlives its chance", async (t) => {
   await h.idle();
   await h.clock.advance(INJECTED_TURN_WAIT);
   await h.idle();
-  assert.deepEqual(inside(session).ended, []);
+  assert.deepEqual(inside(session).reports.ended, []);
 });
 
 test("the task bookkeeping goes with the process", async (t) => {
@@ -1398,10 +1399,10 @@ test("the task bookkeeping goes with the process", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  assert.ok(inside(session).tasks.size > 0);
+  assert.ok(inside(session).book.tasks.size > 0);
   h.clients[0]?.inject([END_OF_STREAM]);
   await h.until(() => inside(session).client === null);
-  assert.ok(inside(session).tasks.size === 0 && inside(session).ended.length === 0);
+  assert.ok(inside(session).book.tasks.size === 0 && inside(session).reports.ended.length === 0);
 });
 
 function notNotification(item: Item): boolean {
@@ -1416,7 +1417,7 @@ test("a suppressed notification s closing still posts eventually", async (t) => 
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  const a = inside(session).taskReplies.get("bny2rux7d");
+  const a = inside(session).reports.taskReplies.get("bny2rux7d");
   assert.ok(a !== undefined);
   h.clients[0]?.inject(notice.filter(notNotification));
   await h.idle();
@@ -1435,7 +1436,7 @@ test("a report whose target already closed out gets its own reply", async (t) =>
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  const a = inside(session).taskReplies.get("bny2rux7d");
+  const a = inside(session).reports.taskReplies.get("bny2rux7d");
   assert.ok(a !== undefined);
   h.clients[0]?.inject(ended);
   await h.idle();
@@ -1458,7 +1459,7 @@ test("a report in a reply of its own gets the turn-end message of its end and th
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  const a = inside(session).taskReplies.get("bny2rux7d");
+  const a = inside(session).reports.taskReplies.get("bny2rux7d");
   assert.ok(a !== undefined);
   h.clients[0]?.inject(ended);
   await h.idle();
@@ -1486,7 +1487,7 @@ test("each end of the whole session keeps its turn-end message, whatever sits be
   const h = memoryHarnessFor(t)({ turns: [first, sdkMessages("tools")] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  const a = inside(session).taskReplies.get("bny2rux7d");
+  const a = inside(session).reports.taskReplies.get("bny2rux7d");
   assert.ok(a !== undefined);
   h.clients[0]?.inject(ended);
   await h.idle();
@@ -1540,12 +1541,12 @@ test("the unreported expiry timer does not outlive close", async (t) => {
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   h.clients[0]?.inject(notice.filter(notNotification));
-  await h.until(() => inside(session).unreported.size > 0);
-  const timers = [...inside(session).expiring];
+  await h.until(() => inside(session).reports.unreported.size > 0);
+  const timers = [...inside(session).reports.expiring];
   assert.ok(timers.length > 0);
   await session.close(texts.ENDED_IDLE);
   assert.ok(timers.every((timer) => timer.done));
-  assert.ok([...inside(session).expiring].every((timer) => timer.done));
+  assert.ok([...inside(session).reports.expiring].every((timer) => timer.done));
 });
 
 test("closing a session does not cancel a pending usage refresh", async (t) => {
@@ -1563,7 +1564,7 @@ test("closing a session does not cancel a pending usage refresh", async (t) => {
     await release.wait();
     finished = true;
   });
-  inside(session).refreshUsage();
+  inside(session).meter.refreshUsage();
   await started.wait();
   await session.close(texts.ENDED_IDLE);
   assert.equal(finished, false);
@@ -1591,7 +1592,7 @@ async function reportTurnNeverCame(h: Harness): Promise<void> {
 }
 
 function taskReply(session: ThreadSession, taskId: string): TurnRenderer {
-  const reply = inside(session).taskReplies.get(taskId);
+  const reply = inside(session).reports.taskReplies.get(taskId);
   assert.ok(reply !== undefined);
   return reply;
 }
@@ -1635,7 +1636,7 @@ test("two notifications a moment apart end both replies and show done", async (t
   gate.release();
   await h.until(() => a.closedOut && b.closedOut, 2.0);
   await h.until(() => statuses(h).at(-1) === "done" && session.idle, 3.0);
-  assert.ok(inside(session).unlanded.size === 0 && !inside(session).injectedExpected);
+  assert.ok(inside(session).unlanded.size === 0 && !inside(session).reports.injectedExpected);
   assert.equal(await a.sink.waitLanded(), true);
   assert.equal(await b.sink.waitLanded(), true);
   assert.equal(replyCount(h), 2);
@@ -1708,7 +1709,7 @@ test("a close during the expiry s work ends promptly and leaks no task", async (
   await reportTurnNeverCame(h);
   await h.until(() => a.closedOut, 1.0); // the expiry is writing
   await gate.reached.wait();
-  const working = inside(session).expiry;
+  const working = inside(session).reports.expiry;
   let closed = false;
   const closing = session.close().then(() => {
     closed = true;
@@ -1719,7 +1720,7 @@ test("a close during the expiry s work ends promptly and leaks no task", async (
   await closing;
   await h.sleep(0.2); // the write the chat still held answers, then nothing is left
   // The expiry task has ended and no other was made.
-  assert.ok(working?.done && inside(session).expiry === working);
+  assert.ok(working?.done && inside(session).reports.expiry === working);
   assert.equal(await a.sink.waitLanded(), true);
 });
 
@@ -1755,26 +1756,31 @@ test("a notification during the expiry s standalone write waits for its own turn
   // it.
   const [h, session] = twoBackgrounds(t);
   const [notice, noticeB, injected, b, gate] = await twoRepliesWithAGate(h, session, "text");
-  inside(session).taskReplies.delete("bny2rux7d"); // A's reply is gone: its records are held
+  // A's reply is gone, so its records are held. Removed by hand: no method drops one reply alone.
+  inside(session).reports.taskReplies.delete("bny2rux7d");
   h.clients[0]?.inject(notice);
   await reportTurnNeverCame(h);
   await gate.reached.wait(); // the expiry's standalone is in its write
   // The next wait outlives the test: the sessions' clock is not moved again.
   h.clients[0]?.inject(noticeB);
-  await h.until(() => inside(session).injectedExpected);
-  const working = inside(session).expiry;
+  await h.until(() => inside(session).reports.injectedExpected);
+  const working = inside(session).reports.expiry;
   gate.release();
-  await h.until(() => inside(session).expiry !== working); // the wait of the second notification
+  await h.until(() => inside(session).reports.expiry !== working); // the wait of the second notification
   assert.equal(replyCount(h), 2); // the expiry wrote the held update into B, the last reply
-  assert.equal(inside(session).expiry?.done, false);
-  assert.ok(inside(session).injectedExpected && !inside(session).settled.isSet && !session.idle);
+  assert.equal(inside(session).reports.expiry?.done, false);
+  assert.ok(
+    inside(session).reports.injectedExpected &&
+      !inside(session).reports.settled.isSet &&
+      !session.idle,
+  );
   await session.submit("and now?");
   await h.sleep(0.1);
   assert.deepEqual(h.clients[0]?.queries, ["start A", "start B", "and now?"]); // sent at once
   assert.ok(!statuses(h).slice(2).includes("done"));
   h.clients[0]?.inject(injected);
-  await h.until(() => b.closedOut && inside(session).settled.isSet, 3.0);
-  assert.ok(!inside(session).injectedExpected);
+  await h.until(() => b.closedOut && inside(session).reports.settled.isSet, 3.0);
+  assert.ok(!inside(session).reports.injectedExpected);
 });
 
 test("a notification during the expiry s sweep gets its wait started after it", async (t) => {
@@ -1788,14 +1794,14 @@ test("a notification during the expiry s sweep gets its wait started after it", 
   await reportTurnNeverCame(h);
   await gate.reached.wait(); // the sweep is in the end of A
   h.clients[0]?.inject(noticeB);
-  await h.until(() => inside(session).injectedExpected);
-  const working = inside(session).expiry;
+  await h.until(() => inside(session).reports.injectedExpected);
+  const working = inside(session).reports.expiry;
   gate.release();
-  await h.until(() => inside(session).expiry !== working);
+  await h.until(() => inside(session).reports.expiry !== working);
   await reportTurnNeverCame(h); // the second notification's own wait runs out
   await h.until(() => a.closedOut && b.closedOut, 3.0);
   await h.until(() => statuses(h).at(-1) === "done" && session.idle, 3.0);
-  assert.ok(!inside(session).injectedExpected && inside(session).settled.isSet);
+  assert.ok(!inside(session).reports.injectedExpected && inside(session).reports.settled.isSet);
   assert.equal(inside(session).unlanded.size, 0);
 });
 
@@ -1806,16 +1812,16 @@ test("a close while a notification waits after the expiry s work leaks no task",
   await reportTurnNeverCame(h);
   await gate.reached.wait();
   h.clients[0]?.inject(noticeB);
-  await h.until(() => inside(session).injectedExpected);
-  const working = inside(session).expiry;
+  await h.until(() => inside(session).reports.injectedExpected);
+  const working = inside(session).reports.expiry;
   gate.release();
-  await h.until(() => inside(session).expiry !== working);
-  const waiting = inside(session).expiry;
+  await h.until(() => inside(session).reports.expiry !== working);
+  const waiting = inside(session).reports.expiry;
   assert.ok(waiting !== null && !waiting.done);
   await session.close();
   assert.ok(waiting.done);
   // No expiry task was made after this one.
-  assert.equal(inside(session).expiry, waiting);
+  assert.equal(inside(session).reports.expiry, waiting);
 });
 
 test("a close during the expiry s write with a notification pending arms no timer", async (t) => {
@@ -1825,13 +1831,14 @@ test("a close during the expiry s write with a notification pending arms no time
   // the one that was writing.
   const [h, session] = twoBackgrounds(t);
   const [notice, noticeB, , , gate] = await twoRepliesWithAGate(h, session, "text");
-  inside(session).taskReplies.delete("bny2rux7d"); // A's records are held: the expiry posts them
+  // A's records are held: the expiry posts them. Removed by hand: no method drops one reply alone.
+  inside(session).reports.taskReplies.delete("bny2rux7d");
   h.clients[0]?.inject(notice);
   await reportTurnNeverCame(h);
   await gate.reached.wait(); // the standalone is in its write
   h.clients[0]?.inject(noticeB);
-  await h.until(() => inside(session).injectedExpected);
-  const writing = inside(session).expiry;
+  await h.until(() => inside(session).reports.injectedExpected);
+  const writing = inside(session).reports.expiry;
   const closing = session.close();
   await h.until(() => session.closed);
   gate.release();
@@ -1840,7 +1847,7 @@ test("a close during the expiry s write with a notification pending arms no time
   assert.ok(replyCount(h) > 0);
   await h.sleep(0.2);
   await h.clock.advance(INJECTED_TURN_WAIT);
-  assert.ok(writing?.done && inside(session).expiry === writing); // the one that was writing, and no other
+  assert.ok(writing?.done && inside(session).reports.expiry === writing); // the one that was writing, and no other
   // nothing writes to the chat after the close
   assert.equal(JSON.stringify([h.room.written(h.channel), h.room.calls()]), written);
 });
@@ -1850,14 +1857,14 @@ test("a sweep that fails still arms the wait of a notification that came during 
   const [notice, noticeB, , , gate] = await twoRepliesWithAGate(h, session);
   gate.release();
   let sweeps = 0;
-  t.mock.method(inside(session), "sweepClosedOut", async (signal?: AbortSignal) => {
+  t.mock.method(inside(session).reports, "sweepClosedOut", async (signal?: AbortSignal) => {
     // `expireUnreported` sweeps too: only the expiry's own sweep fails. The sweep is handed the
     // signal of the task that calls it.
-    if (signal === undefined || signal !== inside(session).expiry?.signal) return;
+    if (signal === undefined || signal !== inside(session).reports.expiry?.signal) return;
     sweeps += 1;
     if (sweeps === 1) {
       h.clients[0]?.inject(noticeB); // a notification arrives during the sweep's writes
-      await h.until(() => inside(session).injectedExpected);
+      await h.until(() => inside(session).reports.injectedExpected);
       throw new Error("the sweep failed");
     }
   });
@@ -1865,13 +1872,30 @@ test("a sweep that fails still arms the wait of a notification that came during 
   await h.idle();
   // The timer of the first notification, which does the sweep: read before its wait runs out,
   // since here the failed sweep is over by the time the clock has been moved.
-  const working = inside(session).expiry;
+  const working = inside(session).reports.expiry;
   assert.ok(working !== null);
   await h.clock.advance(INJECTED_TURN_WAIT);
   await h.until(() => sweeps === 1);
-  await h.until(() => inside(session).expiry !== working);
-  assert.equal(inside(session).expiry?.done, false);
-  assert.ok(inside(session).injectedExpected && !inside(session).settled.isSet);
+  await h.until(() => inside(session).reports.expiry !== working);
+  assert.equal(inside(session).reports.expiry?.done, false);
+  assert.ok(inside(session).reports.injectedExpected && !inside(session).reports.settled.isSet);
+});
+
+test("a thread that expects a task's report is not idle until the report turn ends", async (t) => {
+  // The task has ended and nothing runs: the report still to come alone holds the thread, so that
+  // no restart and no idle close cut it.
+  const [first, notice, injected] = splitBackground();
+  const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [first] });
+  const session = h.session();
+  await (await session.submit("start it")).done.wait();
+  h.clients[0]?.inject(notice);
+  await h.until(() => session.runningKinds === "");
+  await h.idle();
+  assert.equal(session.idle, false);
+  assert.equal(session.restartReady, false);
+  assert.equal(statuses(h).at(-1), "working");
+  h.clients[0]?.inject(injected);
+  await h.until(() => session.idle && statuses(h).at(-1) === "done", 3.0);
 });
 
 test("an owner query is sent at once while a background turn is expected", async (t) => {
@@ -2119,7 +2143,7 @@ test("ended tasks are forgotten past the limit", async (t) => {
   h.clients[0]?.inject([...notice, ...injected]);
   await h.until(() => isReport(h.bodies()[0] ?? ""));
   await (await session.submit("again")).done.wait();
-  assert.deepEqual([...inside(session).taskReplies.keys()], ["other"]);
+  assert.deepEqual([...inside(session).reports.taskReplies.keys()], ["other"]);
 });
 
 test("a failed background task shows why in the reply that started it", async (t) => {
@@ -2252,11 +2276,11 @@ test("a task that ends after a report turn began waits for the next report turn"
   assert.ok(!h.replies().join("\n").includes("Background command"));
   assert.ok(closedLines(h).length > 0, "the first command's line closed");
   // The second task's end waits for the next report turn.
-  assert.equal(inside(session).ended.length, 1);
+  assert.equal(inside(session).reports.ended.length, 1);
   // No turn comes to report the second: once the wait for one has passed, its end waits no more
   // (its line says it, so no text is written). The first report's start had cancelled the wait.
   await reportTurnNeverCame(h);
-  await h.until(() => inside(session).ended.length === 0, 3.0);
+  await h.until(() => inside(session).reports.ended.length === 0, 3.0);
 });
 
 test("a query crossing a notification never hangs", async (t) => {
@@ -3329,14 +3353,15 @@ test("a queued prompt is a command by Python's lstrip: U+001C is skipped, U+FEFF
   const h = memoryHarnessFor(t)({});
   const session = h.session();
   const state = inside(session);
-  state.notificationWaits = true;
+  // A task's notification with no turn running: one waits from here on.
+  state.reports.endTask(taskEnded("t"), { stopped: false, waiting: false });
   // A report turn that opens with words leaves a plain prompt waiting, and takes a command's.
   for (const [prompt, taken] of [
     ["\u001c/compact", true],
     ["\ufeff/compact", false],
   ] as const) {
     const turn = new Turn(prompt, null as never);
-    state.sent = [turn];
+    state.prompts.sentTurns = [turn];
     assert.equal(state.whoseTurn(true), taken ? turn : null, JSON.stringify(prompt));
   }
 });
@@ -3451,7 +3476,7 @@ test("a task started by a call does not start the owner s turn", async (t) => {
   await session.submit("run it");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "run it");
   await h.sleep(0.05);
-  assert.ok(inside(session).active === null && inside(session).held.length === 1);
+  assert.ok(inside(session).active === null && inside(session).reports.held.length === 1);
   // nothing is written: no task card in a reply, and no reply
   assert.deepEqual(h.room.written(h.channel), []);
   assert.deepEqual([...h.room.calls("text"), ...h.room.calls("task")], []);
@@ -3463,9 +3488,9 @@ test("a command s task waits while a report turn is expected", async (t) => {
   await session.submit("/list-files");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "/list-files");
   // The prompt is sent, and a report turn is expected meanwhile (a turn that crossed it).
-  inside(session).expectInjectedTurn();
+  inside(session).reports.expectInjectedTurn();
   h.clients[0]?.inject([startedOf("skill-fork-command")]);
-  await h.until(() => inside(session).held.length === 1);
+  await h.until(() => inside(session).reports.held.length === 1);
   assert.equal(inside(session).active, null);
 });
 
@@ -3498,10 +3523,10 @@ test("a task started after its call ended is an ordinary task of the agent s rep
   await (await session.submit("start it")).done.wait();
   const before = posted(h).length;
   h.clients[0]?.inject([...children, nested]);
-  await h.until(() => inside(session).taskReplies.has("nested"));
+  await h.until(() => inside(session).reports.taskReplies.has("nested"));
   assert.ok(posted(h).length === before && replyCount(h) === 1); // no reply of its own
   // An agent in the background: a running task of that reply, with no card as any such agent.
-  assert.ok(inside(session).runningTaskIds().includes("nested"));
+  assert.ok(inside(session).reports.runningTaskIds().includes("nested"));
   assert.ok(!cardsOf(h).some((card) => card.title === "nested"));
 });
 
@@ -3526,8 +3551,10 @@ test("a nested task that ends before its call s result is the agent s foreground
   h.clients[0]?.inject([...children.slice(0, after), nested, ended, ...children.slice(after)]);
   await h.sleep(0.1);
   assert.ok(!cardsOf(h).some((card) => card.title === "nested"));
-  assert.ok(!inside(session).taskReplies.has("nested") && !inside(session).tasks.has("nested"));
-  assert.ok(inside(session).ended.length === 0 && inside(session).expiry === null);
+  assert.ok(
+    !inside(session).reports.taskReplies.has("nested") && !inside(session).book.tasks.has("nested"),
+  );
+  assert.ok(inside(session).reports.ended.length === 0 && inside(session).reports.expiry === null);
 });
 
 /** A drain of the manager that has been started: whether it has returned, and how to end it. */
@@ -3582,7 +3609,7 @@ test("a stop lets the running turn finish and ends the queued one", async (t) =>
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "first");
   const free = await inside(session).connectLock.acquire(); // the worker waits for the process
   const second = await session.submit("second");
-  await h.until(() => inside(session).taken !== null);
+  await h.until(() => inside(session).prompts.taken !== null);
   const drain = startDrain(h);
   free();
   await second.done.wait();
@@ -3741,8 +3768,8 @@ test("a close that cancels the sweep after a turn ended normally finds no turn t
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   const sweeping = new AsyncEvent();
-  const original = inside(session).sweepClosedOut.bind(session);
-  t.mock.method(inside(session), "sweepClosedOut", async (signal?: AbortSignal) => {
+  const original = inside(session).reports.sweepClosedOut.bind(inside(session).reports);
+  t.mock.method(inside(session).reports, "sweepClosedOut", async (signal?: AbortSignal) => {
     if (sweeping.isSet() || signal === undefined) return original(signal);
     sweeping.set();
     await new Promise<void>((_, reject) =>
@@ -3930,7 +3957,7 @@ test("a stop does not wait for a task its running turn starts afterwards", async
   h.clients[0]?.inject(after);
   await drainEnds(h, drain);
   assert.ok(turn.done.isSet);
-  assert.ok(inside(session).runningTaskIds().length > 0); // still running: the shutdown ends it
+  assert.ok(inside(session).reports.runningTaskIds().length > 0); // still running: the shutdown ends it
   await h.sleep(0.05);
   assert.ok(activityKinds(h).length > 0, "the activity line was told something");
   assert.ok(!activityKinds(h).includes("restart-wait"));
@@ -3950,7 +3977,7 @@ test("a stop still waits for a task the running turn started before it", async (
   const h = memoryHarnessFor(t, {}, { activityLine: true })({ turns: [running] });
   const turn = await h.session().submit("start it");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "start it");
-  await h.until(() => inside(h.session()).runningTaskIds().length > 0);
+  await h.until(() => inside(h.session()).reports.runningTaskIds().length > 0);
   const drain = startDrain(h);
   h.clients[0]?.inject([result]);
   await turn.done.wait();
@@ -4072,7 +4099,7 @@ test("a stopped report turn ends like any other end", async (t) => {
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   h.clients[0]?.inject(notice);
-  await h.until(() => inside(session).injectedExpected);
+  await h.until(() => inside(session).reports.injectedExpected);
   h.clients[0]?.inject(partial);
   await h.until(() => inside(session).active !== null);
   assert.equal(await session.stop(), true);
@@ -4114,8 +4141,8 @@ test("a stop between a task's own end and its report turn closes the process", a
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   h.clients[0]?.inject(notice);
-  await h.until(() => inside(session).injectedExpected);
-  assert.equal(inside(session).runningTaskIds().length, 0);
+  await h.until(() => inside(session).reports.injectedExpected);
+  assert.equal(inside(session).reports.runningTaskIds().length, 0);
   assert.equal(await session.stop(), true);
   assert.equal(h.clients[0]?.connected, false);
   assert.equal(statuses(h).at(-1), "done");
@@ -4138,13 +4165,13 @@ test("a stop after a task's own end and before its notification closes the proce
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   h.clients[0]?.inject(notice.slice(0, updated + 1));
-  await h.until(() => session.reporting);
+  await h.until(() => inside(session).reports.reporting);
   assert.equal(await session.stop(), true);
   assert.equal(h.clients[0]?.connected, false);
   // The turn-end message comes at once, with no advance of the sessions' clock, and no timer is left.
   await h.until(() => turnEnds(h).length > 0);
   assert.deepEqual(turnEnds(h), [true]);
-  assert.equal(inside(session).expiring.size, 0);
+  assert.equal(inside(session).reports.expiring.size, 0);
   const following = await session.submit("next");
   await following.done.wait();
   assert.deepEqual(h.clients[1]?.queries, ["next"]);
@@ -4162,7 +4189,7 @@ test("a report turn that starts while a stop waits to close the process is inter
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   h.clients[0]?.inject(notice);
-  await h.until(() => inside(session).injectedExpected);
+  await h.until(() => inside(session).reports.injectedExpected);
   const release = await inside(session).connectLock.acquire();
   const stopping = session.stop();
   h.clients[0]?.inject(partial);
@@ -4188,7 +4215,7 @@ test("the next prompt after `/stop` of a running turn does not wait for a report
   const h = memoryHarnessFor(t)({ turns: [first.slice(0, -1), sdkMessages("tools")] });
   const session = h.session();
   await session.submit("start it");
-  await h.until(() => inside(session).runningTaskIds().length > 0);
+  await h.until(() => inside(session).reports.runningTaskIds().length > 0);
   assert.ok(await session.stop());
   assert.deepEqual(h.clients[0]?.stoppedTasks, [taskId]);
   assert.equal(h.clients[0]?.interrupts, 1);
@@ -4966,7 +4993,7 @@ test("close sets done closing even if a step inside it raises", async (t) => {
   const h = memoryHarnessFor(t)({});
   const session = h.session();
   await session.ensureConnected();
-  (session as unknown as { stopTaskReplies: () => Promise<void> }).stopTaskReplies = async () => {
+  inside(session).reports.stopTaskReplies = async () => {
     throw new Error("boom");
   };
   await assert.rejects(session.close(), /boom/);
@@ -5161,7 +5188,7 @@ test("work drain path leaves hourglass", async (t) => {
   await (await session.submit("first")).done.wait();
   const free = await inside(session).connectLock.acquire(); // the worker waits for the process
   const second = await session.submit("second");
-  await h.until(() => inside(session).taken !== null);
+  await h.until(() => inside(session).prompts.taken !== null);
   session.draining = true;
   free();
   await second.done.wait();
@@ -5214,7 +5241,7 @@ test("owner query crossing a task notification is answered once with no error", 
   const session = h.session();
   const owner = await session.submit("what happened");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "what happened");
-  inside(session).injectedExpected = true; // Claude Code's own report was also expected right now
+  inside(session).reports.expectInjectedTurn(); // Claude Code's own report was also expected right now
   h.clients[0]?.inject(sdkMessages("tools")); // the result: a genuine human turn after all
   await owner.done.wait();
   await h.sleep(0.1);
@@ -5235,7 +5262,7 @@ test("an abandon s error stands through a later unreported expiry", async (t) =>
   await (await session.submit("start it")).done.wait();
   h.clients[0]?.inject(ended); // the task's terminal update, no notification yet: unreported
   await h.idle();
-  assert.ok(inside(session).unreported.size > 0); // `expireUnreported`'s own timer is now scheduled
+  assert.ok(inside(session).reports.unreported.size > 0); // `expireUnreported`'s own timer is now scheduled
   h.clients[0]?.inject([END_OF_STREAM]); // the CLI process is gone
   await h.until(() => inside(session).client === null);
   assert.equal(statuses(h).at(-1), "error");
@@ -5294,7 +5321,7 @@ test("a turn that finishes after a restart drain dropped a queued one ends on do
   await h.until(() => pending(h.approvals).length > 0);
   const free = await inside(session).connectLock.acquire(); // the worker waits for the process
   const second = await session.submit("second");
-  await h.until(() => inside(session).taken !== null);
+  await h.until(() => inside(session).prompts.taken !== null);
   const drain = startDrain(h);
   free();
   await second.done.wait();
@@ -5537,19 +5564,19 @@ test("the commands a subagent runs arm no wait for a report turn", async (t) => 
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  const agentTasks = [...inside(session).taskReplies.keys()];
+  const agentTasks = [...inside(session).reports.taskReplies.keys()];
   assert.equal(agentTasks.length, 1);
   h.clients[0]?.inject(work.slice(0, at(ends, 1) + 1));
   await reportTurnNeverCame(h); // longer than the wait: nothing was armed to fire in it
-  assert.ok(waits.entered === 0 && inside(session).expiry === null);
-  assert.ok(inside(session).settled.isSet && !inside(session).injectedExpected);
+  assert.ok(waits.entered === 0 && inside(session).reports.expiry === null);
+  assert.ok(inside(session).reports.settled.isSet && !inside(session).reports.injectedExpected);
   assert.ok(!warnings.some((line) => line.includes("no turn followed a task notification")));
-  assert.deepEqual([...inside(session).tasks.keys()], agentTasks);
-  assert.deepEqual([...inside(session).taskReplies.keys()], agentTasks);
+  assert.deepEqual([...inside(session).book.tasks.keys()], agentTasks);
+  assert.deepEqual([...inside(session).reports.taskReplies.keys()], agentTasks);
   assert.ok(
-    inside(session).ended.length === 0 &&
-      inside(session).unreported.size === 0 &&
-      inside(session).held.length === 0,
+    inside(session).reports.ended.length === 0 &&
+      inside(session).reports.unreported.size === 0 &&
+      inside(session).reports.held.length === 0,
   );
 });
 
@@ -5596,14 +5623,15 @@ test("a subagent s command whose reply is not tracked is held as before", async 
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  inside(session).taskReplies.clear();
+  // By hand: no method drops the replies and keeps the session's tasks.
+  inside(session).reports.taskReplies.clear();
   const nested = recordOf(at(work, at(ends, 0)))?.task_id; // the frames of the first command's task alone
   h.clients[0]?.inject(
     work.slice(0, at(ends, 0) + 1).filter((item) => recordOf(item)?.task_id === nested),
   );
   await h.until(() => waits.entered === 1);
   assert.ok(
-    inside(session).held.some((event) => (event as { type: string }).type === "task_ended"),
+    inside(session).reports.held.some((event) => (event as { type: string }).type === "task_ended"),
   );
 });
 
@@ -5614,10 +5642,13 @@ test("a subagent s command that outlives its call is a running shell", async (t)
   const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [first] });
   const session = h.session();
   const [command] = await nestedBackgroundRunning(h, session);
-  await h.until(() => inside(session).taskReplies.has(command) && inside(session).active === null);
+  await h.until(
+    () => inside(session).reports.taskReplies.has(command) && inside(session).active === null,
+  );
   await h.sleep(0.1);
   assert.ok(
-    session.runningKinds === "1 shell" && inside(session).runningTaskIds().includes(command),
+    session.runningKinds === "1 shell" &&
+      inside(session).reports.runningTaskIds().includes(command),
   );
   assert.ok(!session.idle && !session.restartReady);
   assert.equal(statuses(h).at(-1), "working"); // the first report turn did not end it
@@ -5770,11 +5801,13 @@ test("a subagent s command and the agent s second end close the reply as before"
   const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [first] });
   const session = h.session();
   const [command, tail, reportTwo] = await nestedBackgroundRunning(h, session);
-  await h.until(() => inside(session).taskReplies.has(command) && inside(session).active === null);
+  await h.until(
+    () => inside(session).reports.taskReplies.has(command) && inside(session).active === null,
+  );
   h.clients[0]?.inject(tail);
   h.clients[0]?.inject(reportTwo);
   await h.until(() => session.idle && statuses(h).at(-1) === "done", 3.0);
-  assert.ok(session.runningKinds === "" && inside(session).runningTaskIds().length === 0);
+  assert.ok(session.runningKinds === "" && inside(session).reports.runningTaskIds().length === 0);
   assert.equal(inside(session).unlanded.size, 0);
   assert.ok(noStreamOpen(h));
   // The agent that started the command has its line, closed; the command, left running, has none.
