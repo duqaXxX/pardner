@@ -79,7 +79,7 @@ test("the app's own window: the built page, a locked-down engine, the main windo
 // contract before, 121 names; a number that grows is a right a window gained.
 const NAMES: Record<WindowKind, number> = {
   main: 79,
-  thread: 44,
+  thread: 45,
   phone: 42,
   settings: 30,
   composer: 26,

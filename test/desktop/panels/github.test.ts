@@ -172,7 +172,7 @@ test("the checks pill follows the bot's words, with counts only when they are tw
     { text: "Checks passed", tone: "good" },
   ]);
   assert.deepEqual(pullPills(pull({ checks: "pending 4/9" })), [
-    { text: "Checks pending 4/9", tone: "waiting", spoken: "Checks pending, 4 of 9 done" },
+    { text: "Checks pending 4/9", tone: "pending", spoken: "Checks pending, 4 of 9 done" },
   ]);
   assert.deepEqual(pillTexts("pending 0/1"), ["Checks pending 0/1"]);
   assert.deepEqual(pillTexts("pending 12/30"), ["Checks pending 12/30"]);
@@ -193,7 +193,7 @@ test("the checks pill follows the bot's words, with counts only when they are tw
   ])
     assert.deepEqual(
       pullPills(pull({ checks: odd })),
-      [{ text: "Checks pending", tone: "waiting" }],
+      [{ text: "Checks pending", tone: "pending" }],
       odd,
     );
   assert.deepEqual(pullPills(pull({ checks: "failing 1" })), [
@@ -219,7 +219,7 @@ test("the checks pill follows the bot's words, with counts only when they are tw
 
 test("the review pill follows gh's decision, and a draft's comes after the others", () => {
   const review = (reviewDecision: string) => pullPills(pull({ reviewDecision }));
-  assert.deepEqual(review("REVIEW_REQUIRED"), [{ text: "Review required", tone: "waiting" }]);
+  assert.deepEqual(review("REVIEW_REQUIRED"), [{ text: "Review required", tone: "pending" }]);
   assert.deepEqual(review("CHANGES_REQUESTED"), [{ text: "Changes requested", tone: "bad" }]);
   assert.deepEqual(review("APPROVED"), [{ text: "Approved", tone: "good" }]);
   assert.deepEqual(review(""), []);
@@ -236,7 +236,7 @@ test("the review pill follows gh's decision, and a draft's comes after the other
 test("an issue's pills are its In progress status, then its labels; no other status shows", () => {
   const labels = [{ name: "bug", color: "d73a4a" }];
   assert.deepEqual(issuePills(issue({ status: "In progress", labels })), [
-    { text: "In progress", tone: "waiting" },
+    { text: "In progress", tone: "pending" },
     { text: "bug", tone: "neutral", color: "d73a4a" },
   ]);
   assert.deepEqual(issuePills(issue({ status: "In progress", state: "CLOSED" })), []);

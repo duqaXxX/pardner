@@ -1,6 +1,7 @@
-// The test entry of the sessions board's rows (`requests/board/row.tsx`): every visible row of a real reading store over the fake host, in a
-// column `width` wide as the board's list is (every channel held whole), with the answer store the thread's cards use. The test says
-// whether the row is compact (the panel open) and which place is selected; it keeps the `__boardOpened`, `__boardChannels` and `__boardKeys` the rows told.
+// The test entry of the sessions board's rows (`requests/board/row.tsx`) as they stand under a heading: every visible row of a real reading
+// store over the fake host, in a column `width` wide as the board's list is (every channel held whole), with the answer store the thread's
+// cards use. The test says whether the row is compact (the panel open) and which place is selected; it keeps the `__boardOpened` and
+// `__boardKeys` the rows told.
 import "./problems.ts";
 import { useMemo, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,7 +16,6 @@ import { useHold } from "../../../../app/pages/requests/board/hold.ts";
 import { SessionRow } from "../../../../app/pages/requests/board/row.tsx";
 import { createAnswers } from "../../../../app/pages/requests/cards/store.ts";
 import { activeBotsOf } from "../../../../app/pages/shared/presence.ts";
-import { channelName, senderName } from "../../../../app/pages/shared/reading/naming.ts";
 import { startReading } from "../../../../app/pages/shared/reading/store.ts";
 
 declare global {
@@ -23,11 +23,12 @@ declare global {
     width: number;
     compact: boolean;
     selected?: string;
+    /** Each row's bot, said beside its time, as under a heading of several bots. */
+    bot?: string;
     /** The link says no bot is present. */
     away?: boolean;
   }) => void;
   var __boardOpened: string[];
-  var __boardChannels: string[];
   var __boardKeys: number;
 }
 
@@ -65,10 +66,15 @@ const composers = createComposers({
   },
 });
 globalThis.__boardOpened = [];
-globalThis.__boardChannels = [];
 globalThis.__boardKeys = 0;
 
-function Rows({ width, compact, selected, away }: Parameters<typeof globalThis.showBoardRows>[0]) {
+function Rows({
+  width,
+  compact,
+  selected,
+  bot,
+  away,
+}: Parameters<typeof globalThis.showBoardRows>[0]) {
   const { reading, history } = useSyncExternalStore(store.subscribe, store.snapshot);
   // No page is asked for here: every channel is held whole, so that its ended sessions are drawn.
   const board = useMemo(
@@ -91,15 +97,10 @@ function Rows({ width, compact, selected, away }: Parameters<typeof globalThis.s
           row={row}
           compact={compact}
           selected={selected === row.place}
-          look={{
-            channel: channelName(row.channel, reading),
-            bot: senderName(row.bot, reading),
-            path: [],
-          }}
+          place={{ grouped: true, bot }}
           answers={answers}
           stop={composers.stop}
           onOpen={() => void globalThis.__boardOpened.push(row.title)}
-          onChannel={() => void globalThis.__boardChannels.push(row.title)}
           onKeys={() => void globalThis.__boardKeys++}
           held={held}
         />

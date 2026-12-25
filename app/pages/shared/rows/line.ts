@@ -207,7 +207,7 @@ export function backgroundWords(line: WorkLine): string | undefined {
 /** How a line stands, after its title and words: its time, and a word in a colour of its own where the time does not say it. */
 export interface Stands {
   readonly time?: string;
-  readonly word?: { readonly text: string; readonly tone: "agent" | "muted" | "failed" };
+  readonly word?: { readonly text: string; readonly tone: "waiting" | "muted" | "failed" };
 }
 
 /** How the line stands at `now`, or how a background command ended; none where there is nothing to say. */
@@ -216,7 +216,7 @@ export function lineStateWords(line: WorkLine, state: LineState, now: number): S
     case "running":
       return state.since === undefined ? undefined : { time: elapsed(now - state.since) };
     case "waiting":
-      return { word: { text: stateWords("waiting"), tone: "agent" } };
+      return { word: { text: stateWords("waiting"), tone: "waiting" } };
     case "interrupted":
       return { word: { text: "Interrupted", tone: "muted" } };
     case "written": {

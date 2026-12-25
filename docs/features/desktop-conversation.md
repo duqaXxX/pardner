@@ -49,6 +49,13 @@ The functions of this page:
   no avatar and no run state. Beside a session's summary stands a tag for [the thread's status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
   when it is `To verify` (violet), `To publish` (cyan) or `Done` (green), and a right click on the block offers `Status`. A dot stands before the replies of a session that has ended, is not `Done` and has a
   reply you have not read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
+- `Running` is a soft amber pill, the colour of a bot's mention. `Waiting for you` is a soft red pill with a red dot.
+- With the pointer on `Running`, or with the keyboard focus on it, a list opens after a moment with the tasks the session
+  runs: each agent or command with its name and the time it has run, counted each second. An agent's name is its
+  type, or `Agent` when it has none, with its task under it. A click on a row opens the thread at that task's line. A session that runs with no task
+  shows what its newest call does, or `Working…`, and a click there opens the thread. The list closes when the pointer
+  leaves the pill and the list, or with Escape, which leaves the thread panel open. A click on `Running` opens the thread,
+  like the rest of the summary. `Waiting for you` and `Bot offline` have no list, and the iPhone app has none.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
 - When the app could not read a channel because a message in it is one the app cannot handle, a line over the list says
@@ -79,7 +86,7 @@ The functions of this page:
 
 ## The Electron app's channel shows the threads of the statuses you tick
 
-- Test suite: `test/desktop/conversation/filter.window.ts`, `test/desktop/conversation/state-filter.test.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/reading/channel-view.test.ts`
+- Test suite: `test/desktop/conversation/filter.window.ts`, `test/desktop/conversation/state-filter.test.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/reading/channel-view.test.ts`, `test/desktop/link/page-thread-go.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -95,8 +102,8 @@ The functions of this page:
   answer.
 - A `Done` thread that is shown is dimmed.
 - The button shows a dot when a thread it hides has a reply you have not read. A `Done` thread has none.
-- A thread you open from the sessions board or from a search result, and the channel opened on it by `#channel`, tick
-  its status for that channel.
+- A thread you open from the sessions board or from a search result, and the channel opened on it by `Go to #channel`
+  (on the board or in a thread's own window) or the menu bar panel's `#channel`, tick its status for that channel.
 - The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
   `Active`, `To verify` and `To publish`.
 - While `Done` is not ticked, the app does not download the channel's `Done` threads. Ticking it shows a spinner while
@@ -107,19 +114,21 @@ The functions of this page:
 
 ## The Electron app shows the message that started a session as the session's title
 
-- Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/app.window.ts`, `test/core/flows/messages-titles.test.ts`
+- Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/app.window.ts`, `test/core/flows/messages-titles.test.ts`, `test/desktop/conversation/preview.test.ts`
 - Probe: P32
 - Rests on:
-- By hand: Not run yet. Mention a bot with a long first message and two files: within a few seconds the channel shows the `@name`, the title, a button and `2 files`, with up to three lines of the message under them, in place of the message. The button opens the message as written; `Copy` copies its text; Escape closes the popover and leaves the thread open. A right click on the title and `Copy as Markdown` gives the original text.
+- By hand: Not run yet. Mention a bot with a long first message and two files: within a few seconds the channel shows the `@name`, the title, a button and `2 files`, with up to two lines of the message under them, in place of the message. The button opens the message as written; `Copy` copies its text; Escape closes the popover and leaves the thread open. A right click on the title and `Copy as Markdown` gives the original text.
 
 ### Details
 
 - Once the bot has sent a title, the channel draws the message as the bot's `@name`, the title, a button,
   `Original message`, and the number of files the message holds. Until then, and for a session that never gets a
   title, the message stands as written.
-- Under the title stand the message's first lines, three at most, in the muted colour: plain text with no
-  formatting and no files, a list's numbers kept. A message that only says its title has none. They are text
-  only, not a control.
+- The title is semibold and 2 points larger than the message text.
+- Under the title stand the message's first lines, two at most, in the muted colour: plain text with no formatting
+  and no files, a list's numbers kept. The line breaks inside a paragraph are joined, so it wraps to the column's
+  width, while each item of a list and each line of code keep a line of their own. A message that only says its title
+  has none. They are text only, not a control.
 - The button opens a popover with the message as written: the `@name`, the formatting and the files, and `Copy`
   for its text, which a message of files alone does not have. A long message scrolls inside it. Escape or a click
   outside closes it, and so does opening a file from it or following one of its links, which asks first as any

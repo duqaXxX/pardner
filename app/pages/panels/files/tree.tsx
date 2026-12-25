@@ -69,7 +69,7 @@ function Row({ row, actions }: { row: TreeRow; actions: RowActions }) {
       >
         <Cut text={name} className="pd-files-label" />
       </button>
-      {row.changed && <Pill tone="waiting">{actions.changed}</Pill>}
+      {row.changed && <Pill tone="pending">{actions.changed}</Pill>}
       <span className="pd-files-size">{byteSize(row.size)}</span>
     </div>
   );

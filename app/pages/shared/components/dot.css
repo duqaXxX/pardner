@@ -8,5 +8,5 @@
 }
 
 .pd-dot[data-waiting] {
-  background: var(--color-agent);
+  background: var(--color-wait-text);
 }

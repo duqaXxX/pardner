@@ -45,11 +45,10 @@ import {
   shownTitle,
   statePill,
   stateWords,
-  taskName,
+  taskWords,
   threadTitle,
   time,
   unreadableWords,
-  waited,
   worked,
 } from "../../../app/pages/shared/reading/naming.ts";
 import {
@@ -460,6 +459,9 @@ test("the store learns the avatars from the devices list and keeps them across a
 test("a thread's title is the session's, else the first line of its opening message", () => {
   assert.equal(threadTitle(rooted("fix the tests\nplease")), "fix the tests");
   assert.equal(threadTitle(rooted("\n\nfix it\nplease")), "fix it", "blank lines before it");
+  for (const blanks of ["   ", "\t", "\u00a0"])
+    assert.equal(threadTitle(rooted(`${blanks}\n\nfix it`)), "fix it", "lines of blanks alone");
+  assert.equal(threadTitle(rooted("  \n \n")), "", "blanks and nothing else");
   // A carriage return and a line feed are one grapheme cluster, which is no line feed.
   assert.equal(threadTitle(rooted("one\r\ntwo\nthree")), "one\r\ntwo");
   assert.equal(threadTitle(rooted("")), "");
@@ -564,7 +566,7 @@ test("a day is the time zone's own, also when it is 23 hours long", () => {
   const now = Date.UTC(2026, 2, 29, 22, 30);
   assert.equal(day(Date.UTC(2026, 2, 29, 10), now, rome), "Yesterday");
   assert.equal(day(Date.UTC(2026, 2, 28, 10), now, rome), "28 Mar 2026");
-  assert.equal(endedWords(Date.UTC(2026, 2, 29, 10), now, rome), "yesterday");
+  assert.equal(endedWords(Date.UTC(2026, 2, 29, 10), now, rome), "yesterday 12:00");
   // 23:30 UTC of the 20th is already the 21st at UTC+14.
   const kiritimati = { locale: "en-GB", timeZone: "Pacific/Kiritimati" };
   assert.equal(day(at(20, 23, 11, 2026, 30), at(21, 1), kiritimati), "Today");
@@ -697,46 +699,26 @@ test("the date and the time of a message, for a tooltip", () => {
   assert.match(dateTime(at(26, 1, 11, 2026, 58), UTC), /^Nov 26, 2026\b.*\s1:58\sAM$/);
 });
 
-test("how long a session has waited, at every boundary", () => {
-  const now = at(22);
-  const words = (seconds: number) => waited(now - seconds * 1000, now);
-  assert.deepEqual(
-    [0, 59, 60, 3599, 3600, 86_399, 86_400, 40 * 86_400, -30, -3 * 86_400].map(words),
-    [
-      "just now",
-      "just now",
-      "1 min ago",
-      "59 min ago",
-      "1 h ago",
-      "23 h ago",
-      "1 d ago",
-      "40 d ago",
-      "just now",
-      "just now",
-    ],
-  );
-});
-
-test("when a session ended: the clock today, yesterday, else the day and month", () => {
+test("when a session ended or began to wait: the clock, after `yesterday` or the day and month past today", () => {
   const now = at(22);
   const words = (ms: number) => endedWords(ms, now, BRITISH);
   assert.equal(words(now), "12:00");
   assert.equal(words(at(22, 0)), "00:00");
   assert.equal(words(now - 30_000), "11:59");
-  assert.equal(words(at(21, 23, 11, 2026, 59, 59)), "yesterday");
-  assert.equal(words(at(21, 0)), "yesterday");
-  assert.equal(words(at(20, 23, 11, 2026, 59)), "20 Nov");
-  assert.equal(words(at(1, 8)), "1 Nov");
+  assert.equal(words(at(21, 23, 11, 2026, 59, 59)), "yesterday 23:59");
+  assert.equal(words(at(21, 0)), "yesterday 00:00");
+  assert.equal(words(at(20, 23, 11, 2026, 59)), "20 Nov 23:59");
+  assert.equal(words(at(1, 8)), "1 Nov 08:00");
   assert.equal(words(now + 3 * 86_400_000), "12:00", "the bot's clock runs ahead: as now");
 });
 
 test("an end shows the year only when it is not the current one", () => {
   const january = at(2, 9, 1);
-  assert.equal(endedWords(at(3, 9, 12, 2025), at(22), BRITISH), "3 Dec 2025");
-  assert.equal(endedWords(january, at(22), BRITISH), "2 Jan");
+  assert.equal(endedWords(at(3, 9, 12, 2025), at(22), BRITISH), "3 Dec 2025 09:00");
+  assert.equal(endedWords(january, at(22), BRITISH), "2 Jan 09:00");
   const newYear = at(1, 0, 1, 2027, 30);
-  assert.equal(endedWords(at(31, 23, 12), newYear, BRITISH), "yesterday");
-  assert.equal(endedWords(january, newYear, BRITISH), "2 Jan 2026");
+  assert.equal(endedWords(at(31, 23, 12), newYear, BRITISH), "yesterday 23:00");
+  assert.equal(endedWords(january, newYear, BRITISH), "2 Jan 2026 09:00");
 });
 
 test("the run line says a scheduled task started, at the app's time", () => {
@@ -762,7 +744,6 @@ test("a time no date can hold is written, never thrown", () => {
       day(at(22), far, BRITISH),
       endedWords(far, at(22), BRITISH),
       runLine(far, BRITISH),
-      waited(far, at(22)),
     ])
       assert.equal(typeof words, "string");
     assert.equal(dayLabels([far, at(22)], at(22), BRITISH).length, 2);
@@ -811,11 +792,17 @@ test("the counts and states of a session in words", () => {
   assert.equal(activityWords("waiting", 3), "Waiting for you");
 });
 
-test("a task is named by the task its agent was given, else by the line's title, as prose", () => {
-  const fields = { title: "Run ‮make", status: "in_progress", task: true } as const;
-  const rest = { message: false, calls: 0 };
-  assert.equal(taskName({ ...fields, ...rest }), "Run [U+202E]make");
-  assert.equal(taskName({ ...fields, ...rest, agent: "look" }), "look");
+test("a typed agent's task is named by its type and its task, any other by the task or the line's title, as prose", () => {
+  const fields = { title: "Run \u202Emake", status: "in_progress", task: true } as const;
+  const line = { ...fields, message: false, calls: 0 };
+  assert.deepEqual(taskWords(line), { name: "Run [U+202E]make" });
+  assert.deepEqual(taskWords({ ...line, agent: "look" }), { name: "look" });
+  assert.deepEqual(taskWords({ ...line, agent: "look\u202E", agentType: "Explore\u202E" }), {
+    name: "Explore[U+202E]",
+    task: "look[U+202E]",
+  });
+  // A type with no task is a step of the daemon's own, which keeps its title.
+  assert.deepEqual(taskWords({ ...line, agentType: "Explore" }), { name: "Run [U+202E]make" });
 });
 
 test("a held message names the busy session by its title, when this page holds its thread", () => {

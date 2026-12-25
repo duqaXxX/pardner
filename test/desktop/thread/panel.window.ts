@@ -126,15 +126,15 @@ test("a thread shown in another's place has its task list closed", async () => {
   await app(talk);
   await openThread(talk.prompt);
   await page.click(`${PANEL} .pd-activity-open`);
-  await page.until(`document.querySelector(".pd-tasks").matches(":popover-open")`);
+  await page.until(`document.querySelector("${PANEL} .pd-tasks").matches(":popover-open")`);
   // The window is opened on the other thread, as a notification's click does: no press closes the list first.
   await page.set({
     windowContent: { kind: "main", channel: CHANNEL_ID, thread: keyOf(other) },
   });
   await page.emit("window:content-changed", undefined);
-  await page.until(`document.querySelector(".pd-task-name")?.textContent === "Run: lint"`);
+  await page.until(`document.querySelector("${PANEL} .pd-task-name")?.textContent === "Run: lint"`);
   assert.equal(
-    await page.eval(`document.querySelector(".pd-tasks").matches(":popover-open")`),
+    await page.eval(`document.querySelector("${PANEL} .pd-tasks").matches(":popover-open")`),
     false,
   );
 });
@@ -308,8 +308,8 @@ test("a task of the list brings its line into view and the end is followed no mo
   const top = async () => (await rect(page, row)).top - (await rect(page, LIST)).top;
   assert.ok((await top()) < 0, "the line is above the view");
   await page.click(`${PANEL} .pd-activity-open`);
-  await page.until(`document.querySelector(".pd-tasks").matches(":popover-open")`);
-  await page.click(".pd-task");
+  await page.until(`document.querySelector("${PANEL} .pd-tasks").matches(":popover-open")`);
+  await page.click(`${PANEL} .pd-task`);
   await waitFor("the line in view", async () => (await top()) >= -1 && (await top()) < 40);
   const held = await top();
   const from = talk.views.length;

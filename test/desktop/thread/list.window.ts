@@ -9,6 +9,7 @@ import { BOT_ID, Talk } from "../conversation/data.ts";
 import { at, copy, drag, inside, type Point, press } from "../conversation/pointing.ts";
 import { fileView } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, RAN, READ, START } from "../rows/session.ts";
+import { computed } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { EVIL_FIELD, hostileTexts } from "../window/pages/hostile-texts.ts";
 import { testPages } from "../window/pages.ts";
@@ -373,10 +374,16 @@ test("a request says where it stands, in its frame, with no button", async () =>
   assert.equal(await count(".pd-request[data-open]"), 1);
   const frame = (ref: [number, number]) =>
     page.style(`${row(ref)} .pd-request`, "border-top-color");
-  assert.notEqual(
-    await frame(open),
-    await frame(done),
-    "the waiting one is in the agent's colours",
+  assert.notEqual(await frame(open), await frame(done), "the waiting one is in the waiting red");
+  const colour = (token: string) => computed(page, "color", `var(--color-${token})`);
+  assert.equal(await frame(open), await colour("wait-text"));
+  assert.equal(
+    await page.style(`${row(open)} .pd-request`, "background-color"),
+    await computed(page, "background-color", "var(--color-wait-soft)"),
+  );
+  assert.equal(
+    await page.style(`${row(open)} .pd-request-state`, "color"),
+    await colour("wait-text"),
   );
 });
 

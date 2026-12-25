@@ -113,8 +113,8 @@ const CONTENT = {
 /** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
 const HELD = new Set([
   ...["form setup:step", "form window:open", "form start:send"],
-  // A thread's window sends this with a certain argument alone (`thread-window-contract.test.ts`).
-  "thread prefs:set",
+  // A thread's window sends these with certain arguments alone (`thread-window-contract.test.ts`).
+  ...["thread prefs:set", "thread window:open", "thread window:show-main"],
   // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
   ...["phone window:open", "phone channels:send", "phone composer:send"],
 ]);
@@ -793,7 +793,30 @@ test("the detached set is the main window's, told again to one that loads later"
   );
 });
 
-test("window:show-main takes inChannel from the menu panel alone, and so does the main window's content from it and the main window", async () => {
+test("window:show-main takes a thread's window for its own thread's conversation alone", async () => {
+  const h = harness();
+  const own = h.open("thread", { kind: "thread", channel: ID, thread: "t" });
+  const asked = { channel: ID, thread: "t", inChannel: true };
+  await h.router.route(own, "window:show-main", [asked]);
+  assert.deepEqual(
+    h.heard.map(({ method, argument }) => [method, argument]),
+    [["showMain", asked]],
+  );
+  for (const other of [
+    { ...asked, channel: OTHER },
+    { ...asked, thread: "u" },
+    { ...asked, inChannel: false },
+    { channel: ID, thread: "t" },
+    {},
+  ])
+    await refused(
+      h.router.route(own, "window:show-main", [other]),
+      /refused: window:show-main \(not allowed\)/,
+    );
+  assert.equal(h.heard.length, 1);
+});
+
+test("window:show-main takes inChannel from the menu panel, as from a thread's window on its own thread, and no main or settings window; the main window's content takes it from the panel and the main window", async () => {
   const h = harness();
   const panel = h.open("menu-panel");
   const main = h.open("main");

@@ -68,12 +68,11 @@ function Sessions({ panel }: { panel: Panel }) {
               compact
               inline
               selected={false}
-              look={look(row)}
+              place={{ look: look(row), onChannel: () => open(row, { inChannel: true }) }}
               answers={answers}
               stop={stop}
               held={held}
               onOpen={() => open(row)}
-              onChannel={() => open(row, { inChannel: true })}
               // No list holds the keyboard here: a press leaves it nowhere, so that no Return answers a card it was on.
               onKeys={() => (document.activeElement as HTMLElement | null)?.blur()}
             />

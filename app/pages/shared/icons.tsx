@@ -179,7 +179,6 @@ export const Note = drawing(
   CAPPED,
   path("M8 1.75a6.25 6.25 0 1 0 0 12.5a6.25 6.25 0 1 0 0-12.5M8 7.25v4M8 4.75v.1"),
 );
-export const Tick = drawing(ROUND, path("M3 8.5l3.2 3 6.8-7"));
 export const TickCard = drawing(ROUND, path("m3 8.5 3.2 3.2L13 5"));
 export const TickPhone = drawing(ROUND, path("M3 8.5 6.5 12 13 4.5"));
 export const Dash = drawing(ROUND, path("M4 8h8"));

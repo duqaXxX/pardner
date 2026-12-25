@@ -96,7 +96,7 @@ and when its window takes the focus again, so no line shows before a first notif
   `Pardner cannot change the address now.` Choosing another pane drops the edit.
 - `State` is the connection light's word: `Connected`, `Reconnecting…`, `Not connected` or `Other relay key`.
 - While the app and the relay cannot work together, [the sentence that says which to update](../setup/updating.md#what-a-release-declares)
-  shows under `State`, its command as code, and a connected dot takes the waiting colour. With the relay too old, the pane leaves out
+  shows under `State`, its command as code, and a connected dot turns amber. With the relay too old, the pane leaves out
   the two lines below that name the same command: the one of a relay behind the bots, and the one of a relay row on this relay's version.
 - While another key answers and no dial has reached the relay, `Pair again…` asks the question of
   [the main window's bar](desktop-sidebar.md#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again).

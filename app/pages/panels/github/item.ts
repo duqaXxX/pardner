@@ -184,7 +184,7 @@ function issueLine(
         ? "Closed as duplicate"
         : "Closed";
   const pills: GithubPill[] = [{ text: open ? "Open" : closed, tone: open ? "good" : "neutral" }];
-  if (open && one.status === "In progress") pills.push({ text: "In progress", tone: "waiting" });
+  if (open && one.status === "In progress") pills.push({ text: "In progress", tone: "pending" });
   return {
     pills,
     text: joined([

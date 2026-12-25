@@ -72,54 +72,8 @@
   background: currentColor;
 }
 
-/* Over the words that open it, or under them and to their left where there is no room. Its `display` is the popover's own: set here, it
-   would show a closed list. */
-.pd-tasks {
+/* Over the words that open it, or under them and to their left where there is no room. */
+.pd-activity .pd-tasks {
   position-anchor: --pd-tasks;
   position-area: block-start span-inline-end;
-  width: 320px;
-  max-height: 320px;
-  padding: 4px 0;
-  user-select: none;
-}
-
-.pd-task {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.pd-task:hover {
-  background: var(--color-hover);
-}
-
-/* Inside the row: the list's scroll would clip a ring around it. */
-.pd-task:focus-visible {
-  outline-offset: -2px;
-}
-
-.pd-task-name {
-  display: -webkit-box;
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.pd-task-time {
-  color: var(--color-agent-text);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  line-height: 16px;
 }

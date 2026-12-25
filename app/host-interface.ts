@@ -127,6 +127,15 @@ const stateFilters = record(
   4096,
   matching(/^[0-9a-f]{64}$/),
 );
+/** The most channels whose fold the settings hold; a merge past it drops the ones pressed longest ago (`main/prefs-store.ts`). */
+export const MAX_FOLDS = 4096;
+// The sessions board's folds by channel (issue 620): `folded` shuts a heading in `To verify` and `To publish`, `openInActive` opens it
+// in `Active`. A change holds the channel's whole entry, `{}` to remove it.
+const folds = record(
+  object({ folded: maybe(only(true)), openInActive: maybe(only(true)) }),
+  MAX_FOLDS,
+  id,
+);
 // A notification's id, so that the main process reads a press's channel and thread off it:
 // `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended. The uuid is
 // lowercase, as `crypto.randomUUID()` writes it.
@@ -739,6 +748,7 @@ export const REQUESTS = {
       read: maybe(read), // merged with what is held (`desktop/main/prefs.ts`)
       githubRepositories: maybe(picks), // replaced whole
       openUsage: maybe(list(id, 4096)), // replaced whole
+      folds: maybe(folds), // merged channel by channel (`main/prefs-store.ts`)
       stateFilters: maybe(stateFilters), // merged channel by channel; dropped at a launch (`desktop/main/prefs.ts`)
     }),
   ),
@@ -897,6 +907,8 @@ export interface Prefs {
    * email is kept for it. Absent until the owner opens one.
    */
   openUsage?: string[];
+  /** The channels whose heading the owner pressed on the sessions board, by channel: absent until one is pressed. */
+  folds?: Of<typeof folds>;
   /** The thread states each channel shows, by channel: absent until one is changed, and again at each launch. */
   stateFilters?: Record<string, ("active" | "verify" | "publish" | "done")[]>;
 }
@@ -1502,12 +1514,13 @@ export const WINDOWS = {
   // A thread's own window (#115): the thread panel, so the main window's requests for a thread, fewer of them (`senderMayCall` narrows
   // some on the argument). It never drops the older history. Its height is set to the main window's as it opens, unless the size of a thread window is followed.
   // `channels:alone` is for a shown agent, which asks in the Panels channel while the person is its one member (#617).
+  // `window:show-main` is its head's `Go to #channel`, for its own thread alone (#620).
   thread: {
     ...kind("app://thread", "thread-window", { width: 640, height: 900 }, false),
     // The panel's least width, and a height that holds its head, some rows and the composer.
     least: { width: 320, height: 400 },
     may: names(
-      "files:fetch history:page history:floor window:open window:attach dialog:open dialog:save emoji:show",
+      "files:fetch history:page history:floor window:open window:attach window:show-main dialog:open dialog:save emoji:show",
       "file:preview file:preview-close prefs:set tabs:report tabs:join channels:alone",
       // A thread's composer makes no first mention and draws no panel's item: it asks no set-up or start, and ticks and addresses none.
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
@@ -1562,18 +1575,21 @@ export type Unheld<K extends WindowKind> = Exclude<keyof HostApi, keyof HostOf<K
 
 // What a window is bound to
 
-/** The channel and the bot a window was opened with, and the subject its content names (`about`), if any. */
+/** The channel a window was opened with, and with it its bot and the subject its content names (`about`), or its thread. */
 export interface Binding {
   channel: string;
-  /** Absent for two windows: a channel's settings form and a message window, bound to their channel alone. */
+  /** Absent for a window bound to no bot: a channel's settings form, a message window and a thread's window. */
   bot?: string;
+  /** The key of a thread window's thread. */
+  thread?: string;
   about?: { channel: string; thread?: string; repository?: string };
 }
 /**
  * The binding of a window opened with `content`: the main process keeps it with the window. `null`
  * for a window that has none. An issue's window sends to the Panels channel (`channel`) and names
  * the channel the issue is for in `about`. A file's window sends nothing that names a channel. Of
- * the forms, a set-up is bound to its channel and bot, a channel's settings and a message window to their channel.
+ * the forms, a set-up is bound to its channel and bot, a channel's settings and a message window to their channel. A thread's window is
+ * bound to its channel and thread.
  */
 export const bindingOf = (content: Content): Binding | null => {
   if (content.kind === "form") {
@@ -1582,6 +1598,7 @@ export const bindingOf = (content: Content): Binding | null => {
     // A message window has no bot in its binding: `setupOf` reads a binding with a bot as a set-up, whose sends it must not have.
     return form.is === "settings" || form.is === "start" ? { channel: form.channel } : null;
   }
+  if (content.kind === "thread") return { channel: content.channel, thread: content.thread };
   if (content.kind !== "issue") return null;
   const { channel, bot, about } = content;
   return { channel, bot, about };
@@ -1739,10 +1756,23 @@ const opensFile = (argument: unknown): boolean => {
   return asked?.content?.kind === "file" || asked?.held !== undefined;
 };
 
-/** What a thread's window sends only with a certain argument (#115): of the settings, the read marks alone. */
-function mayFromThread(request: Channel, argument: unknown): boolean {
+/**
+ * What a thread's window sends only with a certain argument (#115): of the settings, the read marks alone; of the main window, the
+ * conversation of the thread it is bound to (`Go to #channel`), which `window:open` of the main window's content is no way around.
+ */
+function mayFromThread(binding: Binding | null, request: Channel, argument: unknown): boolean {
   if (request === "prefs:set")
     return Object.keys(argument as object).every((key) => key === "read");
+  if (request === "window:open") return (argument as ArgOf<"window:open">).content.kind !== "main";
+  if (request === "window:show-main") {
+    const { channel, thread, inChannel } = argument as ArgOf<"window:show-main">;
+    return (
+      inChannel === true &&
+      binding !== null &&
+      channel === binding.channel &&
+      thread === binding.thread
+    );
+  }
   return true;
 }
 
@@ -1804,7 +1834,7 @@ export function senderMayCall(
     return (argument as { place?: unknown } | undefined)?.place === undefined;
   if (request === "window:open" && kind === "form")
     return binding !== null && setupAsked(argument) === binding.channel;
-  if (kind === "thread") return mayFromThread(request, argument);
+  if (kind === "thread") return mayFromThread(binding, request, argument);
   if (kind !== "issue") return true;
   if (!binding) return false;
   if (request === "channels:send" && !mayAskIssue(argument)) return false;

@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { fromHex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
+import { computed } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   answered,
@@ -24,8 +25,9 @@ import {
 } from "../window/shell.ts";
 import { count } from "../window/sidebar.ts";
 import { waitFor } from "../window/wait.ts";
+import { BOARD, boardApp, ENTRY, enter as enterBoard, type Setup } from "./board-page.ts";
 import { ago, Deck, keyOf, ONE, ONE_ID, type Ref, TWO, TWO_ID } from "./deck.ts";
-import { bash, deliver, has, QUEUED, READ, type Told, texts } from "./page.ts";
+import { bash, has, QUEUED, READ, texts } from "./page.ts";
 
 let page: Page;
 before(async () => {
@@ -34,27 +36,9 @@ before(async () => {
 });
 after(() => page.close());
 
-const ENTRY = '[data-nav="board:"]';
-const BOARD = ".pd-board";
 const PANEL = "#pd-panel";
 
-interface Setup extends Told {
-  /** What the host answers; the owner's reads are all unread until marked. */
-  fixtures?: Fixtures;
-}
-
-/** The window paired with `deck` delivered, both channels named, the start cover gone; `alpha` is the one shown. */
-async function app(deck: Deck, { fixtures = {}, ...told }: Setup = {}): Promise<void> {
-  await open(page, {
-    ...openedOn(ONE_ID),
-    send: { is: "queued", name: QUEUED },
-    prefs: READ,
-    ...fixtures,
-  });
-  await paired(page);
-  await deliver(page, deck, told);
-  await frames(page);
-}
+const app = (deck: Deck, setup?: Setup) => boardApp(page, deck, setup);
 
 /** Two channels: `alpha` with a session waiting on a command and an ended one, `beta` with one waiting on a question. */
 function world(): Deck {
@@ -76,11 +60,7 @@ function world(): Deck {
   return deck;
 }
 
-const enter = async () => {
-  await page.click(ENTRY);
-  await page.until(has(BOARD));
-  await frames(page);
-};
+const enter = () => enterBoard(page);
 const rowsOf = () => texts(page, `${BOARD} .pd-board-title bdi`);
 const headings = () => texts(page, ".pd-board-heading");
 const sendCalls = async () => (await calls(page, "send")).length;
@@ -113,6 +93,39 @@ test("a second press on the entry leaves the board where it is", async () => {
   await page.click(ENTRY);
   await frames(page);
   assert.equal(await page.eval<boolean>(has(BOARD)), true);
+});
+
+test("what waits is the waiting red, the count, the mark and the pill; only a turning arc is amber", async () => {
+  const deck = world();
+  const run = deck.prompt("running one", ONE, ago(120));
+  deck.start(run, ONE, ago(110));
+  deck.prompt("queued one", TWO, ago(60));
+  await app(deck);
+  await enter();
+  const row = (group: string) => `${BOARD} .pd-board-row[data-group="${group}"]`;
+  const queued = `${BOARD} .pd-board-spin[data-still]`;
+  const turning = `${row("running")} .pd-board-spin:not([data-still])`;
+  for (const theme of ["light", "dark"]) {
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    const colour = (token: string) => computed(page, "color", `var(--color-${token})`);
+    const ground = (token: string) => computed(page, "background-color", `var(--color-${token})`);
+    const pill = `${row("waiting")} .pd-board-pill`;
+    assert.equal(await page.style(pill, "color"), await colour("wait-text"), theme);
+    assert.equal(await page.style(pill, "background-color"), await ground("wait-soft"), theme);
+    assert.equal(
+      await page.style(`${row("waiting")} .pd-board-icon`, "color"),
+      await colour("wait-text"),
+      theme,
+    );
+    assert.equal(await page.style(`${ENTRY} .pd-badge`, "color"), await colour("wait-text"));
+    assert.equal(
+      await page.style(`${ENTRY} .pd-badge`, "background-color"),
+      await ground("wait-soft"),
+    );
+    assert.equal(await page.style(turning, "border-right-color"), await colour("mention-text"));
+    assert.equal(await page.style(queued, "border-right-color"), await colour("brand-text"));
+  }
+  await page.eval(`void delete document.documentElement.dataset.theme`);
 });
 
 const FOLD = ".pd-board-fold";
@@ -149,6 +162,13 @@ test("a number is shown once every thread it counts has arrived, and a spinner s
     "Active",
   ]);
   assert.equal(await spins(".pd-board-summary"), true);
+  assert.equal(
+    await page.eval(
+      `[...document.querySelectorAll(".pd-place-count")].every((c) => c.querySelector(".pd-spinner") !== null)`,
+    ),
+    true,
+    "a heading's count waits as its group's does",
+  );
   assert.equal(await spins(ENTRY), true);
   assert.equal(await spins(channel(ONE_ID)), true);
   assert.equal(await spins(channel(TWO_ID)), true);
@@ -378,15 +398,6 @@ test("`Go to #beta` in the panel leaves the board for the thread's channel and k
     false,
     "no Go to off the board",
   );
-});
-
-test("`#channel` on a row leaves the board, chooses the channel and keeps the thread open", async () => {
-  await app(world());
-  await enter();
-  await page.click(`.pd-board-row:has(.pd-board-title bdi) .pd-board-channel[title="Go to #beta"]`);
-  await page.until(`document.querySelector(${literal(BOARD)}) === null`);
-  assert.equal(await chosenChannel(), TWO_ID);
-  await page.until(has(`${PANEL} .pd-thread-head`));
 });
 
 test("Escape closes the panel and the board stays", async () => {

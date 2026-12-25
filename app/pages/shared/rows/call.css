@@ -173,8 +173,8 @@ button.pd-call-head {
   font-weight: 500;
 }
 
-.pd-call-agent {
-  color: var(--color-agent-text);
+.pd-call-waiting {
+  color: var(--color-wait-text);
 }
 
 .pd-call-failed {

@@ -107,7 +107,7 @@ The functions of this page:
 
 ## The Electron app lists every session on its sessions board
 
-- Test suite: `test/desktop/requests/board.window.ts`, `test/desktop/requests/board.test.ts`
+- Test suite: `test/desktop/requests/board.window.ts`, `test/desktop/requests/board.test.ts`, `test/desktop/requests/board-channels.window.ts`, `test/desktop/requests/folds.test.ts`, `test/desktop/requests/sessions.window.ts`, `test/desktop/shared/kept-channels.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -121,25 +121,42 @@ The functions of this page:
   `Nothing waiting, nothing running`.
 - The groups are `Waiting for you`, `Running`, `To verify`, `To publish`, `Active` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
   that waits or runs is in its group whatever its [status](desktop-thread.md); any other is in the group of its status.
-- `Active`, `To verify` and `To publish` are never folded, the newest activity first, and hold every thread of their status, however
+- `Active`, `To verify` and `To publish` have the newest activity first and hold every thread of their status, however
   old.
+- In every group the sessions stand by channel, under one heading per channel: `#channel`, the bot and the number of
+  the group's sessions there, as in `#demo · Atlas · 3 sessions`. A channel stands where its first session stands in
+  the group's order. A channel whose sessions on the board are of more than one bot names no bot in its headings, and
+  each of its rows names its own before the time. The heading starts with the sections the channel sits in
+  (`Team › #demo`) unless every session the board holds sits in the same ones. The headings of `Done` have no count,
+  because only the sessions read so far are known.
+- The headings of `To verify`, `To publish` and `Active` fold, and a press anywhere on one folds or opens it. Those of
+  `Waiting for you` and `Running` never do. A folded heading also says `last` and the time of its newest session. A
+  channel starts folded in `Active` and open in `To verify` and `To publish`.
+- Under a folded heading these stay in sight: a session with an unread reply, one marked `Interrupted` or `Not run`,
+  and the one open in the panel beside the board. A session goes under the fold once it is read and no longer open.
+- A press on a heading in `Active` opens or folds the channel there alone. A press in `To verify` or `To publish` folds
+  or opens it in those two, and folding it there folds it in `Active` too. This Mac keeps the folds in its settings
+  until you change them, and drops a channel's when the channel is deleted, and all of them when the pairing ends. No
+  heading is drawn before the folds are read.
 - A count is said only when every thread it would count has arrived. While a thread is on its way (all of them until
   the app has downloaded every thread that is not `Done`), a small spinner stands in place of the number: beside the
-  headings, in the header, on the `Sessions` entry, on the channel's row of the sidebar and on a closed section that
+  headings of the groups and of the channels, in the header, on the `Sessions` entry, on the channel's row of the sidebar and on a closed section that
   holds it. A row already there is drawn and answered as usual. An app that cannot reach the relay shows the numbers
   of what it holds.
 - `Done` is folded each time the board is shown: its heading alone, with no count, and a chevron before its name that points right while it is folded and down while it is open, as the sidebar's sections do. A press opens it on its 20 newest rows, and `Show 20 more` adds 20, downloading older
   pages of history when they are needed, with a spinner while they come.
 - A row opens its thread in the panel beside the board, whatever its channel, and the board stays; a thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead. The panel's
-  `Go to #channel` leaves the board for that channel with the thread open. Leaving by a channel of the sidebar
+  `Go to #channel` leaves the board for that channel with the thread open, scrolled to the message that started the
+  session, and ticks its status in the channel's filter if the filter hid it. Leaving by a channel of the sidebar
   closes a panel whose thread is of another channel.
-- The up and down arrows move the selected row, Return opens it, and Escape closes the panel; the board stays. The
+- The up and down arrows move over the rows drawn and the headings that fold, Return opens the row or folds or opens
+  the channel, and Escape closes the panel; the board stays. The
   list has the keyboard when the board appears; a button of the thread's panel that holds it keeps it when the
   rows appear.
 - With no session and no older history left to read the board says `No sessions yet`, with a line on how to start one and a `Go to #channel` button for
   the first channel; a spinner stands in its place while the first pages are read and while a thread is still on its
-  way.
+  way. A board whose channels are all folded shows their headings.
 - The first time the board is opened its spinner stays until its first read ends, and the rows then appear at once.
   While the link is not loaded, not connected or stopped, the board draws the rows it holds instead, and after a
   restart of the relay during the first read the spinner returns.
@@ -151,24 +168,32 @@ The functions of this page:
 
 ## A session's row on the Electron app's board opens its thread and answers an approval
 
-- Test suite: `test/desktop/requests/board-row.window.ts`, `test/desktop/requests/board.test.ts`
+- Test suite: `test/desktop/requests/board-row.window.ts`, `test/desktop/requests/board.test.ts`, `test/desktop/requests/board-channels.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-- A row is three lines: the title; the sections, `#channel` and the bot; and the detail, which is the request of a
-  row that waits, the running call of a row that runs, or the newest reply. Beside them are the state's icon, a pill,
-  the row's buttons and the time. The third line stays, empty, when there is nothing to show on it (between two steps, before the first one), so a row is three lines high whatever its session does and the rows below it never move. A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done):
-  the groups `To verify`, `To publish`, `Active` and `Done` say it, and a row that waits or runs shows it in the thread's head only. A refused status pick says `Not saved.` on a line of its own, under the sections and over the detail,
+- A row is two lines under its channel's heading: the title, and the detail, which is the request of a row that
+  waits, the running call of a row that runs, or the newest reply. Beside them are a mark, a pill, the row's buttons
+  and the time. A session that ended has no icon: its mark's place is empty, or holds the dot of an unread reply. A
+  session that waits, runs, is queued or is marked `Interrupted` or `Not run` keeps its icon. A session with no title
+  and no text in its first message reads `Untitled session`.
+- The detail's line stays, empty, when there is nothing to show on it (between two steps, before the first one), so a
+  row's height does not follow what its session does. The list moves when a row or a heading enters or leaves: a
+  session changes group, a channel gets its first session in a group, an unread session appears under a folded heading
+  or goes under it once read, or you fold or open a channel.
+- The time of a row that waits, is queued or ended is a time of day in your Mac's format: the hour alone for today,
+  after `yesterday`, or after the day and month, with the year when it is not this one.
+- A row draws no tag of the thread's [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done):
+  the groups `To verify`, `To publish`, `Active` and `Done` say it, and a row that waits or runs shows it in the thread's head only. A refused status pick says `Not saved.` on a line of its own, between the title and the detail,
   until the next pick; a row with no note has no extra line. On a row that offers `Allow` or `Run` the
   detail runs across the row and the buttons stand on a last line under it, so what is run is read before them. A right
   click on the row offers `Status`, and a pick moves the row at once. Each word of a row is one line: a line break in a
   tool's name or a command shows as a space, `↵` or `[U+XXXX]`, so nothing after it can hide from you before you press
   `Allow`.
-- A press on the title, on the time or on any empty part of the row opens the thread. `#channel` leaves the board for
-  the channel with the session's thread open (a thread with its own window stays there). The detail of a permission or a shell
+- A press on the title, on the time or on any empty part of the row opens the thread. The detail of a permission or a shell
   command opens the request's card in a popover under it, about 440 points wide with its command whole and selectable,
   and Escape closes it, and the thread's panel stays; when the card has the keyboard (after a click on it or Tab) Escape
   presses the card's second button instead. The popover closes when the row's request changes and does not open again for the next.
@@ -187,7 +212,7 @@ The functions of this page:
   the same; the popover and the thread's card do not.
 - `Stop` is on a row that waits or runs and sends `/stop` to the session's bot; it is off while the thread cannot take commands (see [the composer](desktop-composer.md)).
 - A running row whose bot the relay says is not connected stays in `Running` and in its count, with the pill `Bot offline`,
-  the still mark of a `Queued` row, and nothing on its third line, no running time and no `Stop`. They come back with the bot.
+  the still mark of a `Queued` row, and nothing on its detail line, no running time and no `Stop`. They come back with the bot.
 - `Queued` on a row means the bot has not read your newest prompt to it: no start, answer or refusal of the bot
   names that prompt. A text of the bot written after it is no sign of it.
 - An ended row whose newest prompt a bot stopped or refused because the device that sent it was removed keeps the pill
@@ -208,8 +233,9 @@ The functions of this page:
 
 ### Details
 
-- A session that neither waits nor runs and is not `Done`, with a reply you have not read, has its title in semibold
-  and a blue dot before it. Setting a session `Done` marks what it holds read on this Mac. Taken back, it shows the dot
+- A session that neither waits nor runs and is not `Done`, with a reply you have not read, has a blue dot: in the
+  mark's place when it ended, before the title when it is marked `Interrupted` or `Not run`. In the dark theme its
+  title is also whiter than the others. Setting a session `Done` marks what it holds read on this Mac. Taken back, it shows the dot
   only for a reply written while it was `Done`.
 - A thread is read when the panel draws it, on the sessions board or in a channel, and again at each new reply
   while it stays open. The row of the thread the panel draws shows no dot.

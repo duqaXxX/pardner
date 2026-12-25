@@ -194,7 +194,7 @@ They show with the [connection light](../features/desktop-sidebar.md#the-electro
 [Relay](../features/desktop-settings.md#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again) and
 [About](../features/desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
 panes and on the [iPhone's first screen](../features/iphone-app.md#the-iphone-app-lists-your-channels-and-sessions), and a connected
-dot takes the waiting colour. Nothing is blocked. Nothing is said while the relay's version is not known, and a minimum above that
+dot turns amber. Nothing is blocked. Nothing is said while the relay's version is not known, and a minimum above that
 version counts for nothing.
 
 Release checklist: when a release changes what the app, a bot or the relay send each other, or what one reads of another, set the

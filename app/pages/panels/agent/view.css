@@ -158,7 +158,7 @@
   gap: var(--space-gap);
   margin: 0 var(--space-margin) var(--space-gap);
   padding: 8px 10px;
-  border: var(--divider) solid var(--color-agent);
+  border: var(--divider) solid var(--color-wait-text);
   border-radius: 8px;
   user-select: none;
 }

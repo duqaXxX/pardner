@@ -1,7 +1,8 @@
 /**
  * A thread's own window (#115): the right column's thread panel, whole, with its composer, filling the window, the viewer's card over it
- * and the deletion's alerts. `Attach` in the head's menu puts the thread back in the main window. There is no thread search, and no thread
- * stands beside a file, which is under the card already.
+ * and the deletion's alerts. `Attach` in the head's menu puts the thread back in the main window, and the head's `Go to #channel` shows
+ * the channel there, at the thread's message. There is no thread search, and no thread stands beside a file, which is under the card
+ * already.
  */
 import {
   useCallback,
@@ -172,6 +173,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     const held = read.channels.get(channel)?.threads.get(thread);
     return held && captionOf(held, channel, read);
   });
+  const channelShown = useReadingValue(reading, (read) => channelName(channel, read));
   const title = useReadingValue(reading, (read) => {
     const held = read.channels.get(channel)?.threads.get(thread);
     if (!held) return undefined;
@@ -211,6 +213,10 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             onTaken={take}
             composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
             onAttach={() => void host.attachThread().catch(() => {})}
+            goTo={{
+              name: channelShown,
+              onGo: () => void host.showMain({ channel, thread, inChannel: true }).catch(() => {}),
+            }}
             {...(caption && { caption })}
             attention={mark}
             {...(id !== undefined && { grip: <Grip id={id} /> })}

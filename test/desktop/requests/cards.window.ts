@@ -220,7 +220,25 @@ test("a question: radios and boxes, Other, and Answer once every question has an
   ]);
 });
 
-test("a chosen radio's dot is filled with the agent's colour in both themes, and an unchosen radio has none", async () => {
+test("an open request's frame, its line and its Show full command are the waiting red, in both themes", async () => {
+  for (const theme of ["light", "dark"]) {
+    // Three lines: the card folds them, and says so under them.
+    await card(bash("echo 1\necho 2\necho 3"));
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    const red = await computed(page, "color", "var(--color-wait-text)");
+    const soft = await computed(page, "background-color", "var(--color-wait-soft)");
+    assert.equal(await page.style(`${CARD}[data-open]`, "border-top-color"), red, theme);
+    assert.equal(await page.style(`${CARD}[data-open]`, "background-color"), soft, theme);
+    assert.equal(await page.style(MORE, "color"), red, theme);
+    // A request with no button says it waits, in a line of its own.
+    await card({ type: "something new" });
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    assert.equal(await page.style(`${LINE}[data-waiting]`, "color"), red, theme);
+  }
+  await page.eval(`void delete document.documentElement.dataset.theme`);
+});
+
+test("a chosen radio's dot is filled with the waiting red in both themes, and an unchosen radio has none", async () => {
   await card(fixture("question single"));
   await page.click(option(2));
   await page.until(`document.querySelector('.pd-card-option[aria-checked="true"]') !== null`);
@@ -229,10 +247,10 @@ test("a chosen radio's dot is filled with the agent's colour in both themes, and
   const dot = `${second} svg circle:nth-of-type(2)`;
   for (const theme of ["light", "dark"]) {
     await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
-    const agent = await computed(page, "color", "var(--color-agent-text)");
-    assert.equal(await page.style(dot, "fill"), agent, theme);
+    const red = await computed(page, "color", "var(--color-wait-text)");
+    assert.equal(await page.style(dot, "fill"), red, theme);
     assert.equal(await page.style(dot, "stroke"), "none", theme);
-    assert.equal(await page.style(`${second} svg`, "stroke"), agent, theme);
+    assert.equal(await page.style(`${second} svg`, "stroke"), red, theme);
     assert.equal(
       await page.eval(`document.querySelectorAll(${literal(`${first} svg circle`)}).length`),
       1,

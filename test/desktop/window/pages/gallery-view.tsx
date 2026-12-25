@@ -54,11 +54,13 @@ export function Gallery({ hostile = [] }: { hostile?: readonly string[] }) {
       <section>
         <Pill tone="good">Merged</Pill>
         <Pill tone="bad">Failing</Pill>
-        <Pill tone="waiting">Waiting</Pill>
+        <Pill tone="pending">Pending</Pill>
         <Pill tone="neutral">Draft</Pill>
         <Pill tone="good" spoken="Checks passed">
           12/12
         </Pill>
+        <Pill tone="running">Running</Pill>
+        <Pill tone="wait">Waiting for you</Pill>
         <Badge count={3} />
       </section>
       <section className="side">
@@ -150,7 +152,7 @@ export function Gallery({ hostile = [] }: { hostile?: readonly string[] }) {
         {hostile.map((text) => (
           <Fragment key={text}>
             <Button onClick={say(text)}>{text}</Button>
-            <Pill tone="waiting" spoken={text}>
+            <Pill tone="pending" spoken={text}>
               {text}
             </Pill>
             <Tooltip text={text}>

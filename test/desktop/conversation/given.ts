@@ -19,4 +19,6 @@ export interface Given {
   panel?: { thread: string };
   /** The column is given what a session's state is written through, as the app's window gives it. */
   states?: boolean;
+  /** The column is given what opens a thread at a task's line, as the Mac's window gives it: `Running` is then a button with its list. */
+  opensTasks?: boolean;
 }

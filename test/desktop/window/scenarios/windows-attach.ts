@@ -1,7 +1,7 @@
 import type { BrowserWindow } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { CHANNEL_ID, delivered, Talk } from "../../conversation/data.ts";
-import { keyOf } from "../../rows/session.ts";
+import { ALICE, keyOf } from "../../rows/session.ts";
 import { newWindows, pairWindows } from "../app-windows.ts";
 import { devices, names } from "../shell.ts";
 import { pageOf } from "../thread-views.ts";
@@ -10,7 +10,7 @@ import { waitFor } from "../wait.ts";
 /**
  * A thread detached and attached again by the app's own pages and main process (#115): the column's cached composer must take what was
  * typed in the thread's window, after `Attach` and after a close of the window, and the column opens again, also on the sessions board.
- * The link's events are told by hand.
+ * Then the window's `Go to #channel`, through the main process's gate (#620). The link's events are told by hand.
  */
 export default async function (running: Running) {
   await pairWindows(running);
@@ -151,5 +151,43 @@ export default async function (running: Running) {
   const onBoard = await attached(own, "hello world! again there");
   const board = await page(main, has(".pd-board"));
 
-  return { before, closed, inWindow, byButton, after, byClose, onBoard, board };
+  // `Go to #channel` from the thread's window: the thread is set `Done`, which its channel hides, and stands far above the newest
+  // messages. The channel is looked at without it, and the press finds the main window on the sessions board.
+  const from = talk.views.length;
+  for (let n = 0; n < 60; n++) talk.said("floor");
+  talk.put(
+    11,
+    ALICE,
+    { state: "done" },
+    {
+      thread: talk.prompt,
+      re: [ALICE, 0xf0],
+      field: { slot: "state", senderKind: "app" },
+    },
+  );
+  router.deliverTo(main.webContents.id, "link:reading", delivered(talk, from));
+  own = await detach();
+  await becomes(main, has(PANEL), false);
+  const block = `.pd-block[data-message="${key}"]`;
+  await page(main, `document.querySelector('[data-nav="channel:${CHANNEL_ID}"]').click()`);
+  await becomes(main, has(".pd-board"), false);
+  await becomes(main, `document.querySelector(".pd-block") !== null`, true);
+  const hidden = !(await page(main, has(block)));
+  await page(main, `document.querySelector('[data-nav="board:"]').click()`);
+  await becomes(main, has(".pd-board"), true);
+  await page(own, `document.querySelector('.pd-thread-go').click()`);
+  await becomes(main, has(".pd-board"), false);
+  const inSight = await becomes(
+    main,
+    `((b) => b !== null && b.getBoundingClientRect().top >= 0 && b.getBoundingClientRect().bottom <= innerHeight)(document.querySelector('${block}'))`,
+    true,
+  );
+  // The thread stays in its own window: the column does not take it.
+  const beside = await page(main, has(PANEL));
+  const kept = !own.isDestroyed();
+
+  return {
+    ...{ before, closed, inWindow, byButton, after, byClose, onBoard, board },
+    goTo: { hidden, inSight, beside, kept },
+  };
 }

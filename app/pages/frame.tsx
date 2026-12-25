@@ -131,12 +131,12 @@ export function Frame({
     return () => observer.disconnect();
   }, [open]);
 
-  // A field, a menu, a tooltip and a drag take their own Escape and stop it. An open dialog's and an open `auto` popover's are the
-  // platform's, which closes them; a `manual` popover (the thread's note) takes none it has not stopped.
+  // A field, a menu, a tooltip and a drag take their own Escape and stop it. An open dialog's and an open `auto` or `hint` popover's are
+  // the platform's, which closes them; a `manual` popover (the thread's note) takes none it has not stopped.
   useEffect(() => {
     if (!open || onClosePanel === undefined) return;
     const keyed = (event: KeyboardEvent) => {
-      if (takesEscape(event, '[popover="auto"]')) onClosePanel();
+      if (takesEscape(event, ':is([popover="auto"], [popover="hint"])')) onClosePanel();
     };
     window.addEventListener("keydown", keyed);
     return () => window.removeEventListener("keydown", keyed);

@@ -22,13 +22,14 @@ before(async () => {
 after(() => page.close());
 
 const ROW = ".pd-board-row";
-/** The height of a row with an answer to give: title, channel, request and buttons, each on its line. A command with a notice takes a line more. */
-const ANSWERING = 98;
+/** The height of a row with an answer to give: title, request and buttons, each on its line. A command with a notice takes a line more. */
+const ANSWERING = 81;
 
 interface Look {
   width?: number;
   compact?: boolean;
   selected?: string;
+  bot?: string;
   /** The bot is not on the device list: no row has controls. */
   noBot?: boolean;
   /** The link says no bot is present. */
@@ -79,7 +80,6 @@ async function enter(): Promise<void> {
   await frames(page);
 }
 const opened = () => page.eval<string[]>("globalThis.__boardOpened");
-const channels = () => page.eval<string[]>("globalThis.__boardChannels");
 const sends = async () => (await calls(page, "send")).length;
 const exists = (selector: string) =>
   page.eval<boolean>(`document.querySelector(${literal(selector)}) !== null`);
@@ -102,7 +102,7 @@ test("a command that starts with a right to left letter is drawn left to right, 
 
 // MARK: what each part does
 
-test("a click on the title, on the row's empty part and on the time opens the thread; `#channel` opens the channel alone", async () => {
+test("a click on the title, on the row's empty part and on the time opens the thread", async () => {
   await rows(waiting(bash("ls -la")));
   await page.click(`${ROW} .pd-board-title`);
   await page.click(`${ROW} .pd-board-time`);
@@ -118,9 +118,6 @@ test("a click on the title, on the row's empty part and on the time opens the th
     await page.mouse("up", x, y);
   }
   assert.deepEqual(await opened(), Array(4).fill("fix the build"));
-  await page.click(`${ROW} .pd-board-channel`);
-  assert.deepEqual(await channels(), ["fix the build"]);
-  assert.equal((await opened()).length, 4, "#channel did not open the thread");
   assert.equal(await sends(), 0, "nothing was answered");
 });
 
@@ -423,8 +420,8 @@ test("the popover closes when the row's request changes, and does not come back"
   assert.equal(await page.text(DETAIL), "ls /tmp");
 });
 
-/** The height of a row with its title, its sections, channel and bot, and its detail, each on a line. */
-const THREE_LINES = 62;
+/** The height of a row with its title and its detail, each on a line. */
+const TWO_LINES = 45;
 
 // MARK: hostile words
 
@@ -453,20 +450,24 @@ test("a tool name with a line break cannot take the command or Allow off the row
   );
 });
 
-test("the title, the channel with the bot and the detail stand on three lines, each under the one before", async () => {
+test("the title and the detail stand on two lines, the detail under the title", async () => {
   await rows(waiting(bash("ls")));
   const title = await box(".pd-board-title");
-  const where = await box(".pd-board-where");
   const detail = await box(DETAIL);
-  assert.ok(title.bottom <= where.y + 0.5, "the channel is under the title");
-  assert.ok(where.bottom <= detail.y + 0.5, "the detail is under the channel");
-  assert.ok(Math.abs(where.x - detail.x) < 1, "they start together");
+  assert.ok(title.bottom <= detail.y + 0.5, "the detail is under the title");
+  assert.ok(Math.abs(title.x - detail.x) < 1, "they start together");
 });
 
-test("a long title, a long channel and a long bot name are cut with an ellipsis; the buttons and the time stand whole", async () => {
+test("a long title and a long bot name beside the time are cut with an ellipsis; the buttons and the time stand whole", async () => {
   const deck = new Deck();
   deck.waiting("x".repeat(400), bash("ls"), ONE, 0, 5);
-  await rows(deck, { width: 600 });
+  await rows(deck, { width: 600, bot: "Robin of the far machine in the attic" });
+  assert.equal(
+    await page.eval(
+      `((e) => e.scrollWidth > e.clientWidth)(document.querySelector(".pd-board-by"))`,
+    ),
+    true,
+  );
   const row = await box(ROW);
   const time = await box(".pd-board-time");
   const allow = await box(ALLOW);
@@ -505,7 +506,7 @@ test("the pill of a row with no answer gives way where the panel leaves it narro
   assert.equal(await page.style(`${ROW} .pd-board-pill`, "display"), "none");
   await rows(waiting(bash("ls")), { compact: true, width: 560 + 24, noBot: true });
   assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none", "Stop alone");
-  assert.equal((await box(ROW)).height, THREE_LINES, "a row with no answer is three lines high");
+  assert.equal((await box(ROW)).height, TWO_LINES, "a row with no answer is two lines high");
 });
 
 test("with the panel open Stop is its square alone, 28 wide, and its word is its title", async () => {
@@ -537,14 +538,14 @@ test("a running session whose bot is offline has its pill, a still mark, an empt
   assert.equal(await page.text(`${ROW} .pd-board-pill`), "Bot offline");
   assert.equal(await exists(`${ROW} .pd-board-spin[data-still]`), true);
   assert.equal(await exists(STOP), false);
-  assert.equal(await page.text(DETAIL), "", "its third line stays, empty");
+  assert.equal(await page.text(DETAIL), "", "its detail's line stays, empty");
   assert.equal(await page.text(`${ROW} .pd-board-time`), "");
   assert.equal(await page.eval(`document.querySelector(${literal(ROW)}).dataset.group`), "running");
 });
 
-// MARK: a row keeps its three lines
+// MARK: a row keeps its two lines
 
-test("a row is three lines high whether its session shows a step or not, in the board and in the panel", async () => {
+test("a row is two lines high whether its session shows a step or not, on the board and beside the panel", async () => {
   const stepped = new Deck();
   const first = stepped.prompt("write the docs", ONE, 0);
   stepped.start(first, ONE, 1);
@@ -565,22 +566,22 @@ test("a row is three lines high whether its session shows a step or not, in the 
       await rows(deck, look);
       assert.equal(
         (await box(ROW)).height,
-        THREE_LINES,
-        `${name} ${JSON.stringify(look)}: the row keeps its three lines`,
+        TWO_LINES,
+        `${name} ${JSON.stringify(look)}: the row keeps its two lines`,
       );
     }
   }
 });
 
-test("the third line stays in the row when it has nothing to say", async () => {
+test("the detail's line stays in the row when it has nothing to say", async () => {
   const deck = new Deck();
   deck.start(deck.prompt("write the docs", ONE, 0), ONE, 1);
   await rows(deck);
   assert.equal(await exists(DETAIL), true);
   assert.equal(await page.text(DETAIL), "");
-  const where = await box(".pd-board-where");
+  const title = await box(".pd-board-title");
   const detail = await box(DETAIL);
-  assert.ok(where.bottom <= detail.y + 0.5, "the empty line is under the channel");
+  assert.ok(title.bottom <= detail.y + 0.5, "the empty line is under the title");
   assert.equal(detail.height, 17);
 });
 

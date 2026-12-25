@@ -1,6 +1,6 @@
 /*
- * The sessions board and the sidebar's entry: the header, the groups of rows 8 apart in a list at most
- * 960 wide, the entry above the sidebar's sections. The rows are `row.css`'s.
+ * The sessions board and the sidebar's entry: the header, the groups in a list at most 960 wide, each channel's
+ * heading with its rows 8 apart and standing in from it, the entry above the sidebar's sections. The rows are `row.css`'s.
  */
 .pd-board-header {
   display: flex;
@@ -91,11 +91,63 @@
   gap: 8px;
 }
 
+.pd-board-channelrows + .pd-board-channelrows {
+  margin-top: 6px;
+}
+
+.pd-board-channelrows > .pd-board-rows {
+  padding-left: 12px;
+}
+
+/* A channel's heading: small and muted, lighter than a row's title. */
+.pd-board-place {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.pd-board-place-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--color-muted);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+button.pd-board-place-line:hover {
+  background: var(--color-hover);
+}
+
+button.pd-board-place-line[data-selected] {
+  background: var(--color-select);
+}
+
+button.pd-board-place-line:focus-visible {
+  outline-offset: -2px;
+}
+
+.pd-board-place-line svg,
+.pd-board-place-gap {
+  flex: none;
+  width: 10px;
+}
+
+.pd-board-place-line > .pd-place-last {
+  font-variant-numeric: tabular-nums;
+}
+
 .pd-board-more {
   display: flex;
   align-items: center;
   gap: var(--space-gap);
-  padding: 10px 0 0 40px;
+  padding: 10px 0 0 52px;
 }
 
 .pd-board-link {

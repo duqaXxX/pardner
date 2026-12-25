@@ -14,6 +14,7 @@ import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref, task } from "../rows/session.ts";
+import { computed } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { EVIL_FIELD } from "../window/pages/hostile-texts.ts";
 import {
@@ -441,6 +442,10 @@ test("while the session waits for the owner a bar says so, and Go to thread retu
   await arrives(talk, () => talk.put(9, BOT, { title: "Allow?", request: {} }, { inThread: true }));
   await page.until(has(WAIT));
   assert.ok((await page.text(WAIT))?.startsWith("The session is waiting for you in the thread."));
+  assert.equal(
+    await page.style(WAIT, "border-top-color"),
+    await computed(page, "color", "var(--color-wait-text)"),
+  );
   await press("Go to thread");
   await page.until(gone(VIEW));
   assert.equal(await count(page, COMPOSER), 1);

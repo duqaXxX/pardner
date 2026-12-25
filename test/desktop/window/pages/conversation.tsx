@@ -34,6 +34,7 @@ declare global {
   var showColumn: (given: Given) => void;
   var __renders: string[];
   var __chosen: { channel: Hex; root: string }[];
+  var __askedTasks: [thread: { channel: Hex; root: string }, request: unknown, place: unknown][];
   var __stream: {
     hold(): void;
     next(): void;
@@ -103,6 +104,9 @@ globalThis.__renders = [];
 globalThis.__chosen = [];
 const measure = (id: string) => void globalThis.__renders.push(id);
 const choose = (thread: { channel: Hex; root: string }) => void globalThis.__chosen.push(thread);
+globalThis.__askedTasks = [];
+const openTask = (thread: { channel: Hex; root: string }, request: unknown, place: unknown) =>
+  void globalThis.__askedTasks.push([thread, request, place]);
 globalThis.__menus = [];
 globalThis.__deletions = [];
 let devices: ReadonlySet<Hex> = new Set();
@@ -179,6 +183,7 @@ globalThis.showColumn = ({
   paged = false,
   panel,
   states: stated = false,
+  opensTasks = false,
 }) => {
   if (paged) pages.show(channel);
   root.render(
@@ -198,6 +203,7 @@ globalThis.showColumn = ({
               unreadable={unreadable}
               files={files}
               onOpenThread={choose}
+              onOpenTask={opensTasks ? openTask : undefined}
               pages={paged ? pages : undefined}
               reveal={reveal}
               menus={stated ? { ...menus, status: threadStatus(store, states) } : menus}

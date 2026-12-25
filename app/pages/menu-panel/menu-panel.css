@@ -14,8 +14,9 @@ body {
   --color-brand-ink: var(--color-side);
   --color-brand-soft: var(--color-side-brand-soft);
   --color-brand-text: var(--color-side-brand);
-  --color-agent-soft: var(--color-side-surface);
-  --color-agent-text: var(--color-side-light-wait);
+  --color-mention-text: var(--color-side-light-wait);
+  --color-wait-soft: var(--color-side-surface);
+  --color-wait-text: var(--color-side-del-text);
   --color-ok-text: var(--color-side-light-on);
   --color-del-bg: var(--color-side-raised);
   --color-del-text: var(--color-side-del-text);
@@ -74,6 +75,17 @@ body {
   grid-template-areas:
     "icon title time"
     ". where stop"
+    ". detail detail"
+    ". answers answers";
+}
+
+/* With answers nothing stands beside the channel: it takes the time's column too, which a clock and a date widen. */
+.pd-panel
+  .pd-board-item[data-compact]
+  .pd-board-line:has(> .pd-board-buttons > .pd-board-act:not(.pd-board-stop)) {
+  grid-template-areas:
+    "icon title time"
+    ". where where"
     ". detail detail"
     ". answers answers";
 }

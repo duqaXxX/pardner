@@ -1,6 +1,6 @@
 /*
  * A session's row of the board: the icon, the title block, the pill, the buttons and the time. The title block is the title, where the
- * session is, the note of a refused status pick and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
+ * session is (in the menu bar panel alone), the note of a refused status pick and what it does, one line each, whatever it holds: a line break in a tool's name collapses to a space and
  * takes nothing after it off the row. With an answer to give the buttons stand on a line of their own, last, and a command with a
  * notice has a line more.
  */
@@ -68,13 +68,15 @@
   stroke-linejoin: round;
 }
 
-.pd-board-icon[data-tone="agent"] {
-  color: var(--color-agent-text);
+/* The icon's place of a session that ended: nothing, or the dot of an unread reply. */
+span.pd-board-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.pd-board-icon[data-tone="ok"] {
-  color: var(--color-ok-text);
-  stroke-width: 2;
+.pd-board-icon[data-tone="wait"] {
+  color: var(--color-wait-text);
 }
 
 .pd-board-icon[data-tone="bad"] {
@@ -87,7 +89,7 @@
   stroke-width: 2;
 }
 
-/* An arc that turns while the session runs and stands still while it only waits to start, or under Reduce Motion. */
+/* An arc that turns while the session runs, in the running amber, and stands still while it only waits to start; Reduce Motion stills it too. */
 .pd-board-spin {
   flex: none;
   box-sizing: content-box;
@@ -98,6 +100,11 @@
   border-top-color: transparent;
   border-radius: 50%;
   animation: pd-board-turn 1s linear infinite;
+}
+
+.pd-board-spin:not([data-still]) {
+  border-color: var(--color-mention-text);
+  border-top-color: transparent;
 }
 
 .pd-board-spin[data-still] {
@@ -145,8 +152,9 @@
   text-align: left;
 }
 
-.pd-board-title[data-read] {
-  font-weight: 400;
+/* An unread reply is told by its dot, and in dark by a whiter title too. */
+.pd-board-title[data-unread] {
+  color: var(--color-title-unread);
 }
 
 .pd-board-title bdi {
@@ -174,13 +182,7 @@
   min-width: 0;
 }
 
-/* In a narrow row the sections give way first, then the bot and the channel: the larger the factor, the sooner. */
-.pd-board-path {
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* In a narrow row the sections give way first (`heading.css`), then the bot and the channel: the larger the factor, the sooner. */
 
 .pd-board-channel {
   flex: 0 1 auto;
@@ -210,7 +212,7 @@
   align-self: stretch;
   /* The name's cap and the command's 65 points: the intrinsic width of the detail's parts. */
   min-width: min-content;
-  /* The line is kept when it has no words: a row is three lines high whatever its session shows. */
+  /* The line is kept when it has no words: a row is as high whatever its session shows. */
   min-height: 1lh;
   font-size: 12px;
   line-height: 17px;
@@ -403,7 +405,6 @@
   grid-template-columns: 16px minmax(0, 1fr) auto auto;
   grid-template-areas:
     "icon title pill time"
-    ". where where where"
     ". note note note"
     ". detail detail detail"
     ". answers answers answers";
@@ -423,9 +424,9 @@
   line-height: 22px;
 }
 
-.pd-board-pill[data-tone="agent"] {
-  background: var(--color-agent-soft);
-  color: var(--color-agent-text);
+.pd-board-pill[data-tone="wait"] {
+  background: var(--color-wait-soft);
+  color: var(--color-wait-text);
 }
 
 .pd-board-pill[data-tone="brand"] {
@@ -541,6 +542,13 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* The bot of a row whose channel has several, before the time (`heading.css` cuts a long one). */
+.pd-board-by {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: bottom;
 }
 
 /* The card of a request the detail opens, under the detail or over it where there is no room: the card's own, 440 wide, 480 high at most. */

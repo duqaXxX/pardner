@@ -51,7 +51,7 @@ function texts(): string[] {
 
 // MARK: the pages' four trims by hand, as they were
 
-/** `shared/markdown/tree.ts`, `shared/usage/session-facts.ts` and `requests/board/preview.ts`: spaces and tabs. */
+/** `shared/markdown/tree.ts`, `shared/usage/session-facts.ts` and `shared/paragraphs.ts`: spaces and tabs. */
 const SPACE_TRIMS: readonly (readonly [string, RegExp])[] = [
   ["a table's cell", /[\p{Zs}\t]/u],
   ["a session's branch", /^[\t\p{Zs}]$/u],

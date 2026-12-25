@@ -7,9 +7,10 @@ import { useId, useRef, useState } from "react";
 import type { Stopper } from "../composer/view/composers.ts";
 import { StopButton } from "../composer/view/stop-button.tsx";
 import { Avatar } from "../shared/avatar.tsx";
+import { TaskRow } from "../shared/components/task-row.tsx";
 import { useNow } from "../shared/now.ts";
 import { type BotsPresence, runsAway } from "../shared/presence.ts";
-import { openLines } from "../shared/reading/derived.ts";
+import { openTasks } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import {
   activityWords,
@@ -18,7 +19,7 @@ import {
   OFFLINE_STATE,
   runningWords,
   senderName,
-  taskName,
+  taskWords,
 } from "../shared/reading/naming.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { threadState, type WorkLine } from "../shared/reading/thread.ts";
@@ -52,18 +53,15 @@ function Tasks({
         onToggle={(event) => setOpen(event.newState === "open")}
       >
         {tasks.map((line) => (
-          <button
+          <TaskRow
             key={refKey(line.ref)}
-            type="button"
-            className="pd-task"
+            {...taskWords(line.fields)}
+            time={runningWords(line.fields.startedAt, now)}
             onClick={() => {
               list.current?.hidePopover();
               onTask(line);
             }}
-          >
-            <bdi className="pd-task-name">{taskName(line.fields)}</bdi>
-            <span className="pd-task-time">{runningWords(line.fields.startedAt, now)}</span>
-          </button>
+          />
         ))}
       </div>
     </>
@@ -110,7 +108,7 @@ export function ThreadActivity({
     bot === undefined ? undefined : botPictures(bot, reading)[1],
   );
   if (!thread || bot === undefined) return null;
-  const tasks = openLines(thread).filter((line) => line.fields.task);
+  const tasks = openTasks(thread);
   const words = activityWords(threadState(thread), tasks.length);
   if (words === undefined) return null;
   const away = runsAway(thread, presence);

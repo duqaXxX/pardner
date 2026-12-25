@@ -277,6 +277,10 @@ test("a tile opens the sessions of every channel, whose row opens its thread", a
   await tap(".phone-tile");
   await on("sessions");
   await until(`main[data-screen="sessions"] [data-thread="${WAITING}"]`);
+  assert.equal(
+    await page.eval(`document.querySelector('[data-thread="${WAITING}"] .pd-pill').className`),
+    "pd-pill pd-pill-wait",
+  );
   await tap(`[data-thread="${WAITING}"]`);
   await on("thread");
   const text = await shown();
@@ -840,6 +844,8 @@ test("the history follows the screen: a thread is asked, and dropped on the way 
 async function openThread(thread: string): Promise<void> {
   await openAll();
   await tap(".phone-tile");
+  // It ended and was read: its channel's heading holds it folded.
+  await tap(`[data-group="active"] [data-of="${GENERAL}"] .phone-place-line`);
   await tap(`[data-thread="${thread}"]`);
   await on("thread");
 }

@@ -9,6 +9,7 @@ import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { all, count, rect, texts } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref, task } from "../rows/session.ts";
+import { contrast, LEAST_CONTRAST, readChip, THEMES } from "../window/chip-colours.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, devices, frames, names } from "../window/shell.ts";
@@ -324,7 +325,44 @@ test("a prompt whose session has a title is drawn as the title, and its popover 
   assert.deepEqual(await problems(), []);
 });
 
-test("under a title stand at most three lines of the prompt, its blocks as plain text", async () => {
+test("the title is heavier and larger than the preview under it and the text around it", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted("please clean up the export");
+  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  await column(talk);
+  const at = block(prompt);
+  const size = async (selector: string) =>
+    Number.parseFloat(await page.style(selector, "font-size"));
+  assert.equal(await page.style(`${at} .pd-titled-title`, "font-weight"), "600");
+  assert.equal(await page.style(`${at} .pd-titled-preview`, "font-weight"), "400");
+  assert.ok((await size(`${at} .pd-titled-title`)) > (await size(`${at} .pd-titled-preview`)));
+  assert.ok((await size(`${at} .pd-titled-title`)) > (await size(`${at} .pd-titled`)));
+});
+
+/** The height of the preview under the prompt `ref`, in its own lines. */
+const previewLines = (ref: Ref) =>
+  page.eval<number>(
+    `(() => { const e = document.querySelector(${literal(`${block(ref)} .pd-titled-preview`)});
+      return e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight); })()`,
+  );
+
+test("a prompt typed with hard breaks reads as one paragraph, and a list keeps one item a line", async () => {
+  const talk = emptied();
+  const typed = talk.prompted("Make it\neasier to\nfind a\nsession.");
+  talk.put(1, BOT, { say: "title", markdown: "Find a session" }, { thread: typed });
+  const listed = talk.prompted("- design\n- tests\n- code\n- docs");
+  talk.put(1, BOT, { say: "title", markdown: "Do the list" }, { thread: listed });
+  await column(talk);
+  assert.equal(
+    await text(`${block(typed)} .pd-titled-preview`),
+    "Make it easier to find a session.",
+  );
+  assert.equal(await previewLines(typed), 1);
+  assert.equal(await text(`${block(listed)} .pd-titled-preview`), "design\ntests\ncode\ndocs");
+  assert.equal(await previewLines(listed), 2, "two items, one a line, and no third line");
+});
+
+test("under a title stand at most two lines of the prompt, its blocks as plain text", async () => {
   const talk = emptied();
   const prompt = talk.prompted(
     [
@@ -344,11 +382,8 @@ test("under a title stand at most three lines of the prompt, its blocks as plain
     "Plan\n1. read the design\n2. <img src=x> write the test",
   );
   assert.equal(await count(page, `${preview} img`), 0);
-  const line = await page.eval<number>(
-    `parseFloat(getComputedStyle(document.querySelector(${literal(preview)})).lineHeight)`,
-  );
-  const box = await rect(page, preview);
-  assert.ok(box.height > line * 2 && box.height < line * 3.5, `${box.height} of ${line}`);
+  assert.equal(await previewLines(prompt), 2);
+  assert.equal(await page.style(preview, "-webkit-line-clamp"), "2");
   assert.ok(((await text(preview)) as string).length <= 1000, "not the whole prompt");
 });
 
@@ -527,6 +562,247 @@ test("the pill says Running, then Waiting for you with its dot", async () => {
     `document.querySelector(".pd-summary .pd-pill").textContent === "Waiting for you"`,
   );
   assert.equal((await rect(page, ".pd-dot[data-waiting]")).width, 7);
+});
+
+const pill = (ref: Ref) => `${block(ref)} .pd-summary-row .pd-pill`;
+
+test("Running, Waiting for you and the replies have three colours, each readable, in both themes", async () => {
+  const talk = emptied();
+  const running = talk.prompted("one");
+  talk.put(3, BOT, {}, { re: running });
+  talk.put(4, BOT, { markdown: "A part" }, { re: [BOT, 200], thread: running });
+  const waiting = talk.prompted("two");
+  talk.put(3, BOT, {}, { re: waiting });
+  const allow = { title: "Allow?", request: { type: "permission" } };
+  talk.put(9, BOT, allow, { re: waiting, thread: waiting });
+  await column(talk, { opensTasks: true });
+  for (const theme of THEMES) {
+    await page.eval(`void (document.documentElement.dataset.theme = "${theme}")`);
+    assert.equal(await text(pill(running)), "Running");
+    assert.equal(await text(pill(waiting)), "Waiting for you");
+    const chips = {
+      running: await readChip(page, pill(running)),
+      waiting: await readChip(page, pill(waiting)),
+      replies: await readChip(page, `${block(running)} .pd-summary-replies`),
+    };
+    for (const [name, chip] of Object.entries(chips)) {
+      const ratio = contrast(chip.text, chip.ground);
+      assert.ok(ratio >= LEAST_CONTRAST, `${theme}, ${name}: ${ratio.toFixed(2)}:1`);
+    }
+    for (const [first, second] of [
+      ["running", "waiting"],
+      ["running", "replies"],
+      ["waiting", "replies"],
+    ] as const) {
+      const apart = chips[first].text.map((c, at) => Math.abs(c - (chips[second].text[at] ?? 0)));
+      assert.ok(Math.max(...apart) >= 8, `${theme}: ${first} and ${second} are alike`);
+    }
+    assert.equal(
+      await page.style(pill(running), "background-color"),
+      await token("--color-mention-bg"),
+      theme,
+    );
+    assert.equal(await page.style(pill(running), "color"), await token("--color-mention-text"));
+    assert.equal(await page.style(pill(waiting), "color"), await token("--color-wait-text"));
+    assert.equal(
+      await page.style(`${pill(waiting)} .pd-dot`, "background-color"),
+      await token("--color-wait-text"),
+    );
+  }
+});
+
+// MARK: the list on Running
+
+const LIST = ".pd-running-list";
+const PILL = ".pd-running";
+const LIST_OPEN = `document.querySelector("${LIST}:popover-open") !== null`;
+const LIST_CLOSED = `document.querySelector("${LIST}:popover-open") === null`;
+const opened = () => page.eval<unknown[][]>("globalThis.__askedTasks");
+const chosen = () => page.eval<{ root: string }[]>("globalThis.__chosen");
+
+/** The pointer onto `selector` from away, as a hand brings it: the platform's interest begins there. */
+async function hover(selector: string) {
+  await page.mouse("move", 1, 1, { button: "none" });
+  const box = await rect(page, selector);
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  await page.mouse("move", Math.round(x), Math.round(y), { button: "none" });
+}
+
+/** The list of the one running session, opened by the pointer. */
+async function list() {
+  await hover(PILL);
+  await page.until(LIST_OPEN);
+}
+
+/** A talk whose bot runs an agent and a command, and the rows their lines are drawn in. */
+function working() {
+  const talk = new Talk();
+  const agentRow = `l${talk.position}`;
+  const agent = talk.line("Agent", {
+    task: true,
+    agent: "Verdict on design revision 2",
+    agentType: "critical-reviewer",
+    status: "in_progress",
+    startedAt: Date.now() - 417_000,
+  });
+  const runRow = `l${talk.position}`;
+  const run = talk.line("Run: npm run check", {
+    task: true,
+    status: "in_progress",
+    startedAt: Date.now() - 130_000,
+  });
+  return { talk, agent, agentRow, run, runRow };
+}
+
+test("with the pointer on Running a list shows each task with its name, an agent's task and the time it has run", async () => {
+  const { talk } = working();
+  await column(talk, { opensTasks: true });
+  assert.equal(await count(page, `${SUMMARY} .pd-pill`), 0, "a button of its own");
+  assert.equal(await text(PILL), "Running");
+  assert.equal(await page.eval(LIST_CLOSED), true);
+  await list();
+  assert.deepEqual(await texts(page, `${LIST} .pd-task-name`), [
+    "critical-reviewer",
+    "Run: npm run check",
+  ]);
+  assert.deepEqual(await texts(page, `${LIST} .pd-task-task`), ["Verdict on design revision 2"]);
+  const [first, second] = await texts(page, `${LIST} .pd-task-time`);
+  assert.match(first as string, /^[67]m \d\ds$/);
+  assert.match(second as string, /^2m \d\ds$/);
+  // The agent's time ends its task's line, and the command's its name's.
+  const [task, time] = [
+    await rect(page, `${LIST} .pd-task-task`),
+    await rect(page, `${LIST} .pd-task-time`),
+  ];
+  assert.ok(Math.abs(task.bottom - time.bottom) <= 2 && task.right <= time.left);
+  const run = `${LIST} .pd-task:nth-child(2)`;
+  const [name, timed] = [
+    await rect(page, `${run} .pd-task-name`),
+    await rect(page, `${run} .pd-task-time`),
+  ];
+  assert.ok(Math.abs(name.bottom - timed.bottom) <= 2 && name.right <= timed.left);
+  // Each second.
+  await page.until(`document.querySelector("${LIST} .pd-task-time").textContent !== "${first}"`);
+  // Under the pill, inside the window.
+  const [box, button] = [await rect(page, LIST), await rect(page, PILL)];
+  assert.ok(box.top >= button.bottom, "under the pill");
+  assert.ok(box.left >= 0 && box.right <= (await page.eval<number>("innerWidth")));
+  assert.deepEqual(await problems(), []);
+});
+
+test("the Running button is named with its session, which its pill does not show", async () => {
+  const { talk } = working();
+  await column(talk, { opensTasks: true });
+  const label = `document.querySelector("${PILL}").getAttribute("aria-label")`;
+  assert.equal(await page.eval(label), "Running, go");
+  const from = talk.views.length;
+  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: talk.prompt });
+  await more(talk, from, `${label} === "Running, Export cleanup"`);
+  assert.equal(await text(PILL), "Running");
+});
+
+test("under the newest session, at the window's end, the list opens above the pill and stays inside the window", async () => {
+  const talk = new Talk();
+  talk.answer();
+  for (let n = 0; n < 40; n++) talk.said(`message ${n}`);
+  const newest = talk.prompted("run the checks");
+  talk.put(3, BOT, {}, { re: newest });
+  const running = task("Run: npm run check", { task: true, status: "in_progress" });
+  talk.put(1, BOT, { say: "task", task: running }, { re: newest, thread: newest });
+  await column(talk, { opensTasks: true });
+  // The channel opens on its newest message.
+  await page.until(
+    `document.querySelector(${literal(PILL)}).getBoundingClientRect().bottom <= innerHeight`,
+  );
+  await list();
+  const [box, button] = [await rect(page, LIST), await rect(page, PILL)];
+  assert.ok(box.bottom <= button.top, "no room under the pill, so above it");
+  assert.ok(box.top >= 0);
+});
+
+test("the list closes when the pointer leaves and goes when the session ends", async () => {
+  const { talk, agent, run } = working();
+  await column(talk, { opensTasks: true });
+  await list();
+  await page.mouse("move", 1, 1, { button: "none" });
+  await page.until(LIST_CLOSED);
+  await list();
+  const from = talk.views.length;
+  talk.edit(agent, "Agent", { task: true, status: "complete" });
+  talk.edit(run, "Run: npm run check", { task: true, status: "complete" });
+  talk.answer();
+  await more(talk, from, `document.querySelector("${LIST}") === null`);
+  assert.equal(await count(page, PILL), 0);
+});
+
+test("a press on a row of the list asks for the thread at that task's line, and the pill's for the thread", async () => {
+  const { talk, runRow } = working();
+  await column(talk, { opensTasks: true });
+  await list();
+  await page.click(`${LIST} .pd-task:nth-child(2)`);
+  await page.until(LIST_CLOSED);
+  const thread = { channel: CHANNEL_ID, root: keyOf(talk.prompt) };
+  assert.deepEqual(await opened(), [
+    [thread, { channel: CHANNEL_ID, root: runRow }, { row: runRow, exact: false }],
+  ]);
+  assert.deepEqual(await chosen(), [], "one opening");
+  await page.click(PILL);
+  assert.deepEqual(await chosen(), [thread]);
+  assert.equal((await opened()).length, 1);
+});
+
+test("a session with no task shows its current step, and Working… with none; a press opens the thread", async () => {
+  const talk = new Talk();
+  await column(talk, { opensTasks: true });
+  await list();
+  assert.deepEqual(await texts(page, `${LIST} .pd-task`), ["Working…"]);
+  const from = talk.views.length;
+  talk.line("Bash: make test", { status: "in_progress" });
+  await more(talk, from, `document.querySelector("${LIST} .pd-task").textContent !== "Working…"`);
+  assert.deepEqual(await texts(page, `${LIST} .pd-task`), ["Bash make test"]);
+  const command = `${LIST} .pd-task-subject[data-mono]`;
+  assert.match(await page.style(command, "font-family"), /JetBrains Mono/);
+  await list();
+  await page.click(`${LIST} .pd-task`);
+  await page.until(LIST_CLOSED);
+  assert.deepEqual(await chosen(), [{ channel: CHANNEL_ID, root: keyOf(talk.prompt) }]);
+  assert.deepEqual(await opened(), []);
+});
+
+test("no list and no button of its own on the iPhone, for Waiting for you or for Bot offline", async () => {
+  const { talk } = working();
+  await column(talk);
+  assert.equal(await count(page, `${PILL}, ${LIST}`), 0);
+  assert.equal(await text(`${SUMMARY} .pd-pill`), "Running");
+  await show({ opensTasks: true, present: [], bots: [BOT_ID] });
+  await page.until(`document.querySelector(".pd-summary .pd-pill")?.textContent === "Bot offline"`);
+  assert.equal(await count(page, `${PILL}, ${LIST}`), 0);
+  await show({ opensTasks: true });
+  await page.until(has(PILL));
+  const from = talk.views.length;
+  talk.put(9, BOT, { title: "Allow?", request: { type: "permission" } }, { inThread: true });
+  await more(
+    talk,
+    from,
+    `document.querySelector(".pd-summary .pd-pill")?.textContent === "Waiting for you"`,
+  );
+  assert.equal(await count(page, `${PILL}, ${LIST}`), 0);
+});
+
+test("a task's words of markup are text in the list", async () => {
+  const talk = new Talk();
+  talk.line("Agent", {
+    task: true,
+    agent: "<img src=x> look\u202E",
+    agentType: "<b>type</b>",
+    status: "in_progress",
+  });
+  await column(talk, { opensTasks: true });
+  await list();
+  assert.deepEqual(await texts(page, `${LIST} .pd-task-name`), ["<b>type</b>"]);
+  assert.deepEqual(await texts(page, `${LIST} .pd-task-task`), ["<img src=x> look[U+202E]"]);
+  assert.equal(await count(page, `${LIST} :is(img, b)`), 0);
+  assert.equal(await count(page, `${LIST} .pd-task-time`), 0, "no start, no time");
 });
 
 test("a thread between people has a summary with no mark and no state", async () => {

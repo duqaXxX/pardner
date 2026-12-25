@@ -3,7 +3,6 @@
  * process tells a window's state events once, when its page has loaded, and the preload keeps none, so a listener set by a component
  * would miss them. No DOM here: the appearance is shown by what the owner gives.
  */
-import { serial } from "../../../src/serial.ts";
 import type {
   AppUpdate,
   ChannelsState,
@@ -15,9 +14,10 @@ import type {
   Prefs,
 } from "../../host-interface.ts";
 import type { OpenPanel } from "../panels/column/side.ts";
+import { startFolds } from "../requests/board/folds.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createReveal, type RevealRequest, type RevealTarget } from "../shared/column/reveal.ts";
-import { hearPrefs } from "../shared/prefs.ts";
+import { hearPrefs, prefsWriter } from "../shared/prefs.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
@@ -40,7 +40,7 @@ export interface LinkState {
   readonly present?: Events["link:present"];
   /** The app's own update, which the main process alone holds and tells in `versions:changed`: heard here, before the first draw, for the sidebar's dot. */
   readonly appUpdate?: AppUpdate;
-  /** What the window was opened with, or opened again with: a new object each time. `inChannel` is the menu bar panel's `#channel`. */
+  /** What the window was opened with, or opened again with: a new object each time. `inChannel` is the menu bar panel's `#channel`, or a thread's window's `Go to #channel`. */
   readonly target?: {
     readonly channel: Hex;
     readonly thread?: string | undefined;
@@ -249,37 +249,25 @@ export function startLayout(
     githubPanel: false,
   });
   let resizing = false;
-  let writing = 0;
   let read = false;
-  const inOrder = serial();
-  /** One write at a time, in the order made; a refused one leaves the page's own choice until it reloads. */
-  const write = (change: Parameters<HostApi["setPrefs"]>[0]) => {
-    writing += 1;
-    inOrder(async () => {
-      try {
-        await host.setPrefs(change);
-      } finally {
-        writing -= 1; // before the next write starts
-      }
-    }).catch(() => {});
-  };
+  const { write, writing } = prefsWriter(host);
   const heard = (prefs: Prefs) => {
     appearance(prefs);
     // Settings alone writes it, so what is heard is the newest.
     state.put({ githubPanel: prefs.githubPanel });
     // While the page writes or a drag is on, what is heard of its widths is older than its own, or their echo.
-    if (!resizing && writing === 0) state.put({ columns: prefs.columns });
+    if (!resizing && !writing()) state.put({ columns: prefs.columns });
     const first = !read;
     read = true;
     // As the widths: while the page writes, what is heard is older than its own.
-    if (prefs.githubRepositories !== undefined && (first || writing === 0))
+    if (prefs.githubRepositories !== undefined && (first || !writing()))
       state.put({ githubRepositories: prefs.githubRepositories });
-    if (prefs.openUsage !== undefined && (first || writing === 0))
+    if (prefs.openUsage !== undefined && (first || !writing()))
       state.put({ openUsage: prefs.openUsage });
     // A filter changed before the first read, by a thread opened as the window loads, stands over the file's and is written now.
     const early = first ? state.get().stateFilters : undefined;
     if (early) write({ stateFilters: early });
-    if (prefs.stateFilters !== undefined && (first || writing === 0))
+    if (prefs.stateFilters !== undefined && (first || !writing()))
       state.put({
         stateFilters: { ...prefs.stateFilters, ...early },
       });
@@ -287,7 +275,7 @@ export function startLayout(
     // The first read: a channel chosen before it is newer than the file's, and written now; later ones follow the file as the widths do.
     if (first && mine !== undefined) {
       if (mine !== prefs.lastChannel) write({ lastChannel: mine });
-    } else if (prefs.lastChannel !== undefined && (first || writing === 0)) {
+    } else if (prefs.lastChannel !== undefined && (first || !writing())) {
       state.put({ lastChannel: prefs.lastChannel });
     }
   };
@@ -375,10 +363,12 @@ export function startShell(host: HostOf<"main">, appearance: (prefs: Prefs) => v
     source: sidebarSource(reading),
     /** What the channel on screen tells the older history, whose first page the start cover waits for. */
     pages: reading.pages,
-    /** Sends the conversation to a thread's message (the sessions board's `#channel`). */
+    /** Sends the conversation to a thread's message (`Go to #channel`, the menu bar panel's `#channel`, a search result). */
     reveal: createReveal(),
     /** What the owner has read of each session on this Mac, written also by each thread's window (#115). */
     marks: startReadMarks(host),
+    /** The channels folded or opened on the sessions board, as this Mac keeps them. */
+    folds: startFolds(host),
   };
   void host.sync().catch(() => {});
   return shell;

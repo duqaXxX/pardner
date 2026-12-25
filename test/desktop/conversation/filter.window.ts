@@ -209,14 +209,33 @@ const enterBoard = async () => {
   await frames(page);
 };
 
-test("`#channel` on a Done row of the board ticks Done, and the channel shows the thread", async () => {
+test("`Go to` the channel on a Done thread open on the board ticks Done, and the channel shows its message", async () => {
   const { deck, closed } = world();
   await app(deck);
   await enterBoard();
   await page.eval(
-    `void [...document.querySelectorAll(".pd-board-row")].find((r) => r.textContent.includes("closed")).querySelector(".pd-board-channel").click()`,
+    `void [...document.querySelectorAll(".pd-board-title")].find((t) => t.textContent.includes("closed")).click()`,
   );
+  await page.click("#pd-panel .pd-thread-go");
   await page.until(has(block(closed)));
+  assert.equal(await named(CHIP), "Status: All");
+});
+
+test("`Go to` the channel on a thread set Done while open shows its message", async () => {
+  const { deck, open } = world();
+  await app(deck);
+  await page.click('[data-nav="board:"]');
+  await page.until(has(".pd-board-title"));
+  await page.eval(
+    `void [...document.querySelectorAll(".pd-board-title")].find((t) => t.textContent.includes("still open")).click()`,
+  );
+  await page.until(has("#pd-panel .pd-thread-head"));
+  // Set Done from another device while the panel holds the thread.
+  const from = deck.views.length;
+  deck.state(open, ONE, "done", 900);
+  await tell(page, { is: "delivered", views: deck.views.slice(from) as never });
+  await page.click("#pd-panel .pd-thread-go");
+  await page.until(has(block(open)));
   assert.equal(await named(CHIP), "Status: All");
 });
 

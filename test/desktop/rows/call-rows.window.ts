@@ -395,7 +395,7 @@ test("a line's state is its time in the muted colour, and a word in its own wher
   assert.deepEqual(await all(page, ".pd-call-word", "getComputedStyle(el).color"), [
     await colour("del-text"),
     await colour("del-text"),
-    await colour("agent-text"),
+    await colour("wait-text"),
     await colour("muted"),
   ]);
 });

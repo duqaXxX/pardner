@@ -78,8 +78,6 @@ export interface ThreadNoteState {
   takesFocus(): boolean;
 }
 
-let popovers = 0;
-
 const shownAgain = (field: Edit): Edit => {
   const { waits: _, ...rest } = field;
   return { ...rest, shown: true };
@@ -264,15 +262,6 @@ export function NoteButton({
       <Info />
     </Button>
   );
-}
-
-/** The id of a head's popover, and the anchor it stands under (the `ⓘ`): two heads can be on screen at once. */
-export function usePopoverNames(): { id: string; anchor: string } {
-  const [names] = useState(() => {
-    const n = ++popovers;
-    return { id: `pd-note-${n}`, anchor: `--pd-note-${n}` };
-  });
-  return names;
 }
 
 type Row = Pick<FieldView, "active" | "composing">;

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { writeJoinCode } from "../../../app/join-code.ts";
-import { problems } from "../window/components.ts";
+import { computed, problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import {
@@ -96,6 +96,13 @@ test("the list holds the active Macs with their words, and no bot", async () => 
     "App",
     "“Desk”This MacApp",
   ]);
+  // Not a session that waits: the two stay amber.
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('.pd-devices-title .pd-pill-pending')].map((e) => getComputedStyle(e).backgroundColor)",
+    ),
+    Array(2).fill(await computed(page, "background-color", "var(--color-agent-soft)")),
+  );
   const facts = await texts(page, ".pd-devices-facts p");
   const when = await page.eval<string>(
     `new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(${seen})`,

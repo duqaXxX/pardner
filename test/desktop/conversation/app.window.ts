@@ -14,6 +14,7 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { WIDE } from "../table/wide.ts";
+import { tabTo } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { PAINT_LIMIT_MS } from "../window/paint-limit.ts";
 import {
@@ -266,6 +267,79 @@ test("a summary's click opens its thread: the band, and the history asks its pag
   await page.until(has(`${block(talk.prompt)}[data-selected]`));
   await waitFor("the thread's page", async () => (await asked()).length === 1);
   assert.equal((await asked())[0], keyOf(talk.prompt).slice(64));
+});
+
+/** A talk whose session runs a command as a task, with `after` messages under its line, and the row the line is drawn in. */
+function busy(after = 0) {
+  const talk = new Talk();
+  const row = `l${talk.position}`;
+  talk.line("Run: npm run check", { task: true, status: "in_progress" });
+  for (let n = 0; n < after; n++)
+    talk.put(1, ALICE, { markdown: `note ${n} ${"word ".repeat(60)}` }, { inThread: true });
+  return { talk, row };
+}
+
+const RUNNING = ".pd-running";
+const LIST_OPEN = `document.querySelector(".pd-running-list:popover-open") !== null`;
+const LIST_CLOSED = `document.querySelector(".pd-running-list:popover-open") === null`;
+
+/** The pointer rests on `Running` until its list is open. */
+async function running() {
+  await page.mouse("move", 1, 1, { button: "none" });
+  const box = await rect(page, RUNNING);
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  await page.mouse("move", Math.round(x), Math.round(y), { button: "none" });
+  await page.until(LIST_OPEN);
+}
+
+test("a task of the list on Running opens the thread at its line, and Running itself opens the thread", async () => {
+  const { talk, row } = busy(30);
+  await app(talk);
+  await running();
+  await page.click(".pd-running-list .pd-task");
+  await page.until(LIST_CLOSED);
+  await page.until(has(`${block(talk.prompt)}[data-selected]`));
+  await page.until(
+    `(() => { const line = document.querySelector('#pd-panel [data-row="${row}"]');
+      const list = line?.closest(".pd-list");
+      return list !== undefined && list !== null
+        && Math.abs(line.getBoundingClientRect().top - list.getBoundingClientRect().top) < 2; })()`,
+  );
+  await app(talk);
+  assert.equal(await count(page, BAND), 0);
+  await page.click(RUNNING);
+  await page.until(has(`${block(talk.prompt)}[data-selected]`));
+});
+
+test("a thread with a window of its own is raised at the task's line", async () => {
+  const { talk, row } = busy();
+  await app(talk, { openWindow: { is: "opened" } });
+  const thread = keyOf(talk.prompt);
+  await page.emit("threads:detached", [{ channel: CHANNEL_ID, thread }]);
+  await running();
+  await page.click(".pd-running-list .pd-task");
+  await waitFor("the open", async () => (await calls(page, "openWindow")).length === 1);
+  assert.deepEqual(await calls(page, "openWindow"), [
+    { content: { kind: "thread", channel: CHANNEL_ID, thread, row, exact: false } },
+  ]);
+  assert.equal(await count(page, "#pd-panel"), 0);
+});
+
+test("Tab reaches the rows of the list on Running, and Escape closes the list and leaves the thread's panel open", async () => {
+  const { talk } = busy();
+  await app(talk);
+  await page.click(".pd-summary");
+  await page.until(has("#pd-panel"));
+  await page.eval(`void document.querySelector(".pd-summary").focus()`);
+  await tabTo(page, RUNNING, 1);
+  await page.until(LIST_OPEN);
+  await tabTo(page, ".pd-running-list .pd-task", 1);
+  await page.press("Escape");
+  await page.until(LIST_CLOSED);
+  await frames(page);
+  assert.equal(await count(page, "#pd-panel"), 1, "the key was the list's");
+  await page.press("Escape");
+  await page.until(gone("#pd-panel"));
 });
 
 test("a thread's summary takes its bot's initial from the pairing label", async () => {
@@ -648,7 +722,7 @@ test("a running session whose bot goes offline says so under its message, above 
   talk.answer();
   talk.typed("and the rest");
   const summary = `${block(talk.prompt)} .pd-summary`;
-  const word = `${summary} .pd-pill`;
+  const word = `${block(talk.prompt)} .pd-summary-row .pd-pill`;
   await app(talk);
   await page.emit("link:light", "connected");
   await page.emit("link:present", [BOT_ID]);

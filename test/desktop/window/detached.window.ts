@@ -12,18 +12,7 @@ import { fileView } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { ALICE, keyOf } from "../rows/session.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
-import {
-  answered,
-  calls,
-  chosen,
-  devices,
-  frames,
-  names,
-  open,
-  openedOn,
-  paired,
-  tell,
-} from "./shell.ts";
+import { answered, calls, devices, frames, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -165,22 +154,20 @@ test("a detached thread's summary raises its window and opens no column", async 
   assert.equal(await count(page, PANEL), 0);
 });
 
-test("on the sessions board a detached thread's row raises its window, and its `#channel` shows the channel with no column", async () => {
+test("on the sessions board a detached thread's row raises its window and opens no column", async () => {
   const talk = talked();
   await app(talk);
   await tells(detachedSet(talk));
   await page.click('[data-nav="board:"]');
+  // It ended and was read: its channel's heading holds it folded.
+  const heading = '[data-group="active"] button.pd-board-place-line';
+  await page.until(has(heading));
+  await page.click(heading);
   await page.until(has(".pd-board-title"));
   await page.click(".pd-board-title");
   await waitFor("the raise", async () => (await opened()).length === 1);
   await frames(page);
   assert.deepEqual(await opened(), [content(talk)]);
-  assert.equal(await count(page, PANEL), 0);
-  await page.click(".pd-board-channel");
-  await page.until(gone(".pd-board"));
-  await frames(page);
-  assert.equal(await chosen(page), CHANNEL_ID);
-  assert.equal((await opened()).length, 1, "no raise");
   assert.equal(await count(page, PANEL), 0);
 });
 

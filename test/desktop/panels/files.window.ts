@@ -14,6 +14,7 @@ import type { Fixtures } from "../fake-host.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { BOT, keyOf } from "../rows/session.ts";
+import { computed } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   arrangement,
@@ -245,6 +246,11 @@ test("the panel asks the bot once and draws the header, the filter and the tree 
   ]);
   assert.deepEqual(await tree(), [">src", "-README.md"]);
   assert.deepEqual(await texts(`${row("README.md")} .pd-pill`), ["Changed"]);
+  // A changed file is no session that waits: it stays amber.
+  assert.equal(
+    await page.style(`${row("README.md")} .pd-pill`, "background-color"),
+    await computed(page, "background-color", "var(--color-agent-soft)"),
+  );
   assert.deepEqual(await texts(`${row("README.md")} .pd-files-size`), ["412 bytes"]);
   assert.equal(await page.style(row("README.md"), "height"), "32px");
   assert.equal(await page.style(nameButton("README.md"), "cursor"), "pointer");

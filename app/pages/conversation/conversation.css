@@ -109,6 +109,11 @@
   max-width: 100%;
 }
 
+/* `Running` beside the summary, a button of its own with the list of what the session runs. */
+.pd-running {
+  display: flex;
+}
+
 .pd-summary-replies {
   color: var(--color-brand-text);
   font-size: 13px;
@@ -124,7 +129,7 @@
   font-size: 12px;
 }
 
-.pd-summary .pd-pill {
+.pd-summary-row .pd-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -138,7 +143,10 @@
   white-space: normal;
 }
 
+/* The title stands out from the mention and the preview, by its weight and two points over the text's size. */
 .pd-titled-title {
+  font-size: calc(1em + 2px);
+  font-weight: 600;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
 }
@@ -167,13 +175,13 @@
   user-select: none;
 }
 
-/* Three lines of the prompt at most, on a row of their own. */
+/* Two lines of the prompt at most, on a row of their own. */
 .pd-titled-preview {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   color: var(--color-muted);
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -194,4 +202,26 @@
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-gap);
+}
+
+/* The list on `Running`, under it and toward the column's end, flipped where it does not fit. An agent's time ends the line of its
+   task, a command's the line of its name. */
+.pd-running-list {
+  position-area: block-end span-inline-end;
+}
+
+.pd-running-list .pd-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: end;
+}
+
+.pd-running-list .pd-task-name:has(+ .pd-task-task) {
+  grid-column: 1 / -1;
+}
+
+.pd-running-list .pd-task-time {
+  grid-column: 2;
+  line-height: 20px;
 }

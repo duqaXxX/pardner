@@ -14,6 +14,7 @@ import {
   useRef,
 } from "react";
 import { messageOpens, type Openers } from "../panels/viewer/openers.ts";
+import type { RevealRequest } from "../shared/column/reveal.ts";
 import { messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -30,7 +31,9 @@ import {
 import type { Reply } from "../shared/rows/line.ts";
 import { MessageBody, MessageRow, Note } from "../shared/rows/message.tsx";
 import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
+import { rowId } from "../shared/rows/thread-rows.ts";
 import { type StateSources, StateTag } from "../shared/state/control.tsx";
+import type { ThreadPlace } from "../shell/search/thread-place.ts";
 import { Answered } from "./answered.tsx";
 import { type Senders, sameSenders } from "./model.ts";
 import { Summary } from "./summary.tsx";
@@ -72,6 +75,13 @@ export interface BlockProps {
   /** What opens a file in the viewer. One object until the device list changes, or every block renders again. */
   opens?: Openers | undefined;
   onOpenThread(thread: { channel: Hex; root: string }): void;
+  /**
+   * Opens a thread at the row of a task's line, which the list on `Running` offers; without it there is no list. One function for the
+   * list's life, or every block renders again.
+   */
+  onOpenTask?:
+    | ((thread: { channel: Hex; root: string }, request: RevealRequest, place: ThreadPlace) => void)
+    | undefined;
   /** Shows whole a reply that stands under a typed word. One function for the list's life, or every block renders again. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
 }
@@ -124,6 +134,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
   // A thread has a session's title only when its opening message is a prompt this Mac reads: that message is drawn as it.
   const title = session && shownSessionTitle(session);
   const opened = messageOpens(opens, channel, thread?.key, message);
+  const openTask = props.onOpenTask;
   const pressed = useRef<Press | undefined>(undefined);
   // A file opened from the popover closes it first, or it would stay over the viewer.
   const drawn = (close?: () => void) =>
@@ -246,7 +257,19 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
                 bot={senders.session}
                 open={selected}
                 unread={props.unread}
+                folder={props.folder}
                 onOpen={() => props.onOpenThread({ channel, root: session.key })}
+                onTask={
+                  openTask &&
+                  ((line) => {
+                    const row = rowId(line);
+                    openTask(
+                      { channel, root: session.key },
+                      { channel, root: row },
+                      { row, exact: false },
+                    );
+                  })
+                }
               />
               {props.state && isSession(session) && (
                 <StateTag

@@ -14,13 +14,12 @@ import { channelName } from "../shared/reading/naming.ts";
 import { ThreadPanel } from "../thread/panel.tsx";
 import type { Wiring } from "../thread/wiring.tsx";
 import { ThreadSearchRow } from "./bar/thread-row.tsx";
-import type { useChoice } from "./choice.ts";
 import type { useColumn } from "./column.ts";
 import type { MainPanelOf, useOverlays } from "./overlays.tsx";
-import type { Panels, usePairingScope } from "./pairing-scope.ts";
+import type { Panels } from "./pairing-scope.ts";
 import { ResultsList } from "./results/list.tsx";
 import type { MainSearch } from "./search/main.ts";
-import type { Shell } from "./state.ts";
+import type { Shell, ThreadChoice } from "./state.ts";
 
 /** The column's content: the open thread's panel, which stays mounted under another, and the panel over it. */
 export function RightColumn({
@@ -31,8 +30,7 @@ export function RightColumn({
   at,
   side: covering,
   onBoard,
-  choose,
-  setOnBoard,
+  onGoTo,
   onUse,
   target,
   onAgent,
@@ -53,8 +51,8 @@ export function RightColumn({
   /** What the column draws. */
   side: Side;
   onBoard: boolean;
-  choose: ReturnType<typeof useChoice>[1];
-  setOnBoard: ReturnType<typeof usePairingScope>["setOnBoard"];
+  /** `Go to #channel`, which the panel offers on the sessions board. */
+  onGoTo(thread: ThreadChoice): void;
   onUse: ComponentProps<typeof SideColumn>["onUse"];
   target: ComponentProps<typeof ThreadPanel>["target"];
   onAgent: ComponentProps<typeof ThreadPanel>["onAgent"];
@@ -138,10 +136,7 @@ export function RightColumn({
             {...(onBoard && {
               goTo: {
                 name: channelName(at, reading.snapshot().reading),
-                onGo: () => {
-                  choose(at);
-                  setOnBoard(false);
-                },
+                onGo: () => onGoTo({ channel: at, root: open }),
               },
             })}
           />

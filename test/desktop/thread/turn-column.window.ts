@@ -172,7 +172,7 @@ test("a failed stretch, a request that waits and the running step each wear thei
     );
     assert.equal(
       await page.style(`${requestRow(request)} .pd-turn-mark .pd-dot`, "background-color"),
-      await computed(page, "background-color", "var(--color-agent)"),
+      await computed(page, "background-color", "var(--color-wait-text)"),
     );
     assert.equal(await count(`${lineRow(running)} .pd-turn-mark .pd-spinner`), 1);
     assert.equal(await count(".pd-call .pd-spinner"), 0, "the column says it, not the row");
